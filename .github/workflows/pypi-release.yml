@@ -69,6 +69,7 @@ jobs:
             # which is exactly what this guard exists to refuse.
             case "$REF" in
               "" | *[!0-9a-f]*) echo "::error::malformed release ref '$REF' -- refusing to publish the default branch"; exit 1 ;;
+              *) ;;  # a non-empty all-hex string: looks like a SHA, fall through to the length check
             esac
             [ "${#REF}" -eq 40 ] || { echo "::error::release ref '$REF' is not a 40-char commit SHA"; exit 1; }
           else

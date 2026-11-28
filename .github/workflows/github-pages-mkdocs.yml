@@ -80,6 +80,7 @@ jobs:
               # resolves to the default branch -- gating a tree nobody is publishing.
               case "$REF" in
                 "" | *[!0-9a-f]*) echo "::error::malformed release ref '$REF'"; exit 1 ;;
+                *) ;;  # a non-empty all-hex string: looks like a SHA, fall through to the length check
               esac
               [ "${#REF}" -eq 40 ] || { echo "::error::release ref '$REF' is not a 40-char commit SHA"; exit 1; }
             else
@@ -229,6 +230,7 @@ jobs:
           # onto it, which is what this guard exists to refuse.
           case "$REF" in
             "" | *[!0-9a-f]*) echo "::error::malformed release ref '$REF' -- refusing to deploy the default branch"; exit 1 ;;
+            *) ;;  # a non-empty all-hex string: looks like a SHA, fall through to the length check
           esac
           [ "${#REF}" -eq 40 ] || { echo "::error::release ref '$REF' is not a 40-char commit SHA"; exit 1; }
         else
