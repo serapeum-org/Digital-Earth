@@ -345,6 +345,9 @@ jobs:
           fi
           echo "retaining $(tr '\n' ' ' < /tmp/mike-keep)"
           echo "deleting: $stale"
+          # $stale is a space-separated list of versions; word-splitting it into separate arguments is
+          # intended here -- quoting would pass the whole list as one bogus version name.
+          # shellcheck disable=SC2086
           if pixi run -e docs docs-version-delete $stale; then
             exit 0
           fi
