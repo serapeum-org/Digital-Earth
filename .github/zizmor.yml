@@ -5,7 +5,10 @@
 # (a different file, or a different line in the same file). The real per-finding triage -- fix, or
 # keep with a permanent inline `# zizmor: ignore[...]` -- is tracked in #582.
 #
-# Entries are `basename.yml:line` (zizmor resolves by base filename). Generated, not hand-typed.
+# Entries are `basename.yml:line` (zizmor resolves by base filename). Generated, not hand-typed. The pins are
+# line numbers, so editing a workflow above a baselined finding shifts that line and this file must be
+# regenerated (`pre-commit run zizmor --all-files`); #582 replaces these pins with inline ignores that move
+# with their line.
 rules:
   artipacked:
     # checkout without persist-credentials: false. The gh-pages deploy jobs push and need the

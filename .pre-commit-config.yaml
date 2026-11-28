@@ -118,9 +118,11 @@ repos:
     hooks:
       - id: checkov
 
-  # actionlint: correctness of the GitHub Actions workflows — syntax, expression types, action inputs, and
-  # (because its binary shells out to shellcheck, already installed above) the shell in every `run:` block.
-  # This is the dedicated tool for what a hand-rolled YAML-parsing pytest used to approximate.
+  # actionlint: correctness of the GitHub Actions workflows -- syntax, expression types, action inputs. It also
+  # lints the shell in every `run:` block, but only when it finds shellcheck on PATH itself (the shellcheck-py
+  # hook above installs into its own isolated env, so it does not supply it); the CI runner has shellcheck
+  # system-wide, so that linting happens in CI. This is the dedicated tool a hand-rolled YAML-parsing pytest
+  # used to approximate.
   - repo: https://github.com/rhysd/actionlint
     rev: v1.7.12
     hooks:
