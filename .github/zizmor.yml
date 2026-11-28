@@ -3,7 +3,7 @@
 # These are NOT fixes: each entry suppresses one finding that already existed in a workflow when
 # zizmor was introduced, so the hook passes on the current tree while still catching any NEW finding
 # (a different file, or a different line in the same file). The real per-finding triage -- fix, or
-# keep with a permanent inline `# zizmor: ignore[...]` -- is tracked as a follow-up to #580.
+# keep with a permanent inline `# zizmor: ignore[...]` -- is tracked in #582.
 #
 # Entries are `basename.yml:line` (zizmor resolves by base filename). Generated, not hand-typed.
 rules:
