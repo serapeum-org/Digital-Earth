@@ -1,8 +1,9 @@
 name: Deploy MkDocs
 
+# contents: read is the least-privilege default. The jobs that push to gh-pages declare contents/pages:
+# write on themselves (deploy-main and deploy-release below), so the workflow default stays read-only.
 permissions:
-  contents: write
-  pages: write
+  contents: read
 
 on:
   push:
@@ -14,7 +15,7 @@ on:
   release:
       types:
         - published
-  workflow_run:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] release chain off github-release; consumers are fork-guarded
     workflows: ['github-release']
     types: [completed]
 
@@ -133,9 +134,13 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build-strict
     runs-on: ubuntu-latest
+    # Pushes the built docs to gh-pages (mike deploy); scoped here rather than at the workflow level.
+    permissions:
+      contents: write
+      pages: write
     steps:
     - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
-      with:
+      with:  # zizmor: ignore[artipacked] deploy job pushes to gh-pages (mike), so it needs the token
         fetch-depth: 0
     - name: Virtual framebuffer + software OpenGL (so the 3-D notebooks render during the build)
       run: |
@@ -241,7 +246,7 @@ jobs:
 
     - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
       if: steps.ref.outputs.skip != 'true'
-      with:
+      with:  # zizmor: ignore[artipacked] deploy job: the prune step pushes to gh-pages with this token
         fetch-depth: 0
         # workflow_run: the released commit SHA from the release-ref artifact (the tree that holds the bump);
         # `release` event: the published tag. Both carry the released version. The release-ref SHA comes
