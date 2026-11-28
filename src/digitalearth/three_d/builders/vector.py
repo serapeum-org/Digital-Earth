@@ -29,6 +29,9 @@ VECTORS = "vectors"
 #: Attribute name the magnitude / per-prism value scalar is stored under.
 MAGNITUDE = "magnitude"
 VALUE = "value"
+#: Cell-data name tagging each building face with its source FeatureCollection row, so a cell pick maps back to
+#: that surface's attributes (surface_type / city_object_id / …). Carried for picking, never drawn (CM-7).
+FEATURE = "feature"
 
 
 def _polygon_parts(geom: Any) -> Iterator[tuple[np.ndarray, list[np.ndarray]]]:
@@ -975,6 +978,7 @@ def draw_buildings(scene: Any, data: Any, layer: LayerSpec) -> Any:
     points: list[np.ndarray] = []
     faces: list[int] = []
     cell_values: list[float] = []
+    feature_index: list[int] = []
     offset = 0
     for i, geom in enumerate(gdf.geometry):
         for ring in _surface_rings(geom):
@@ -987,6 +991,9 @@ def draw_buildings(scene: Any, data: Any, layer: LayerSpec) -> Any:
             faces.append(count)
             faces.extend(range(offset, offset + count))
             offset += count
+            # The source FeatureCollection row this face came from, so a cell pick maps back to its surface's
+            # attributes (surface_type / city_object_id / …) via `fc.iloc[mesh.cell_data[FEATURE][cell]]` (CM-7).
+            feature_index.append(i)
             if scalars is not None:
                 # One class value per surface face; a MultiPolygon row stamps every part with its row's value.
                 cell_values.append(scalars[i])
@@ -996,13 +1003,16 @@ def draw_buildings(scene: Any, data: Any, layer: LayerSpec) -> Any:
         return None
 
     surface = pv.PolyData(np.vstack(points), faces=np.asarray(faces, dtype="int64"))
+    # Attached BEFORE triangulate(): VTK's triangle filter copies cell data onto the child triangles, so every
+    # face keeps the index of the surface it came from (picking) and, when classified, its own colour.
+    surface.cell_data[FEATURE] = np.asarray(feature_index, dtype="int64")
     if scalars is not None:
-        # Attached BEFORE triangulate(): VTK's triangle filter copies cell data onto the child triangles, so
-        # each roof/wall/ground face keeps its own colour instead of the whole mesh taking one.
         surface.cell_data[VALUE] = np.asarray(cell_values, dtype=float)
     mesh = surface.triangulate()
     if scalars is None:
-        return mesh, scene.plotter.add_mesh(mesh, **props)
+        # scalars=None is explicit: the FEATURE index is the mesh's last-written cell array, and we must not let
+        # it be drawn as a colour — it is carried for picking only. A flat `color=` in props still wins.
+        return mesh, scene.plotter.add_mesh(mesh, scalars=None, **props)
     # Unlit flat shading so the mapped colour shows on every face and every GL, as the extrusion drawer does
     # (#538); a caller's own `lighting` still wins.
     props.setdefault("lighting", False)

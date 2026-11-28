@@ -801,6 +801,23 @@ def test_buildings_colours_by_an_attribute_column():
     scene.close()
 
 
+def test_buildings_tags_faces_with_their_source_feature_for_picking():
+    """Every face carries the index of the FeatureCollection row it came from, so a cell pick maps back to that
+    surface's attributes (surface_type / city_object_id / …) via `fc.iloc[mesh.cell_data['feature'][cell]]` (CM-7)."""
+    gdf = _semantic_city_gdf()
+    scene = Scene3D(off_screen=True)
+    scene.buildings(gdf)
+    mesh, _ = scene.layers[0]
+    assert "feature" in mesh.cell_data, (
+        "faces are tagged with their source feature index"
+    )
+    feats = {int(v) for v in mesh.cell_data["feature"]}
+    assert feats == set(range(len(gdf))), (
+        f"every surface row contributes a face, got {sorted(feats)}"
+    )
+    scene.close()
+
+
 def test_buildings_renders_without_a_crs():
     """A CRS-less FC (as a 3D-Tiles read yields) is placed as-is, not refused (CM-2)."""
     gdf = _semantic_city_gdf()
@@ -825,6 +842,9 @@ def test_buildings_renders_a_footprint_schema_fc():
     assert mesh.n_cells > 0, "a footprint polygon draws a flat surface"
     assert "value" not in mesh.cell_data, (
         "no surface_type -> flat fill, no classified scalar"
+    )
+    assert "feature" in mesh.cell_data, (
+        "faces are tagged for picking even when drawn flat"
     )
     scene.close()
 
