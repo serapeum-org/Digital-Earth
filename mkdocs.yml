@@ -270,6 +270,7 @@ nav:
     - Interactive maps (HoloViz): reference/interactive_map.md
     - Web maps: reference/web_map.md
     - 3-D scenes (PyVista): reference/three_d.md
+    - 3-D city models (CityGML/CityJSON): reference/city-models.md
     - Keyed basemaps: reference/basemaps.md
     - TexturedGlobe (3-D globe): reference/textured_globe.md
     - Headless 3-D rendering: reference/headless_3d.md
