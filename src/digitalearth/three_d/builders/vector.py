@@ -674,6 +674,10 @@ class VectorMixin(_MixinBase):
         *,
         name: Any = None,
         visible: bool = True,
+        column: str | None = None,
+        scheme: Any | None = None,
+        k: int = 5,
+        cmap: str = "viridis",
         **kwargs: Any,
     ) -> Any:
         """Draw 3-D building surfaces (LOD2 city models) as a triangulated mesh, registered as one layer (A7).
@@ -687,20 +691,70 @@ class VectorMixin(_MixinBase):
         interior ring (a hole/opening) is not carved, which LOD2 surfaces rarely need (a hole is an LOD3+
         concern) (A7).
 
+        The surfaces are coloured the same way :meth:`extruded_polygons` colours its prisms. A semantic city
+        model carries a ``surface_type`` column (``RoofSurface`` / ``WallSurface`` / ``GroundSurface`` / …), so
+        when the input has one and no ``column`` (nor a flat ``color``) is given, the mesh is coloured by it
+        categorically out of the box — roofs, walls and ground read apart. A caller's own ``column`` / ``color``
+        wins. CityGML/CityJSON define no standard palette, so the default is Digital-Earth's own.
+
         Args:
             data: A GeoDataFrame / pyramids ``FeatureCollection`` of 3-D ``Polygon``/``MultiPolygon`` (``Z``)
                 building surfaces; only their coordinates are read (duck-typed, no shapely/geopandas import).
             name: The layer's name; ``None`` numbers it by kind.
             visible: Whether the layer is drawn when it is added.
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh` (e.g. ``color``, ``opacity``).
+            column: Attribute column to colour the surfaces by; ``None`` colours by ``surface_type`` when the
+                input carries one, else a flat fill. Each row is one surface, so one class value per face.
+            scheme: How ``column`` is classified — ``None`` is a continuous ramp over the raw values,
+                ``"categorical"`` gives every distinct value its own colour (the ``surface_type`` default), and
+                any other ``cleopatra`` scheme (``"quantiles"``, ``"equal_interval"``, …) cuts ``k`` classes,
+                exactly as :meth:`extruded_polygons` does.
+            k: Number of classes for a graduated ``scheme``; ignored otherwise.
+            cmap: Colormap used when colouring by ``column``.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh` (e.g. ``color``, ``opacity``). As in
+                :meth:`extruded_polygons`, combining ``scheme`` with a colour keyword it derives
+                (``clim`` / ``n_colors``) is a ``TypeError`` naming the keyword; ``nan_color`` is honoured.
 
         Returns:
             The registered :class:`pyvista.Actor`, or ``None`` when there were no surfaces to draw (see
             ``strict`` on :class:`~digitalearth.three_d.core.base.Scene3DBase`).
         """
+        if (
+            column is None
+            and "color" not in kwargs
+            and _has_field(data, "surface_type")
+        ):
+            # A semantic city model reads as one out of the box; an explicit column/flat color still wins.
+            column, scheme = "surface_type", "categorical"
         return self._add_described_layer(
-            kind="buildings", data=data, name=name, visible=visible, **kwargs
+            kind="buildings",
+            data=data,
+            name=name,
+            visible=visible,
+            encodings=_color_encoding(data, column, scheme, k, cmap),
+            column=column,
+            scheme=scheme,
+            k=k,
+            cmap=cmap,
+            **kwargs,
         )
+
+
+def _has_field(data: Any, name: str) -> bool:
+    """Whether `data` exposes a column named `name` (duck-typed; no geopandas import).
+
+    Args:
+        data: The input a builder was handed — a GeoDataFrame / pyramids `FeatureCollection`, or anything else.
+        name: The column name to look for.
+
+    Returns:
+        `True` only when `data` carries a `columns` container that holds `name`; `False` for any input that has
+        no columns or whose membership test raises.
+    """
+    columns = getattr(data, "columns", None)
+    try:
+        return columns is not None and name in columns
+    except TypeError:
+        return False
 
 
 def _color_encoding(
@@ -894,14 +948,35 @@ def draw_buildings(scene: Any, data: Any, layer: LayerSpec) -> Any:
         The `(mesh, actor)` pair, or `None` when there were no surfaces and the scene is not `strict`.
     """
     props = drawing_props(layer.symbology.props)
+    column = props.pop("column", None)
+    scheme = props.pop("scheme", None)
+    k = props.pop("k", 5)
+    cmap = props.pop("cmap", "viridis")
     gdf = scene._place(data, layer="buildings")
+    colours = gdf[column].to_numpy() if column else None
+
+    # Classify once, per surface row, before the mesh is built — the recipe `draw_extruded_polygons` uses, so a
+    # `surface_type` label column ("categorical") and a NaN-carrying column both colour correctly (neither
+    # survives a round-trip through float()). The layer's colour encoding already carries this cut, so it is
+    # handed over rather than recomputed (review R2-L11).
+    encoding = layer.symbology.encoding("color")
+    style, scalars = _classify_or_refuse(
+        colours,
+        scheme=scheme,
+        k=k,
+        cmap=cmap,
+        pinned=props,
+        scale=None if encoding is None else encoding.scale,
+        caller="buildings",
+    )
 
     import pyvista as pv
 
     points: list[np.ndarray] = []
     faces: list[int] = []
+    cell_values: list[float] = []
     offset = 0
-    for geom in gdf.geometry:
+    for i, geom in enumerate(gdf.geometry):
         for ring in _surface_rings(geom):
             count = len(ring)
             if count < 3:
@@ -912,14 +987,26 @@ def draw_buildings(scene: Any, data: Any, layer: LayerSpec) -> Any:
             faces.append(count)
             faces.extend(range(offset, offset + count))
             offset += count
+            if scalars is not None:
+                # One class value per surface face; a MultiPolygon row stamps every part with its row's value.
+                cell_values.append(scalars[i])
 
     if not faces:
         scene._skip_empty("buildings", "no polygon surfaces to draw")
         return None
 
     surface = pv.PolyData(np.vstack(points), faces=np.asarray(faces, dtype="int64"))
+    if scalars is not None:
+        # Attached BEFORE triangulate(): VTK's triangle filter copies cell data onto the child triangles, so
+        # each roof/wall/ground face keeps its own colour instead of the whole mesh taking one.
+        surface.cell_data[VALUE] = np.asarray(cell_values, dtype=float)
     mesh = surface.triangulate()
-    return mesh, scene.plotter.add_mesh(mesh, **props)
+    if scalars is None:
+        return mesh, scene.plotter.add_mesh(mesh, **props)
+    # Unlit flat shading so the mapped colour shows on every face and every GL, as the extrusion drawer does
+    # (#538); a caller's own `lighting` still wins.
+    props.setdefault("lighting", False)
+    return mesh, scene.plotter.add_mesh(mesh, scalars=VALUE, **style, **props)
 
 
 #: The point-data array name the vector field is attached to the streamline grid under.
