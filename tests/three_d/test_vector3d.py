@@ -801,6 +801,47 @@ def test_buildings_colours_by_an_attribute_column():
     scene.close()
 
 
+def test_buildings_renders_without_a_crs():
+    """A CRS-less FC (as a 3D-Tiles read yields) is placed as-is, not refused (CM-2)."""
+    gdf = _semantic_city_gdf()
+    assert gdf.crs is None
+    scene = Scene3D(off_screen=True)
+    scene.buildings(gdf)
+    mesh, _ = scene.layers[0]
+    assert mesh.n_cells > 0
+    assert scene.display_crs is None, (
+        "a CRS-less input neither sets nor needs a display CRS"
+    )
+    scene.close()
+
+
+def test_buildings_renders_a_footprint_schema_fc():
+    """A footprint-schema FC (2-D polygons, no `surface_type`) still draws — flat, lifted onto z=0 (CM-2)."""
+    gdf = gpd.GeoDataFrame(geometry=[Polygon([(0, 0), (4, 0), (4, 6), (0, 6)])])
+    assert "surface_type" not in gdf.columns
+    scene = Scene3D(off_screen=True)
+    scene.buildings(gdf)
+    mesh, _ = scene.layers[0]
+    assert mesh.n_cells > 0, "a footprint polygon draws a flat surface"
+    assert "value" not in mesh.cell_data, (
+        "no surface_type -> flat fill, no classified scalar"
+    )
+    scene.close()
+
+
+def test_buildings_draws_non_areal_wall_surfaces():
+    """A vertical wall (Polygon Z whose XY projection has zero area / is invalid) still contributes faces (CM-2)."""
+    wall = Polygon(
+        [(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)]
+    )  # lies in the y=0 plane: 2-D area == 0
+    assert wall.area == 0.0
+    scene = Scene3D(off_screen=True)
+    scene.buildings(gpd.GeoDataFrame(geometry=[wall]))
+    mesh, _ = scene.layers[0]
+    assert mesh.n_cells > 0, "a non-areal wall is drawn as a 3-D surface, not skipped"
+    scene.close()
+
+
 def test_buildings_empty_is_skipped():
     """A buildings layer with no surfaces is skipped rather than drawn empty."""
     scene = Scene3D(off_screen=True)
