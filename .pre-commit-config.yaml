@@ -118,6 +118,24 @@ repos:
     hooks:
       - id: checkov
 
+  # actionlint: correctness of the GitHub Actions workflows — syntax, expression types, action inputs, and
+  # (because its binary shells out to shellcheck, already installed above) the shell in every `run:` block.
+  # This is the dedicated tool for what a hand-rolled YAML-parsing pytest used to approximate.
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+        name: "[gha  -   lint] actionlint"
+
+  # zizmor: security static analysis for the workflows (template injection, credential persistence/leak). Runs
+  # its offline audits here — the online audits (known-vulnerable actions, impostor commits) need a GH token and
+  # are left to CI if wanted. Complements checkov/CodeQL rather than replacing them.
+  - repo: https://github.com/woodruffw/zizmor-pre-commit
+    rev: v1.33.1
+    hooks:
+      - id: zizmor
+        name: "[gha  -  check] zizmor"
+
   # The local hooks below run inside the pixi `dev` environment. `--frozen` uses pixi.lock as-is —
   # without it pixi re-solves every platform on each hook run, which is slow and can hang.
   # `-p no:cacheprovider` stops pytest writing to .pytest_cache, which fails with WinError 183 on

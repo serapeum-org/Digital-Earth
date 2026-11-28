@@ -1,0 +1,55 @@
+# zizmor configuration -- baseline of findings that pre-date the tool's adoption (issue #580).
+#
+# These are NOT fixes: each entry suppresses one finding that already existed in a workflow when
+# zizmor was introduced, so the hook passes on the current tree while still catching any NEW finding
+# (a different file, or a different line in the same file). The real per-finding triage -- fix, or
+# keep with a permanent inline `# zizmor: ignore[...]` -- is tracked as a follow-up to #580.
+#
+# Entries are `basename.yml:line` (zizmor resolves by base filename). Generated, not hand-typed.
+rules:
+  artipacked:
+    # checkout without persist-credentials: false. The gh-pages deploy jobs push and need the
+    # persisted token; the rest are a bulk hardening call. Real triage in the follow-up, not here.
+    ignore:
+      - github-pages-mkdocs.yml:137
+      - github-pages-mkdocs.yml:242
+      - github-release.yml:89
+      - github-release.yml:136
+      - lint.yml:43
+      - lint.yml:86
+      - pure-wheel-test.yml:47
+      - pure-wheel-test.yml:86
+      - pypi-release.yml:81
+      - tests.yml:28
+      - tests.yml:73
+      - tests.yml:161
+      - tests.yml:208
+      - tests.yml:231
+      - tests.yml:271
+      - tests.yml:364
+      - tests.yml:420
+      - tests.yml:453
+      - tests.yml:487
+      - tests.yml:522
+      - tests.yml:544
+      - tests.yml:577
+      - tests.yml:609
+      - tests.yml:632
+  dangerous-triggers:
+    # the workflow_run triggers of the release flow (github-release -> pypi/docs). Intentional by
+    # design (#565, #572); the existing fork guards keep fork code out of the write-scoped jobs.
+    ignore:
+      - github-pages-mkdocs.yml:17
+      - pypi-release.yml:5
+  excessive-permissions:
+    # contents/pages: write for the Pages deploy and id-token: write for OIDC. Scoped by design;
+    # narrowing is a security-posture decision left to the follow-up triage.
+    ignore:
+      - github-pages-mkdocs.yml:4
+      - github-pages-mkdocs.yml:5
+      - tests.yml:5
+  self-repository:
+    # reusable-workflow call uses `./...` rather than zizmor's `$/...` syntax. Cosmetic and
+    # auto-fixable; a trivial fix deferred to the follow-up for a uniform baseline.
+    ignore:
+      - github-release.yml:125
