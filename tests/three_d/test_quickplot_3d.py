@@ -92,6 +92,41 @@ class TestQuickplot3DBackend:
         assert len(out.layers) == 1
         out.close()
 
+    def test_flat_footprint_polygons_still_extrude(self):
+        """A 2-D footprint FC keeps the ``extruded_polygons`` path — CM-3 must not hijack flat polygons."""
+        from digitalearth.api import quickplot
+
+        fc = FeatureCollection.read_file("examples/data/rhine_basin.geojson")
+        out = quickplot(fc, backend="3d")
+        try:
+            assert out.layer_ids[0].startswith("extrusion"), out.layer_ids
+        finally:
+            out.close()
+
+    def test_polygon_z_city_model_draws_as_buildings(self):
+        """A ``Polygon Z`` semantic FC is drawn by ``buildings()`` (real roofs), not re-extruded (CM-3)."""
+        import geopandas as gpd
+        from shapely.geometry import Polygon
+
+        from digitalearth.api import quickplot
+        from digitalearth.three_d import Scene3D
+
+        fc = FeatureCollection(
+            gpd.GeoDataFrame(
+                {"surface_type": ["WallSurface", "RoofSurface"]},
+                geometry=[
+                    Polygon([(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)]),
+                    Polygon([(0, 0, 3), (4, 0, 3), (2, 0, 5)]),
+                ],
+            )
+        )
+        out = quickplot(fc, backend="3d")
+        try:
+            assert isinstance(out, Scene3D)
+            assert out.layer_ids[0].startswith("buildings"), out.layer_ids
+        finally:
+            out.close()
+
     def test_lines_raise_typeerror(self):
         from digitalearth.api import quickplot
 
