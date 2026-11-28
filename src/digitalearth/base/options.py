@@ -12,6 +12,16 @@ decides what it means. The first option is ``three_d.off_screen`` (``True`` / ``
 ``"auto"``), which the 3-D tier reads to decide whether PyVista renders off-screen, so a notebook embed works
 without the caller ever setting ``pyvista.OFF_SCREEN``.
 
+Each option also reads an **environment variable** as its default, so a caller that must not import
+digitalearth — a docs/notebook build that reaches the backend only through a host package's ``plot(...)`` seam —
+can still choose the render mode (#583). The variable is ``DIGITALEARTH_`` + the dotted name upper-cased with
+dots as underscores: ``DIGITALEARTH_WEB_INLINE`` seeds ``web.inline``, ``DIGITALEARTH_THREE_D_OFF_SCREEN`` seeds
+``three_d.off_screen`` (its string is coerced: ``true``/``1``/``yes``/``on`` → ``True`` and
+``false``/``0``/``no``/``off`` → ``False``). Precedence is ``set_option`` > environment > registered default —
+the env var is only the seed, which an explicit :func:`set_option` still overrides. It mirrors PyVista's
+``PYVISTA_OFF_SCREEN``: set it once in the environment, no cell change. An env value an option rejects is ignored
+with a warning, leaving the default in place.
+
 Examples:
     - Read the default, then override it and read it back:
         ```python
@@ -26,10 +36,17 @@ Examples:
         ```
 """
 
+import os
+import warnings
 from collections.abc import Callable
 from typing import Any
 
 __all__ = ["get_option", "set_option"]
+
+#: Environment-string spellings coerced to booleans, so a bool option's env var reads naturally
+#: (``DIGITALEARTH_THREE_D_OFF_SCREEN=true`` is ``True``, not the truthy string ``"true"``).
+_ENV_TRUE = frozenset({"1", "true", "yes", "on"})
+_ENV_FALSE = frozenset({"0", "false", "no", "off"})
 
 
 def _valid_off_screen(value: Any) -> bool:
@@ -50,11 +67,54 @@ _REGISTRY: dict[str, tuple[Callable[[Any], bool], Any, str]] = {
     "web.inline": (_valid_web_inline, "auto", "'widget', 'static' or 'auto'"),
 }
 
-#: The live values, seeded from the registry's defaults. :func:`set_option` writes here; :func:`get_option`
-#: reads here. Kept module-level (not a class) so the whole package shares one store.
-_VALUES: dict[str, Any] = {
-    name: default for name, (_, default, _remedy) in _REGISTRY.items()
-}
+
+def _env_name(name: str) -> str:
+    """The environment variable that seeds option ``name`` (``web.inline`` -> ``DIGITALEARTH_WEB_INLINE``)."""
+    return "DIGITALEARTH_" + name.upper().replace(".", "_")
+
+
+def _coerce_env(raw: str) -> Any:
+    """Coerce an environment string to a bool when it names one, else the stripped string itself."""
+    low = raw.strip().lower()
+    if low in _ENV_TRUE:
+        return True
+    if low in _ENV_FALSE:
+        return False
+    return raw.strip()
+
+
+def _seed(name: str, validator: Callable[[Any], bool], default: Any) -> Any:
+    """Return option ``name``'s seed: its environment value when set and valid, else the registered default.
+
+    An env var that is set but holds a value the option rejects is ignored (the default stands) with a warning,
+    so a typo surfaces instead of silently doing nothing.
+    """
+    raw = os.environ.get(_env_name(name))
+    if raw is None:
+        return default
+    value = _coerce_env(raw)
+    if validator(value):
+        return value
+    warnings.warn(
+        f"{_env_name(name)}={raw!r} is not a valid value for option {name!r}; ignoring it and using "
+        f"the default {default!r}.",
+        stacklevel=2,
+    )
+    return default
+
+
+def _seeded_values() -> dict[str, Any]:
+    """Every option's seed value — environment-then-default — the live store starts from and resets to."""
+    return {
+        name: _seed(name, validator, default)
+        for name, (validator, default, _remedy) in _REGISTRY.items()
+    }
+
+
+#: The live values, seeded from each option's environment variable (else its registry default). :func:`set_option`
+#: writes here; :func:`get_option` reads here. Kept module-level (not a class) so the whole package shares one
+#: store.
+_VALUES: dict[str, Any] = _seeded_values()
 
 
 def _known() -> str:
@@ -140,8 +200,9 @@ def _reset_options() -> None:
 
     The store is process-wide configuration, set once and read where it matters (matplotlib's ``rcParams`` and
     pandas' options work the same way), so it is not thread-safe and a program configures it from one thread.
-    This restores the defaults in one call so a test cannot leak a setting into the next. It is intentionally
-    private: the public surface is :func:`set_option` / :func:`get_option` only.
+    This restores the seeds in one call so a test cannot leak a setting into the next. It re-reads the
+    environment, exactly as import did, so the store after a reset matches a fresh interpreter. It is
+    intentionally private: the public surface is :func:`set_option` / :func:`get_option` only.
     """
     _VALUES.clear()
-    _VALUES.update({name: default for name, (_, default, _remedy) in _REGISTRY.items()})
+    _VALUES.update(_seeded_values())
