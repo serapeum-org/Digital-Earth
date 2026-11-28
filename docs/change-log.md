@@ -1,5 +1,14 @@
 # Change log
 
+## 0.18.0 (2026-11-28)
+
+### Feat
+
+- **web**: render plot(backend="web") reliably inline via the web.inline option (#578)
+- **web**: add web.doctor() to diagnose a broken JupyterLab widget stack (#577)
+- **3d**: own the off-screen decision as a digitalearth setting (#574)
+- **3d**: warp a face-located mesh with relief= via face→node averaging (#570)
+
 ## 0.17.0 (2026-11-26)
 
 ### Feat
