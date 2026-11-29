@@ -46,6 +46,10 @@ CAPABILITIES = Capabilities(
             "deck_polygons",
             "point_cloud",
             "extrusion",
+            # Semantic 3-D city-model surfaces (Polygon Z, from pyramids-citymodels) as a deck.gl
+            # SimpleMeshLayer — the browser sibling of the 3-D tier's `buildings`, coloured by `surface_type`
+            # (CM-6). Distinct from `extrusion` (a flat footprint raised) and `model` (a textured glTF URL).
+            "buildings",
             "terrain",
             "model",
             # A UGRID mesh's triangulated faces, drawn as a deck.gl polygon overlay — the web sibling of the

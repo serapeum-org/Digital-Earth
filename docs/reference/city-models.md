@@ -16,7 +16,9 @@ fc = FeatureCollection.read_file("building.city.json")  # pyramids-citymodels mu
 
 There are two ways to draw the result, suited to two different needs.
 
-## Semantic surfaces — the desktop `3d` tier (`Scene3D.buildings`)
+## Semantic surfaces — colour by surface type
+
+### Desktop — `Scene3D.buildings`
 
 The semantic-surfaces `FeatureCollection` is one row per boundary surface, carrying a `surface_type` column
 (`RoofSurface` / `WallSurface` / `GroundSurface` / …) and `Polygon Z` geometry. `Scene3D.buildings()`
@@ -40,6 +42,24 @@ instead extrudes by height through `extruded_polygons()`.
     Digital-Earth's own; override it with `column=` / `scheme=` / `cmap=` or a flat `color=`.
 
 See the runnable example: **3-D → City models** (`docs/examples/threed/20_city_models.ipynb`).
+
+### Browser — `WebMap.buildings`
+
+`WebMap.buildings()` is the browser sibling: it triangulates the same `Polygon Z` surfaces into one **true-3-D**
+deck.gl `SimpleMeshLayer` (roofs, walls and ground with their real geometry, not a flat footprint) and colours
+each surface by `surface_type` out of the box. The vertices are reprojected to lon/lat through pyramids and
+placed in a deck.gl `METER_OFFSETS` frame anchored at the model's centroid, so the model sits on the basemap.
+
+```python
+from digitalearth.web import WebMap
+
+WebMap().buildings(fc).show()                     # surfaces colour apart by surface_type
+WebMap().buildings(fc, column="lod").show()       # or by another categorical column
+WebMap().buildings(fc, color=[200, 180, 150, 255]).show()  # or a flat deck RGBA / name / hex
+```
+
+This draws the *semantic* surfaces (no textures — the `FeatureCollection` carries none). For a *textured*
+browser view, stream the glTF / 3D-Tiles export with `tiles_3d()` / `gltf()` (below).
 
 ## Textured models — from the glTF / 3D-Tiles export
 
@@ -87,6 +107,7 @@ headless test.
 | Need | Path |
 | --- | --- |
 | Inspect/colour semantic surfaces, offline, in a desktop scene | `Scene3D.buildings(fc)` (FC path) |
+| Colour semantic surfaces in a browser (untextured, true 3-D) | `WebMap.buildings(fc)` (FC path) |
 | One call, any 3-D city FeatureCollection | `quickmap(fc, backend="3d")` |
 | Textured buildings, offline, in a desktop scene | `Scene3D.import_gltf(path)` (glTF export) |
 | Textured buildings in a browser, streamed at scale | `WebMap.tiles_3d(url)` / `gltf(url)` (3D-Tiles / glTF) |

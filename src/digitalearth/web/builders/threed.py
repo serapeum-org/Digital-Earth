@@ -52,6 +52,18 @@ _DEFAULT_TERRAIN_TILES = (
 #: What marks a string as a tile-URL template rather than a path to a DEM — MapLibre's own zoom placeholder.
 _TILE_TEMPLATE_MARK = "{z}"
 
+#: deck.gl RGBA (0-255) a building surface takes when the caller names no colour and the model carries no
+#: `surface_type` — a warm neutral, the web counterpart of the 3-D tier's untextured fill.
+BUILDINGS_COLOR = (200, 180, 150, 255)
+
+#: Fallback RGBA for a surface whose category is null/unknown — the shared "missing" grey, as opaque bytes.
+BUILDINGS_MISSING_COLOR = (190, 190, 190, 255)
+
+#: Metres per degree of latitude (WGS84 mean); longitude scales by cos(latitude). Used only to place a
+#: building mesh in deck.gl's ``METER_OFFSETS`` frame anchored at the model's centroid — a local
+#: equirectangular placement, not a reprojection. The reprojection of the vertices to lon/lat is pyramids'.
+_METERS_PER_DEGREE = 111_320.0
+
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.web.core.base import WebMapBase as _MixinBase
@@ -226,8 +238,283 @@ def draw_model(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     )
 
 
+def _exterior_rings(geom: Any) -> list:
+    """Return a surface geometry's exterior rings as lists of ``(x, y, z)`` vertices, closing dup dropped.
+
+    Args:
+        geom: A shapely ``Polygon`` / ``MultiPolygon`` (``Z`` or 2-D) — the geometry of one city-model surface.
+            Only the exterior ring of each part is read; an interior ring (a hole/opening) is not carved, as on
+            the 3-D tier's ``buildings`` (an LOD3+ concern).
+
+    Returns:
+        One ``[(x, y, z), …]`` ring per polygon part. A 2-D vertex is read with ``z = 0.0``.
+    """
+    parts = getattr(geom, "geoms", None)
+    if parts is not None:
+        rings: list = []
+        for part in parts:
+            rings.extend(_exterior_rings(part))
+        return rings
+    exterior = getattr(geom, "exterior", None)
+    if exterior is None:
+        return []
+    coords = list(exterior.coords)[:-1]  # drop the closing duplicate vertex
+    return [
+        [(float(c[0]), float(c[1]), float(c[2]) if len(c) > 2 else 0.0) for c in coords]
+    ]
+
+
+def _rgba_bytes(spec: Any) -> tuple:
+    """Return a ``(r, g, b, a)`` 0-255 tuple for a colour given as a deck RGBA list or a name/hex.
+
+    Args:
+        spec: A sequence of 3-4 numeric channels (used as-is, alpha defaulting to 255), or a matplotlib
+            colour name / ``#rrggbb`` hex string.
+
+    Returns:
+        The colour as four 0-255 integer channels.
+    """
+    if isinstance(spec, (list, tuple)) and all(
+        isinstance(v, (int, float)) for v in spec
+    ):
+        channels = [int(v) for v in spec]
+        channels = (
+            (channels + [255, 255, 255, 255])[:4] if len(channels) < 4 else channels[:4]
+        )
+        return tuple(channels)
+    from matplotlib.colors import to_rgba
+
+    red, green, blue, alpha = to_rgba(spec)
+    return (round(red * 255), round(green * 255), round(blue * 255), round(alpha * 255))
+
+
+def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Build the deck.gl ``SimpleMeshLayer`` for a described 3-D city-model layer (CM-6).
+
+    The web sibling of the 3-D tier's ``buildings``: it renders the semantic ``Polygon Z`` surfaces of a city
+    model as one true-3-D mesh in the browser, with each surface coloured by its ``surface_type`` (or another
+    categorical column). The mesh — vertex positions in a deck.gl ``METER_OFFSETS`` frame, per-vertex RGBA and
+    the triangle indices — is recorded on the layer as **values** by :meth:`ThreeDMixin.buildings`, so a model
+    layer draws from its description alone and a stored figure round-trips (like the ``mesh`` kind, unlike the
+    glTF ``model`` which carries a URL). This drawer only assembles the deck.gl JSON from those values.
+
+    Args:
+        _web_map: Unused — the geometry is on the layer, already placed in the deck ``METER_OFFSETS`` frame.
+        _data: Unused — a building mesh has no feature source in the figure to open.
+        layer: The layer's description, whose props carry ``positions`` / ``colors`` / ``indices`` / ``origin``.
+
+    Returns:
+        A :class:`~digitalearth.web.render.renderer.DrawnLayer` on the deck route, carrying the deck.gl JSON
+        layer the page composes into its one overlay.
+
+    Raises:
+        ValueError: when the description records none of the mesh values the layer is built from — naming the
+            layer, its kind and what is missing.
+    """
+    from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
+
+    _require_layer_api()
+    props = required_props(layer, "positions", "colors", "indices", "origin")
+    return DrawnLayer(
+        source_id=None,
+        source_spec=None,
+        layer={
+            DECK_TYPE_KEY: "SimpleMeshLayer",
+            "id": layer.id,
+            # One instance at the origin; the whole model lives in the mesh, in metres east/north/up of it.
+            "data": [{"position": [0.0, 0.0, 0.0]}],
+            "getPosition": "@@=position",
+            "coordinateSystem": "@@#COORDINATE_SYSTEM.METER_OFFSETS",
+            "coordinateOrigin": list(props["origin"]),
+            "mesh": {
+                "attributes": {
+                    "POSITION": {"value": list(props["positions"]), "size": 3},
+                    "COLOR_0": {"value": list(props["colors"]), "size": 4},
+                },
+                "indices": {"value": list(props["indices"]), "size": 1},
+            },
+            # deck multiplies the per-vertex COLOR_0 by getColor; white leaves the surface colours as recorded.
+            "getColor": [255, 255, 255, 255],
+            "pickable": True,
+            "_lighting": "pbr",
+        },
+        route=DECK_ROUTE,
+    )
+
+
 class ThreeDMixin(_MixinBase):
     """3-D builders for :class:`~digitalearth.web.map.WebMap` (fill-extrusion + deck.gl + terrain/globe)."""
+
+    def buildings(
+        self,
+        features: Any,
+        *,
+        column: str | None = None,
+        cmap: Any = None,
+        color: Any = None,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Draw a semantic 3-D city model's surfaces as a deck.gl ``SimpleMeshLayer`` (CM-6).
+
+        The browser sibling of the 3-D tier's
+        :meth:`~digitalearth.three_d.builders.vector.VectorMixin.buildings`. It triangulates the ``Polygon Z``
+        surfaces a ``pyramids-citymodels`` ``FeatureCollection`` carries into one mesh and renders it as a
+        true-3-D deck.gl layer — roofs, walls and ground with their real geometry, not a flat footprint. When
+        the input carries a ``surface_type`` column and no ``column`` / ``color`` is given, the surfaces are
+        coloured by it categorically out of the box (roofs/walls/ground read apart), the same default the 3-D
+        tier applies; a caller's categorical ``column`` or flat ``color`` wins.
+
+        The vertices are reprojected to lon/lat through pyramids (an unreferenced model is read as lon/lat, the
+        bargain every web builder strikes), then placed in a deck.gl ``METER_OFFSETS`` frame anchored at the
+        model's centroid — so it sits on the basemap at the right ground position while keeping its true
+        vertical extent. The mesh is recorded as values, so the layer round-trips through a stored figure.
+
+        For a *textured* city view, export the model to glTF / 3D-Tiles upstream and stream it with
+        :meth:`gltf` / :meth:`tiles_3d` — a ``FeatureCollection`` carries no appearance (see the city-models
+        reference). This draws the semantic surfaces with Digital-Earth's own colours.
+
+        Args:
+            features: A GeoDataFrame / pyramids ``FeatureCollection`` of 3-D ``Polygon`` / ``MultiPolygon``
+                (``Z``) building surfaces — what ``pyramids-citymodels`` hands over.
+            column: Categorical attribute column to colour the surfaces by; ``None`` colours by ``surface_type``
+                when the input carries one, else a flat fill. Each row is one surface.
+            cmap: Qualitative colormap for the categorical colouring (default ``tab10``, as the other tiers).
+            color: A flat fill (deck RGBA list, or a matplotlib name / ``#rrggbb``) for every surface; wins over
+                ``column``.
+            name: The layer's name; ``None`` numbers it ``buildings-1``, ``buildings-2``, ….
+            visible: Whether the layer starts drawn. The live layer-switcher toggle does not reach a deck
+                overlay; use ``set_visible`` from Python.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            ValueError: when ``color`` is given together with ``column``, or the model has no drawable
+                ``Polygon`` surface.
+        """
+        import math
+
+        import numpy as np
+        from pyramids.base.crs import reproject_coordinates
+
+        from digitalearth.base.spec import Scale
+        from digitalearth.base.spec.bounds import same_crs
+        from digitalearth.web.core.base import DISPLAY_CRS
+
+        if color is not None and column is not None:
+            raise ValueError(
+                "buildings() takes either a flat color= or a categorical column=, not both; drop one"
+            )
+        gdf = (
+            features.to_geodataframe()
+            if hasattr(features, "to_geodataframe")
+            else features
+        )
+        columns = list(getattr(gdf, "columns", []))
+        if column is None and color is None and "surface_type" in columns:
+            column = "surface_type"  # a semantic city model reads apart out of the box, as on the 3-D tier
+
+        # One colour per row (surface). Categorical: each distinct value → a qualitative colour, shared with the
+        # other tiers; else a single flat fill.
+        encoding = None
+        if column is not None:
+            from digitalearth.base.symbology import (
+                categorical_colors,
+                resolve_categorical_cmap,
+            )
+
+            values = list(gdf[column])
+            categories, hex_colors = categorical_colors(
+                values, resolve_categorical_cmap(cmap)
+            )
+            swatch = dict(zip(categories, hex_colors))
+            row_rgba = [
+                _rgba_bytes(swatch[value])
+                if value in swatch
+                else BUILDINGS_MISSING_COLOR
+                for value in values
+            ]
+            encoding = Encoding.by_field(
+                "color",
+                column,
+                scale=Scale.categorical(list(categories), list(hex_colors)),
+            )
+        else:
+            flat = _rgba_bytes(color) if color is not None else BUILDINGS_COLOR
+            row_rgba = [flat] * len(gdf.geometry)
+
+        # Gather every surface's exterior ring, flat, keeping which row each vertex came from and where each
+        # ring starts, so the fan-triangulation can index into one shared vertex list.
+        xs: list = []
+        ys: list = []
+        zs: list = []
+        colors: list = []
+        ring_spans: list = []  # (start_vertex, vertex_count) per ring
+        for row_index, geom in enumerate(gdf.geometry):
+            for ring in _exterior_rings(geom):
+                if len(ring) < 3:
+                    continue  # a degenerate ring triangulates to nothing
+                start = len(xs)
+                for vx, vy, vz in ring:
+                    xs.append(vx)
+                    ys.append(vy)
+                    zs.append(vz)
+                    colors.extend(row_rgba[row_index])
+                ring_spans.append((start, len(ring)))
+        if not ring_spans:
+            raise ValueError(
+                "buildings() found no Polygon surface to draw; pass a FeatureCollection of 3-D "
+                "Polygon/MultiPolygon building surfaces (what pyramids-citymodels hands over)"
+            )
+
+        # Reproject the vertices to lon/lat through pyramids (unreferenced → read as lon/lat), then place the
+        # mesh in a deck METER_OFFSETS frame about its centroid. The metres-from-degrees step is local
+        # placement, not GIS — the reprojection itself is pyramids'.
+        held = getattr(gdf, "crs", None)
+        if held is not None and not same_crs(held, DISPLAY_CRS):
+            lons, lats = reproject_coordinates(
+                xs, ys, from_crs=held, to_crs=DISPLAY_CRS
+            )
+        else:
+            lons, lats = xs, ys
+        lon0 = float(np.mean(lons))
+        lat0 = float(np.mean(lats))
+        scale_e = math.cos(math.radians(lat0)) * _METERS_PER_DEGREE
+        positions: list = []
+        for lon, lat, up in zip(lons, lats, zs):
+            positions.extend(
+                [
+                    (float(lon) - lon0) * scale_e,
+                    (float(lat) - lat0) * _METERS_PER_DEGREE,
+                    float(up),
+                ]
+            )
+        indices: list = []
+        for start, count in ring_spans:
+            for offset in range(1, count - 1):  # fan from the ring's first vertex
+                indices.extend([start, start + offset, start + offset + 1])
+
+        self._note_lonlat_bounds((min(lons), min(lats), max(lons), max(lats)))
+        layer_id = self._layer_id("buildings", name)
+        self._index_layer(
+            layer_id,
+            name,
+            kind="buildings",
+            visible=visible,
+            # No figure source: the mesh is the geometry, recorded as values so the layer draws from its
+            # description alone and a stored figure round-trips (as the `mesh` kind does).
+            symbology=Symbology(
+                encodings={} if encoding is None else {"color": encoding},
+                props={
+                    "positions": positions,
+                    "colors": colors,
+                    "indices": indices,
+                    "origin": [lon0, lat0, 0.0],
+                },
+            ),
+        )
+        return self
 
     def extrusion(
         self,

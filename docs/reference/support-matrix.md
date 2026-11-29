@@ -44,7 +44,7 @@ only what their extra adds:
 | `basemap` | ✓ | ✓ | ✓ | ✓ |
 | `bivariate` | — | — | — | ✓ |
 | `borders` | ✓ | — | ✓ | — |
-| `buildings` | — | — | — | ✓ |
+| `buildings` | — | ✓ | — | ✓ |
 | `choropleth` | ✓ | ✓ | ✓ | ✓ |
 | `clusters` | — | ✓ | — | — |
 | `coastlines` | ✓ | — | ✓ | ✓ |

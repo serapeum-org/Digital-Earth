@@ -260,6 +260,7 @@
       ],
       "kinds": [
         "basemap",
+        "buildings",
         "choropleth",
         "clusters",
         "contours",
