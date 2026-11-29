@@ -58,6 +58,7 @@ only what their extra adds:
 | `extrusion` | — | ✓ | — | ✓ |
 | `filled_contours` | ✓ | ✓ | ✓ | — |
 | `flow` | ✓ | — | ✓ | — |
+| `gltf` | — | — | — | ✓ |
 | `graticule` | ✓ | ✓ | ✓ | ✓ |
 | `heatmap` | ✓ | ✓ | ✓ | — |
 | `isosurface` | — | — | — | ✓ |

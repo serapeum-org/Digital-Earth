@@ -37,6 +37,35 @@ from tests.three_d._ugrid_helpers import bare_ugrid_mesh  # noqa: E402
 #: The committed raster the surface builders are given. Read from the repo root, as the rest of the suite does.
 DEM_PATH = "examples/data/acc4000.tif"
 
+#: A tiny glTF model, written once and reused — so the `gltf` builder has something to import with no network
+#: call and no committed binary fixture.
+_GLTF_CACHE: list[str] = []
+
+
+def _gltf_model() -> str:
+    """Return the path to a tiny two-surface glTF model, written once per session.
+
+    Two coloured boxes exported through PyVista's own glTF writer — enough for `import_gltf` to import a
+    materialised model, the same export/import round trip a real `pyramids-citymodels` `to_gltf` would feed.
+
+    Returns:
+        The path to the ``.gltf`` file.
+    """
+    if not _GLTF_CACHE:
+        import tempfile
+        from pathlib import Path
+
+        writer = pv.Plotter(off_screen=True)
+        writer.add_mesh(pv.Box(bounds=(0, 1, 0, 1, 0, 1)).triangulate(), color="tan")
+        writer.add_mesh(
+            pv.Box(bounds=(0, 1, 0, 1, 1, 2)).triangulate(), color="firebrick"
+        )
+        path = Path(tempfile.mkdtemp()) / "model.gltf"
+        writer.export_gltf(str(path))
+        writer.close()
+        _GLTF_CACHE.append(str(path))
+    return _GLTF_CACHE[0]
+
 
 def _cloud() -> np.ndarray:
     """Return three xyz points.
@@ -190,6 +219,7 @@ BUILDERS = {
     "vectors": lambda scene: scene.vectors(np.zeros((2, 3)), np.ones((2, 3))),
     "extrusion": lambda scene: scene.extruded_polygons(_polygons(), height=10.0),
     "buildings": lambda scene: scene.buildings(_building_surfaces()),
+    "gltf": lambda scene: scene.import_gltf(_gltf_model()),
     "lines": lambda scene: scene.lines(_lines()),
     "streamlines": lambda scene: scene.streamlines(_flow_field(), n_points=30),
     "raster": lambda scene: scene.globe(_dem()),

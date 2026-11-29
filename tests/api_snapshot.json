@@ -43,6 +43,7 @@
         "coastlines",
         "custom:pyvista",
         "extrusion",
+        "gltf",
         "graticule",
         "isosurface",
         "labels",

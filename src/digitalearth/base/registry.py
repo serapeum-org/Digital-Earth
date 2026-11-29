@@ -1264,6 +1264,12 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "gltf",
+        "none",
+        "a textured glTF/GLB model imported with its materials onto the plotter — 3-D import_gltf",
+        "data",
+    ),
+    (
         "deck_polygons",
         "polygons",
         "a large polygon table rendered on the GPU as a deck.gl layer — web deck_polygons",

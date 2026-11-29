@@ -45,6 +45,12 @@ CAPABILITIES = Capabilities(
             # `pyramids-citymodels`; triangulated per face and drawn as a mesh by `buildings()` (A7). Distinct
             # from `extrusion`, which raises a flat 2-D footprint — this draws geometry that is already 3-D.
             "buildings",
+            # A textured glTF / GLB model (CityGML / CityJSON exported by `pyramids-citymodels`'
+            # `to_gltf(materials=True)`), imported through VTK's glTF importer by `import_gltf()` with its PBR
+            # materials and textures intact (CM-8). The textured counterpart of `buildings`, which draws the
+            # appearance-less `FeatureCollection`: a glTF model's source is its file path, so the layer
+            # round-trips through a bundle. Distinct from `custom:pyvista`, a caller mesh held in memory.
+            "gltf",
             "lines",
             "streamlines",
             "raster",

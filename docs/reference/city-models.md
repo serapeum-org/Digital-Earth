@@ -41,18 +41,38 @@ instead extrudes by height through `extruded_polygons()`.
 
 See the runnable example: **3-D → City models** (`docs/examples/threed/20_city_models.ipynb`).
 
-## Textured models — the `web` tier (3D Tiles / glTF)
+## Textured models — from the glTF / 3D-Tiles export
 
 Textures and materials are **not** carried on the `FeatureCollection` — `pyramids-citymodels` drops appearance
 on the flatten path and surfaces it only through its *mesh writers* (`to_gltf(materials=True)`, 3D-Tiles export).
-So a *textured* city view is an export-then-stream pipeline, which the `web` tier already renders with no extra
-code:
+So a *textured* city view reads that export, not the `FeatureCollection`. There are two ways to draw it.
+
+### Desktop — `Scene3D.import_gltf` (textured, offline)
+
+`Scene3D.import_gltf(path)` imports a `.gltf` / `.glb` model through VTK's glTF importer, which keeps each
+surface's PBR material and texture — where `buildings(fc)` draws the appearance-less `FeatureCollection` flat.
+It is a first-class layer: its source is the file path, so it is in `layer_ids`, hides and removes by id, and
+(because the source is a path, not an in-memory mesh) **round-trips through a scene bundle**.
+
+```python
+from digitalearth.three_d import Scene3D
+
+# pyramids-citymodels exports the textured geometry upstream:
+#   model.to_gltf("city.glb", materials=True)
+
+scene = Scene3D()
+scene.import_gltf("city.glb").show()        # roofs/façades with their real materials and textures
+```
+
+!!! note "glTF carries appearance; the FeatureCollection does not"
+    Use `import_gltf` when you want the model's **textures**; use `buildings(fc)` when you want to **colour the
+    semantic surfaces yourself** (by `surface_type` or an attribute). `pyvista.read(gltf)` is not the route —
+    it returns geometry only and drops the materials.
+
+### Browser — `WebMap.tiles_3d` / `gltf` (textured, streamed at scale)
 
 ```python
 from digitalearth.web import WebMap
-
-# pyramids-citymodels exports the textured geometry upstream:
-#   model.to_gltf("city.glb", materials=True)   # or its 3D-Tiles writer -> tileset.json
 
 WebMap().tiles_3d("https://example.org/tileset.json").show()   # deck.gl Tile3DLayer (OGC 3D Tiles / Cesium)
 WebMap().gltf("https://example.org/city.glb", lng=4.9, lat=52.4).show()  # deck.gl ScenegraphLayer
@@ -68,7 +88,8 @@ headless test.
 | --- | --- |
 | Inspect/colour semantic surfaces, offline, in a desktop scene | `Scene3D.buildings(fc)` (FC path) |
 | One call, any 3-D city FeatureCollection | `quickmap(fc, backend="3d")` |
+| Textured buildings, offline, in a desktop scene | `Scene3D.import_gltf(path)` (glTF export) |
 | Textured buildings in a browser, streamed at scale | `WebMap.tiles_3d(url)` / `gltf(url)` (3D-Tiles / glTF) |
 
-The `FeatureCollection` is the *semantic/analysis* surface; the mesh/tiles exports are the *textured
-visualization* surface.
+The `FeatureCollection` is the *semantic/analysis* surface; the glTF / tiles exports are the *textured
+visualization* surface — drawn offline with `import_gltf` or streamed in a browser with the `web` tier.
