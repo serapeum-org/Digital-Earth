@@ -88,18 +88,20 @@ def _seed(name: str, validator: Callable[[Any], bool], default: Any) -> Any:
     """Return option ``name``'s seed: its environment value when set and valid, else the registered default.
 
     An env var that is set but holds a value the option rejects is ignored (the default stands) with a warning,
-    so a typo surfaces instead of silently doing nothing.
+    so a typo surfaces instead of silently doing nothing. Bool coercion is applied only to options that accept
+    a bool (``validator(True)``), so a future string option whose vocabulary includes a bool-ish word
+    (``on``/``yes``/``true`` …) stays reachable as that string rather than being coerced away (review N2).
     """
     raw = os.environ.get(_env_name(name))
     if raw is None:
         return default
-    value = _coerce_env(raw)
+    value = _coerce_env(raw) if validator(True) else raw.strip()
     if validator(value):
         return value
+    # No explicit stacklevel: seeding happens at import / _reset_options, where no caller frame is meaningful.
     warnings.warn(
         f"{_env_name(name)}={raw!r} is not a valid value for option {name!r}; ignoring it and using "
-        f"the default {default!r}.",
-        stacklevel=2,
+        f"the default {default!r}."
     )
     return default
 
