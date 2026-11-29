@@ -23,9 +23,10 @@ the env var is only the seed, which an explicit :func:`set_option` still overrid
 with a warning, leaving the default in place.
 
 Examples:
-    - Read the default, then override it and read it back:
+    - Set a value and read it back (``"auto"`` is the registered default, and the env var seeds it otherwise):
         ```python
         >>> import digitalearth
+        >>> digitalearth.set_option("three_d.off_screen", "auto")
         >>> digitalearth.get_option("three_d.off_screen")
         'auto'
         >>> digitalearth.set_option("three_d.off_screen", True)
@@ -180,9 +181,10 @@ def get_option(name: str) -> Any:
             lists the known names.
 
     Examples:
-        - The off-screen option reads back its default before anything sets it:
+        - A value set through :func:`set_option` reads back unchanged (``"auto"`` is the default):
             ```python
             >>> import digitalearth
+            >>> digitalearth.set_option("three_d.off_screen", "auto")
             >>> digitalearth.get_option("three_d.off_screen")
             'auto'
 
