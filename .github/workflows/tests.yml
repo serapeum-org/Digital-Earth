@@ -1,8 +1,9 @@
 name: Tests - Suite
 
+# contents: read is the least-privilege default. id-token: write (codecov OIDC) is granted per-job on the
+# jobs that upload coverage, not workflow-wide.
 permissions:
   contents: read
-  id-token: write
 
 on:
   push:
@@ -17,6 +18,9 @@ concurrency:
 
 jobs:
   main-package:
+    permissions:
+      contents: read
+      id-token: write  # codecov-action v5 uses OIDC
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -27,6 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Python
@@ -71,6 +76,8 @@ jobs:
     steps:
       # No fetch-depth: 0 — this job reads the working tree only, never history.
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         id: setup
@@ -159,6 +166,8 @@ jobs:
     steps:
       # No fetch-depth: 0 — this job reads the working tree only, never history.
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: serapeum-org/github-actions/actions/python-setup/pixi@71653ea9fc52dff9166b270614a41d7e42b3453a # pixi/v1.3.0
@@ -206,6 +215,8 @@ jobs:
     steps:
       # No fetch-depth: 0 — this job reads the working tree only, never history.
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: serapeum-org/github-actions/actions/python-setup/pixi@71653ea9fc52dff9166b270614a41d7e42b3453a # pixi/v1.3.0
@@ -230,6 +241,7 @@ jobs:
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Python
@@ -269,6 +281,8 @@ jobs:
     steps:
       # No fetch-depth: 0 — this job installs the working tree and never reads history.
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -359,10 +373,14 @@ jobs:
   # skips them). Same headless setup as notebooks-3d: VTK needs a virtual framebuffer + software GL even
   # off-screen. This is the only coverage for src/digitalearth/three_d/.
   tests-3d:
+    permissions:
+      contents: read
+      id-token: write  # codecov-action v5 uses OIDC
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Python
@@ -415,10 +433,14 @@ jobs:
   # importorskip-skips everywhere else — this is the ONLY job that executes it. PyVista still needs a virtual
   # framebuffer to build the Scene3D geometry the renderer reads, so it runs headless under xvfb like tests-3d.
   tests-photoreal:
+    permissions:
+      contents: read
+      id-token: write  # codecov-action v5 uses OIDC
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Python
@@ -452,6 +474,7 @@ jobs:
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Python
@@ -482,10 +505,14 @@ jobs:
   # default py311/312/313 matrix does not install (so it skips those tests). Validate it here in the interactive
   # env. Bokeh/Panel render headless (to HTML; baselines use the matplotlib backend) — no display needed.
   interactive:
+    permissions:
+      contents: read
+      id-token: write  # codecov-action v5 uses OIDC
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Python
@@ -521,6 +548,7 @@ jobs:
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Python
@@ -539,10 +567,14 @@ jobs:
   # py311/312/313 matrix does not install (so it skips those tests). Validate it here in the web env.
   # anywidget renders to HTML headless — no display/xvfb needed.
   tests-web:
+    permissions:
+      contents: read
+      id-token: write  # codecov-action v5 uses OIDC
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Python
@@ -572,10 +604,14 @@ jobs:
   # engine, so nothing else can prove the three load together — a solve only proves their versions agree — and
   # nothing else can run the map conformance suite with both 2-D tier classes live in one process.
   backends:
+    permissions:
+      contents: read
+      id-token: write  # codecov-action v5 uses OIDC
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Python
@@ -608,6 +644,7 @@ jobs:
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Python
@@ -631,6 +668,7 @@ jobs:
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Python

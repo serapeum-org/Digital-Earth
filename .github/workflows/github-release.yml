@@ -88,7 +88,7 @@ jobs:
 
       - name: Checkout main
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
-        with:
+        with:  # zizmor: ignore[artipacked] prepare job creates and pushes the release branch with this token
           fetch-depth: 0
           ref: main
 
@@ -122,7 +122,8 @@ jobs:
   # supported target blocks the tag/release/PyPI chain.
   pure-wheel-test:
     needs: prepare
-    uses: ./.github/workflows/pure-wheel-test.yml
+    # `./` is the standard local reusable-workflow path and resolves correctly; $/ is a zizmor preference.
+    uses: ./.github/workflows/pure-wheel-test.yml  # zizmor: ignore[self-repository]
     with:
       branch: ${{ needs.prepare.outputs.branch }}
 
@@ -135,7 +136,7 @@ jobs:
     steps:
       - name: Checkout the release branch
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
-        with:
+        with:  # zizmor: ignore[artipacked] release job commits the bump + lockfile and pushes with this token
           fetch-depth: 0
           ref: ${{ needs.prepare.outputs.branch }}
 

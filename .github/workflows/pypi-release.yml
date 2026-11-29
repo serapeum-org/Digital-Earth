@@ -2,7 +2,7 @@ name: pypi-release
 
 on:
   workflow_dispatch:
-  workflow_run:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] release chain off github-release; publish job is fork-guarded
     workflows: ['github-release']
     types: [completed]
 
@@ -81,6 +81,7 @@ jobs:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         if: steps.ref.outputs.skip != 'true'
         with:
+          persist-credentials: false
           fetch-depth: 0
           ref: ${{ steps.ref.outputs.ref }}
 
