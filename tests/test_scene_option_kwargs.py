@@ -38,6 +38,11 @@ class TestRejectMismatchedBackend:
         )
         assert scene is not None
 
+    def test_off_screen_non_bool_is_refused(self, dataset):
+        """off_screen= must be a bool (or None); a non-bool is refused at the seam, like inline= (review L2)."""
+        with pytest.raises(ValueError, match="off_screen"):
+            digitalearth.quickmap(dataset, backend="3d", off_screen="garbage")
+
 
 class TestRejectDuplicateSpecification:
     """A scene kwarg given both first-class and in scene_kw is refused, not silently resolved (review L1)."""

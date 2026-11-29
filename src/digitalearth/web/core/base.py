@@ -713,10 +713,14 @@ class WebMapBase:
         self.strict = bool(strict)
         #: A per-instance ``web.inline`` override (#583): ``"widget"``/``"static"``/``"auto"`` set for this map
         #: only, or ``None`` to follow the package option. Consulted by :meth:`_resolve_inline_mode` at repr.
-        if inline is not None and inline not in ("widget", "static", "auto"):
-            raise ValueError(
-                f"inline must be 'widget', 'static', 'auto' or None; got {inline!r}"
-            )
+        if inline is not None:
+            # Reuse the option's own validator so the accepted vocabulary has one source (review L2).
+            from digitalearth.base.options import _valid_web_inline
+
+            if not _valid_web_inline(inline):
+                raise ValueError(
+                    f"inline must be 'widget', 'static', 'auto' or None; got {inline!r}"
+                )
         self._inline = inline
         self._queued: list[Any] = []
         # Created once and kept: what it holds is what `layers` reports and what `_build_map_widget`

@@ -506,7 +506,9 @@ def _reject_scene_option(
         inline: The per-call ``inline=`` (honoured by ``backend="web"``), or ``None``.
 
     Raises:
-        CapabilityError: when ``off_screen`` is set on a non-3-D backend, or ``inline`` on a non-web one.
+        CapabilityError: when ``off_screen`` is set on a non-3-D backend, or ``inline`` on a non-web one, or
+            when ``off_screen`` is set to something other than a ``bool`` (validated here for parity with
+            ``inline``, which ``WebMap`` validates at construction).
 
     Examples:
         - ``inline=`` means nothing to the static tier, and saying so beats silently ignoring it:
@@ -531,6 +533,10 @@ def _reject_scene_option(
         raise CapabilityError(
             f"off_screen= is not supported by backend={backend!r}; it is honoured by backend='3d' — "
             "drop the argument, or pick that backend"
+        )
+    if off_screen is not None and not isinstance(off_screen, bool):
+        raise CapabilityError(
+            f"off_screen must be True, False or None; got {off_screen!r}"
         )
     if inline is not None and backend != "web":
         raise CapabilityError(
