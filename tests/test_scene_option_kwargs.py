@@ -37,3 +37,21 @@ class TestRejectMismatchedBackend:
             dataset, backend="static", inline=None, off_screen=None
         )
         assert scene is not None
+
+
+class TestRejectDuplicateSpecification:
+    """A scene kwarg given both first-class and in scene_kw is refused, not silently resolved (review L1)."""
+
+    def test_off_screen_given_twice_is_refused(self, dataset):
+        """off_screen= and scene_kw={'off_screen': …} together are a conflict, raised by name (#583)."""
+        with pytest.raises(ValueError, match="off_screen"):
+            digitalearth.quickmap(
+                dataset, backend="3d", off_screen=True, scene_kw={"off_screen": False}
+            )
+
+    def test_inline_given_twice_is_refused(self, dataset):
+        """inline= and scene_kw={'inline': …} together are a conflict, raised by name (#583)."""
+        with pytest.raises(ValueError, match="inline"):
+            digitalearth.quickmap(
+                dataset, backend="web", inline="static", scene_kw={"inline": "widget"}
+            )

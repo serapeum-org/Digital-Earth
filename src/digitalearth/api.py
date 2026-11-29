@@ -539,6 +539,45 @@ def _reject_scene_option(
         )
 
 
+def _reject_scene_kw_conflict(
+    scene_kw: Mapping[str, Any] | None, *, off_screen: bool | None, inline: str | None
+) -> None:
+    """Refuse a scene kwarg given both first-class and inside ``scene_kw``, so neither is silently discarded.
+
+    The first-class ``off_screen=``/``inline=`` are promoted ``scene_kw`` entries (#583); :func:`_scene_of`
+    resolves a same-named ``scene_kw`` key over the promoted one, which would drop the first-class argument with
+    no diagnostic (review L1). A duplicate specification is a caller mistake, so it is refused by name — like
+    Python's own duplicate-keyword ``TypeError`` — rather than one silently winning.
+
+    Args:
+        scene_kw: The caller's scene-construction mapping, or ``None``.
+        off_screen: The first-class ``off_screen=`` (honoured by ``backend="3d"``), or ``None``.
+        inline: The first-class ``inline=`` (honoured by ``backend="web"``), or ``None``.
+
+    Raises:
+        CapabilityError: when a non-``None`` first-class value names a key also present in ``scene_kw``.
+
+    Examples:
+        - The same setting given twice is refused rather than one quietly winning:
+            ```python
+            >>> from digitalearth.api import _reject_scene_kw_conflict
+            >>> try:
+            ...     _reject_scene_kw_conflict({"off_screen": False}, off_screen=True, inline=None)
+            ... except ValueError as error:
+            ...     print(str(error).split(";")[0])
+            off_screen= was given both as a keyword and in scene_kw
+
+            ```
+    """
+    if not scene_kw:
+        return
+    for name, value in (("off_screen", off_screen), ("inline", inline)):
+        if value is not None and name in scene_kw:
+            raise CapabilityError(
+                f"{name}= was given both as a keyword and in scene_kw; give it once (drop one)"
+            )
+
+
 __all__ = [
     "quickmap",
     "quickplot",
@@ -1185,8 +1224,9 @@ def quickmap(
             mapping is the render's.
         off_screen: First-class ``backend="3d"`` setting (#583): render without opening a window.
             ``None`` (default) follows the ``three_d.off_screen`` option; ``True``/``False`` overrides it for
-            this call. Refused on any other backend. (Equivalent to ``scene_kw={"off_screen": …}``, promoted so
-            a seam-only caller can pass it as a plain keyword.)
+            this call. Refused on any other backend. Equivalent to ``scene_kw={"off_screen": …}``, promoted so
+            a seam-only caller can pass it as a plain keyword — giving it **both** ways at once is refused rather
+            than one silently winning.
         inline: First-class ``backend="web"`` setting (#583): how the map renders inline —
             ``"static"`` serves the self-contained HTML map (no widget manager needed), ``"widget"`` the live
             widget, ``"auto"`` decides per the stack. ``None`` (default) follows the ``web.inline`` option.
@@ -1273,6 +1313,7 @@ def quickmap(
         colorbar=colorbar,
     )
     _reject_scene_option(backend, off_screen=off_screen, inline=inline)
+    _reject_scene_kw_conflict(scene_kw, off_screen=off_screen, inline=inline)
     # Select the input before any backend is built: `variable=` is about which field is drawn, so it is
     # answered the same way for all four tiers.
     # Refuse first, then narrow: narrowing a mesh the chosen backend cannot draw is work thrown away,
