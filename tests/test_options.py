@@ -89,6 +89,14 @@ class TestEnvironmentDefaults:
             _reset_options()
         assert digitalearth.get_option("web.inline") == "auto"
 
+    def test_env_var_auto_for_a_bool_option_seeds_the_string(self, monkeypatch):
+        """A non-bool-ish env value a bool option accepts (off_screen='auto') seeds the string unchanged."""
+        from digitalearth.base.options import _reset_options
+
+        monkeypatch.setenv("DIGITALEARTH_THREE_D_OFF_SCREEN", "auto")
+        _reset_options()
+        assert digitalearth.get_option("three_d.off_screen") == "auto"
+
     def test_no_env_var_keeps_the_registry_default(self, monkeypatch):
         """With the env var unset, the option falls back to its registered default."""
         from digitalearth.base.options import _reset_options

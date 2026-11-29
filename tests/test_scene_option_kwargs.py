@@ -60,3 +60,11 @@ class TestRejectDuplicateSpecification:
             digitalearth.quickmap(
                 dataset, backend="web", inline="static", scene_kw={"inline": "widget"}
             )
+
+
+def test_scene_kw_without_the_promoted_keys_builds_normally(dataset):
+    """A scene_kw naming neither off_screen nor inline passes the conflict check and renders (review L1 path)."""
+    scene = digitalearth.quickmap(
+        dataset, backend="static", scene_kw={"figsize": (3, 2)}
+    )
+    assert scene is not None
