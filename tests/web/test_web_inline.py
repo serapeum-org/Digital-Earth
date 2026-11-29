@@ -292,3 +292,39 @@ class TestReprHonoursInlineMode:
         map_ = WebMap().basemap("OSM")
         with pytest.warns(UserWarning, match="may not render inline"):
             map_._repr_mimebundle_()
+
+
+class TestInlineOverridePerInstance:
+    """A per-instance inline override lets a seam-only caller choose the web render mode (#583)."""
+
+    def test_webmap_inline_override_forces_static(self):
+        """WebMap(inline="static") resolves to static even when the global web.inline is "widget"."""
+        pytest.importorskip("maplibre")
+        from digitalearth.web import WebMap
+
+        digitalearth.set_option("web.inline", "widget")
+        assert WebMap(inline="static")._resolve_inline_mode() == "static"
+
+    def test_webmap_inline_none_follows_the_global_option(self):
+        """WebMap(inline=None) carries no override, so it follows web.inline as set_option left it."""
+        pytest.importorskip("maplibre")
+        from digitalearth.web import WebMap
+
+        digitalearth.set_option("web.inline", "static")
+        assert WebMap(inline=None)._resolve_inline_mode() == "static"
+
+    def test_webmap_rejects_an_invalid_inline(self):
+        """An inline value outside the option's vocabulary is refused at construction."""
+        pytest.importorskip("maplibre")
+        from digitalearth.web import WebMap
+
+        with pytest.raises(ValueError, match="inline"):
+            WebMap(inline="bogus")
+
+    def test_quickmap_web_inline_kwarg_forces_static(self, dataset):
+        """quickmap(backend="web", inline="static") carries the override onto the returned WebMap (#583)."""
+        pytest.importorskip("maplibre")
+
+        digitalearth.set_option("web.inline", "widget")
+        scene = digitalearth.quickmap(dataset, backend="web", inline="static")
+        assert scene._resolve_inline_mode() == "static"

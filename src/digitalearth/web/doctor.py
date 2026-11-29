@@ -400,15 +400,21 @@ def _report_once() -> WidgetStackReport:
     return _cached_report
 
 
-def inline_mode() -> str:
-    """Resolve the ``web.inline`` option to the concrete mode the web repr renders in — #575.
+def inline_mode(value: str | None = None) -> str:
+    """Resolve a ``web.inline`` value to the concrete mode the web repr renders in — #575.
 
-    ``"widget"`` and ``"static"`` are returned as set. ``"auto"`` (the default) returns ``"static"`` only when
-    the widget stack is **detectably broken** — :func:`doctor` finds an incompatible extension, a
+    ``value`` is the option value to resolve: ``None`` (the default) reads the ``web.inline`` package option,
+    while a caller — e.g. a :class:`~digitalearth.web.map.WebMap` carrying a per-call ``inline=`` override
+    (#583) — passes its own. ``"widget"`` and ``"static"`` are returned as set. ``"auto"`` returns ``"static"``
+    only when the widget stack is **detectably broken** — :func:`doctor` finds an incompatible extension, a
     missing/disabled widget manager or a below-floor package — and ``"widget"`` otherwise, so a healthy
     front-end keeps the live widget and a broken one still renders a static map. ``"auto"`` reads only the
     kernel-visible signal; a purely browser-side failure it cannot see still needs an explicit
-    ``set_option("web.inline", "static")``.
+    ``set_option("web.inline", "static")`` or ``inline="static"``.
+
+    Args:
+        value: The ``web.inline`` value to resolve (``"widget"``/``"static"``/``"auto"``), or ``None`` to read
+            the package option.
 
     Returns:
         ``"static"`` or ``"widget"``.
@@ -422,12 +428,14 @@ def inline_mode() -> str:
             >>> inline_mode()
             'static'
             >>> digitalearth.set_option("web.inline", "auto")
+            >>> inline_mode("widget")
+            'widget'
 
             ```
     """
     from digitalearth.base.options import get_option
 
-    mode: str = get_option("web.inline")
+    mode: str = get_option("web.inline") if value is None else value
     if mode in ("widget", "static"):
         return mode
     report = _report_once()

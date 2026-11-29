@@ -254,3 +254,12 @@ def test_the_option_drives_a_scene_built_after_it_is_set(mesh, monkeypatch):
         )
     finally:
         scene.close()
+
+
+def test_quickmap_3d_off_screen_kwarg_reaches_the_scene(dataset):
+    """quickmap(backend="3d", off_screen=True) forwards off_screen to the Scene3D constructor (#583).
+
+    Asserted on ``_plotter_settings`` (set at construction) so no plotter is built and no window opens.
+    """
+    scene = digitalearth.quickmap(dataset, backend="3d", off_screen=True)
+    assert scene._plotter_settings["off_screen"] is True

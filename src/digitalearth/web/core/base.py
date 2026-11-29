@@ -623,6 +623,10 @@ class WebMapBase:
             ``True`` raises instead — always an :class:`~digitalearth.base.crs.OffLimbError`, the same type
             the static, interactive and 3-D tiers raise, so one ``except`` clause covers a pipeline that
             must not ship a silently incomplete map whichever backend drew it.
+        inline: A per-instance ``web.inline`` override for this map's inline rendering (#583):
+            ``"widget"``/``"static"``/``"auto"`` set for this map alone, or ``None`` (the default) to follow
+            the ``web.inline`` package option. ``quickmap(backend="web", inline=…)`` forwards its keyword here,
+            so a seam-only caller can force the widget-free static render without importing digitalearth.
 
     Raises:
         ValueError: when ``crs`` is not EPSG:4326 (see :meth:`_validate_display_crs`).
@@ -678,6 +682,7 @@ class WebMapBase:
         crs: Any = DISPLAY_CRS,
         height: int | None = _DEFAULT_HEIGHT,
         strict: bool = False,
+        inline: str | None = None,
     ):
         """Record the display configuration and open the empty layer / decoration registries.
 
@@ -706,6 +711,13 @@ class WebMapBase:
         self.height = height
         #: Whether an unplaceable layer raises (``True``) or is skipped with a warning (``False``).
         self.strict = bool(strict)
+        #: A per-instance ``web.inline`` override (#583): ``"widget"``/``"static"``/``"auto"`` set for this map
+        #: only, or ``None`` to follow the package option. Consulted by :meth:`_resolve_inline_mode` at repr.
+        if inline is not None and inline not in ("widget", "static", "auto"):
+            raise ValueError(
+                f"inline must be 'widget', 'static', 'auto' or None; got {inline!r}"
+            )
+        self._inline = inline
         self._queued: list[Any] = []
         # Created once and kept: what it holds is what `layers` reports and what `_build_map_widget`
         # adds, so a layer drawn when its builder ran is still there at render time.
@@ -3765,10 +3777,11 @@ class WebMapBase:
         return {}, None, False
 
     def _resolve_inline_mode(self) -> str:
-        """Resolve the ``web.inline`` option to ``"widget"`` or ``"static"`` for this repr (#575).
+        """Resolve this map's inline mode to ``"widget"`` or ``"static"`` for the repr (#575, #583).
 
-        Degrades to ``"widget"`` (today's live-widget behaviour) if the doctor check raises — a diagnostic may
-        never break the repr.
+        A per-instance ``inline=`` override (``self._inline``) is resolved when set; otherwise the ``web.inline``
+        package option is read. Degrades to ``"widget"`` (today's live-widget behaviour) if the doctor check
+        raises — a diagnostic may never break the repr.
 
         Returns:
             ``"widget"`` or ``"static"``.
@@ -3776,7 +3789,7 @@ class WebMapBase:
         try:
             from digitalearth.web.doctor import inline_mode
 
-            return inline_mode()
+            return inline_mode(self._inline)
         except Exception as error:
             logger.debug("web-doctor inline-mode check failed: {}", error)
             return "widget"
