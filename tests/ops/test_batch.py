@@ -52,7 +52,7 @@ class TestBatch:
     def test_render_one_from_path(self, tmp_path, dataset):
         """render_one reads a path input via pyramids before plotting."""
         src = tmp_path / "scene.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         m = Batch(colorbar=False).render_one(str(src), crs=dataset.epsg)
         assert len(m.layers) == 1, "a path input should be read and drawn"
 

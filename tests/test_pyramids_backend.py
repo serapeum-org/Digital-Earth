@@ -360,7 +360,7 @@ class TestVocabulary:
         """
         import numpy as np
 
-        scene = ugrid_mesh("face").plot(backend="static", variable_name="depth")
+        scene = ugrid_mesh("face").glyph.plot(backend="static", variable_name="depth")
 
         try:
             values = np.asarray(scene.ax.collections[-1].get_array()).tolist()

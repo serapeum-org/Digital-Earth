@@ -186,7 +186,7 @@ class TestDeclaredCrs:
         warped = Dataset.from_array(
             np.ones((20, 20), "float32"),
             geo_ref=GeoReference(geo=(4.0, 0.02, 0.0, 53.0, 0.0, -0.02), epsg=4326),
-        ).to_crs("+proj=ortho +lat_0=53 +lon_0=4")
+        ).spatial.to_crs("+proj=ortho +lat_0=53 +lon_0=4")
         assert warped.epsg is None, "the fixture must be the code-less case"
         definition = declared_crs(warped)
         assert definition, "a code-less projection must still report its definition"

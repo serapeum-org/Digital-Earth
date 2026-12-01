@@ -771,8 +771,8 @@ class SourceView(Source):
         sentinel = sentinels[band - 1]
         if sentinel is None:
             return None
-        scales = getattr(data, "scale", None) or [1.0]
-        offsets = getattr(data, "offset", None) or [0.0]
+        scales = getattr(getattr(data, "bands", None), "scale", None) or [1.0]
+        offsets = getattr(getattr(data, "bands", None), "offset", None) or [0.0]
         index = band - 1 if band - 1 < len(scales) else 0
         scale = scales[index] if scales[index] is not None else 1.0
         offset = (offsets[index] if index < len(offsets) else 0.0) or 0.0
@@ -825,11 +825,11 @@ class SourceView(Source):
         native = cls._native_cells(window, data)
         if native is not None and (width, height) == native:
             values = np.ma.asarray(
-                data.read_array(band=band - 1, bbox=window.as_bbox(), masked=True)
+                data.io.read_array(band=band - 1, bbox=window.as_bbox(), masked=True)
             ).astype("float64")
             return np.ma.filled(values, np.nan)
         return cls._unmasked(
-            data.read_part(
+            data.cog.read_part(
                 bbox=window.as_bbox(),
                 dst_width=width,
                 dst_height=height,

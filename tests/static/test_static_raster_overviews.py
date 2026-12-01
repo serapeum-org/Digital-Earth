@@ -45,7 +45,7 @@ def _raster(side, *, path=None, name="elevation"):
     dataset.band_names = [name]
     if path is None:
         return dataset
-    dataset.to_file(str(path))
+    dataset.io.to_file(str(path))
     return Dataset.read_file(str(path))
 
 

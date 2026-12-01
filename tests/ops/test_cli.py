@@ -74,7 +74,7 @@ class TestLoad:
     def test_loads_raster(self, tmp_path, dataset):
         """A raster path loads as a pyramids Dataset (the primary path)."""
         src = tmp_path / "r.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         loaded = _load(str(src))
         assert hasattr(loaded, "read_array"), (
             "a raster should load as a Dataset-like object"
@@ -208,7 +208,7 @@ class TestBackendCrsDefault:
     def test_plot_web_default_runs_and_forwards_4326(self, tmp_path, dataset, mocker):
         """`plot --backend web` with no --crs no longer raises and reaches quickmap with crs=4326 (spied)."""
         src = tmp_path / "in.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         spy = mocker.patch("digitalearth.ops.cli.quickmap")
         rc = main(
             ["plot", str(src), "-o", str(tmp_path / "m.html"), "--backend", "web"]
@@ -221,7 +221,7 @@ class TestBackendCrsDefault:
     def test_batch_web_default_forwards_4326(self, tmp_path, dataset, mocker):
         """`batch --backend web` with no --crs builds a Batch with crs=4326, not the failing 3857 default."""
         src = tmp_path / "a.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         fake = mocker.patch("digitalearth.ops.cli.Batch")
         fake.return_value.run.return_value = []
         rc = main(["batch", str(src), "-o", str(tmp_path / "out"), "--backend", "web"])
@@ -237,7 +237,7 @@ class TestBackendCrsDefault:
         forwarded CRS without a real 3-D render.
         """
         src = tmp_path / "in.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         spy = mocker.patch("digitalearth.ops.cli.quickmap")
         rc = main(["plot", str(src), "-o", str(tmp_path / "m.html"), "--backend", "3d"])
         assert rc == 0, "a bare `plot --backend 3d` should succeed"
@@ -327,7 +327,7 @@ class TestMain:
     def test_plot_with_explicit_output(self, tmp_path, dataset):
         """`plot -o OUT` renders a single raster to the given path and returns 0."""
         src = tmp_path / "in.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         out = tmp_path / "map.png"
         rc = main(
             [
@@ -347,7 +347,7 @@ class TestMain:
     def test_plot_default_output_name(self, tmp_path, dataset, monkeypatch):
         """Without -o, the output defaults to <input-stem>.png in the working directory."""
         src = tmp_path / "scene.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         monkeypatch.chdir(tmp_path)
         rc = main(["plot", str(src), "--crs", str(dataset.epsg), "--no-colorbar"])
         assert rc == 0 and (tmp_path / "scene.png").exists(), (
@@ -357,7 +357,7 @@ class TestMain:
     def test_batch_with_gallery(self, tmp_path, dataset):
         """`batch ... --html` renders every input and writes a self-contained gallery page."""
         src = tmp_path / "a.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         outdir = tmp_path / "imgs"
         page = tmp_path / "gallery.html"
         rc = main(
@@ -382,7 +382,7 @@ class TestMain:
     def test_batch_without_gallery(self, tmp_path, dataset):
         """`batch` with no --html renders images but writes no gallery page."""
         src = tmp_path / "a.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         outdir = tmp_path / "imgs"
         rc = main(
             [
@@ -405,7 +405,7 @@ class TestMain:
         import sys
 
         src = tmp_path / "in.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         out = tmp_path / "m.png"
         monkeypatch.setattr(
             sys,
@@ -456,7 +456,7 @@ class TestBackend:
         """main() selects the Agg backend when invoked (force=True), not merely on import."""
         spy = mocker.patch("digitalearth.ops.cli.matplotlib.use")
         src = tmp_path / "in.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         rc = main(
             [
                 "plot",
@@ -486,7 +486,7 @@ class TestBackendDispatch:
     def test_plot_forwards_backend_to_quickmap(self, tmp_path, dataset, mocker):
         """``plot --backend web`` reaches ``quickmap(..., backend="web")`` (spied, not rendered)."""
         src = tmp_path / "in.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         spy = mocker.patch("digitalearth.ops.cli.quickmap")
         rc = main(
             [
@@ -510,7 +510,7 @@ class TestBackendDispatch:
     ):
         """Without -o, a web scene defaults to a .html file — a page, not a PNG (native output)."""
         src = tmp_path / "in.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         spy = mocker.patch("digitalearth.ops.cli.quickmap")
         rc = main(["plot", str(src), "--backend", "web", "--crs", "4326"])
         saved = str(spy.return_value.save.call_args.args[0])
@@ -522,7 +522,7 @@ class TestBackendDispatch:
     def test_plot_matplotlib_default_output_stays_png(self, tmp_path, dataset, mocker):
         """The matplotlib default output stays <stem>.png, exactly as before --backend existed."""
         src = tmp_path / "scene.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         spy = mocker.patch("digitalearth.ops.cli.quickmap")
         rc = main(["plot", str(src), "--crs", str(dataset.epsg)])
         saved = str(spy.return_value.save.call_args.args[0])
@@ -534,7 +534,7 @@ class TestBackendDispatch:
     def test_plot_explicit_output_wins_over_native_ext(self, tmp_path, dataset, mocker):
         """An explicit -o path is written as given; the backend's native extension does not override it."""
         src = tmp_path / "in.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         out = tmp_path / "custom.png"
         spy = mocker.patch("digitalearth.ops.cli.quickmap")
         rc = main(
@@ -549,7 +549,7 @@ class TestBackendDispatch:
     def test_batch_passes_backend_and_native_ext(self, tmp_path, dataset, mocker):
         """``batch --backend web`` builds a Batch with backend='web' and its native ext ('html')."""
         src = tmp_path / "a.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         fake = mocker.patch("digitalearth.ops.cli.Batch")
         fake.return_value.run.return_value = []
         rc = main(
@@ -577,7 +577,7 @@ class TestBackendDispatch:
     ):
         """A matplotlib batch with no --ext keeps ext='png', exactly as before."""
         src = tmp_path / "a.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         fake = mocker.patch("digitalearth.ops.cli.Batch")
         fake.return_value.run.return_value = []
         rc = main(
@@ -591,7 +591,7 @@ class TestBackendDispatch:
     def test_batch_explicit_ext_beats_native(self, tmp_path, dataset, mocker):
         """An explicit --ext overrides the backend's native extension (the caller asked for that format)."""
         src = tmp_path / "a.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         fake = mocker.patch("digitalearth.ops.cli.Batch")
         fake.return_value.run.return_value = []
         rc = main(
@@ -651,7 +651,7 @@ class TestMainErrorHandling:
             engine is absent from the ``dev`` env, so spying proves ``main``'s handling without a web render.
         """
         src = tmp_path / "in.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         message = "the web tier renders in EPSG:4326 only, but crs=3857 was given"
         mocker.patch("digitalearth.ops.cli.quickmap", side_effect=ValueError(message))
         rc = main(
@@ -683,7 +683,7 @@ class TestMainErrorHandling:
             bug, so it must escape to a traceback rather than be reported as a clean CLI error.
         """
         src = tmp_path / "in.tif"
-        dataset.to_file(str(src))
+        dataset.io.to_file(str(src))
         mocker.patch(
             "digitalearth.ops.cli.quickmap", side_effect=TypeError("a real bug")
         )

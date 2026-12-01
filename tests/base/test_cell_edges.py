@@ -59,7 +59,7 @@ class TestTheRule:
         """A reprojected raster is placed on its own warped cells, not on the centres of them."""
         from pyramids.dataset import Dataset
 
-        warped = Dataset.read_file(RASTER).to_crs(3857)
+        warped = Dataset.read_file(RASTER).spatial.to_crs(3857)
         source = get_source(warped)
         edges = Bounds.cell_edges(source.x.values, source.y.values, crs=3857)
         assert edges.as_bbox() == pytest.approx(list(warped.total_bounds), rel=1e-9), (

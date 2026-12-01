@@ -1162,8 +1162,10 @@ class TexturedGlobe(WatermarkMixin):
                 f"band index {band} is out of range for a {dataset.band_count}-band dataset "
                 f"(valid 1..{dataset.band_count})."
             )
-        source = dataset.select_bands([band]) if dataset.band_count > 1 else dataset
-        aligned = source.align(cls._global_template(rows, cols), method=resampling)
+        source = dataset.bands.select([band]) if dataset.band_count > 1 else dataset
+        aligned = source.spatial.align(
+            cls._global_template(rows, cols), method=resampling
+        )
         return read_masked_band(aligned, band=1)
 
     @classmethod

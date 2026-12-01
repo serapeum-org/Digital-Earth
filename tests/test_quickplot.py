@@ -1206,7 +1206,7 @@ def _two_variable_netcdf():
     second = NetCDF.from_array(
         np.full((1, 6, 6), 2.0, dtype="float32"), geo_ref=geo, variable_name="tp"
     )
-    nc.add_variable(second)
+    nc.variables.add(second)
     return nc
 
 

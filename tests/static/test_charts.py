@@ -168,6 +168,7 @@ class TestHistogram:
             read_array=lambda band=0, masked=False: np.array([[1.0, 2.0], [3.0, 4.0]]),
             no_data_value=[None],
         )
+        ds.io = ds  # the 0.83 `ds.io` read accessor; the stand-in is its own accessor
         out = charts.as_finite_array(ds)
         assert sorted(out.tolist()) == [1.0, 2.0, 3.0, 4.0], (
             f"all cells should be kept, got {out}"

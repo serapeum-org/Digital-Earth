@@ -76,7 +76,7 @@ def bands(dataset):
     Returns:
         A three-band ``Dataset``.
     """
-    base = np.nan_to_num(dataset.read_array(band=0).astype("float32"))
+    base = np.nan_to_num(dataset.io.read_array(band=0).astype("float32"))
     return Dataset.from_array(
         arr=np.stack([base, base * 0.5, base * 0.25]),
         geo_ref=GeoReference(geo=dataset.geotransform, epsg=dataset.epsg),
@@ -1190,7 +1190,7 @@ class TestANamedArgumentIsNormalisedForTheDescription:
             The drawer reads ``None`` back as "no frozen bound for this channel", which is what a ``nan``
             pair meant, so the image is the one the caller's own limits draw.
         """
-        base = np.nan_to_num(dataset.read_array(band=0).astype("float32"))
+        base = np.nan_to_num(dataset.io.read_array(band=0).astype("float32"))
         stack = Dataset.from_array(
             arr=np.stack([base, base * 0.5, np.full(base.shape, np.nan, "float32")]),
             geo_ref=GeoReference(geo=dataset.geotransform, epsg=dataset.epsg),

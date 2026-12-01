@@ -98,7 +98,7 @@ def test_netcdf_source():
     from pyramids.netcdf import NetCDF
 
     ds = Dataset.read_file("examples/data/acc4000.tif")
-    arr = ds.read_array(band=0).astype("float32")[np.newaxis, ...]
+    arr = ds.io.read_array(band=0).astype("float32")[np.newaxis, ...]
     nc = NetCDF.from_array(
         arr,
         geo_ref=GeoReference(geo=ds.geotransform, epsg=ds.epsg),
@@ -126,7 +126,7 @@ def test_netcdf_multislice_warns_and_takes_the_first(caplog):
     from pyramids.netcdf import NetCDF
 
     ds = Dataset.read_file("examples/data/acc4000.tif")
-    band = ds.read_array(band=0).astype("float32")
+    band = ds.io.read_array(band=0).astype("float32")
     arr = np.stack([band, band * 2.0])
     nc = NetCDF.from_array(
         arr,
@@ -239,7 +239,7 @@ def test_netcdf_variable_key_is_absent_when_the_name_cannot_be_recovered():
         variable_names: list = []
         lon = np.array([0.0, 1.0])
         lat = np.array([0.0, 1.0])
-        attrs: dict = {}
+        global_attributes: dict = {}
 
         @staticmethod
         def read_array(masked=True):
@@ -273,7 +273,7 @@ def _netcdf_container():
     from pyramids.netcdf import NetCDF
 
     ds = Dataset.read_file("examples/data/acc4000.tif")
-    values = ds.read_array(band=0).astype("float32")[np.newaxis, ...]
+    values = ds.io.read_array(band=0).astype("float32")[np.newaxis, ...]
     return NetCDF.from_array(
         values,
         geo_ref=GeoReference(geo=ds.geotransform, epsg=ds.epsg),
@@ -641,7 +641,7 @@ class TestSourceCrsContract:
             The reported repro: after ``to_crs(orthographic)`` the source said ``None`` while its x/y held
             orthographic metres. Now the display CRS the caller warped to is what comes back.
         """
-        warped = _small_raster().to_crs(ORTHOGRAPHIC)
+        warped = _small_raster().spatial.to_crs(ORTHOGRAPHIC)
         src = get_source(warped, band=1, crs=ORTHOGRAPHIC)
         assert src.crs == ORTHOGRAPHIC, (
             f"the display CRS should be stored as given, got {src.crs!r}"
@@ -660,7 +660,7 @@ class TestSourceCrsContract:
             ``epsg is None`` means "no authority code", not "no CRS" — the two questions used to share one
             slot, and the answer to the wrong one was being stored.
         """
-        warped = _small_raster().to_crs(ORTHOGRAPHIC)
+        warped = _small_raster().spatial.to_crs(ORTHOGRAPHIC)
         src = get_source(warped, band=1)
         assert warped.epsg is None, (
             "the fixture must be a code-less projection to be the case under test"
@@ -680,7 +680,7 @@ class TestSourceCrsContract:
         """
         coded = get_source(_small_raster(), band=1)
         warped = get_source(
-            _small_raster().to_crs(ORTHOGRAPHIC), band=1, crs=ORTHOGRAPHIC
+            _small_raster().spatial.to_crs(ORTHOGRAPHIC), band=1, crs=ORTHOGRAPHIC
         )
         assert (coded.crs, coded.epsg) == (4326, 4326), (
             f"an EPSG raster should report 4326 twice, got {(coded.crs, coded.epsg)}"
@@ -1323,11 +1323,13 @@ def test_pinned_variable_units_come_from_its_band_when_its_metadata_has_none():
         skipped on that path, leaving a pinned variable unitless where a named one is not (round-2 L2).
         Exercised with a stub, because a unit cannot be attached to a synthetic variable here.
     """
+    from types import SimpleNamespace
+
     from digitalearth.base.sources.extractors import _netcdf_attributes
 
     class _SubsetWithBandUnit:
-        attrs: dict = {}
-        band_units = ["K"]
+        global_attributes: dict = {}
+        bands = SimpleNamespace(band_units=["K"])
         metadata = None
 
     attributes = _netcdf_attributes(_SubsetWithBandUnit(), "t2m", True)

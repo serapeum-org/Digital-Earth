@@ -145,7 +145,7 @@ def rgb_dataset(dataset):
     Returns:
         Dataset: a 3-band pyramids ``Dataset`` on the same grid and CRS.
     """
-    base = dataset.read_array(band=0).astype("float32")
+    base = dataset.io.read_array(band=0).astype("float32")
     base = np.where(base == np.float32(dataset.no_data_value[0]), np.float32(0.0), base)
     rows, cols = base.shape
     y = np.linspace(-1.0, 1.0, rows, dtype="float32")[:, None]
@@ -225,7 +225,7 @@ def large_raster(tmp_path):
             cell_size=_LARGE_SPAN / _LARGE_SIDE,
             epsg=4326,
         ),
-    ).to_file(str(path))
+    ).io.to_file(str(path))
     return Dataset.read_file(str(path))
 
 

@@ -17,7 +17,7 @@ from digitalearth.static.builders.raster import _clip_window
 
 def _values(dataset) -> np.ndarray:
     """Return the fixture raster's valid cell values as a flat float array."""
-    return np.ma.compressed(dataset.read_array(masked=True)).astype(float)
+    return np.ma.compressed(dataset.io.read_array(masked=True)).astype(float)
 
 
 class TestClipWindow:

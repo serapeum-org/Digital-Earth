@@ -128,7 +128,7 @@ class TestDisplaySource:
         m = WebMap()
         # The constructor accepts EPSG:4326 only (C13), so the "already in the display CRS" branch is
         # reached by moving the *data*, not the map.
-        dataset = dataset.to_crs(m.crs)
+        dataset = dataset.spatial.to_crs(m.crs)
 
         def _boom(*a, **k):  # pragma: no cover - only fires on regression
             raise AssertionError(
@@ -1277,7 +1277,7 @@ class TestDisplayRasterReprojection:
         m = WebMap()
         # The map's display CRS is fixed at 4326 (C13), so the identity branch is reached by putting the
         # *data* there first; object identity is what a reprojection could not preserve.
-        already = dataset.to_crs(m.crs)
+        already = dataset.spatial.to_crs(m.crs)
         assert m._to_display_raster(already) is already
 
     def test_a_dataset_in_another_crs_is_reprojected(self, dataset):

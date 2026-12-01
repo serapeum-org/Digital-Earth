@@ -30,7 +30,7 @@ def wrap_longitude(dataset: Any) -> Any:
     Returns:
         A new ``Dataset`` with longitudes in -180..180.
     """
-    return dataset.wrap_longitude()
+    return dataset.spatial.wrap_longitude()
 
 
 def add_cyclic_column(z: np.ndarray, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

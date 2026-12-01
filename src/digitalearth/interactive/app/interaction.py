@@ -153,10 +153,10 @@ class InteractionMixin(_MixinBase):
                     if self._needs_reproject(member)
                     else member
                 )
-                row, col = np.asarray(ds.nearest_cell(point))[0]
+                row, col = np.asarray(ds.cell.nearest_cell(point))[0]
                 arr = np.asarray(
-                    ds.read_array(band=band - 1)
-                )  # Dataset.read_array is 0-based
+                    ds.io.read_array(band=band - 1)
+                )  # Dataset.io.read_array is 0-based
                 row_i, col_i = int(row), int(col)
                 inside = 0 <= row_i < arr.shape[0] and 0 <= col_i < arr.shape[1]
                 series.append(float(arr[row_i, col_i]) if inside else np.nan)

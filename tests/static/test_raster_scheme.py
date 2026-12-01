@@ -31,7 +31,7 @@ def values(dataset) -> np.ndarray:
     Returns:
         The cell values the classifier sees.
     """
-    band = dataset.read_array(masked=True)
+    band = dataset.io.read_array(masked=True)
     return np.ma.compressed(band).astype(float)
 
 
@@ -348,7 +348,7 @@ class TestClassifiedRasterField:
             (a ``BoundaryNorm`` is asserted, so the test cannot pass with classification dropped), and the
             colour a masked cell is painted must be fully transparent — which is what "left blank" means.
         """
-        expected = int(np.ma.count_masked(dataset.read_array(masked=True)))
+        expected = int(np.ma.count_masked(dataset.io.read_array(masked=True)))
         with Map(crs=dataset.epsg) as m:
             m.field(dataset, scheme="equal_interval", k=4)
             image = m.ax.images[-1]
@@ -638,7 +638,7 @@ class TestCategoricalRasterField:
 
         path = str(tmp_path / "codes.tif")
         geo = GeoReference(top_left_corner=(10.0, 50.0), cell_size=0.1, epsg=4326)
-        Dataset.from_array(CODES.astype(np.int32), geo_ref=geo).to_file(path)
+        Dataset.from_array(CODES.astype(np.int32), geo_ref=geo).io.to_file(path)
         custom = ["#111111", "#222222", "#333333", "#444444"]
         with Map(crs=4326) as m:
             m.field(

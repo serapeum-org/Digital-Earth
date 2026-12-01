@@ -722,13 +722,13 @@ def _pinned_variable(data: PlottableData, variable: str | None) -> PlottableData
         # A mesh is narrowed by dropping the others rather than by pinning one: `_from_ugrid` draws the
         # first variable, so a single-variable mesh *is* the selection, and it keeps the variable's name,
         # units and standard name — which a pinned NetCDF subset cannot (review M4).
-        carried = list(data.data_variable_names)
+        carried = list(data.variable_names)
         if variable not in carried:
             raise ValueError(
                 f"variable={variable!r} is not in this MeshDataset, which carries {carried}"
             )
         others = [held for held in carried if held != variable]
-        return data.drop_variables(others) if others else data
+        return data.variables.drop_variables(others) if others else data
     if not isinstance(data, NetCDF):
         raise ValueError(
             f"variable={variable!r} selects a NetCDF or MeshDataset variable, but the input is a "
@@ -863,7 +863,7 @@ def _mesh_values_of(data: Any) -> tuple[Any, str]:
     """
     from digitalearth.base.sources import MeshSource, get_source
 
-    if not getattr(data, "data_variable_names", None):
+    if not getattr(data, "variable_names", None):
         return None, "node"
     source = get_source(data)
     if not isinstance(source, MeshSource):

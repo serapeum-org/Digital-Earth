@@ -128,7 +128,7 @@ class TestFromDataset:
         lat_axis, lon_axis = _texture_axes(*shape)
         lon, lat = lon_axis[cols], lat_axis[rows]
 
-        lonlat = dataset.to_crs(4326)
+        lonlat = dataset.spatial.to_crs(4326)
         src_lon, src_lat = (
             np.asarray(lonlat.x, dtype=float),
             np.asarray(lonlat.y, dtype=float),

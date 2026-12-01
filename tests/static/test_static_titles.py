@@ -47,7 +47,7 @@ def _raster(units):
         arr=np.array([[1.0, 2.0], [3.0, 4.0]]), geo_ref=GEO, no_data_value=-9999.0
     )
     if units is not None:
-        data.band_units = [units]
+        data.bands.band_units = [units]
     return data
 
 

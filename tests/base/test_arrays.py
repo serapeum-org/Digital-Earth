@@ -31,6 +31,11 @@ class _FakeDataset:
         self.no_data_value = no_data_value
         self.requested_band = None
 
+    @property
+    def io(self):
+        """The 0.83 ``ds.io`` read accessor; this stand-in is its own accessor."""
+        return self
+
     def read_array(self, band=0, masked=False):
         """Record the requested 0-based band index and return the stored array.
 
@@ -365,7 +370,7 @@ class TestReadMaskedBandOnPackedData:
             geo_ref=GeoReference(top_left_corner=(0, 0), cell_size=1.0, epsg=4326),
             no_data_value=-9999,
         )
-        ds.scale, ds.offset = [0.01], [1.5]
+        ds.bands.scale, ds.bands.offset = [0.01], [1.5]
         return ds
 
     def test_packed_nodata_cell_is_nan(self):
@@ -403,6 +408,6 @@ class TestReadMaskedBandOnPackedData:
         """
         ds = self._packed_dataset()
         expected = np.ma.filled(
-            ds.read_array(band=0, masked=True).astype("float64"), np.nan
+            ds.io.read_array(band=0, masked=True).astype("float64"), np.nan
         )
         np.testing.assert_array_equal(read_masked_band(ds, band=1), expected)

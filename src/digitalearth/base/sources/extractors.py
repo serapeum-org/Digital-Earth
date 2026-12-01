@@ -235,7 +235,7 @@ def get_stack(data: RasterLike, bands: Any, *, mask: bool = True) -> np.ndarray:
     layers = [
         read_masked_band(data, b)
         if mask
-        else np.asarray(data.read_array(band=b - 1), dtype="float64")
+        else np.asarray(data.io.read_array(band=b - 1), dtype="float64")
         for b in wanted
     ]
     return np.dstack(layers)
@@ -550,7 +550,7 @@ def _from_raster(
     """
     idx = band - 1
     z = read_masked_band(ds, band)
-    band_meta = _band_item(ds.band_metadata, idx) or {}
+    band_meta = _band_item(ds.bands.metadata, idx) or {}
     dataset_meta = getattr(ds, "metadata", None)
     grib = _grib_identity(ds, band_meta, idx)
     # Gate the GRIB_UNIT fallback on GRIB *detection*, not on the decoded identity being non-empty: a band that
@@ -559,7 +559,7 @@ def _from_raster(
         _unbracket(_attr(band_meta, "GRIB_UNIT")) if _is_grib(band_meta) else None
     )
     units = (
-        _band_item(ds.band_units, idx)
+        _band_item(ds.bands.band_units, idx)
         or _attr(band_meta, "units")
         or _attr(dataset_meta, "units")
         or grib_unit
@@ -721,10 +721,12 @@ def _netcdf_attributes(nc: Any, variable: str | None, pinned: bool) -> dict:
     # A subset's metadata holds no per-variable entry for the variable it already is, so the CF attributes
     # are read off the subset itself; without them the units and standard-name steps of the style matcher
     # cannot fire on the one input type they were written for.
-    attributes = dict(getattr(nc, "attrs", None) or {})
+    attributes = dict(getattr(nc, "global_attributes", None) or {})
     # `_variable_attributes` folds the container's resolved `unit` into "units"; a subset has no container
     # entry to read and carries the unit on its band instead (round-2 L2).
-    resolved = next(iter(getattr(nc, "band_units", None) or []), None)
+    resolved = next(
+        iter(getattr(getattr(nc, "bands", None), "band_units", None) or []), None
+    )
     if resolved and not _attr(attributes, "units"):
         attributes["units"] = resolved
     return attributes
@@ -941,7 +943,7 @@ def _from_ugrid(
             (*"Cannot create triangulation: no faces with 3 or more nodes."*); it is left in its own words
             because it describes the mesh's topology, which is pyramids' subject, not this layer's.
     """
-    carried = list(ug.data_variable_names)
+    carried = list(ug.variable_names)
     if variable is None:
         if not carried:
             raise ValueError("MeshDataset has no data variables to plot")
@@ -960,7 +962,7 @@ def _from_ugrid(
     mesh = ug.mesh
     triangles = np.asarray(mesh.fan_triangles)
     values = np.ma.filled(
-        np.ma.asarray(ug.masked_values(variable)).astype("float64"), np.nan
+        np.ma.asarray(ug.analysis.masked_values(variable)).astype("float64"), np.nan
     )
     expected = int(mesh.n_face) if location == "face" else int(mesh.n_node)
     values = _mesh_step(values, f"variable {variable!r}", band, expected)

@@ -114,7 +114,7 @@ class TestNeedsReproject:
             The case the integer rule gave up on: it warped such data to any CRS, including its own.
         """
         ortho = "+proj=ortho +lat_0=4.5 +lon_0=-75.3 +datum=WGS84"
-        warped = dataset.to_crs(ortho)
+        warped = dataset.spatial.to_crs(ortho)
         answers = (needs_reproject(warped, 4326), needs_reproject(warped, ortho))
         assert answers == (True, False), f"expected (True, False), got {answers}"
 

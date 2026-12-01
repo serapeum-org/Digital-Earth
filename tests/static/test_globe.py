@@ -534,7 +534,7 @@ class TestOffLimbDraw:
         def _broken(*_args, **_kwargs):
             raise RuntimeError("PROJ: proj_create: unrecognized format / unknown name")
 
-        monkeypatch.setattr(type(regional), "to_crs", _broken)
+        monkeypatch.setattr(type(regional.spatial), "to_crs", _broken)
         m = Map(
             crs=projections.orthographic(lon=-175, lat=15), globe=True, figsize=(4, 4)
         )
@@ -594,7 +594,7 @@ class TestOffLimbEveryLayerKind:
         Returns:
             Dataset: a 3-band regional raster.
         """
-        band = np.nan_to_num(regional.read_array(band=0)).astype("float32")
+        band = np.nan_to_num(regional.io.read_array(band=0)).astype("float32")
         return Dataset.from_array(
             np.stack([band, band * 0.5, band * 0.25]),
             geo_ref=GeoReference(geo=(4.0, 0.02, 0.0, 53.0, 0.0, -0.02), epsg=4326),
@@ -664,7 +664,7 @@ class TestOffLimbEveryLayerKind:
         paths = []
         for index in range(2):
             path = tmp_path / f"member{index}.tif"
-            regional.to_file(str(path))
+            regional.io.to_file(str(path))
             paths.append(str(path))
         collection = DatasetCollection.from_files(paths)
         hidden.spaghetti(collection)
@@ -856,7 +856,7 @@ class TestOffLimbEveryLayerKind:
         paths = []
         for index in range(2):
             path = tmp_path / f"visible{index}.tif"
-            regional.to_file(str(path))
+            regional.io.to_file(str(path))
             paths.append(str(path))
         visible.spaghetti(DatasetCollection.from_files(paths))
         members = [
