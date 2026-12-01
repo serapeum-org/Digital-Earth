@@ -490,6 +490,100 @@ def _reject_unsupported(backend: str, **passed: Any) -> None:
         )
 
 
+def _reject_scene_option(
+    backend: str, *, off_screen: bool | None, inline: str | None
+) -> None:
+    """Refuse a per-call scene kwarg a backend cannot honour — ``off_screen`` is 3-D-only, ``inline`` web-only.
+
+    These are scene-construction settings (#583), not draw capabilities, so they are checked here rather than
+    through :func:`_reject_unsupported`. ``None`` asks for nothing and is accepted on every backend; a
+    non-``None`` value is honoured only by its one backend and refused by name elsewhere, mirroring that
+    function's message so a caller learns which backend to pick.
+
+    Args:
+        backend: The canonical backend name ``quickmap`` resolved.
+        off_screen: The per-call ``off_screen=`` (honoured by ``backend="3d"``), or ``None``.
+        inline: The per-call ``inline=`` (honoured by ``backend="web"``), or ``None``.
+
+    Raises:
+        CapabilityError: when ``off_screen`` is set on a non-3-D backend, or ``inline`` on a non-web one, or
+            when ``off_screen`` is set to something other than a ``bool`` (validated here for parity with
+            ``inline``, which ``WebMap`` validates at construction).
+
+    Examples:
+        - ``inline=`` means nothing to the static tier, and saying so beats silently ignoring it:
+            ```python
+            >>> from digitalearth.api import _reject_scene_option
+            >>> try:
+            ...     _reject_scene_option("static", off_screen=None, inline="static")
+            ... except ValueError as error:
+            ...     print(str(error).split(";")[0])
+            inline= is not supported by backend='static'
+
+            ```
+        - Both left unset ask for nothing, so any backend accepts them:
+            ```python
+            >>> from digitalearth.api import _reject_scene_option
+            >>> _reject_scene_option("static", off_screen=None, inline=None) is None
+            True
+
+            ```
+    """
+    if off_screen is not None and backend != "3d":
+        raise CapabilityError(
+            f"off_screen= is not supported by backend={backend!r}; it is honoured by backend='3d' — "
+            "drop the argument, or pick that backend"
+        )
+    if off_screen is not None and not isinstance(off_screen, bool):
+        raise CapabilityError(
+            f"off_screen must be True, False or None; got {off_screen!r}"
+        )
+    if inline is not None and backend != "web":
+        raise CapabilityError(
+            f"inline= is not supported by backend={backend!r}; it is honoured by backend='web' — "
+            "drop the argument, or pick that backend"
+        )
+
+
+def _reject_scene_kw_conflict(
+    scene_kw: Mapping[str, Any] | None, *, off_screen: bool | None, inline: str | None
+) -> None:
+    """Refuse a scene kwarg given both first-class and inside ``scene_kw``, so neither is silently discarded.
+
+    The first-class ``off_screen=``/``inline=`` are promoted ``scene_kw`` entries (#583); :func:`_scene_of`
+    resolves a same-named ``scene_kw`` key over the promoted one, which would drop the first-class argument with
+    no diagnostic (review L1). A duplicate specification is a caller mistake, so it is refused by name — like
+    Python's own duplicate-keyword ``TypeError`` — rather than one silently winning.
+
+    Args:
+        scene_kw: The caller's scene-construction mapping, or ``None``.
+        off_screen: The first-class ``off_screen=`` (honoured by ``backend="3d"``), or ``None``.
+        inline: The first-class ``inline=`` (honoured by ``backend="web"``), or ``None``.
+
+    Raises:
+        CapabilityError: when a non-``None`` first-class value names a key also present in ``scene_kw``.
+
+    Examples:
+        - The same setting given twice is refused rather than one quietly winning:
+            ```python
+            >>> from digitalearth.api import _reject_scene_kw_conflict
+            >>> try:
+            ...     _reject_scene_kw_conflict({"off_screen": False}, off_screen=True, inline=None)
+            ... except ValueError as error:
+            ...     print(str(error).split(";")[0])
+            off_screen= was given both as a keyword and in scene_kw
+
+            ```
+    """
+    if not scene_kw:
+        return
+    for name, value in (("off_screen", off_screen), ("inline", inline)):
+        if value is not None and name in scene_kw:
+            raise CapabilityError(
+                f"{name}= was given both as a keyword and in scene_kw; give it once (drop one)"
+            )
+
+
 __all__ = [
     "quickmap",
     "quickplot",
@@ -1055,6 +1149,8 @@ def quickmap(
     colorbar: Any = _UNSET,
     backend: str = "static",
     scene_kw: Mapping[str, Any] | None = None,
+    off_screen: bool | None = None,
+    inline: str | None = None,
     **kwargs,
 ) -> Any:
     """Build a finished map from a single pyramids object in one call.
@@ -1132,6 +1228,15 @@ def quickmap(
             pixel height *and* an extrusion height, and the HoloViz tier sizes a Datashader canvas
             from ``width``/``height`` taken out of a builder's ``**opts``. Anything outside this
             mapping is the render's.
+        off_screen: First-class ``backend="3d"`` setting (#583): render without opening a window.
+            ``None`` (default) follows the ``three_d.off_screen`` option; ``True``/``False`` overrides it for
+            this call. Refused on any other backend. Equivalent to ``scene_kw={"off_screen": …}``, promoted so
+            a seam-only caller can pass it as a plain keyword — giving it **both** ways at once is refused rather
+            than one silently winning.
+        inline: First-class ``backend="web"`` setting (#583): how the map renders inline —
+            ``"static"`` serves the self-contained HTML map (no widget manager needed), ``"widget"`` the live
+            widget, ``"auto"`` decides per the stack. ``None`` (default) follows the ``web.inline`` option.
+            Refused on any other backend.
         **kwargs: Forwarded to the underlying draw method (e.g. ``cmap``, ``levels``, ``column``;
             ``z_exaggeration``/``height``/``size`` for ``backend="3d"``). ``column`` names a **polygon**
             fill on ``backend="static"``: point input there is a ``Map.points``, which sizes markers
@@ -1213,6 +1318,8 @@ def quickmap(
         coastlines=coastlines,
         colorbar=colorbar,
     )
+    _reject_scene_option(backend, off_screen=off_screen, inline=inline)
+    _reject_scene_kw_conflict(scene_kw, off_screen=off_screen, inline=inline)
     # Select the input before any backend is built: `variable=` is about which field is drawn, so it is
     # answered the same way for all four tiers.
     # Refuse first, then narrow: narrowing a mesh the chosen backend cannot draw is work thrown away,
@@ -1227,6 +1334,7 @@ def quickmap(
         return _quickmap_3d(
             data,
             scene_kw=scene_kw,
+            off_screen=off_screen,
             colorbar=colorbar,
             crs=None if crs is _UNSET else crs,
             domain=domain,
@@ -1248,6 +1356,7 @@ def quickmap(
         return _quickmap_web(
             data,
             scene_kw=scene_kw,
+            inline=inline,
             crs=crs,
             basemap=basemap,
             colorbar=colorbar,
@@ -1804,6 +1913,7 @@ def _quickmap_web(
     data: PlottableData,
     *,
     scene_kw: Mapping[str, Any] | None = None,
+    inline: str | None = None,
     crs: Any = _UNSET,
     basemap: bool | str | Any = False,
     colorbar: bool = True,
@@ -1850,6 +1960,7 @@ def _quickmap_web(
     from digitalearth.web import WebMap
 
     seeded = {} if crs is _UNSET else {"crs": crs}
+    seeded["inline"] = inline
     scene = _scene_of(WebMap, scene_kw, **seeded)
     family = _input_kind(data, "quickplot")
     if family == "mesh":
@@ -1965,6 +2076,7 @@ def _quickmap_3d(
     data: PlottableData,
     *,
     scene_kw: Mapping[str, Any] | None = None,
+    off_screen: bool | None = None,
     colorbar: bool = True,
     crs: Any = None,
     domain: Any = None,
@@ -2034,7 +2146,7 @@ def _quickmap_3d(
         crs = 3857
 
     # Constructed only after validation, so the error paths above leak no scene.
-    scene = _scene_of(Scene3D, scene_kw, crs=crs)
+    scene = _scene_of(Scene3D, scene_kw, crs=crs, off_screen=off_screen)
     if family == "mesh":
         _draw_mesh_3d(scene, data, kwargs)
     elif family == "raster":

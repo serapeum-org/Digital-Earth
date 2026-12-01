@@ -42,3 +42,65 @@ def test_set_option_rejects_an_invalid_value():
     """A value outside ``True``/``False``/``"auto"`` for the off-screen option is refused (#573)."""
     with pytest.raises(ValueError, match="off_screen"):
         digitalearth.set_option("three_d.off_screen", "sometimes")
+
+
+class TestEnvironmentDefaults:
+    """An environment variable seeds an option's default without importing digitalearth (#583)."""
+
+    def test_env_var_seeds_a_string_option(self, monkeypatch):
+        """DIGITALEARTH_WEB_INLINE seeds web.inline at (re)seed time, so a seam-only caller can choose it."""
+        from digitalearth.base.options import _reset_options
+
+        monkeypatch.setenv("DIGITALEARTH_WEB_INLINE", "static")
+        _reset_options()
+        assert digitalearth.get_option("web.inline") == "static"
+
+    def test_env_var_coerces_a_boolean_option_true(self, monkeypatch):
+        """A bool-valued option coerces its env string: DIGITALEARTH_THREE_D_OFF_SCREEN=true -> True."""
+        from digitalearth.base.options import _reset_options
+
+        monkeypatch.setenv("DIGITALEARTH_THREE_D_OFF_SCREEN", "true")
+        _reset_options()
+        assert digitalearth.get_option("three_d.off_screen") is True
+
+    def test_env_var_coerces_a_boolean_option_false(self, monkeypatch):
+        """The false spellings coerce to the bool False, not the truthy string ``"false"``."""
+        from digitalearth.base.options import _reset_options
+
+        monkeypatch.setenv("DIGITALEARTH_THREE_D_OFF_SCREEN", "false")
+        _reset_options()
+        assert digitalearth.get_option("three_d.off_screen") is False
+
+    def test_set_option_overrides_the_env_var(self, monkeypatch):
+        """set_option is the highest-priority lever: it wins over an env-seeded default (#583 scope)."""
+        from digitalearth.base.options import _reset_options
+
+        monkeypatch.setenv("DIGITALEARTH_WEB_INLINE", "static")
+        _reset_options()
+        digitalearth.set_option("web.inline", "widget")
+        assert digitalearth.get_option("web.inline") == "widget"
+
+    def test_invalid_env_value_is_ignored_with_a_warning(self, monkeypatch):
+        """An env value the option rejects is not applied; the default stands and a warning says so."""
+        from digitalearth.base.options import _reset_options
+
+        monkeypatch.setenv("DIGITALEARTH_WEB_INLINE", "nonsense")
+        with pytest.warns(UserWarning, match="DIGITALEARTH_WEB_INLINE"):
+            _reset_options()
+        assert digitalearth.get_option("web.inline") == "auto"
+
+    def test_env_var_auto_for_a_bool_option_seeds_the_string(self, monkeypatch):
+        """A non-bool-ish env value a bool option accepts (off_screen='auto') seeds the string unchanged."""
+        from digitalearth.base.options import _reset_options
+
+        monkeypatch.setenv("DIGITALEARTH_THREE_D_OFF_SCREEN", "auto")
+        _reset_options()
+        assert digitalearth.get_option("three_d.off_screen") == "auto"
+
+    def test_no_env_var_keeps_the_registry_default(self, monkeypatch):
+        """With the env var unset, the option falls back to its registered default."""
+        from digitalearth.base.options import _reset_options
+
+        monkeypatch.delenv("DIGITALEARTH_WEB_INLINE", raising=False)
+        _reset_options()
+        assert digitalearth.get_option("web.inline") == "auto"
