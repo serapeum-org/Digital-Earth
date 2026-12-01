@@ -44,7 +44,9 @@ def _fake_dataset(array, no_data_value):
             return values
         return np.ma.masked_equal(values, nodata)
 
-    return SimpleNamespace(no_data_value=no_data_value, read_array=read_array)
+    ns = SimpleNamespace(no_data_value=no_data_value, read_array=read_array)
+    ns.io = ns  # the 0.83 `ds.io` read accessor; the stand-in is its own accessor
+    return ns
 
 
 @pytest.fixture

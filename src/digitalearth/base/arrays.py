@@ -171,12 +171,14 @@ def read_masked_band(dataset: Any, band: int = DEFAULT_BAND) -> np.ndarray:
             ...     geo_ref=GeoReference(top_left_corner=(0, 0), cell_size=1.0, epsg=4326),
             ...     no_data_value=-9999,
             ... )
-            >>> ds.scale, ds.offset = [0.01], [1.5]
+            >>> ds.bands.scale, ds.bands.offset = [0.01], [1.5]
             >>> read_masked_band(ds, band=1).tolist()
             [[2.5, 3.5], [4.5, nan]]
 
             ```
     """
     idx = band - 1
-    values = np.ma.asarray(dataset.read_array(band=idx, masked=True)).astype("float64")
+    values = np.ma.asarray(dataset.io.read_array(band=idx, masked=True)).astype(
+        "float64"
+    )
     return np.ma.filled(values, np.nan)

@@ -207,6 +207,11 @@ class TestDrawAOI:
         captured = {}
 
         class _FakeDS:
+            @property
+            def spatial(self):
+                """Return self as the 0.83 ``ds.spatial`` accessor."""
+                return self
+
             def crop(self, *, bbox, epsg):
                 captured["bbox"] = bbox
                 captured["epsg"] = epsg

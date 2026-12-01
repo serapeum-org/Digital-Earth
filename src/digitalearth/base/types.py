@@ -53,6 +53,11 @@ class RasterLike(Protocol):
         ...
 
     @property
+    def io(self) -> Any:
+        """The pyramids 0.83 I/O engine accessor (``read_array``, ``to_file``, ``to_xyz`` …)."""
+        ...
+
+    @property
     def band_count(self) -> int:
         """How many bands the raster holds."""
         ...

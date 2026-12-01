@@ -364,7 +364,9 @@ def reproject(dataset: Any, crs: Any) -> Any:
             ```
     """
     try:
-        warped = dataset.to_crs(crs)
+        warped = (dataset.spatial if hasattr(dataset, "spatial") else dataset).to_crs(
+            crs
+        )
     except RuntimeError as error:
         if _POINTS_FAILED.search(str(error)):
             raise OffLimbError(

@@ -148,7 +148,7 @@ jobs:
           prerelease-type: ${{ inputs.prerelease_type }}
           draft: ${{ inputs.draft }}
           package-manager: pixi
-          package-manager-version: v0.73.0
+          package-manager-version: v0.84.2
           install-groups: "dev"
 
       - name: Update lockfile after version bump

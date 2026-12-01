@@ -897,7 +897,7 @@ def draw_grid_points(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         OffLimbError: when the data lies entirely outside what the display CRS shows.
     """
     opts = drawing_style(scene, layer)
-    xyz = scene._reproject(data).to_xyz()
+    xyz = scene._reproject(data).io.to_xyz()
     opts.setdefault("add_colorbar", False)  # the Scene owns the aggregated colorbar
     # This folds the `size` channel onto the constructor keyword cleopatra takes.
     plot_style = relocate_flat_style(opts, folds_marker_size=True)
@@ -941,7 +941,7 @@ def draw_grid_cells(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     # which returns the same one-polygon-per-cell footprints (no value column), as a FeatureCollection.
     polygons = [
         np.asarray(g.exterior.coords)
-        for g in ds.to_geodataframe(geometry="polygon", values=False).geometry
+        for g in ds.vector.to_geodataframe(geometry="polygon", values=False).geometry
     ]
     # 1-based band, nodata -> NaN (shared helper)
     values = read_masked_band(ds, layer.symbology.props["band"]).ravel()
@@ -2765,7 +2765,7 @@ class VectorMixin(_MixinBase):
                 since there is nothing to contour.
         """
         if isinstance(data, Dataset):
-            xyz = self._reproject(data).to_xyz()
+            xyz = self._reproject(data).io.to_xyz()
             return (
                 xyz.iloc[:, 0].to_numpy(),
                 xyz.iloc[:, 1].to_numpy(),

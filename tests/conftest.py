@@ -116,7 +116,7 @@ def _grib_like_dataset(
                 "GRIB_DISCIPLINE": "0",
             }
         per_band.append(message)
-    grid.band_metadata = per_band
+    grid.bands.metadata = per_band
     return grid
 
 
@@ -145,7 +145,7 @@ def grib_dataset_unitonly() -> Dataset:
     grid = Dataset.from_array(
         np.arange(12, dtype="float32").reshape(3, 4), geo_ref=reference
     )
-    grid.band_metadata = [{"GRIB_UNIT": "[K]"}]
+    grid.bands.metadata = [{"GRIB_UNIT": "[K]"}]
     return grid
 
 

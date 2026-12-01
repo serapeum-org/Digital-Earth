@@ -185,7 +185,7 @@ class TestRgb:
                 "to_crs must not run for data already in the display CRS"
             )
 
-        monkeypatch.setattr(type(mercator), "to_crs", _boom)
+        monkeypatch.setattr(type(mercator.spatial), "to_crs", _boom)
         m.rgb(mercator, bands=(1, 1, 1))
         assert isinstance(m.layers[0], hv.RGB)
 
@@ -193,13 +193,13 @@ class TestRgb:
         """An off-CRS rgb input must be reprojected exactly once (H1 — no double / no missed warp)."""
         assert dataset.epsg != 3857, "fixture must start off the display CRS"
         calls = {"n": 0}
-        real_to_crs = type(dataset).to_crs
+        real_to_crs = type(dataset.spatial).to_crs
 
         def _counting_to_crs(self, *a, **k):
             calls["n"] += 1
             return real_to_crs(self, *a, **k)
 
-        monkeypatch.setattr(type(dataset), "to_crs", _counting_to_crs)
+        monkeypatch.setattr(type(dataset.spatial), "to_crs", _counting_to_crs)
         m.rgb(dataset, bands=(1, 1, 1))
         assert calls["n"] == 1, (
             f"rgb() must warp the dataset exactly once, warped {calls['n']}x"

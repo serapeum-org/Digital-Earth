@@ -28,6 +28,16 @@ class _FakeCOG:
         self.read_calls = []
         self.preview_calls = []
 
+    @property
+    def io(self):
+        """Return self as the 0.83 ``ds.io`` accessor."""
+        return self
+
+    @property
+    def cog(self):
+        """Return self as the 0.83 ``ds.cog`` accessor."""
+        return self
+
     def preview(self, *, max_size=1024, band=1):
         self.preview_calls.append(max_size)
         return np.random.default_rng(0).random((max_size, max_size))

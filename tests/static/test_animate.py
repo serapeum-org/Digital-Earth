@@ -140,7 +140,7 @@ class TestAnimateOffLimb:
             of the ramp — visually the same bug the frozen-stretch work exists to prevent.
         """
         values = np.concatenate(
-            [frame.read_array(band=0).ravel() for frame in regional_stack]
+            [frame.io.read_array(band=0).ravel() for frame in regional_stack]
         )
         m = Map(crs=4326, globe=True, figsize=(4, 4))
         views = [
@@ -184,7 +184,7 @@ class TestAnimateOffLimb:
 
         stack = []
         for frame in regional_stack:
-            band = np.nan_to_num(frame.read_array(band=0)).astype("float32")
+            band = np.nan_to_num(frame.io.read_array(band=0)).astype("float32")
             stack.append(
                 Dataset.from_array(
                     np.stack([band, band * 0.5, band * 0.25]),
@@ -210,7 +210,7 @@ class TestAnimateOffLimb:
         opts = {}
         m._resolve_animation_clim(regional_stack, opts)
         values = np.concatenate(
-            [frame.read_array(band=0).ravel() for frame in regional_stack]
+            [frame.io.read_array(band=0).ravel() for frame in regional_stack]
         )
         assert opts["vmin"] == pytest.approx(float(np.nanmin(values)), rel=1e-3), (
             f"vmin should be the stack's own minimum, not a placeholder: {opts}"
@@ -243,7 +243,7 @@ class TestAnimateDatasetCollection:
                     geo=(58.2, 0.05, 0.0, 46.8, 0.0, -0.05), epsg=4326
                 ),
                 no_data_value=-9999.0,
-            ).to_file(str(path))
+            ).io.to_file(str(path))
             paths.append(str(path))
         return DatasetCollection.from_files(paths)
 
@@ -479,6 +479,7 @@ class TestAnimate:
             no_data_value=[None],
             epsg=4326,
         )
+        ds.io = ds  # the 0.83 `ds.io` read accessor; the stand-in is its own accessor
         assert Map(crs=4326)._stack_clim([ds]) == (1.0, 4.0)
 
     def test_stack_clim_all_nodata_falls_back(self):
@@ -492,6 +493,7 @@ class TestAnimate:
             no_data_value=[-9999.0],
             epsg=4326,
         )
+        ds.io = ds  # the 0.83 `ds.io` read accessor; the stand-in is its own accessor
         assert Map(crs=4326)._stack_clim([ds]) == (0.0, 1.0)
 
     def test_a_constant_stack_gets_a_range_with_width(self):
@@ -512,6 +514,7 @@ class TestAnimate:
             no_data_value=[None],
             epsg=4326,
         )
+        ds.io = ds  # the 0.83 `ds.io` read accessor; the stand-in is its own accessor
         low, high = Map(crs=4326)._stack_clim([ds, ds, ds])
         assert high > low, f"a constant stack must have a span, got ({low}, {high})"
         assert (low, high) == (7.0, 8.0), (
@@ -538,6 +541,7 @@ class TestAnimate:
             no_data_value=[None],
             epsg=4326,
         )
+        ds.io = ds  # the 0.83 `ds.io` read accessor; the stand-in is its own accessor
         opts = {"band": 1}
         Map(crs=4326)._resolve_animation_clim([ds, ds], opts)
         assert opts["vmax"] - opts["vmin"] > 0.0, (
@@ -562,6 +566,7 @@ class TestAnimate:
             no_data_value=[None],
             epsg=4326,
         )
+        ds.io = ds  # the 0.83 `ds.io` read accessor; the stand-in is its own accessor
         opts = {"band": 1, "vmin": 0.0}
         Map(crs=4326)._resolve_animation_clim([ds, ds], opts)
         assert opts["vmin"] == 0.0, (
@@ -588,6 +593,7 @@ class TestAnimate:
             no_data_value=[None],
             epsg=4326,
         )
+        ds.io = ds  # the 0.83 `ds.io` read accessor; the stand-in is its own accessor
         low, high = Map(crs=4326)._stack_clim([ds, ds])
         assert high > low, (
             f"a constant 1e20 stack must still widen, got ({low!r}, {high!r})"

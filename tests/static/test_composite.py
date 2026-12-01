@@ -15,7 +15,7 @@ def rgb_dataset(dataset):
     Returns:
         Dataset: a 3-band pyramids Dataset in the acc4000 CRS.
     """
-    base = np.nan_to_num(dataset.read_array(band=0).astype("float32"))
+    base = np.nan_to_num(dataset.io.read_array(band=0).astype("float32"))
     arr3 = np.stack([base, base * 0.5, base * 0.25])  # (3, rows, cols)
     return Dataset.from_array(
         arr=arr3, geo_ref=GeoReference(geo=dataset.geotransform, epsg=dataset.epsg)

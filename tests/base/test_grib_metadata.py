@@ -134,7 +134,7 @@ class TestGribCacheInvalidation:
         first = get_source(grib_dataset)
         assert first.metadata("element") == "TMP"
         assert first.units == "C"
-        grib_dataset.band_metadata = [
+        grib_dataset.bands.metadata = [
             {
                 "GRIB_ELEMENT": "PRES",
                 "GRIB_SHORT_NAME": "0-SFC",

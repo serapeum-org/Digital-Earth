@@ -266,7 +266,7 @@ def _netcdf_with_identity(standard_name, units, variable="var123"):
         attrs["standard_name"] = standard_name
     if units is not None:
         attrs["units"] = units
-    nc.set_variable(variable, band, attrs=attrs)
+    nc.variables.set(variable, band, attrs=attrs)
     return nc
 
 

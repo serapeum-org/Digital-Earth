@@ -46,7 +46,7 @@ def _write_labelled(directory: Path, name: str, geo: tuple) -> Path:
     Dataset.from_array(
         arr=(columns + 10 * rows).astype("float64"),
         geo_ref=GeoReference(geo=geo, epsg=3857),
-    ).to_file(str(path))
+    ).io.to_file(str(path))
     return path
 
 
@@ -68,7 +68,36 @@ def _axis(name: str = "x") -> DimensionInfo:
     return DimensionInfo(np.array([0.0]), name)
 
 
-class _WindowedReader:
+class _AccessorMirror:
+    """Expose the pyramids 0.83 engine accessors (``io``/``cog``/``bands``/``spatial``) as ``self``.
+
+    The 0.83 ``Dataset`` routes ``read_array`` through ``ds.io``, ``read_part`` through ``ds.cog`` and
+    ``scale``/``offset`` through ``ds.bands``. A flat-method stand-in satisfies those accessor calls by
+    returning itself, so its own ``read_array``/``read_part``/``scale`` answer the look-up.
+    """
+
+    @property
+    def io(self):
+        """Return self as the ``ds.io`` accessor."""
+        return self
+
+    @property
+    def cog(self):
+        """Return self as the ``ds.cog`` accessor."""
+        return self
+
+    @property
+    def bands(self):
+        """Return self as the ``ds.bands`` accessor."""
+        return self
+
+    @property
+    def spatial(self):
+        """Return self as the ``ds.spatial`` accessor."""
+        return self
+
+
+class _WindowedReader(_AccessorMirror):
     """A windowable stand-in that declares no CRS and, unless given one, no geotransform.
 
     A `Dataset` on disk always has both, so the arms of `_windowed` that handle their absence cannot be reached
@@ -1202,7 +1231,7 @@ class TestAWindowThatMissesTheSource:
     class _Missing(Exception):
         """Stands in for pyramids' out-of-bounds report, which this module matches by name."""
 
-    class _OffRaster:
+    class _OffRaster(_AccessorMirror):
         """A raster whose every windowed read reports the window as out of bounds."""
 
         epsg = 4326
@@ -1233,7 +1262,7 @@ class TestAWindowThatMissesTheSource:
             """
             raise _out_of_bounds()
 
-    class _Broken:
+    class _Broken(_AccessorMirror):
         """A raster whose reads fail for a reason that has nothing to do with the window."""
 
         epsg = 4326
@@ -1288,7 +1317,7 @@ class TestAWindowThatMissesTheSource:
             canvas instead of a traceback (review M2).
         """
 
-        class _Broken:
+        class _Broken(_AccessorMirror):
             """A windowable reader whose read raises the commonest indexing error there is."""
 
             bbox = (0.0, 0.0, 8.0, 8.0)
@@ -1373,7 +1402,7 @@ class TestAWindowThatMissesTheSource:
 class TestMaskingAWindowedRead:
     """What a decimated read calls missing, where pyramids cannot mask it (#297)."""
 
-    class _Packed:
+    class _Packed(_AccessorMirror):
         """A raster whose band is packed, so its sentinel unpacks to an ordinary-looking number."""
 
         epsg = 4326
@@ -1578,7 +1607,7 @@ class TestTheExtentFallbackThroughTheReadItself:
     own extent handed to `read_part`.
     """
 
-    class _LegacyRecording:
+    class _LegacyRecording(_AccessorMirror):
         """A windowing raster that declares only `bbox` and records the window it is asked for."""
 
         epsg = 4326

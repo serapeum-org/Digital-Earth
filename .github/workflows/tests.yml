@@ -40,7 +40,7 @@ jobs:
           environments: ${{ matrix.environment }}
           activate-environment: ${{ matrix.environment }}
           cache: true
-          version: v0.73.0
+          version: v0.84.2
 
       - name: Run main tests
         run: |
@@ -86,7 +86,7 @@ jobs:
           environments: dev
           activate-environment: dev
           cache: true
-          version: v0.73.0
+          version: v0.84.2
 
       # The three ruff gates run as separate steps rather than through the aggregate `lint` task, because
       # pixi's `depends-on` stops at the first failing subtask: a formatting slip would hide the import-order
@@ -175,7 +175,7 @@ jobs:
           environments: dev
           activate-environment: dev
           cache: true
-          version: v0.73.0
+          version: v0.84.2
 
       - name: Compare the rendered figures against the baselines
         # The summary + results path are a CI-only delta appended to the task rather than baked into it:
@@ -224,7 +224,7 @@ jobs:
           environments: dev
           activate-environment: dev
           cache: true
-          version: v0.73.0
+          version: v0.84.2
 
       - name: Check the notebooks render
         # The gallery skip-list is declared once, as the `notebooks` task's ignore-globs. The pre-commit
@@ -250,7 +250,7 @@ jobs:
           environments: viz3d
           activate-environment: viz3d
           cache: true
-          version: v0.73.0
+          version: v0.84.2
 
       # PyVista renders off-screen through VTK's OpenGL, which still needs a display + a GL driver even when
       # off_screen=True (without one VTK segfaults). Install a virtual framebuffer and Mesa's software GL, then
@@ -389,7 +389,7 @@ jobs:
           environments: viz3d
           activate-environment: viz3d
           cache: true
-          version: v0.73.0
+          version: v0.84.2
 
       - name: Install a virtual framebuffer + software OpenGL
         run: |
@@ -449,7 +449,7 @@ jobs:
           environments: photoreal
           activate-environment: photoreal
           cache: true
-          version: v0.73.0
+          version: v0.84.2
 
       - name: Install a virtual framebuffer + software OpenGL
         run: |
@@ -483,7 +483,7 @@ jobs:
           environments: photoreal
           activate-environment: photoreal
           cache: true
-          version: v0.73.0
+          version: v0.84.2
 
       - name: Install a virtual framebuffer + software OpenGL + the LLVM runtime
         run: |
@@ -521,7 +521,7 @@ jobs:
           environments: interactive
           activate-environment: interactive
           cache: true
-          version: v0.73.0
+          version: v0.84.2
 
       - name: Run interactive tier tests
         # `test-interactive` = pytest tests/interactive tests/base/test_renderer_conformance.py
@@ -557,7 +557,7 @@ jobs:
           environments: interactive
           activate-environment: interactive
           cache: true
-          version: v0.73.0
+          version: v0.84.2
 
       - name: Check the interactive notebooks render
         run: |
@@ -583,7 +583,7 @@ jobs:
           environments: web
           activate-environment: web
           cache: true
-          version: v0.73.0
+          version: v0.84.2
 
       - name: Run web tier tests
         # `test-web` = pytest tests/test_web_*.py --cov=src/digitalearth --cov-report=xml.
@@ -620,7 +620,7 @@ jobs:
           environments: all
           activate-environment: all
           cache: true
-          version: v0.73.0
+          version: v0.84.2
 
       - name: Run the cross-backend checks
         # PyVista needs a display even to construct a Scene3D, so this runs under xvfb like tests-3d does.
@@ -653,7 +653,7 @@ jobs:
           environments: web
           activate-environment: web
           cache: true
-          version: v0.73.0
+          version: v0.84.2
 
       - name: Check the web notebooks render
         run: |
@@ -677,7 +677,7 @@ jobs:
           environments: web
           activate-environment: web
           cache: true
-          version: v0.73.0
+          version: v0.84.2
 
       - name: Install Playwright + Chromium
         # Pin a bounded range so the smoke test is reproducible — an unpinned install pulls whatever ships that

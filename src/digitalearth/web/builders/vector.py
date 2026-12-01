@@ -307,7 +307,7 @@ class _ContourLevels:
             every, base = None, 0.0
         else:
             every, base = self.spacing.spacing, self.spacing.base
-        return dataset.contour(
+        return dataset.vector.contour(
             interval=every,
             fixed_levels=None if self.fixed is None else list(self.fixed),
             base=base,

@@ -183,7 +183,7 @@ def _windowable(scene: Any, data: Any) -> Any:
     """
     if not scene._needs_reproject(data):
         return data
-    warped_view = getattr(data, "warped_view", None)
+    warped_view = getattr(getattr(data, "spatial", None), "warped_view", None)
     return None if warped_view is None else warped_view(scene.crs)
 
 
@@ -252,7 +252,7 @@ def _band_identity(data: Any, band: int) -> tuple[str, str | None]:
         exactly what the full read answers for one.
     """
     names = list(getattr(data, "band_names", None) or [])
-    units = list(getattr(data, "band_units", None) or [])
+    units = list(getattr(getattr(data, "bands", None), "band_units", None) or [])
     variable = names[band - 1] if 1 <= band <= len(names) else ""
     unit = units[band - 1] if 1 <= band <= len(units) else None
     return str(variable or ""), str(unit) if unit else None
@@ -1920,7 +1920,7 @@ class RasterMixin(_MixinBase):
                 >>> from pyramids.dataset import Dataset, GeoReference
                 >>> from digitalearth.static import Map
                 >>> ds = Dataset.read_file("examples/data/acc4000.tif")
-                >>> base = np.nan_to_num(ds.read_array(band=0).astype("float32"))
+                >>> base = np.nan_to_num(ds.io.read_array(band=0).astype("float32"))
                 >>> rgb = Dataset.from_array(arr=np.stack([base, base, base]),
                 ...                          geo_ref=GeoReference(geo=ds.geotransform, epsg=ds.epsg))
                 >>> m = Map(crs=rgb.epsg)
@@ -1939,7 +1939,7 @@ class RasterMixin(_MixinBase):
                 >>> from pyramids.dataset import Dataset, GeoReference
                 >>> from digitalearth.static import Map
                 >>> ds = Dataset.read_file("examples/data/acc4000.tif")
-                >>> base = np.nan_to_num(ds.read_array(band=0).astype("float32"))
+                >>> base = np.nan_to_num(ds.io.read_array(band=0).astype("float32"))
                 >>> rgb = Dataset.from_array(arr=np.stack([base, base, base]),
                 ...                          geo_ref=GeoReference(geo=ds.geotransform, epsg=ds.epsg))
                 >>> m = Map(crs=rgb.epsg)
@@ -2071,7 +2071,7 @@ class RasterMixin(_MixinBase):
                 >>> from pyramids.dataset import Dataset, GeoReference
                 >>> from digitalearth.static import Map
                 >>> ds = Dataset.read_file("examples/data/acc4000.tif")
-                >>> base = np.nan_to_num(ds.read_array(band=0).astype("float32"))
+                >>> base = np.nan_to_num(ds.io.read_array(band=0).astype("float32"))
                 >>> hsv = Dataset.from_array(arr=np.stack([base, base * 0.5, base * 0.25]),
                 ...                          geo_ref=GeoReference(geo=ds.geotransform, epsg=ds.epsg))
                 >>> m = Map(crs=hsv.epsg)
@@ -2089,7 +2089,7 @@ class RasterMixin(_MixinBase):
                 >>> from pyramids.dataset import Dataset, GeoReference
                 >>> from digitalearth.static import Map
                 >>> ds = Dataset.read_file("examples/data/acc4000.tif")
-                >>> base = np.nan_to_num(ds.read_array(band=0).astype("float32"))
+                >>> base = np.nan_to_num(ds.io.read_array(band=0).astype("float32"))
                 >>> hsv = Dataset.from_array(arr=np.stack([base, base * 0.5, base * 0.25]),
                 ...                          geo_ref=GeoReference(geo=ds.geotransform, epsg=ds.epsg))
                 >>> m = Map(crs=hsv.epsg)

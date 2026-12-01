@@ -735,7 +735,7 @@ class ThreeDMixin(_MixinBase):
             )
         destination = _destination(tiles_path, "xyz", caller, named="tiles_path=")
         lowest, highest = _zoom_range(_lonlat_bounds(opened), opened, zooms, caller)
-        opened.to_terrain_rgb(
+        opened.io.to_terrain_rgb(
             destination,
             encoding=encoding,
             tiles=True,

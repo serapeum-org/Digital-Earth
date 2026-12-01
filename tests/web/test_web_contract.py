@@ -40,6 +40,40 @@ RASTER_PATH = "examples/data/acc4000.tif"
 VECTOR_PATH = "tests/data/points.geojson"
 
 
+def _two_level_contour_raster(recorded=None):
+    """A raster stand-in whose ``vector.contour`` traces two levels, for the contour-legend checks.
+
+    Args:
+        recorded: A dict the contour request is copied into (for the tests that assert on it), or ``None``
+            to record nothing.
+
+    Returns:
+        An object answering ``ds.vector.contour(**kwargs)`` with two ``level``-carrying contour lines.
+    """
+    import geopandas as gpd
+    from shapely.geometry import LineString
+
+    class _FakeContourRaster:
+        """The double returned in place of ``WebMap._display_raster_or_skip``."""
+
+        @property
+        def vector(self):
+            """Return self as the 0.83 ``ds.vector`` accessor."""
+            return self
+
+        def contour(self, **kwargs):
+            """Record the trace request when a sink was given, and return two contour lines."""
+            if recorded is not None:
+                recorded.update(kwargs)
+            return gpd.GeoDataFrame(
+                {"level": [960.0, 1000.0]},
+                geometry=[LineString([(0, 0), (1, 1)]), LineString([(0, 1), (1, 2)])],
+                crs=DISPLAY_CRS,
+            )
+
+    return _FakeContourRaster()
+
+
 def _source(variable: str) -> Source:
     """Build a minimal display-CRS source whose variable drives the autostyle lookup.
 
@@ -498,26 +532,11 @@ class TestC6LevelsAndUnitsAreConsumed:
             column name the builder derived; the argument corrects only the unit.
         """
         pytest.importorskip("maplibre")
-        gpd = pytest.importorskip("geopandas")
-        from shapely.geometry import LineString
-
-        class FakeRaster:
-            """A raster that traces two levels, enough for a continuous key."""
-
-            @staticmethod
-            def contour(**kwargs):
-                """Return two contours carrying their level."""
-                return gpd.GeoDataFrame(
-                    {"level": [960.0, 1000.0]},
-                    geometry=[
-                        LineString([(0, 0), (1, 1)]),
-                        LineString([(0, 1), (1, 2)]),
-                    ],
-                    crs=DISPLAY_CRS,
-                )
+        pytest.importorskip("geopandas")
+        fake = _two_level_contour_raster()
 
         monkeypatch.setattr(
-            WebMap, "_display_raster_or_skip", lambda self, dataset, layer: FakeRaster()
+            WebMap, "_display_raster_or_skip", lambda self, dataset, layer: fake
         )
         monkeypatch.setattr(
             WebMap, "_to_display_source", lambda self, data, band=1: _source("msl")
@@ -535,29 +554,12 @@ class TestC6LevelsAndUnitsAreConsumed:
             monkeypatch: pytest's patcher, standing in for pyramids' contour tracer.
         """
         pytest.importorskip("maplibre")
-        gpd = pytest.importorskip("geopandas")
-        from shapely.geometry import LineString
-
+        pytest.importorskip("geopandas")
         recorded = {}
-
-        class FakeRaster:
-            """A raster whose only job is to record how it was asked to contour."""
-
-            @staticmethod
-            def contour(**kwargs):
-                """Record the trace request and hand back one drawable contour."""
-                recorded.update(kwargs)
-                return gpd.GeoDataFrame(
-                    {"level": [960.0, 1000.0]},
-                    geometry=[
-                        LineString([(0, 0), (1, 1)]),
-                        LineString([(0, 1), (1, 2)]),
-                    ],
-                    crs=DISPLAY_CRS,
-                )
+        fake = _two_level_contour_raster(recorded)
 
         monkeypatch.setattr(
-            WebMap, "_display_raster_or_skip", lambda self, dataset, layer: FakeRaster()
+            WebMap, "_display_raster_or_skip", lambda self, dataset, layer: fake
         )
         monkeypatch.setattr(
             WebMap, "_to_display_source", lambda self, data, band=1: _source("msl")
@@ -573,26 +575,11 @@ class TestC6LevelsAndUnitsAreConsumed:
             monkeypatch: pytest's patcher, standing in for pyramids' contour tracer.
         """
         pytest.importorskip("maplibre")
-        gpd = pytest.importorskip("geopandas")
-        from shapely.geometry import LineString
-
-        class FakeRaster:
-            """A raster that traces two levels, enough for a continuous key."""
-
-            @staticmethod
-            def contour(**kwargs):
-                """Return two contours carrying their level."""
-                return gpd.GeoDataFrame(
-                    {"level": [960.0, 1000.0]},
-                    geometry=[
-                        LineString([(0, 0), (1, 1)]),
-                        LineString([(0, 1), (1, 2)]),
-                    ],
-                    crs=DISPLAY_CRS,
-                )
+        pytest.importorskip("geopandas")
+        fake = _two_level_contour_raster()
 
         monkeypatch.setattr(
-            WebMap, "_display_raster_or_skip", lambda self, dataset, layer: FakeRaster()
+            WebMap, "_display_raster_or_skip", lambda self, dataset, layer: fake
         )
         monkeypatch.setattr(
             WebMap, "_to_display_source", lambda self, data, band=1: _source("msl")
