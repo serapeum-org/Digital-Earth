@@ -18,7 +18,6 @@ pv = pytest.importorskip("pyvista")
 
 from digitalearth.three_d import Scene3D  # noqa: E402
 from digitalearth.three_d.app.panels import grid  # noqa: E402
-from digitalearth.three_d.builders.mesh import GltfAsset, _open_gltf  # noqa: E402
 
 #: The two material colours the model is written with, rounded as VTK reads them back. Proving both survive the
 #: import is what distinguishes :meth:`Plotter.import_gltf` (keeps materials) from :func:`pyvista.read` (drops
@@ -77,11 +76,6 @@ def _part_colors(scene: Scene3D, layer_id: str) -> set:
             tuple(round(channel, 2) for channel in prop.GetProperty().GetColor())
         )
     return colors
-
-
-def test_the_gltf_scheme_resolves_to_the_path_it_names():
-    """The ``gltf:`` resolver hands back the path, keeping a Windows drive letter past the first colon."""
-    assert _open_gltf("gltf:C:/models/city.glb") == GltfAsset("C:/models/city.glb")
 
 
 def test_import_gltf_registers_one_layer(gltf_model):

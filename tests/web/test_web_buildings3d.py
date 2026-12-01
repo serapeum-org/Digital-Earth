@@ -102,17 +102,19 @@ def test_buildings_flat_colour_overrides_the_surface_type_default():
 
 def test_buildings_rejects_colour_together_with_column():
     """Asking for both a flat colour and a categorical column is a clear error."""
+    web_map, surfaces = WebMap(), _semantic_city_gdf()
     with pytest.raises(
         ValueError, match="either a flat color= or a categorical column="
     ):
-        WebMap().buildings(_semantic_city_gdf(), column="surface_type", color="tan")
+        web_map.buildings(surfaces, column="surface_type", color="tan")
 
 
 def test_buildings_refuses_a_model_with_no_surface():
     """A points-only collection has no polygon surface to triangulate, and says so."""
+    web_map = WebMap()
     points = gpd.GeoDataFrame(geometry=[Point(4.0, 52.0)], crs=4326)
     with pytest.raises(ValueError, match="no Polygon surface to draw"):
-        WebMap().buildings(points)
+        web_map.buildings(points)
 
 
 def test_buildings_anchors_the_frame_at_the_reprojected_centroid():
