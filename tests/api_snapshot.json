@@ -43,6 +43,7 @@
         "coastlines",
         "custom:pyvista",
         "extrusion",
+        "gltf",
         "graticule",
         "isosurface",
         "labels",
@@ -259,6 +260,7 @@
       ],
       "kinds": [
         "basemap",
+        "buildings",
         "choropleth",
         "clusters",
         "contours",

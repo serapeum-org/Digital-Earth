@@ -643,7 +643,7 @@ notebook = { features = ["notebook"], solve-group = "default" }
 docs = { features = ["docs", "3d", "interactive", "web"], solve-group = "docs" }
 # 3D tier (PyVista). Uses the `3d` feature that pixi derives from the `[3d]` optional-dependencies extra.
 # Separate solve-group so VTK stays out of the lean default/dev envs. Run: pixi run -e viz3d test-3d
-viz3d = { features = ["dev", "3d"], solve-group = "viz3d" }
+viz3d = { features = ["dev", "3d", "citymodels"], solve-group = "viz3d" }
 # Interactive tier (HoloViz). Uses the `interactive` feature pixi derives from the `[interactive]` extra.
 # Separate solve-group so geoviews/datashader/panel stay out of default/dev. Run: pixi run -e interactive test-interactive
 interactive = { features = ["dev", "interactive"], solve-group = "interactive" }
@@ -673,6 +673,13 @@ python = "3.11.*"
 python = "3.12.*"
 [tool.pixi.feature.py313.dependencies]
 python = "3.13.*"
+
+# `pyramids-citymodels` is NOT a runtime dependency of digitalearth: it is the upstream file-format driver that
+# reads CityGML / CityJSON / 3D Tiles into a pyramids `FeatureCollection`, which the 3-D tier then renders via
+# `Scene3D.buildings()`. It is installed only in the `viz3d` env so the city-model example notebook can read a
+# real file end to end (CM-4); the package consumes the generic pyramids object, never this driver directly.
+[tool.pixi.feature.citymodels.pypi-dependencies]
+pyramids-citymodels = ">=0.4.0"
 
 [tool.pixi.dependencies]
 # Cap Python below 3.14 for the unpinned envs (default/dev/docs/notebook): it is outside the supported range

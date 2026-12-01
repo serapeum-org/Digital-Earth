@@ -620,6 +620,7 @@ CONTRACT_CARVE_OUTS = {
     "digitalearth.three_d.builders.flat:FlatMixin.polygons": _THREE_D_ACTOR,
     "digitalearth.three_d.builders.flat:FlatMixin.choropleth": _THREE_D_ACTOR,
     "digitalearth.three_d.builders.mesh:MeshMixin.trimesh": _THREE_D_ACTOR,
+    "digitalearth.three_d.builders.mesh:MeshMixin.import_gltf": _THREE_D_ACTOR,
     "digitalearth.three_d.decoration.decoration:DecorationMixin.coastlines": _THREE_D_ACTOR,
     "digitalearth.three_d.decoration.decoration:DecorationMixin.borders": _THREE_D_ACTOR,
     "digitalearth.three_d.decoration.decoration:DecorationMixin.land": _THREE_D_ACTOR,

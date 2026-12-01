@@ -975,6 +975,33 @@ def _mesh_declares_crs(data: Any) -> bool:
     return declared_crs(data) is not None
 
 
+def _is_3d_surfaces(data: Any) -> bool:
+    """Whether a polygon input is a 3-D city model (LOD2 surfaces) rather than flat footprints (CM-3).
+
+    A semantic city model handed over by ``pyramids-citymodels`` is a ``FeatureCollection`` of ``Polygon Z``
+    boundary surfaces carrying a ``surface_type`` column; a plain footprint FC is 2-D. The former is drawn by
+    :meth:`Scene3D.buildings` (real roofs/façades), the latter extruded. Read by duck-typing (no geopandas
+    import): a ``surface_type`` column, or any geometry with a z coordinate.
+
+    Args:
+        data: The polygon input ``_quickmap_3d`` is about to draw.
+
+    Returns:
+        ``True`` for a 3-D surface collection, ``False`` for flat footprints or anything without a z.
+    """
+    columns = getattr(data, "columns", None)
+    try:
+        if columns is not None and "surface_type" in columns:
+            return True
+    except TypeError:
+        pass
+    has_z = getattr(getattr(data, "geometry", None), "has_z", None)
+    try:
+        return bool(has_z.any()) if has_z is not None else False
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _draw_mesh_3d(scene: Any, data: Any, kwargs: dict[str, Any]) -> None:
     """Route a ``MeshDataset`` to :meth:`Scene3D.trimesh` for the ``backend="3d"`` path (#546, #557).
 
@@ -2152,9 +2179,14 @@ def _quickmap_3d(
     elif family == "raster":
         scene.terrain(data, **kwargs)
     elif family == "polygons":
-        column = kwargs.pop("column", None)
-        height = kwargs.pop("height", column if column is not None else 1.0)
-        scene.extruded_polygons(data, height=height, column=column, **kwargs)
+        if _is_3d_surfaces(data):
+            # A true 3-D city model (Polygon Z / semantic surfaces): draw its real roofs and façades rather
+            # than re-extruding a flat footprint and discarding the geometry it already has (CM-3).
+            scene.buildings(data, column=kwargs.pop("column", None), **kwargs)
+        else:
+            column = kwargs.pop("column", None)
+            height = kwargs.pop("height", column if column is not None else 1.0)
+            scene.extruded_polygons(data, height=height, column=column, **kwargs)
     else:  # points
         scene.point_cloud(data, value_column=kwargs.pop("column", None), **kwargs)
     # After the layer, not before it as a `show_scalar_bar=` among its keywords: the key is a guide on that

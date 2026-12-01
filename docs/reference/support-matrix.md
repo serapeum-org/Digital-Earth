@@ -44,7 +44,7 @@ only what their extra adds:
 | `basemap` | ✓ | ✓ | ✓ | ✓ |
 | `bivariate` | — | — | — | ✓ |
 | `borders` | ✓ | — | ✓ | — |
-| `buildings` | — | — | — | ✓ |
+| `buildings` | — | ✓ | — | ✓ |
 | `choropleth` | ✓ | ✓ | ✓ | ✓ |
 | `clusters` | — | ✓ | — | — |
 | `coastlines` | ✓ | — | ✓ | ✓ |
@@ -58,6 +58,7 @@ only what their extra adds:
 | `extrusion` | — | ✓ | — | ✓ |
 | `filled_contours` | ✓ | ✓ | ✓ | — |
 | `flow` | ✓ | — | ✓ | — |
+| `gltf` | — | — | — | ✓ |
 | `graticule` | ✓ | ✓ | ✓ | ✓ |
 | `heatmap` | ✓ | ✓ | ✓ | — |
 | `isosurface` | — | — | — | ✓ |

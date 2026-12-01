@@ -90,6 +90,29 @@ def _polygons() -> gpd.GeoDataFrame:
     )
 
 
+def _building_surfaces() -> gpd.GeoDataFrame:
+    """Return a few 3-D (Polygon Z) building surfaces with a ``surface_type`` column, in EPSG:4326.
+
+    Returns:
+        The collection `buildings()` is given — a wall and a roof slope that colour apart by surface type.
+    """
+    return gpd.GeoDataFrame(
+        {"surface_type": ["WallSurface", "RoofSurface"]},
+        geometry=[
+            Polygon(
+                [
+                    (4.0, 52.0, 0.0),
+                    (4.001, 52.0, 0.0),
+                    (4.001, 52.0, 10.0),
+                    (4.0, 52.0, 10.0),
+                ]
+            ),
+            Polygon([(4.0, 52.0, 10.0), (4.001, 52.0, 10.0), (4.0005, 52.0005, 13.0)]),
+        ],
+        crs=4326,
+    )
+
+
 def _dem():
     """Return the committed raster, for the two contour builders.
 
@@ -142,6 +165,8 @@ DESCRIBED_AND_DRAWN = {
     "deck_scatter": lambda m: m.deck_scatter(_points()),
     "deck_polygons": lambda m: m.deck_polygons(_polygons()),
     "extrusion": lambda m: m.extrusion(_polygons(), height=30.0),
+    # Semantic 3-D city-model surfaces (Polygon Z) as a deck.gl SimpleMeshLayer, coloured by surface_type (CM-6).
+    "buildings": lambda m: m.buildings(_building_surfaces()),
     "contours": lambda m: m.contours(_dem(), interval=CONTOUR_INTERVAL),
     "filled_contours": lambda m: m.contours(
         _dem(), interval=CONTOUR_INTERVAL, filled=True

@@ -247,6 +247,52 @@ class MeshMixin(_MixinBase):
             **kwargs,
         )
 
+    def import_gltf(
+        self,
+        path: Any,
+        *,
+        name: Any = None,
+        visible: bool = True,
+    ) -> Any:
+        """Draw a textured glTF / GLB model as one layer, keeping its materials and textures (CM-8).
+
+        The textured counterpart of :meth:`~digitalearth.three_d.builders.vector.VectorMixin.buildings`. A
+        semantic ``FeatureCollection`` carries geometry and a ``surface_type`` column but **no appearance** —
+        ``pyramids-citymodels`` drops materials and textures on the flatten path and keeps them only on its
+        mesh exports (``to_gltf(materials=True)``, 3D-Tiles). So a *textured* desktop city view reads that
+        exported glTF, not the ``FeatureCollection``: this imports it through VTK's glTF importer
+        (:meth:`pyvista.Plotter.import_gltf`), which binds each surface's PBR material and texture — where
+        :func:`pyvista.read` returns geometry only and drops them.
+
+        The model is a first-class layer like every other. Its source is the file ``path``, recorded as a
+        reference, so the figure round-trips to disk and a bundle reload redraws it (unlike a caller mesh, an
+        in-memory source cannot) — and it is in ``layer_ids``, hideable and removable by id. The imported
+        surfaces are grouped under one assembly, so the layer toggles and removes as a unit, and it is redrawn
+        from the path on a grid or bundle reload like any described layer.
+
+        Args:
+            path: A filesystem path to a ``.gltf`` / ``.glb`` model — typically ``pyramids-citymodels``'
+                ``to_gltf(materials=True)`` export of the same city model
+                :meth:`~digitalearth.three_d.builders.vector.VectorMixin.buildings` draws untextured.
+            name: The layer's name; ``None`` numbers it by kind.
+            visible: Whether the layer is drawn when it is added.
+
+        Returns:
+            The registered :class:`pyvista.Actor` grouping the model's surfaces, or ``None`` when the model
+            held no drawable surface and the scene is not ``strict``.
+        """
+        import os
+
+        # The path is recorded as a plain prop, not a figure source: a glTF model draws from no pyramids
+        # source, so (like a UGRID `trimesh`'s recorded rings) the path on the layer is all the drawer needs,
+        # and the layer round-trips through a stored figure because a path string serialises cleanly.
+        return self._add_described_layer(
+            kind="gltf",
+            path=os.fspath(path),
+            name=name,
+            visible=visible,
+        )
+
 
 def _mesh_color_encoding(values: Any, scheme: Any, k: int, cmap: Any) -> Any:
     """Return the colour encoding a value-shaded mesh publishes, or ``None`` for a flat one (#557).
@@ -630,3 +676,50 @@ def draw_trimesh(scene: Any, data: Any, layer: Any) -> Any:
         surface, scalars=VALUE, lighting=False, **style, **extra, **props
     )
     return surface, actor
+
+
+def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
+    """Import a textured glTF / GLB model onto the plotter as one grouped layer (CM-8).
+
+    The drawer counterpart of :meth:`MeshMixin.import_gltf`. It reads the model's path off the layer's
+    description (recorded as a plain ``path`` prop — a glTF model draws from no figure source, the same way a
+    UGRID ``trimesh`` draws from its recorded rings) and imports it with :meth:`pyvista.Plotter.import_gltf`,
+    which keeps the materials and textures :func:`pyvista.read` drops. The importer adds one actor per surface
+    straight to the renderer; this collects those and groups them under a single ``vtkAssembly`` added as the
+    layer's one actor, so the renderer tracks, hides and removes the whole model through one handle — and
+    redraws it from the path on a grid or a bundle reload like every other described layer. ``set_camera=False``
+    keeps the scene's own camera rather than the one baked into the glTF.
+
+    Args:
+        scene: The scene being drawn into.
+        _data: Unused — a glTF model has no feature source in the figure; its path is on the layer.
+        layer: The layer's description, whose props carry the model's ``path``.
+
+    Returns:
+        The ``(assembly, actor)`` pair, or ``None`` when the model imported no surface and the scene is not
+        ``strict``.
+    """
+    import vtk
+
+    path = drawing_props(layer.symbology.props)["path"]
+    plotter = scene.plotter
+    renderer = plotter.renderer
+    before = {id(actor) for actor in renderer.actors.values()}
+    plotter.import_gltf(path, set_camera=False)
+    imported = [actor for actor in renderer.actors.values() if id(actor) not in before]
+    if not imported:
+        scene._skip_empty(
+            "gltf",
+            f"the glTF model at {path!r} imported no drawable surface, so there is nothing to draw",
+        )
+        return None
+    # The importer added each surface as its own loose actor; group them under one assembly and take the loose
+    # ones back off, so the layer is a single handle the renderer can hide and remove as a unit — and the
+    # per-surface materials/textures ride along, because each part keeps its own mapper and property.
+    assembly = vtk.vtkAssembly()
+    for actor in imported:
+        assembly.AddPart(actor)
+        renderer.RemoveActor(actor)
+    added = plotter.add_actor(assembly, render=False)
+    actor = added[0] if isinstance(added, tuple) else added
+    return assembly, actor

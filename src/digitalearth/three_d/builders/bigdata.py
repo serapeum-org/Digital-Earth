@@ -135,6 +135,11 @@ UNREDUCED: Mapping[str, str] = MappingProxyType(
             "weld separate façades and roofs together and collapse the real roof shape; a coarser city model "
             "comes from a lower LOD upstream, not from simplifying the surfaces after the fact"
         ),
+        "gltf": (
+            "a glTF/GLB model is imported whole with its own materials and textures; a coarser model comes "
+            "from a lower-LOD or decimated export upstream, not from simplifying the imported actors after "
+            "the fact (and decimate_pro would discard the materials the import exists to keep)"
+        ),
         "polygons": (
             "flat filled footprints are combined into an UnstructuredGrid, which PyVista gives no decimate_pro "
             "at all, and simplifying them would weld separate footprints together; coarsen the geometry "

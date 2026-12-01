@@ -163,6 +163,9 @@ DRAWN_KINDS: tuple[str, ...] = (
     "deck_scatter",
     "deck_polygons",
     "extrusion",
+    # Semantic 3-D city-model surfaces as a deck.gl SimpleMeshLayer built from the mesh its builder recorded
+    # (CM-6) — the web sibling of the 3-D tier's `buildings`.
+    "buildings",
     "basemap",
     "terrain",
     "point_cloud",
@@ -683,6 +686,7 @@ def drawer_for(kind: str) -> Any:
         "deck_scatter": bigdata.draw_deck_geojson,
         "deck_polygons": bigdata.draw_deck_geojson,
         "extrusion": threed.draw_extruded_polygons,
+        "buildings": threed.draw_buildings,
         # The four that used to queue their own closure and record nothing. Each draws through a route of
         # its own because none of them is an ordinary MapLibre style layer — bar the basemap, which is one.
         "basemap": decoration.draw_tiles,
