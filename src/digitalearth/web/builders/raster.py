@@ -842,7 +842,7 @@ def _tiled_reference(
     else:
         # A COG is one file, so the directory it goes in has to exist before pyramids writes it.
         destination.parent.mkdir(parents=True, exist_ok=True)
-        dataset.to_cog(destination)
+        dataset.cog.to_cog(destination)
     return _tile_props(route, destination, bounds=bounds, zooms=levels)
 
 
@@ -953,7 +953,7 @@ def _tile_values(dataset: Any, zoom: int, x: int, y: int, *, band: int) -> Any:
             indexing defect here would turn it into a silently absent tile.
     """
     try:
-        return dataset.read_tile(zoom, x, y, tilesize=_TILE_SIZE, band=band - 1)
+        return dataset.cog.read_tile(zoom, x, y, tilesize=_TILE_SIZE, band=band - 1)
     except Exception as error:  # noqa: BLE001 - re-raised below unless the tile simply missed
         if _off_tile(error):
             return None
@@ -982,7 +982,7 @@ def _tile_stack(
     import numpy as np
 
     try:
-        read = dataset.read_tile(zoom, x, y, tilesize=_TILE_SIZE)
+        read = dataset.cog.read_tile(zoom, x, y, tilesize=_TILE_SIZE)
     except Exception as error:  # noqa: BLE001 - re-raised below unless the tile simply missed
         if _off_tile(error):
             return None

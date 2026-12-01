@@ -60,6 +60,11 @@ class _TileReader:
         self._answer = answer
         self.no_data_value = no_data_value
 
+    @property
+    def cog(self):
+        """Return self as the 0.83 ``ds.cog`` accessor."""
+        return self
+
     def read_tile(self, zoom, x, y, *, tilesize, band=None):
         """Answer one windowed tile read.
 
@@ -677,25 +682,31 @@ class TestTheTiledRasterRoutes:
         from digitalearth.web.builders import raster as raster_module
 
         monkeypatch.setattr(raster_module, "_LIMIT_SCAN_BUDGET", 16)
-        reads = []
-        original = type(dataset).read_part
+        from digitalearth.base.sources.view import SourceView
 
-        def counted(self, *args, **kwargs):
-            """Record how many cells one windowed read returned.
+        reads = []
+        original = SourceView._read_window.__func__
+
+        def counted(cls, *args, **kwargs):
+            """Record how many cells one windowed colour-scan read returned.
+
+            Patched on ``SourceView._read_window`` -- the seam the budget-limited colour scan reads through --
+            rather than on ``read_part``, because a tiled route's full-size tile renders bottom out at the
+            same ``cog.read_part`` and would otherwise be counted here too.
 
             Args:
-                self: The dataset being read.
-                *args: Positional arguments, passed on.
-                **kwargs: Keyword arguments, passed on.
+                cls: The ``SourceView`` class.
+                *args: The read arguments, passed on.
+                **kwargs: The read keyword arguments, passed on.
 
             Returns:
-                Whatever the real reader answers.
+                Whatever the real windowed read answers.
             """
-            result = original(self, *args, **kwargs)
+            result = original(cls, *args, **kwargs)
             reads.append(int(np.asarray(result).size))
             return result
 
-        monkeypatch.setattr(type(dataset), "read_part", counted)
+        monkeypatch.setattr(SourceView, "_read_window", classmethod(counted))
         WebMap().field(dataset, tiles=TileRoute("xyz", tmp_path / "acc", zooms=(9, 9)))
         assert reads, "the scan has to reach the windowed reader"
         assert max(reads) <= 16, f"the scan read {max(reads)} cells for a budget of 16"

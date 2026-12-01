@@ -1358,7 +1358,7 @@ class RasterMixin(_MixinBase):
         """
         if not self._needs_reproject(dataset):
             return dataset
-        warped_view = getattr(dataset, "warped_view", None)
+        warped_view = getattr(getattr(dataset, "spatial", None), "warped_view", None)
         if warped_view is None:  # pragma: no cover - older pyramids
             return reproject(dataset, self.crs)
         return warped_view(self.crs)

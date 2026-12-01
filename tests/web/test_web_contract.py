@@ -504,6 +504,11 @@ class TestC6LevelsAndUnitsAreConsumed:
         class FakeRaster:
             """A raster that traces two levels, enough for a continuous key."""
 
+            @property
+            def vector(self):
+                """Return self as the 0.83 ``ds.vector`` accessor."""
+                return self
+
             @staticmethod
             def contour(**kwargs):
                 """Return two contours carrying their level."""
@@ -543,6 +548,11 @@ class TestC6LevelsAndUnitsAreConsumed:
         class FakeRaster:
             """A raster whose only job is to record how it was asked to contour."""
 
+            @property
+            def vector(self):
+                """Return self as the 0.83 ``ds.vector`` accessor."""
+                return self
+
             @staticmethod
             def contour(**kwargs):
                 """Record the trace request and hand back one drawable contour."""
@@ -578,6 +588,11 @@ class TestC6LevelsAndUnitsAreConsumed:
 
         class FakeRaster:
             """A raster that traces two levels, enough for a continuous key."""
+
+            @property
+            def vector(self):
+                """Return self as the 0.83 ``ds.vector`` accessor."""
+                return self
 
             @staticmethod
             def contour(**kwargs):

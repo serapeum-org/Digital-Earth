@@ -542,7 +542,7 @@ class InteractionMixin(_MixinBase):
             raise ValueError(
                 "aoi_crop() needs a drawn box — call draw('box') and draw a region first"
             )
-        return dataset.crop(bbox=bbox, epsg=self.crs)
+        return dataset.spatial.crop(bbox=bbox, epsg=self.crs)
 
     def cross_filter(
         self,

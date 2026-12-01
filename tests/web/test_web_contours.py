@@ -93,18 +93,18 @@ class TestTracingIsPyramids:
             ``band=1`` must reach pyramids as band 0 — the same band ``field(band=1)`` draws.
         """
         seen = {}
-        original = type(dataset).contour
+        original = type(dataset.vector).contour
 
         def spy(self, **kwargs):
             """Record the band pyramids was asked for, then trace normally."""
             seen["band"] = kwargs.get("band")
             return original(self, **kwargs)
 
-        type(dataset).contour = spy
+        type(dataset.vector).contour = spy
         try:
             WebMap().basemap().contours(dataset, interval=10, band=1)
         finally:
-            type(dataset).contour = original
+            type(dataset.vector).contour = original
         assert seen["band"] == 0, seen
 
     def test_labels_are_an_extra_layer(self, dataset):
@@ -217,18 +217,18 @@ class TestTheIntervalCarriesItsAnchor:
             The keyword arguments ``Dataset.contour`` received.
         """
         seen = {}
-        original = type(dataset).contour
+        original = type(dataset.vector).contour
 
         def spy(self, **passed):
             """Record what pyramids was asked for, then trace normally."""
             seen.update(passed)
             return original(self, **passed)
 
-        type(dataset).contour = spy
+        type(dataset.vector).contour = spy
         try:
             WebMap().basemap().contours(dataset, **kwargs)
         finally:
-            type(dataset).contour = original
+            type(dataset.vector).contour = original
         return seen
 
     def test_a_plain_number_still_means_one_level_every_n(self, dataset):

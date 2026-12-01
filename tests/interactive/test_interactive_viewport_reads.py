@@ -33,6 +33,21 @@ class _RecordingCOG:
         """Start with no reads recorded."""
         self.read_calls = []
 
+    @property
+    def io(self):
+        """Return self as the 0.83 ``ds.io`` accessor."""
+        return self
+
+    @property
+    def cog(self):
+        """Return self as the 0.83 ``ds.cog`` accessor."""
+        return self
+
+    @property
+    def bands(self):
+        """Return self as the 0.83 ``ds.bands`` accessor."""
+        return self
+
     def preview(self, *, max_size=1024, band=1):
         """Return a square overview, and record nothing — nothing should call this any more.
 
@@ -497,7 +512,7 @@ class TestWarpingOnlyTheWindow:
         from pyramids.dataset import Dataset
 
         dataset = Dataset.read_file(RASTER)
-        warped = mocker.spy(Dataset, "warped_view")
+        warped = mocker.spy(type(dataset.spatial), "warped_view")
         whole = mocker.patch("digitalearth.interactive.builders.raster.reproject")
         InteractiveMap(crs=3857).large_image(dataset, dynamic=False, max_pixels=64 * 64)
         assert warped.call_count == 1, "the read must go through a lazily warped view"
@@ -512,7 +527,7 @@ class TestWarpingOnlyTheWindow:
         from pyramids.dataset import Dataset
 
         dataset = Dataset.read_file(RASTER)
-        warped = mocker.spy(Dataset, "warped_view")
+        warped = mocker.spy(type(dataset.spatial), "warped_view")
         m = InteractiveMap(crs=dataset.epsg)
         m.large_image(dataset, dynamic=False, max_pixels=64 * 64)
         assert warped.call_count == 0, "a raster in the display CRS needs no warp"
