@@ -234,3 +234,14 @@ def test_buildings_pick_payload_round_trips():
     props = restored.layers.get(layer_id).symbology.props
     assert [a["surface_type"] for a in props["surface_attributes"]] == ["WallSurface", "RoofSurface"]
     assert len(props["vertex_surface"]) == len(props["positions"]) // 3
+
+
+def test_buildings_pick_payload_coerces_nan_to_none():
+    """A NaN attribute value is recorded as None (JSON-safe), not a bare float NaN, in the pick payload (CMF-7)."""
+    import math
+
+    surfaces = _city_surfaces()
+    surfaces["height"] = [math.nan, 5.0]
+    attrs = _layer_of(WebMap().buildings(surfaces))["_surfaceAttributes"]
+    assert attrs[0]["height"] is None  # NaN -> None
+    assert attrs[1]["height"] == 5.0

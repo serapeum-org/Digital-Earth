@@ -259,3 +259,17 @@ def test_pick_surfaces_enables_cell_picking():
     scene.buildings(_city_gdf())
     scene.pick_surfaces(lambda _attrs, _picked: None)  # enabling the gesture must not raise
     scene.close()
+
+
+def test_surface_of_pick_reads_attributes_off_the_picked_cell(monkeypatch):
+    """_surface_of_pick resolves the picked cell's FEATURE tag to its surface's attributes (CMF-3)."""
+    scene = Scene3D(off_screen=True)
+    actor = scene.buildings(_city_gdf())
+    layer_id = scene.layer_ids[0]
+    monkeypatch.setattr(type(scene.plotter), "picked_actor", property(lambda _self: actor))
+    mesh = scene.mesh_of(layer_id)
+    roof_cell = int(np.flatnonzero(np.asarray(mesh.cell_data["feature"]) == 1)[0])
+    picked = mesh.extract_cells([roof_cell])  # as a cell pick hands over, with FEATURE copied along
+    assert scene._surface_of_pick(picked)["surface_type"] == "RoofSurface"
+    assert scene._surface_of_pick(None) is None  # nothing picked -> None, no crash
+    scene.close()
