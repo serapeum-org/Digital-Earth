@@ -34,8 +34,9 @@ import numpy as np
 
 __all__ = ["triangulate_surface"]
 
-#: Geometry tolerance, applied to plane coordinates after they are normalised to a unit box (see
-#: :func:`triangulate_surface`). A real surface's features are ~0.1-1 at that scale, far above this.
+#: Geometry tolerance for the in-plane predicates (side-of-line, point-in-triangle, segment crossing), absolute
+#: and in the surface's own coordinate units. See the module docstring for the one precision caveat it carries:
+#: a feature extremely small relative to the coordinate magnitude (sub-metre in raw geographic degrees).
 _EPS = 1e-9
 
 
