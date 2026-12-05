@@ -322,6 +322,21 @@ class TestATerrainGridStridesInsteadOfDecimating:
         assert _stride_grid(grid, 100_000) is grid
 
 
+def test_triangles_triangulates_a_non_polydata_surface():
+    """`_triangles` extracts and triangulates a non-`PolyData` grid to the all-triangle shape `decimate_pro` needs.
+
+    Terrain used to drive this (it fed `_triangles` a `StructuredGrid`); now terrain strides instead, so the
+    helper's non-`PolyData` extract-then-triangulate branch needs its own cover — a `StructuredGrid` of quads.
+    """
+    from digitalearth.three_d.builders.bigdata import _triangles
+
+    grid = pv.StructuredGrid(
+        *np.meshgrid(np.arange(5.0), np.arange(5.0)), np.zeros((5, 5))
+    )
+    assert not isinstance(grid, pv.PolyData), "fixture should be a grid, not PolyData"
+    assert _triangles(grid).is_all_triangles
+
+
 class TestASurfaceWithNoFacesIsDrawnWholeRatherThanDeleted:
     """`reduce_surface`'s own guard, reached by a direct call rather than through a drawn kind.
 
