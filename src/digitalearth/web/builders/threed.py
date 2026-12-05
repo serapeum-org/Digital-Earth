@@ -323,7 +323,7 @@ def _surface_attribute_records(gdf: Any) -> list:
     for row in frame.to_dict("records"):
         clean: dict = {}
         for key, value in row.items():
-            if value is None or (isinstance(value, float) and value != value):  # None / NaN
+            if value is None or (isinstance(value, float) and math.isnan(value)):  # None / NaN
                 clean[str(key)] = None
             elif isinstance(value, (str, bool, int, float)):
                 clean[str(key)] = value
