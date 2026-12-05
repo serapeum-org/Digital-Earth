@@ -4,8 +4,8 @@ Gated on the optional ``web`` extra (maplibre). The browser sibling of the 3-D t
 triangulates a semantic ``Polygon Z`` ``FeatureCollection`` into one deck.gl ``SimpleMeshLayer`` with per-vertex
 semantic colour, anchored in a ``METER_OFFSETS`` frame at the model's centroid. These assert the produced
 deck.gl JSON (the tier's test contract for a deck layer — the live browser render, as for ``gltf`` / ``tiles_3d``,
-is not exercised headlessly): the layer type, the mesh attributes, the per-surface colouring, the fan
-triangulation, the flat-colour override, the refusals, and the reprojected origin.
+is not exercised headlessly): the layer type, the mesh attributes, the per-surface colouring, the
+triangulation (holes carved), the flat-colour override, the refusals, and the reprojected origin.
 """
 
 import pytest

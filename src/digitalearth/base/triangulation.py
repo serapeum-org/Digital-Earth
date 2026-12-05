@@ -18,6 +18,12 @@ triangulated there by **ear clipping** — holes are merged into the exterior by
 triangles are reported as indices into the original 3-D vertices, so the caller keeps the exact coordinates and
 only gains the connectivity. The implementation is pure ``numpy``: no triangulation dependency
 (``mapbox_earcut`` / ``triangle`` / ``scipy``) and no ``shapely`` reach-around.
+
+**Coordinate precision.** The geometry predicates work in ``float64``, so a surface whose features are extremely
+small *relative to* the coordinate magnitude can lose a triangle to rounding — concretely, sub-metre features in
+raw geographic degrees (coordinates ~52°, features in the 5th decimal). City models are normally in a projected
+CRS in metres, where a building's features are large relative to the coordinates and this does not arise; keep
+geographic models at building scale, or project them, for an exact carve.
 """
 
 from __future__ import annotations
@@ -28,6 +34,8 @@ import numpy as np
 
 __all__ = ["triangulate_surface"]
 
+#: Geometry tolerance, applied to plane coordinates after they are normalised to a unit box (see
+#: :func:`triangulate_surface`). A real surface's features are ~0.1-1 at that scale, far above this.
 _EPS = 1e-9
 
 
