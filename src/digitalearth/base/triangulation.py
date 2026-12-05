@@ -29,8 +29,12 @@ geographic models at building scale, or project them, for an exact carve.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
 
 __all__ = ["triangulate_surface"]
 
@@ -87,7 +91,7 @@ def _signed_area(loop: np.ndarray) -> float:
 
 def _side(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> float:
     """Twice the signed area of triangle ``a, b, p`` — > 0 when ``p`` is left of the directed edge ``a→b``."""
-    return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+    return float((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]))
 
 
 def _in_triangle(p: np.ndarray, a: np.ndarray, b: np.ndarray, c: np.ndarray) -> bool:
@@ -240,8 +244,8 @@ def _strip_closing_vertex(ring: np.ndarray) -> np.ndarray:
 
 
 def triangulate_surface(
-    exterior: Sequence[Sequence[float]],
-    holes: Sequence[Sequence[Sequence[float]]] = (),
+    exterior: ArrayLike,
+    holes: Sequence[ArrayLike] = (),
 ) -> tuple[np.ndarray, np.ndarray]:
     """Triangulate one planar 3-D polygon, carving its holes, into vertices and triangle indices.
 
