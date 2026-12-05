@@ -520,8 +520,9 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
         src.z.values, src.x.values, src.y.values, _vertical_unit_scale(units_crs)
     )
     if texture is not None:
-        # Attach the planar UV before the big-data reduction, so a decimated surface still carries its
-        # texture coordinates. A draped image colours the surface, so the elevation scalar is dropped.
+        # Attach the planar UV before the big-data reduction, so a reduced surface still carries its texture
+        # coordinates (a strided terrain grid keeps them as its active TCoords). A draped image colours the
+        # surface, so the elevation scalar is dropped.
         _drape_uv(surface)
     mesh = reduce_surface(surface, budget, kind="terrain")
     if texture is not None:

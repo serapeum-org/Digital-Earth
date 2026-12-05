@@ -45,6 +45,7 @@ structured sheet, are both counted arithmetically rather than by triangulating t
 """
 
 import logging
+import math
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
@@ -324,8 +325,6 @@ def _stride_grid(grid: Any, budget: int) -> Any:
         pyvista.StructuredGrid: a coarser grid at or near the budget, or `grid` itself when it is already a
         single cell per axis (nothing left to stride).
     """
-    import math
-
     nx, ny, nz = (int(d) for d in grid.dimensions)
     quads = max(1, nx - 1) * max(1, ny - 1)
     # Rendered triangles are 2 per quad; a stride of k per in-plane axis divides the quad count by ~k**2.
