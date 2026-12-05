@@ -279,6 +279,16 @@ class TestATerrainGridStridesInsteadOfDecimating:
         # quad count, or a 2x regression would slip through (review N1).
         assert 2 * out.n_cells <= SMALL, out.n_cells
 
+    def test_a_non_square_grid_is_strided_under_the_triangle_budget(self):
+        """The stride math holds for a non-square grid, not only the square fixture (review L1)."""
+        xx, yy = np.meshgrid(
+            np.arange(600, dtype="float64"), np.arange(90, dtype="float64")
+        )
+        grid = pv.StructuredGrid(xx, yy, np.zeros((90, 600)))
+        out = reduce_surface(grid, SMALL, kind="terrain")
+        assert isinstance(out, pv.StructuredGrid), type(out).__name__
+        assert 2 * out.n_cells <= SMALL, out.n_cells
+
     def test_the_strided_grid_keeps_its_elevation_and_nodata_blanking(self):
         """Striding carries the elevation scalar and the no-data ghost array, so holes stay holes (#200)."""
         grid = self._blanked_flat_grid()
