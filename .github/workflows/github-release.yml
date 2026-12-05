@@ -163,7 +163,7 @@ jobs:
     steps:
       - name: Checkout the release branch
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
-        with:  # zizmor: ignore[artipacked] the release action creates the bump + tag commit and pushes it with this token
+        with:  # zizmor: ignore[artipacked] the release action pushes the bump + tag commit with this token
           fetch-depth: 0
           ref: ${{ needs.prepare.outputs.branch }}
 
