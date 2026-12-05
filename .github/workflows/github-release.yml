@@ -178,22 +178,41 @@ jobs:
           package-manager-version: v0.84.2
           install-groups: "dev"
 
-      - name: Update lockfile after version bump
-        run: pixi lock
-
-      - name: Commit and push updated lockfile
-        # `branch` is free text (or an auto-generated name). Interpolated into the script it would be executed:
-        # `main; <command>` runs `<command>` on the runner with this job's `contents: write` token. Through `env`
-        # and quoted, it is an argument to `git push` and nothing else.
+      # The shared action already folds the refreshed lockfile INTO the version-bump commit for pixi
+      # (actions/release/github@38c1110 "Fold refreshed lockfile into the version-bump commit": pixi lock,
+      # git commit --amend, git tag -f) and guards it: when the bump took its `cz bump --files-only`
+      # recovery path (no commit, no tag), the fold refuses to amend. The two former manual steps here
+      # (`pixi lock` + a commit/push) had no such guard, so in that recovery case they pushed a NEW commit
+      # AFTER the tag, leaving the tag describing a tree one commit behind what gets published. Deleted:
+      # the action covers the normal path correctly, and the step below turns the abnormal path into a red
+      # release instead of a silent tag/tree mismatch.
+      - name: Verify the bump commit and tag landed
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add pixi.lock
-          git diff --cached --quiet && echo "No lockfile changes" && exit 0
-          git commit -m "build: sync pixi.lock after version bump"
-          git push origin "$RELEASE_BRANCH"
-        env:
-          RELEASE_BRANCH: ${{ needs.prepare.outputs.branch }}
+          set -euo pipefail
+          HEAD_SHA="$(git rev-parse HEAD)"
+          # Read the version the tree now declares; accept either quote style, fail loudly if empty.
+          VERSION="$(grep -m1 -E '^[[:space:]]*version[[:space:]]*=' pyproject.toml \
+            | sed -E 's/^[^=]*=[[:space:]]*//; s/^["'"'"']//; s/["'"'"'].*$//')"
+          if [ -z "$VERSION" ]; then
+            echo "::error::could not read the version from pyproject.toml; refusing to record a release ref"
+            exit 1
+          fi
+          # `git tag --points-at`, not `git describe --exact-match`: describe returns ONE arbitrary tag when
+          # several point at HEAD. tag_format is bare "$version" here, so the tag name is the version
+          # itself; a prefixed tag_format would need the prefix applied. A missing or mismatched tag means
+          # the bump did not land (the action's --files-only recovery path) -- refuse rather than record a
+          # pre-bump SHA that PyPI later rejects as an already-existing version.
+          TAGS="$(git tag --points-at HEAD)"
+          if [ -z "$TAGS" ]; then
+            echo "::error::HEAD ($HEAD_SHA) carries no tag: the version bump did not land. Refusing to record a ref."
+            exit 1
+          fi
+          if ! printf '%s\n' "$TAGS" | grep -qx -- "$VERSION"; then
+            echo "tags on HEAD: $(printf '%s' "$TAGS" | tr '\n' ' ')"
+            echo "::error::no tag matching version $VERSION points at HEAD; refusing to record a ref"
+            exit 1
+          fi
+          echo "verified: HEAD $HEAD_SHA is tagged $VERSION"
 
       # Hand the released commit to the downstream consumers. They are triggered by `workflow_run`, whose
       # payload's head_branch points at the dispatched ref, not the branch that received the version-bump +
