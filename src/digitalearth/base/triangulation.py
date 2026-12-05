@@ -63,7 +63,7 @@ def _plane_basis(ring: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         normal[1] += (cur[2] - nxt[2]) * (cur[0] + nxt[0])
         normal[2] += (cur[0] - nxt[0]) * (cur[1] + nxt[1])
     length = float(np.linalg.norm(normal))
-    if length == 0.0:
+    if length < 1e-12:  # effectively zero: a collinear ring, whose Newell normal vanishes
         raise ValueError("a collinear (degenerate) ring defines no plane and cannot be triangulated")
     normal /= length
     reference = np.array([1.0, 0.0, 0.0]) if abs(normal[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
@@ -124,6 +124,36 @@ def _point_in_rings(p: np.ndarray, rings: list[np.ndarray]) -> bool:
     return inside
 
 
+def _bridge_is_clear(h: int, o: int, all_rings: list[np.ndarray], xy: np.ndarray) -> bool:
+    """Whether the segment from hole vertex ``h`` to outer vertex ``o`` is a valid bridge.
+
+    Valid means its midpoint lies in the material (inside the holed polygon) and it crosses no ring edge.
+    """
+    if not _point_in_rings((xy[h] + xy[o]) * 0.5, all_rings):
+        return False
+    for ring in all_rings:
+        n = len(ring)
+        for k in range(n):
+            if _segments_cross(xy[h], xy[o], ring[k], ring[(k + 1) % n]):
+                return False
+    return True
+
+
+def _best_bridge(
+    hole_idx: list[int], outer: list[int], all_rings: list[np.ndarray], xy: np.ndarray
+) -> tuple[int, int] | None:
+    """Return ``(hi, oi)`` of the shortest valid bridge between ``hole_idx`` and ``outer``, or ``None``."""
+    best: tuple[float, int, int] | None = None
+    for hi, h in enumerate(hole_idx):
+        for oi, o in enumerate(outer):
+            if not _bridge_is_clear(h, o, all_rings, xy):
+                continue
+            dist = float(np.sum((xy[h] - xy[o]) ** 2))
+            if best is None or dist < best[0]:
+                best = (dist, hi, oi)
+    return None if best is None else (best[1], best[2])
+
+
 def _bridge_holes(exterior: list[int], holes: list[list[int]], xy: np.ndarray) -> list[int]:
     """Merge every hole into the exterior loop via a zero-width bridge, returning one CCW simple loop of indices.
 
@@ -146,29 +176,10 @@ def _bridge_holes(exterior: list[int], holes: list[list[int]], xy: np.ndarray) -
         hole_idx = list(hole)
         if _signed_area(xy[hole_idx]) > 0:  # a hole is traversed clockwise relative to the CCW exterior
             hole_idx.reverse()
-        best = None
-        for hi, h in enumerate(hole_idx):
-            for oi, o in enumerate(outer):
-                mid = (xy[h] + xy[o]) * 0.5
-                if not _point_in_rings(mid, all_rings):
-                    continue
-                blocked = False
-                for ring in all_rings:
-                    n = len(ring)
-                    for k in range(n):
-                        if _segments_cross(xy[h], xy[o], ring[k], ring[(k + 1) % n]):
-                            blocked = True
-                            break
-                    if blocked:
-                        break
-                if blocked:
-                    continue
-                dist = float(np.sum((xy[h] - xy[o]) ** 2))
-                if best is None or dist < best[0]:
-                    best = (dist, hi, oi)
-        if best is None:
+        bridge = _best_bridge(hole_idx, outer, all_rings, xy)
+        if bridge is None:
             continue  # no valid bridge (malformed input) — leave this hole uncarved rather than corrupt the loop
-        _, hi, oi = best
+        hi, oi = bridge
         rotated = hole_idx[hi:] + hole_idx[:hi] + [hole_idx[hi]]
         outer = outer[: oi + 1] + rotated + [outer[oi]] + outer[oi + 1 :]
     return outer
