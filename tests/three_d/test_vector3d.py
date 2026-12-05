@@ -801,6 +801,62 @@ def test_buildings_colours_by_an_attribute_column():
     scene.close()
 
 
+def _mixed_city_gdf():
+    """A mixed city model: a Building, a WaterBody and a LandUse, none carrying a `surface_type` (CMF-2)."""
+
+    def poly(y):
+        return Polygon([(0, y, 0), (4, y, 0), (4, y, 3), (0, y, 3)])
+
+    return gpd.GeoDataFrame(
+        {"city_object_type": ["Building", "WaterBody", "LandUse"], "surface_type": [None, None, None]},
+        geometry=[poly(0), poly(6), poly(12)],
+    )
+
+
+def test_buildings_falls_back_to_city_object_type_when_surface_type_is_empty():
+    """A mixed model with an all-null `surface_type` colours by `city_object_type` instead of crashing (CMF-2, #598)."""
+    scene = Scene3D(off_screen=True)
+    scene.buildings(_mixed_city_gdf())  # must not raise "no non-null values to colour categorically"
+    mesh, _ = scene.layers[0]
+    assert "value" in mesh.cell_data
+    classes = set(np.unique(mesh.cell_data["value"]))
+    assert len(classes) == 3, f"Building/WaterBody/LandUse -> three classes, got {sorted(classes)}"
+    scene.close()
+
+
+def test_buildings_prefers_surface_type_when_it_has_values():
+    """A Building-only FC with a populated `surface_type` still defaults to it, not `city_object_type` (CMF-2)."""
+    gdf = gpd.GeoDataFrame(
+        {"surface_type": ["WallSurface", "RoofSurface"], "city_object_type": ["Building", "Building"]},
+        geometry=[
+            Polygon([(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)]),
+            Polygon([(0, 0, 3), (4, 0, 3), (2, 0, 5)]),
+        ],
+    )
+    scene = Scene3D(off_screen=True)
+    scene.buildings(gdf)
+    mesh, _ = scene.layers[0]
+    # two surface types -> two classes; had it fallen back to the one city_object_type there would be one.
+    assert len(set(np.unique(mesh.cell_data["value"]))) == 2
+    scene.close()
+
+
+def test_buildings_draws_flat_when_no_categorical_column_has_values():
+    """A model with neither a populated `surface_type` nor `city_object_type` draws flat, not crashing (CMF-2)."""
+    gdf = gpd.GeoDataFrame(
+        {"surface_type": [None, None]},
+        geometry=[
+            Polygon([(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)]),
+            Polygon([(0, 6, 0), (4, 6, 0), (4, 6, 3), (0, 6, 3)]),
+        ],
+    )
+    scene = Scene3D(off_screen=True)
+    scene.buildings(gdf)
+    mesh, _ = scene.layers[0]
+    assert "value" not in mesh.cell_data, "no usable categorical column -> flat fill"
+    scene.close()
+
+
 def test_buildings_tags_faces_with_their_source_feature_for_picking():
     """Every face carries the index of the FeatureCollection row it came from, so a cell pick maps back to that
     surface's attributes (surface_type / city_object_id / …) via `fc.iloc[mesh.cell_data['feature'][cell]]` (CM-7)."""

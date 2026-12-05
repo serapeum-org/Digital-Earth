@@ -293,6 +293,21 @@ def _rgba_bytes(spec: Any) -> tuple:
     return (round(red * 255), round(green * 255), round(blue * 255), round(alpha * 255))
 
 
+def _column_has_values(gdf: Any, name: str) -> bool:
+    """Whether ``gdf`` has a column ``name`` carrying at least one non-null value (no geopandas import needed).
+
+    A present-but-all-null column is not a usable colour default — classifying it raises — so a mixed city model
+    whose non-building rows leave ``surface_type`` null must fall back rather than default to it (CMF-2).
+    """
+    columns = getattr(gdf, "columns", None)
+    if columns is None or name not in list(columns):
+        return False
+    try:
+        return bool(gdf[name].notna().any())
+    except (TypeError, AttributeError, KeyError):
+        return False
+
+
 def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     """Build the deck.gl ``SimpleMeshLayer`` for a described 3-D city-model layer (CM-6).
 
@@ -365,10 +380,11 @@ class ThreeDMixin(_MixinBase):
         The browser sibling of the 3-D tier's
         :meth:`~digitalearth.three_d.builders.vector.VectorMixin.buildings`. It triangulates the ``Polygon Z``
         surfaces a ``pyramids-citymodels`` ``FeatureCollection`` carries into one mesh and renders it as a
-        true-3-D deck.gl layer — roofs, walls and ground with their real geometry, not a flat footprint. When
-        the input carries a ``surface_type`` column and no ``column`` / ``color`` is given, the surfaces are
-        coloured by it categorically out of the box (roofs/walls/ground read apart), the same default the 3-D
-        tier applies; a caller's categorical ``column`` or flat ``color`` wins.
+        true-3-D deck.gl layer — roofs, walls and ground with their real geometry, not a flat footprint. When no
+        ``column`` / ``color`` is given, the surfaces are coloured categorically out of the box by ``surface_type``
+        when it has values (roofs/walls/ground read apart), else by ``city_object_type`` for a mixed model whose
+        non-building objects carry no ``surface_type`` — the same default the 3-D tier applies; a caller's
+        categorical ``column`` or flat ``color`` wins.
 
         The vertices are reprojected to lon/lat through pyramids (an unreferenced model is read as lon/lat, the
         bargain every web builder strikes), then placed in a deck.gl ``METER_OFFSETS`` frame anchored at the
@@ -416,9 +432,14 @@ class ThreeDMixin(_MixinBase):
             if hasattr(features, "to_geodataframe")
             else features
         )
-        columns = list(getattr(gdf, "columns", []))
-        if column is None and color is None and "surface_type" in columns:
-            column = "surface_type"  # a semantic city model reads apart out of the box, as on the 3-D tier
+        if column is None and color is None:
+            # A semantic city model reads apart out of the box, as on the 3-D tier. Prefer surface_type when it
+            # has values; a mixed model's non-building objects leave it null, so fall back to city_object_type
+            # rather than crash on an all-null categorical column (CMF-2).
+            if _column_has_values(gdf, "surface_type"):
+                column = "surface_type"
+            elif _column_has_values(gdf, "city_object_type"):
+                column = "city_object_type"
 
         # One colour per row (surface). Categorical: each distinct value → a qualitative colour, shared with the
         # other tiers; else a single flat fill.

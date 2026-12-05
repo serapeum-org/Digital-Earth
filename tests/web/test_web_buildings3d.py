@@ -122,6 +122,37 @@ def test_buildings_flat_colour_overrides_the_surface_type_default():
     assert web_map.figure_spec.layers.get(layer_id).symbology.encoding("color") is None
 
 
+def _mixed_city_gdf() -> gpd.GeoDataFrame:
+    """A Building, a WaterBody and a LandUse, none carrying a surface_type (CMF-2)."""
+    return gpd.GeoDataFrame(
+        {"city_object_type": ["Building", "WaterBody", "LandUse"], "surface_type": [None, None, None]},
+        geometry=[
+            Polygon([(4.0, 52.0, 0.0), (4.001, 52.0, 0.0), (4.001, 52.0, 3.0), (4.0, 52.0, 3.0)]),
+            Polygon([(4.0, 52.001, 0.0), (4.001, 52.001, 0.0), (4.001, 52.001, 3.0), (4.0, 52.001, 3.0)]),
+            Polygon([(4.0, 52.002, 0.0), (4.001, 52.002, 0.0), (4.001, 52.002, 3.0), (4.0, 52.002, 3.0)]),
+        ],
+        crs=4326,
+    )
+
+
+def test_buildings_falls_back_to_city_object_type_when_surface_type_is_empty():
+    """A mixed model with an all-null surface_type colours by city_object_type instead of crashing (CMF-2, #598)."""
+    web_map = WebMap().buildings(_mixed_city_gdf())  # must not raise
+    colors = _vertex_colors(_layer_of(web_map))
+    assert len(set(colors)) == 3, "Building/WaterBody/LandUse -> three distinct surface colours"
+    (layer_id,) = web_map.layer_ids
+    assert web_map.figure_spec.layers.get(layer_id).symbology.encoding("color") is not None
+
+
+def test_buildings_prefers_surface_type_when_it_has_values():
+    """A Building-only FC with a populated surface_type still colours by it, not city_object_type (CMF-2)."""
+    gdf = _semantic_city_gdf()
+    gdf["city_object_type"] = ["Building", "Building"]
+    colors = _vertex_colors(_layer_of(WebMap().buildings(gdf)))
+    # wall vs roof -> two colours; a city_object_type fallback (one "Building") would give one.
+    assert len(set(colors)) == 2
+
+
 def test_buildings_rejects_colour_together_with_column():
     """Asking for both a flat colour and a categorical column is a clear error."""
     web_map, surfaces = WebMap(), _semantic_city_gdf()

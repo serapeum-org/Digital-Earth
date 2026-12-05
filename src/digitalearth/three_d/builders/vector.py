@@ -707,7 +707,9 @@ class VectorMixin(_MixinBase):
             name: The layer's name; ``None`` numbers it by kind.
             visible: Whether the layer is drawn when it is added.
             column: Attribute column to colour the surfaces by; ``None`` colours by ``surface_type`` when the
-                input carries one, else a flat fill. Each row is one surface, so one class value per face.
+                input carries values for it, else by ``city_object_type`` when that is populated (a mixed model
+                whose non-building objects have no ``surface_type``), else a flat fill. Each row is one surface,
+                so one class value per face.
             scheme: How ``column`` is classified — ``None`` is a continuous ramp over the raw values,
                 ``"categorical"`` gives every distinct value its own colour (the ``surface_type`` default), and
                 any other ``cleopatra`` scheme (``"quantiles"``, ``"equal_interval"``, …) cuts ``k`` classes,
@@ -722,13 +724,14 @@ class VectorMixin(_MixinBase):
             The registered :class:`pyvista.Actor`, or ``None`` when there were no surfaces to draw (see
             ``strict`` on :class:`~digitalearth.three_d.core.base.Scene3DBase`).
         """
-        if (
-            column is None
-            and "color" not in kwargs
-            and _has_field(data, "surface_type")
-        ):
-            # A semantic city model reads as one out of the box; an explicit column/flat color still wins.
-            column, scheme = "surface_type", "categorical"
+        if column is None and "color" not in kwargs:
+            # A semantic city model reads apart out of the box; an explicit column/flat color still wins.
+            # Prefer surface_type, but only when it has values: a mixed model's non-building objects (WaterBody,
+            # LandUse, …) leave it null, so fall back to city_object_type rather than crash on an all-null column.
+            if _has_values(data, "surface_type"):
+                column, scheme = "surface_type", "categorical"
+            elif _has_values(data, "city_object_type"):
+                column, scheme = "city_object_type", "categorical"
         return self._add_described_layer(
             kind="buildings",
             data=data,
@@ -758,6 +761,28 @@ def _has_field(data: Any, name: str) -> bool:
     try:
         return columns is not None and name in columns
     except TypeError:
+        return False
+
+
+def _has_values(data: Any, name: str) -> bool:
+    """Whether `data` has a column `name` carrying at least one non-null value (duck-typed; no geopandas import).
+
+    A column that is present but all-null is not a usable colour default — classifying it raises
+    ("no non-null values to colour categorically"), so a mixed city model whose non-building rows leave
+    `surface_type` null must fall back rather than default to it (CMF-2).
+
+    Args:
+        data: The input a builder was handed — a GeoDataFrame / pyramids `FeatureCollection`, or anything else.
+        name: The column name to look for.
+
+    Returns:
+        `True` only when `name` is present and at least one of its values is non-null; `False` otherwise.
+    """
+    if not _has_field(data, name):
+        return False
+    try:
+        return bool(data[name].notna().any())
+    except (TypeError, AttributeError, KeyError):
         return False
 
 
