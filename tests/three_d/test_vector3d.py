@@ -13,15 +13,19 @@ pv = pytest.importorskip("pyvista")
 gpd = pytest.importorskip("geopandas")
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon
 
+import digitalearth.three_d.builders.vector as vector_builder  # noqa: E402
 from digitalearth.base.crs import OffLimbError
 from digitalearth.three_d import Scene3D
 from digitalearth.three_d.builders.vector import (
     MAGNITUDE,
     VALUE,
+    _buildings_mesh_arrays,
     _exterior_rings,
     _extrude_polygon,
     _extrude_ring,
+    _has_values,
     _polygon_parts,
+    _record_surface_attributes,
 )
 
 
@@ -801,6 +805,72 @@ def test_buildings_colours_by_an_attribute_column():
     scene.close()
 
 
+def _mixed_city_gdf():
+    """A mixed city model: a Building, a WaterBody and a LandUse, none carrying a `surface_type` (CMF-2)."""
+
+    def poly(y):
+        return Polygon([(0, y, 0), (4, y, 0), (4, y, 3), (0, y, 3)])
+
+    return gpd.GeoDataFrame(
+        {
+            "city_object_type": ["Building", "WaterBody", "LandUse"],
+            "surface_type": [None, None, None],
+        },
+        geometry=[poly(0), poly(6), poly(12)],
+    )
+
+
+def test_buildings_falls_back_to_city_object_type_when_surface_type_is_empty():
+    """A mixed model with an all-null `surface_type` colours by `city_object_type` instead of crashing (CMF-2, #598)."""
+    scene = Scene3D(off_screen=True)
+    scene.buildings(
+        _mixed_city_gdf()
+    )  # must not raise "no non-null values to colour categorically"
+    mesh, _ = scene.layers[0]
+    assert "value" in mesh.cell_data
+    classes = set(np.unique(mesh.cell_data["value"]))
+    assert len(classes) == 3, (
+        f"Building/WaterBody/LandUse -> three classes, got {sorted(classes)}"
+    )
+    scene.close()
+
+
+def test_buildings_prefers_surface_type_when_it_has_values():
+    """A Building-only FC with a populated `surface_type` still defaults to it, not `city_object_type` (CMF-2)."""
+    gdf = gpd.GeoDataFrame(
+        {
+            "surface_type": ["WallSurface", "RoofSurface"],
+            "city_object_type": ["Building", "Building"],
+        },
+        geometry=[
+            Polygon([(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)]),
+            Polygon([(0, 0, 3), (4, 0, 3), (2, 0, 5)]),
+        ],
+    )
+    scene = Scene3D(off_screen=True)
+    scene.buildings(gdf)
+    mesh, _ = scene.layers[0]
+    # two surface types -> two classes; had it fallen back to the one city_object_type there would be one.
+    assert len(set(np.unique(mesh.cell_data["value"]))) == 2
+    scene.close()
+
+
+def test_buildings_draws_flat_when_no_categorical_column_has_values():
+    """A model with neither a populated `surface_type` nor `city_object_type` draws flat, not crashing (CMF-2)."""
+    gdf = gpd.GeoDataFrame(
+        {"surface_type": [None, None]},
+        geometry=[
+            Polygon([(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)]),
+            Polygon([(0, 6, 0), (4, 6, 0), (4, 6, 3), (0, 6, 3)]),
+        ],
+    )
+    scene = Scene3D(off_screen=True)
+    scene.buildings(gdf)
+    mesh, _ = scene.layers[0]
+    assert "value" not in mesh.cell_data, "no usable categorical column -> flat fill"
+    scene.close()
+
+
 def test_buildings_tags_faces_with_their_source_feature_for_picking():
     """Every face carries the index of the FeatureCollection row it came from, so a cell pick maps back to that
     surface's attributes (surface_type / city_object_id / …) via `fc.iloc[mesh.cell_data['feature'][cell]]` (CM-7)."""
@@ -872,35 +942,56 @@ def test_buildings_empty_is_skipped():
     scene.close()
 
 
-def test_surface_rings_preserves_z():
-    """_surface_rings yields 3-D rings that keep the polygon's z (unlike the flat builders, which force z=0)."""
-    from digitalearth.three_d.builders.vector import _surface_rings
+def test_surface_polygons_preserves_z():
+    """_surface_polygons yields 3-D rings that keep the polygon's z (unlike the flat builders, which force z=0)."""
+    from digitalearth.three_d.builders.vector import _surface_polygons
 
-    rings = list(_surface_rings(Polygon([(0, 0, 1), (1, 0, 1), (1, 1, 2), (0, 1, 2)])))
-    assert len(rings) == 1, rings
-    assert rings[0].shape[1] == 3, rings[0].shape
-    assert float(rings[0][:, 2].max()) == 2.0, "z is preserved"
+    parts = list(
+        _surface_polygons(Polygon([(0, 0, 1), (1, 0, 1), (1, 1, 2), (0, 1, 2)]))
+    )
+    assert len(parts) == 1, parts
+    exterior, interiors = parts[0]
+    assert exterior.shape[1] == 3, exterior.shape
+    assert interiors == [], "a hole-free surface has no interior rings"
+    assert float(exterior[:, 2].max()) == 2.0, "z is preserved"
 
 
-def test_surface_rings_lifts_a_2d_polygon_to_z_zero():
+def test_surface_polygons_lifts_a_2d_polygon_to_z_zero():
     """A 2-D polygon (no z) yields a 3-column ring lifted onto z=0, so a mixed input still draws."""
-    from digitalearth.three_d.builders.vector import _surface_rings
+    from digitalearth.three_d.builders.vector import _surface_polygons
 
-    rings = list(_surface_rings(Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])))
-    assert len(rings) == 1, rings
-    assert rings[0].shape[1] == 3, rings[0].shape
-    assert float(np.abs(rings[0][:, 2]).max()) == 0.0, "a 2-D ring is lifted onto z=0"
+    ((exterior, _interiors),) = _surface_polygons(
+        Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
+    )
+    assert exterior.shape[1] == 3, exterior.shape
+    assert float(np.abs(exterior[:, 2]).max()) == 0.0, "a 2-D ring is lifted onto z=0"
 
 
-def test_draw_buildings_skips_a_degenerate_ring(monkeypatch):
-    """A ring with fewer than three vertices is skipped, so only the real surfaces reach the mesh."""
+def test_surface_polygons_keeps_interior_rings():
+    """A surface with a hole yields its interior ring too, so the opening can be carved (CMF-1)."""
+    from digitalearth.three_d.builders.vector import _surface_polygons
+
+    wall = Polygon(
+        [(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)],
+        [[(1, 0, 1), (3, 0, 1), (3, 0, 2), (1, 0, 2)]],
+    )
+    ((exterior, interiors),) = _surface_polygons(wall)
+    assert len(exterior) == 4
+    assert len(interiors) == 1, "the window ring is carried"
+    assert interiors[0].shape[1] == 3, "the window ring is carried in 3-D"
+
+
+def test_draw_buildings_skips_a_degenerate_surface(monkeypatch):
+    """A surface with fewer than three vertices is skipped, so only the real surfaces reach the mesh."""
     import numpy as _np
 
     from digitalearth.three_d.builders import vector as _vec
 
     triangle = _np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 1.0]])
     monkeypatch.setattr(
-        _vec, "_surface_rings", lambda _geom: iter([_np.zeros((2, 3)), triangle])
+        _vec,
+        "_surface_polygons",
+        lambda _geom: iter([(_np.zeros((2, 3)), []), (triangle, [])]),
     )
     scene = Scene3D(off_screen=True)
     scene.buildings(
@@ -909,6 +1000,21 @@ def test_draw_buildings_skips_a_degenerate_ring(monkeypatch):
     mesh, _ = scene.layers[0]
     assert mesh.n_points == 3, (
         f"only the 3-point triangle should survive, got {mesh.n_points}"
+    )
+    scene.close()
+
+
+def test_buildings_carves_an_interior_ring(monkeypatch):
+    """An LoD3 façade with a window opening renders with the opening cut out, not filled solid (CMF-1, #597)."""
+    wall = Polygon(
+        [(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)],  # a 4x3 façade, area 12
+        [[(1, 0, 1), (3, 0, 1), (3, 0, 2), (1, 0, 2)]],  # a 2x1 window -> true area 10
+    )
+    scene = Scene3D(off_screen=True)
+    scene.buildings(gpd.GeoDataFrame(geometry=[wall]))
+    mesh, _ = scene.layers[0]
+    assert abs(float(mesh.area) - 10.0) < 1e-6, (
+        f"the window must be carved (area 10), not filled solid (area 12); got {mesh.area}"
     )
     scene.close()
 
@@ -930,3 +1036,53 @@ def test_buildings_triangulates_a_non_convex_face_without_overflow():
         f"non-convex face area should be ~14 (true), got {area} (a fan gives 32)"
     )
     scene.close()
+
+
+# --- city-model attribute / mesh helpers: defensive and degenerate branches (CMF-2 / CMF-3 / CMF-1) ------
+
+
+def test_has_values_is_false_when_the_column_access_raises():
+    """``_has_values`` swallows a column that is present by name but whose access raises (a non-pandas mapping),
+    returning False rather than letting the colour-default probe blow up."""
+
+    class _Weird:
+        columns = ["surface_type"]
+
+        def __getitem__(self, _name):
+            raise TypeError("not a real frame")
+
+    assert _has_values(_Weird(), "surface_type") is False
+
+
+def test_record_surface_attributes_creates_then_reuses_the_store_and_tolerates_a_bad_frame():
+    """The surface-attribute store is created on first use and reused after; a frame whose ``drop`` raises
+    leaves an empty record list instead of propagating (CMF-3)."""
+
+    class _Scene:
+        pass
+
+    class _BadGdf:
+        def drop(self, *_a, **_k):
+            raise AttributeError("no geometry column")
+
+    scene = _Scene()
+    assert not hasattr(scene, "_surface_attributes")
+    _record_surface_attributes(scene, "L1", _BadGdf())  # store is None -> created
+    assert scene._surface_attributes == {"L1": []}
+    _record_surface_attributes(scene, "L2", _BadGdf())  # store exists -> reused
+    assert scene._surface_attributes["L2"] == []
+
+
+def test_buildings_mesh_arrays_skips_surfaces_that_triangulate_to_nothing(monkeypatch):
+    """A surface the triangulator returns no triangles for is dropped from the merged mesh arrays (CMF-1)."""
+    gdf = gpd.GeoDataFrame(
+        {"surface_type": ["WallSurface"]},
+        geometry=[Polygon([(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)])],
+    )
+    monkeypatch.setattr(
+        vector_builder,
+        "triangulate_surface",
+        lambda _ext, _interiors=(): (np.zeros((3, 3)), np.empty((0, 3), dtype="int64")),
+    )
+    points, faces, feature_index, cell_values = _buildings_mesh_arrays(gdf, None)
+    assert points == [] and faces == [] and feature_index == []
