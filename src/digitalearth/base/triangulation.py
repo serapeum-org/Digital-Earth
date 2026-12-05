@@ -223,6 +223,23 @@ def triangulate_surface(
 
     Raises:
         ValueError: if the exterior ring is collinear and defines no plane.
+
+    Examples:
+        A square wall (in the vertical ``y=0`` plane, so it would collapse in XY) triangulates into two
+        triangles over its four vertices:
+
+        >>> verts, tris = triangulate_surface([(0, 0, 0), (2, 0, 0), (2, 0, 2), (0, 0, 2)])
+        >>> verts.shape, tris.shape
+        ((4, 3), (2, 3))
+
+        A window hole adds its four vertices and is carved out rather than filled:
+
+        >>> verts, tris = triangulate_surface(
+        ...     [(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)],
+        ...     [[(1, 0, 1), (3, 0, 1), (3, 0, 2), (1, 0, 2)]],
+        ... )
+        >>> len(verts)
+        8
     """
     exterior_arr = _strip_closing_vertex(np.asarray(exterior, dtype="float64")[:, :3])
     hole_arrs = [_strip_closing_vertex(np.asarray(h, dtype="float64")[:, :3]) for h in holes]

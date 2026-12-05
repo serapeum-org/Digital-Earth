@@ -7,6 +7,7 @@ vertices. Area is the oracle: the summed triangle area must equal the true surfa
 """
 
 import numpy as np
+import pytest
 
 from digitalearth.base.triangulation import triangulate_surface
 
@@ -76,3 +77,18 @@ def test_a_tilted_surface_triangulates_in_its_own_plane():
 def test_fewer_than_three_vertices_triangulates_to_nothing():
     vertices, triangles = triangulate_surface([(0, 0, 0), (1, 0, 0)])
     assert triangles.shape == (0, 3)
+
+
+def test_a_collinear_exterior_is_rejected():
+    """A collinear (degenerate) ring defines no plane, so triangulation raises rather than guess one."""
+    with pytest.raises(ValueError, match="collinear"):
+        triangulate_surface([(0, 0, 0), (1, 0, 0), (2, 0, 0)])
+
+
+def test_winding_does_not_matter():
+    """A clockwise ring triangulates to the same area as its counter-clockwise reverse."""
+    ccw = [(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)]
+    v_ccw, t_ccw = triangulate_surface(ccw)
+    v_cw, t_cw = triangulate_surface(list(reversed(ccw)))
+    assert abs(_area(v_ccw, t_ccw) - 12.0) < 1e-9
+    assert abs(_area(v_cw, t_cw) - 12.0) < 1e-9
