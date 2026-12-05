@@ -959,7 +959,8 @@ def test_surface_polygons_keeps_interior_rings():
     )
     (exterior, interiors), = _surface_polygons(wall)
     assert len(exterior) == 4
-    assert len(interiors) == 1 and interiors[0].shape[1] == 3, "the window ring is carried in 3-D"
+    assert len(interiors) == 1, "the window ring is carried"
+    assert interiors[0].shape[1] == 3, "the window ring is carried in 3-D"
 
 
 def test_draw_buildings_skips_a_degenerate_surface(monkeypatch):

@@ -37,7 +37,8 @@ def test_a_window_hole_is_carved_out():
     vertices, triangles = triangulate_surface(_WALL, [window])
     assert len(vertices) == 8  # 4 exterior + 4 hole; ear clipping adds none
     assert abs(_area(vertices, triangles) - 10.0) < 1e-9
-    assert triangles.max() < len(vertices) and triangles.min() >= 0
+    assert triangles.max() < len(vertices)
+    assert triangles.min() >= 0
 
 
 def test_two_holes_are_both_carved():
