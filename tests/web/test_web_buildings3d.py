@@ -383,5 +383,6 @@ def test_buildings_refuses_when_every_surface_triangulates_to_nothing(monkeypatc
         "triangulate_surface",
         lambda _ext, _interiors=(): (np.zeros((3, 3)), np.empty((0, 3), dtype="int64")),
     )
+    web_map = WebMap()
     with pytest.raises(ValueError, match="no Polygon surface to draw"):
-        WebMap().buildings(gdf)
+        web_map.buildings(gdf)
