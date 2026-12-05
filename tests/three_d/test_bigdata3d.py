@@ -284,6 +284,15 @@ class TestATerrainGridStridesInsteadOfDecimating:
         assert ELEVATION in out.point_data, list(out.point_data)
         assert "vtkGhostType" in out.point_data, list(out.point_data)
 
+    def test_stride_grid_leaves_a_grid_already_within_budget_untouched(self):
+        """`_stride_grid` needs no stride when the grid already meets the budget, so it returns it unchanged."""
+        from digitalearth.three_d.builders.bigdata import _stride_grid
+
+        grid = self._blanked_flat_grid(
+            n=20
+        )  # 361 quads -> 722 triangles, well under any real budget
+        assert _stride_grid(grid, 100_000) is grid
+
 
 class TestASurfaceWithNoFacesIsDrawnWholeRatherThanDeleted:
     """`reduce_surface`'s own guard, reached by a direct call rather than through a drawn kind.

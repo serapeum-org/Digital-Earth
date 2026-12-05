@@ -290,20 +290,17 @@ def reduce_surface(mesh: Any, budget: int, *, kind: str) -> Any:
         return mesh
     if rendered <= budget:
         return mesh
-    import pyvista as pv
-
-    if isinstance(mesh, pv.StructuredGrid) and 1 in tuple(mesh.dimensions):
-        # A terrain DEM is a regular grid, so its LOD is a coarser grid — stride the rows and columns (as gdal
-        # builds overviews), not triangulate-then-`decimate_pro`. `decimate_pro` aborts the whole process with
-        # a native crash that no Python `except` can catch on the coplanar flat regions and no-data holes an
-        # ordinary reprojected DEM carries (#606; `decimate` — quadric — does not crash but is far too slow at
-        # DEM scale). Striding cannot make a degenerate triangle and keeps the no-data blanking, so holes stay
-        # holes (#200).
+    if triangles is None:
+        # `_rendered_triangles` leaves exactly one thing untriangulated — a terrain `StructuredGrid`, whose
+        # quads it counts without triangulating. A DEM is a regular grid, so its LOD is a coarser grid: stride
+        # the rows and columns (as gdal builds overviews), not triangulate-then-`decimate_pro`. `decimate_pro`
+        # aborts the whole process with a native crash no Python `except` can catch on the coplanar flat
+        # regions and no-data holes an ordinary reprojected DEM carries (#606; quadric `decimate` does not
+        # crash but is far too slow at DEM scale). Striding cannot make a degenerate triangle and keeps the
+        # no-data blanking, so holes stay holes (#200).
         smaller = _stride_grid(mesh, budget)
         _report_reduction(kind, rendered, 2 * int(smaller.n_cells), budget, _STRIDE)
         return smaller
-    if triangles is None:
-        triangles = _triangles(mesh)
     smaller = triangles.decimate_pro(max(0.0, 1.0 - budget / triangles.n_cells))
     _report_reduction(kind, rendered, int(smaller.n_cells), budget, _DECIMATE)
     return smaller
