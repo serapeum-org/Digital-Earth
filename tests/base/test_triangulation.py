@@ -92,3 +92,28 @@ def test_winding_does_not_matter():
     v_cw, t_cw = triangulate_surface(list(reversed(ccw)))
     assert abs(_area(v_ccw, t_ccw) - 12.0) < 1e-9
     assert abs(_area(v_cw, t_cw) - 12.0) < 1e-9
+
+
+def test_three_holes_are_all_carved():
+    """A façade with three windows carves all three (multi-hole bridging), not just the first."""
+    wall = [(0, 0, 0), (6, 0, 0), (6, 0, 2), (0, 0, 2)]  # area 12
+    holes = [
+        [(1, 0, 0.5), (1.5, 0, 0.5), (1.5, 0, 1.5), (1, 0, 1.5)],
+        [(2.5, 0, 0.5), (3, 0, 0.5), (3, 0, 1.5), (2.5, 0, 1.5)],
+        [(4, 0, 0.5), (4.5, 0, 0.5), (4.5, 0, 1.5), (4, 0, 1.5)],
+    ]
+    vertices, triangles = triangulate_surface(wall, holes)
+    assert abs(_area(vertices, triangles) - 10.5) < 1e-9  # 12 - 3 * (0.5 * 1)
+
+
+def test_a_building_scale_geographic_surface_carves_its_hole():
+    """A building-scale lon/lat surface (features ~0.001°, the web tier triangulates in raw degrees) carves fully.
+
+    Sub-metre features in raw degrees can lose a triangle to float precision (documented); at building scale —
+    and always in a projected CRS, where city models normally live — the carve is exact (review Q2).
+    """
+    wall = [(4.0, 52.0, 0.0), (4.001, 52.0, 0.0), (4.001, 52.0, 10.0), (4.0, 52.0, 10.0)]  # 0.001 x 10
+    hole = [[(4.0003, 52.0, 3.0), (4.0007, 52.0, 3.0), (4.0007, 52.0, 6.0), (4.0003, 52.0, 6.0)]]  # 0.0004 x 3
+    vertices, triangles = triangulate_surface(wall, hole)
+    assert len(triangles) == 8  # a holed quad -> 8 triangles, none dropped
+    assert abs(_area(vertices, triangles) - (0.001 * 10 - 0.0004 * 3)) < 1e-9  # 0.01 - 0.0012 = 0.0088
