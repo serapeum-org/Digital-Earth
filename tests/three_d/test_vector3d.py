@@ -872,35 +872,49 @@ def test_buildings_empty_is_skipped():
     scene.close()
 
 
-def test_surface_rings_preserves_z():
-    """_surface_rings yields 3-D rings that keep the polygon's z (unlike the flat builders, which force z=0)."""
-    from digitalearth.three_d.builders.vector import _surface_rings
+def test_surface_polygons_preserves_z():
+    """_surface_polygons yields 3-D rings that keep the polygon's z (unlike the flat builders, which force z=0)."""
+    from digitalearth.three_d.builders.vector import _surface_polygons
 
-    rings = list(_surface_rings(Polygon([(0, 0, 1), (1, 0, 1), (1, 1, 2), (0, 1, 2)])))
-    assert len(rings) == 1, rings
-    assert rings[0].shape[1] == 3, rings[0].shape
-    assert float(rings[0][:, 2].max()) == 2.0, "z is preserved"
+    parts = list(_surface_polygons(Polygon([(0, 0, 1), (1, 0, 1), (1, 1, 2), (0, 1, 2)])))
+    assert len(parts) == 1, parts
+    exterior, interiors = parts[0]
+    assert exterior.shape[1] == 3, exterior.shape
+    assert interiors == [], "a hole-free surface has no interior rings"
+    assert float(exterior[:, 2].max()) == 2.0, "z is preserved"
 
 
-def test_surface_rings_lifts_a_2d_polygon_to_z_zero():
+def test_surface_polygons_lifts_a_2d_polygon_to_z_zero():
     """A 2-D polygon (no z) yields a 3-column ring lifted onto z=0, so a mixed input still draws."""
-    from digitalearth.three_d.builders.vector import _surface_rings
+    from digitalearth.three_d.builders.vector import _surface_polygons
 
-    rings = list(_surface_rings(Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])))
-    assert len(rings) == 1, rings
-    assert rings[0].shape[1] == 3, rings[0].shape
-    assert float(np.abs(rings[0][:, 2]).max()) == 0.0, "a 2-D ring is lifted onto z=0"
+    (exterior, _interiors), = _surface_polygons(Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]))
+    assert exterior.shape[1] == 3, exterior.shape
+    assert float(np.abs(exterior[:, 2]).max()) == 0.0, "a 2-D ring is lifted onto z=0"
 
 
-def test_draw_buildings_skips_a_degenerate_ring(monkeypatch):
-    """A ring with fewer than three vertices is skipped, so only the real surfaces reach the mesh."""
+def test_surface_polygons_keeps_interior_rings():
+    """A surface with a hole yields its interior ring too, so the opening can be carved (CMF-1)."""
+    from digitalearth.three_d.builders.vector import _surface_polygons
+
+    wall = Polygon(
+        [(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)],
+        [[(1, 0, 1), (3, 0, 1), (3, 0, 2), (1, 0, 2)]],
+    )
+    (exterior, interiors), = _surface_polygons(wall)
+    assert len(exterior) == 4
+    assert len(interiors) == 1 and interiors[0].shape[1] == 3, "the window ring is carried in 3-D"
+
+
+def test_draw_buildings_skips_a_degenerate_surface(monkeypatch):
+    """A surface with fewer than three vertices is skipped, so only the real surfaces reach the mesh."""
     import numpy as _np
 
     from digitalearth.three_d.builders import vector as _vec
 
     triangle = _np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 1.0]])
     monkeypatch.setattr(
-        _vec, "_surface_rings", lambda _geom: iter([_np.zeros((2, 3)), triangle])
+        _vec, "_surface_polygons", lambda _geom: iter([(_np.zeros((2, 3)), []), (triangle, [])])
     )
     scene = Scene3D(off_screen=True)
     scene.buildings(
@@ -909,6 +923,21 @@ def test_draw_buildings_skips_a_degenerate_ring(monkeypatch):
     mesh, _ = scene.layers[0]
     assert mesh.n_points == 3, (
         f"only the 3-point triangle should survive, got {mesh.n_points}"
+    )
+    scene.close()
+
+
+def test_buildings_carves_an_interior_ring(monkeypatch):
+    """An LoD3 façade with a window opening renders with the opening cut out, not filled solid (CMF-1, #597)."""
+    wall = Polygon(
+        [(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)],  # a 4x3 façade, area 12
+        [[(1, 0, 1), (3, 0, 1), (3, 0, 2), (1, 0, 2)]],  # a 2x1 window -> true area 10
+    )
+    scene = Scene3D(off_screen=True)
+    scene.buildings(gpd.GeoDataFrame(geometry=[wall]))
+    mesh, _ = scene.layers[0]
+    assert abs(float(mesh.area) - 10.0) < 1e-6, (
+        f"the window must be carved (area 10), not filled solid (area 12); got {mesh.area}"
     )
     scene.close()
 

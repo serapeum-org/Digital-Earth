@@ -67,14 +67,36 @@ def test_buildings_is_a_simple_mesh_layer():
     assert mesh["indices"]["size"] == 1
 
 
-def test_buildings_triangulates_each_surface_by_fan():
-    """A 4-vertex wall fans into 2 triangles and a roof triangle into 1 — 7 vertices, 9 indices."""
+def test_buildings_triangulates_each_surface():
+    """A 4-vertex wall triangulates into 2 triangles and a roof triangle into 1 — 7 vertices, 9 indices."""
     layer = _layer_of(WebMap().buildings(_semantic_city_gdf()))
     positions = layer["mesh"]["attributes"]["POSITION"]["value"]
     indices = layer["mesh"]["indices"]["value"]
     assert len(positions) == 7 * 3
     assert len(indices) == (2 + 1) * 3
     assert max(indices) < 7  # every index addresses a real vertex
+
+
+def test_buildings_carves_an_interior_ring():
+    """A wall with a window opening carries the hole's vertices and triangulates around it, not over it (CMF-1)."""
+    wall_with_window = gpd.GeoDataFrame(
+        {"surface_type": ["WallSurface"]},
+        geometry=[
+            Polygon(
+                [(4.0, 52.0, 0.0), (4.001, 52.0, 0.0), (4.001, 52.0, 10.0), (4.0, 52.0, 10.0)],
+                [[(4.0003, 52.0, 3.0), (4.0007, 52.0, 3.0), (4.0007, 52.0, 6.0), (4.0003, 52.0, 6.0)]],
+            )
+        ],
+        crs=4326,
+    )
+    layer = _layer_of(WebMap().buildings(wall_with_window))
+    positions = layer["mesh"]["attributes"]["POSITION"]["value"]
+    indices = layer["mesh"]["indices"]["value"]
+    # The hole's 4 vertices are carried (8 total, vs 4 for a solid wall), and the wall triangulates into the
+    # 8-triangle ring around the opening rather than the 2 triangles that would fill it.
+    assert len(positions) == 8 * 3
+    assert len(indices) == 8 * 3
+    assert max(indices) < 8
 
 
 def test_buildings_colours_by_surface_type_by_default():

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from digitalearth.base.spec import Encoding, LayerSpec, Scale
+from digitalearth.base.triangulation import triangulate_surface
 from digitalearth.three_d.core.base import classified_scalars
 from digitalearth.three_d.core.layer import drawing_props
 
@@ -906,41 +907,40 @@ def draw_extruded_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
     return merged, scene.plotter.add_mesh(merged, scalars=VALUE, **style, **props)
 
 
-def _surface_rings(geom: Any) -> Iterator[np.ndarray]:
-    """Yield each polygon part's exterior ring as ``(M, 3)`` 3-D coordinates (duck-typed; keeps z).
+def _lift_ring(ring: np.ndarray) -> np.ndarray:
+    """Return a ring as ``(M, 3)`` ``float64``, lifting a 2-D ring onto ``z=0`` and dropping a closing dup."""
+    ring = ring[:-1] if len(ring) > 1 and np.allclose(ring[0], ring[-1]) else ring
+    if ring.shape[1] == 2:
+        ring = np.column_stack([ring, np.zeros(len(ring))])
+    return np.asarray(ring[:, :3], dtype="float64")
 
-    Unlike :func:`_exterior_rings`, which the flat builders lift onto ``z=0``, this preserves the ring's own
-    ``z`` — the façade/roof heights an LOD2 surface carries. A 2-D ring (no ``z``) is lifted onto ``z=0`` so a
-    mixed input still draws, and a repeated closing vertex is dropped.
+
+def _surface_polygons(geom: Any) -> Iterator[tuple[np.ndarray, list[np.ndarray]]]:
+    """Yield each polygon part as its ``(M, 3)`` exterior ring and its ``(K, 3)`` interior (hole) rings.
+
+    The hole-aware view used by :func:`draw_buildings`: unlike the flat builders it preserves the ring's own
+    ``z`` (the façade/roof heights an LOD2 surface carries), and unlike the old exterior-only reader it keeps the
+    interior rings so an LoD3 façade's window/door openings can be carved (CMF-1). A 2-D ring is lifted onto
+    ``z=0`` and a repeated closing vertex is dropped.
 
     Args:
         geom: A shapely ``Polygon``/``MultiPolygon`` (read via its public attributes, never imported).
 
     Yields:
-        numpy.ndarray: the ``(M, 3)`` exterior-ring coordinates of each polygon part.
+        ``(exterior, interiors)`` per part — the exterior ring and a (possibly empty) list of hole rings, all as
+        ``(·, 3)`` 3-D coordinate arrays.
     """
-    for exterior, _interiors in _polygon_parts(geom):
-        ring = (
-            exterior[:-1]
-            if len(exterior) > 1 and np.allclose(exterior[0], exterior[-1])
-            else exterior
-        )
-        if ring.shape[1] == 2:
-            ring = np.column_stack([ring, np.zeros(len(ring))])
-        yield np.asarray(ring[:, :3], dtype="float64")
+    for exterior, interiors in _polygon_parts(geom):
+        yield _lift_ring(exterior), [_lift_ring(ring) for ring in interiors]
 
 
 def draw_buildings(scene: Any, data: Any, layer: LayerSpec) -> Any:
-    """Build the triangulated 3-D surfaces a `buildings` layer describes (LOD2 city models).
+    """Build the triangulated 3-D surfaces a `buildings` layer describes (LOD2/LoD3 city models).
 
-    Each polygon surface becomes one planar polygon cell; the merged mesh is then triangulated with VTK's
-    triangle filter, which ear-clips a non-convex planar face correctly (a naive fan from one vertex spills
-    outside a non-convex face). Surfaces are drawn in the scene's display CRS via :meth:`_place`.
-
-    Only each surface's **exterior** ring is drawn: an interior ring (a hole/opening) is not carved, so a
-    surface that carries one is filled solid. LOD2 city-model surfaces rarely carry interior rings; a hole is an
-    LOD3+ concern. (The sibling :func:`draw_extruded_polygons` carves holes because 2-D footprints commonly have
-    them.)
+    Each planar surface is triangulated by the shared engine-neutral triangulator
+    (:func:`digitalearth.base.triangulation.triangulate_surface`), which carves any interior rings and ear-clips
+    a non-convex face correctly, so an LoD3 façade's window/door openings are cut out instead of filled solid
+    (CMF-1). Surfaces are drawn in the scene's display CRS via :meth:`_place`.
 
     Args:
         scene: The scene being drawn into.
@@ -981,34 +981,35 @@ def draw_buildings(scene: Any, data: Any, layer: LayerSpec) -> Any:
     feature_index: list[int] = []
     offset = 0
     for i, geom in enumerate(gdf.geometry):
-        for ring in _surface_rings(geom):
-            count = len(ring)
-            if count < 3:
+        for exterior, interiors in _surface_polygons(geom):
+            if len(exterior) < 3:
                 continue
-            points.append(ring)
-            # One polygon cell per face: [n, i0, i1, ..., i(n-1)]. The triangle filter below ear-clips it, so a
-            # non-convex face triangulates correctly instead of fanning outside itself.
-            faces.append(count)
-            faces.extend(range(offset, offset + count))
-            offset += count
-            # The source FeatureCollection row this face came from, so a cell pick maps back to its surface's
-            # attributes (surface_type / city_object_id / …) via `fc.iloc[mesh.cell_data[FEATURE][cell]]` (CM-7).
-            feature_index.append(i)
-            if scalars is not None:
-                # One class value per surface face; a MultiPolygon row stamps every part with its row's value.
-                cell_values.append(scalars[i])
+            verts, tris = triangulate_surface(exterior, interiors)
+            if len(tris) == 0:
+                continue  # a degenerate surface triangulated to nothing
+            points.append(verts)
+            for a, b, c in tris:
+                # The surface is already triangulated (holes carved), so each face is one triangle: [3, i, j, k].
+                faces.extend((3, offset + int(a), offset + int(b), offset + int(c)))
+                # The source FeatureCollection row this triangle came from, so a cell pick maps back to its
+                # surface's attributes (surface_type / city_object_id / …) via
+                # `fc.iloc[mesh.cell_data[FEATURE][cell]]` (CM-7).
+                feature_index.append(i)
+                if scalars is not None:
+                    # One class value per face; a MultiPolygon row stamps every part with its row's value.
+                    cell_values.append(scalars[i])
+            offset += len(verts)
 
     if not faces:
         scene._skip_empty("buildings", "no polygon surfaces to draw")
         return None
 
-    surface = pv.PolyData(np.vstack(points), faces=np.asarray(faces, dtype="int64"))
-    # Attached BEFORE triangulate(): VTK's triangle filter copies cell data onto the child triangles, so every
-    # face keeps the index of the surface it came from (picking) and, when classified, its own colour.
-    surface.cell_data[FEATURE] = np.asarray(feature_index, dtype="int64")
+    mesh = pv.PolyData(np.vstack(points), faces=np.asarray(faces, dtype="int64"))
+    # The surfaces arrive already triangulated (interior rings carved by the shared base triangulator), so the
+    # per-face FEATURE/VALUE arrays line up one-to-one with the triangles — no VTK triangle filter is needed.
+    mesh.cell_data[FEATURE] = np.asarray(feature_index, dtype="int64")
     if scalars is not None:
-        surface.cell_data[VALUE] = np.asarray(cell_values, dtype=float)
-    mesh = surface.triangulate()
+        mesh.cell_data[VALUE] = np.asarray(cell_values, dtype=float)
     if scalars is None:
         # scalars=None is explicit: the FEATURE index is the mesh's last-written cell array, and we must not let
         # it be drawn as a colour — it is carried for picking only. A flat `color=` in props still wins.
