@@ -23,7 +23,8 @@ measured), so a budget low enough to fire on ordinary data would spend seconds t
 
 **Three routes, and a declaration for every other kind.** A route is only meaningful for the shape it fits, and
 a filter that fits a `PolyData` surface can refuse or ruin another class, so the route is keyed by **layer kind**
-rather than sniffed off the object: :data:`REDUCTIONS` says how a kind reduces — a surface by ``decimate_pro``, a
+rather than sniffed off the object: :data:`REDUCTIONS` says how a kind reduces — a terrain grid by striding, an
+isosurface by ``decimate_pro``, a
 volume by ``resample``, a point cloud by **subsampling** (``extract_points`` over an even stride) — :data:`UNREDUCED`
 says why a kind does not, and ``tests/three_d/test_bigdata3d.py`` fails if a drawn kind is in neither or in both.
 Type-sniffing is what that avoids — measured on PyVista 0.48.4, ``triangulate()`` on a vertex-only point cloud
@@ -44,6 +45,7 @@ structured sheet, are both counted arithmetically rather than by triangulating t
 """
 
 import logging
+import math
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
@@ -87,6 +89,13 @@ _DECIMATE: str = "decimate_pro"
 #: The PyVista filter that reduces a uniform volume: it resamples to fewer voxels per axis.
 _RESAMPLE: str = "resample"
 
+#: The PyVista filter that reduces a terrain **grid**: it strides the rows/columns of a ``StructuredGrid`` to a
+#: coarser grid (the way gdal builds overviews). A DEM is a regular grid, so its LOD is a coarser grid — not a
+#: triangulate-then-``decimate_pro`` pass, which crashes the process on the coplanar flat regions and no-data
+#: holes a reprojected DEM carries (#606). Striding cannot make a degenerate triangle and keeps the no-data
+#: blanking, so holes stay holes.
+_STRIDE: str = "extract_subset"
+
 #: The PyVista filter that thins a point cloud: it keeps a chosen subset of points by index. A cloud has no
 #: surface to decimate and no grid to resample, so it is reduced by **subsampling** — an even stride over the
 #: points (:func:`reduce_points`), which keeps the spatial spread and is deterministic so the render repeats.
@@ -96,7 +105,7 @@ _SUBSAMPLE: str = "extract_points"
 #: kind, not by class, so the route is a decision recorded here rather than one guessed from an object.
 REDUCTIONS: Mapping[str, str] = MappingProxyType(
     {
-        "terrain": _DECIMATE,
+        "terrain": _STRIDE,
         "isosurface": _DECIMATE,
         "volume": _RESAMPLE,
         "point_cloud": _SUBSAMPLE,
@@ -201,11 +210,14 @@ UNREDUCED: Mapping[str, str] = MappingProxyType(
 
 
 def reduce_surface(mesh: Any, budget: int, *, kind: str) -> Any:
-    """Return `mesh` drawing at most `budget` triangles, simplified with ``decimate_pro`` if it draws more.
+    """Return `mesh` drawing at most `budget` triangles, reducing it if it draws more.
 
-    The route for a **sampled surface** — a terrain built from a DEM, a shell extracted from a cube.
-    ``decimate_pro`` rather than ``decimate`` because it preserves boundaries, which is what keeps a terrain's
-    edge and a coastline where they were.
+    The route for a **sampled surface**, with two shapes handled differently. A terrain `StructuredGrid` (a
+    DEM) is coarsened by striding its rows and columns (:func:`_stride_grid`) — a regular grid's LOD is a
+    coarser regular grid, and ``decimate_pro`` crashes the whole process on the coplanar flat regions and
+    no-data holes a reprojected DEM carries (#606). A triangle surface — what ``contour`` hands the isosurface
+    route — is simplified with ``decimate_pro`` (rather than ``decimate``) because it preserves boundaries,
+    which is what keeps an extracted shell's edge where it was.
 
     **The budget is counted in the triangles VTK draws, on both sides of the comparison.** The module
     docstring's page-size table is in triangles and ``decimate_pro`` is given a triangle target, but the gate
@@ -280,10 +292,48 @@ def reduce_surface(mesh: Any, budget: int, *, kind: str) -> Any:
     if rendered <= budget:
         return mesh
     if triangles is None:
-        triangles = _triangles(mesh)
+        # `_rendered_triangles` leaves exactly one thing untriangulated — a terrain `StructuredGrid`, whose
+        # quads it counts without triangulating. A DEM is a regular grid, so its LOD is a coarser grid: stride
+        # the rows and columns (as gdal builds overviews), not triangulate-then-`decimate_pro`. `decimate_pro`
+        # aborts the whole process with a native crash no Python `except` can catch on the coplanar flat
+        # regions and no-data holes an ordinary reprojected DEM carries (#606; quadric `decimate` does not
+        # crash but is far too slow at DEM scale). Striding cannot make a degenerate triangle and keeps the
+        # no-data blanking, so holes stay holes (#200).
+        smaller = _stride_grid(mesh, budget)
+        _report_reduction(kind, rendered, 2 * int(smaller.n_cells), budget, _STRIDE)
+        return smaller
     smaller = triangles.decimate_pro(max(0.0, 1.0 - budget / triangles.n_cells))
     _report_reduction(kind, rendered, int(smaller.n_cells), budget, _DECIMATE)
     return smaller
+
+
+def _stride_grid(grid: Any, budget: int) -> Any:
+    """Return `grid` as a coarser `StructuredGrid` drawing at most `budget` triangles, by striding its axes.
+
+    A terrain surface is a `StructuredGrid` of ``(nx, ny, 1)`` points — ``2 * (nx - 1) * (ny - 1)`` rendered
+    triangles. Taking an even stride ``k`` over both in-plane axes (`extract_subset`) yields a grid of about
+    ``1 / k**2`` the cells, so ``k`` is chosen as the smallest stride that brings the triangle count to or under
+    the budget. The far edge is kept (`boundary=True`) so the DEM's extent does not shrink, and the point data
+    — the elevation scalar and the no-data ghost/blanking array — rides through, so the reduced surface still
+    colours by elevation and still shows its holes (#200, #606).
+
+    Args:
+        grid: The terrain `StructuredGrid` to coarsen; its z dimension is 1 (a surface, not a volume).
+        budget: The most rendered triangles the result may draw.
+
+    Returns:
+        pyvista.StructuredGrid: a coarser grid at or near the budget, or `grid` itself when it is already a
+        single cell per axis (nothing left to stride).
+    """
+    nx, ny, nz = (int(d) for d in grid.dimensions)
+    quads = max(1, nx - 1) * max(1, ny - 1)
+    # Rendered triangles are 2 per quad; a stride of k per in-plane axis divides the quad count by ~k**2.
+    stride = max(1, math.ceil(math.sqrt(2 * quads / max(1, budget))))
+    if stride == 1:
+        return grid
+    return grid.extract_subset(
+        (0, nx - 1, 0, ny - 1, 0, nz - 1), (stride, stride, 1), boundary=True
+    )
 
 
 def reduce_volume(

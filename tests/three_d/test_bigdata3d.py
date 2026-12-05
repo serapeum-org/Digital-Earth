@@ -7,7 +7,8 @@ record the layer keeps of the budget it was told about. The repeated shape this 
 was recorded and never reached the renderer, so recording is asserted *as well*, never *instead*.
 
 Two routes, tested separately because a budget that works on a `PolyData` can be silently inert on an
-`ImageData`: `decimate_pro` for a surface (terrain, isosurface) and `resample` for a volume. The kinds with no
+`ImageData`: striding for a terrain grid (#606), `decimate_pro` for a triangle surface (isosurface) and
+`resample` for a volume. The kinds with no
 route — a point cloud, a vector field, a prism block — are held to the other half of #207's ask: above the budget
 they say so by name rather than hanging silently, and nothing is quietly dropped from them.
 """
@@ -156,8 +157,8 @@ class TestTheBudgetIsTheTiersOwnNumber:
         assert DEFAULT_CELL_BUDGET != DEFAULT_BIG_DATA_THRESHOLD
 
 
-class TestATerrainOverTheBudgetIsDecimated:
-    """The `decimate_pro` route, read off the mesh the plotter was handed."""
+class TestATerrainOverTheBudgetIsReduced:
+    """The terrain reduction, read off the mesh the plotter was handed — a grid strided to the budget (#606)."""
 
     def test_the_drawn_mesh_is_at_or_under_the_budget(self):
         """The assertion #207 asks for: the real PyVista object, after drawing, not the description."""
@@ -241,6 +242,99 @@ class TestATerrainOverTheBudgetIsDecimated:
             scene.terrain(_dem(), big_data_threshold=SMALL)
         scene.close()
         assert "terrain" in caplog.text, caplog.text
+
+
+class TestATerrainGridStridesInsteadOfDecimating:
+    """#606: an over-budget terrain grid is reduced by striding the grid, never ``decimate_pro``.
+
+    ``decimate_pro`` aborts the whole process with a native segfault on the coplanar flat regions and no-data
+    holes an ordinary reprojected DEM carries — no Python ``except`` can catch it. Striding a ``StructuredGrid``
+    cannot make a degenerate triangle and keeps the no-data blanking, so the holes survive (#200). The guard
+    here is the result *type*: a regression to ``decimate_pro`` hands back a ``PolyData`` and flips these.
+    """
+
+    @staticmethod
+    def _blanked_flat_grid(n: int = 200) -> "pv.StructuredGrid":
+        """A ``StructuredGrid`` with a large flat (coplanar) half, a ramp half, and a no-data border blanked."""
+        xx, yy = np.meshgrid(
+            np.arange(n, dtype="float64"), np.arange(n, dtype="float64")
+        )
+        zz = np.zeros((n, n))
+        zz[n // 2 :, :] = np.linspace(0.0, 100.0, n)
+        grid = pv.StructuredGrid(xx, yy, zz)
+        grid.point_data[ELEVATION] = zz.ravel(order="F")
+        nodata = np.zeros((n, n), dtype=bool)
+        nodata[:10, :] = True
+        nodata[-10:, :] = True
+        grid.hide_points(nodata.ravel(order="F"))
+        return grid
+
+    def test_the_over_budget_grid_is_strided_to_a_smaller_structuredgrid(self):
+        """Over the budget the grid comes back a reduced ``StructuredGrid``, not a decimated ``PolyData``."""
+        grid = self._blanked_flat_grid()
+        out = reduce_surface(grid, SMALL, kind="terrain")
+        assert isinstance(out, pv.StructuredGrid), type(out).__name__
+        assert out.n_cells < grid.n_cells, (out.n_cells, grid.n_cells)
+        # The budget is counted in rendered triangles, two per structured quad — so compare 2 * quads, not the
+        # quad count, or a 2x regression would slip through (review N1).
+        assert 2 * out.n_cells <= SMALL, out.n_cells
+
+    def test_a_non_square_grid_is_strided_under_the_triangle_budget(self):
+        """The stride math holds for a non-square grid, not only the square fixture (review L1)."""
+        xx, yy = np.meshgrid(
+            np.arange(600, dtype="float64"), np.arange(90, dtype="float64")
+        )
+        grid = pv.StructuredGrid(xx, yy, np.zeros((90, 600)))
+        out = reduce_surface(grid, SMALL, kind="terrain")
+        assert isinstance(out, pv.StructuredGrid), type(out).__name__
+        assert 2 * out.n_cells <= SMALL, out.n_cells
+
+    def test_the_strided_grid_keeps_its_elevation_and_nodata_blanking(self):
+        """Striding carries the elevation scalar and the no-data ghost array, so holes stay holes (#200)."""
+        grid = self._blanked_flat_grid()
+        out = reduce_surface(grid, SMALL, kind="terrain")
+        assert ELEVATION in out.point_data, list(out.point_data)
+        assert "vtkGhostType" in out.point_data, list(out.point_data)
+
+    def test_a_textured_terrain_grid_keeps_its_uv_through_the_stride(self):
+        """A draped-texture terrain reduces through the same stride path, keeping its active UV (review M1).
+
+        `terrain(texture=...)` drapes planar ``(u, v)`` coordinates onto the grid *before* the big-data
+        reduction, so the strided grid must still carry them as its active texture coordinates — otherwise an
+        over-budget textured DEM would lose its draping.
+        """
+        from digitalearth.three_d.builders.terrain import _drape_uv
+
+        grid = self._blanked_flat_grid()
+        _drape_uv(grid)
+        out = reduce_surface(grid, SMALL, kind="terrain")
+        uv = out.active_texture_coordinates
+        assert uv is not None, "the strided grid lost its active texture coordinates"
+        assert uv.shape == (out.n_points, 2), uv.shape
+
+    def test_stride_grid_leaves_a_grid_already_within_budget_untouched(self):
+        """`_stride_grid` needs no stride when the grid already meets the budget, so it returns it unchanged."""
+        from digitalearth.three_d.builders.bigdata import _stride_grid
+
+        grid = self._blanked_flat_grid(
+            n=20
+        )  # 361 quads -> 722 triangles, well under any real budget
+        assert _stride_grid(grid, 100_000) is grid
+
+
+def test_triangles_triangulates_a_non_polydata_surface():
+    """`_triangles` extracts and triangulates a non-`PolyData` grid to the all-triangle shape `decimate_pro` needs.
+
+    Terrain used to drive this (it fed `_triangles` a `StructuredGrid`); now terrain strides instead, so the
+    helper's non-`PolyData` extract-then-triangulate branch needs its own cover — a `StructuredGrid` of quads.
+    """
+    from digitalearth.three_d.builders.bigdata import _triangles
+
+    grid = pv.StructuredGrid(
+        *np.meshgrid(np.arange(5.0), np.arange(5.0)), np.zeros((5, 5))
+    )
+    assert not isinstance(grid, pv.PolyData), "fixture should be a grid, not PolyData"
+    assert _triangles(grid).is_all_triangles
 
 
 class TestASurfaceWithNoFacesIsDrawnWholeRatherThanDeleted:

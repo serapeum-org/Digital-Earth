@@ -260,8 +260,9 @@ class TerrainMixin(_MixinBase):
                 ``values``. The image is mapped orthographically from the surface's own x/y extent (planar
                 draping); ``None`` (the default) colours by ``scalars`` as before. When given, no colour key
                 is published, since the surface is coloured by the image rather than by a field.
-            big_data_threshold: Cells above which the surface is simplified with ``decimate_pro`` before it is
-                drawn (#207). ``None`` (the default) uses the scene's
+            big_data_threshold: Cells above which the surface is coarsened before it is drawn (#207) — a
+                terrain grid is strided to a coarser grid (#606), the way gdal builds overviews. ``None`` (the
+                default) uses the scene's
                 :attr:`~digitalearth.three_d.core.base.Scene3DBase.big_data_threshold`; a DEM at or under the budget
                 is drawn exactly as it was built. Measured: a 708x708 DEM is drawn whole, a 709x709 one is
                 reduced, and a 1000x1000 one goes from a 39.0 MB ``export_html`` page to a 12.3 MB one — see
@@ -519,8 +520,9 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
         src.z.values, src.x.values, src.y.values, _vertical_unit_scale(units_crs)
     )
     if texture is not None:
-        # Attach the planar UV before the big-data reduction, so a decimated surface still carries its
-        # texture coordinates. A draped image colours the surface, so the elevation scalar is dropped.
+        # Attach the planar UV before the big-data reduction, so a reduced surface still carries its texture
+        # coordinates (a strided terrain grid keeps them as its active TCoords). A draped image colours the
+        # surface, so the elevation scalar is dropped.
         _drape_uv(surface)
     mesh = reduce_surface(surface, budget, kind="terrain")
     if texture is not None:
