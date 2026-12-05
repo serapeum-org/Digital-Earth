@@ -13,9 +13,16 @@ import pytest
 pytest.importorskip("maplibre", reason="the web tier needs the web environment")
 
 import geopandas as gpd  # noqa: E402
-from shapely.geometry import Point, Polygon  # noqa: E402
+import numpy as np  # noqa: E402
+from shapely.geometry import MultiPolygon, Point, Polygon  # noqa: E402
 
+import digitalearth.web.builders.threed as web_threed  # noqa: E402
 from digitalearth.web import WebMap  # noqa: E402
+from digitalearth.web.builders.threed import (  # noqa: E402
+    _column_has_values,
+    _surface_attribute_records,
+    _surface_polygons,
+)
 
 
 def _semantic_city_gdf(crs=4326) -> gpd.GeoDataFrame:
@@ -298,3 +305,83 @@ def test_buildings_pick_payload_coerces_nan_to_none():
     attrs = _layer_of(WebMap().buildings(surfaces))["_surfaceAttributes"]
     assert attrs[0]["height"] is None  # NaN -> None
     assert attrs[1]["height"] == 5.0
+
+
+# --- web city-model helpers: MultiPolygon flattening, attribute coercion, defensive branches ------------
+
+
+def test_surface_polygons_flattens_a_multipolygon():
+    """A MultiPolygon yields one (exterior, interiors) tuple per part, so a multi-part building draws whole."""
+    part_a = Polygon([(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)])
+    part_b = Polygon([(2, 0, 0), (3, 0, 0), (3, 0, 1), (2, 0, 1)])
+    surfaces = _surface_polygons(MultiPolygon([part_a, part_b]))
+    assert len(surfaces) == 2
+    assert all(len(exterior) == 4 for exterior, _interiors in surfaces)
+
+
+def test_column_has_values_is_false_when_the_column_access_raises():
+    """A column present by name but whose access raises is treated as unusable, not a crash (CMF-2)."""
+
+    class _Weird:
+        columns = ["surface_type"]
+
+        def __getitem__(self, _name):
+            raise TypeError("not a real frame")
+
+    assert _column_has_values(_Weird(), "surface_type") is False
+
+
+def test_surface_attribute_records_coerces_each_value_to_a_json_safe_form():
+    """None stays None, primitives pass through, and anything else (a tuple here) becomes a stable string."""
+    gdf = gpd.GeoDataFrame(
+        {"name": ["wall", None], "tag": [(1, 2), "ok"]},
+        geometry=[
+            Polygon([(0, 0, 0), (1, 0, 0), (1, 0, 1)]),
+            Polygon([(0, 0, 0), (1, 0, 0), (1, 0, 1)]),
+        ],
+    )
+    records = _surface_attribute_records(gdf)
+    assert records[0]["name"] == "wall"  # str passes through
+    assert records[1]["name"] is None  # None stays None
+    assert records[0]["tag"] == "(1, 2)"  # non-primitive -> stable string
+    assert records[1]["tag"] == "ok"
+
+
+def test_surface_attribute_records_tolerates_a_frame_without_geometry():
+    """A frame whose geometry column cannot be dropped yields one empty record per row, not an exception."""
+
+    class _NoGeom:
+        geometry = [object(), object()]
+
+        def drop(self, *_a, **_k):
+            raise AttributeError("no geometry column name")
+
+    assert _surface_attribute_records(_NoGeom()) == [{}, {}]
+
+
+def test_buildings_refuses_when_every_surface_triangulates_to_nothing(monkeypatch):
+    """When no surface yields any triangle, buildings() raises its 'no surface to draw' refusal (CMF-1).
+
+    Drives both degenerate guards: a sub-three-vertex ring is skipped, and a ring the triangulator returns no
+    triangles for is skipped, leaving nothing to mesh.
+    """
+    good = Polygon([(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)])
+    gdf = gpd.GeoDataFrame({"surface_type": ["WallSurface"]}, geometry=[good])
+    monkeypatch.setattr(
+        web_threed,
+        "_surface_polygons",
+        lambda _geom: [
+            ([(0, 0, 0), (1, 0, 0)], []),  # a sub-three-vertex ring -> skipped
+            (
+                [(0, 0, 0), (1, 0, 0), (1, 0, 1)],
+                [],
+            ),  # triangulated to nothing -> skipped
+        ],
+    )
+    monkeypatch.setattr(
+        web_threed,
+        "triangulate_surface",
+        lambda _ext, _interiors=(): (np.zeros((3, 3)), np.empty((0, 3), dtype="int64")),
+    )
+    with pytest.raises(ValueError, match="no Polygon surface to draw"):
+        WebMap().buildings(gdf)

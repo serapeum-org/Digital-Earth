@@ -9,6 +9,7 @@ vertices. Area is the oracle: the summed triangle area must equal the true surfa
 import numpy as np
 import pytest
 
+import digitalearth.base.triangulation as tri
 from digitalearth.base.triangulation import triangulate_surface
 
 
@@ -157,3 +158,63 @@ def test_a_building_scale_geographic_surface_carves_its_hole():
     assert (
         abs(_area(vertices, triangles) - (0.001 * 10 - 0.0004 * 3)) < 1e-9
     )  # 0.01 - 0.0012 = 0.0088
+
+
+# --- white-box coverage of the ear-clipper's internal branches (defensive / degenerate paths the public
+# area-oracle tests above cannot steer into) -------------------------------------------------------------
+
+
+def test_in_triangle_rejects_a_point_coincident_with_a_corner():
+    """A candidate vertex sitting on a triangle corner is not 'inside' it, so an ear with a repeated bridge
+    vertex (holes splice one in) is not falsely rejected as containing a point."""
+    a = np.array([0.0, 0.0])
+    b = np.array([1.0, 0.0])
+    c = np.array([0.0, 1.0])
+    assert tri._in_triangle(a, a, b, c) is False  # coincident with corner a
+    assert tri._in_triangle(np.array([0.2, 0.2]), a, b, c) is True  # genuinely inside
+
+
+def test_ear_clip_reverses_a_clockwise_loop():
+    """``_ear_clip`` normalises a clockwise loop (negative signed area) to counter-clockwise before clipping,
+    so it still triangulates the quad rather than clipping reflex 'ears'."""
+    # A unit square listed clockwise -> negative signed area -> the reverse branch fires.
+    xy = np.array([[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]])
+    triangles = tri._ear_clip([0, 1, 2, 3], xy)
+    assert len(triangles) == 2  # a quad -> two triangles, none dropped
+
+
+def test_ear_clip_makes_progress_through_a_collinear_dead_end():
+    """When no convex ear exists (a fully collinear loop), the clipper force-clips one vertex per pass so it
+    terminates instead of spinning on the guard — the numerical-dead-end fallback."""
+    # Five collinear points: every vertex is collinear, so the normal ear test never clips.
+    xy = np.array([[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [3.0, 0.0], [4.0, 0.0]])
+    triangles = tri._ear_clip([0, 1, 2, 3, 4], xy)
+    assert len(triangles) == 3  # n - 2 triangles emitted, loop fully consumed
+
+
+def test_bridge_holes_reverses_a_ccw_hole_and_skips_an_unbridgeable_one(monkeypatch):
+    """A hole wound CCW relative to the CCW exterior is reversed before bridging; and when no valid bridge
+    exists the hole is left uncarved rather than corrupting the merged loop."""
+    xy = np.array(
+        [
+            [0.0, 0.0],
+            [4.0, 0.0],
+            [4.0, 4.0],
+            [0.0, 4.0],  # exterior
+            [1.0, 1.0],
+            [2.0, 1.0],
+            [2.0, 2.0],
+            [1.0, 2.0],  # a CCW hole (positive signed area)
+        ]
+    )
+    monkeypatch.setattr(tri, "_best_bridge", lambda *a, **k: None)
+    loop = tri._bridge_holes([0, 1, 2, 3], [[4, 5, 6, 7]], xy)
+    assert loop == [
+        0,
+        1,
+        2,
+        3,
+    ]  # CCW hole reversed, no bridge found -> exterior unchanged
+    # A hole already wound clockwise skips the reverse branch and is likewise left uncarved.
+    loop_cw = tri._bridge_holes([0, 1, 2, 3], [[7, 6, 5, 4]], xy)
+    assert loop_cw == [0, 1, 2, 3]

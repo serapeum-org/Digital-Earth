@@ -13,15 +13,19 @@ pv = pytest.importorskip("pyvista")
 gpd = pytest.importorskip("geopandas")
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon
 
+import digitalearth.three_d.builders.vector as vector_builder  # noqa: E402
 from digitalearth.base.crs import OffLimbError
 from digitalearth.three_d import Scene3D
 from digitalearth.three_d.builders.vector import (
     MAGNITUDE,
     VALUE,
+    _buildings_mesh_arrays,
     _exterior_rings,
     _extrude_polygon,
     _extrude_ring,
+    _has_values,
     _polygon_parts,
+    _record_surface_attributes,
 )
 
 
@@ -1032,3 +1036,53 @@ def test_buildings_triangulates_a_non_convex_face_without_overflow():
         f"non-convex face area should be ~14 (true), got {area} (a fan gives 32)"
     )
     scene.close()
+
+
+# --- city-model attribute / mesh helpers: defensive and degenerate branches (CMF-2 / CMF-3 / CMF-1) ------
+
+
+def test_has_values_is_false_when_the_column_access_raises():
+    """``_has_values`` swallows a column that is present by name but whose access raises (a non-pandas mapping),
+    returning False rather than letting the colour-default probe blow up."""
+
+    class _Weird:
+        columns = ["surface_type"]
+
+        def __getitem__(self, _name):
+            raise TypeError("not a real frame")
+
+    assert _has_values(_Weird(), "surface_type") is False
+
+
+def test_record_surface_attributes_creates_then_reuses_the_store_and_tolerates_a_bad_frame():
+    """The surface-attribute store is created on first use and reused after; a frame whose ``drop`` raises
+    leaves an empty record list instead of propagating (CMF-3)."""
+
+    class _Scene:
+        pass
+
+    class _BadGdf:
+        def drop(self, *_a, **_k):
+            raise AttributeError("no geometry column")
+
+    scene = _Scene()
+    assert not hasattr(scene, "_surface_attributes")
+    _record_surface_attributes(scene, "L1", _BadGdf())  # store is None -> created
+    assert scene._surface_attributes == {"L1": []}
+    _record_surface_attributes(scene, "L2", _BadGdf())  # store exists -> reused
+    assert scene._surface_attributes["L2"] == []
+
+
+def test_buildings_mesh_arrays_skips_surfaces_that_triangulate_to_nothing(monkeypatch):
+    """A surface the triangulator returns no triangles for is dropped from the merged mesh arrays (CMF-1)."""
+    gdf = gpd.GeoDataFrame(
+        {"surface_type": ["WallSurface"]},
+        geometry=[Polygon([(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)])],
+    )
+    monkeypatch.setattr(
+        vector_builder,
+        "triangulate_surface",
+        lambda _ext, _interiors=(): (np.zeros((3, 3)), np.empty((0, 3), dtype="int64")),
+    )
+    points, faces, feature_index, cell_values = _buildings_mesh_arrays(gdf, None)
+    assert points == [] and faces == [] and feature_index == []

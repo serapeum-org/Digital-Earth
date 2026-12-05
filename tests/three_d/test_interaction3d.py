@@ -286,3 +286,53 @@ def test_surface_of_pick_reads_attributes_off_the_picked_cell(monkeypatch):
     assert scene._surface_of_pick(picked)["surface_type"] == "RoofSurface"
     assert scene._surface_of_pick(None) is None  # nothing picked -> None, no crash
     scene.close()
+
+
+def test_surface_attributes_without_a_pick_is_none():
+    """With no explicit layer and nothing picked yet, surface_attributes resolves to None (CMF-3)."""
+    scene = Scene3D(off_screen=True)
+    scene.buildings(_city_gdf())
+    assert scene.surface_attributes(0) is None  # picked_layer() is None -> None
+    scene.close()
+
+
+def test_surface_of_pick_without_a_pick_is_none():
+    """_surface_of_pick with no layer picked returns None before touching the picked cell (CMF-3)."""
+    scene = Scene3D(off_screen=True)
+    scene.buildings(_city_gdf())
+    assert scene._surface_of_pick(object()) is None  # picked_layer() is None -> None
+    scene.close()
+
+
+def test_surface_of_pick_with_no_feature_tags_is_none(monkeypatch):
+    """A picked cell carrying an empty feature array resolves to None, not an IndexError (CMF-3)."""
+    scene = Scene3D(off_screen=True)
+    actor = scene.buildings(_city_gdf())
+    monkeypatch.setattr(
+        type(scene.plotter), "picked_actor", property(lambda _self: actor)
+    )
+
+    class _EmptyPick:
+        cell_data = {"feature": np.empty(0, dtype="int64")}
+
+    assert scene._surface_of_pick(_EmptyPick()) is None
+    scene.close()
+
+
+def test_pick_surfaces_callback_fires_with_the_surfaces_attributes(monkeypatch):
+    """pick_surfaces wires _surface_of_pick into the gesture: a pick calls back with the surface's attrs."""
+    scene = Scene3D(off_screen=True)
+    actor = scene.buildings(_city_gdf())
+    layer_id = scene.layer_ids[0]
+    monkeypatch.setattr(
+        type(scene.plotter), "picked_actor", property(lambda _self: actor)
+    )
+    mesh = scene.mesh_of(layer_id)
+    roof_cell = int(np.flatnonzero(np.asarray(mesh.cell_data["feature"]) == 1)[0])
+    picked = mesh.extract_cells([roof_cell])
+    seen: dict = {}
+    # Drive the picker synchronously: enable_picking just hands our pick straight to the wired callback.
+    monkeypatch.setattr(scene, "enable_picking", lambda cb, **_k: cb(picked))
+    scene.pick_surfaces(lambda attrs, _picked: seen.update(attrs or {}))
+    assert seen.get("surface_type") == "RoofSurface"
+    scene.close()
