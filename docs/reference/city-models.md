@@ -122,6 +122,9 @@ deck.gl rendering 3D Tiles produced by tools such as `py3dtilers`). `tiles_3d()`
 the network, so they are not exercised by the hermetic headless test (point them at a local path served by your
 own dev server to try them offline).
 
+See the runnable example: **Web → Textured city models** (`docs/examples/web/city_models_textured.ipynb`), which
+renders a bundled glTF export offline with `gltf()`.
+
 ## Which path?
 
 | Need | Path |
