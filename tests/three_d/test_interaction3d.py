@@ -193,3 +193,69 @@ def test_a_widget_on_a_described_but_undrawn_layer_is_refused():
     with pytest.raises(ValueError, match="nothing drawn"):
         scene.clip_plane("dem")
     scene.close()
+
+
+def _city_gdf():
+    """A tiny city model carrying surface_type and city_object_id, for picking resolution (CMF-3)."""
+    import geopandas as gpd
+    from shapely.geometry import Polygon
+
+    return gpd.GeoDataFrame(
+        {"surface_type": ["WallSurface", "RoofSurface"], "city_object_id": ["b1-wall", "b1-roof"]},
+        geometry=[
+            Polygon([(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)]),
+            Polygon([(0, 0, 3), (4, 0, 3), (2, 0, 5)]),
+        ],
+    )
+
+
+def test_surface_attributes_resolves_a_cell_to_its_source_surface():
+    """A picked cell on a buildings layer resolves to that surface's attributes (CMF-3, #599)."""
+    scene = Scene3D(off_screen=True)
+    scene.buildings(_city_gdf())
+    layer_id = scene.layer_ids[0]
+    features = np.asarray(scene.mesh_of(layer_id).cell_data["feature"])
+    roof_cell = int(np.flatnonzero(features == 1)[0])  # the roof is source row 1
+    attrs = scene.surface_attributes(roof_cell, layer_id)
+    assert attrs["surface_type"] == "RoofSurface"
+    assert attrs["city_object_id"] == "b1-roof"
+    wall_cell = int(np.flatnonzero(features == 0)[0])
+    assert scene.surface_attributes(wall_cell, layer_id)["surface_type"] == "WallSurface"
+    scene.close()
+
+
+def test_surface_attributes_uses_the_last_picked_layer(monkeypatch):
+    """With no explicit layer, surface_attributes resolves against the layer the last pick hit (CMF-3)."""
+    scene = Scene3D(off_screen=True)
+    actor = scene.buildings(_city_gdf())
+    layer_id = scene.layer_ids[0]
+    monkeypatch.setattr(type(scene.plotter), "picked_actor", property(lambda _self: actor))
+    features = np.asarray(scene.mesh_of(layer_id).cell_data["feature"])
+    roof_cell = int(np.flatnonzero(features == 1)[0])
+    assert scene.surface_attributes(roof_cell)["surface_type"] == "RoofSurface"
+    scene.close()
+
+
+def test_surface_attributes_is_none_for_a_layer_without_a_feature_tag():
+    """A layer carrying no FEATURE tag (a terrain) resolves to None rather than crashing (CMF-3)."""
+    scene = Scene3D(off_screen=True)
+    scene.terrain(_dem(), name="dem")
+    assert scene.surface_attributes(0, "dem") is None
+    scene.close()
+
+
+def test_surface_attributes_is_none_for_an_out_of_range_cell():
+    """A cell id past the mesh's cells resolves to None, not an IndexError (CMF-3)."""
+    scene = Scene3D(off_screen=True)
+    scene.buildings(_city_gdf())
+    layer_id = scene.layer_ids[0]
+    assert scene.surface_attributes(10_000, layer_id) is None
+    scene.close()
+
+
+def test_pick_surfaces_enables_cell_picking():
+    """pick_surfaces() turns on cell picking without error, wiring the attribute resolver (CMF-3)."""
+    scene = Scene3D(off_screen=True)
+    scene.buildings(_city_gdf())
+    scene.pick_surfaces(lambda _attrs, _picked: None)  # enabling the gesture must not raise
+    scene.close()

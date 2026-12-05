@@ -959,6 +959,28 @@ def _surface_polygons(geom: Any) -> Iterator[tuple[np.ndarray, list[np.ndarray]]
         yield _lift_ring(exterior), [_lift_ring(ring) for ring in interiors]
 
 
+def _record_surface_attributes(scene: Any, layer_id: str, gdf: Any) -> None:
+    """Stash a buildings layer's per-row attributes on the scene, so a cell pick resolves to them (CMF-3, #599).
+
+    The records are positional — row ``i`` matches the ``FEATURE`` tag ``i`` every face of that surface carries —
+    and hold each non-geometry column. They live only at runtime (a dict on the scene), never in the
+    ``FigureSpec``: a figure records the mesh as values, and picking is below the description seam.
+
+    Args:
+        scene: The scene being drawn into, where the picking resolver reads them back.
+        layer_id: The buildings layer's id.
+        gdf: The placed GeoDataFrame whose non-geometry columns are the surfaces' attributes.
+    """
+    store = getattr(scene, "_surface_attributes", None)
+    if store is None:
+        store = {}
+        scene._surface_attributes = store
+    try:
+        store[layer_id] = gdf.drop(columns=[gdf.geometry.name]).to_dict("records")
+    except (AttributeError, TypeError, KeyError):
+        store[layer_id] = []
+
+
 def draw_buildings(scene: Any, data: Any, layer: LayerSpec) -> Any:
     """Build the triangulated 3-D surfaces a `buildings` layer describes (LOD2/LoD3 city models).
 
@@ -982,6 +1004,10 @@ def draw_buildings(scene: Any, data: Any, layer: LayerSpec) -> Any:
     cmap = props.pop("cmap", "viridis")
     gdf = scene._place(data, layer="buildings")
     colours = gdf[column].to_numpy() if column else None
+    # Keep each surface row's attributes (surface_type / city_object_id / …) so a pick can resolve the clicked
+    # face back to them via its FEATURE tag (CMF-7's desktop sibling, #599). Runtime-only — below the figure
+    # seam, like the picking it serves — so it is not recorded in the FigureSpec.
+    _record_surface_attributes(scene, layer.id, gdf)
 
     # Classify once, per surface row, before the mesh is built — the recipe `draw_extruded_polygons` uses, so a
     # `surface_type` label column ("categorical") and a NaN-carrying column both colour correctly (neither

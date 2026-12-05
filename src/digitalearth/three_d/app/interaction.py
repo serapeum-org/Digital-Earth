@@ -17,6 +17,8 @@ drawn rather than a second mesh on top of the first.
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
@@ -251,3 +253,68 @@ class InteractionMixin(_MixinBase):
             if actor is picked:
                 return layer_id
         return None
+
+    def surface_attributes(self, cell: int, layer_id: str | None = None) -> dict | None:
+        """Return the source-row attributes of the city-model surface a picked cell belongs to (CMF-3).
+
+        Completes CM-7: ``buildings`` tags every face with the ``FeatureCollection`` row it came from
+        (``cell_data["feature"]``), and ``draw_buildings`` keeps that row's attributes on the scene. This maps a
+        picked cell id back to them, so a click on a façade reports its ``surface_type`` / ``city_object_id`` /
+        … — the resolution a bare geometry pick cannot give.
+
+        Args:
+            cell: The picked cell's id in the layer's mesh (as a cell pick reports).
+            layer_id: The layer the cell is in; ``None`` uses the layer the last pick hit
+                (:meth:`picked_layer`).
+
+        Returns:
+            The surface's attributes as a dict (every non-geometry column), or ``None`` when there is no such
+            layer, it carries no ``feature`` tag (not a ``buildings`` layer), or the cell id is out of range.
+        """
+        layer_id = layer_id if layer_id is not None else self.picked_layer()
+        if layer_id is None:
+            return None
+        records = getattr(self, "_surface_attributes", {}).get(layer_id)
+        mesh = self.mesh_of(layer_id)
+        if records is None or mesh is None or "feature" not in mesh.cell_data:
+            return None
+        features = mesh.cell_data["feature"]
+        if not 0 <= int(cell) < len(features):
+            return None
+        index = int(features[int(cell)])
+        return records[index] if 0 <= index < len(records) else None
+
+    def _surface_of_pick(self, picked: Any) -> dict | None:
+        """Resolve the attributes of the surface a cell pick hit, reading the FEATURE tag off the picked cell."""
+        layer_id = self.picked_layer()
+        if layer_id is None:
+            return None
+        records = getattr(self, "_surface_attributes", {}).get(layer_id)
+        cell_data = getattr(picked, "cell_data", None)
+        if records is None or cell_data is None or "feature" not in cell_data:
+            return None
+        tags = np.asarray(cell_data["feature"]).ravel()
+        if tags.size == 0:
+            return None
+        index = int(tags[0])
+        return records[index] if 0 <= index < len(records) else None
+
+    def pick_surfaces(self, callback: Callable[..., Any], **kwargs: Any) -> Any:
+        """Enable cell picking that reports a clicked city-model surface's attributes (CMF-3).
+
+        Wires :meth:`surface_attributes` into the existing cell-pick gesture: on each pick ``callback`` is
+        called with the surface's attribute dict (or ``None`` when the pick is not on a ``buildings`` surface)
+        and the picked cell mesh PyVista produced.
+
+        Args:
+            callback: Called ``callback(attributes, picked_cell)`` on each pick.
+            **kwargs: Forwarded to :meth:`enable_picking` (and so to ``enable_cell_picking``).
+
+        Returns:
+            Whatever the PyVista cell-pick enabler returns.
+        """
+
+        def _on_pick(picked: Any, *_args: Any) -> None:
+            callback(self._surface_of_pick(picked), picked)
+
+        return self.enable_picking(_on_pick, mode="cell", **kwargs)
