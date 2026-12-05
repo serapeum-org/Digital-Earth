@@ -125,6 +125,27 @@ own dev server to try them offline).
 See the runnable example: **Web → Textured city models** (`docs/examples/web/city_models_textured.ipynb`), which
 renders a bundled glTF export offline with `gltf()`.
 
+## 2-D plan maps — static & interactive
+
+Sometimes a flat **plan** is what you want: a footprint map coloured by what each object is, not a 3-D scene.
+Both 2-D tiers — matplotlib (`static`) and HoloViz (`interactive`) — already draw categorical choropleths, so a
+city model maps there through the generic `choropleth()`. The one wrinkle: a semantic city `FeatureCollection`
+is `Polygon Z`, and the 2-D tiers plot the XY plane, so **drop the height first** with geopandas `force_2d()`
+(the 3-D tiers keep it; the 2-D tiers would otherwise reject the 3-D vertices):
+
+```python
+plan = fc.set_geometry(fc.geometry.force_2d())   # Polygon Z -> 2-D footprint
+
+from digitalearth.static import Map
+Map().choropleth(plan, column="city_object_type", scheme="categorical").show()   # matplotlib plan
+
+from digitalearth.interactive import InteractiveMap
+InteractiveMap().choropleth(plan, "city_object_type", scheme="categorical").render()  # HoloViz plan
+```
+
+Runnable examples: **City models in 2-D** (`docs/examples/city_models_2d.ipynb`, static) and
+(`docs/examples/interactive/city_models_2d.ipynb`, interactive).
+
 ## Which path?
 
 | Need | Path |
@@ -132,6 +153,7 @@ renders a bundled glTF export offline with `gltf()`.
 | Inspect/colour semantic surfaces, offline, in a desktop scene | `Scene3D.buildings(fc)` (FC path) |
 | Colour semantic surfaces in a browser (untextured, true 3-D) | `WebMap.buildings(fc)` (FC path) |
 | One call, any 3-D city FeatureCollection | `quickmap(fc, backend="3d")` |
+| A flat 2-D plan coloured by object type | `force_2d()` then `.choropleth(scheme="categorical")` (2-D tiers) |
 | Textured buildings, offline, in a desktop scene | `Scene3D.import_gltf(path)` (glTF export) |
 | Textured buildings in a browser, streamed at scale | `WebMap.tiles_3d(url)` / `gltf(url)` (3D-Tiles / glTF) |
 
