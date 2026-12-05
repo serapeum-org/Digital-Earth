@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe
 from digitalearth.base.spec import Encoding, LayerSpec, Symbology
+from digitalearth.base.triangulation import triangulate_surface
 from digitalearth.web.builders.bigdata import DECK_TYPE_KEY
 
 # The tier writes two kinds of tile pyramid — a coloured raster and a terrain-RGB DEM — and they agree on where
@@ -238,30 +239,34 @@ def draw_model(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     )
 
 
-def _exterior_rings(geom: Any) -> list:
-    """Return a surface geometry's exterior rings as lists of ``(x, y, z)`` vertices, closing dup dropped.
+def _ring_xyz(ring: Any) -> list:
+    """Return a shapely ring's vertices as ``(x, y, z)`` floats, closing dup dropped, 2-D read as ``z=0``."""
+    coords = list(ring.coords)[:-1]
+    return [(float(c[0]), float(c[1]), float(c[2]) if len(c) > 2 else 0.0) for c in coords]
+
+
+def _surface_polygons(geom: Any) -> list:
+    """Return each polygon part as ``(exterior, interiors)`` of ``(x, y, z)`` vertices — holes kept (CMF-1).
+
+    It keeps the interior rings so an LoD3 façade's window/door openings can be carved by the shared
+    triangulator (:func:`digitalearth.base.triangulation.triangulate_surface`) instead of filled solid.
 
     Args:
-        geom: A shapely ``Polygon`` / ``MultiPolygon`` (``Z`` or 2-D) — the geometry of one city-model surface.
-            Only the exterior ring of each part is read; an interior ring (a hole/opening) is not carved, as on
-            the 3-D tier's ``buildings`` (an LOD3+ concern).
+        geom: A shapely ``Polygon`` / ``MultiPolygon`` (``Z`` or 2-D), read via its public attributes.
 
     Returns:
-        One ``[(x, y, z), …]`` ring per polygon part. A 2-D vertex is read with ``z = 0.0``.
+        One ``(exterior, [hole, …])`` tuple per polygon part, each ring a ``[(x, y, z), …]`` list.
     """
     parts = getattr(geom, "geoms", None)
     if parts is not None:
-        rings: list = []
+        surfaces: list = []
         for part in parts:
-            rings.extend(_exterior_rings(part))
-        return rings
+            surfaces.extend(_surface_polygons(part))
+        return surfaces
     exterior = getattr(geom, "exterior", None)
     if exterior is None:
         return []
-    coords = list(exterior.coords)[:-1]  # drop the closing duplicate vertex
-    return [
-        [(float(c[0]), float(c[1]), float(c[2]) if len(c) > 2 else 0.0) for c in coords]
-    ]
+    return [(_ring_xyz(exterior), [_ring_xyz(ring) for ring in geom.interiors])]
 
 
 def _rgba_bytes(spec: Any) -> tuple:
@@ -286,6 +291,21 @@ def _rgba_bytes(spec: Any) -> tuple:
 
     red, green, blue, alpha = to_rgba(spec)
     return (round(red * 255), round(green * 255), round(blue * 255), round(alpha * 255))
+
+
+def _column_has_values(gdf: Any, name: str) -> bool:
+    """Whether ``gdf`` has a column ``name`` carrying at least one non-null value (no geopandas import needed).
+
+    A present-but-all-null column is not a usable colour default — classifying it raises — so a mixed city model
+    whose non-building rows leave ``surface_type`` null must fall back rather than default to it (CMF-2).
+    """
+    columns = getattr(gdf, "columns", None)
+    if columns is None or name not in list(columns):
+        return False
+    try:
+        return bool(gdf[name].notna().any())
+    except (TypeError, AttributeError, KeyError):
+        return False
 
 
 def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
@@ -360,10 +380,11 @@ class ThreeDMixin(_MixinBase):
         The browser sibling of the 3-D tier's
         :meth:`~digitalearth.three_d.builders.vector.VectorMixin.buildings`. It triangulates the ``Polygon Z``
         surfaces a ``pyramids-citymodels`` ``FeatureCollection`` carries into one mesh and renders it as a
-        true-3-D deck.gl layer — roofs, walls and ground with their real geometry, not a flat footprint. When
-        the input carries a ``surface_type`` column and no ``column`` / ``color`` is given, the surfaces are
-        coloured by it categorically out of the box (roofs/walls/ground read apart), the same default the 3-D
-        tier applies; a caller's categorical ``column`` or flat ``color`` wins.
+        true-3-D deck.gl layer — roofs, walls and ground with their real geometry, not a flat footprint. When no
+        ``column`` / ``color`` is given, the surfaces are coloured categorically out of the box by ``surface_type``
+        when it has values (roofs/walls/ground read apart), else by ``city_object_type`` for a mixed model whose
+        non-building objects carry no ``surface_type`` — the same default the 3-D tier applies; a caller's
+        categorical ``column`` or flat ``color`` wins.
 
         The vertices are reprojected to lon/lat through pyramids (an unreferenced model is read as lon/lat, the
         bargain every web builder strikes), then placed in a deck.gl ``METER_OFFSETS`` frame anchored at the
@@ -411,9 +432,14 @@ class ThreeDMixin(_MixinBase):
             if hasattr(features, "to_geodataframe")
             else features
         )
-        columns = list(getattr(gdf, "columns", []))
-        if column is None and color is None and "surface_type" in columns:
-            column = "surface_type"  # a semantic city model reads apart out of the box, as on the 3-D tier
+        if column is None and color is None:
+            # A semantic city model reads apart out of the box, as on the 3-D tier. Prefer surface_type when it
+            # has values; a mixed model's non-building objects leave it null, so fall back to city_object_type
+            # rather than crash on an all-null categorical column (CMF-2).
+            if _column_has_values(gdf, "surface_type"):
+                column = "surface_type"
+            elif _column_has_values(gdf, "city_object_type"):
+                column = "city_object_type"
 
         # One colour per row (surface). Categorical: each distinct value → a qualitative colour, shared with the
         # other tiers; else a single flat fill.
@@ -444,25 +470,30 @@ class ThreeDMixin(_MixinBase):
             flat = _rgba_bytes(color) if color is not None else BUILDINGS_COLOR
             row_rgba = [flat] * len(gdf.geometry)
 
-        # Gather every surface's exterior ring, flat, keeping which row each vertex came from and where each
-        # ring starts, so the fan-triangulation can index into one shared vertex list.
+        # Triangulate every surface in its own plane, carving any interior rings (CMF-1), into one shared vertex
+        # list; keep which row each vertex came from for its colour and the triangle indices into that list.
         xs: list = []
         ys: list = []
         zs: list = []
         colors: list = []
-        ring_spans: list = []  # (start_vertex, vertex_count) per ring
+        indices: list = []
+        offset = 0
         for row_index, geom in enumerate(gdf.geometry):
-            for ring in _exterior_rings(geom):
-                if len(ring) < 3:
-                    continue  # a degenerate ring triangulates to nothing
-                start = len(xs)
-                for vx, vy, vz in ring:
-                    xs.append(vx)
-                    ys.append(vy)
-                    zs.append(vz)
+            for exterior, interiors in _surface_polygons(geom):
+                if len(exterior) < 3:
+                    continue  # a degenerate surface triangulates to nothing
+                verts, tris = triangulate_surface(exterior, interiors)
+                if len(tris) == 0:
+                    continue
+                for vx, vy, vz in verts:
+                    xs.append(float(vx))
+                    ys.append(float(vy))
+                    zs.append(float(vz))
                     colors.extend(row_rgba[row_index])
-                ring_spans.append((start, len(ring)))
-        if not ring_spans:
+                for a, b, c in tris:
+                    indices.extend([offset + int(a), offset + int(b), offset + int(c)])
+                offset += len(verts)
+        if not xs:
             raise ValueError(
                 "buildings() found no Polygon surface to draw; pass a FeatureCollection of 3-D "
                 "Polygon/MultiPolygon building surfaces (what pyramids-citymodels hands over)"
@@ -490,11 +521,6 @@ class ThreeDMixin(_MixinBase):
                     float(up),
                 ]
             )
-        indices: list = []
-        for start, count in ring_spans:
-            for offset in range(1, count - 1):  # fan from the ring's first vertex
-                indices.extend([start, start + offset, start + offset + 1])
-
         self._note_lonlat_bounds((min(lons), min(lats), max(lons), max(lats)))
         layer_id = self._layer_id("buildings", name)
         self._index_layer(

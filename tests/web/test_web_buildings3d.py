@@ -67,14 +67,36 @@ def test_buildings_is_a_simple_mesh_layer():
     assert mesh["indices"]["size"] == 1
 
 
-def test_buildings_triangulates_each_surface_by_fan():
-    """A 4-vertex wall fans into 2 triangles and a roof triangle into 1 — 7 vertices, 9 indices."""
+def test_buildings_triangulates_each_surface():
+    """A 4-vertex wall triangulates into 2 triangles and a roof triangle into 1 — 7 vertices, 9 indices."""
     layer = _layer_of(WebMap().buildings(_semantic_city_gdf()))
     positions = layer["mesh"]["attributes"]["POSITION"]["value"]
     indices = layer["mesh"]["indices"]["value"]
     assert len(positions) == 7 * 3
     assert len(indices) == (2 + 1) * 3
     assert max(indices) < 7  # every index addresses a real vertex
+
+
+def test_buildings_carves_an_interior_ring():
+    """A wall with a window opening carries the hole's vertices and triangulates around it, not over it (CMF-1)."""
+    wall_with_window = gpd.GeoDataFrame(
+        {"surface_type": ["WallSurface"]},
+        geometry=[
+            Polygon(
+                [(4.0, 52.0, 0.0), (4.001, 52.0, 0.0), (4.001, 52.0, 10.0), (4.0, 52.0, 10.0)],
+                [[(4.0003, 52.0, 3.0), (4.0007, 52.0, 3.0), (4.0007, 52.0, 6.0), (4.0003, 52.0, 6.0)]],
+            )
+        ],
+        crs=4326,
+    )
+    layer = _layer_of(WebMap().buildings(wall_with_window))
+    positions = layer["mesh"]["attributes"]["POSITION"]["value"]
+    indices = layer["mesh"]["indices"]["value"]
+    # The hole's 4 vertices are carried (8 total, vs 4 for a solid wall), and the wall triangulates into the
+    # 8-triangle ring around the opening rather than the 2 triangles that would fill it.
+    assert len(positions) == 8 * 3
+    assert len(indices) == 8 * 3
+    assert max(indices) < 8
 
 
 def test_buildings_colours_by_surface_type_by_default():
@@ -98,6 +120,37 @@ def test_buildings_flat_colour_overrides_the_surface_type_default():
     assert set(_vertex_colors(layer)) == {(10, 20, 30, 255)}
     (layer_id,) = web_map.layer_ids
     assert web_map.figure_spec.layers.get(layer_id).symbology.encoding("color") is None
+
+
+def _mixed_city_gdf() -> gpd.GeoDataFrame:
+    """A Building, a WaterBody and a LandUse, none carrying a surface_type (CMF-2)."""
+    return gpd.GeoDataFrame(
+        {"city_object_type": ["Building", "WaterBody", "LandUse"], "surface_type": [None, None, None]},
+        geometry=[
+            Polygon([(4.0, 52.0, 0.0), (4.001, 52.0, 0.0), (4.001, 52.0, 3.0), (4.0, 52.0, 3.0)]),
+            Polygon([(4.0, 52.001, 0.0), (4.001, 52.001, 0.0), (4.001, 52.001, 3.0), (4.0, 52.001, 3.0)]),
+            Polygon([(4.0, 52.002, 0.0), (4.001, 52.002, 0.0), (4.001, 52.002, 3.0), (4.0, 52.002, 3.0)]),
+        ],
+        crs=4326,
+    )
+
+
+def test_buildings_falls_back_to_city_object_type_when_surface_type_is_empty():
+    """A mixed model with an all-null surface_type colours by city_object_type instead of crashing (CMF-2, #598)."""
+    web_map = WebMap().buildings(_mixed_city_gdf())  # must not raise
+    colors = _vertex_colors(_layer_of(web_map))
+    assert len(set(colors)) == 3, "Building/WaterBody/LandUse -> three distinct surface colours"
+    (layer_id,) = web_map.layer_ids
+    assert web_map.figure_spec.layers.get(layer_id).symbology.encoding("color") is not None
+
+
+def test_buildings_prefers_surface_type_when_it_has_values():
+    """A Building-only FC with a populated surface_type still colours by it, not city_object_type (CMF-2)."""
+    gdf = _semantic_city_gdf()
+    gdf["city_object_type"] = ["Building", "Building"]
+    colors = _vertex_colors(_layer_of(WebMap().buildings(gdf)))
+    # wall vs roof -> two colours; a city_object_type fallback (one "Building") would give one.
+    assert len(set(colors)) == 2
 
 
 def test_buildings_rejects_colour_together_with_column():
