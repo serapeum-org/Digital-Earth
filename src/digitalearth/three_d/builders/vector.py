@@ -981,6 +981,44 @@ def _record_surface_attributes(scene: Any, layer_id: str, gdf: Any) -> None:
         store[layer_id] = []
 
 
+def _buildings_mesh_arrays(gdf: Any, scalars: Any) -> tuple[list, list, list, list]:
+    """Triangulate every surface (carving its holes) into merged PyVista ``PolyData`` arrays.
+
+    Each ``Polygon Z`` surface is triangulated by the shared base triangulator, and its triangles are appended
+    to one shared vertex list. Every triangle of a surface carries that surface's source-row index (for picking)
+    and, when the mesh is classified, its row's class value.
+
+    Args:
+        gdf: The placed building surfaces (one row per surface).
+        scalars: The per-row class values, or ``None`` when the mesh is drawn flat.
+
+    Returns:
+        ``(points, faces, feature_index, cell_values)`` — the per-surface vertex blocks, the VTK triangle face
+        list (``[3, i, j, k, …]``), the source-row index per triangle, and the per-triangle class value (empty
+        when ``scalars`` is ``None``).
+    """
+    points: list[np.ndarray] = []
+    faces: list[int] = []
+    feature_index: list[int] = []
+    cell_values: list[float] = []
+    offset = 0
+    for i, geom in enumerate(gdf.geometry):
+        for exterior, interiors in _surface_polygons(geom):
+            if len(exterior) < 3:
+                continue
+            verts, tris = triangulate_surface(exterior, interiors)
+            if len(tris) == 0:
+                continue  # a degenerate surface triangulated to nothing
+            points.append(verts)
+            for a, b, c in tris:
+                faces.extend((3, offset + int(a), offset + int(b), offset + int(c)))
+                feature_index.append(i)
+                if scalars is not None:
+                    cell_values.append(scalars[i])  # a MultiPolygon row stamps every part with its row's value
+            offset += len(verts)
+    return points, faces, feature_index, cell_values
+
+
 def draw_buildings(scene: Any, data: Any, layer: LayerSpec) -> Any:
     """Build the triangulated 3-D surfaces a `buildings` layer describes (LOD2/LoD3 city models).
 
@@ -1026,31 +1064,7 @@ def draw_buildings(scene: Any, data: Any, layer: LayerSpec) -> Any:
 
     import pyvista as pv
 
-    points: list[np.ndarray] = []
-    faces: list[int] = []
-    cell_values: list[float] = []
-    feature_index: list[int] = []
-    offset = 0
-    for i, geom in enumerate(gdf.geometry):
-        for exterior, interiors in _surface_polygons(geom):
-            if len(exterior) < 3:
-                continue
-            verts, tris = triangulate_surface(exterior, interiors)
-            if len(tris) == 0:
-                continue  # a degenerate surface triangulated to nothing
-            points.append(verts)
-            for a, b, c in tris:
-                # The surface is already triangulated (holes carved), so each face is one triangle: [3, i, j, k].
-                faces.extend((3, offset + int(a), offset + int(b), offset + int(c)))
-                # The source FeatureCollection row this triangle came from, so a cell pick maps back to its
-                # surface's attributes (surface_type / city_object_id / …) via
-                # `fc.iloc[mesh.cell_data[FEATURE][cell]]` (CM-7).
-                feature_index.append(i)
-                if scalars is not None:
-                    # One class value per face; a MultiPolygon row stamps every part with its row's value.
-                    cell_values.append(scalars[i])
-            offset += len(verts)
-
+    points, faces, feature_index, cell_values = _buildings_mesh_arrays(gdf, scalars)
     if not faces:
         scene._skip_empty("buildings", "no polygon surfaces to draw")
         return None
