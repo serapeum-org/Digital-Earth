@@ -28,7 +28,7 @@ geographic models at building scale, or project them, for an exact carve.
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 import numpy as np
 

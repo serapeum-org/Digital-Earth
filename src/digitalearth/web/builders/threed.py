@@ -19,6 +19,7 @@ embedding a DEM the way :mod:`digitalearth.web.builders.raster` can embed a band
 goes and the promise that the page decodes with the scheme it was written with.
 """
 
+import math
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Self
 
@@ -444,8 +445,6 @@ class ThreeDMixin(_MixinBase):
             ValueError: when ``color`` is given together with ``column``, or the model has no drawable
                 ``Polygon`` surface.
         """
-        import math
-
         import numpy as np
         from pyramids.base.crs import reproject_coordinates
 
