@@ -7,7 +7,8 @@ record the layer keeps of the budget it was told about. The repeated shape this 
 was recorded and never reached the renderer, so recording is asserted *as well*, never *instead*.
 
 Two routes, tested separately because a budget that works on a `PolyData` can be silently inert on an
-`ImageData`: `decimate_pro` for a surface (terrain, isosurface) and `resample` for a volume. The kinds with no
+`ImageData`: striding for a terrain grid (#606), `decimate_pro` for a triangle surface (isosurface) and
+`resample` for a volume. The kinds with no
 route — a point cloud, a vector field, a prism block — are held to the other half of #207's ask: above the budget
 they say so by name rather than hanging silently, and nothing is quietly dropped from them.
 """
@@ -156,8 +157,8 @@ class TestTheBudgetIsTheTiersOwnNumber:
         assert DEFAULT_CELL_BUDGET != DEFAULT_BIG_DATA_THRESHOLD
 
 
-class TestATerrainOverTheBudgetIsDecimated:
-    """The `decimate_pro` route, read off the mesh the plotter was handed."""
+class TestATerrainOverTheBudgetIsReduced:
+    """The terrain reduction, read off the mesh the plotter was handed — a grid strided to the budget (#606)."""
 
     def test_the_drawn_mesh_is_at_or_under_the_budget(self):
         """The assertion #207 asks for: the real PyVista object, after drawing, not the description."""
@@ -241,6 +242,47 @@ class TestATerrainOverTheBudgetIsDecimated:
             scene.terrain(_dem(), big_data_threshold=SMALL)
         scene.close()
         assert "terrain" in caplog.text, caplog.text
+
+
+class TestATerrainGridStridesInsteadOfDecimating:
+    """#606: an over-budget terrain grid is reduced by striding the grid, never ``decimate_pro``.
+
+    ``decimate_pro`` aborts the whole process with a native segfault on the coplanar flat regions and no-data
+    holes an ordinary reprojected DEM carries — no Python ``except`` can catch it. Striding a ``StructuredGrid``
+    cannot make a degenerate triangle and keeps the no-data blanking, so the holes survive (#200). The guard
+    here is the result *type*: a regression to ``decimate_pro`` hands back a ``PolyData`` and flips these.
+    """
+
+    @staticmethod
+    def _blanked_flat_grid(n: int = 200) -> "pv.StructuredGrid":
+        """A ``StructuredGrid`` with a large flat (coplanar) half, a ramp half, and a no-data border blanked."""
+        xx, yy = np.meshgrid(
+            np.arange(n, dtype="float64"), np.arange(n, dtype="float64")
+        )
+        zz = np.zeros((n, n))
+        zz[n // 2 :, :] = np.linspace(0.0, 100.0, n)
+        grid = pv.StructuredGrid(xx, yy, zz)
+        grid.point_data[ELEVATION] = zz.ravel(order="F")
+        nodata = np.zeros((n, n), dtype=bool)
+        nodata[:10, :] = True
+        nodata[-10:, :] = True
+        grid.hide_points(nodata.ravel(order="F"))
+        return grid
+
+    def test_the_over_budget_grid_is_strided_to_a_smaller_structuredgrid(self):
+        """Over the budget the grid comes back a reduced ``StructuredGrid``, not a decimated ``PolyData``."""
+        grid = self._blanked_flat_grid()
+        out = reduce_surface(grid, SMALL, kind="terrain")
+        assert isinstance(out, pv.StructuredGrid), type(out).__name__
+        assert out.n_cells < grid.n_cells, (out.n_cells, grid.n_cells)
+        assert out.n_cells <= SMALL, out.n_cells
+
+    def test_the_strided_grid_keeps_its_elevation_and_nodata_blanking(self):
+        """Striding carries the elevation scalar and the no-data ghost array, so holes stay holes (#200)."""
+        grid = self._blanked_flat_grid()
+        out = reduce_surface(grid, SMALL, kind="terrain")
+        assert ELEVATION in out.point_data, list(out.point_data)
+        assert "vtkGhostType" in out.point_data, list(out.point_data)
 
 
 class TestASurfaceWithNoFacesIsDrawnWholeRatherThanDeleted:
