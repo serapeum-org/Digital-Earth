@@ -275,7 +275,9 @@ class TestATerrainGridStridesInsteadOfDecimating:
         out = reduce_surface(grid, SMALL, kind="terrain")
         assert isinstance(out, pv.StructuredGrid), type(out).__name__
         assert out.n_cells < grid.n_cells, (out.n_cells, grid.n_cells)
-        assert out.n_cells <= SMALL, out.n_cells
+        # The budget is counted in rendered triangles, two per structured quad — so compare 2 * quads, not the
+        # quad count, or a 2x regression would slip through (review N1).
+        assert 2 * out.n_cells <= SMALL, out.n_cells
 
     def test_the_strided_grid_keeps_its_elevation_and_nodata_blanking(self):
         """Striding carries the elevation scalar and the no-data ghost array, so holes stay holes (#200)."""
@@ -283,6 +285,22 @@ class TestATerrainGridStridesInsteadOfDecimating:
         out = reduce_surface(grid, SMALL, kind="terrain")
         assert ELEVATION in out.point_data, list(out.point_data)
         assert "vtkGhostType" in out.point_data, list(out.point_data)
+
+    def test_a_textured_terrain_grid_keeps_its_uv_through_the_stride(self):
+        """A draped-texture terrain reduces through the same stride path, keeping its active UV (review M1).
+
+        `terrain(texture=...)` drapes planar ``(u, v)`` coordinates onto the grid *before* the big-data
+        reduction, so the strided grid must still carry them as its active texture coordinates — otherwise an
+        over-budget textured DEM would lose its draping.
+        """
+        from digitalearth.three_d.builders.terrain import _drape_uv
+
+        grid = self._blanked_flat_grid()
+        _drape_uv(grid)
+        out = reduce_surface(grid, SMALL, kind="terrain")
+        uv = out.active_texture_coordinates
+        assert uv is not None, "the strided grid lost its active texture coordinates"
+        assert uv.shape == (out.n_points, 2), uv.shape
 
     def test_stride_grid_leaves_a_grid_already_within_budget_untouched(self):
         """`_stride_grid` needs no stride when the grid already meets the budget, so it returns it unchanged."""
