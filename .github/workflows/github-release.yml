@@ -207,7 +207,7 @@ jobs:
             echo "::error::HEAD ($HEAD_SHA) carries no tag: the version bump did not land. Refusing to record a ref."
             exit 1
           fi
-          if ! printf '%s\n' "$TAGS" | grep -qx -- "$VERSION"; then
+          if ! printf '%s\n' "$TAGS" | grep -qxF -- "$VERSION"; then
             echo "tags on HEAD: $(printf '%s' "$TAGS" | tr '\n' ' ')"
             echo "::error::no tag matching version $VERSION points at HEAD; refusing to record a ref"
             exit 1
