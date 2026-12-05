@@ -1014,7 +1014,9 @@ def _buildings_mesh_arrays(gdf: Any, scalars: Any) -> tuple[list, list, list, li
                 faces.extend((3, offset + int(a), offset + int(b), offset + int(c)))
                 feature_index.append(i)
                 if scalars is not None:
-                    cell_values.append(scalars[i])  # a MultiPolygon row stamps every part with its row's value
+                    cell_values.append(
+                        scalars[i]
+                    )  # a MultiPolygon row stamps every part with its row's value
             offset += len(verts)
     return points, faces, feature_index, cell_values
 

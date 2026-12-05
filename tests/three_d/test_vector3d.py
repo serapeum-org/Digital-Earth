@@ -808,7 +808,10 @@ def _mixed_city_gdf():
         return Polygon([(0, y, 0), (4, y, 0), (4, y, 3), (0, y, 3)])
 
     return gpd.GeoDataFrame(
-        {"city_object_type": ["Building", "WaterBody", "LandUse"], "surface_type": [None, None, None]},
+        {
+            "city_object_type": ["Building", "WaterBody", "LandUse"],
+            "surface_type": [None, None, None],
+        },
         geometry=[poly(0), poly(6), poly(12)],
     )
 
@@ -816,18 +819,25 @@ def _mixed_city_gdf():
 def test_buildings_falls_back_to_city_object_type_when_surface_type_is_empty():
     """A mixed model with an all-null `surface_type` colours by `city_object_type` instead of crashing (CMF-2, #598)."""
     scene = Scene3D(off_screen=True)
-    scene.buildings(_mixed_city_gdf())  # must not raise "no non-null values to colour categorically"
+    scene.buildings(
+        _mixed_city_gdf()
+    )  # must not raise "no non-null values to colour categorically"
     mesh, _ = scene.layers[0]
     assert "value" in mesh.cell_data
     classes = set(np.unique(mesh.cell_data["value"]))
-    assert len(classes) == 3, f"Building/WaterBody/LandUse -> three classes, got {sorted(classes)}"
+    assert len(classes) == 3, (
+        f"Building/WaterBody/LandUse -> three classes, got {sorted(classes)}"
+    )
     scene.close()
 
 
 def test_buildings_prefers_surface_type_when_it_has_values():
     """A Building-only FC with a populated `surface_type` still defaults to it, not `city_object_type` (CMF-2)."""
     gdf = gpd.GeoDataFrame(
-        {"surface_type": ["WallSurface", "RoofSurface"], "city_object_type": ["Building", "Building"]},
+        {
+            "surface_type": ["WallSurface", "RoofSurface"],
+            "city_object_type": ["Building", "Building"],
+        },
         geometry=[
             Polygon([(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)]),
             Polygon([(0, 0, 3), (4, 0, 3), (2, 0, 5)]),
@@ -932,7 +942,9 @@ def test_surface_polygons_preserves_z():
     """_surface_polygons yields 3-D rings that keep the polygon's z (unlike the flat builders, which force z=0)."""
     from digitalearth.three_d.builders.vector import _surface_polygons
 
-    parts = list(_surface_polygons(Polygon([(0, 0, 1), (1, 0, 1), (1, 1, 2), (0, 1, 2)])))
+    parts = list(
+        _surface_polygons(Polygon([(0, 0, 1), (1, 0, 1), (1, 1, 2), (0, 1, 2)]))
+    )
     assert len(parts) == 1, parts
     exterior, interiors = parts[0]
     assert exterior.shape[1] == 3, exterior.shape
@@ -944,7 +956,9 @@ def test_surface_polygons_lifts_a_2d_polygon_to_z_zero():
     """A 2-D polygon (no z) yields a 3-column ring lifted onto z=0, so a mixed input still draws."""
     from digitalearth.three_d.builders.vector import _surface_polygons
 
-    (exterior, _interiors), = _surface_polygons(Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]))
+    ((exterior, _interiors),) = _surface_polygons(
+        Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
+    )
     assert exterior.shape[1] == 3, exterior.shape
     assert float(np.abs(exterior[:, 2]).max()) == 0.0, "a 2-D ring is lifted onto z=0"
 
@@ -957,7 +971,7 @@ def test_surface_polygons_keeps_interior_rings():
         [(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)],
         [[(1, 0, 1), (3, 0, 1), (3, 0, 2), (1, 0, 2)]],
     )
-    (exterior, interiors), = _surface_polygons(wall)
+    ((exterior, interiors),) = _surface_polygons(wall)
     assert len(exterior) == 4
     assert len(interiors) == 1, "the window ring is carried"
     assert interiors[0].shape[1] == 3, "the window ring is carried in 3-D"
@@ -971,7 +985,9 @@ def test_draw_buildings_skips_a_degenerate_surface(monkeypatch):
 
     triangle = _np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 1.0]])
     monkeypatch.setattr(
-        _vec, "_surface_polygons", lambda _geom: iter([(_np.zeros((2, 3)), []), (triangle, [])])
+        _vec,
+        "_surface_polygons",
+        lambda _geom: iter([(_np.zeros((2, 3)), []), (triangle, [])]),
     )
     scene = Scene3D(off_screen=True)
     scene.buildings(

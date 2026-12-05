@@ -83,8 +83,20 @@ def test_buildings_carves_an_interior_ring():
         {"surface_type": ["WallSurface"]},
         geometry=[
             Polygon(
-                [(4.0, 52.0, 0.0), (4.001, 52.0, 0.0), (4.001, 52.0, 10.0), (4.0, 52.0, 10.0)],
-                [[(4.0003, 52.0, 3.0), (4.0007, 52.0, 3.0), (4.0007, 52.0, 6.0), (4.0003, 52.0, 6.0)]],
+                [
+                    (4.0, 52.0, 0.0),
+                    (4.001, 52.0, 0.0),
+                    (4.001, 52.0, 10.0),
+                    (4.0, 52.0, 10.0),
+                ],
+                [
+                    [
+                        (4.0003, 52.0, 3.0),
+                        (4.0007, 52.0, 3.0),
+                        (4.0007, 52.0, 6.0),
+                        (4.0003, 52.0, 6.0),
+                    ]
+                ],
             )
         ],
         crs=4326,
@@ -125,11 +137,35 @@ def test_buildings_flat_colour_overrides_the_surface_type_default():
 def _mixed_city_gdf() -> gpd.GeoDataFrame:
     """A Building, a WaterBody and a LandUse, none carrying a surface_type (CMF-2)."""
     return gpd.GeoDataFrame(
-        {"city_object_type": ["Building", "WaterBody", "LandUse"], "surface_type": [None, None, None]},
+        {
+            "city_object_type": ["Building", "WaterBody", "LandUse"],
+            "surface_type": [None, None, None],
+        },
         geometry=[
-            Polygon([(4.0, 52.0, 0.0), (4.001, 52.0, 0.0), (4.001, 52.0, 3.0), (4.0, 52.0, 3.0)]),
-            Polygon([(4.0, 52.001, 0.0), (4.001, 52.001, 0.0), (4.001, 52.001, 3.0), (4.0, 52.001, 3.0)]),
-            Polygon([(4.0, 52.002, 0.0), (4.001, 52.002, 0.0), (4.001, 52.002, 3.0), (4.0, 52.002, 3.0)]),
+            Polygon(
+                [
+                    (4.0, 52.0, 0.0),
+                    (4.001, 52.0, 0.0),
+                    (4.001, 52.0, 3.0),
+                    (4.0, 52.0, 3.0),
+                ]
+            ),
+            Polygon(
+                [
+                    (4.0, 52.001, 0.0),
+                    (4.001, 52.001, 0.0),
+                    (4.001, 52.001, 3.0),
+                    (4.0, 52.001, 3.0),
+                ]
+            ),
+            Polygon(
+                [
+                    (4.0, 52.002, 0.0),
+                    (4.001, 52.002, 0.0),
+                    (4.001, 52.002, 3.0),
+                    (4.0, 52.002, 3.0),
+                ]
+            ),
         ],
         crs=4326,
     )
@@ -139,9 +175,13 @@ def test_buildings_falls_back_to_city_object_type_when_surface_type_is_empty():
     """A mixed model with an all-null surface_type colours by city_object_type instead of crashing (CMF-2, #598)."""
     web_map = WebMap().buildings(_mixed_city_gdf())  # must not raise
     colors = _vertex_colors(_layer_of(web_map))
-    assert len(set(colors)) == 3, "Building/WaterBody/LandUse -> three distinct surface colours"
+    assert len(set(colors)) == 3, (
+        "Building/WaterBody/LandUse -> three distinct surface colours"
+    )
     (layer_id,) = web_map.layer_ids
-    assert web_map.figure_spec.layers.get(layer_id).symbology.encoding("color") is not None
+    assert (
+        web_map.figure_spec.layers.get(layer_id).symbology.encoding("color") is not None
+    )
 
 
 def test_buildings_prefers_surface_type_when_it_has_values():
@@ -203,9 +243,19 @@ def test_buildings_layer_round_trips_through_the_figure():
 def _city_surfaces() -> gpd.GeoDataFrame:
     """A wall and a roof carrying surface_type and city_object_id, for the pick payload (CMF-7)."""
     return gpd.GeoDataFrame(
-        {"surface_type": ["WallSurface", "RoofSurface"], "city_object_id": ["b1-wall", "b1-roof"]},
+        {
+            "surface_type": ["WallSurface", "RoofSurface"],
+            "city_object_id": ["b1-wall", "b1-roof"],
+        },
         geometry=[
-            Polygon([(4.0, 52.0, 0.0), (4.001, 52.0, 0.0), (4.001, 52.0, 10.0), (4.0, 52.0, 10.0)]),
+            Polygon(
+                [
+                    (4.0, 52.0, 0.0),
+                    (4.001, 52.0, 0.0),
+                    (4.001, 52.0, 10.0),
+                    (4.0, 52.0, 10.0),
+                ]
+            ),
             Polygon([(4.0, 52.0, 10.0), (4.001, 52.0, 10.0), (4.0005, 52.0005, 13.0)]),
         ],
         crs=4326,
@@ -232,7 +282,10 @@ def test_buildings_pick_payload_round_trips():
     (layer_id,) = web_map.layer_ids
     restored = type(web_map.figure_spec).from_dict(web_map.figure_spec.to_dict())
     props = restored.layers.get(layer_id).symbology.props
-    assert [a["surface_type"] for a in props["surface_attributes"]] == ["WallSurface", "RoofSurface"]
+    assert [a["surface_type"] for a in props["surface_attributes"]] == [
+        "WallSurface",
+        "RoofSurface",
+    ]
     assert len(props["vertex_surface"]) == len(props["positions"]) // 3
 
 

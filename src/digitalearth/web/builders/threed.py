@@ -243,7 +243,9 @@ def draw_model(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
 def _ring_xyz(ring: Any) -> list:
     """Return a shapely ring's vertices as ``(x, y, z)`` floats, closing dup dropped, 2-D read as ``z=0``."""
     coords = list(ring.coords)[:-1]
-    return [(float(c[0]), float(c[1]), float(c[2]) if len(c) > 2 else 0.0) for c in coords]
+    return [
+        (float(c[0]), float(c[1]), float(c[2]) if len(c) > 2 else 0.0) for c in coords
+    ]
 
 
 def _surface_polygons(geom: Any) -> list:
@@ -324,12 +326,16 @@ def _surface_attribute_records(gdf: Any) -> list:
     for row in frame.to_dict("records"):
         clean: dict = {}
         for key, value in row.items():
-            if value is None or (isinstance(value, float) and math.isnan(value)):  # None / NaN
+            if value is None or (
+                isinstance(value, float) and math.isnan(value)
+            ):  # None / NaN
                 clean[str(key)] = None
             elif isinstance(value, (str, bool, int, float)):
                 clean[str(key)] = value
             else:
-                clean[str(key)] = str(value)  # dates, numpy scalars, … -> a stable string
+                clean[str(key)] = str(
+                    value
+                )  # dates, numpy scalars, … -> a stable string
         records.append(clean)
     return records
 
@@ -390,7 +396,9 @@ def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     if surface_attributes is not None:
         deck_layer["_surfaceAttributes"] = list(surface_attributes)
         deck_layer["_vertexSurface"] = list(stored.get("vertex_surface", []))
-    return DrawnLayer(source_id=None, source_spec=None, layer=deck_layer, route=DECK_ROUTE)
+    return DrawnLayer(
+        source_id=None, source_spec=None, layer=deck_layer, route=DECK_ROUTE
+    )
 
 
 class ThreeDMixin(_MixinBase):

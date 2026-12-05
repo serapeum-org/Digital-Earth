@@ -16,13 +16,21 @@ def _area(vertices: np.ndarray, triangles: np.ndarray) -> float:
     """Summed 3-D area of a triangle mesh."""
     return float(
         sum(
-            0.5 * np.linalg.norm(np.cross(vertices[b] - vertices[a], vertices[c] - vertices[a]))
+            0.5
+            * np.linalg.norm(
+                np.cross(vertices[b] - vertices[a], vertices[c] - vertices[a])
+            )
             for a, b, c in triangles
         )
     )
 
 
-_WALL = [(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)]  # a vertical 4x3 façade (area 12), degenerate in XY
+_WALL = [
+    (0, 0, 0),
+    (4, 0, 0),
+    (4, 0, 3),
+    (0, 0, 3),
+]  # a vertical 4x3 façade (area 12), degenerate in XY
 
 
 def test_plain_convex_surface_triangulates_to_two_triangles():
@@ -33,7 +41,12 @@ def test_plain_convex_surface_triangulates_to_two_triangles():
 
 
 def test_a_window_hole_is_carved_out():
-    window = [(1, 0, 1), (3, 0, 1), (3, 0, 2), (1, 0, 2)]  # a 2x1 opening -> true area 10
+    window = [
+        (1, 0, 1),
+        (3, 0, 1),
+        (3, 0, 2),
+        (1, 0, 2),
+    ]  # a 2x1 opening -> true area 10
     vertices, triangles = triangulate_surface(_WALL, [window])
     assert len(vertices) == 8  # 4 exterior + 4 hole; ear clipping adds none
     assert abs(_area(vertices, triangles) - 10.0) < 1e-9
@@ -58,7 +71,14 @@ def test_a_hole_in_a_horizontal_slab_is_carved():
 
 
 def test_a_concave_surface_is_triangulated_without_spilling_outside():
-    el = [(0, 0, 0), (3, 0, 0), (3, 1, 0), (1, 1, 0), (1, 3, 0), (0, 3, 0)]  # an L, true area 5
+    el = [
+        (0, 0, 0),
+        (3, 0, 0),
+        (3, 1, 0),
+        (1, 1, 0),
+        (1, 3, 0),
+        (0, 3, 0),
+    ]  # an L, true area 5
     vertices, triangles = triangulate_surface(el)
     assert abs(_area(vertices, triangles) - 5.0) < 1e-9
 
@@ -70,7 +90,12 @@ def test_a_repeated_closing_vertex_is_tolerated():
 
 
 def test_a_tilted_surface_triangulates_in_its_own_plane():
-    tilted = [(0, 0, 0), (4, 0, 0), (4, 2, 2), (0, 2, 2)]  # width 4, slant height sqrt(8)
+    tilted = [
+        (0, 0, 0),
+        (4, 0, 0),
+        (4, 2, 2),
+        (0, 2, 2),
+    ]  # width 4, slant height sqrt(8)
     vertices, triangles = triangulate_surface(tilted)
     assert abs(_area(vertices, triangles) - 4.0 * np.hypot(2, 2)) < 1e-9
 
@@ -113,8 +138,22 @@ def test_a_building_scale_geographic_surface_carves_its_hole():
     Sub-metre features in raw degrees can lose a triangle to float precision (documented); at building scale —
     and always in a projected CRS, where city models normally live — the carve is exact (review Q2).
     """
-    wall = [(4.0, 52.0, 0.0), (4.001, 52.0, 0.0), (4.001, 52.0, 10.0), (4.0, 52.0, 10.0)]  # 0.001 x 10
-    hole = [[(4.0003, 52.0, 3.0), (4.0007, 52.0, 3.0), (4.0007, 52.0, 6.0), (4.0003, 52.0, 6.0)]]  # 0.0004 x 3
+    wall = [
+        (4.0, 52.0, 0.0),
+        (4.001, 52.0, 0.0),
+        (4.001, 52.0, 10.0),
+        (4.0, 52.0, 10.0),
+    ]  # 0.001 x 10
+    hole = [
+        [
+            (4.0003, 52.0, 3.0),
+            (4.0007, 52.0, 3.0),
+            (4.0007, 52.0, 6.0),
+            (4.0003, 52.0, 6.0),
+        ]
+    ]  # 0.0004 x 3
     vertices, triangles = triangulate_surface(wall, hole)
     assert len(triangles) == 8  # a holed quad -> 8 triangles, none dropped
-    assert abs(_area(vertices, triangles) - (0.001 * 10 - 0.0004 * 3)) < 1e-9  # 0.01 - 0.0012 = 0.0088
+    assert (
+        abs(_area(vertices, triangles) - (0.001 * 10 - 0.0004 * 3)) < 1e-9
+    )  # 0.01 - 0.0012 = 0.0088

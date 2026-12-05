@@ -63,10 +63,16 @@ def _plane_basis(ring: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         normal[1] += (cur[2] - nxt[2]) * (cur[0] + nxt[0])
         normal[2] += (cur[0] - nxt[0]) * (cur[1] + nxt[1])
     length = float(np.linalg.norm(normal))
-    if length < 1e-12:  # effectively zero: a collinear ring, whose Newell normal vanishes
-        raise ValueError("a collinear (degenerate) ring defines no plane and cannot be triangulated")
+    if (
+        length < 1e-12
+    ):  # effectively zero: a collinear ring, whose Newell normal vanishes
+        raise ValueError(
+            "a collinear (degenerate) ring defines no plane and cannot be triangulated"
+        )
     normal /= length
-    reference = np.array([1.0, 0.0, 0.0]) if abs(normal[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    reference = (
+        np.array([1.0, 0.0, 0.0]) if abs(normal[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    )
     u = np.cross(reference, normal)
     u /= np.linalg.norm(u)
     v = np.cross(normal, u)
@@ -95,7 +101,9 @@ def _in_triangle(p: np.ndarray, a: np.ndarray, b: np.ndarray, c: np.ndarray) -> 
     return not (has_neg and has_pos)
 
 
-def _segments_cross(p1: np.ndarray, p2: np.ndarray, p3: np.ndarray, p4: np.ndarray) -> bool:
+def _segments_cross(
+    p1: np.ndarray, p2: np.ndarray, p3: np.ndarray, p4: np.ndarray
+) -> bool:
     """Whether open segments ``p1→p2`` and ``p3→p4`` properly cross (shared/touching endpoints do not count).
 
     A proper crossing needs each segment's endpoints to lie on strictly opposite sides of the other segment. A
@@ -124,7 +132,9 @@ def _point_in_rings(p: np.ndarray, rings: list[np.ndarray]) -> bool:
     return inside
 
 
-def _bridge_is_clear(h: int, o: int, all_rings: list[np.ndarray], xy: np.ndarray) -> bool:
+def _bridge_is_clear(
+    h: int, o: int, all_rings: list[np.ndarray], xy: np.ndarray
+) -> bool:
     """Whether the segment from hole vertex ``h`` to outer vertex ``o`` is a valid bridge.
 
     Valid means its midpoint lies in the material (inside the holed polygon) and it crosses no ring edge.
@@ -154,7 +164,9 @@ def _best_bridge(
     return None if best is None else (best[1], best[2])
 
 
-def _bridge_holes(exterior: list[int], holes: list[list[int]], xy: np.ndarray) -> list[int]:
+def _bridge_holes(
+    exterior: list[int], holes: list[list[int]], xy: np.ndarray
+) -> list[int]:
     """Merge every hole into the exterior loop via a zero-width bridge, returning one CCW simple loop of indices.
 
     A bridge is the shortest segment from a hole vertex to an outer vertex that crosses no ring edge and whose
@@ -174,7 +186,9 @@ def _bridge_holes(exterior: list[int], holes: list[list[int]], xy: np.ndarray) -
     ordered = sorted(holes, key=lambda h: max(xy[v][0] for v in h), reverse=True)
     for hole in ordered:
         hole_idx = list(hole)
-        if _signed_area(xy[hole_idx]) > 0:  # a hole is traversed clockwise relative to the CCW exterior
+        if (
+            _signed_area(xy[hole_idx]) > 0
+        ):  # a hole is traversed clockwise relative to the CCW exterior
             hole_idx.reverse()
         bridge = _best_bridge(hole_idx, outer, all_rings, xy)
         if bridge is None:
@@ -201,7 +215,10 @@ def _ear_clip(loop: list[int], xy: np.ndarray) -> list[tuple[int, int, int]]:
             a, b, c = xy[iprev], xy[icur], xy[inext]
             if _side(c, a, b) <= _EPS:  # reflex or collinear at icur — not a convex ear
                 continue
-            if any(j not in (iprev, icur, inext) and _in_triangle(xy[j], a, b, c) for j in loop):
+            if any(
+                j not in (iprev, icur, inext) and _in_triangle(xy[j], a, b, c)
+                for j in loop
+            ):
                 continue
             triangles.append((iprev, icur, inext))
             del loop[i]
@@ -262,12 +279,16 @@ def triangulate_surface(
         8
     """
     exterior_arr = _strip_closing_vertex(np.asarray(exterior, dtype="float64")[:, :3])
-    hole_arrs = [_strip_closing_vertex(np.asarray(h, dtype="float64")[:, :3]) for h in holes]
+    hole_arrs = [
+        _strip_closing_vertex(np.asarray(h, dtype="float64")[:, :3]) for h in holes
+    ]
     hole_arrs = [h for h in hole_arrs if len(h) >= 3]
     if len(exterior_arr) < 3:
         return exterior_arr.reshape(-1, 3), np.empty((0, 3), dtype="int64")
 
-    vertices = np.vstack([exterior_arr, *hole_arrs]) if hole_arrs else exterior_arr.copy()
+    vertices = (
+        np.vstack([exterior_arr, *hole_arrs]) if hole_arrs else exterior_arr.copy()
+    )
     origin, u, v = _plane_basis(exterior_arr)
     delta = vertices - origin
     xy = np.column_stack([delta @ u, delta @ v])

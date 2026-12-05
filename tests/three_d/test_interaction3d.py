@@ -201,7 +201,10 @@ def _city_gdf():
     from shapely.geometry import Polygon
 
     return gpd.GeoDataFrame(
-        {"surface_type": ["WallSurface", "RoofSurface"], "city_object_id": ["b1-wall", "b1-roof"]},
+        {
+            "surface_type": ["WallSurface", "RoofSurface"],
+            "city_object_id": ["b1-wall", "b1-roof"],
+        },
         geometry=[
             Polygon([(0, 0, 0), (4, 0, 0), (4, 0, 3), (0, 0, 3)]),
             Polygon([(0, 0, 3), (4, 0, 3), (2, 0, 5)]),
@@ -220,7 +223,9 @@ def test_surface_attributes_resolves_a_cell_to_its_source_surface():
     assert attrs["surface_type"] == "RoofSurface"
     assert attrs["city_object_id"] == "b1-roof"
     wall_cell = int(np.flatnonzero(features == 0)[0])
-    assert scene.surface_attributes(wall_cell, layer_id)["surface_type"] == "WallSurface"
+    assert (
+        scene.surface_attributes(wall_cell, layer_id)["surface_type"] == "WallSurface"
+    )
     scene.close()
 
 
@@ -229,7 +234,9 @@ def test_surface_attributes_uses_the_last_picked_layer(monkeypatch):
     scene = Scene3D(off_screen=True)
     actor = scene.buildings(_city_gdf())
     layer_id = scene.layer_ids[0]
-    monkeypatch.setattr(type(scene.plotter), "picked_actor", property(lambda _self: actor))
+    monkeypatch.setattr(
+        type(scene.plotter), "picked_actor", property(lambda _self: actor)
+    )
     features = np.asarray(scene.mesh_of(layer_id).cell_data["feature"])
     roof_cell = int(np.flatnonzero(features == 1)[0])
     assert scene.surface_attributes(roof_cell)["surface_type"] == "RoofSurface"
@@ -257,7 +264,9 @@ def test_pick_surfaces_enables_cell_picking():
     """pick_surfaces() turns on cell picking without error, wiring the attribute resolver (CMF-3)."""
     scene = Scene3D(off_screen=True)
     scene.buildings(_city_gdf())
-    scene.pick_surfaces(lambda _attrs, _picked: None)  # enabling the gesture must not raise
+    scene.pick_surfaces(
+        lambda _attrs, _picked: None
+    )  # enabling the gesture must not raise
     scene.close()
 
 
@@ -266,10 +275,14 @@ def test_surface_of_pick_reads_attributes_off_the_picked_cell(monkeypatch):
     scene = Scene3D(off_screen=True)
     actor = scene.buildings(_city_gdf())
     layer_id = scene.layer_ids[0]
-    monkeypatch.setattr(type(scene.plotter), "picked_actor", property(lambda _self: actor))
+    monkeypatch.setattr(
+        type(scene.plotter), "picked_actor", property(lambda _self: actor)
+    )
     mesh = scene.mesh_of(layer_id)
     roof_cell = int(np.flatnonzero(np.asarray(mesh.cell_data["feature"]) == 1)[0])
-    picked = mesh.extract_cells([roof_cell])  # as a cell pick hands over, with FEATURE copied along
+    picked = mesh.extract_cells(
+        [roof_cell]
+    )  # as a cell pick hands over, with FEATURE copied along
     assert scene._surface_of_pick(picked)["surface_type"] == "RoofSurface"
     assert scene._surface_of_pick(None) is None  # nothing picked -> None, no crash
     scene.close()
