@@ -14,6 +14,16 @@ from pyramids.feature import FeatureCollection
 fc = FeatureCollection.read_file("building.city.json")  # pyramids-citymodels must be installed
 ```
 
+!!! note "What reaches the `FeatureCollection` (and what does not)"
+    `pyramids-citymodels` flattens only **areal** geometry — `MultiSurface`, `CompositeSurface`, `Solid`,
+    `MultiSolid`, `CompositeSolid` — into the `FeatureCollection`. Point, line and *instanced*
+    (geometry-template) city objects — much vegetation, street furniture and some transport — are **dropped
+    during the flatten** (with a warning you will not see once you hold the `FeatureCollection`), so they never
+    reach `buildings()` and a mixed model draws only its areal surfaces. To see those objects, use the
+    **textured export** (`Scene3D.import_gltf` / `WebMap.tiles_3d` / `gltf`, below), which carries the model's
+    full geometry. The `FeatureCollection` also carries **no appearance** — textures live only on the export
+    (see *Textured models*).
+
 There are two ways to draw the result, suited to two different needs.
 
 ## Semantic surfaces — colour by surface type
@@ -91,16 +101,26 @@ scene.import_gltf("city.glb").show()        # roofs/façades with their real mat
 
 ### Browser — `WebMap.tiles_3d` / `gltf` (textured, streamed at scale)
 
+`pyramids-citymodels` writes the tileset / model upstream, and the web tier streams it — the full
+producer → consumer chain:
+
 ```python
 from digitalearth.web import WebMap
 
-WebMap().tiles_3d("https://example.org/tileset.json").show()   # deck.gl Tile3DLayer (OGC 3D Tiles / Cesium)
-WebMap().gltf("https://example.org/city.glb", lng=4.9, lat=52.4).show()  # deck.gl ScenegraphLayer
+# producer (upstream, pyramids-citymodels):
+#   model.to_3dtiles("city_tiles/")             # an OGC 3D Tiles tileset (tileset.json + tiles)
+#   model.to_gltf("city.glb", materials=True)   # or a single textured glTF / GLB
+
+WebMap().tiles_3d("city_tiles/tileset.json").show()        # deck.gl Tile3DLayer (OGC 3D Tiles / Cesium)
+WebMap().gltf("city.glb", lng=4.9, lat=52.4).show()        # deck.gl ScenegraphLayer
 ```
 
-This mirrors the mainstream pipeline (CesiumJS / deck.gl rendering 3D Tiles produced by tools such as
-`py3dtilers`). `tiles_3d()` / `gltf()` stream a **remote** asset, so they are not exercised by the hermetic
-headless test.
+Prefer **3D Tiles** for large models and for the `crs=None` convex-hull case that `buildings()` renders only
+crudely: the tileset streams level-of-detail tiles, so a whole city renders at scale without loading every
+surface at once; a single `gltf()` suits one textured building. This mirrors the mainstream pipeline (CesiumJS /
+deck.gl rendering 3D Tiles produced by tools such as `py3dtilers`). `tiles_3d()` / `gltf()` stream an asset over
+the network, so they are not exercised by the hermetic headless test (point them at a local path served by your
+own dev server to try them offline).
 
 ## Which path?
 
