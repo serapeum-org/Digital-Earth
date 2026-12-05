@@ -198,3 +198,39 @@ def test_buildings_layer_round_trips_through_the_figure():
     assert web_map.figure_spec.layers.get(layer_id).source_id is None
     restored = type(web_map.figure_spec).from_dict(web_map.figure_spec.to_dict())
     assert restored.layers.get(layer_id).kind == "buildings"
+
+
+def _city_surfaces() -> gpd.GeoDataFrame:
+    """A wall and a roof carrying surface_type and city_object_id, for the pick payload (CMF-7)."""
+    return gpd.GeoDataFrame(
+        {"surface_type": ["WallSurface", "RoofSurface"], "city_object_id": ["b1-wall", "b1-roof"]},
+        geometry=[
+            Polygon([(4.0, 52.0, 0.0), (4.001, 52.0, 0.0), (4.001, 52.0, 10.0), (4.0, 52.0, 10.0)]),
+            Polygon([(4.0, 52.0, 10.0), (4.001, 52.0, 10.0), (4.0005, 52.0005, 13.0)]),
+        ],
+        crs=4326,
+    )
+
+
+def test_buildings_carries_a_per_surface_pick_payload():
+    """The layer carries per-surface attributes + a per-vertex surface index, so a pick resolves them (CMF-7)."""
+    layer = _layer_of(WebMap().buildings(_city_surfaces()))
+    attrs = layer["_surfaceAttributes"]
+    vertex_surface = layer["_vertexSurface"]
+    assert [a["surface_type"] for a in attrs] == ["WallSurface", "RoofSurface"]
+    assert attrs[1]["city_object_id"] == "b1-roof"
+    n_vertices = len(layer["mesh"]["attributes"]["POSITION"]["value"]) // 3
+    assert len(vertex_surface) == n_vertices  # one surface index per vertex
+    # a pick yields a vertex; resolving vertex -> surface -> attributes is what a getPickingInfo handler does
+    roof_vertex = vertex_surface.index(1)
+    assert attrs[vertex_surface[roof_vertex]]["surface_type"] == "RoofSurface"
+
+
+def test_buildings_pick_payload_round_trips():
+    """The per-surface attribute payload is recorded as values, so it survives a figure round-trip (CMF-7)."""
+    web_map = WebMap().buildings(_city_surfaces())
+    (layer_id,) = web_map.layer_ids
+    restored = type(web_map.figure_spec).from_dict(web_map.figure_spec.to_dict())
+    props = restored.layers.get(layer_id).symbology.props
+    assert [a["surface_type"] for a in props["surface_attributes"]] == ["WallSurface", "RoofSurface"]
+    assert len(props["vertex_surface"]) == len(props["positions"]) // 3

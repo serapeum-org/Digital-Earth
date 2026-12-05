@@ -308,6 +308,31 @@ def _column_has_values(gdf: Any, name: str) -> bool:
         return False
 
 
+def _surface_attribute_records(gdf: Any) -> list:
+    """Return each row's non-geometry attributes as a JSON-safe dict (for the web pick payload, CMF-7).
+
+    A ``NaN`` / numpy scalar is coerced to a plain JSON value so the records survive the figure round-trip. No
+    geopandas import — the geometry column name and the row dicts come off the GeoDataFrame the tier already
+    holds.
+    """
+    try:
+        frame = gdf.drop(columns=[gdf.geometry.name])
+    except (AttributeError, TypeError, KeyError):
+        return [{} for _ in range(len(getattr(gdf, "geometry", [])))]
+    records: list = []
+    for row in frame.to_dict("records"):
+        clean: dict = {}
+        for key, value in row.items():
+            if value is None or (isinstance(value, float) and value != value):  # None / NaN
+                clean[str(key)] = None
+            elif isinstance(value, (str, bool, int, float)):
+                clean[str(key)] = value
+            else:
+                clean[str(key)] = str(value)  # dates, numpy scalars, … -> a stable string
+        records.append(clean)
+    return records
+
+
 def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     """Build the deck.gl ``SimpleMeshLayer`` for a described 3-D city-model layer (CM-6).
 
@@ -335,31 +360,36 @@ def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
 
     _require_layer_api()
     props = required_props(layer, "positions", "colors", "indices", "origin")
-    return DrawnLayer(
-        source_id=None,
-        source_spec=None,
-        layer={
-            DECK_TYPE_KEY: "SimpleMeshLayer",
-            "id": layer.id,
-            # One instance at the origin; the whole model lives in the mesh, in metres east/north/up of it.
-            "data": [{"position": [0.0, 0.0, 0.0]}],
-            "getPosition": "@@=position",
-            "coordinateSystem": "@@#COORDINATE_SYSTEM.METER_OFFSETS",
-            "coordinateOrigin": list(props["origin"]),
-            "mesh": {
-                "attributes": {
-                    "POSITION": {"value": list(props["positions"]), "size": 3},
-                    "COLOR_0": {"value": list(props["colors"]), "size": 4},
-                },
-                "indices": {"value": list(props["indices"]), "size": 1},
+    stored = layer.symbology.props
+    deck_layer = {
+        DECK_TYPE_KEY: "SimpleMeshLayer",
+        "id": layer.id,
+        # One instance at the origin; the whole model lives in the mesh, in metres east/north/up of it.
+        "data": [{"position": [0.0, 0.0, 0.0]}],
+        "getPosition": "@@=position",
+        "coordinateSystem": "@@#COORDINATE_SYSTEM.METER_OFFSETS",
+        "coordinateOrigin": list(props["origin"]),
+        "mesh": {
+            "attributes": {
+                "POSITION": {"value": list(props["positions"]), "size": 3},
+                "COLOR_0": {"value": list(props["colors"]), "size": 4},
             },
-            # deck multiplies the per-vertex COLOR_0 by getColor; white leaves the surface colours as recorded.
-            "getColor": [255, 255, 255, 255],
-            "pickable": True,
-            "_lighting": "pbr",
+            "indices": {"value": list(props["indices"]), "size": 1},
         },
-        route=DECK_ROUTE,
-    )
+        # deck multiplies the per-vertex COLOR_0 by getColor; white leaves the surface colours as recorded.
+        "getColor": [255, 255, 255, 255],
+        "pickable": True,
+        "_lighting": "pbr",
+    }
+    # Per-surface attribute payload for picking (CMF-7). deck.gl picks a SimpleMeshLayer as one unit, so the
+    # library's default pick does not resolve a single surface; these carry the data a per-primitive-picking
+    # integration (or a custom getPickingInfo) needs: the attributes per surface, and the surface each vertex
+    # belongs to. Omitted when a figure predates the payload, so an older stored layer still draws.
+    surface_attributes = stored.get("surface_attributes")
+    if surface_attributes is not None:
+        deck_layer["_surfaceAttributes"] = list(surface_attributes)
+        deck_layer["_vertexSurface"] = list(stored.get("vertex_surface", []))
+    return DrawnLayer(source_id=None, source_spec=None, layer=deck_layer, route=DECK_ROUTE)
 
 
 class ThreeDMixin(_MixinBase):
@@ -472,11 +502,16 @@ class ThreeDMixin(_MixinBase):
 
         # Triangulate every surface in its own plane, carving any interior rings (CMF-1), into one shared vertex
         # list; keep which row each vertex came from for its colour and the triangle indices into that list.
+        # Also carry each surface's source attributes and which surface every vertex belongs to, so a browser
+        # pick can resolve a face back to its surface_type / city_object_id (CMF-7, #603).
+        attr_records = _surface_attribute_records(gdf)
         xs: list = []
         ys: list = []
         zs: list = []
         colors: list = []
         indices: list = []
+        vertex_surface: list = []  # the index into `surface_attributes` each vertex belongs to
+        surface_attributes: list = []  # one attribute dict per drawn surface, in draw order
         offset = 0
         for row_index, geom in enumerate(gdf.geometry):
             for exterior, interiors in _surface_polygons(geom):
@@ -485,11 +520,14 @@ class ThreeDMixin(_MixinBase):
                 verts, tris = triangulate_surface(exterior, interiors)
                 if len(tris) == 0:
                     continue
+                surface_index = len(surface_attributes)
+                surface_attributes.append(attr_records[row_index])
                 for vx, vy, vz in verts:
                     xs.append(float(vx))
                     ys.append(float(vy))
                     zs.append(float(vz))
                     colors.extend(row_rgba[row_index])
+                    vertex_surface.append(surface_index)
                 for a, b, c in tris:
                     indices.extend([offset + int(a), offset + int(b), offset + int(c)])
                 offset += len(verts)
@@ -537,6 +575,10 @@ class ThreeDMixin(_MixinBase):
                     "colors": colors,
                     "indices": indices,
                     "origin": [lon0, lat0, 0.0],
+                    # Per-surface attributes + the surface each vertex belongs to, so a browser pick can resolve
+                    # a face to its surface_type / city_object_id (CMF-7). Recorded as values -> round-trips.
+                    "surface_attributes": surface_attributes,
+                    "vertex_surface": vertex_surface,
                 },
             ),
         )

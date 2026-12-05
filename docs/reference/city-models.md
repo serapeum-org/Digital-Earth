@@ -71,6 +71,15 @@ WebMap().buildings(fc, color=[200, 180, 150, 255]).show()  # or a flat deck RGBA
 This draws the *semantic* surfaces (no textures — the `FeatureCollection` carries none). For a *textured*
 browser view, stream the glTF / 3D-Tiles export with `tiles_3d()` / `gltf()` (below).
 
+!!! note "Picking a surface — desktop vs. browser"
+    On the desktop tier a click resolves to a surface's attributes directly: `Scene3D.surface_attributes(cell)`
+    / `Scene3D.pick_surfaces(callback)` map a picked face back to its `surface_type` / `city_object_id`. In the
+    browser the model is one deck.gl `SimpleMeshLayer`, which deck picks as a **single unit**, so the library's
+    default pick does not resolve an individual surface. The `buildings` layer still carries the data a custom
+    per-primitive-picking handler needs — each surface's attributes in `_surfaceAttributes`, and the surface each
+    vertex belongs to in `_vertexSurface` — so wiring a `getPickingInfo` that uses them is left to the embedding
+    page.
+
 ## Textured models — from the glTF / 3D-Tiles export
 
 Textures and materials are **not** carried on the `FeatureCollection` — `pyramids-citymodels` drops appearance
