@@ -85,6 +85,7 @@ NOT_A_DRAWING_CALL = {
     "isovalue": "a live widget below the seam: its keywords reach add_mesh_isovalue, not a derived style",
     "slider": "a live widget below the seam: its keywords reach add_slider_widget, not a derived style",
     "enable_picking": "turns on a pick gesture; its keywords reach enable_*_picking, not a derived style",
+    "pick_surfaces": "turns on cell picking that reports a surface's attributes; its keywords reach enable_picking",
     "serve": "opens a live trame view of the already-described scene; its keywords reach show_trame",
     "open_bundle": "a constructor: the keywords configure the new scene opened from the bundle, deriving no style from data",
 }
