@@ -334,7 +334,9 @@ class TestWarpBasemapToDisplay:
         rgb = np.full((12, 16, 3), 200, dtype="uint8")
         out, _ = deco._warp_basemap_to_display(rgb, extent, 4326)
         assert out.shape[0] == 4, f"expected 4 bands, got shape {out.shape}"
-        assert int(out[3].max()) == 255, f"added alpha should be opaque, got max {out[3].max()}"
+        assert int(out[3].max()) == 255, (
+            f"added alpha should be opaque, got max {out[3].max()}"
+        )
 
     def test_a_badly_shaped_image_is_refused(self):
         """A 2-D image (no colour axis) is refused with the `(H, W, 3|4)` message, not a raw warp error.
@@ -344,8 +346,9 @@ class TestWarpBasemapToDisplay:
             before touching pyramids.
         """
         extent = self._extent_3857(31.75, 29.75, 31.85, 29.85)
+        flat = np.zeros((4, 4), dtype="uint8")
         with pytest.raises(ValueError, match=r"\(H, W, 3\|4\)"):
-            deco._warp_basemap_to_display(np.zeros((4, 4), dtype="uint8"), extent, 4326)
+            deco._warp_basemap_to_display(flat, extent, 4326)
 
     def test_a_projected_target_returns_an_extent_in_that_crs(self):
         """Warping into UTM 36N (EPSG:32636) returns a well-ordered extent in metres, not degrees.
@@ -356,7 +359,9 @@ class TestWarpBasemapToDisplay:
         """
         extent = self._extent_3857(32.9, 29.9, 33.1, 30.1)
         rgba = np.full((20, 20, 4), 128, dtype="uint8")
-        out, (west, south, east, north) = deco._warp_basemap_to_display(rgba, extent, 32636)
+        out, (west, south, east, north) = deco._warp_basemap_to_display(
+            rgba, extent, 32636
+        )
         assert out.shape[0] == 4, f"expected 4 bands, got shape {out.shape}"
         assert west < east, (west, east)
         assert south < north, (south, north)
@@ -376,8 +381,12 @@ class TestWarpBasemapToDisplay:
         rgba = np.full((32, 32, 4), 200, dtype="uint8")
         out, _ = deco._warp_basemap_to_display(rgba, extent, 32635)
         alpha = out[3]
-        assert int(alpha.min()) == 0, f"rotated corners should be transparent, got min {alpha.min()}"
-        assert int(alpha.max()) == 200, f"covered interior should stay opaque, got max {alpha.max()}"
+        assert int(alpha.min()) == 0, (
+            f"rotated corners should be transparent, got min {alpha.min()}"
+        )
+        assert int(alpha.max()) == 200, (
+            f"covered interior should stay opaque, got max {alpha.max()}"
+        )
 
     def test_the_warp_uses_the_current_pyramids_accessors(self):
         """The helper must not reintroduce pyramids' deprecated flat API (#587).
