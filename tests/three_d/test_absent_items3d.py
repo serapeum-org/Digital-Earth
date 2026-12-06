@@ -290,8 +290,10 @@ class TestBasemap:
         try:
             scene.basemap(bbox=(-10.0, 35.0, 30.0, 60.0), zoom=3)
             xmin, xmax, ymin, ymax = scene.plotter.bounds[:4]
-            assert xmin == pytest.approx(west) and xmax == pytest.approx(east)
-            assert ymin == pytest.approx(south) and ymax == pytest.approx(north)
+            assert xmin == pytest.approx(west), (xmin, west)
+            assert xmax == pytest.approx(east), (xmax, east)
+            assert ymin == pytest.approx(south), (ymin, south)
+            assert ymax == pytest.approx(north), (ymax, north)
         finally:
             scene.close()
 
@@ -356,8 +358,10 @@ class TestWarpBasemapToDisplay:
         rgba = np.full((20, 20, 4), 128, dtype="uint8")
         out, (west, south, east, north) = deco._warp_basemap_to_display(rgba, extent, 32636)
         assert out.shape[0] == 4, f"expected 4 bands, got shape {out.shape}"
-        assert west < east and south < north, (west, south, east, north)
-        assert east > 180.0 and north > 180.0, f"UTM metres expected, got {(west, south, east, north)}"
+        assert west < east, (west, east)
+        assert south < north, (south, north)
+        assert east > 180.0, f"UTM easting metres expected, got {east}"
+        assert north > 180.0, f"UTM northing metres expected, got {north}"
 
     def test_a_rotated_reprojection_leaves_transparent_corners(self):
         """A non-axis-aligned warp fills the resampled-out corners with alpha 0, not black (#610).
