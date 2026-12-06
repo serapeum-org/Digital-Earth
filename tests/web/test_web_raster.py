@@ -617,7 +617,9 @@ class TestTheTiledRasterRoutes:
         m = WebMap().field(dataset, tiles=TileRoute("cog", tmp_path / "acc.tif"))
         spec = m._renderer.drawn[m._last_layer_id].source_spec
         assert spec["url"] == "cog://acc.tif", spec
-        assert Dataset.read_file(str(tmp_path / "acc.tif")).cog.is_cog, "must be a real COG"
+        assert Dataset.read_file(str(tmp_path / "acc.tif")).cog.is_cog, (
+            "must be a real COG"
+        )
 
     def test_only_the_inline_path_builds_a_display_source_of_the_whole_band(
         self, dataset, tmp_path, monkeypatch
