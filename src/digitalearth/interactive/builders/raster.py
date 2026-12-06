@@ -1123,7 +1123,8 @@ class RasterMixin(_MixinBase):
         :class:`~digitalearth.base.sources.view.SourceView` answers it — snapping the window to source pixel
         edges, never asking for more cells than the window holds, masking what is missing, and drawing an
         empty frame for a window off the data. A raster in another CRS is read through pyramids'
-        ``Dataset.warped_view``, so each frame warps only its own window rather than the whole raster once.
+        ``Dataset.spatial.to_crs(..., multithread=True)`` (a lazy warped VRT), so each frame warps only its
+        own window rather than the whole raster once.
 
         Args:
             dataset: A pyramids ``Dataset`` (ideally a COG with overviews). Must expose ``read_part``.
@@ -1352,13 +1353,18 @@ class RasterMixin(_MixinBase):
 
         Returns:
             The dataset itself when it is already in the display CRS; otherwise pyramids' lazily warped view
-            of it (`Dataset.warped_view`), so each frame warps only the window it reads rather than the whole
-            raster once, up front, at full resolution. A pyramids without `warped_view` falls back to warping
-            the dataset, which is what this did before.
+            of it (`Dataset.spatial.to_crs(..., multithread=True)`), so each frame warps only the window it
+            reads rather than the whole raster once, up front, at full resolution. A dataset-like without the
+            `spatial` accessor falls back to warping the dataset, which is what this did before.
         """
         if not self._needs_reproject(dataset):
             return dataset
-        warped_view = getattr(getattr(dataset, "spatial", None), "warped_view", None)
-        if warped_view is None:  # pragma: no cover - older pyramids
+        spatial = getattr(dataset, "spatial", None)
+        if (
+            spatial is None
+        ):  # pragma: no cover - a dataset-like without the spatial accessor
             return reproject(dataset, self.crs)
-        return warped_view(self.crs)
+        # `to_crs(multithread=True)` with the default `maintain_alignment=False` returns the same lazy,
+        # read-only warped VRT that the deprecated `warped_view` did (pyramids #1727); nothing is resampled
+        # until a window is read.
+        return spatial.to_crs(self.crs, multithread=True)

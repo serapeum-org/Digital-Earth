@@ -178,7 +178,7 @@ class TestRgb:
 
     def test_already_display_crs_skips_reproject(self, m, dataset, monkeypatch):
         """A dataset already in 3857 must not be warped again on the rgb path."""
-        mercator = dataset.to_crs(3857)
+        mercator = dataset.spatial.to_crs(3857)
 
         def _boom(*a, **k):  # pragma: no cover - only fires on regression
             raise AssertionError(

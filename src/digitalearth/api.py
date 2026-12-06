@@ -33,7 +33,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterator, Mapping
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from pyramids.dataset import Dataset
 from pyramids.feature import FeatureCollection
@@ -809,8 +809,9 @@ def _pinned_variable(data: PlottableData, variable: str | None) -> PlottableData
     """
     if variable is None:
         return data
-    from pyramids.netcdf import NetCDF
     from pyramids.netcdf.ugrid.dataset import MeshDataset
+
+    from digitalearth.base.sources.extractors import _any_netcdf_type
 
     if isinstance(data, MeshDataset):
         # A mesh is narrowed by dropping the others rather than by pinning one: `_from_ugrid` draws the
@@ -823,7 +824,7 @@ def _pinned_variable(data: PlottableData, variable: str | None) -> PlottableData
             )
         others = [held for held in carried if held != variable]
         return data.variables.drop_variables(others) if others else data
-    if not isinstance(data, NetCDF):
+    if not isinstance(data, _any_netcdf_type()):
         raise ValueError(
             f"variable={variable!r} selects a NetCDF or MeshDataset variable, but the input is a "
             f"{type(data).__name__}"
@@ -845,12 +846,16 @@ def _pinned_variable(data: PlottableData, variable: str | None) -> PlottableData
             f"this input is already {already}, so variable={variable!r} cannot select another from it; "  # nosec B608 (error text, not SQL)
             f"pass the NetCDF container instead"
         )
-    carried = list(data.variable_names)
+    # `isinstance(data, _any_netcdf_type())` is checked at runtime but cannot narrow the static type (the
+    # second argument is a value, not a class literal), so bind the confirmed NetCDF container explicitly;
+    # pyramids is untyped, so its members resolve as `Any`.
+    container = cast("Any", data)
+    carried = list(container.variable_names)
     if variable not in carried:
         raise ValueError(
             f"variable={variable!r} is not in this NetCDF, which carries {carried}"
         )
-    pinned = data.get_variable(variable)
+    pinned = container.get_variable(variable)
     if not isinstance(pinned, Dataset):
         # pyramids answers a LabeledArray for a variable it cannot expose as a raster plane — a 1-D or
         # non-numeric one. Refusing by name beats letting the input gate complain about the *pinned* type,

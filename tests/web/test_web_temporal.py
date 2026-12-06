@@ -54,7 +54,7 @@ def raster_stack(tmp_path):
         _, xx = np.mgrid[0:20, 0:25]
         values = (10.0 * step + xx / 10.0).astype("float32")
         path = tmp_path / f"step{step}.tif"
-        Dataset.from_array(values, geo_ref=geo_ref, no_data_value=-9999.0).to_file(
+        Dataset.from_array(values, geo_ref=geo_ref, no_data_value=-9999.0).io.to_file(
             str(path)
         )
         paths.append(str(path))
@@ -629,12 +629,12 @@ class TestTimeSliderRasterStack:
             np.arange(500, dtype="float32").reshape(20, 25),
             geo_ref=geo_ref,
             no_data_value=-9999.0,
-        ).to_file(str(good))
+        ).io.to_file(str(good))
         Dataset.from_array(
             np.full((20, 25), -9999.0, dtype="float32"),
             geo_ref=geo_ref,
             no_data_value=-9999.0,
-        ).to_file(str(empty))
+        ).io.to_file(str(empty))
 
         m = WebMap()
         stack = DatasetCollection.from_files([str(good), str(empty)])
@@ -1248,7 +1248,7 @@ class TestASingleStepGetsNoSwitcher:
         path = tmp_path / "only.tif"
         Dataset.from_array(
             (xx / 10.0).astype("float32"), geo_ref=geo_ref, no_data_value=-9999.0
-        ).to_file(str(path))
+        ).io.to_file(str(path))
 
         m = WebMap().basemap().timeslider(DatasetCollection.from_files([str(path)]))
         html = m.to_html()

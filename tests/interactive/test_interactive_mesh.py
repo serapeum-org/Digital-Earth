@@ -261,6 +261,6 @@ class TestQuickmapRoutesAMeshHere:
             this way must build an InteractiveMap TriMesh rather than be refused.
         """
         mesh = ugrid_mesh("face")
-        scene = mesh.plot("depth", backend="interactive")
+        scene = mesh.glyph.plot("depth", backend="interactive")
         assert isinstance(scene, InteractiveMap)
         assert isinstance(scene.layers[0], gv.TriMesh), f"got {type(scene.layers[0])}"

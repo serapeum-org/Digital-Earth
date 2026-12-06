@@ -118,7 +118,7 @@ class InteractionMixin(_MixinBase):
         """Click a cell to pull a time series from a ``DatasetCollection`` at that point (DI.7).
 
         Returns a ``DynamicMap`` whose ``Tap`` callback reads each member's value at the clicked cell
-        (via pyramids ``nearest_cell``) and plots the series — the most-requested interactive feature
+        (via pyramids ``rowcol``) and plots the series — the most-requested interactive feature
         over a static map. Needs a live kernel/server.
 
         Args:
@@ -141,8 +141,8 @@ class InteractionMixin(_MixinBase):
         members = collection.datasets
 
         def _profile(x: float, y: float) -> Any:
-            # pyramids' nearest_cell wants a GeoDataFrame/FeatureCollection; build the single clicked
-            # point through pyramids (no shapely/geopandas import here, DX.3).
+            # pyramids' rowcol wants a GeoDataFrame/FeatureCollection for a point table; build the single
+            # clicked point through pyramids (no shapely/geopandas import here, DX.3).
             from pyramids.feature import FeatureCollection
 
             point = FeatureCollection.from_xyz([x], [y], crs=self.crs)
@@ -153,7 +153,9 @@ class InteractionMixin(_MixinBase):
                     if self._needs_reproject(member)
                     else member
                 )
-                row, col = np.asarray(ds.cell.nearest_cell(point))[0]
+                # `rowcol(points, clip=True)` replaces the deprecated `nearest_cell` (pyramids #1693): same
+                # (N, 2) index array, and `clip=True` keeps its "nearest edge cell for an outside point".
+                row, col = np.asarray(ds.cell.rowcol(point, clip=True))[0]
                 arr = np.asarray(
                     ds.io.read_array(band=band - 1)
                 )  # Dataset.io.read_array is 0-based

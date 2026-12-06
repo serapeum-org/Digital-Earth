@@ -392,7 +392,7 @@ class TestVocabulary:
         # built above the block so only `plot` can raise inside it (refusal-block tree guard)
         mesh = ugrid_mesh("face")
         with pytest.raises(TypeError, match="unstructured-mesh render"):
-            mesh.plot(backend=backend, variable_name="depth")
+            mesh.glyph.plot(backend=backend, variable_name="depth")
 
 
 class TestUnserved:

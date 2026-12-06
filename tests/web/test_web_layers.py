@@ -87,7 +87,7 @@ def raster_stack(tmp_path):
             (10.0 * step + xx / 10.0).astype("float32"),
             geo_ref=geo_ref,
             no_data_value=-9999.0,
-        ).to_file(str(path))
+        ).io.to_file(str(path))
         paths.append(str(path))
     return DatasetCollection.from_files(paths)
 

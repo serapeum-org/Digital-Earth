@@ -851,11 +851,12 @@ def _animatable(obj: Any, plan: _Forwarded) -> tuple[Any, Any, tuple[str, ...]]:
         _is_vector: The web-only second form.
     """
     from pyramids.dataset.collection import DatasetCollection
-    from pyramids.netcdf import NetCDF
+
+    from digitalearth.base.sources.extractors import _any_netcdf_type
 
     if isinstance(obj, DatasetCollection):
         return obj, None, ()
-    if isinstance(obj, NetCDF):
+    if isinstance(obj, _any_netcdf_type()):
         stack, labels = _netcdf_stack(obj, plan)
         # `variable` picked which variable to slice, so it has done its job here; left in, it
         # reaches `timecube`, whose `**opts` forwards it to HoloViews: `'variable' is not an option
