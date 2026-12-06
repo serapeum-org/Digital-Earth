@@ -359,6 +359,28 @@ class TestWarpBasemapToDisplay:
         assert west < east and south < north, (west, south, east, north)
         assert east > 180.0 and north > 180.0, f"UTM metres expected, got {(west, south, east, north)}"
 
+    def test_the_warp_uses_the_current_pyramids_accessors(self):
+        """The helper must not reintroduce pyramids' deprecated flat API (#587).
+
+        Test scenario:
+            The repo migrated off `ds.to_crs` / `ds.bbox` to `ds.spatial.to_crs` / `ds.total_bounds` in #587;
+            the warp must emit no DeprecationWarning naming those flat accessors.
+        """
+        import warnings
+
+        extent = self._extent_3857(31.75, 29.75, 31.85, 29.85)
+        rgba = np.full((8, 8, 4), 128, dtype="uint8")
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            deco._warp_basemap_to_display(rgba, extent, 4326)
+        offenders = [
+            str(w.message)
+            for w in caught
+            if issubclass(w.category, DeprecationWarning)
+            and ("to_crs" in str(w.message) or "bbox" in str(w.message))
+        ]
+        assert not offenders, f"deprecated pyramids accessors used: {offenders}"
+
 
 class TestFetchBasemapImage:
     """`fetch_basemap_image` composes cleopatra's tile helpers — exercised with those helpers stubbed."""

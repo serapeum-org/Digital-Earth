@@ -528,9 +528,9 @@ def _warp_basemap_to_display(
     source = Dataset.from_array(
         bands, geo_ref=GeoReference(geo=geo, epsg=3857), no_data_value=0
     )
-    warped = source.to_crs(display_crs, method="bilinear")
+    warped = source.spatial.to_crs(display_crs, method="bilinear")
     out = np.asarray(warped.io.read_array()).astype("uint8")
-    west_d, south_d, east_d, north_d = (float(v) for v in warped.bbox)
+    west_d, south_d, east_d, north_d = (float(v) for v in warped.total_bounds)
     return out, (west_d, south_d, east_d, north_d)
 
 
