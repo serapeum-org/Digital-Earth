@@ -2212,6 +2212,11 @@ def _add_quickmap_basemap(scene: Any, basemap: Any) -> None:
     skip-and-warn that forced a caller to build the scene in EPSG:3857 (the #606 segfault path) or place tiles
     by hand.
 
+    Vertically the plane is dropped a hairline below the data so an opaque basemap never occludes a flat mesh
+    on the ground plane (#557). The drop is 1% of the scene's own (already-exaggerated) z-range, so it stays
+    proportionate at any ``z_exaggeration`` rather than reading as a floating gap once relief is stretched
+    (#611); on a flat scene it falls back to 1% of the xy span, which is the only extent there is.
+
     Args:
         scene: The built ``Scene3D`` to drape onto.
         basemap: The ``basemap=`` value — a provider name/object, or ``True`` for the default provider.
