@@ -2215,8 +2215,9 @@ def _add_quickmap_basemap(scene: Any, basemap: Any) -> None:
     Vertically the plane is dropped a hairline below the data so an opaque basemap never occludes a flat mesh
     on the ground plane (#557). As rendered the drop is 1% of the scene's z-range, so it stays proportionate at
     any ``z_exaggeration`` rather than reading as a floating gap once relief is stretched (#611); on a flat scene
-    it falls back to 1% of the xy span, which is the only extent there is. The geometry ``z`` divides the drop
-    back out by the exaggeration, because the renderer re-applies that view scale to the plane after it is placed.
+    it falls back to 1% of the xy span, which is the only extent there is. The geometry ``z`` divides the whole
+    anchor-and-drop expression back out by the exaggeration, because the renderer re-applies that view scale to
+    the plane after it is placed.
 
     Args:
         scene: The built ``Scene3D`` to drape onto.

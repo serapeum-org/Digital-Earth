@@ -561,10 +561,11 @@ class TestQuickmapBasemapWiring:
 class TestBasemapDropScalesWithExaggeration:
     """`_add_quickmap_basemap` keeps the drawn basemap a hairline below the terrain at any z_exaggeration (#611).
 
-    Measured at the **render level** — the plane actor's scaled bounds, not the ``z`` argument. ``vertical_exaggeration``
-    is a ``set_scale(zscale)`` view transform the renderer re-applies to the plane actor after ``basemap(z=)`` places
-    it as geometry, so a drop computed in the wrong coordinate space only shows up once the actor is scaled: a
-    recorder that captures the ``z`` argument alone would pass while the rendered plane floats or sits above the data.
+    Measured at the **render level** — the plane actor's scaled bounds, not the ``z`` argument.
+    ``vertical_exaggeration`` is a ``set_scale(zscale)`` view transform the renderer re-applies to the plane actor
+    after ``basemap(z=)`` places it as geometry, so a drop computed in the wrong coordinate space only shows up
+    once the actor is scaled: a recorder that captures the ``z`` argument alone would pass while the rendered
+    plane floats or sits above the data.
     """
 
     @pytest.fixture
