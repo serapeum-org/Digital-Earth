@@ -259,18 +259,39 @@ class TestBasemap:
         finally:
             scene.close()
 
-    def test_a_non_mercator_scene_is_warned_about(self, stub_tiles, caplog):
-        """Tiles are EPSG:3857; over a non-mercator display CRS the layer draws but warns it may not align."""
+    def test_a_non_mercator_scene_reprojects_the_tiles_into_its_crs(
+        self, stub_tiles, caplog
+    ):
+        """Over a non-mercator display CRS the 3857 tiles are warped into it (#610).
+
+        The stubbed tiles come back in EPSG:3857 metres (the ``stub_tiles`` extent spans roughly
+        ``-1e6..3e6`` east and ``4e6..8e6`` north). On a 4326 scene the drawn plane must land in
+        degrees — the data's own CRS — not at those raw metres, and nothing warns about alignment.
+        """
         import logging
 
         scene = Scene3D(off_screen=True, crs=4326)
         try:
-            _terrain(scene)
             with caplog.at_level(logging.WARNING):
                 scene.basemap(bbox=(-10.0, 35.0, 30.0, 60.0), zoom=3)
-            assert any("EPSG:3857" in record.message for record in caplog.records), (
-                caplog.text
-            )
+            xmin, xmax, ymin, ymax = scene.plotter.bounds[:4]
+            assert -180.0 <= xmin <= xmax <= 180.0, (xmin, xmax)
+            assert -90.0 <= ymin <= ymax <= 90.0, (ymin, ymax)
+            assert not any(
+                "may not align" in record.message for record in caplog.records
+            ), caplog.text
+        finally:
+            scene.close()
+
+    def test_a_mercator_scene_leaves_the_tiles_in_their_3857_extent(self, stub_tiles):
+        """The crs=3857 path is unchanged: no warp, the plane stays at the fetched 3857 extent (#610)."""
+        west, south, east, north = stub_tiles
+        scene = Scene3D(off_screen=True, crs=3857)
+        try:
+            scene.basemap(bbox=(-10.0, 35.0, 30.0, 60.0), zoom=3)
+            xmin, xmax, ymin, ymax = scene.plotter.bounds[:4]
+            assert xmin == pytest.approx(west) and xmax == pytest.approx(east)
+            assert ymin == pytest.approx(south) and ymax == pytest.approx(north)
         finally:
             scene.close()
 
@@ -333,7 +354,7 @@ def _terrain_3857(scene: Scene3D) -> Scene3D:
 
 
 class TestQuickmapBasemapWiring:
-    """`quickmap(backend="3d", basemap=...)` aligns tiles only in EPSG:3857, and skips with a warning else."""
+    """`quickmap(backend="3d", basemap=...)` drapes tiles in any CRS, warping a non-3857 scene (#610)."""
 
     @pytest.fixture
     def stub_tiles(self, monkeypatch):
@@ -347,8 +368,8 @@ class TestQuickmapBasemapWiring:
             ),
         )
 
-    def test_a_non_3857_scene_is_skipped_with_a_warning(self, stub_tiles, caplog):
-        """Over a 4326 scene the 3857 tile plane would land millions of units away, so it is skipped."""
+    def test_a_non_3857_scene_is_draped_via_reprojection(self, stub_tiles, caplog):
+        """Over a 4326 scene the 3857 tiles are warped into it, so the basemap is drawn, not skipped (#610)."""
         import logging
 
         from digitalearth.api import _add_quickmap_basemap
@@ -358,8 +379,8 @@ class TestQuickmapBasemapWiring:
             _terrain(scene)
             with caplog.at_level(logging.WARNING):
                 _add_quickmap_basemap(scene, True)
-            assert "basemap" not in scene.layer_ids, scene.layer_ids
-            assert "EPSG:3857" in caplog.text, caplog.text
+            assert "basemap" in scene.layer_ids, scene.layer_ids
+            assert "is skipped" not in caplog.text, caplog.text
         finally:
             scene.close()
 
@@ -404,10 +425,11 @@ class TestQuickmapBasemapWiring:
             scene.close()
 
     def test_quickmap_basemap_is_wired_through_the_dispatch(self, stub_tiles, dataset):
-        """`quickmap(backend="3d", basemap=True)` reaches the basemap wiring instead of being refused.
+        """`quickmap(backend="3d", basemap=True)` reaches the basemap wiring and drapes the tiles.
 
-        The committed raster is not EPSG:3857, so the auto-basemap is skipped (the guarded path), but the call
-        exercises the dispatch (`_quickmap_3d` -> `_add_quickmap_basemap`) that `quickmap` now routes through.
+        The committed raster is not EPSG:3857, so the auto-basemap is warped into its CRS through pyramids
+        (#610) rather than skipped; the call exercises the dispatch (`_quickmap_3d` -> `_add_quickmap_basemap`)
+        that `quickmap` routes through, and the basemap now lands alongside the terrain.
         """
         from digitalearth import quickmap
 
@@ -416,6 +438,7 @@ class TestQuickmapBasemapWiring:
             assert any(layer.startswith("terrain") for layer in scene.layer_ids), (
                 scene.layer_ids
             )
+            assert "basemap" in scene.layer_ids, scene.layer_ids
         finally:
             scene.close()
 

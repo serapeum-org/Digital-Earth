@@ -2203,32 +2203,19 @@ def _quickmap_3d(
 
 
 def _add_quickmap_basemap(scene: Any, basemap: Any) -> None:
-    """Drape a ``quickmap(basemap=...)`` basemap over a 3-D scene, but only where the tiles can align.
+    """Drape a ``quickmap(basemap=...)`` basemap over a 3-D scene, in whatever CRS the scene is in.
 
     Web-map tiles are EPSG:3857, and :meth:`~digitalearth.three_d.decoration.decoration.DecorationMixin.basemap`
-    draws them in that CRS. When the scene's display CRS is also EPSG:3857 the plane lands on the data; when it
-    is anything else (the common lon/lat raster is EPSG:4326) the plane would sit millions of metres from the
-    data and the camera fit would collapse the data to a dot. Reprojecting the tile plane into the display CRS
-    is a pyramids job this tier does not do yet, so rather than drape a basemap nobody can see, this **skips it
-    and says why** for a non-3857 scene — the honest behaviour for an automatic convenience keyword. A caller
-    who wants tiles over non-mercator data builds the scene in EPSG:3857, or places them deliberately with
-    :meth:`Scene3D.basemap`.
+    fetches them in that CRS. When the scene's display CRS is also EPSG:3857 the plane lands on the data as
+    fetched; over any other CRS (the common lon/lat raster is EPSG:4326) the tiles are warped into the scene's
+    CRS through pyramids so the plane still lands on the data — the reprojection #610 added, replacing the old
+    skip-and-warn that forced a caller to build the scene in EPSG:3857 (the #606 segfault path) or place tiles
+    by hand.
 
     Args:
         scene: The built ``Scene3D`` to drape onto.
         basemap: The ``basemap=`` value — a provider name/object, or ``True`` for the default provider.
     """
-    from digitalearth.base.spec.bounds import same_crs
-
-    display = scene.display_crs
-    if display is None or not same_crs(display, 3857):
-        logger.warning(
-            "quickmap(backend='3d', basemap=...) draws EPSG:3857 tiles and needs an EPSG:3857 scene to align "
-            "them with the data; the scene's display CRS is %r, so the basemap is skipped. Build the scene "
-            "with crs=3857, or place tiles yourself with Scene3D.basemap(bbox=...).",
-            display,
-        )
-        return
     # Drop the tile plane just below the data so an opaque basemap does not occlude a flat (z=0) mesh drawn on
     # the ground plane — the "value-shaded mesh reads over the tiles" ask (#557). The drop is 1% of the data's
     # own xy span, so it is a hairline on any scale and never pushes the tiles out of the camera's frame.

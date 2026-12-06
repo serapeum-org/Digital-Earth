@@ -484,12 +484,68 @@ def fetch_basemap_image(
     return np.asarray(image), (float(west), float(south), float(east), float(north))
 
 
+def _warp_basemap_to_display(
+    image: np.ndarray,
+    extent_3857: tuple[float, float, float, float],
+    display_crs: Any,
+) -> tuple[np.ndarray, tuple[float, float, float, float]]:
+    """Warp a stitched EPSG:3857 tile image into the scene's display CRS through pyramids (#610).
+
+    The tiles come back from :func:`fetch_basemap_image` in Web Mercator; a scene in any other CRS (the common
+    lon/lat raster is EPSG:4326) needs them resampled into *its* grid so the plane lands on the data rather
+    than millions of metres away. The image is wrapped as a pyramids raster at its 3857 extent and reprojected
+    with :meth:`pyramids.dataset.Dataset.to_crs` (a GDAL warp) — the GIS step kept upstream, as every CRS
+    operation on this tier is. An opaque alpha band is added before the warp so the resampled-out corners of a
+    non-axis-aligned reprojection come back transparent (the destination is initialised to the `0` no-data
+    value) instead of black.
+
+    Args:
+        image: The stitched tile image, `(H, W, 3)` or `(H, W, 4)` RGB(A) band-last, as `fetch_basemap_image`
+            returns it.
+        extent_3857: The image's `(west, south, east, north)` extent in EPSG:3857 metres.
+        display_crs: The scene's display CRS, in any form pyramids accepts (EPSG int, authority string, WKT,
+            PROJ4, pyproj CRS).
+
+    Returns:
+        The warped image band-first as `(4, H', W')` uint8 RGBA, and its `(west, south, east, north)` extent
+        in `display_crs`.
+    """
+    from pyramids.base.georeference import GeoReference
+    from pyramids.dataset import Dataset
+
+    west, south, east, north = (float(v) for v in extent_3857)
+    arr = np.asarray(image)
+    if arr.ndim != 3 or arr.shape[2] not in (3, 4):
+        raise ValueError(
+            f"basemap image must be (H, W, 3|4) RGB(A); got shape {arr.shape}"
+        )
+    if arr.shape[2] == 3:
+        alpha = np.full(arr.shape[:2] + (1,), 255, dtype=arr.dtype)
+        arr = np.concatenate([arr, alpha], axis=2)
+    rows, cols = arr.shape[:2]
+    bands = np.ascontiguousarray(np.transpose(arr, (2, 0, 1)))  # (4, H, W) band-first
+    geo = (west, (east - west) / cols, 0.0, north, 0.0, -(north - south) / rows)
+    source = Dataset.from_array(
+        bands, geo_ref=GeoReference(geo=geo, epsg=3857), no_data_value=0
+    )
+    warped = source.to_crs(display_crs, method="bilinear")
+    out = np.asarray(warped.io.read_array()).astype("uint8")
+    west_d, south_d, east_d, north_d = (float(v) for v in warped.bbox)
+    return out, (west_d, south_d, east_d, north_d)
+
+
 def draw_basemap(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
     """Drape web-map tiles under the scene as a textured plane (the `basemap` kind).
 
     The 3-D answer to the web/static tiers' tile basemap: the stitched image from :func:`fetch_basemap_image`
     is draped onto a flat `StructuredGrid` at the layer's `z` using the same texture path `terrain(texture=)`
     uses (`_as_texture`/`_drape_uv`), so tiles sit under the data as ground cover (contract band `underlay`).
+
+    The tiles are EPSG:3857. Over a scene whose display CRS is also 3857 they are draped at their own fetched
+    extent, unchanged. Over any other CRS they are warped into the scene's CRS through pyramids
+    (:func:`_warp_basemap_to_display`) so the plane lands on the data — the reprojection #610 added, replacing
+    the old skip-and-warn. The warped raster is north-up in the destination CRS, so the flat plane is placed at
+    its reprojected extent with the same orthographic UV draping as the 3857 case.
 
     Args:
         scene: The scene being drawn into.
@@ -510,15 +566,12 @@ def draw_basemap(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | 
     provider = props.pop("provider")
     zoom = props.pop("zoom", None)
     z = float(props.pop("z", 0.0))
-    # Tiles are EPSG:3857; aligning them to a non-mercator display CRS is pyramids' reprojection job, not this
-    # tier's, so draw them in their own extent and say so — the rule the reference layers follow (#205).
+    image, extent = fetch_basemap_image(bbox, provider, zoom)
+    # Tiles are EPSG:3857; over any other display CRS warp them into it so the plane lands on the data (#610),
+    # rather than drawing them in their own metres and warning as the reference layers still do (#205).
     if scene.display_crs is not None and not same_crs(scene.display_crs, 3857):
-        logger.warning(
-            "basemap tiles are in EPSG:3857 and may not align with the scene's %r display CRS; draw the "
-            "scene in EPSG:3857, or wait on the pyramids reprojection path",
-            scene.display_crs,
-        )
-    image, (west, south, east, north) = fetch_basemap_image(bbox, provider, zoom)
+        image, extent = _warp_basemap_to_display(image, extent, scene.display_crs)
+    west, south, east, north = extent
     xx, yy = np.meshgrid(
         np.array([west, east], dtype="float64"),
         np.array([south, north], dtype="float64"),
@@ -2144,9 +2197,10 @@ class DecorationMixin(_MixinBase):
         ``terrain(texture=)`` uses. It is a layer of the ``basemap`` kind, banded ``underlay``, so it sits
         beneath the data in the layer tree with an id, visibility and removal like any other.
 
-        The tiles are EPSG:3857 (Web Mercator). Over a scene whose display CRS is also 3857 they align; over
-        another projected CRS they are drawn in their own extent and warned about, because reprojecting them is
-        pyramids' job, not this tier's — the same boundary the reference lines keep (#205).
+        The tiles are EPSG:3857 (Web Mercator). Over a scene whose display CRS is also 3857 they are draped at
+        their fetched extent; over any other CRS they are warped into the scene's CRS through pyramids so the
+        plane lands on the data (#610) — unlike the Natural-Earth reference lines, which are still drawn in
+        their own 4326 extent and warned about over a projected CRS (#205).
 
         Args:
             provider: The tile provider — a cleopatra/xyzservices provider object, or a dotted name such as
