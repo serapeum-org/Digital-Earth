@@ -1,5 +1,18 @@
 # Change log
 
+## 0.19.0 (2026-12-06)
+
+### Feat
+
+- **citymodels**: finish the pyramids-citymodels visualization integration (#605)
+- **citymodels**: render pyramids-citymodels city models in the 3-D and web tiers (#585)
+- **options**: set web.inline / three_d.off_screen without importing digitalearth (#586)
+
+### Fix
+
+- **3d**: stride a terrain grid instead of decimate_pro, which segfaults on DEMs (#608)
+- **ci**: stop a draft release from publishing to PyPI and deploying docs (#572)
+
 ## 0.18.0 (2026-11-28)
 
 ### Feat
