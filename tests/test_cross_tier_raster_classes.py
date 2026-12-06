@@ -149,7 +149,7 @@ def test_a_classified_raster_replays_in_its_classes(tmp_path, scheme, origin, ta
     band, options = CASES[scheme]
     path = str(tmp_path / f"{scheme}.tif")
     geo = GeoReference(top_left_corner=(10.0, 50.0), cell_size=0.1, epsg=4326)
-    Dataset.from_array(band, geo_ref=geo).to_file(path)
+    Dataset.from_array(band, geo_ref=geo).io.to_file(path)
     built = _build(origin, path, scheme, options)
     spec = FigureSpec.from_dict(built.figure_spec.to_dict())
     scale = spec.layers.get("cover").symbology.encoding("color").scale
@@ -185,7 +185,7 @@ def test_a_continuous_raster_is_keyed_after_replay(tmp_path, target):
 
     path = str(tmp_path / "ramp.tif")
     geo = GeoReference(top_left_corner=(10.0, 50.0), cell_size=0.1, epsg=4326)
-    Dataset.from_array(RAMP, geo_ref=geo).to_file(path)
+    Dataset.from_array(RAMP, geo_ref=geo).io.to_file(path)
     with Map(crs=4326) as scene:
         scene.field(path, name="ramp")
         spec = FigureSpec.from_dict(scene.figure_spec.to_dict())

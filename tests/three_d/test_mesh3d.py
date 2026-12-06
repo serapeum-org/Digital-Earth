@@ -90,7 +90,7 @@ def test_trimesh_refuses_a_bad_kind(ugrid_mesh):
 
 
 def test_ds_plot_mesh_end_to_end(ugrid_mesh):
-    """``ds.plot(var, backend="3d")`` renders the mesh through the pyramids plot-backend seam (#546 DoD).
+    """``mesh.glyph.plot(var, backend="3d")`` renders the mesh through the pyramids plot-backend seam (#546 DoD).
 
     Test scenario:
         A ``MeshDataset`` plotted with ``backend="3d"`` routes through pyramids' registered digitalearth
@@ -98,7 +98,7 @@ def test_ds_plot_mesh_end_to_end(ugrid_mesh):
         a ``Scene3D`` carrying the drawn mesh surface.
     """
     dataset = ugrid_mesh("face")
-    rendered = dataset.plot("depth", backend="3d")
+    rendered = dataset.glyph.plot("depth", backend="3d")
     try:
         assert isinstance(rendered, Scene3D), type(rendered)
         assert rendered.figure_spec.layers.get(rendered.layer_ids[0]).kind == "mesh"

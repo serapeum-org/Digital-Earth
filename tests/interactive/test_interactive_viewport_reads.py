@@ -471,7 +471,7 @@ class TestWhatTheFrameShows:
             no_data_value=-9999,
         )
         path = tmp_path / "packed.tif"
-        packed.to_file(str(path))
+        packed.io.to_file(str(path))
         m = InteractiveMap(crs=4326)
         m.large_image(Dataset.read_file(str(path)), dynamic=False, max_pixels=64 * 64)
         values = np.asarray(
@@ -504,7 +504,7 @@ class TestWarpingOnlyTheWindow:
     """A raster in another CRS is warped a window at a time, not once in full."""
 
     def test_a_raster_in_another_crs_is_read_through_a_warped_view(self, mocker):
-        """`warped_view` is lazy; `to_crs` warps the whole raster at full resolution first.
+        """`to_crs(multithread=True)` is the lazy warped VRT; the whole raster is not warped up front.
 
         Args:
             mocker: Records which pyramids call the builder makes.
@@ -512,10 +512,13 @@ class TestWarpingOnlyTheWindow:
         from pyramids.dataset import Dataset
 
         dataset = Dataset.read_file(RASTER)
-        warped = mocker.spy(type(dataset.spatial), "warped_view")
+        warped = mocker.spy(type(dataset.spatial), "to_crs")
         whole = mocker.patch("digitalearth.interactive.builders.raster.reproject")
         InteractiveMap(crs=3857).large_image(dataset, dynamic=False, max_pixels=64 * 64)
         assert warped.call_count == 1, "the read must go through a lazily warped view"
+        assert warped.call_args.kwargs.get("multithread") is True, (
+            "the lazy warped VRT is the `multithread=True` form of `to_crs`"
+        )
         assert not whole.called, "the whole raster must not be warped up front"
 
     def test_a_raster_already_in_the_display_crs_is_not_warped(self, mocker):
@@ -527,7 +530,7 @@ class TestWarpingOnlyTheWindow:
         from pyramids.dataset import Dataset
 
         dataset = Dataset.read_file(RASTER)
-        warped = mocker.spy(type(dataset.spatial), "warped_view")
+        warped = mocker.spy(type(dataset.spatial), "to_crs")
         m = InteractiveMap(crs=dataset.epsg)
         m.large_image(dataset, dynamic=False, max_pixels=64 * 64)
         assert warped.call_count == 0, "a raster in the display CRS needs no warp"

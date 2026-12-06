@@ -44,7 +44,7 @@ def raster_stack(tmp_path):
         _, xx = np.mgrid[0:20, 0:25]
         values = (10.0 * step + xx / 10.0).astype("float32")
         path = tmp_path / f"step{step}.tif"
-        Dataset.from_array(values, geo_ref=geo_ref, no_data_value=-9999.0).to_file(
+        Dataset.from_array(values, geo_ref=geo_ref, no_data_value=-9999.0).io.to_file(
             str(path)
         )
         paths.append(str(path))
