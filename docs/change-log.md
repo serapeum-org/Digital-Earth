@@ -1,5 +1,15 @@
 # Change log
 
+## 0.20.0 (2026-12-06)
+
+### Feat
+
+- **3d**: reproject the basemap tiles into the scene's display CRS (#613)
+
+### Fix
+
+- **3d**: scale the quickmap basemap drop by the scene's z-range (#616)
+
 ## 0.19.0 (2026-12-06)
 
 ### Feat
