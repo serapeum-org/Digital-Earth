@@ -259,20 +259,156 @@ class TestBasemap:
         finally:
             scene.close()
 
-    def test_a_non_mercator_scene_is_warned_about(self, stub_tiles, caplog):
-        """Tiles are EPSG:3857; over a non-mercator display CRS the layer draws but warns it may not align."""
+    def test_a_non_mercator_scene_reprojects_the_tiles_into_its_crs(
+        self, stub_tiles, caplog
+    ):
+        """Over a non-mercator display CRS the 3857 tiles are warped into it (#610).
+
+        The stubbed tiles come back in EPSG:3857 metres (the ``stub_tiles`` extent spans roughly
+        ``-1e6..3e6`` east and ``4e6..8e6`` north). On a 4326 scene the drawn plane must land in
+        degrees — the data's own CRS — not at those raw metres, and nothing warns about alignment.
+        """
         import logging
 
         scene = Scene3D(off_screen=True, crs=4326)
         try:
-            _terrain(scene)
             with caplog.at_level(logging.WARNING):
                 scene.basemap(bbox=(-10.0, 35.0, 30.0, 60.0), zoom=3)
-            assert any("EPSG:3857" in record.message for record in caplog.records), (
-                caplog.text
-            )
+            xmin, xmax, ymin, ymax = scene.plotter.bounds[:4]
+            assert -180.0 <= xmin <= xmax <= 180.0, (xmin, xmax)
+            assert -90.0 <= ymin <= ymax <= 90.0, (ymin, ymax)
+            assert not any(
+                "may not align" in record.message for record in caplog.records
+            ), caplog.text
         finally:
             scene.close()
+
+    def test_a_mercator_scene_leaves_the_tiles_in_their_3857_extent(self, stub_tiles):
+        """The crs=3857 path is unchanged: no warp, the plane stays at the fetched 3857 extent (#610)."""
+        west, south, east, north = stub_tiles
+        scene = Scene3D(off_screen=True, crs=3857)
+        try:
+            scene.basemap(bbox=(-10.0, 35.0, 30.0, 60.0), zoom=3)
+            xmin, xmax, ymin, ymax = scene.plotter.bounds[:4]
+            assert xmin == pytest.approx(west), (xmin, west)
+            assert xmax == pytest.approx(east), (xmax, east)
+            assert ymin == pytest.approx(south), (ymin, south)
+            assert ymax == pytest.approx(north), (ymax, north)
+        finally:
+            scene.close()
+
+
+class TestWarpBasemapToDisplay:
+    """`_warp_basemap_to_display` warps a 3857 tile image into the scene's display CRS through pyramids (#610)."""
+
+    @staticmethod
+    def _extent_3857(
+        lon_w: float, lat_s: float, lon_e: float, lat_n: float
+    ) -> tuple[float, float, float, float]:
+        """Return a `(west, south, east, north)` EPSG:3857 extent for a lon/lat box.
+
+        Args:
+            lon_w: Western longitude of the box, degrees.
+            lat_s: Southern latitude, degrees.
+            lon_e: Eastern longitude, degrees.
+            lat_n: Northern latitude, degrees.
+
+        Returns:
+            The box reprojected to EPSG:3857 metres, ordered west, south, east, north.
+        """
+        from pyramids.base.crs import reproject_coordinates
+
+        xs, ys = reproject_coordinates(
+            [lon_w, lon_e], [lat_s, lat_n], from_crs=4326, to_crs=3857
+        )
+        return (min(xs), min(ys), max(xs), max(ys))
+
+    def test_a_three_channel_image_gains_an_opaque_alpha_band(self):
+        """An RGB `(H, W, 3)` image warps to a 4-band RGBA result whose covered alpha is fully opaque.
+
+        Test scenario:
+            A 3-channel tile image over a 4326 (axis-aligned) target is fully covered after the warp, so
+            the alpha band the function adds before warping comes back at 255 everywhere.
+        """
+        extent = self._extent_3857(31.75, 29.75, 31.85, 29.85)
+        rgb = np.full((12, 16, 3), 200, dtype="uint8")
+        out, _ = deco._warp_basemap_to_display(rgb, extent, 4326)
+        assert out.shape[0] == 4, f"expected 4 bands, got shape {out.shape}"
+        assert int(out[3].max()) == 255, (
+            f"added alpha should be opaque, got max {out[3].max()}"
+        )
+
+    def test_a_badly_shaped_image_is_refused(self):
+        """A 2-D image (no colour axis) is refused with the `(H, W, 3|4)` message, not a raw warp error.
+
+        Test scenario:
+            An array that is not `(H, W, 3|4)` cannot be a tile image, so the function raises `ValueError`
+            before touching pyramids.
+        """
+        extent = self._extent_3857(31.75, 29.75, 31.85, 29.85)
+        flat = np.zeros((4, 4), dtype="uint8")
+        with pytest.raises(ValueError, match=r"\(H, W, 3\|4\)"):
+            deco._warp_basemap_to_display(flat, extent, 4326)
+
+    def test_a_projected_target_returns_an_extent_in_that_crs(self):
+        """Warping into UTM 36N (EPSG:32636) returns a well-ordered extent in metres, not degrees.
+
+        Test scenario:
+            A box near 33°E/30°N warped to EPSG:32636 comes back as four RGBA bands and an extent whose
+            easting/northing are UTM metres (far outside the degree range), ordered west<east, south<north.
+        """
+        extent = self._extent_3857(32.9, 29.9, 33.1, 30.1)
+        rgba = np.full((20, 20, 4), 128, dtype="uint8")
+        out, (west, south, east, north) = deco._warp_basemap_to_display(
+            rgba, extent, 32636
+        )
+        assert out.shape[0] == 4, f"expected 4 bands, got shape {out.shape}"
+        assert west < east, (west, east)
+        assert south < north, (south, north)
+        assert east > 180.0, f"UTM easting metres expected, got {east}"
+        assert north > 180.0, f"UTM northing metres expected, got {north}"
+
+    def test_a_rotated_reprojection_leaves_transparent_corners(self):
+        """A non-axis-aligned warp fills the resampled-out corners with alpha 0, not black (#610).
+
+        Test scenario:
+            A fully-opaque tile over 33°E warped into UTM 35N (central meridian 27°E) rotates, so the
+            destination bounding box has corners outside the source footprint. The opaque-alpha +
+            `no_data_value=0` path makes those corners transparent (alpha 0) while the covered interior stays
+            opaque — an axis-aligned warp (the 4326 / on-meridian cases) never exercises this.
+        """
+        extent = self._extent_3857(32.5, 29.9, 33.5, 30.5)
+        rgba = np.full((32, 32, 4), 200, dtype="uint8")
+        out, _ = deco._warp_basemap_to_display(rgba, extent, 32635)
+        alpha = out[3]
+        assert int(alpha.min()) == 0, (
+            f"rotated corners should be transparent, got min {alpha.min()}"
+        )
+        assert int(alpha.max()) == 200, (
+            f"covered interior should stay opaque, got max {alpha.max()}"
+        )
+
+    def test_the_warp_uses_the_current_pyramids_accessors(self):
+        """The helper must not reintroduce pyramids' deprecated flat API (#587).
+
+        Test scenario:
+            The repo migrated off `ds.to_crs` / `ds.bbox` to `ds.spatial.to_crs` / `ds.total_bounds` in #587;
+            the warp must emit no DeprecationWarning naming those flat accessors.
+        """
+        import warnings
+
+        extent = self._extent_3857(31.75, 29.75, 31.85, 29.85)
+        rgba = np.full((8, 8, 4), 128, dtype="uint8")
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            deco._warp_basemap_to_display(rgba, extent, 4326)
+        offenders = [
+            str(w.message)
+            for w in caught
+            if issubclass(w.category, DeprecationWarning)
+            and ("to_crs" in str(w.message) or "bbox" in str(w.message))
+        ]
+        assert not offenders, f"deprecated pyramids accessors used: {offenders}"
 
 
 class TestFetchBasemapImage:
@@ -333,7 +469,7 @@ def _terrain_3857(scene: Scene3D) -> Scene3D:
 
 
 class TestQuickmapBasemapWiring:
-    """`quickmap(backend="3d", basemap=...)` aligns tiles only in EPSG:3857, and skips with a warning else."""
+    """`quickmap(backend="3d", basemap=...)` drapes tiles in any CRS, warping a non-3857 scene (#610)."""
 
     @pytest.fixture
     def stub_tiles(self, monkeypatch):
@@ -347,8 +483,8 @@ class TestQuickmapBasemapWiring:
             ),
         )
 
-    def test_a_non_3857_scene_is_skipped_with_a_warning(self, stub_tiles, caplog):
-        """Over a 4326 scene the 3857 tile plane would land millions of units away, so it is skipped."""
+    def test_a_non_3857_scene_is_draped_via_reprojection(self, stub_tiles, caplog):
+        """Over a 4326 scene the 3857 tiles are warped into it, so the basemap is drawn, not skipped (#610)."""
         import logging
 
         from digitalearth.api import _add_quickmap_basemap
@@ -358,8 +494,8 @@ class TestQuickmapBasemapWiring:
             _terrain(scene)
             with caplog.at_level(logging.WARNING):
                 _add_quickmap_basemap(scene, True)
-            assert "basemap" not in scene.layer_ids, scene.layer_ids
-            assert "EPSG:3857" in caplog.text, caplog.text
+            assert "basemap" in scene.layer_ids, scene.layer_ids
+            assert "is skipped" not in caplog.text, caplog.text
         finally:
             scene.close()
 
@@ -404,10 +540,11 @@ class TestQuickmapBasemapWiring:
             scene.close()
 
     def test_quickmap_basemap_is_wired_through_the_dispatch(self, stub_tiles, dataset):
-        """`quickmap(backend="3d", basemap=True)` reaches the basemap wiring instead of being refused.
+        """`quickmap(backend="3d", basemap=True)` reaches the basemap wiring and drapes the tiles.
 
-        The committed raster is not EPSG:3857, so the auto-basemap is skipped (the guarded path), but the call
-        exercises the dispatch (`_quickmap_3d` -> `_add_quickmap_basemap`) that `quickmap` now routes through.
+        The committed raster is not EPSG:3857, so the auto-basemap is warped into its CRS through pyramids
+        (#610) rather than skipped; the call exercises the dispatch (`_quickmap_3d` -> `_add_quickmap_basemap`)
+        that `quickmap` routes through, and the basemap now lands alongside the terrain.
         """
         from digitalearth import quickmap
 
@@ -416,6 +553,7 @@ class TestQuickmapBasemapWiring:
             assert any(layer.startswith("terrain") for layer in scene.layer_ids), (
                 scene.layer_ids
             )
+            assert "basemap" in scene.layer_ids, scene.layer_ids
         finally:
             scene.close()
 
