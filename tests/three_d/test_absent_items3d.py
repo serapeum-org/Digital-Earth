@@ -558,6 +558,68 @@ class TestQuickmapBasemapWiring:
             scene.close()
 
 
+class TestBasemapDropScalesWithExaggeration:
+    """`_add_quickmap_basemap` drops the tile plane proportionally to the scene's own z-range (#611).
+
+    The drop must stay a hairline below the data as ``z_exaggeration`` stretches the terrain, rather than being
+    a fixed XY-span-derived constant that reads as a floating gap once relief is exaggerated.
+    """
+
+    @staticmethod
+    def _drop_and_z_range(exag: float, *, flat: bool = False) -> tuple[float, float]:
+        """Draw a 3857 terrain at ``exag`` and return ``(drop, z_range)`` in world units.
+
+        ``scene.basemap`` is replaced with a recorder so the ``z`` the wiring computes is captured without a
+        tile fetch; the drop is the data minimum (``bounds[4]``) less that ``z``.
+
+        Args:
+            exag: The vertical exaggeration to render the scene at.
+            flat: When true, give the terrain zero relief so ``z_range`` is zero.
+
+        Returns:
+            The computed drop and the scene's exaggerated z-range.
+        """
+        from digitalearth.api import _add_quickmap_basemap
+
+        scene = Scene3D(off_screen=True, crs=3857)
+        try:
+            x = np.linspace(-3_000_000.0, 3_000_000.0, 8)
+            y = np.linspace(4_000_000.0, 8_000_000.0, 8)
+            column = np.zeros(8) if flat else np.linspace(0.0, 400.0, 8)
+            z = np.add.outer(column, np.zeros_like(x))
+            scene.terrain(get_source(z, x=x, y=y), z_exaggeration=exag)
+            bounds = scene.plotter.bounds
+            captured: dict[str, float] = {}
+            scene.basemap = lambda *a, **k: captured.update(k)  # type: ignore[method-assign]
+            _add_quickmap_basemap(scene, True)
+            return float(bounds[4]) - float(captured["z"]), float(bounds[5]) - float(
+                bounds[4]
+            )
+        finally:
+            scene.close()
+
+    def test_the_drop_tracks_the_z_range_instead_of_staying_fixed(self):
+        """A 30x exaggeration gives a larger drop than 1x — the drop is no longer an exaggeration-blind constant."""
+        drop_low, z_range_low = self._drop_and_z_range(1)
+        drop_high, z_range_high = self._drop_and_z_range(30)
+        assert z_range_high > z_range_low * 10, (z_range_low, z_range_high)
+        assert drop_high > drop_low, (drop_low, drop_high)
+
+    def test_the_gap_to_z_range_ratio_stays_constant_across_exaggeration(self):
+        """The drop stays the same fraction of the scene's vertical extent, so the basemap reads attached."""
+        drop_low, z_range_low = self._drop_and_z_range(1)
+        drop_high, z_range_high = self._drop_and_z_range(30)
+        assert drop_low / z_range_low == pytest.approx(
+            drop_high / z_range_high, rel=1e-3
+        )
+
+    def test_a_flat_scene_still_drops_the_plane_below_the_data(self):
+        """With zero relief the drop falls back to the xy span, so an opaque basemap still clears a z=0 mesh (#557)."""
+        drop, z_range = self._drop_and_z_range(1, flat=True)
+        assert z_range == pytest.approx(0.0), z_range
+        assert drop > 0.0, drop
+
+
 class TestSceneBbox4326:
     """`_scene_bbox_4326` returns the drawn extent in EPSG:4326, reprojecting from the display CRS."""
 

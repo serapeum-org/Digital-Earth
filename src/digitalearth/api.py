@@ -2217,10 +2217,19 @@ def _add_quickmap_basemap(scene: Any, basemap: Any) -> None:
         basemap: The ``basemap=`` value — a provider name/object, or ``True`` for the default provider.
     """
     # Drop the tile plane just below the data so an opaque basemap does not occlude a flat (z=0) mesh drawn on
-    # the ground plane — the "value-shaded mesh reads over the tiles" ask (#557). The drop is 1% of the data's
-    # own xy span, so it is a hairline on any scale and never pushes the tiles out of the camera's frame.
+    # the ground plane — the "value-shaded mesh reads over the tiles" ask (#557). Scale the drop by the scene's
+    # already-exaggerated z-range so it stays a hairline below the terrain at any `z_exaggeration` (#611): a
+    # fixed xy-span-derived drop reads as a floating gap once relief is stretched, because the camera then
+    # resolves the vertical extent the drop ignored. Fall back to the xy span only when the scene is flat
+    # (z_range == 0), where there is no vertical extent to scale against but an opaque plane must still clear a
+    # z=0 mesh.
     bounds = scene.plotter.bounds
-    span = max(bounds[1] - bounds[0], bounds[3] - bounds[2], 1.0)
+    z_range = bounds[5] - bounds[4]
+    reference = (
+        z_range
+        if z_range > 0
+        else max(bounds[1] - bounds[0], bounds[3] - bounds[2], 1.0)
+    )
     # Route through the shared `_basemap_source`, like the other three backends: `True` -> the backend
     # default, and every other form (dotted name, keyed preset, an xyzservices TileProvider object) is
     # forwarded intact. The old `basemap if isinstance(basemap, str) else None` silently dropped a provider
@@ -2228,7 +2237,7 @@ def _add_quickmap_basemap(scene: Any, basemap: Any) -> None:
     scene.basemap(
         _basemap_source(basemap),
         bbox=_scene_bbox_4326(scene),
-        z=bounds[4] - 0.01 * span,
+        z=bounds[4] - 0.01 * reference,
     )
 
 
