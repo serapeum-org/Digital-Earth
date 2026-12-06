@@ -296,6 +296,70 @@ class TestBasemap:
             scene.close()
 
 
+class TestWarpBasemapToDisplay:
+    """`_warp_basemap_to_display` warps a 3857 tile image into the scene's display CRS through pyramids (#610)."""
+
+    @staticmethod
+    def _extent_3857(
+        lon_w: float, lat_s: float, lon_e: float, lat_n: float
+    ) -> tuple[float, float, float, float]:
+        """Return a `(west, south, east, north)` EPSG:3857 extent for a lon/lat box.
+
+        Args:
+            lon_w: Western longitude of the box, degrees.
+            lat_s: Southern latitude, degrees.
+            lon_e: Eastern longitude, degrees.
+            lat_n: Northern latitude, degrees.
+
+        Returns:
+            The box reprojected to EPSG:3857 metres, ordered west, south, east, north.
+        """
+        from pyramids.base.crs import reproject_coordinates
+
+        xs, ys = reproject_coordinates(
+            [lon_w, lon_e], [lat_s, lat_n], from_crs=4326, to_crs=3857
+        )
+        return (min(xs), min(ys), max(xs), max(ys))
+
+    def test_a_three_channel_image_gains_an_opaque_alpha_band(self):
+        """An RGB `(H, W, 3)` image warps to a 4-band RGBA result whose covered alpha is fully opaque.
+
+        Test scenario:
+            A 3-channel tile image over a 4326 (axis-aligned) target is fully covered after the warp, so
+            the alpha band the function adds before warping comes back at 255 everywhere.
+        """
+        extent = self._extent_3857(31.75, 29.75, 31.85, 29.85)
+        rgb = np.full((12, 16, 3), 200, dtype="uint8")
+        out, _ = deco._warp_basemap_to_display(rgb, extent, 4326)
+        assert out.shape[0] == 4, f"expected 4 bands, got shape {out.shape}"
+        assert int(out[3].max()) == 255, f"added alpha should be opaque, got max {out[3].max()}"
+
+    def test_a_badly_shaped_image_is_refused(self):
+        """A 2-D image (no colour axis) is refused with the `(H, W, 3|4)` message, not a raw warp error.
+
+        Test scenario:
+            An array that is not `(H, W, 3|4)` cannot be a tile image, so the function raises `ValueError`
+            before touching pyramids.
+        """
+        extent = self._extent_3857(31.75, 29.75, 31.85, 29.85)
+        with pytest.raises(ValueError, match=r"\(H, W, 3\|4\)"):
+            deco._warp_basemap_to_display(np.zeros((4, 4), dtype="uint8"), extent, 4326)
+
+    def test_a_projected_target_returns_an_extent_in_that_crs(self):
+        """Warping into UTM 36N (EPSG:32636) returns a well-ordered extent in metres, not degrees.
+
+        Test scenario:
+            A box near 33°E/30°N warped to EPSG:32636 comes back as four RGBA bands and an extent whose
+            easting/northing are UTM metres (far outside the degree range), ordered west<east, south<north.
+        """
+        extent = self._extent_3857(32.9, 29.9, 33.1, 30.1)
+        rgba = np.full((20, 20, 4), 128, dtype="uint8")
+        out, (west, south, east, north) = deco._warp_basemap_to_display(rgba, extent, 32636)
+        assert out.shape[0] == 4, f"expected 4 bands, got shape {out.shape}"
+        assert west < east and south < north, (west, south, east, north)
+        assert east > 180.0 and north > 180.0, f"UTM metres expected, got {(west, south, east, north)}"
+
+
 class TestFetchBasemapImage:
     """`fetch_basemap_image` composes cleopatra's tile helpers — exercised with those helpers stubbed."""
 
