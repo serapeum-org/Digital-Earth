@@ -2213,9 +2213,10 @@ def _add_quickmap_basemap(scene: Any, basemap: Any) -> None:
     by hand.
 
     Vertically the plane is dropped a hairline below the data so an opaque basemap never occludes a flat mesh
-    on the ground plane (#557). The drop is 1% of the scene's own (already-exaggerated) z-range, so it stays
-    proportionate at any ``z_exaggeration`` rather than reading as a floating gap once relief is stretched
-    (#611); on a flat scene it falls back to 1% of the xy span, which is the only extent there is.
+    on the ground plane (#557). As rendered the drop is 1% of the scene's z-range, so it stays proportionate at
+    any ``z_exaggeration`` rather than reading as a floating gap once relief is stretched (#611); on a flat scene
+    it falls back to 1% of the xy span, which is the only extent there is. The geometry ``z`` divides the drop
+    back out by the exaggeration, because the renderer re-applies that view scale to the plane after it is placed.
 
     Args:
         scene: The built ``Scene3D`` to drape onto.
@@ -2223,11 +2224,16 @@ def _add_quickmap_basemap(scene: Any, basemap: Any) -> None:
     """
     # Drop the tile plane just below the data so an opaque basemap does not occlude a flat (z=0) mesh drawn on
     # the ground plane — the "value-shaded mesh reads over the tiles" ask (#557). Scale the drop by the scene's
-    # already-exaggerated z-range so it stays a hairline below the terrain at any `z_exaggeration` (#611): a
-    # fixed xy-span-derived drop reads as a floating gap once relief is stretched, because the camera then
-    # resolves the vertical extent the drop ignored. Fall back to the xy span only when the scene is flat
+    # z-range so it stays a hairline below the terrain at any `z_exaggeration` (#611): a fixed xy-span-derived
+    # drop reads as a floating gap once relief is stretched. Fall back to the xy span only when the scene is flat
     # (z_range == 0), where there is no vertical extent to scale against but an opaque plane must still clear a
     # z=0 mesh.
+    #
+    # `plotter.bounds` is in the renderer's *exaggerated* space — `vertical_exaggeration` is a `set_scale(zscale)`
+    # view transform the renderer re-applies to the plane actor after `basemap(z=)` places it as geometry. So the
+    # plane's z, and the z-range the drop is a fraction of, are both already multiplied by the exaggeration;
+    # divide the geometry z back out by it, or the drop (and the plane's own anchor) get scaled a second time and
+    # the plane floats — or, for a DEM whose minimum is well above zero, renders above the terrain entirely.
     bounds = scene.plotter.bounds
     z_range = bounds[5] - bounds[4]
     reference = (
@@ -2235,6 +2241,7 @@ def _add_quickmap_basemap(scene: Any, basemap: Any) -> None:
         if z_range > 0
         else max(bounds[1] - bounds[0], bounds[3] - bounds[2], 1.0)
     )
+    exaggeration = scene.vertical_exaggeration or 1.0
     # Route through the shared `_basemap_source`, like the other three backends: `True` -> the backend
     # default, and every other form (dotted name, keyed preset, an xyzservices TileProvider object) is
     # forwarded intact. The old `basemap if isinstance(basemap, str) else None` silently dropped a provider
@@ -2242,7 +2249,7 @@ def _add_quickmap_basemap(scene: Any, basemap: Any) -> None:
     scene.basemap(
         _basemap_source(basemap),
         bbox=_scene_bbox_4326(scene),
-        z=bounds[4] - 0.01 * reference,
+        z=(bounds[4] - 0.01 * reference) / exaggeration,
     )
 
 

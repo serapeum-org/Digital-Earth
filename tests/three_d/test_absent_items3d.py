@@ -559,25 +559,43 @@ class TestQuickmapBasemapWiring:
 
 
 class TestBasemapDropScalesWithExaggeration:
-    """`_add_quickmap_basemap` drops the tile plane proportionally to the scene's own z-range (#611).
+    """`_add_quickmap_basemap` keeps the drawn basemap a hairline below the terrain at any z_exaggeration (#611).
 
-    The drop must stay a hairline below the data as ``z_exaggeration`` stretches the terrain, rather than being
-    a fixed XY-span-derived constant that reads as a floating gap once relief is exaggerated.
+    Measured at the **render level** — the plane actor's scaled bounds, not the ``z`` argument. ``vertical_exaggeration``
+    is a ``set_scale(zscale)`` view transform the renderer re-applies to the plane actor after ``basemap(z=)`` places
+    it as geometry, so a drop computed in the wrong coordinate space only shows up once the actor is scaled: a
+    recorder that captures the ``z`` argument alone would pass while the rendered plane floats or sits above the data.
     """
 
-    @staticmethod
-    def _drop_and_z_range(exag: float, *, flat: bool = False) -> tuple[float, float]:
-        """Draw a 3857 terrain at ``exag`` and return ``(drop, z_range)`` in world units.
+    @pytest.fixture
+    def stub_tiles(self, monkeypatch):
+        """Replace the tile-fetch seam with a synthetic image and a 3857 extent (no network)."""
+        monkeypatch.setattr(
+            deco,
+            "fetch_basemap_image",
+            lambda bbox, provider, zoom: (
+                np.full((4, 4, 4), 128, dtype="uint8"),
+                (-1_000_000.0, 4_000_000.0, 3_000_000.0, 8_000_000.0),
+            ),
+        )
 
-        ``scene.basemap`` is replaced with a recorder so the ``z`` the wiring computes is captured without a
-        tile fetch; the drop is the data minimum (``bounds[4]``) less that ``z``.
+    @staticmethod
+    def _render_gap(
+        exag: float, *, z_min: float = 0.0, z_max: float = 400.0
+    ) -> tuple[float, float, bool]:
+        """Draw a 3857 terrain and its auto-basemap at ``exag``; return rendered ``(gap, z_range, plane_above_top)``.
+
+        The basemap is the lowest flat actor (a single-z plane dropped below the data); its rendered z is read from
+        the actor's scaled bounds, so the renderer's exaggeration transform is actually exercised.
 
         Args:
             exag: The vertical exaggeration to render the scene at.
-            flat: When true, give the terrain zero relief so ``z_range`` is zero.
+            z_min: The terrain's minimum elevation (``z_min == z_max`` gives a flat scene).
+            z_max: The terrain's maximum elevation.
 
         Returns:
-            The computed drop and the scene's exaggerated z-range.
+            The rendered gap between the terrain floor and the plane, the rendered terrain z-range, and whether the
+            plane rendered above the terrain's top.
         """
         from digitalearth.api import _add_quickmap_basemap
 
@@ -585,39 +603,46 @@ class TestBasemapDropScalesWithExaggeration:
         try:
             x = np.linspace(-3_000_000.0, 3_000_000.0, 8)
             y = np.linspace(4_000_000.0, 8_000_000.0, 8)
-            column = np.zeros(8) if flat else np.linspace(0.0, 400.0, 8)
-            z = np.add.outer(column, np.zeros_like(x))
+            z = np.add.outer(np.linspace(z_min, z_max, 8), np.zeros_like(x))
             scene.terrain(get_source(z, x=x, y=y), z_exaggeration=exag)
-            bounds = scene.plotter.bounds
-            captured: dict[str, float] = {}
-            scene.basemap = lambda *a, **k: captured.update(k)  # type: ignore[method-assign]
+            terrain = scene.plotter.bounds
             _add_quickmap_basemap(scene, True)
-            return float(bounds[4]) - float(captured["z"]), float(bounds[5]) - float(
-                bounds[4]
-            )
+            flats = [
+                b[4]
+                for a in scene.plotter.actors.values()
+                if (b := a.GetBounds()) is not None and abs(b[5] - b[4]) < 1e-6
+            ]
+            plane_z = min(flats)
+            return terrain[4] - plane_z, terrain[5] - terrain[4], plane_z > terrain[5]
         finally:
             scene.close()
 
-    def test_the_drop_tracks_the_z_range_instead_of_staying_fixed(self):
-        """A 30x exaggeration gives a larger drop than 1x — the drop is no longer an exaggeration-blind constant."""
-        drop_low, z_range_low = self._drop_and_z_range(1)
-        drop_high, z_range_high = self._drop_and_z_range(30)
-        assert z_range_high > z_range_low * 10, (z_range_low, z_range_high)
-        assert drop_high > drop_low, (drop_low, drop_high)
+    def test_the_plane_is_a_hairline_below_the_terrain_at_true_scale(self, stub_tiles):
+        """At z_exaggeration=1 the rendered gap is 1% of the terrain's z-range, below it, not above."""
+        gap, z_range, above = self._render_gap(1)
+        assert gap / z_range == pytest.approx(0.01, rel=1e-3), (gap, z_range)
+        assert not above, "plane must render below the terrain"
 
-    def test_the_gap_to_z_range_ratio_stays_constant_across_exaggeration(self):
-        """The drop stays the same fraction of the scene's vertical extent, so the basemap reads attached."""
-        drop_low, z_range_low = self._drop_and_z_range(1)
-        drop_high, z_range_high = self._drop_and_z_range(30)
-        assert drop_low / z_range_low == pytest.approx(
-            drop_high / z_range_high, rel=1e-3
+    def test_the_gap_ratio_is_unchanged_by_exaggeration(self, stub_tiles):
+        """A 30x exaggeration keeps the rendered gap/z-range the same fraction — the plane stays attached."""
+        gap_low, z_range_low, _ = self._render_gap(1)
+        gap_high, z_range_high, _ = self._render_gap(30)
+        assert gap_low / z_range_low == pytest.approx(gap_high / z_range_high, rel=1e-3)
+
+    def test_the_plane_never_renders_above_a_high_elevation_terrain(self, stub_tiles):
+        """A DEM whose floor is well above zero (elev 1000..1400) at high exaggeration keeps the plane below it."""
+        gap, _, above = self._render_gap(30, z_min=1000.0, z_max=1400.0)
+        assert not above, (
+            "plane must stay below a non-zero-minimum terrain under exaggeration"
         )
+        assert gap > 0.0, gap
 
-    def test_a_flat_scene_still_drops_the_plane_below_the_data(self):
-        """With zero relief the drop falls back to the xy span, so an opaque basemap still clears a z=0 mesh (#557)."""
-        drop, z_range = self._drop_and_z_range(1, flat=True)
+    def test_a_flat_scene_still_renders_the_plane_below_the_data(self, stub_tiles):
+        """With zero relief the drop falls back to the xy span, so an opaque plane still clears a z=0 mesh (#557)."""
+        gap, z_range, above = self._render_gap(1, z_min=0.0, z_max=0.0)
         assert z_range == pytest.approx(0.0), z_range
-        assert drop > 0.0, drop
+        assert gap > 0.0, gap
+        assert not above
 
 
 class TestSceneBbox4326:
