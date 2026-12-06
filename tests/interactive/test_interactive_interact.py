@@ -111,7 +111,7 @@ class TestHoverAndTap:
 
         tap = next(s for s in dmap.streams if isinstance(s, streams.Tap))
         # tap at the centre of the dataset's extent (display CRS)
-        merc = dataset.to_crs(3857)
+        merc = dataset.spatial.to_crs(3857)
         xmin, ymin, xmax, ymax = merc.total_bounds
         tap.event(x=(xmin + xmax) / 2, y=(ymin + ymax) / 2)
         curve = dmap[()]

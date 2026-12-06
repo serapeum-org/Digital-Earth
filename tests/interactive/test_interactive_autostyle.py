@@ -80,7 +80,7 @@ class TestSourceIngestion:
         """A Source extracted from the dataset renders the same element type as the dataset."""
         from digitalearth.base.sources import get_source
 
-        src = get_source(dataset.to_crs(3857))
+        src = get_source(dataset.spatial.to_crs(3857))
         InteractiveMap(crs=3857).field(src)
         m.field(dataset)
         assert isinstance(m.layers[0], hv.Image)
