@@ -359,6 +359,22 @@ class TestWarpBasemapToDisplay:
         assert west < east and south < north, (west, south, east, north)
         assert east > 180.0 and north > 180.0, f"UTM metres expected, got {(west, south, east, north)}"
 
+    def test_a_rotated_reprojection_leaves_transparent_corners(self):
+        """A non-axis-aligned warp fills the resampled-out corners with alpha 0, not black (#610).
+
+        Test scenario:
+            A fully-opaque tile over 33°E warped into UTM 35N (central meridian 27°E) rotates, so the
+            destination bounding box has corners outside the source footprint. The opaque-alpha +
+            `no_data_value=0` path makes those corners transparent (alpha 0) while the covered interior stays
+            opaque — an axis-aligned warp (the 4326 / on-meridian cases) never exercises this.
+        """
+        extent = self._extent_3857(32.5, 29.9, 33.5, 30.5)
+        rgba = np.full((32, 32, 4), 200, dtype="uint8")
+        out, _ = deco._warp_basemap_to_display(rgba, extent, 32635)
+        alpha = out[3]
+        assert int(alpha.min()) == 0, f"rotated corners should be transparent, got min {alpha.min()}"
+        assert int(alpha.max()) == 200, f"covered interior should stay opaque, got max {alpha.max()}"
+
     def test_the_warp_uses_the_current_pyramids_accessors(self):
         """The helper must not reintroduce pyramids' deprecated flat API (#587).
 
