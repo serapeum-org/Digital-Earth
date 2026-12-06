@@ -80,6 +80,38 @@ browser view, stream the glTF / 3D-Tiles export with `tiles_3d()` / `gltf()` (be
     vertex belongs to in `_vertexSurface` — so wiring a `getPickingInfo` that uses them is left to the embedding
     page.
 
+### Colour by level of detail (`lod`)
+
+Every semantic surface carries a `lod` column — the **level of detail** it was read at (LoD1 is a block
+model, LoD2 adds real roof shapes). Because `buildings()` colours by any categorical column, `column="lod"`
+draws the surfaces coloured by their LOD:
+
+```python
+Scene3D().buildings(city, column="lod", scheme="categorical").show()   # desktop
+WebMap().buildings(city, column="lod").show()                          # browser (string column → categorical)
+```
+
+One subtlety from the upstream driver: `pyramids-citymodels` selects a **single** LOD per read — the one you
+ask for (`FeatureCollection.read_file(path, lod="2")`), else the highest present — so one read gives a `lod`
+column of a single value. To *compare* levels, read each and concatenate them (ordinary pandas, not a GIS
+operation), then colour the combined collection:
+
+```python
+import pandas as pd
+
+city = pd.concat(
+    [FeatureCollection.read_file(path, lod=level) for level in ("1", "2")],
+    ignore_index=True,
+)
+Scene3D().buildings(city, column="lod", scheme="categorical").show()
+city[city["lod"] == "2"]   # isolate one level with plain row-selection — no filter method needed
+```
+
+Worked examples: *City models by level of detail (LOD)* in the 3-D gallery (reads a real multi-LOD CityJSON),
+and its web and interactive siblings (the interactive tier draws a 2-D plan coloured by `lod`, since it has no
+3-D mesh). `scheme="categorical"` is the desktop default's scheme; the web `buildings()` has no `scheme`
+argument and colours a string column categorically on its own.
+
 ## Textured models — from the glTF / 3D-Tiles export
 
 Textures and materials are **not** carried on the `FeatureCollection` — `pyramids-citymodels` drops appearance
