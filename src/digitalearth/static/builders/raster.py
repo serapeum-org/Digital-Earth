@@ -7,9 +7,9 @@ renders, plus the RGB/HSV composites and the ensemble spaghetti overlay.
 warped whole, and then handed to matplotlib to be resampled down onto a few hundred thousand device pixels. A
 band well past the canvas is now read through :class:`~digitalearth.base.sources.view.SourceView` instead — the
 canvas and the budget as a :class:`~digitalearth.base.spec.target.RenderTarget` request, answered by pyramids'
-windowed read, and warped one window at a time through ``Dataset.warped_view`` — which is the read the
-interactive tier's viewport loop has driven all along. Below :data:`_DECIMATE_ABOVE` times the canvas on a side
-the full read stands, so nothing already drawn moves.
+windowed read, and warped one window at a time through ``Dataset.spatial.to_crs(..., multithread=True)`` — the
+read the interactive tier's viewport loop has driven all along. Below :data:`_DECIMATE_ABOVE` times the canvas
+on a side the full read stands, so nothing already drawn moves.
 """
 
 import logging
@@ -171,8 +171,8 @@ def _windowable(scene: Any, data: Any) -> Any:
 
     Returns:
         The raster itself when it is already in the display CRS; pyramids' lazily warped view of it
-        (``Dataset.warped_view``) otherwise, so each window warps only itself. This mirrors the interactive
-        tier's ``_windowable``, which faces the same choice.
+        (``Dataset.spatial.to_crs(..., multithread=True)``) otherwise, so each window warps only itself. This
+        mirrors the interactive tier's ``_windowable``, which faces the same choice.
 
     Raises:
         Exception: whatever pyramids raises for a warp it cannot set up — a raster wholly behind a clipped
@@ -183,8 +183,10 @@ def _windowable(scene: Any, data: Any) -> Any:
     """
     if not scene._needs_reproject(data):
         return data
-    warped_view = getattr(getattr(data, "spatial", None), "warped_view", None)
-    return None if warped_view is None else warped_view(scene.crs)
+    # `to_crs(multithread=True)` (default `maintain_alignment=False`) returns the same lazy, read-only warped
+    # VRT the deprecated `warped_view` did (pyramids #1727) — nothing is resampled until a window is read.
+    spatial = getattr(data, "spatial", None)
+    return None if spatial is None else spatial.to_crs(scene.crs, multithread=True)
 
 
 def _windowed_field(scene: Any, data: Any, band: int, target: RenderTarget) -> Any:

@@ -28,7 +28,7 @@ import logging
 import os
 from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 from weakref import WeakKeyDictionary
 
 import numpy as np
@@ -119,6 +119,28 @@ def _is_mesh(data: Any) -> bool:
     from pyramids.netcdf.ugrid.dataset import MeshDataset
 
     return isinstance(data, MeshDataset)
+
+
+def _any_netcdf_type() -> type:
+    """The base class that matches *any* NetCDF object, across pyramids versions.
+
+    pyramids 0.86 renamed the abstract base ``NetCDF`` → ``NetCDFBase`` and gave the name ``NetCDF`` to the
+    concrete whole-file container, so ``isinstance(variable, NetCDF)`` is now ``False`` (pyramids #1761). An
+    ``isinstance`` test that means "any netcdf object" — which must also match a pinned ``Variable`` and must
+    run before the ``Dataset`` branch — therefore needs ``NetCDFBase`` on 0.86. Prefer it where it exists and
+    fall back to ``NetCDF`` on 0.85 and earlier, where ``NetCDF`` *is* that base; the behaviour is identical
+    on both.
+    """
+    try:
+        from pyramids.netcdf import NetCDFBase  # type: ignore[attr-defined]
+
+        return cast("type", NetCDFBase)
+    except (
+        ImportError
+    ):  # pragma: no cover - pyramids < 0.86, where NetCDF is itself the base
+        from pyramids.netcdf import NetCDF
+
+        return cast("type", NetCDF)
 
 
 #: How each family is recognised. Keyed by the same names as :data:`DRAWABLE_FAMILIES`, so a family with a
@@ -334,10 +356,11 @@ def extract(
     # Local imports: keep optional/heavier pyramids submodules out of import time.
     from pyramids.dataset.collection import DatasetCollection
     from pyramids.feature import FeatureCollection
-    from pyramids.netcdf import NetCDF
 
-    # NetCDF subclasses Dataset, so it MUST be checked before the Dataset branch.
-    if isinstance(data, NetCDF):
+    # NetCDF subclasses Dataset, so it MUST be checked before the Dataset branch. `_any_netcdf_type()` is the
+    # version-appropriate base (NetCDFBase on pyramids >=0.86, NetCDF before), so a pinned Variable still
+    # routes here rather than falling through to the raster branch.
+    if isinstance(data, _any_netcdf_type()):
         return _from_netcdf(data, variable, metadata, band=band, crs=crs)
     if isinstance(data, Dataset):
         return _from_raster(data, band, metadata, crs=crs)

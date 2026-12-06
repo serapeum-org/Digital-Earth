@@ -347,7 +347,7 @@ class TestClassifiedReplay:
 
         path = str(tmp_path / "codes.tif")
         geo = GeoReference(top_left_corner=(10.0, 50.0), cell_size=0.1, epsg=4326)
-        Dataset.from_array(CODES.astype(np.int32), geo_ref=geo).to_file(path)
+        Dataset.from_array(CODES.astype(np.int32), geo_ref=geo).io.to_file(path)
         built = WebMap().field(path, scheme=scheme, k=3, cmap="viridis", name="cover")
         original = built._legends["cover"]
         spec = FigureSpec.from_dict(built.figure_spec.to_dict())

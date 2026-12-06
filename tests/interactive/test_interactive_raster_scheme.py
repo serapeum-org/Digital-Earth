@@ -124,7 +124,7 @@ class TestClassifiedInteractiveField:
 
         path = str(tmp_path / "codes.tif")
         geo = GeoReference(top_left_corner=(10.0, 50.0), cell_size=0.1, epsg=4326)
-        Dataset.from_array(CODES.astype(np.int32), geo_ref=geo).to_file(path)
+        Dataset.from_array(CODES.astype(np.int32), geo_ref=geo).io.to_file(path)
         m = InteractiveMap(crs=4326).field(path, scheme="categorical", name="cover")
         scale = m.figure_spec.layers.get("cover").symbology.encoding("color").scale
         assert list(scale.categories) == [1, 2, 5], f"categories {scale.categories}"
@@ -196,7 +196,7 @@ class TestStaticFigureReplay:
         values = np.arange(12.0, dtype=np.float32).reshape(3, 4)
         path = str(tmp_path / "ramp.tif")
         geo = GeoReference(top_left_corner=(10.0, 50.0), cell_size=0.1, epsg=4326)
-        Dataset.from_array(values, geo_ref=geo).to_file(path)
+        Dataset.from_array(values, geo_ref=geo).io.to_file(path)
         with Map(crs=4326) as scene:
             scene.field(path, scheme="quantiles", k=4, cmap="Set2", name="ramp")
             spec = FigureSpec.from_dict(scene.figure_spec.to_dict())
