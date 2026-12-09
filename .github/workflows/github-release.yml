@@ -152,7 +152,7 @@ jobs:
           ref: ${{ needs.prepare.outputs.branch }}
 
       - name: Create GitHub Release with Commitizen
-        uses: serapeum-org/github-actions/actions/release/github@38c111084f99d5ff5f4a1e63bedce48fe33a10c0 # github-release/v1.5.0
+        uses: serapeum-org/github-actions/actions/release/github@e65132ca10fc27245cfd787c2148ddac3b44e668 # github-release/v1.6.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           increment: ${{ inputs.increment }}
@@ -163,7 +163,7 @@ jobs:
           install-groups: "dev"
 
       # The shared action already folds the refreshed lockfile INTO the version-bump commit for pixi
-      # (actions/release/github@38c1110 "Fold refreshed lockfile into the version-bump commit": pixi lock,
+      # (actions/release/github@e65132ca "Fold refreshed lockfile into the version-bump commit": pixi lock,
       # git commit --amend, git tag -f) and guards it: when the bump took its `cz bump --files-only`
       # recovery path (no commit, no tag), the fold refuses to amend. The two former manual steps here
       # (`pixi lock` + a commit/push) had no such guard, so in that recovery case they pushed a NEW commit

@@ -87,10 +87,12 @@ jobs:
 
       - name: Build and publish to PyPI
         if: steps.ref.outputs.skip != 'true'
-        uses: serapeum-org/github-actions/actions/release/pypi@65da263cc0f804cba87da3cbe6024d528831be1d # pypi-release/v1.0.1
+        uses: serapeum-org/github-actions/actions/release/pypi@ef83a5f05b2d450406dc1da3c91dfa5e3f7701da # pypi-release/v1.1.0
         with:
           pypi-username: __token__
           pypi-password: ${{ secrets.PYPI_PUBLISH }}
           package-manager: 'pixi'
+          # Pin pixi to match the rest of the repo rather than taking the action's 'latest'.
+          package-manager-version: 'v0.84.2'
           install-groups: 'dev'
           verify-lock: 'false'
