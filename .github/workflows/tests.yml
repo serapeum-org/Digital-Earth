@@ -20,7 +20,7 @@ jobs:
   main-package:
     permissions:
       contents: read
-      id-token: write  # codecov-action v5 uses OIDC
+      id-token: write  # codecov-action v7 uses OIDC
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -29,7 +29,7 @@ jobs:
         environment: [py311, py312, py313]
 
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -47,7 +47,7 @@ jobs:
           pixi run -e ${{ matrix.environment }} main
 
       - name: Upload coverage reports to Codecov with GitHub Action
-        uses: codecov/codecov-action@75cd11691c0faa626561e295848008c8a7dddffe # v5
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
 
   # The cheap whole-tree checks: ruff (names + formatter + import sorter), mypy, and the doctests.
   #
@@ -75,7 +75,7 @@ jobs:
       contents: read
     steps:
       # No fetch-depth: 0 — this job reads the working tree only, never history.
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -159,13 +159,13 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: read
-      # Kept from the workflow-level defaults, unlike the other narrowed jobs: codecov-action v5 uses OIDC
+      # Kept from the workflow-level defaults, unlike the other narrowed jobs: codecov-action v7 uses OIDC
       # for its tokenless upload, and the step below is the only place the 18 rendering paths this job runs
       # are measured at all (`main` deselects them).
       id-token: write
     steps:
       # No fetch-depth: 0 — this job reads the working tree only, never history.
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -188,7 +188,7 @@ jobs:
 
       - name: Upload the image-comparison report
         if: ${{ failure() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mpl-results
           path: mpl-results
@@ -202,7 +202,7 @@ jobs:
         # other leg. Runs even when the comparison failed: the lines were still executed, and a coverage
         # report that disappears whenever a figure moves is the one nobody can interpret.
         if: ${{ !cancelled() }}
-        uses: codecov/codecov-action@75cd11691c0faa626561e295848008c8a7dddffe # v5
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
 
   # The notebook gallery (docs/examples, incl. static/ and presets/), rendered in the dev env. This job and
   # the docs deploy are the two places CI executes these notebooks; the tier jobs below each run only their
@@ -214,7 +214,7 @@ jobs:
       contents: read
     steps:
       # No fetch-depth: 0 — this job reads the working tree only, never history.
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -239,7 +239,7 @@ jobs:
   notebooks-3d:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -280,12 +280,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # No fetch-depth: 0 — this job installs the working tree and never reads history.
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
 
@@ -375,10 +375,10 @@ jobs:
   tests-3d:
     permissions:
       contents: read
-      id-token: write  # codecov-action v5 uses OIDC
+      id-token: write  # codecov-action v7 uses OIDC
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -411,7 +411,7 @@ jobs:
 
       - name: Upload the 3-D image-comparison report
         if: ${{ failure() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image3d-results
           path: image3d-results
@@ -426,7 +426,7 @@ jobs:
           xvfb-run -a pixi run -e viz3d doctests-3d
 
       - name: Upload coverage reports to Codecov with GitHub Action
-        uses: codecov/codecov-action@75cd11691c0faa626561e295848008c8a7dddffe # v5
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
 
   # The photorealistic path-tracer (Mitsuba + OIDN — the #496 option-B second renderer) lives in its own
   # `photoreal` env. Every other env (including viz3d) lacks mitsuba/oidn, so tests/three_d/test_photoreal3d.py
@@ -435,10 +435,10 @@ jobs:
   tests-photoreal:
     permissions:
       contents: read
-      id-token: write  # codecov-action v5 uses OIDC
+      id-token: write  # codecov-action v7 uses OIDC
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -461,7 +461,7 @@ jobs:
           xvfb-run -a pixi run -e photoreal test-photoreal
 
       - name: Upload coverage reports to Codecov with GitHub Action
-        uses: codecov/codecov-action@75cd11691c0faa626561e295848008c8a7dddffe # v5
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
 
   # The hardware-gated photoreal render tests (markers `gpu`/`llvm`) prove a frame actually path-traces on
   # Mitsuba's CUDA / LLVM backends — not just that device selection dispatches. This job apt-installs an LLVM
@@ -472,7 +472,7 @@ jobs:
   tests-photoreal-hw:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -507,10 +507,10 @@ jobs:
   interactive:
     permissions:
       contents: read
-      id-token: write  # codecov-action v5 uses OIDC
+      id-token: write  # codecov-action v7 uses OIDC
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -539,14 +539,14 @@ jobs:
           pixi run -e interactive doctests-interactive
 
       - name: Upload coverage reports to Codecov with GitHub Action
-        uses: codecov/codecov-action@75cd11691c0faa626561e295848008c8a7dddffe # v5
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
 
   # The interactive notebook gallery, rendered in the interactive env. Notebooks 01/06/07 read the WorldClim stack
   # in the gitignored examples/data/global/; each guards those cells to render locally when present and skip in CI.
   notebooks-interactive:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -569,10 +569,10 @@ jobs:
   tests-web:
     permissions:
       contents: read
-      id-token: write  # codecov-action v5 uses OIDC
+      id-token: write  # codecov-action v7 uses OIDC
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -598,7 +598,7 @@ jobs:
           pixi run -e web doctests-web
 
       - name: Upload coverage reports to Codecov with GitHub Action
-        uses: codecov/codecov-action@75cd11691c0faa626561e295848008c8a7dddffe # v5
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
 
   # The only job that carries MapLibre, HoloViz and PyVista at once. Every other tier job installs exactly one
   # engine, so nothing else can prove the three load together — a solve only proves their versions agree — and
@@ -606,10 +606,10 @@ jobs:
   backends:
     permissions:
       contents: read
-      id-token: write  # codecov-action v5 uses OIDC
+      id-token: write  # codecov-action v7 uses OIDC
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -634,7 +634,7 @@ jobs:
         # report saying which job moved it (review R-N3). The flag does not keep it out of the total — every
         # upload for a commit is merged — it makes this one attributable in the Codecov UI and addressable by
         # name in a future `codecov.yml`.
-        uses: codecov/codecov-action@75cd11691c0faa626561e295848008c8a7dddffe # v5
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           flags: backends
 
@@ -642,7 +642,7 @@ jobs:
   notebooks-web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -666,7 +666,7 @@ jobs:
   deck-smoke:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0

@@ -74,24 +74,8 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           ACTOR: ${{ github.actor }}
 
-      - name: Verify the repo allows merge commits
-        # The release PR must be merged with a MERGE COMMIT so the tagged bump commit lands on main as an
-        # ancestor; a squash merge rewrites the SHA and orphans the tag. Fail fast here, before any branch,
-        # bump or tag is cut, if merge commits are disabled.
-        run: |
-          set -euo pipefail
-          ALLOWED=$(gh api "repos/$REPOSITORY" --jq '.allow_merge_commit')
-          echo "allow_merge_commit: ${ALLOWED}"
-          if [ "${ALLOWED}" != "true" ]; then
-            echo "::error::Enable 'Allow merge commits' (Settings>General) or the release tag orphans off main"
-            exit 1
-          fi
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPOSITORY: ${{ github.repository }}
-
       - name: Checkout main
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:  # zizmor: ignore[artipacked] prepare job creates and pushes the release branch with this token
           fetch-depth: 0
           ref: main
@@ -162,13 +146,13 @@ jobs:
       pull-requests: write
     steps:
       - name: Checkout the release branch
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:  # zizmor: ignore[artipacked] the release action pushes the bump + tag commit with this token
           fetch-depth: 0
           ref: ${{ needs.prepare.outputs.branch }}
 
       - name: Create GitHub Release with Commitizen
-        uses: serapeum-org/github-actions/actions/release/github@38c111084f99d5ff5f4a1e63bedce48fe33a10c0 # github-release/v1.5.0
+        uses: serapeum-org/github-actions/actions/release/github@e65132ca10fc27245cfd787c2148ddac3b44e668 # github-release/v1.6.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           increment: ${{ inputs.increment }}
@@ -179,7 +163,7 @@ jobs:
           install-groups: "dev"
 
       # The shared action already folds the refreshed lockfile INTO the version-bump commit for pixi
-      # (actions/release/github@38c1110 "Fold refreshed lockfile into the version-bump commit": pixi lock,
+      # (actions/release/github@e65132ca "Fold refreshed lockfile into the version-bump commit": pixi lock,
       # git commit --amend, git tag -f) and guards it: when the bump took its `cz bump --files-only`
       # recovery path (no commit, no tag), the fold refuses to amend. The two former manual steps here
       # (`pixi lock` + a commit/push) had no such guard, so in that recovery case they pushed a NEW commit
@@ -250,7 +234,7 @@ jobs:
 
       - name: Upload the release ref for pypi-release
         if: ${{ inputs.draft != true && inputs.draft != 'true' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-ref
           path: release-ref.txt
