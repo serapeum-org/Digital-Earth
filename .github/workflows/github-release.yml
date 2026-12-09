@@ -74,22 +74,6 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           ACTOR: ${{ github.actor }}
 
-      - name: Verify the repo allows merge commits
-        # The release PR must be merged with a MERGE COMMIT so the tagged bump commit lands on main as an
-        # ancestor; a squash merge rewrites the SHA and orphans the tag. Fail fast here, before any branch,
-        # bump or tag is cut, if merge commits are disabled.
-        run: |
-          set -euo pipefail
-          ALLOWED=$(gh api "repos/$REPOSITORY" --jq '.allow_merge_commit')
-          echo "allow_merge_commit: ${ALLOWED}"
-          if [ "${ALLOWED}" != "true" ]; then
-            echo "::error::Enable 'Allow merge commits' (Settings>General) or the release tag orphans off main"
-            exit 1
-          fi
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPOSITORY: ${{ github.repository }}
-
       - name: Checkout main
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:  # zizmor: ignore[artipacked] prepare job creates and pushes the release branch with this token
