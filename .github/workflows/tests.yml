@@ -20,7 +20,7 @@ jobs:
   main-package:
     permissions:
       contents: read
-      id-token: write  # codecov-action v5 uses OIDC
+      id-token: write  # codecov-action v7 uses OIDC
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -159,7 +159,7 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: read
-      # Kept from the workflow-level defaults, unlike the other narrowed jobs: codecov-action v5 uses OIDC
+      # Kept from the workflow-level defaults, unlike the other narrowed jobs: codecov-action v7 uses OIDC
       # for its tokenless upload, and the step below is the only place the 18 rendering paths this job runs
       # are measured at all (`main` deselects them).
       id-token: write
@@ -375,7 +375,7 @@ jobs:
   tests-3d:
     permissions:
       contents: read
-      id-token: write  # codecov-action v5 uses OIDC
+      id-token: write  # codecov-action v7 uses OIDC
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -435,7 +435,7 @@ jobs:
   tests-photoreal:
     permissions:
       contents: read
-      id-token: write  # codecov-action v5 uses OIDC
+      id-token: write  # codecov-action v7 uses OIDC
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -507,7 +507,7 @@ jobs:
   interactive:
     permissions:
       contents: read
-      id-token: write  # codecov-action v5 uses OIDC
+      id-token: write  # codecov-action v7 uses OIDC
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -569,7 +569,7 @@ jobs:
   tests-web:
     permissions:
       contents: read
-      id-token: write  # codecov-action v5 uses OIDC
+      id-token: write  # codecov-action v7 uses OIDC
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -606,7 +606,7 @@ jobs:
   backends:
     permissions:
       contents: read
-      id-token: write  # codecov-action v5 uses OIDC
+      id-token: write  # codecov-action v7 uses OIDC
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
