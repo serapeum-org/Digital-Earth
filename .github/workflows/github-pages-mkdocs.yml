@@ -55,7 +55,7 @@ jobs:
       # default tree instead of erroring here.
       if: github.event_name == 'workflow_run'
       continue-on-error: true
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: release-ref
         run-id: ${{ github.event.workflow_run.id }}
@@ -96,7 +96,7 @@ jobs:
         esac
         echo "ref=${REF}" >> "$GITHUB_OUTPUT"
 
-    - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
         persist-credentials: false
@@ -124,7 +124,7 @@ jobs:
     # at the rendered pages download them from here instead of visiting a published preview.
     - name: Upload the built site for review
       if: github.event_name == 'pull_request'
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: site-pr-${{ github.event.pull_request.number }}
         path: /tmp/site
@@ -139,7 +139,7 @@ jobs:
       contents: write
       pages: write
     steps:
-    - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:  # zizmor: ignore[artipacked] deploy job pushes to gh-pages (mike), so it needs the token
         fetch-depth: 0
     - name: Virtual framebuffer + software OpenGL (so the 3-D notebooks render during the build)
@@ -200,7 +200,7 @@ jobs:
       # "nothing to deploy" and skips the checkout, the deploy and the prune rather than erroring here.
       if: github.event_name == 'workflow_run'
       continue-on-error: true
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: release-ref
         run-id: ${{ github.event.workflow_run.id }}
@@ -243,7 +243,7 @@ jobs:
         echo "resolved ref: ${REF}"
         echo "ref=${REF}" >> "$GITHUB_OUTPUT"
 
-    - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       if: steps.ref.outputs.skip != 'true'
       with:  # zizmor: ignore[artipacked] deploy job: the prune step pushes to gh-pages with this token
         fetch-depth: 0
