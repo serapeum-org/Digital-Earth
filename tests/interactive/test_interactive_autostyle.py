@@ -221,6 +221,39 @@ class TestQuickplotBackend:
         with pytest.raises(ValueError, match="empty FeatureCollection"):
             quickplot(empty, backend="interactive")
 
+    def test_null_geometry_rows_are_dropped_before_the_geoviews_handoff(self):
+        """A polygon FC with a null-geometry row renders its polygons and reprs without crashing (#624).
+
+        Test scenario:
+            The null row reached geoviews, whose ``geom_length`` reads ``geom_type`` off ``None`` while
+            bokeh computes the data range — so the map built fine and then raised ``AttributeError:
+            'NoneType' object has no attribute 'geom_type'`` at display time, inside ``_repr_mimebundle_``.
+            The null row is now dropped before the handoff, so two polygons plus one null draw as
+            ``gv.Polygons`` and the repr produces a mime bundle rather than raising.
+        """
+        import geopandas as gpd
+        from shapely.geometry import Polygon
+
+        from pyramids.feature import FeatureCollection
+
+        from digitalearth.api import quickplot
+
+        fc = FeatureCollection(
+            gpd.GeoDataFrame(
+                {"name": ["A", "B", "C"]},
+                geometry=[
+                    Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
+                    Polygon([(2, 2), (3, 2), (3, 3), (2, 3)]),
+                    None,
+                ],
+                crs="EPSG:4326",
+            )
+        )
+        out = quickplot(fc, backend="interactive")
+        assert isinstance(out.layers[0], gv.Polygons), f"got {type(out.layers[0])}"
+        bundle = out._repr_mimebundle_()
+        assert bundle, "the repr must produce a mime bundle, not raise on the null row"
+
     def test_unsupported_type_raises_typeerror(self):
         """A type that is neither Dataset nor FeatureCollection → TypeError."""
         from digitalearth.api import quickplot

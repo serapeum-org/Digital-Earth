@@ -217,6 +217,59 @@ class TestQuickplot3DBackend:
         with pytest.raises(TypeError, match="uniformly point, polygon, or raster"):
             quickplot(mixed, backend="3d")
 
+    def test_null_geometry_rows_are_dropped_and_the_rest_render(self):
+        """A polygon FC with a null-geometry row extrudes its real polygons, not a ``TypeError`` (#624).
+
+        Test scenario:
+            ``geom_type`` on a null geometry is ``None``/``NaN``, which put the collection in the "mixed"
+            family — and ``_quickmap_3d`` then crashed building its own rejection message
+            (``sorted()`` over a mix of null and strings: ``'<' not supported between ...``). The null row
+            is now dropped before classification, so two polygons plus one null read as polygons and
+            extrude into one layer.
+        """
+        import geopandas as gpd
+        from shapely.geometry import Polygon
+
+        from digitalearth.api import quickplot
+        from digitalearth.three_d import Scene3D
+
+        fc = FeatureCollection(
+            gpd.GeoDataFrame(
+                {"name": ["A", "B", "C"]},
+                geometry=[
+                    Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
+                    Polygon([(2, 2), (3, 2), (3, 3), (2, 3)]),
+                    None,
+                ],
+                crs="EPSG:4326",
+            )
+        )
+        out = quickplot(fc, backend="3d")
+        try:
+            assert isinstance(out, Scene3D), f"expected Scene3D, got {type(out)}"
+            assert len(out.layers) == 1, out.layer_ids
+            assert out.layer_ids[0].startswith("extrusion"), out.layer_ids
+        finally:
+            out.close()
+
+    def test_an_all_null_featurecollection_is_rejected_as_empty(self):
+        """When every row is null there is nothing left to draw → the clear "empty" refusal, not a crash.
+
+        Test scenario:
+            Dropping the null rows empties the collection, and ``_input_kind`` already rejects an empty
+            ``FeatureCollection`` with a message that says nothing can be drawn — far better than the
+            downstream ``TypeError`` the null rows used to cause.
+        """
+        import geopandas as gpd
+
+        from digitalearth.api import quickplot
+
+        fc = FeatureCollection(
+            gpd.GeoDataFrame({"name": ["A"]}, geometry=[None], crs="EPSG:4326")
+        )
+        with pytest.raises(ValueError, match="empty FeatureCollection"):
+            quickplot(fc, backend="3d")
+
     def test_a_scene_setting_reaches_the_constructor(self, raster, mocker):
         """`scene_kw` reaches `Scene3D`, which no routing allowlist ever covered.
 
