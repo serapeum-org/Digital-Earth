@@ -147,6 +147,11 @@ class FlatMixin(_MixinBase):
 
         Returns:
             The registered actor, or ``None`` when there were no polygons (see ``strict``).
+
+        Raises:
+            ValueError: at draw time, if the layer's total vertex count exceeds
+                :data:`~digitalearth.base.bigdata.POLYGON_VERTEX_BUDGET` — this tier triangulates every part in
+                Python and would otherwise hang (#625); simplify upstream or use the static/web backend.
         """
         return self._add_described_layer(
             kind="polygons",
@@ -198,7 +203,9 @@ class FlatMixin(_MixinBase):
             The registered actor, or ``None`` when there were no polygons (see ``strict``).
 
         Raises:
-            ValueError: if ``column`` is not given — a choropleth with no column has nothing to colour by.
+            ValueError: if ``column`` is not given — a choropleth with no column has nothing to colour by; or,
+                at draw time, if the layer's total vertex count exceeds
+                :data:`~digitalearth.base.bigdata.POLYGON_VERTEX_BUDGET` (see :meth:`polygons`).
         """
         if not column:
             raise ValueError(
@@ -285,6 +292,11 @@ def draw_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
 
     Returns:
         The `(mesh, actor)` pair, or `None` when there were no polygons and the scene is not `strict`.
+
+    Raises:
+        ValueError: if the layer's total vertex count exceeds
+            `digitalearth.base.bigdata.POLYGON_VERTEX_BUDGET`, before the per-part triangulation that would
+            otherwise hang (#625) — matching the sibling `draw_extruded_polygons`.
     """
     props = drawing_props(layer.symbology.props)
     column = props.pop("column", None)
