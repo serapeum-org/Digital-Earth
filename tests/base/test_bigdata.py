@@ -14,6 +14,9 @@ import pytest
 
 from digitalearth.base.bigdata import (
     DEFAULT_BIG_DATA_THRESHOLD,
+    POLYGON_VERTEX_BUDGET,
+    polygon_vertex_count,
+    refuse_complex_polygons,
     validate_big_data_threshold,
 )
 from digitalearth.base.contract_clauses import clause
@@ -382,4 +385,89 @@ class TestTheCutoffsDefaultIsPerUnitOfMeasure:
         assert DEFAULT_CELL_BUDGET > DEFAULT_BIG_DATA_THRESHOLD, (
             f"a cell budget of {DEFAULT_CELL_BUDGET} is not above the {DEFAULT_BIG_DATA_THRESHOLD}-row "
             "cutoff, so the two no longer measure different things"
+        )
+
+
+class _Ring:
+    """A minimal duck of a shapely ring: only ``coords``, whose ``len`` is the vertex count."""
+
+    def __init__(self, n: int):
+        self.coords = range(n)
+
+
+class _Poly:
+    """A duck of a shapely ``Polygon`` — exterior ring plus optional hole rings, no shapely import."""
+
+    geom_type = "Polygon"
+
+    def __init__(self, exterior: int, holes: tuple[int, ...] = ()):
+        self.exterior = _Ring(exterior)
+        self.interiors = [_Ring(h) for h in holes]
+
+
+class _Multi:
+    """A duck of a shapely ``MultiPolygon`` — one part per member."""
+
+    geom_type = "MultiPolygon"
+
+    def __init__(self, *parts: _Poly):
+        self.geoms = list(parts)
+
+
+class _Point:
+    """A duck of a non-polygon geometry — a ``geom_type`` but no ``exterior``/``interiors``."""
+
+    geom_type = "Point"
+
+
+class TestThePolygonComplexityGuard:
+    """#625 — the 3-D/interactive polygon fail-fast guard: count vertices, refuse over the budget."""
+
+    def test_counts_every_ring_of_every_part(self):
+        """A polygon's exterior and holes and each multipolygon member all contribute to the count."""
+        geoms = [_Poly(5, holes=(4,)), _Multi(_Poly(5), _Poly(4))]
+        assert polygon_vertex_count(geoms) == (5 + 4) + (5 + 4), (
+            f"vertex count wrong: {polygon_vertex_count(geoms)}"
+        )
+
+    def test_under_the_budget_passes_silently(self):
+        """A layer at or under the budget returns None (nothing raised)."""
+        assert refuse_complex_polygons([_Poly(10)], caller="x", budget=10) is None
+
+    def test_over_the_budget_refuses_naming_call_counts_and_remedy(self):
+        """Over the budget it raises ValueError naming the caller, both counts and the simplify remedy."""
+        geoms = [_Poly(11)]
+        with pytest.raises(ValueError) as excinfo:
+            refuse_complex_polygons(geoms, caller="Scene3D.polygons()", budget=10)
+        message = str(excinfo.value)
+        assert "Scene3D.polygons()" in message, message
+        assert "11 polygon vertices" in message, message
+        assert "complexity budget of 10" in message, message
+        assert "simplify" in message.lower(), message
+        assert "pyramids" in message.lower(), message
+
+    def test_default_budget_is_read_at_call_time(self, monkeypatch):
+        """Passing no budget uses POLYGON_VERTEX_BUDGET, read live so a lowered module value takes effect."""
+        monkeypatch.setattr("digitalearth.base.bigdata.POLYGON_VERTEX_BUDGET", 3)
+        geoms = [_Poly(4)]
+        with pytest.raises(ValueError, match="complexity budget of 3"):
+            refuse_complex_polygons(geoms, caller="Scene3D.polygons()")
+
+    def test_the_budget_matches_the_cell_budget(self):
+        """The vertex budget is tied to the 3-D cell budget, not a second free-floating literal."""
+        assert POLYGON_VERTEX_BUDGET == DEFAULT_CELL_BUDGET, (
+            f"vertex budget {POLYGON_VERTEX_BUDGET} drifted from the cell budget {DEFAULT_CELL_BUDGET}"
+        )
+
+    def test_a_non_polygon_is_skipped_not_dereferenced(self):
+        """A non-polygon geom contributes zero rather than raising AttributeError on its missing exterior.
+
+        The guard runs before the drawer's `_polygon_parts`, which owns the descriptive wrong-type
+        `TypeError`; the count must not pre-empt that with a cryptic `AttributeError` (#625 review L1).
+        """
+        assert polygon_vertex_count([_Point()]) == 0
+        assert polygon_vertex_count([_Poly(5), _Point(), _Multi(_Poly(4))]) == 5 + 4
+        assert (
+            refuse_complex_polygons([_Point()], caller="Scene3D.polygons()", budget=1)
+            is None
         )

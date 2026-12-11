@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from digitalearth.base.bigdata import refuse_complex_polygons
 from digitalearth.base.spec import Encoding, LayerSpec, Scale
 from digitalearth.base.triangulation import triangulate_surface
 from digitalearth.three_d.core.base import classified_scalars
@@ -879,6 +880,8 @@ def draw_extruded_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
     cmap = props.pop("cmap", "viridis")
     gdf = scene._place(data, layer="extruded_polygons")
     geoms = gdf.geometry
+    # Refuse a layer too complex to extrude without hanging, before the per-part loop below (#625).
+    refuse_complex_polygons(geoms, caller="Scene3D.extruded_polygons()")
     heights = gdf[height].to_numpy() if isinstance(height, str) else None
     colours = gdf[column].to_numpy() if column else None
 
