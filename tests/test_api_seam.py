@@ -285,6 +285,76 @@ class TestOneInputToKindDecision:
         )
 
 
+def _polygons_with_a_null():
+    """Return a polygon collection whose last row has a null (missing) geometry."""
+    import geopandas as gpd
+    from pyramids.feature import FeatureCollection
+    from shapely.geometry import Polygon
+
+    gdf = gpd.GeoDataFrame(
+        {"name": ["A", "B", "C"]},
+        geometry=[
+            Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
+            Polygon([(2, 2), (3, 2), (3, 3), (2, 3)]),
+            None,
+        ],
+        crs="EPSG:4326",
+    )
+    return FeatureCollection(gdf)
+
+
+class TestDropNullGeometries:
+    """``_drop_null_geometries`` removes undrawable null rows for the 3-D and interactive tiers (#624)."""
+
+    def test_a_raster_passes_through_unchanged(self, dataset):
+        """A ``Dataset`` carries no geometry, so it is returned as-is (same object).
+
+        Args:
+            dataset: The raster fixture.
+        """
+        assert qp._drop_null_geometries(dataset) is dataset
+
+    def test_a_collection_with_no_null_is_returned_as_the_same_object(self):
+        """With nothing to drop the collection is returned unchanged, not copied.
+
+        Test scenario:
+            The common case must not pay for a filter+rebuild on every plot call, so the helper short-circuits
+            to ``data`` itself rather than an equal copy when no geometry is null.
+        """
+        fc = _polygons()
+        assert qp._drop_null_geometries(fc) is fc
+
+    def test_a_null_row_is_dropped_and_the_rest_and_crs_are_kept(self):
+        """A null-geometry row is removed; the real rows and the CRS survive.
+
+        Test scenario:
+            Two polygons plus one null become two polygons — the exact precondition that lets the 3-D and
+            interactive tiers classify the collection as polygons and render it instead of crashing.
+        """
+        cleaned = qp._drop_null_geometries(_polygons_with_a_null())
+        assert len(cleaned) == 2, f"the null row must be dropped: {len(cleaned)}"
+        assert not cleaned.geometry.isna().any(), "no null geometry may remain"
+        assert list(cleaned.geometry.geom_type.unique()) == ["Polygon"], (
+            f"only the real polygons should remain: {list(cleaned.geometry.geom_type.unique())}"
+        )
+        assert cleaned.crs.to_epsg() == 4326, f"CRS must be preserved: {cleaned.crs}"
+
+    def test_an_all_null_collection_filters_to_empty(self):
+        """When every geometry is null the result is empty — the tiers then raise the clear "empty" refusal.
+
+        Test scenario:
+            Dropping all rows is intentional: ``_input_kind`` rejects an empty ``FeatureCollection`` with a
+            message that says there is nothing to draw, which is the right answer for an all-null input.
+        """
+        import geopandas as gpd
+        from pyramids.feature import FeatureCollection
+
+        fc = FeatureCollection(
+            gpd.GeoDataFrame({"name": ["A"]}, geometry=[None], crs="EPSG:4326")
+        )
+        assert len(qp._drop_null_geometries(fc)) == 0
+
+
 class _RecordingScene:
     """A scene stand-in that records which builder the dispatch reached, without any engine.
 
