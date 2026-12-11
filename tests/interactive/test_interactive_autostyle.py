@@ -221,6 +221,105 @@ class TestQuickplotBackend:
         with pytest.raises(ValueError, match="empty FeatureCollection"):
             quickplot(empty, backend="interactive")
 
+    def test_null_geometry_rows_are_dropped_before_the_geoviews_handoff(
+        self, square_polygons, make_feature_collection
+    ):
+        """A polygon FC with a null-geometry row renders its polygons and reprs without crashing (#624).
+
+        Args:
+            square_polygons: Two disjoint square polygons.
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            The null row reached geoviews, whose ``geom_length`` reads ``geom_type`` off ``None`` while
+            bokeh computes the data range — so the map built fine and then raised ``AttributeError:
+            'NoneType' object has no attribute 'geom_type'`` at display time, inside ``_repr_mimebundle_``.
+            The null row is now dropped before the handoff, so two polygons plus one null draw as
+            ``gv.Polygons`` and the repr produces a mime bundle rather than raising.
+        """
+        from digitalearth.api import quickplot
+
+        poly_a, poly_b = square_polygons
+        out = quickplot(
+            make_feature_collection([poly_a, poly_b, None]), backend="interactive"
+        )
+        assert isinstance(out.layers[0], gv.Polygons), f"got {type(out.layers[0])}"
+        assert out._repr_mimebundle_(), (
+            "the repr must produce a mime bundle, not raise on the null row"
+        )
+
+    def test_an_all_null_featurecollection_is_rejected_as_empty(
+        self, make_feature_collection
+    ):
+        """When every row is null the interactive tier raises the clear "empty" refusal, not a crash (#624).
+
+        Args:
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            Dropping the null rows empties the collection, and ``_input_kind`` rejects an empty
+            ``FeatureCollection`` with a message that says nothing can be drawn — the interactive mirror of
+            the 3-D tier's all-null test, so the two tiers' behaviour is pinned symmetrically.
+        """
+        from digitalearth.api import quickplot
+
+        fc = make_feature_collection([None])
+        with pytest.raises(ValueError, match="empty FeatureCollection"):
+            quickplot(fc, backend="interactive")
+
+    def test_a_null_row_in_the_middle_leaves_a_non_contiguous_index_and_still_reprs(
+        self, square_polygons, make_feature_collection
+    ):
+        """A middle null leaves a gap in the index (``[0, 2]``); the choropleth + repr must not assume 0..n.
+
+        Args:
+            square_polygons: Two disjoint square polygons.
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            The other null tests put the null row last, so the surviving index stays contiguous and never
+            exercises a hole in it. With the null in the middle the filtered index is ``[0, 2]``; bind a
+            ``column`` so the choropleth carries per-row values keyed to that index, and force the render via
+            ``_repr_mimebundle_`` — this pins that geoviews gets a frame it can length/range without a
+            positional-vs-label mismatch (#624).
+        """
+        from digitalearth.api import quickplot
+
+        poly_a, poly_b = square_polygons
+        fc = make_feature_collection(
+            [poly_a, None, poly_b], {"name": ["A", "B", "C"], "val": [1.0, 2.0, 3.0]}
+        )
+        out = quickplot(fc, backend="interactive", column="val")
+        assert isinstance(out.layers[0], gv.Polygons), f"got {type(out.layers[0])}"
+        assert out._repr_mimebundle_(), (
+            "the repr must produce a bundle over a non-contiguous index"
+        )
+
+    def test_empty_geometry_rows_are_dropped_like_null_ones(
+        self, square_polygons, make_feature_collection
+    ):
+        """An empty geometry (``POLYGON EMPTY``) is dropped like a null row, so the rest renders and reprs (#624).
+
+        Args:
+            square_polygons: Two disjoint square polygons (only the first is used).
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            An empty geometry is not null (``isna()`` is ``False``), so a null-only filter kept it. The
+            interactive tier tolerates it at render today, but dropping undrawable rows (null *or* empty)
+            keeps the two tiers consistent — the one real polygon is what draws, and the repr produces a
+            bundle.
+        """
+        from shapely import wkt
+
+        from digitalearth.api import quickplot
+
+        poly_a, _ = square_polygons
+        fc = make_feature_collection([poly_a, wkt.loads("POLYGON EMPTY")])
+        out = quickplot(fc, backend="interactive")
+        assert isinstance(out.layers[0], gv.Polygons), f"got {type(out.layers[0])}"
+        assert out._repr_mimebundle_(), "the repr must produce a bundle"
+
     def test_unsupported_type_raises_typeerror(self):
         """A type that is neither Dataset nor FeatureCollection → TypeError."""
         from digitalearth.api import quickplot

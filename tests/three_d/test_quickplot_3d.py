@@ -217,6 +217,111 @@ class TestQuickplot3DBackend:
         with pytest.raises(TypeError, match="uniformly point, polygon, or raster"):
             quickplot(mixed, backend="3d")
 
+    def test_null_geometry_rows_are_dropped_and_the_rest_render(
+        self, square_polygons, make_feature_collection
+    ):
+        """A polygon FC with a null-geometry row extrudes its real polygons, not a ``TypeError`` (#624).
+
+        Args:
+            square_polygons: Two disjoint square polygons.
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            ``geom_type`` on a null geometry is ``None``/``NaN``, which put the collection in the "mixed"
+            family — and ``_quickmap_3d`` then crashed building its own rejection message
+            (``sorted()`` over a mix of null and strings: ``'<' not supported between ...``). The null row
+            is now dropped before classification, so two polygons plus one null read as polygons and
+            extrude into one layer.
+        """
+        from digitalearth.api import quickplot
+        from digitalearth.three_d import Scene3D
+
+        poly_a, poly_b = square_polygons
+        out = quickplot(make_feature_collection([poly_a, poly_b, None]), backend="3d")
+        try:
+            assert isinstance(out, Scene3D), f"expected Scene3D, got {type(out)}"
+            assert len(out.layers) == 1, out.layer_ids
+            assert out.layer_ids[0].startswith("extrusion"), out.layer_ids
+        finally:
+            out.close()
+
+    def test_an_all_null_featurecollection_is_rejected_as_empty(
+        self, make_feature_collection
+    ):
+        """When every row is null there is nothing left to draw → the clear "empty" refusal, not a crash.
+
+        Args:
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            Dropping the null rows empties the collection, and ``_input_kind`` already rejects an empty
+            ``FeatureCollection`` with a message that says nothing can be drawn — far better than the
+            downstream ``TypeError`` the null rows used to cause.
+        """
+        from digitalearth.api import quickplot
+
+        fc = make_feature_collection([None])
+        with pytest.raises(ValueError, match="empty FeatureCollection"):
+            quickplot(fc, backend="3d")
+
+    def test_a_null_row_in_the_middle_leaves_a_non_contiguous_index_and_still_renders(
+        self, square_polygons, make_feature_collection
+    ):
+        """Dropping a middle row leaves a gap in the index (``[0, 2]``); the extrusion path must not assume 0..n.
+
+        Args:
+            square_polygons: Two disjoint square polygons.
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            The other null tests put the null row last, so the surviving index stays ``[0, 1]`` — contiguous —
+            and never exercises what happens when ``data[~missing]`` leaves a hole. With the null in the
+            middle the filtered index is ``[0, 2]``; this pins that the builder indexes by mask/label, not by
+            a positional ``range(len)``, so two polygons still extrude (#624).
+        """
+        from digitalearth.api import quickplot
+        from digitalearth.three_d import Scene3D
+
+        poly_a, poly_b = square_polygons
+        fc = make_feature_collection(
+            [poly_a, None, poly_b], {"name": ["A", "B", "C"], "val": [1.0, 2.0, 3.0]}
+        )
+        out = quickplot(fc, backend="3d", column="val")
+        try:
+            assert isinstance(out, Scene3D), f"expected Scene3D, got {type(out)}"
+            assert out.layer_ids[0].startswith("extrusion"), out.layer_ids
+        finally:
+            out.close()
+
+    def test_empty_geometry_rows_are_dropped_like_null_ones(
+        self, square_polygons, make_feature_collection
+    ):
+        """An empty geometry (``POLYGON EMPTY``) has nothing to extrude and is skipped, like a null row (#624).
+
+        Args:
+            square_polygons: Two disjoint square polygons (only the first is used).
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            An empty geometry is not null — ``geom_type`` is ``"Polygon"`` and ``isna()`` is ``False`` — so a
+            null-only filter left it in, and the 3-D extrusion path crashed on it with
+            ``TypeError: Indices must be either a mask or an integer array-like``. Dropping undrawable rows
+            (null *or* empty) removes it, so the one real polygon still extrudes.
+        """
+        from shapely import wkt
+
+        from digitalearth.api import quickplot
+        from digitalearth.three_d import Scene3D
+
+        poly_a, _ = square_polygons
+        fc = make_feature_collection([poly_a, wkt.loads("POLYGON EMPTY")])
+        out = quickplot(fc, backend="3d")
+        try:
+            assert isinstance(out, Scene3D), f"expected Scene3D, got {type(out)}"
+            assert out.layer_ids[0].startswith("extrusion"), out.layer_ids
+        finally:
+            out.close()
+
     def test_a_scene_setting_reaches_the_constructor(self, raster, mocker):
         """`scene_kw` reaches `Scene3D`, which no routing allowlist ever covered.
 

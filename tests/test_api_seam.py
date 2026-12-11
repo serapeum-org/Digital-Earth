@@ -285,6 +285,111 @@ class TestOneInputToKindDecision:
         )
 
 
+def _polygons_with_a_null():
+    """Return a polygon collection whose last row has a null (missing) geometry."""
+    import geopandas as gpd
+    from pyramids.feature import FeatureCollection
+    from shapely.geometry import Polygon
+
+    gdf = gpd.GeoDataFrame(
+        {"name": ["A", "B", "C"]},
+        geometry=[
+            Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
+            Polygon([(2, 2), (3, 2), (3, 3), (2, 3)]),
+            None,
+        ],
+        crs="EPSG:4326",
+    )
+    return FeatureCollection(gdf)
+
+
+class TestDropUndrawableGeometries:
+    """``_drop_undrawable_geometries`` removes null and empty rows for the 3-D and interactive tiers (#624)."""
+
+    def test_a_raster_passes_through_unchanged(self, dataset):
+        """A ``Dataset`` carries no geometry, so it is returned as-is (same object).
+
+        Args:
+            dataset: The raster fixture.
+        """
+        assert qp._drop_undrawable_geometries(dataset) is dataset
+
+    def test_a_collection_with_only_drawable_geometries_is_returned_as_the_same_object(
+        self,
+    ):
+        """With nothing to drop the collection is returned unchanged, not copied.
+
+        Test scenario:
+            The common case must not pay for a filter+rebuild on every plot call, so the helper short-circuits
+            to ``data`` itself rather than an equal copy when every geometry is drawable.
+        """
+        fc = _polygons()
+        assert qp._drop_undrawable_geometries(fc) is fc
+
+    def test_a_null_row_is_dropped_and_the_rest_and_crs_are_kept(self):
+        """A null-geometry row is removed; the real rows and the CRS survive.
+
+        Test scenario:
+            Two polygons plus one null become two polygons — the exact precondition that lets the 3-D and
+            interactive tiers classify the collection as polygons and render it instead of crashing.
+        """
+        cleaned = qp._drop_undrawable_geometries(_polygons_with_a_null())
+        assert len(cleaned) == 2, f"the null row must be dropped: {len(cleaned)}"
+        assert not cleaned.geometry.isna().any(), "no null geometry may remain"
+        assert list(cleaned.geometry.geom_type.unique()) == ["Polygon"], (
+            f"only the real polygons should remain: {list(cleaned.geometry.geom_type.unique())}"
+        )
+        assert cleaned.crs.to_epsg() == 4326, f"CRS must be preserved: {cleaned.crs}"
+
+    def test_an_empty_geometry_row_is_dropped_too(self):
+        """An empty geometry (``isna()`` is ``False``, ``is_empty`` is ``True``) is dropped like a null row.
+
+        Test scenario:
+            ``POLYGON EMPTY`` has a real ``geom_type`` so a null-only filter kept it, and the 3-D extrusion
+            path then crashed on it. The helper drops it on the ``is_empty`` arm, leaving only the real
+            polygon.
+        """
+        import geopandas as gpd
+        from pyramids.feature import FeatureCollection
+        from shapely import wkt
+        from shapely.geometry import Polygon
+
+        fc = FeatureCollection(
+            gpd.GeoDataFrame(
+                {"name": ["A", "B"]},
+                geometry=[
+                    Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
+                    wkt.loads("POLYGON EMPTY"),
+                ],
+                crs="EPSG:4326",
+            )
+        )
+        cleaned = qp._drop_undrawable_geometries(fc)
+        assert len(cleaned) == 1, f"the empty geometry must be dropped: {len(cleaned)}"
+        assert not cleaned.geometry.is_empty.any(), "no empty geometry may remain"
+
+    def test_an_all_undrawable_collection_filters_to_empty(self):
+        """When every geometry is null or empty the result is empty — the tiers raise the clear "empty" refusal.
+
+        Test scenario:
+            Dropping all rows is intentional: ``_input_kind`` rejects an empty ``FeatureCollection`` with a
+            message that says there is nothing to draw, which is the right answer for a one-null-one-empty
+            input with nothing drawable left.
+        """
+        import geopandas as gpd
+        from pyramids.feature import FeatureCollection
+        from shapely import wkt
+
+        fc = FeatureCollection(
+            gpd.GeoDataFrame(
+                {"name": ["A", "B"]},
+                geometry=[None, wkt.loads("POLYGON EMPTY")],
+                crs="EPSG:4326",
+            )
+        )
+        assert len(qp._drop_undrawable_geometries(fc)) == 0
+
+
 class _RecordingScene:
     """A scene stand-in that records which builder the dispatch reached, without any engine.
 
