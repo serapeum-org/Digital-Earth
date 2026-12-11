@@ -699,10 +699,12 @@ def _tile_props(
 ) -> dict:
     """Return the props a tiled layer is described by, all of them writable as JSON.
 
-    The reference is recorded **relative to the destination's own name**, not as the absolute path it was
-    written to. A saved page is shared, and an absolute path names the machine that made it — a home
-    directory carries a user name — so the page addresses what sits beside it and nothing more. This is why
-    a tiled route makes the output a folder: the HTML and the pyramid (or the COG) travel together.
+    The reference is recorded as the **destination path as given** (``destination.as_posix()``), relative, not
+    as the absolute path it was written to. A saved page is shared, and an absolute path names the machine that
+    made it — a home directory carries a user name — so the page addresses the tiles by a relative path that
+    travels with the tree. The raw directory is kept as ``tiles_dir`` so
+    :meth:`~digitalearth.web.core.base.WebMapBase.save` can re-express it relative to a page it writes into
+    another directory (#628); an inline cell or a page saved into the same directory uses ``tiles_url`` as-is.
 
     Args:
         route: The resolved route, a key of :data:`_TILE_ROUTES`.
@@ -714,18 +716,36 @@ def _tile_props(
     Returns:
         The ``tiles``/``tiles_url``/``tiles_bounds``/``tiles_size``/``tiles_zooms`` props.
     """
-    reference = (
-        f"{destination.name}/{{z}}/{{x}}/{{y}}.png"
-        if route == "xyz"
-        else f"cog://{destination.name}"
-    )
+    directory = destination.as_posix()
     return {
         "tiles": route,
-        "tiles_url": reference,
+        "tiles_url": _tile_reference(route, directory),
+        "tiles_dir": directory,
         "tiles_bounds": tuple(float(value) for value in bounds.as_bbox()),
         "tiles_size": _TILE_SIZE,
         "tiles_zooms": None if zooms is None else (int(zooms[0]), int(zooms[1])),
     }
+
+
+def _tile_reference(route: str, directory: str) -> str:
+    """Build a route's tile reference from a destination path, as the page will address it.
+
+    The path is used **as given** (``destination.as_posix()``), not reduced to its basename, so a destination
+    with a subdirectory — ``TileRoute("xyz", "out/my_tiles")`` — embeds ``out/my_tiles/{z}/{x}/{y}.png`` and a
+    page sitting where the tiles were written (an inline cell, or a page saved into that directory) resolves
+    them (#628). :meth:`~digitalearth.web.core.base.WebMapBase.save` re-expresses ``directory`` relative to the
+    page it writes, so a page saved into another directory still points at the tiles.
+
+    Args:
+        route: The resolved route, ``"xyz"`` or ``"cog"``.
+        directory: The destination path the tiles/COG were written to, in POSIX form, relative to the page.
+
+    Returns:
+        ``"<directory>/{z}/{x}/{y}.png"`` for the XYZ route, or ``"cog://<directory>"`` for the COG route.
+    """
+    return (
+        f"{directory}/{{z}}/{{x}}/{{y}}.png" if route == "xyz" else f"cog://{directory}"
+    )
 
 
 def _windowed_raster(web_map: Any, data: Any, *, route: str, caller: str) -> Any:

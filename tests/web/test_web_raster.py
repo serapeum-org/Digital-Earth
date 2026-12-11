@@ -506,6 +506,42 @@ class TestTheInlineCeilingIsARefusal:
         assert m.layer_ids, "a tiled raster must still register its layer"
 
 
+class TestTileReferenceKeepsTheSubdirectory:
+    """#628 — the embedded tile reference must carry the destination's subdirectory, not just its basename."""
+
+    def test_xyz_reference_keeps_the_full_given_path(self):
+        """``TileRoute("xyz", "out/my_tiles")`` embeds ``out/my_tiles/{z}/{x}/{y}.png``, not ``my_tiles/...``."""
+        import pathlib
+
+        from digitalearth.base.spec import Bounds
+        from digitalearth.web.builders.raster import _tile_props
+
+        props = _tile_props(
+            "xyz",
+            pathlib.Path("out/my_tiles"),
+            bounds=Bounds(0.0, 0.0, 1.0, 1.0, crs=4326),
+            zooms=(0, 9),
+        )
+        assert props["tiles_url"] == "out/my_tiles/{z}/{x}/{y}.png"
+        assert props["tiles_dir"] == "out/my_tiles"
+
+    def test_cog_reference_keeps_the_full_given_path(self):
+        """The COG route keeps the subdirectory too: ``cog://out/dem.tif``, not ``cog://dem.tif``."""
+        import pathlib
+
+        from digitalearth.base.spec import Bounds
+        from digitalearth.web.builders.raster import _tile_props
+
+        props = _tile_props(
+            "cog",
+            pathlib.Path("out/dem.tif"),
+            bounds=Bounds(0.0, 0.0, 1.0, 1.0, crs=4326),
+            zooms=None,
+        )
+        assert props["tiles_url"] == "cog://out/dem.tif"
+        assert props["tiles_dir"] == "out/dem.tif"
+
+
 class TestTheTiledRasterRoutes:
     """#189 — ``tiles=`` writes the pixels beside the page instead of inside it."""
 
