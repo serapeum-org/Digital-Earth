@@ -164,6 +164,50 @@ def points() -> GeoDataFrame:
 
 
 @pytest.fixture
+def square_polygons():
+    """Two disjoint square polygons, for building null-/empty-geometry test collections (#624).
+
+    Returns:
+        A ``(poly_a, poly_b)`` tuple of two non-overlapping unit squares in EPSG:4326 coordinates, so the
+        tiers' null-/empty-row regression tests can compose collections without repeating the literals.
+    """
+    from shapely.geometry import Polygon
+
+    return (
+        Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
+        Polygon([(2, 2), (3, 2), (3, 3), (2, 3)]),
+    )
+
+
+@pytest.fixture
+def make_feature_collection():
+    """Return a factory that builds an EPSG:4326 ``FeatureCollection`` from an explicit geometry list.
+
+    The factory takes the geometry list (which may include ``None`` or ``POLYGON EMPTY`` rows) and, optionally,
+    a column dict; with no columns each row gets a single ``name`` column (``"A"``, ``"B"``, …). It exists so
+    the #624 null-/empty-geometry regression tests across the 3-D and interactive tiers compose their small
+    collections without repeating the ``GeoDataFrame`` boilerplate in each test.
+
+    Returns:
+        A callable ``make(geometries, columns=None) -> FeatureCollection``.
+    """
+    from pyramids.feature import FeatureCollection
+
+    def _make(geometries, columns=None):
+        count = len(geometries)
+        data = (
+            columns
+            if columns is not None
+            else {"name": [chr(65 + i) for i in range(count)]}
+        )
+        return FeatureCollection(
+            gpd.GeoDataFrame(data, geometry=geometries, crs="EPSG:4326")
+        )
+
+    return _make
+
+
+@pytest.fixture
 def ugrid_mesh():
     """Return a factory for a two-face UGRID mesh: a quad and a triangle.
 
