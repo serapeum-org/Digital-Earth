@@ -270,7 +270,9 @@ class TestQuickplot3DBackend:
         with pytest.raises(ValueError, match="empty FeatureCollection"):
             quickplot(fc, backend="3d")
 
-    def test_a_null_row_in_the_middle_leaves_a_non_contiguous_index_and_still_renders(self):
+    def test_a_null_row_in_the_middle_leaves_a_non_contiguous_index_and_still_renders(
+        self,
+    ):
         """Dropping a middle row leaves a gap in the index (``[0, 2]``); the extrusion path must not assume 0..n.
 
         Test scenario:
@@ -297,6 +299,39 @@ class TestQuickplot3DBackend:
             )
         )
         out = quickplot(fc, backend="3d", column="val")
+        try:
+            assert isinstance(out, Scene3D), f"expected Scene3D, got {type(out)}"
+            assert out.layer_ids[0].startswith("extrusion"), out.layer_ids
+        finally:
+            out.close()
+
+    def test_empty_geometry_rows_are_dropped_like_null_ones(self):
+        """An empty geometry (``POLYGON EMPTY``) has nothing to extrude and is skipped, like a null row (#624).
+
+        Test scenario:
+            An empty geometry is not null — ``geom_type`` is ``"Polygon"`` and ``isna()`` is ``False`` — so a
+            null-only filter left it in, and the 3-D extrusion path crashed on it with
+            ``TypeError: Indices must be either a mask or an integer array-like``. Dropping undrawable rows
+            (null *or* empty) removes it, so the one real polygon still extrudes.
+        """
+        import geopandas as gpd
+        from shapely import wkt
+        from shapely.geometry import Polygon
+
+        from digitalearth.api import quickplot
+        from digitalearth.three_d import Scene3D
+
+        fc = FeatureCollection(
+            gpd.GeoDataFrame(
+                {"name": ["A", "B"]},
+                geometry=[
+                    Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
+                    wkt.loads("POLYGON EMPTY"),
+                ],
+                crs="EPSG:4326",
+            )
+        )
+        out = quickplot(fc, backend="3d")
         try:
             assert isinstance(out, Scene3D), f"expected Scene3D, got {type(out)}"
             assert out.layer_ids[0].startswith("extrusion"), out.layer_ids

@@ -272,7 +272,9 @@ class TestQuickplotBackend:
         with pytest.raises(ValueError, match="empty FeatureCollection"):
             quickplot(fc, backend="interactive")
 
-    def test_a_null_row_in_the_middle_leaves_a_non_contiguous_index_and_still_reprs(self):
+    def test_a_null_row_in_the_middle_leaves_a_non_contiguous_index_and_still_reprs(
+        self,
+    ):
         """A middle null leaves a gap in the index (``[0, 2]``); the choropleth + repr must not assume 0..n.
 
         Test scenario:
@@ -301,7 +303,39 @@ class TestQuickplotBackend:
         )
         out = quickplot(fc, backend="interactive", column="val")
         assert isinstance(out.layers[0], gv.Polygons), f"got {type(out.layers[0])}"
-        assert out._repr_mimebundle_(), "the repr must produce a bundle over a non-contiguous index"
+        assert out._repr_mimebundle_(), (
+            "the repr must produce a bundle over a non-contiguous index"
+        )
+
+    def test_empty_geometry_rows_are_dropped_like_null_ones(self):
+        """An empty geometry (``POLYGON EMPTY``) is dropped like a null row, so the rest renders and reprs (#624).
+
+        Test scenario:
+            An empty geometry is not null (``isna()`` is ``False``), so a null-only filter kept it. The
+            interactive tier tolerates it at render today, but dropping undrawable rows (null *or* empty)
+            keeps the two tiers consistent — the one real polygon is what draws, and the repr produces a
+            bundle.
+        """
+        import geopandas as gpd
+        from pyramids.feature import FeatureCollection
+        from shapely import wkt
+        from shapely.geometry import Polygon
+
+        from digitalearth.api import quickplot
+
+        fc = FeatureCollection(
+            gpd.GeoDataFrame(
+                {"name": ["A", "B"]},
+                geometry=[
+                    Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
+                    wkt.loads("POLYGON EMPTY"),
+                ],
+                crs="EPSG:4326",
+            )
+        )
+        out = quickplot(fc, backend="interactive")
+        assert isinstance(out.layers[0], gv.Polygons), f"got {type(out.layers[0])}"
+        assert out._repr_mimebundle_(), "the repr must produce a bundle"
 
     def test_unsupported_type_raises_typeerror(self):
         """A type that is neither Dataset nor FeatureCollection → TypeError."""
