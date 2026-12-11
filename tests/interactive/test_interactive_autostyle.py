@@ -232,9 +232,8 @@ class TestQuickplotBackend:
             ``gv.Polygons`` and the repr produces a mime bundle rather than raising.
         """
         import geopandas as gpd
-        from shapely.geometry import Polygon
-
         from pyramids.feature import FeatureCollection
+        from shapely.geometry import Polygon
 
         from digitalearth.api import quickplot
 
