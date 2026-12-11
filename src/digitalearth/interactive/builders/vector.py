@@ -20,6 +20,7 @@ import warnings
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
+from digitalearth.base.bigdata import refuse_complex_polygons
 from digitalearth.base.crs import reproject
 from digitalearth.base.guards import reject_raster, require_vector
 from digitalearth.base.points import PointArrays
@@ -272,6 +273,11 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # element type is derived from it (:data:`_HV_TYPE_FOR_KIND`). The builder's resolved style is likewise
     # absent and falls back to the tier defaults below (`common`/`opts` are `.get`).
     hv_type = props.get("hv_type") or _HV_TYPE_FOR_KIND[layer.kind]
+    if hv_type == "Polygons":
+        # Refuse a layer too complex for GeoViews to tessellate without hanging, before the element is built
+        # (#625). Only polygon layers pay the per-part cost; points/lines do not, so the guard is keyed on
+        # the element type.
+        refuse_complex_polygons(gdf.geometry, caller=f"InteractiveMap.{layer.kind}()")
     element = interactive_map._vector_element(
         hv_type,
         gdf,

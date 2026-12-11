@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from digitalearth.base.bigdata import refuse_complex_polygons
 from digitalearth.base.spec import LayerSpec
 from digitalearth.three_d.builders.bigdata import reduce_points
 from digitalearth.three_d.builders.point_cloud import (
@@ -293,6 +294,8 @@ def draw_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
     opacity = props.pop("opacity", None)
     gdf = scene._place(data, layer=layer.kind)
     geoms = gdf.geometry
+    # Refuse a layer too complex to cap-triangulate without hanging, before the per-part loop below (#625).
+    refuse_complex_polygons(geoms, caller=f"Scene3D.{layer.kind}()")
     colours = gdf[column].to_numpy() if column else None
 
     encoding = layer.symbology.encoding("color")
