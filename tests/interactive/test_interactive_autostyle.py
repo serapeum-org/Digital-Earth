@@ -253,6 +253,25 @@ class TestQuickplotBackend:
         bundle = out._repr_mimebundle_()
         assert bundle, "the repr must produce a mime bundle, not raise on the null row"
 
+    def test_an_all_null_featurecollection_is_rejected_as_empty(self):
+        """When every row is null the interactive tier raises the clear "empty" refusal, not a crash (#624).
+
+        Test scenario:
+            Dropping the null rows empties the collection, and ``_input_kind`` rejects an empty
+            ``FeatureCollection`` with a message that says nothing can be drawn — the interactive mirror of
+            the 3-D tier's all-null test, so the two tiers' behaviour is pinned symmetrically.
+        """
+        import geopandas as gpd
+        from pyramids.feature import FeatureCollection
+
+        from digitalearth.api import quickplot
+
+        fc = FeatureCollection(
+            gpd.GeoDataFrame({"name": ["A"]}, geometry=[None], crs="EPSG:4326")
+        )
+        with pytest.raises(ValueError, match="empty FeatureCollection"):
+            quickplot(fc, backend="interactive")
+
     def test_unsupported_type_raises_typeerror(self):
         """A type that is neither Dataset nor FeatureCollection → TypeError."""
         from digitalearth.api import quickplot
