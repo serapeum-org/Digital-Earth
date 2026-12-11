@@ -127,8 +127,10 @@ def polygon_vertex_count(geoms: Any) -> int:
     Duck-typed on the public ``geom_type`` / ``geoms`` / ``exterior`` / ``interiors`` / ``coords``
     attributes, so the base layer imports neither shapely nor geopandas (it stays engine- and
     GIS-engine-neutral). A ``Polygon`` is one part; a ``MultiPolygon`` is one part per member; each part
-    contributes its exterior ring plus one ring per hole. ``len`` on a coordinate sequence is O(1), so the
-    whole count is O(parts) — cheap enough to run before every polygon draw.
+    contributes its exterior ring plus one ring per hole. A geometry that is neither a ``Polygon`` nor a
+    ``MultiPolygon`` contributes nothing and is skipped, so the drawer's own ``_polygon_parts`` still owns the
+    descriptive wrong-type ``TypeError`` rather than this helper masking it. ``len`` on a coordinate sequence
+    is O(1), so the whole count is O(parts) — cheap enough to run before every polygon draw.
 
     Args:
         geoms: An iterable of shapely ``Polygon``/``MultiPolygon`` geometries (e.g. a GeoSeries), read only
@@ -160,6 +162,11 @@ def polygon_vertex_count(geoms: Any) -> int:
     """
     total = 0
     for geom in geoms:
+        if geom.geom_type not in ("Polygon", "MultiPolygon"):
+            # A non-polygon here is a misuse of a polygon method; skip it so the drawer's own
+            # ``_polygon_parts`` raises its descriptive wrong-type ``TypeError`` rather than this
+            # helper masking it with an ``AttributeError`` on the missing ``exterior`` (#625 review L1).
+            continue
         parts = geom.geoms if geom.geom_type == "MultiPolygon" else (geom,)
         for part in parts:
             total += len(part.exterior.coords)

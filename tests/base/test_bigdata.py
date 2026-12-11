@@ -414,6 +414,12 @@ class _Multi:
         self.geoms = list(parts)
 
 
+class _Point:
+    """A duck of a non-polygon geometry — a ``geom_type`` but no ``exterior``/``interiors``."""
+
+    geom_type = "Point"
+
+
 class TestThePolygonComplexityGuard:
     """#625 — the 3-D/interactive polygon fail-fast guard: count vertices, refuse over the budget."""
 
@@ -448,4 +454,17 @@ class TestThePolygonComplexityGuard:
         """The vertex budget is tied to the 3-D cell budget, not a second free-floating literal."""
         assert POLYGON_VERTEX_BUDGET == DEFAULT_CELL_BUDGET, (
             f"vertex budget {POLYGON_VERTEX_BUDGET} drifted from the cell budget {DEFAULT_CELL_BUDGET}"
+        )
+
+    def test_a_non_polygon_is_skipped_not_dereferenced(self):
+        """A non-polygon geom contributes zero rather than raising AttributeError on its missing exterior.
+
+        The guard runs before the drawer's `_polygon_parts`, which owns the descriptive wrong-type
+        `TypeError`; the count must not pre-empt that with a cryptic `AttributeError` (#625 review L1).
+        """
+        assert polygon_vertex_count([_Point()]) == 0
+        assert polygon_vertex_count([_Poly(5), _Point(), _Multi(_Poly(4))]) == 5 + 4
+        assert (
+            refuse_complex_polygons([_Point()], caller="Scene3D.polygons()", budget=1)
+            is None
         )
