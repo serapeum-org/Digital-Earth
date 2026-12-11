@@ -128,9 +128,11 @@ def polygon_vertex_count(geoms: Any) -> int:
     attributes, so the base layer imports neither shapely nor geopandas (it stays engine- and
     GIS-engine-neutral). A ``Polygon`` is one part; a ``MultiPolygon`` is one part per member; each part
     contributes its exterior ring plus one ring per hole. A geometry that is neither a ``Polygon`` nor a
-    ``MultiPolygon`` contributes nothing and is skipped, so the drawer's own ``_polygon_parts`` still owns the
-    descriptive wrong-type ``TypeError`` rather than this helper masking it. ``len`` on a coordinate sequence
-    is O(1), so the whole count is O(parts) — cheap enough to run before every polygon draw.
+    ``MultiPolygon`` contributes nothing and is skipped, so this shared, engine-neutral helper does not mask a
+    wrong-type geometry with an ``AttributeError`` on a missing ``exterior``; each tier's own drawer handles
+    such a geometry afterwards (the 3-D tier's ``_polygon_parts`` raises a descriptive ``TypeError``; the
+    interactive tier passes it to GeoViews). ``len`` on a coordinate sequence is O(1), so the whole count is
+    O(parts) — cheap enough to run before every polygon draw.
 
     Args:
         geoms: An iterable of shapely ``Polygon``/``MultiPolygon`` geometries (e.g. a GeoSeries), read only
