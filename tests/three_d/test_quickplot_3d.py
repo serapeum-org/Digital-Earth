@@ -260,8 +260,9 @@ class TestQuickplot3DBackend:
         """
         from digitalearth.api import quickplot
 
+        fc = make_feature_collection([None])
         with pytest.raises(ValueError, match="empty FeatureCollection"):
-            quickplot(make_feature_collection([None]), backend="3d")
+            quickplot(fc, backend="3d")
 
     def test_a_null_row_in_the_middle_leaves_a_non_contiguous_index_and_still_renders(
         self, square_polygons, make_feature_collection
