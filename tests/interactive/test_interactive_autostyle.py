@@ -272,6 +272,37 @@ class TestQuickplotBackend:
         with pytest.raises(ValueError, match="empty FeatureCollection"):
             quickplot(fc, backend="interactive")
 
+    def test_a_null_row_in_the_middle_leaves_a_non_contiguous_index_and_still_reprs(self):
+        """A middle null leaves a gap in the index (``[0, 2]``); the choropleth + repr must not assume 0..n.
+
+        Test scenario:
+            The other null tests put the null row last, so the surviving index stays contiguous and never
+            exercises a hole in it. With the null in the middle the filtered index is ``[0, 2]``; bind a
+            ``column`` so the choropleth carries per-row values keyed to that index, and force the render via
+            ``_repr_mimebundle_`` — this pins that geoviews gets a frame it can length/range without a
+            positional-vs-label mismatch (#624).
+        """
+        import geopandas as gpd
+        from pyramids.feature import FeatureCollection
+        from shapely.geometry import Polygon
+
+        from digitalearth.api import quickplot
+
+        fc = FeatureCollection(
+            gpd.GeoDataFrame(
+                {"name": ["A", "B", "C"], "val": [1.0, 2.0, 3.0]},
+                geometry=[
+                    Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
+                    None,
+                    Polygon([(2, 2), (3, 2), (3, 3), (2, 3)]),
+                ],
+                crs="EPSG:4326",
+            )
+        )
+        out = quickplot(fc, backend="interactive", column="val")
+        assert isinstance(out.layers[0], gv.Polygons), f"got {type(out.layers[0])}"
+        assert out._repr_mimebundle_(), "the repr must produce a bundle over a non-contiguous index"
+
     def test_unsupported_type_raises_typeerror(self):
         """A type that is neither Dataset nor FeatureCollection → TypeError."""
         from digitalearth.api import quickplot

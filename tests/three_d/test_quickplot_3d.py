@@ -270,6 +270,39 @@ class TestQuickplot3DBackend:
         with pytest.raises(ValueError, match="empty FeatureCollection"):
             quickplot(fc, backend="3d")
 
+    def test_a_null_row_in_the_middle_leaves_a_non_contiguous_index_and_still_renders(self):
+        """Dropping a middle row leaves a gap in the index (``[0, 2]``); the extrusion path must not assume 0..n.
+
+        Test scenario:
+            The other null tests put the null row last, so the surviving index stays ``[0, 1]`` — contiguous —
+            and never exercises what happens when ``data[~missing]`` leaves a hole. With the null in the
+            middle the filtered index is ``[0, 2]``; this pins that the builder indexes by mask/label, not by
+            a positional ``range(len)``, so two polygons still extrude (#624).
+        """
+        import geopandas as gpd
+        from shapely.geometry import Polygon
+
+        from digitalearth.api import quickplot
+        from digitalearth.three_d import Scene3D
+
+        fc = FeatureCollection(
+            gpd.GeoDataFrame(
+                {"name": ["A", "B", "C"], "val": [1.0, 2.0, 3.0]},
+                geometry=[
+                    Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
+                    None,
+                    Polygon([(2, 2), (3, 2), (3, 3), (2, 3)]),
+                ],
+                crs="EPSG:4326",
+            )
+        )
+        out = quickplot(fc, backend="3d", column="val")
+        try:
+            assert isinstance(out, Scene3D), f"expected Scene3D, got {type(out)}"
+            assert out.layer_ids[0].startswith("extrusion"), out.layer_ids
+        finally:
+            out.close()
+
     def test_a_scene_setting_reaches_the_constructor(self, raster, mocker):
         """`scene_kw` reaches `Scene3D`, which no routing allowlist ever covered.
 
