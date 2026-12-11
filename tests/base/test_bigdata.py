@@ -436,19 +436,22 @@ class TestThePolygonComplexityGuard:
 
     def test_over_the_budget_refuses_naming_call_counts_and_remedy(self):
         """Over the budget it raises ValueError naming the caller, both counts and the simplify remedy."""
+        geoms = [_Poly(11)]
         with pytest.raises(ValueError) as excinfo:
-            refuse_complex_polygons([_Poly(11)], caller="Scene3D.polygons()", budget=10)
+            refuse_complex_polygons(geoms, caller="Scene3D.polygons()", budget=10)
         message = str(excinfo.value)
         assert "Scene3D.polygons()" in message, message
         assert "11 polygon vertices" in message, message
         assert "complexity budget of 10" in message, message
-        assert "simplify" in message.lower() and "pyramids" in message.lower(), message
+        assert "simplify" in message.lower(), message
+        assert "pyramids" in message.lower(), message
 
     def test_default_budget_is_read_at_call_time(self, monkeypatch):
         """Passing no budget uses POLYGON_VERTEX_BUDGET, read live so a lowered module value takes effect."""
         monkeypatch.setattr("digitalearth.base.bigdata.POLYGON_VERTEX_BUDGET", 3)
+        geoms = [_Poly(4)]
         with pytest.raises(ValueError, match="complexity budget of 3"):
-            refuse_complex_polygons([_Poly(4)], caller="Scene3D.polygons()")
+            refuse_complex_polygons(geoms, caller="Scene3D.polygons()")
 
     def test_the_budget_matches_the_cell_budget(self):
         """The vertex budget is tied to the 3-D cell budget, not a second free-floating literal."""

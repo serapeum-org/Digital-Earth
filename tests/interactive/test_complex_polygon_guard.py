@@ -33,17 +33,18 @@ class TestComplexPolygonGuard:
     """``quickplot(backend="interactive")`` fails fast over the vertex budget and draws under it."""
 
     def test_over_budget_refuses_instead_of_hanging(self, monkeypatch):
-        """Over the budget, drawing the interactive polygon layer raises a clear ValueError (#625).
+        """Over the budget, materialising the interactive polygon layer raises a clear ValueError (#625).
 
-        Whether the draw is forced by ``quickplot`` or by a later ``render()``, the refusal must surface —
-        both are inside the ``pytest.raises`` block.
+        ``quickplot(backend="interactive")`` draws the polygon layer eagerly, so the refusal surfaces from
+        the ``quickplot`` call itself — the single invocation under test here.
         """
         monkeypatch.setattr("digitalearth.base.bigdata.POLYGON_VERTEX_BUDGET", 3)
+        layer = _tiny_polygons()
         with pytest.raises(
             ValueError,
             match=r"InteractiveMap\.polygons\(\): [\d,]+ polygon vertices exceed",
         ):
-            quickplot(_tiny_polygons(), backend="interactive").render()
+            quickplot(layer, backend="interactive")
 
     def test_under_budget_draws(self):
         """Under the default budget the same tiny layer renders without the guard firing."""

@@ -40,11 +40,12 @@ class TestComplexPolygonGuard:
         regex accepts either.
         """
         monkeypatch.setattr("digitalearth.base.bigdata.POLYGON_VERTEX_BUDGET", 3)
+        layer = _tiny_polygons()
         with pytest.raises(
             ValueError,
             match=r"Scene3D\.(polygons|extruded_polygons)\(\): [\d,]+ polygon vertices exceed",
         ):
-            quickplot(_tiny_polygons(), backend="3d", scene_kw={"off_screen": True})
+            quickplot(layer, backend="3d", scene_kw={"off_screen": True})
 
     def test_under_budget_draws(self):
         """Under the default budget the same tiny layer draws without the guard firing."""
