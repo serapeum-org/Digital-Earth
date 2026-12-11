@@ -11,8 +11,9 @@ from shapely.geometry import Polygon
 
 pytest.importorskip("geoviews")
 
-from digitalearth import quickplot  # noqa: E402
 from pyramids.feature import FeatureCollection  # noqa: E402
+
+from digitalearth import quickplot  # noqa: E402
 
 
 def _tiny_polygons() -> FeatureCollection:
