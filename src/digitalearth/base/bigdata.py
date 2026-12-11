@@ -13,7 +13,13 @@ error on one backend and silently routed everything on the other.
 
 from typing import Any
 
-__all__ = ["DEFAULT_BIG_DATA_THRESHOLD", "validate_big_data_threshold"]
+__all__ = [
+    "DEFAULT_BIG_DATA_THRESHOLD",
+    "POLYGON_VERTEX_BUDGET",
+    "polygon_vertex_count",
+    "refuse_complex_polygons",
+    "validate_big_data_threshold",
+]
 
 #: Row/face/feature count above which a vector builder auto-routes to its tier's big-data renderer, unless the
 #: map or the call overrides it. Every tier reads this one number, so a layer of a given size takes the same
@@ -105,3 +111,114 @@ def validate_big_data_threshold(threshold: Any, *, caller: str) -> int:
             f"{caller}: big_data_threshold must not be negative; got {threshold!r}"
         )
     return value
+
+
+#: Total polygon vertices (summed across every ring of every part) above which the 3-D and interactive tiers
+#: refuse a polygon layer rather than hang on it. Both triangulate every part in Python with no reduction for
+#: complex multi-part geometry, so an admin-boundary-scale layer — tens of thousands of island/exclave parts,
+#: one-to-two million vertices — never returns (#625). Set to the 3-D cell budget
+#: (``DEFAULT_CELL_BUDGET`` = 500,000): a ~455K-vertex layer draws in seconds, a 1.7M-vertex layer hangs.
+POLYGON_VERTEX_BUDGET: int = 500_000
+
+
+def polygon_vertex_count(geoms: Any) -> int:
+    """Return the total vertex count across every ring of every part of an iterable of polygons.
+
+    Duck-typed on the public ``geom_type`` / ``geoms`` / ``exterior`` / ``interiors`` / ``coords``
+    attributes, so the base layer imports neither shapely nor geopandas (it stays engine- and
+    GIS-engine-neutral). A ``Polygon`` is one part; a ``MultiPolygon`` is one part per member; each part
+    contributes its exterior ring plus one ring per hole. ``len`` on a coordinate sequence is O(1), so the
+    whole count is O(parts) — cheap enough to run before every polygon draw.
+
+    Args:
+        geoms: An iterable of shapely ``Polygon``/``MultiPolygon`` geometries (e.g. a GeoSeries), read only
+            through the public attributes above.
+
+    Returns:
+        The summed vertex count.
+
+    Examples:
+        - A square ring (5 coords) plus a two-part multipolygon (5 + 4) sums to 14:
+            ```python
+            >>> from digitalearth.base.bigdata import polygon_vertex_count
+            >>> class _Ring:
+            ...     def __init__(self, n):
+            ...         self.coords = range(n)
+            >>> class _Poly:
+            ...     geom_type = "Polygon"
+            ...     def __init__(self, ext, holes=()):
+            ...         self.exterior = _Ring(ext)
+            ...         self.interiors = [_Ring(h) for h in holes]
+            >>> class _Multi:
+            ...     geom_type = "MultiPolygon"
+            ...     def __init__(self, parts):
+            ...         self.geoms = parts
+            >>> polygon_vertex_count([_Poly(5), _Multi([_Poly(5), _Poly(4)])])
+            14
+
+            ```
+    """
+    total = 0
+    for geom in geoms:
+        parts = geom.geoms if geom.geom_type == "MultiPolygon" else (geom,)
+        for part in parts:
+            total += len(part.exterior.coords)
+            total += sum(len(ring.coords) for ring in part.interiors)
+    return total
+
+
+def refuse_complex_polygons(
+    geoms: Any, *, caller: str, budget: int | None = None
+) -> None:
+    """Refuse a polygon layer too complex to draw without hanging, before any triangulation runs (#625).
+
+    The 3-D and interactive tiers both build a polygon fill by triangulating **every part in Python** — the
+    3-D tier caps each part with VTK's contour triangulator and combines the parts into one UnstructuredGrid,
+    the interactive tier hands every ring to GeoViews — with no reduction for complex multi-part geometry. On
+    an admin-boundary-scale layer (tens of thousands of island/exclave parts, one-to-two million vertices)
+    that work does not return in any reasonable time, and with no feedback. Counting the vertices first is
+    O(parts) and lets the tier fail fast with a remedy instead, the way the raster extrusion path already
+    reports an oversized grid. The ``static`` and ``web`` tiers draw the same data without this cost, so they
+    do not call this.
+
+    Args:
+        geoms: The layer's polygon geometries (a GeoSeries / iterable), passed to
+            :func:`polygon_vertex_count`.
+        caller: The tier method the layer was drawn through, named in the error.
+        budget: The vertex ceiling; ``None`` (default) uses :data:`POLYGON_VERTEX_BUDGET`. Read at call time,
+            so a test (or a caller) can lower it without rebinding anything.
+
+    Raises:
+        ValueError: when the layer's total vertex count exceeds the budget.
+
+    Examples:
+        - Under the budget it passes silently (returns ``None``):
+            ```python
+            >>> from digitalearth.base.bigdata import refuse_complex_polygons
+            >>> class _P:
+            ...     geom_type = "Polygon"
+            ...     exterior = type("R", (), {"coords": range(4)})()
+            ...     interiors = ()
+            >>> refuse_complex_polygons([_P()], caller="Scene3D.polygons()", budget=10) is None
+            True
+
+            ```
+        - Over the budget it refuses, naming the call, the count and the budget:
+            ```python
+            >>> try:
+            ...     refuse_complex_polygons([_P()], caller="Scene3D.polygons()", budget=3)
+            ... except ValueError as error:
+            ...     print(str(error)[:62])
+            Scene3D.polygons(): 4 polygon vertices exceed the complexity b
+
+            ```
+    """
+    ceiling = POLYGON_VERTEX_BUDGET if budget is None else budget
+    total = polygon_vertex_count(geoms)
+    if total > ceiling:
+        raise ValueError(
+            f"{caller}: {total:,} polygon vertices exceed the complexity budget of {ceiling:,}; this tier "
+            f"triangulates every polygon part in Python with no reduction for complex multi-part geometry, "
+            f"so it would hang. Simplify the geometry upstream in pyramids before plotting, or draw it on "
+            f"the static or web backend, which handle this scale."
+        )
