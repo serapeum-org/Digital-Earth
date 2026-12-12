@@ -740,8 +740,11 @@ class TestTheTiledRasterRoutes:
         # Relative, never absolute: no POSIX root slash and no Windows drive letter — an absolute path would
         # name the machine that made the page. (Substring checks fail on Linux, where the relative ``../tmp/...``
         # legitimately contains the ``/tmp/...`` tail; assert the reference's own shape instead.)
-        assert not ref.startswith("/") and not re.match(r"^[A-Za-z]:", ref), (
-            f"the reference must be relative, not an absolute machine path: {ref!r}"
+        assert not ref.startswith("/"), (
+            f"the reference must be relative, not a POSIX-absolute path: {ref!r}"
+        )
+        assert not re.match(r"^[A-Za-z]:", ref), (
+            f"the reference must be relative, not a Windows drive path: {ref!r}"
         )
 
     def test_cog_writes_a_cloud_optimized_geotiff_the_page_addresses(
