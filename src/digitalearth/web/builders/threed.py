@@ -35,6 +35,7 @@ from digitalearth.web.builders.raster import (  # noqa: E402 - see the comment a
     _TILE_SIZE,
     _destination,
     _lonlat_bounds,
+    _tile_reference,
     _zoom_range,
 )
 from digitalearth.web.core.base import _require_layer_api, as_finite, placed_features
@@ -777,8 +778,10 @@ class ThreeDMixin(_MixinBase):
 
         Returns:
             A served template unchanged, the tier's default when nothing was named, or — for a DEM — the
-            relative reference to the pyramid just written. Relative, because an absolute path names the
-            machine that made the page and travels with it when the page is shared.
+            reference to the pyramid just written, carrying `tiles_path` as it was given (its subdirectory
+            included) so an inline cell resolves it. `WebMapBase._rebased_source_spec` then re-expresses it
+            relative to wherever the page lives, so a saved page addresses the pyramid without an absolute
+            path naming the machine that made it (#631).
 
         Raises:
             TypeError: for anything that is neither a template, a path, nor a raster pyramids can encode.
@@ -818,7 +821,7 @@ class ThreeDMixin(_MixinBase):
             max_zoom=highest,
             tile_size=_TILE_SIZE,
         )
-        return f"{destination.name}/{{z}}/{{x}}/{{y}}.png"
+        return _tile_reference("xyz", destination.as_posix())
 
     def projection(self, name: str = "globe") -> Self:
         """Draw the map in another projection, by name.
