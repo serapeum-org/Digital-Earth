@@ -3540,6 +3540,9 @@ class WebMapBase:
         MapLibre ``MapWidget`` is returned. Either way the bare widget is remembered, so
         :meth:`~digitalearth.web.decoration.decoration.DecorationMixin.drawn_features` reads the one last put on screen.
 
+        The inline page opens from the working directory, so a tiled-raster (``TileRoute``) reference is expressed
+        relative to it rather than as an absolute machine path — consistent with :meth:`to_html`.
+
         Returns:
             The ``maplibre.ipywidget.MapWidget``, or an ``ipywidgets`` container (slider + map) when temporal.
 
