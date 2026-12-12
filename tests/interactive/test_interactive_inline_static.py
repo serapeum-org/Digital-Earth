@@ -1,0 +1,68 @@
+"""#634 — the interactive tier's ``inline='static'`` self-contained render mode.
+
+Mirrors the web tier's ``inline=`` (#583): ``'static'`` renders a self-contained HTML page (the same path
+``.save()`` uses) so a saved/exported notebook cell renders without a live kernel, while the default stays the
+live-widget path.
+"""
+
+import pytest
+
+pytest.importorskip("holoviews")
+
+import holoviews as hv  # noqa: E402
+
+import digitalearth  # noqa: E402
+from digitalearth.interactive import InteractiveMap  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _restore_options():
+    """Reset the package options after each test so one test's inline setting does not leak."""
+    from digitalearth.base.options import _reset_options
+
+    yield
+    _reset_options()
+
+
+def _map_with_layer(inline=None):
+    """A minimal non-empty interactive map, optionally with a per-instance inline override."""
+    return InteractiveMap(inline=inline).add_layer(hv.Points([(0, 0), (1, 1), (2, 0)]))
+
+
+class TestResolveInlineMode:
+    """``_resolve_inline_mode`` maps the per-instance override / package option to widget or static."""
+
+    def test_static_when_set_per_instance(self):
+        """A per-instance ``inline="static"`` resolves to ``"static"``."""
+        assert _map_with_layer(inline="static")._resolve_inline_mode() == "static"
+
+    def test_defaults_to_widget(self):
+        """Unset (option default ``"auto"``) keeps today's live-widget behaviour."""
+        assert _map_with_layer()._resolve_inline_mode() == "widget"
+
+    def test_reads_the_package_option_when_unset(self):
+        """With no per-instance override, the ``interactive.inline`` option decides the mode."""
+        digitalearth.set_option("interactive.inline", "static")
+        assert _map_with_layer()._resolve_inline_mode() == "static"
+
+    def test_rejects_an_invalid_per_instance_value(self):
+        """An ``inline=`` the vocabulary does not include is refused at construction."""
+        with pytest.raises(ValueError, match="inline"):
+            InteractiveMap(inline="nonsense")
+
+
+class TestStaticRepr:
+    """In static mode ``_repr_mimebundle_`` returns a self-contained HTML bundle (#634 DoD)."""
+
+    def test_static_repr_is_self_contained_html_with_cdn_bokeh(self):
+        """``inline="static"`` yields a ``text/html`` payload carrying a real ``cdn.bokeh.org`` BokehJS ref."""
+        bundle = _map_with_layer(inline="static")._repr_mimebundle_()
+        data = bundle[0] if isinstance(bundle, tuple) else bundle
+        assert "text/html" in data, "static mode must emit a text/html payload"
+        html = data["text/html"]
+        assert "cdn.bokeh.org" in html, (
+            "the static bundle must embed a BokehJS reference, not a comm handshake"
+        )
+        assert len(html) > 1000, (
+            "the static bundle must be a full page, not an empty fragment"
+        )
