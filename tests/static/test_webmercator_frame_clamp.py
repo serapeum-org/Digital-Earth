@@ -46,6 +46,25 @@ def test_fit_to_data_in_web_mercator_stays_within_the_world_bound():
     scene.close()
 
 
+def test_fit_to_data_on_a_wholly_polar_layer_does_not_crash():
+    """A layer whose whole latitude span sits past a pole frames without an inverted-bbox crash (#638 review M1).
+
+    Both y edges reproject beyond -WEB_MERCATOR_WORLD, so a naive min/max clamp inverted the rectangle and
+    Bounds raised ``ValueError: ymin <= ymax``; each edge must instead clip independently into the world.
+    """
+    gdf = gpd.GeoDataFrame(
+        {"v": [1.0]}, geometry=[box(-10.0, -89.0, 10.0, -86.0)], crs=4326
+    )
+    scene = Map(crs=3857).polygons(FeatureCollection(gdf))
+    scene.set_bounds()  # must not raise
+    ymin, ymax = (float(v) for v in scene.ax.get_ylim())
+    assert ymin <= ymax, f"frame inverted: ymin={ymin} > ymax={ymax}"
+    assert ymin >= -1.1 * WEB_MERCATOR_WORLD, (
+        f"frame escaped the world bound: ymin={ymin}"
+    )
+    scene.close()
+
+
 def test_fit_to_data_still_frames_a_small_region_tightly():
     """The clamp only bites a past-the-pole edge: a small region still frames to itself, not the whole world."""
     gdf = gpd.GeoDataFrame({"v": [1.0]}, geometry=[box(0.0, 0.0, 1.0, 1.0)], crs=4326)

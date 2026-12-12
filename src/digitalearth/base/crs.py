@@ -234,11 +234,14 @@ def clamp_bounds_to_web_mercator(
 ) -> tuple[float, float, float, float]:
     """Clamp an extent to EPSG:3857's valid world square, so a past-the-pole edge cannot blow out a frame.
 
-    Each edge is pulled back to ±:data:`WEB_MERCATOR_WORLD` only when it lies beyond it, so an extent already
-    inside the world — any real region short of the poles — is returned unchanged; only the extreme value a
-    ±90° latitude reprojects to is clamped (#637). The caller decides a Web-Mercator display CRS is in force
-    (:func:`is_web_mercator`); this is pure arithmetic on numbers already in display metres and reprojects
-    nothing.
+    Each edge is clipped **independently** into ``[-WEB_MERCATOR_WORLD, +WEB_MERCATOR_WORLD]``, so an extent
+    already inside the world — any real region short of the poles — is returned unchanged, while only the
+    extreme value a ±90° latitude reprojects to is pulled to the bound (#637). Clipping edge-by-edge keeps the
+    rectangle in order: an extent sitting **wholly** past one pole (both y edges beyond the bound) collapses to
+    a zero-height edge at the bound rather than inverting to ``ymin > ymax`` — the inversion that otherwise made
+    :class:`~digitalearth.base.spec.bounds.Bounds` raise (review M1). The caller decides a Web-Mercator display
+    CRS is in force (:func:`is_web_mercator`); this is pure arithmetic on numbers already in display metres and
+    reprojects nothing.
 
     Args:
         xmin: West edge, in display metres.
@@ -247,7 +250,8 @@ def clamp_bounds_to_web_mercator(
         ymax: North edge, in display metres.
 
     Returns:
-        The ``(xmin, ymin, xmax, ymax)`` extent with each edge clamped into the world square.
+        The ``(xmin, ymin, xmax, ymax)`` extent with each edge clipped into the world square. The order is
+        preserved: ``xmin <= xmax`` and ``ymin <= ymax`` whenever the input was in order.
 
     Examples:
         - A pole-blown south edge is pulled to the world bound; a normal north edge is left alone:
@@ -258,9 +262,20 @@ def clamp_bounds_to_web_mercator(
             (True, 1100000.0)
 
             ```
+        - An extent wholly past the south pole collapses to the bound in order, never inverted:
+            ```python
+            >>> _, ymin, _, ymax = clamp_bounds_to_web_mercator(-1e7, -3.0e8, 1e7, -2.5e8)
+            >>> ymin == ymax == -WEB_MERCATOR_WORLD
+            True
+
+            ```
     """
     world = WEB_MERCATOR_WORLD
-    return (max(xmin, -world), max(ymin, -world), min(xmax, world), min(ymax, world))
+
+    def _clip(value: float) -> float:
+        return max(-world, min(value, world))
+
+    return (_clip(xmin), _clip(ymin), _clip(xmax), _clip(ymax))
 
 
 #: GDAL's complaint when a warp cannot place the data in the target CRS. It fires as soon as too few
