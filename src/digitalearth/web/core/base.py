@@ -3332,29 +3332,55 @@ class WebMapBase:
         if base_dir is None:
             return built.source_spec
         spec = built.source_spec
-        if isinstance(spec, dict) and spec.get("type") == "raster":
-            if isinstance(spec.get("tiles"), list) and spec["tiles"]:
-                route, key, reference = "xyz", "tiles", str(spec["tiles"][0])
-            elif isinstance(spec.get("url"), str):
-                route, key, reference = "cog", "url", spec["url"]
-            else:
-                return spec
-            rebased = self._rebased_reference(route, reference, base_dir)
-            if rebased is None:
-                return spec
-            patched = dict(spec)
-            patched[key] = [rebased] if route == "xyz" else rebased
-            return patched
+        if isinstance(spec, dict):
+            return self._rebased_dict_spec(spec, base_dir)
         # Terrain's raster-dem source is a RasterDEMSource object, not a dict — an xyz `.tiles` list, no key.
+        return self._rebased_dem_spec(spec, base_dir)
+
+    def _rebased_dict_spec(self, spec: dict, base_dir: str) -> Any:
+        """Rebase the raster ``TileRoute`` dict spec (an xyz ``tiles`` list or a ``cog://`` ``url``).
+
+        Args:
+            spec: A MapLibre source spec as a ``dict``.
+            base_dir: The directory the page is written into, or opens from.
+
+        Returns:
+            A patched copy with its reference rebased, or the original dict when there is nothing to rebase.
+        """
+        if spec.get("type") != "raster":
+            return spec
+        if isinstance(spec.get("tiles"), list) and spec["tiles"]:
+            route, key, reference = "xyz", "tiles", str(spec["tiles"][0])
+        elif isinstance(spec.get("url"), str):
+            route, key, reference = "cog", "url", spec["url"]
+        else:
+            return spec
+        rebased = self._rebased_reference(route, reference, base_dir)
+        if rebased is None:
+            return spec
+        patched = dict(spec)
+        patched[key] = [rebased] if route == "xyz" else rebased
+        return patched
+
+    def _rebased_dem_spec(self, spec: Any, base_dir: str) -> Any:
+        """Rebase terrain's :class:`~maplibre.sources.RasterDEMSource` object (its own xyz ``tiles`` list, #631).
+
+        Args:
+            spec: The source object; only one carrying a non-empty ``tiles`` list is rebased.
+            base_dir: The directory the page is written into, or opens from.
+
+        Returns:
+            A deep-copied object with its ``tiles`` rebased, or the original when there is nothing to rebase.
+        """
         tiles = getattr(spec, "tiles", None)
-        if isinstance(tiles, list) and tiles:
-            rebased = self._rebased_reference("xyz", str(tiles[0]), base_dir)
-            if rebased is None:
-                return spec
-            patched = copy.deepcopy(spec)
-            patched.tiles = [rebased]
-            return patched
-        return spec
+        if not (isinstance(tiles, list) and tiles):
+            return spec
+        rebased = self._rebased_reference("xyz", str(tiles[0]), base_dir)
+        if rebased is None:
+            return spec
+        patched = copy.deepcopy(spec)
+        patched.tiles = [rebased]
+        return patched
 
     @staticmethod
     def _rebased_reference(route: str, reference: str, base_dir: str) -> str | None:
