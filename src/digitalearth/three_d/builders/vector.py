@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from digitalearth.base.bigdata import refuse_complex_polygons
+from digitalearth.base.crs import WEB_MERCATOR_WORLD, is_web_mercator
 from digitalearth.base.spec import Encoding, LayerSpec, Scale
 from digitalearth.base.triangulation import triangulate_surface
 from digitalearth.three_d.core.base import classified_scalars
@@ -36,7 +37,9 @@ VALUE = "value"
 FEATURE = "feature"
 
 
-def _polygon_parts(geom: Any) -> Iterator[tuple[np.ndarray, list[np.ndarray]]]:
+def _polygon_parts(
+    geom: Any, world: float | None = None
+) -> Iterator[tuple[np.ndarray, list[np.ndarray]]]:
     """Yield each polygon part as its exterior ring and its interior (hole) rings.
 
     Handles ``Polygon`` (one part) and ``MultiPolygon`` (one part per member), duck-typed on the public
@@ -46,6 +49,11 @@ def _polygon_parts(geom: Any) -> Iterator[tuple[np.ndarray, list[np.ndarray]]]:
 
     Args:
         geom: A shapely ``Polygon``/``MultiPolygon`` (read via its public attributes, never imported).
+        world: When set, clamp each ring's x/y into the ``±world`` square — the Web-Mercator world bound
+            (:data:`~digitalearth.base.crs.WEB_MERCATOR_WORLD`). A polygon edge at a pole reprojects to an
+            extreme finite value in EPSG:3857, which the mesh built from these coordinates would otherwise
+            carry straight into ``plotter.bounds`` and blow the scene framing out ~10x (#637). ``None``
+            (the default) leaves the coordinates untouched, for a non-Web-Mercator display CRS.
 
     Yields:
         ``(exterior, interiors)`` per part — the ``(M, 2)`` exterior ring and a (possibly empty) list of
@@ -65,6 +73,9 @@ def _polygon_parts(geom: Any) -> Iterator[tuple[np.ndarray, list[np.ndarray]]]:
         interiors = [
             np.asarray(ring.coords, dtype="float64") for ring in part.interiors
         ]
+        if world is not None:
+            exterior = np.clip(exterior, -world, world)
+            interiors = [np.clip(ring, -world, world) for ring in interiors]
         yield exterior, interiors
 
 
@@ -882,6 +893,9 @@ def draw_extruded_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
     geoms = gdf.geometry
     # Refuse a layer too complex to extrude without hanging, before the per-part loop below (#625).
     refuse_complex_polygons(geoms, caller="Scene3D.extruded_polygons()")
+    # A polygon edge at a pole reprojects to an extreme finite value in Web Mercator; clamp the reprojected
+    # rings into the world square so a prism built from them does not blow out the scene bounds (#637).
+    world = WEB_MERCATOR_WORLD if is_web_mercator(gdf.crs) else None
     heights = gdf[height].to_numpy() if isinstance(height, str) else None
     colours = gdf[column].to_numpy() if column else None
 
@@ -906,7 +920,7 @@ def draw_extruded_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
     prisms: list[pv.PolyData] = []
     for i, geom in enumerate(geoms):
         h = _finite_height(heights, height, i)
-        for exterior, interiors in _polygon_parts(geom):
+        for exterior, interiors in _polygon_parts(geom, world):
             # A solid footprint keeps the exact geometry it always had; a footprint with holes is carved
             # through (#199) rather than filled.
             prism = (
