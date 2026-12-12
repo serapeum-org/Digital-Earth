@@ -726,14 +726,22 @@ class TestTheTiledRasterRoutes:
             to_html has no page location, so it assumes the page opens from the working directory and expresses
             the reference relative to it — the absolute machine path save() strips must not survive here either.
         """
+        import re
+
         html = (
             WebMap()
             .field(dataset, tiles=TileRoute("xyz", tmp_path / "acc", zooms=(9, 9)))
             .to_html()
         )
-        assert "acc/{z}/{x}/{y}.png" in html, "the page must still address the pyramid"
-        assert tmp_path.as_posix() not in html, (
-            "an absolute path names the machine that made the page"
+        refs = re.findall(r'"tiles":\s*\[\s*"([^"]+)"', html)
+        assert refs, "the page must carry a tiled raster source"
+        ref = refs[0]
+        assert ref.endswith("acc/{z}/{x}/{y}.png"), ref
+        # Relative, never absolute: no POSIX root slash and no Windows drive letter — an absolute path would
+        # name the machine that made the page. (Substring checks fail on Linux, where the relative ``../tmp/...``
+        # legitimately contains the ``/tmp/...`` tail; assert the reference's own shape instead.)
+        assert not ref.startswith("/") and not re.match(r"^[A-Za-z]:", ref), (
+            f"the reference must be relative, not an absolute machine path: {ref!r}"
         )
 
     def test_cog_writes_a_cloud_optimized_geotiff_the_page_addresses(
