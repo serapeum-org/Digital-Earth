@@ -506,6 +506,49 @@ class TestTheInlineCeilingIsARefusal:
         assert m.layer_ids, "a tiled raster must still register its layer"
 
 
+class TestTileReferenceKeepsTheSubdirectory:
+    """#628 — the embedded tile reference must carry the destination's subdirectory, not just its basename."""
+
+    def test_xyz_reference_keeps_the_full_given_path(self):
+        """``TileRoute("xyz", "out/my_tiles")`` embeds ``out/my_tiles/{z}/{x}/{y}.png``, not ``my_tiles/...``."""
+        import pathlib
+
+        from digitalearth.base.spec import Bounds
+        from digitalearth.web.builders.raster import _tile_props
+
+        props = _tile_props(
+            "xyz",
+            pathlib.Path("out/my_tiles"),
+            bounds=Bounds(0.0, 0.0, 1.0, 1.0, crs=4326),
+            zooms=(0, 9),
+        )
+        assert props["tiles_url"] == "out/my_tiles/{z}/{x}/{y}.png"
+
+    def test_cog_reference_keeps_the_full_given_path(self):
+        """The COG route keeps the subdirectory too: ``cog://out/dem.tif``, not ``cog://dem.tif``."""
+        import pathlib
+
+        from digitalearth.base.spec import Bounds
+        from digitalearth.web.builders.raster import _tile_props
+
+        props = _tile_props(
+            "cog",
+            pathlib.Path("out/dem.tif"),
+            bounds=Bounds(0.0, 0.0, 1.0, 1.0, crs=4326),
+            zooms=None,
+        )
+        assert props["tiles_url"] == "cog://out/dem.tif"
+
+    def test_tile_directory_recovers_the_path_from_a_reference(self):
+        """_tile_directory is the inverse of _tile_reference: it recovers the destination, or None off-shape."""
+        from digitalearth.web.builders.raster import _tile_directory
+
+        assert _tile_directory("xyz", "out/t/{z}/{x}/{y}.png") == "out/t"
+        assert _tile_directory("cog", "cog://out/d.tif") == "out/d.tif"
+        assert _tile_directory("xyz", "not-a-tile-url") is None
+        assert _tile_directory("cog", "not-a-cog-url") is None
+
+
 class TestTheTiledRasterRoutes:
     """#189 — ``tiles=`` writes the pixels beside the page instead of inside it."""
 
@@ -513,6 +556,73 @@ class TestTheTiledRasterRoutes:
     def _need_engine(self):
         """Skip the class when the web extra is absent."""
         pytest.importorskip("maplibre")
+
+    def test_save_into_another_directory_rewrites_the_reference_relative_to_the_page(
+        self, dataset, tmp_path
+    ):
+        """A page saved into a different directory points at the tiles by a path relative to it (#628).
+
+        Args:
+            dataset: The shared pyramids raster fixture.
+            tmp_path: pytest's temporary directory.
+
+        Test scenario:
+            Tiles written to ``<tmp>/tiles`` and the page saved into ``<tmp>/pages`` are one directory apart,
+            so the saved page must address the pyramid as ``../tiles/{z}/{x}/{y}.png`` — relative to where the
+            page is, not where the build ran.
+        """
+        pages = tmp_path / "pages"
+        pages.mkdir()
+        scene = WebMap().field(
+            dataset, tiles=TileRoute("xyz", tmp_path / "tiles", zooms=(9, 9))
+        )
+        out = scene.save(pages / "m.html")
+        html = out.read_text(encoding="utf-8")
+        assert "../tiles/{z}/{x}/{y}.png" in html, [
+            line for line in html.splitlines() if "tiles" in line
+        ][:3]
+
+    def test_save_into_another_directory_rewrites_a_cog_reference(
+        self, dataset, tmp_path
+    ):
+        """The COG route is rebased onto the page's directory too, not just the XYZ route (#628).
+
+        Args:
+            dataset: The shared pyramids raster fixture.
+            tmp_path: pytest's temporary directory.
+
+        Test scenario:
+            A COG written to ``<tmp>/dem.tif`` and a page saved into ``<tmp>/pages`` are one directory apart,
+            so the saved page must address it as ``cog://../dem.tif``.
+        """
+        pages = tmp_path / "pages"
+        pages.mkdir()
+        scene = WebMap().field(dataset, tiles=TileRoute("cog", tmp_path / "dem.tif"))
+        out = scene.save(pages / "m.html")
+        html = out.read_text(encoding="utf-8")
+        assert "cog://../dem.tif" in html, [
+            line for line in html.splitlines() if "cog" in line
+        ][:3]
+
+    def test_save_leaves_a_remote_basemap_url_untouched(self, tmp_path):
+        """Only a local pyramid is rebased on save; a remote XYZ basemap URL survives unchanged (review H1).
+
+        Args:
+            tmp_path: pytest's temporary directory.
+
+        Test scenario:
+            A `.tiles(url)` basemap is a `type: "raster"` source whose template ends in `/{z}/{x}/{y}.png`,
+            the same shape as a local pyramid. Saving into another directory must not mistake the remote URL
+            for a local path and rewrite it (which would 404 every basemap tile and leak the project tree).
+        """
+        pages = tmp_path / "pages"
+        pages.mkdir()
+        url = "https://t.example.org/{z}/{x}/{y}.png"
+        out = WebMap().tiles(url).save(pages / "m.html")
+        html = out.read_text(encoding="utf-8")
+        assert url in html, [line for line in html.splitlines() if "example" in line][
+            :3
+        ]
 
     def test_an_unknown_route_is_refused_by_name(self, dataset, tmp_path):
         """A misspelled route must not fall back to inlining a raster the caller asked to tile.
@@ -576,7 +686,9 @@ class TestTheTiledRasterRoutes:
         )
         spec = m._renderer.drawn[m._last_layer_id].source_spec
         assert spec["type"] == "raster", spec
-        assert spec["tiles"] == ["acc/{z}/{x}/{y}.png"], spec
+        assert spec["tiles"] == [
+            f"{(tmp_path / 'acc').as_posix()}/{{z}}/{{x}}/{{y}}.png"
+        ], spec
         written = sorted((tmp_path / "acc").rglob("*.png"))
         assert written, "the route has to leave a pyramid behind"
         tile = mpimage.imread(io.BytesIO(written[0].read_bytes()))
@@ -603,6 +715,27 @@ class TestTheTiledRasterRoutes:
             "an absolute path names the machine that made the page"
         )
 
+    def test_to_html_carries_no_local_path_into_the_page(self, dataset, tmp_path):
+        """to_html is a shareable artifact too: an absolute tiles destination must not leak into it (review M1).
+
+        Args:
+            dataset: The shared pyramids raster fixture.
+            tmp_path: pytest's temporary directory, whose own name must not reach the returned HTML.
+
+        Test scenario:
+            to_html has no page location, so it assumes the page opens from the working directory and expresses
+            the reference relative to it — the absolute machine path save() strips must not survive here either.
+        """
+        html = (
+            WebMap()
+            .field(dataset, tiles=TileRoute("xyz", tmp_path / "acc", zooms=(9, 9)))
+            .to_html()
+        )
+        assert "acc/{z}/{x}/{y}.png" in html, "the page must still address the pyramid"
+        assert tmp_path.as_posix() not in html, (
+            "an absolute path names the machine that made the page"
+        )
+
     def test_cog_writes_a_cloud_optimized_geotiff_the_page_addresses(
         self, dataset, tmp_path
     ):
@@ -616,7 +749,7 @@ class TestTheTiledRasterRoutes:
 
         m = WebMap().field(dataset, tiles=TileRoute("cog", tmp_path / "acc.tif"))
         spec = m._renderer.drawn[m._last_layer_id].source_spec
-        assert spec["url"] == "cog://acc.tif", spec
+        assert spec["url"] == f"cog://{(tmp_path / 'acc.tif').as_posix()}", spec
         assert Dataset.read_file(str(tmp_path / "acc.tif")).cog.is_cog, (
             "must be a real COG"
         )
@@ -749,7 +882,9 @@ class TestTheTiledRasterRoutes:
             json.loads(json.dumps(built.figure_spec.to_dict()))
         )
         drawn = WebMap()._renderer.draw_layer(reloaded, "acc")
-        assert drawn.source_spec["tiles"] == ["acc/{z}/{x}/{y}.png"], drawn.source_spec
+        assert drawn.source_spec["tiles"] == [
+            f"{(tmp_path / 'acc').as_posix()}/{{z}}/{{x}}/{{y}}.png"
+        ], drawn.source_spec
 
     def test_a_description_recording_no_extent_is_still_drawn(self):
         """A description is the other way in, and one written without an extent has to draw without it.
@@ -934,7 +1069,9 @@ class TestTheTiledRasterRoutes:
             json.loads(json.dumps(built.figure_spec.to_dict()))
         )
         drawn = WebMap()._renderer.draw_layer(reloaded, "acc")
-        assert drawn.source_spec["tiles"] == ["acc/{z}/{x}/{y}.png"], drawn.source_spec
+        assert drawn.source_spec["tiles"] == [
+            f"{(tmp_path / 'acc').as_posix()}/{{z}}/{{x}}/{{y}}.png"
+        ], drawn.source_spec
 
     def test_a_tiled_raster_can_still_be_restyled(self, dataset, tmp_path):
         """Recording no source must not make the layer unreplaceable, which is the other half of the fix.
@@ -957,7 +1094,9 @@ class TestTheTiledRasterRoutes:
         m.replace_layer(with_fields(m.get_layer("acc"), group="regrouped"))
         assert m.get_layer("acc").group == "regrouped", m.get_layer("acc")
         spec = m._renderer.drawn["acc"].source_spec
-        assert spec["tiles"] == ["acc/{z}/{x}/{y}.png"], spec
+        assert spec["tiles"] == [
+            f"{(tmp_path / 'acc').as_posix()}/{{z}}/{{x}}/{{y}}.png"
+        ], spec
 
     def test_a_declined_tiled_layer_is_not_the_maps_last_layer(
         self, dataset, tmp_path, monkeypatch

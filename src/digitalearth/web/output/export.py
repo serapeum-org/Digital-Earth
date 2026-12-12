@@ -179,6 +179,10 @@ class ExportMixin(_MixinBase):
     ) -> str:
         """Return the map as a standalone HTML string.
 
+        The string has no location on disk, so a tiled-raster (``TileRoute``) reference is expressed relative to
+        the working directory the page is assumed to open from — never as an absolute machine path. :meth:`save`,
+        which does know the page's directory, rebases relative to that instead.
+
         Args:
             title: HTML document title.
             offline: When True, inline the ``maplibre-gl`` JS/CSS so the page needs no network (best-effort).
@@ -190,7 +194,9 @@ class ExportMixin(_MixinBase):
         Raises:
             ImportError: when the ``web`` extra is not installed.
         """
-        html = self._build_map_widget().to_html(title=title, **kwargs)
+        # to_html has no page location on disk, so it assumes the page opens from the working directory and
+        # expresses a tiled reference relative to it — never an absolute machine path (#628, review M1).
+        html = self._build_map_widget(base_dir=".").to_html(title=title, **kwargs)
         return self._inline_offline_assets(html) if offline else html
 
     @staticmethod
