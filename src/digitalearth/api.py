@@ -493,22 +493,24 @@ def _reject_unsupported(backend: str, **passed: Any) -> None:
 def _reject_scene_option(
     backend: str, *, off_screen: bool | None, inline: str | None
 ) -> None:
-    """Refuse a per-call scene kwarg a backend cannot honour — ``off_screen`` is 3-D-only, ``inline`` web-only.
+    """Refuse a per-call scene kwarg a backend cannot honour — ``off_screen`` is 3-D-only, ``inline`` web/interactive.
 
     These are scene-construction settings (#583), not draw capabilities, so they are checked here rather than
     through :func:`_reject_unsupported`. ``None`` asks for nothing and is accepted on every backend; a
-    non-``None`` value is honoured only by its one backend and refused by name elsewhere, mirroring that
-    function's message so a caller learns which backend to pick.
+    non-``None`` value is honoured only by the backend(s) that implement it and refused by name elsewhere,
+    mirroring that function's message so a caller learns which backend to pick. ``inline=`` is honoured by both
+    ``backend="web"`` (#583) and ``backend="interactive"`` (#634).
 
     Args:
         backend: The canonical backend name ``quickmap`` resolved.
         off_screen: The per-call ``off_screen=`` (honoured by ``backend="3d"``), or ``None``.
-        inline: The per-call ``inline=`` (honoured by ``backend="web"``), or ``None``.
+        inline: The per-call ``inline=`` (honoured by ``backend="web"`` and ``backend="interactive"``), or
+            ``None``.
 
     Raises:
-        CapabilityError: when ``off_screen`` is set on a non-3-D backend, or ``inline`` on a non-web one, or
-            when ``off_screen`` is set to something other than a ``bool`` (validated here for parity with
-            ``inline``, which ``WebMap`` validates at construction).
+        CapabilityError: when ``off_screen`` is set on a non-3-D backend, or ``inline`` on a backend other than
+            web/interactive, or when ``off_screen`` is set to something other than a ``bool`` (validated here
+            for parity with ``inline``, which the tier validates at construction).
 
     Examples:
         - ``inline=`` means nothing to the static tier, and saying so beats silently ignoring it:
@@ -538,10 +540,10 @@ def _reject_scene_option(
         raise CapabilityError(
             f"off_screen must be True, False or None; got {off_screen!r}"
         )
-    if inline is not None and backend != "web":
+    if inline is not None and backend not in ("web", "interactive"):
         raise CapabilityError(
-            f"inline= is not supported by backend={backend!r}; it is honoured by backend='web' — "
-            "drop the argument, or pick that backend"
+            f"inline= is not supported by backend={backend!r}; it is honoured by backend='web' and "
+            "'interactive' — drop the argument, or pick one of those"
         )
 
 
@@ -558,7 +560,8 @@ def _reject_scene_kw_conflict(
     Args:
         scene_kw: The caller's scene-construction mapping, or ``None``.
         off_screen: The first-class ``off_screen=`` (honoured by ``backend="3d"``), or ``None``.
-        inline: The first-class ``inline=`` (honoured by ``backend="web"``), or ``None``.
+        inline: The first-class ``inline=`` (honoured by ``backend="web"`` and ``backend="interactive"``), or
+            ``None``.
 
     Raises:
         CapabilityError: when a non-``None`` first-class value names a key also present in ``scene_kw``.
@@ -1299,10 +1302,12 @@ def quickmap(
             this call. Refused on any other backend. Equivalent to ``scene_kw={"off_screen": …}``, promoted so
             a seam-only caller can pass it as a plain keyword — giving it **both** ways at once is refused rather
             than one silently winning.
-        inline: First-class ``backend="web"`` setting (#583): how the map renders inline —
-            ``"static"`` serves the self-contained HTML map (no widget manager needed), ``"widget"`` the live
-            widget, ``"auto"`` decides per the stack. ``None`` (default) follows the ``web.inline`` option.
-            Refused on any other backend.
+        inline: First-class setting honoured by ``backend="web"`` (#583) and ``backend="interactive"`` (#634):
+            how the map renders inline — ``"static"`` serves a self-contained HTML map (no live widget/kernel
+            needed, so a saved/exported notebook still renders), ``"widget"`` the live widget, ``"auto"``
+            decides per the stack (``"auto"`` resolves to ``"widget"`` on the interactive tier). ``None``
+            (default) follows that tier's ``inline`` option (``web.inline`` / ``interactive.inline``). Refused
+            on ``backend="static"`` and ``backend="3d"``.
         **kwargs: Forwarded to the underlying draw method (e.g. ``cmap``, ``levels``, ``column``;
             ``z_exaggeration``/``height``/``size`` for ``backend="3d"``). ``column`` names a **polygon**
             fill on ``backend="static"``: point input there is a ``Map.points``, which sizes markers
@@ -1416,6 +1421,7 @@ def quickmap(
             basemap=basemap,
             coastlines=coastlines,
             colorbar=colorbar,
+            inline=inline,
             **kwargs,
         )
     if backend == "web":
@@ -1804,6 +1810,7 @@ def _quickmap_interactive(
     basemap: bool | str | Any,
     coastlines: bool,
     colorbar: bool = True,
+    inline: str | None = None,
     **kwargs,
 ) -> Any:
     """Build a finished ``InteractiveMap`` from ``data`` (the ``backend="interactive"`` path, DX.1).
@@ -1832,6 +1839,10 @@ def _quickmap_interactive(
             to the builder's option, so the key is recorded on the layer it explains either way — and so a
             categorical fill, which Bokeh draws no colorbar for, is keyed by its legend instead of not at
             all.
+        inline: Per-call inline-display mode forwarded to ``InteractiveMap`` (#634): ``"static"`` renders the
+            inline cell as a self-contained HTML page (so a saved/exported notebook renders without a live
+            kernel), ``"widget"``/``"auto"`` keep the live-widget path, and ``None`` (default) follows the
+            ``interactive.inline`` package option.
         **kwargs: Forwarded to the chosen builder (e.g. ``cmap``, ``column``).
 
     Returns:
@@ -1844,7 +1855,7 @@ def _quickmap_interactive(
     """
     from digitalearth.interactive import InteractiveMap
 
-    scene = _scene_of(InteractiveMap, scene_kw, crs=crs)
+    scene = _scene_of(InteractiveMap, scene_kw, crs=crs, inline=inline)
     # Undrawable (null or empty) geometry rows crash geoviews at render time (its `geom_length` reads
     # `geom_type` off `None`), so drop them before the handoff — a collection of uniform geometries plus some
     # undrawable rows then draws as its real family rather than reading as "mixed" and crashing on display (#624).

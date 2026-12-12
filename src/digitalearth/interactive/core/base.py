@@ -537,6 +537,7 @@ class InteractiveMapBase:
         title: str = "",
         strict: bool = False,
         big_data_threshold: int = DEFAULT_BIG_DATA_THRESHOLD,
+        inline: str | None = None,
     ):
         """Set up an empty map: display CRS, Bokeh frame, and the two tier-wide policies.
 
@@ -562,6 +563,11 @@ class InteractiveMapBase:
             big_data_threshold: Row/face count above which a vector builder auto-routes through
                 Datashader (#250). Every big-data builder takes a per-call override of the same
                 name that falls back to this value.
+            inline: Per-instance inline-display mode (#634), mirroring the web tier's ``inline=`` (#583):
+                ``"static"`` renders the inline cell as a self-contained HTML page (the path :meth:`save`
+                uses) so a saved/exported notebook renders without a live kernel; ``"widget"``/``"auto"``
+                keep the live-widget path. ``None`` (default) follows the ``interactive.inline`` package
+                option. Consulted by :meth:`_resolve_inline_mode` at repr time.
         """
         self.crs = crs
         self.width = width
@@ -570,6 +576,17 @@ class InteractiveMapBase:
         self.strict = strict
         # Big-data cutoff (#250): the map-wide default every builder's per-call override falls back to.
         self.big_data_threshold = big_data_threshold
+        # A per-instance `interactive.inline` override (#634): "widget"/"static"/"auto" set for this map
+        # only, or None to follow the package option. Consulted by `_resolve_inline_mode` at repr time.
+        if inline is not None:
+            # Reuse the option's own validator so the accepted vocabulary has one source (mirrors web L2).
+            from digitalearth.base.options import _valid_interactive_inline
+
+            if not _valid_interactive_inline(inline):
+                raise ValueError(
+                    f"inline must be 'widget', 'static', 'auto' or None; got {inline!r}"
+                )
+        self._inline = inline
         # Stored privately: the public name `tiles` is the DecorationMixin builder method.
         self._tiles_provider = tiles
         self.title = title
@@ -2476,6 +2493,15 @@ class InteractiveMapBase:
                 # signal masks a genuinely unrenderable non-empty map — so answer the empty case here and
                 # let a real SkipRendering propagate and be seen.
                 return {}
+            if self._resolve_inline_mode() == "static":
+                # Static mode (#634): emit the self-contained page `save()` produces (holoviews.save's
+                # CDN-embedding HTML path), not the comm-handshake-only components() payload — so a notebook
+                # saved/exported without a live front-end (nbconvert --execute) still renders the map. Load
+                # the bokeh backend first (as the widget branch does): hv.save serialises through the current
+                # backend, so a session left on another one (matplotlib) would otherwise fail; the finally
+                # below restores the prior backend.
+                hv.extension("bokeh")
+                return {"text/html": self._static_inline_html(obj, hv)}, {}
             # Put BokehJS on the page; the components payload below carries no loader of its own, so without
             # this the cell renders blank in a session that has not otherwise loaded the engine.
             hv.extension("bokeh")
@@ -2484,3 +2510,46 @@ class InteractiveMapBase:
             return {}
         finally:
             Store.current_backend = previous_backend
+
+    def _resolve_inline_mode(self) -> str:
+        """Resolve this map's inline mode to ``"widget"`` or ``"static"`` for the repr (#634).
+
+        A per-instance ``inline=`` override (``self._inline``) wins when set; otherwise the
+        ``interactive.inline`` package option is read. Only ``"static"`` switches to the self-contained HTML
+        render — ``"widget"`` and ``"auto"`` both keep today's live-widget path, because this tier has no
+        broken-stack detector (unlike the web tier's doctor) and #634 changes only the opt-in ``"static"``
+        choice, never the default.
+
+        Returns:
+            ``"static"`` when the resolved mode is ``"static"``, else ``"widget"``.
+        """
+        from digitalearth.base.options import get_option
+
+        mode = (
+            self._inline
+            if self._inline is not None
+            else get_option("interactive.inline")
+        )
+        return "static" if mode == "static" else "widget"
+
+    def _static_inline_html(self, obj: Any, hv: Any) -> str:
+        """Render ``obj`` to a self-contained HTML page, the same way :meth:`save` writes an ``.html`` file.
+
+        Routes the rendered HoloViews object through :func:`holoviews.save` (``fmt="html"``, the Bokeh
+        backend, its default ``resources="cdn"``) into an in-memory buffer, so the returned string is the
+        standalone page — BokehJS referenced from the CDN — that a saved/exported notebook cell can render with
+        no live kernel. This is the static-inline counterpart of ``save(path.html)``; it carries a real
+        ``cdn.bokeh.org`` reference, unlike the live path's comm-handshake ``components()`` payload (#634).
+
+        Args:
+            obj: The composed HoloViews object from :meth:`render`.
+            hv: The imported ``holoviews`` module (passed in so the caller's single import is reused).
+
+        Returns:
+            The complete standalone HTML document as a string.
+        """
+        import io
+
+        buffer = io.StringIO()
+        hv.save(obj, buffer, fmt="html", backend="bokeh")
+        return buffer.getvalue()
