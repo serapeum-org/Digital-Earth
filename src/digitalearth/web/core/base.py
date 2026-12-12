@@ -20,6 +20,7 @@ The engine import is **lazy**: ``import digitalearth.web`` works without the ``w
 calling a builder/render method raises an actionable ``ImportError`` (``pip install 'digitalearth[web]'``).
 """
 
+import copy
 import math
 import os
 import pathlib
@@ -3310,14 +3311,16 @@ class WebMapBase:
             widget.add_layer(extra)
 
     def _rebased_source_spec(self, built: Any) -> Any:
-        """``built.source_spec``, with a tiled raster's reference rebased onto the page's directory (#628).
+        """``built.source_spec``, with a tiled source's reference rebased onto the page's directory (#628, #631).
 
-        A tiled raster records its reference relative to where the pyramid was written, which an inline cell and
+        A tiled source records its reference relative to where the pyramid was written, which an inline cell and
         a page saved into that directory resolve as-is. When :meth:`save` is writing the page into a *different*
         directory, it sets ``self._tile_base_dir``; the destination is recovered from the recorded reference
-        and re-expressed relative to that directory, so the saved page still points at the pyramid. Every other
-        source, and every build with no ``base_dir``, is returned untouched. The recorded spec is never
-        mutated — a copy is returned — so the next build re-reads the original.
+        and re-expressed relative to that directory, so the saved page still points at the pyramid. Two tiled
+        source shapes are rebased: the raster ``TileRoute`` route's ``dict`` spec (an xyz ``tiles`` list or a
+        ``cog://`` ``url``), and terrain's :class:`~maplibre.sources.RasterDEMSource` object (its own xyz
+        ``tiles`` list, #631). Every other source, and every build with no ``base_dir``, is returned untouched.
+        The recorded spec is never mutated — a copy is returned — so the next build re-reads the original.
 
         Args:
             built: The :class:`~digitalearth.web.render.renderer.DrawnLayer` about to be added to the widget.
@@ -3326,39 +3329,91 @@ class WebMapBase:
             The source spec to hand MapLibre: the original when nothing to rebase, else a patched copy.
         """
         base_dir = getattr(self, "_tile_base_dir", None)
+        if base_dir is None:
+            return built.source_spec
         spec = built.source_spec
-        if (
-            base_dir is None
-            or not isinstance(spec, dict)
-            or spec.get("type") != "raster"
-        ):
+        if isinstance(spec, dict):
+            return self._rebased_dict_spec(spec, base_dir)
+        # Terrain's raster-dem source is a RasterDEMSource object, not a dict — an xyz `.tiles` list, no key.
+        return self._rebased_dem_spec(spec, base_dir)
+
+    def _rebased_dict_spec(self, spec: dict, base_dir: str) -> Any:
+        """Rebase the raster ``TileRoute`` dict spec (an xyz ``tiles`` list or a ``cog://`` ``url``).
+
+        Args:
+            spec: A MapLibre source spec as a ``dict``.
+            base_dir: The directory the page is written into, or opens from.
+
+        Returns:
+            A patched copy with its reference rebased, or the original dict when there is nothing to rebase.
+        """
+        if spec.get("type") != "raster":
             return spec
         if isinstance(spec.get("tiles"), list) and spec["tiles"]:
-            route, reference, key = "xyz", str(spec["tiles"][0]), "tiles"
-            if "://" in reference:
-                # A remote XYZ basemap (``tiles(url)`` / ``basemap(...)``) has the same
-                # ``/{z}/{x}/{y}.png`` shape as a local pyramid; a local path never carries a URL
-                # scheme, so a reference with one is remote and must be left exactly as given (#628, review H1).
-                return spec
+            route, key, reference = "xyz", "tiles", str(spec["tiles"][0])
         elif isinstance(spec.get("url"), str):
-            route, reference, key = "cog", spec["url"], "url"
+            route, key, reference = "cog", "url", spec["url"]
         else:
             return spec
+        rebased = self._rebased_reference(route, reference, base_dir)
+        if rebased is None:
+            return spec
+        patched = dict(spec)
+        patched[key] = [rebased] if route == "xyz" else rebased
+        return patched
+
+    def _rebased_dem_spec(self, spec: Any, base_dir: str) -> Any:
+        """Rebase terrain's :class:`~maplibre.sources.RasterDEMSource` object (its own xyz ``tiles`` list, #631).
+
+        Args:
+            spec: The source object; only one carrying a non-empty ``tiles`` list is rebased.
+            base_dir: The directory the page is written into, or opens from.
+
+        Returns:
+            A deep-copied object with its ``tiles`` rebased, or the original when there is nothing to rebase.
+        """
+        tiles = getattr(spec, "tiles", None)
+        if not (isinstance(tiles, list) and tiles):
+            return spec
+        rebased = self._rebased_reference("xyz", str(tiles[0]), base_dir)
+        if rebased is None:
+            return spec
+        patched = copy.deepcopy(spec)
+        patched.tiles = [rebased]
+        return patched
+
+    @staticmethod
+    def _rebased_reference(route: str, reference: str, base_dir: str) -> str | None:
+        """A tiled reference re-expressed relative to `base_dir`, or `None` to leave it exactly as given.
+
+        `None` means the reference is not a local pyramid to rebase: a remote xyz URL (a `tiles(url)` /
+        `basemap(...)` basemap, or the default terrain template — told apart by its URL scheme), a reference
+        that does not round-trip back to a directory, or a page and pyramid on different Windows drives.
+
+        Args:
+            route: `"xyz"` (a `/{z}/{x}/{y}.png` template) or `"cog"` (a `cog://` reference).
+            reference: The reference recorded in the source spec.
+            base_dir: The directory the page is written into, or opens from.
+
+        Returns:
+            The rebased reference, or `None` when it must be left unchanged.
+        """
         from digitalearth.web.builders.raster import _tile_directory, _tile_reference
 
+        if route == "xyz" and "://" in reference:
+            # A remote xyz URL has the same `/{z}/{x}/{y}.png` shape as a local pyramid; a local path never
+            # carries a URL scheme, so a reference with one is remote and must be left as given (review H1).
+            return None
         directory = _tile_directory(route, reference)
         if directory is None:
-            return spec
+            return None
         try:
             relative = os.path.relpath(
                 os.path.abspath(directory), os.path.abspath(base_dir)
             )
         except ValueError:
-            return spec  # a different drive on Windows — no relative path exists
-        rebased = _tile_reference(route, pathlib.PurePath(relative).as_posix())
-        patched = dict(spec)
-        patched[key] = [rebased] if route == "xyz" else rebased
-        return patched
+            return None  # a different drive on Windows — no relative path exists
+        return _tile_reference(route, pathlib.PurePath(relative).as_posix())
 
     @staticmethod
     def _collect_deck(

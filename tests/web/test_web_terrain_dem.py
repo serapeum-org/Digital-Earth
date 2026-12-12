@@ -83,6 +83,30 @@ class TestATileTemplateStillWorks:
         assert source.tiles == [_DEFAULT_TERRAIN_TILES], source.tiles
         assert terrain[1] == 1.0, terrain
 
+    def test_save_leaves_a_remote_terrain_template_untouched(self, tmp_path):
+        """Only a local DEM pyramid is rebased on save; a remote terrain URL survives unchanged (#631).
+
+        Args:
+            tmp_path: pytest's temporary directory.
+
+        Test scenario:
+            A remote terrain template is a `raster-dem` source whose tiles end in `/{z}/{x}/{y}.png`, the same
+            shape as a local pyramid. Saving into another directory must not mistake the URL for a local path
+            and rebase it — the terrain analogue of the raster remote-basemap guard.
+        """
+        pages = tmp_path / "pages"
+        pages.mkdir()
+        template = "https://tiles.example/terrain/{z}/{x}/{y}.png"
+        page = (
+            WebMap()
+            .terrain_tiles(template)
+            .save(str(pages / "t.html"))
+            .read_text("utf-8")
+        )
+        assert template in page, [
+            line for line in page.splitlines() if "example" in line
+        ][:3]
+
 
 class TestAPyramidsDemIsEncodedHere:
     """DE-28 — ``terrain_tiles(dem)`` encodes the DEM rather than telling the caller to do it."""
@@ -100,7 +124,9 @@ class TestAPyramidsDemIsEncodedHere:
 
         m = WebMap().terrain_tiles(dataset, tiles_path=tmp_path / "dem", zooms=(0, 5))
         source, _ = _recorded_terrain(m)
-        assert source.tiles == ["dem/{z}/{x}/{y}.png"], source.tiles
+        assert source.tiles == [
+            f"{(tmp_path / 'dem').as_posix()}/{{z}}/{{x}}/{{y}}.png"
+        ], source.tiles
         written = sorted((tmp_path / "dem").rglob("*.png"))
         assert written, "the DEM was not encoded to tiles"
         tile = mpimage.imread(io.BytesIO(written[0].read_bytes()))
@@ -153,6 +179,57 @@ class TestAPyramidsDemIsEncodedHere:
         assert "dem/{z}/{x}/{y}.png" in page, (
             "the page must address the pyramid it sits beside"
         )
+        assert str(tmp_path) not in page, (
+            "an absolute path names the machine that made the page"
+        )
+
+    def test_a_tiles_path_subdirectory_is_kept_in_the_reference(
+        self, dataset, tmp_path
+    ):
+        """A `tiles_path` with a subdirectory must survive in the embedded reference, not collapse to its name.
+
+        Args:
+            dataset: The shared pyramids raster fixture, read as an elevation band.
+            tmp_path: pytest's temporary directory, where the pyramid is written.
+
+        Test scenario:
+            `terrain_tiles(dem, tiles_path="out/dem")` writes the pyramid under `out/dem/` but previously
+            embedded `dem/{z}/{x}/{y}.png` (the basename), so any page not inside `out/` 404ed every tile
+            (#631). The reference must carry the destination as given, `out/dem` included.
+        """
+        dest = tmp_path / "out" / "dem"
+        m = WebMap().terrain_tiles(dataset, tiles_path=dest, zooms=(0, 0))
+        source, _ = _recorded_terrain(m)
+        assert source.tiles == [f"{dest.as_posix()}/{{z}}/{{x}}/{{y}}.png"], (
+            source.tiles
+        )
+        assert sorted(dest.rglob("*.png")), "the DEM was not encoded to tiles"
+
+    def test_save_into_another_directory_rebases_the_terrain_reference(
+        self, dataset, tmp_path
+    ):
+        """Saving the page into another directory re-expresses the DEM reference relative to the page (#631).
+
+        Args:
+            dataset: The shared pyramids raster fixture.
+            tmp_path: pytest's temporary directory.
+
+        Test scenario:
+            The terrain source is a `raster-dem` source, which `_rebased_source_spec` must rebase just as it
+            does the raster `TileRoute` route: a pyramid under `<tmp>/dem` and a page saved into `<tmp>/pages`
+            are one directory apart, so the saved page must address it as `../dem/{z}/{x}/{y}.png`.
+        """
+        pages = tmp_path / "pages"
+        pages.mkdir()
+        page = (
+            WebMap()
+            .terrain_tiles(dataset, tiles_path=tmp_path / "dem", zooms=(0, 0))
+            .save(str(pages / "terrain.html"))
+            .read_text("utf-8")
+        )
+        assert "../dem/{z}/{x}/{y}.png" in page, [
+            line for line in page.splitlines() if "dem" in line
+        ][:3]
         assert str(tmp_path) not in page, (
             "an absolute path names the machine that made the page"
         )
