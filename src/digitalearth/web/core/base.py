@@ -3546,7 +3546,9 @@ class WebMapBase:
         Raises:
             ImportError: when the ``web`` extra is not installed.
         """
-        widget = self._build_map_widget()
+        # The inline notebook page (and the static-HTML _repr_mimebundle_ built from it) opens from the working
+        # directory, so a tiled reference is expressed relative to it — not as an absolute path (#628, review M1).
+        widget = self._build_map_widget(base_dir=".")
         self._widget = widget
         wrap = getattr(self, "_wrap_temporal", None)
         if wrap is not None and self._temporal is not None:

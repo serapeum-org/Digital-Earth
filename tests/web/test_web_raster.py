@@ -620,7 +620,9 @@ class TestTheTiledRasterRoutes:
         url = "https://t.example.org/{z}/{x}/{y}.png"
         out = WebMap().tiles(url).save(pages / "m.html")
         html = out.read_text(encoding="utf-8")
-        assert url in html, [line for line in html.splitlines() if "example" in line][:3]
+        assert url in html, [line for line in html.splitlines() if "example" in line][
+            :3
+        ]
 
     def test_an_unknown_route_is_refused_by_name(self, dataset, tmp_path):
         """A misspelled route must not fall back to inlining a raster the caller asked to tile.
@@ -710,6 +712,27 @@ class TestTheTiledRasterRoutes:
             "the page must address the pyramid it sits beside"
         )
         assert str(tmp_path) not in page, (
+            "an absolute path names the machine that made the page"
+        )
+
+    def test_to_html_carries_no_local_path_into_the_page(self, dataset, tmp_path):
+        """to_html is a shareable artifact too: an absolute tiles destination must not leak into it (review M1).
+
+        Args:
+            dataset: The shared pyramids raster fixture.
+            tmp_path: pytest's temporary directory, whose own name must not reach the returned HTML.
+
+        Test scenario:
+            to_html has no page location, so it assumes the page opens from the working directory and expresses
+            the reference relative to it — the absolute machine path save() strips must not survive here either.
+        """
+        html = (
+            WebMap()
+            .field(dataset, tiles=TileRoute("xyz", tmp_path / "acc", zooms=(9, 9)))
+            .to_html()
+        )
+        assert "acc/{z}/{x}/{y}.png" in html, "the page must still address the pyramid"
+        assert tmp_path.as_posix() not in html, (
             "an absolute path names the machine that made the page"
         )
 
