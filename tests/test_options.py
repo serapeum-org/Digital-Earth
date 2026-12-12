@@ -44,6 +44,24 @@ def test_set_option_rejects_an_invalid_value():
         digitalearth.set_option("three_d.off_screen", "sometimes")
 
 
+def test_interactive_inline_defaults_to_auto():
+    """The interactive tier's inline option ships as ``"auto"``, mirroring ``web.inline`` (#634)."""
+    assert digitalearth.get_option("interactive.inline") == "auto"
+
+
+@pytest.mark.parametrize("value", ["widget", "static", "auto"])
+def test_interactive_inline_round_trips_each_valid_value(value):
+    """``interactive.inline`` accepts the same vocabulary as ``web.inline`` (#634)."""
+    digitalearth.set_option("interactive.inline", value)
+    assert digitalearth.get_option("interactive.inline") == value
+
+
+def test_interactive_inline_rejects_an_invalid_value():
+    """A value outside ``widget``/``static``/``auto`` for the interactive inline option is refused (#634)."""
+    with pytest.raises(ValueError, match="interactive.inline"):
+        digitalearth.set_option("interactive.inline", "nonsense")
+
+
 class TestEnvironmentDefaults:
     """An environment variable seeds an option's default without importing digitalearth (#583)."""
 
@@ -104,3 +122,11 @@ class TestEnvironmentDefaults:
         monkeypatch.delenv("DIGITALEARTH_WEB_INLINE", raising=False)
         _reset_options()
         assert digitalearth.get_option("web.inline") == "auto"
+
+    def test_env_var_seeds_the_interactive_inline_option(self, monkeypatch):
+        """DIGITALEARTH_INTERACTIVE_INLINE seeds interactive.inline, as the web option's var does (#634)."""
+        from digitalearth.base.options import _reset_options
+
+        monkeypatch.setenv("DIGITALEARTH_INTERACTIVE_INLINE", "static")
+        _reset_options()
+        assert digitalearth.get_option("interactive.inline") == "static"

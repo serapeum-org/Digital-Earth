@@ -60,12 +60,26 @@ def _valid_web_inline(value: Any) -> bool:
     return value in ("widget", "static", "auto")
 
 
+def _valid_interactive_inline(value: Any) -> bool:
+    """Whether ``value`` is an accepted ``interactive.inline`` setting (``"widget"``, ``"static"`` or ``"auto"``).
+
+    The interactive tier honours the same ``inline=`` vocabulary as the web tier (#634); only ``"static"``
+    changes behaviour (a self-contained HTML render), while ``"widget"``/``"auto"`` keep the live-widget path.
+    """
+    return value in ("widget", "static", "auto")
+
+
 #: Each option's validator, default, and a remedy phrase naming its accepted values (for the invalid-value
 #: error). The dotted name is the public key; a new option is one row here plus the tier code that reads it —
 #: no new top-level function.
 _REGISTRY: dict[str, tuple[Callable[[Any], bool], Any, str]] = {
     "three_d.off_screen": (_valid_off_screen, "auto", "True, False or 'auto'"),
     "web.inline": (_valid_web_inline, "auto", "'widget', 'static' or 'auto'"),
+    "interactive.inline": (
+        _valid_interactive_inline,
+        "auto",
+        "'widget', 'static' or 'auto'",
+    ),
 }
 
 
@@ -150,10 +164,10 @@ def set_option(name: str, value: Any) -> None:
         - An unknown option is refused, naming what is available:
             ```python
             >>> import digitalearth
-            >>> digitalearth.set_option("three_d.nope", True)
+            >>> digitalearth.set_option("three_d.nope", True)  # doctest: +ELLIPSIS
             Traceback (most recent call last):
                 ...
-            ValueError: 'three_d.nope' is not a digitalearth option; known options: three_d.off_screen, web.inline
+            ValueError: 'three_d.nope' is not a digitalearth option; known options: ...
 
             ```
     """
