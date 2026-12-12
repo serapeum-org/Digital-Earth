@@ -3298,7 +3298,7 @@ class WebMapBase:
             self._collect_deck(widget, [built.layer], deck, anchor)
             return
         if built.source_id is not None:
-            widget.add_source(built.source_id, built.source_spec)
+            widget.add_source(built.source_id, self._rebased_source_spec(built))
         if built.route == TERRAIN_ROUTE:
             # Terrain is not a style layer: MapLibre takes the source and a `setTerrain` call. Hiding it
             # therefore means not making that call at all, which leaves the map flat rather than half-draped.
@@ -3308,6 +3308,57 @@ class WebMapBase:
         widget.add_layer(built.layer)
         for extra in built.extra_layers:
             widget.add_layer(extra)
+
+    def _rebased_source_spec(self, built: Any) -> Any:
+        """``built.source_spec``, with a tiled raster's reference rebased onto the page's directory (#628).
+
+        A tiled raster records its reference relative to where the pyramid was written, which an inline cell and
+        a page saved into that directory resolve as-is. When :meth:`save` is writing the page into a *different*
+        directory, it sets ``self._tile_base_dir``; the destination is recovered from the recorded reference
+        and re-expressed relative to that directory, so the saved page still points at the pyramid. Every other
+        source, and every build with no ``base_dir``, is returned untouched. The recorded spec is never
+        mutated — a copy is returned — so the next build re-reads the original.
+
+        Args:
+            built: The :class:`~digitalearth.web.render.renderer.DrawnLayer` about to be added to the widget.
+
+        Returns:
+            The source spec to hand MapLibre: the original when nothing to rebase, else a patched copy.
+        """
+        base_dir = getattr(self, "_tile_base_dir", None)
+        spec = built.source_spec
+        if (
+            base_dir is None
+            or not isinstance(spec, dict)
+            or spec.get("type") != "raster"
+        ):
+            return spec
+        if isinstance(spec.get("tiles"), list) and spec["tiles"]:
+            route, reference, key = "xyz", str(spec["tiles"][0]), "tiles"
+            if "://" in reference:
+                # A remote XYZ basemap (``tiles(url)`` / ``basemap(...)``) has the same
+                # ``/{z}/{x}/{y}.png`` shape as a local pyramid; a local path never carries a URL
+                # scheme, so a reference with one is remote and must be left exactly as given (#628, review H1).
+                return spec
+        elif isinstance(spec.get("url"), str):
+            route, reference, key = "cog", spec["url"], "url"
+        else:
+            return spec
+        from digitalearth.web.builders.raster import _tile_directory, _tile_reference
+
+        directory = _tile_directory(route, reference)
+        if directory is None:
+            return spec
+        try:
+            relative = os.path.relpath(
+                os.path.abspath(directory), os.path.abspath(base_dir)
+            )
+        except ValueError:
+            return spec  # a different drive on Windows — no relative path exists
+        rebased = _tile_reference(route, pathlib.PurePath(relative).as_posix())
+        patched = dict(spec)
+        patched[key] = [rebased] if route == "xyz" else rebased
+        return patched
 
     @staticmethod
     def _collect_deck(
@@ -3391,7 +3442,9 @@ class WebMapBase:
             return None
         return _layer_id_of(entry)
 
-    def _build_map_widget(self, *, with_controls: bool = True) -> Any:
+    def _build_map_widget(
+        self, *, with_controls: bool = True, base_dir: str | None = None
+    ) -> Any:
         """Build the bare MapLibre ``MapWidget`` with every registered layer applied (no temporal wrap).
 
         The single map-construction path shared by :meth:`render` (which may wrap it in a time-slider) and
@@ -3401,6 +3454,10 @@ class WebMapBase:
             with_controls: Whether to add the controls this map adds for itself — today the time-step
                 picker. A rendered image wants the map alone: a GIF frame or a PNG snapshot with a
                 switcher panel burned into the pixels is not the artifact the caller asked for.
+            base_dir: The directory the page is being written into, when it differs from where a tiled raster
+                wrote its pyramid. A tiled layer then addresses its tiles relative to this directory (#628);
+                ``None`` (an inline cell, or a page saved into the tiles' own directory) keeps the recorded
+                reference. Held on ``self`` only for the duration of the build, for the tiled-raster drawer.
 
         Returns:
             The configured ``maplibre.ipywidget.MapWidget``.
@@ -3413,6 +3470,27 @@ class WebMapBase:
         if self.height is not None:
             kwargs["height"] = int(self.height)
         widget = map_widget_cls(**kwargs)
+        #: Read by the tiled-raster drawer to re-express its tile reference for a page saved elsewhere (#628);
+        #: set only for this build and cleared below so a later inline render is unaffected.
+        self._tile_base_dir = base_dir
+        try:
+            return self._apply_and_decorate(widget, with_controls)
+        finally:
+            self._tile_base_dir = None
+
+    def _apply_and_decorate(self, widget: Any, with_controls: bool) -> Any:
+        """Apply every queued layer to ``widget`` and add this map's controls, returning it (DW.1).
+
+        Split from :meth:`_build_map_widget` so the latter can hold the tiled-raster ``base_dir`` on ``self``
+        across exactly this work and clear it afterwards (#628), keeping that bookkeeping out of the body.
+
+        Args:
+            widget: The freshly constructed ``MapWidget``.
+            with_controls: Whether to add the controls this map adds for itself (the time-step picker).
+
+        Returns:
+            The configured ``widget``.
+        """
         # One list for the page's deck.gl layers, filled in queue order and handed over below in a single
         # call: ``add_deck_layers`` sends ``addDeckOverlay``, which **replaces** the overlay rather than
         # adding to it, so a call per builder would leave only the last builder's layers on the page. One
@@ -3462,13 +3540,18 @@ class WebMapBase:
         MapLibre ``MapWidget`` is returned. Either way the bare widget is remembered, so
         :meth:`~digitalearth.web.decoration.decoration.DecorationMixin.drawn_features` reads the one last put on screen.
 
+        The inline page opens from the working directory, so a tiled-raster (``TileRoute``) reference is expressed
+        relative to it rather than as an absolute machine path — consistent with :meth:`to_html`.
+
         Returns:
             The ``maplibre.ipywidget.MapWidget``, or an ``ipywidgets`` container (slider + map) when temporal.
 
         Raises:
             ImportError: when the ``web`` extra is not installed.
         """
-        widget = self._build_map_widget()
+        # The inline notebook page (and the static-HTML _repr_mimebundle_ built from it) opens from the working
+        # directory, so a tiled reference is expressed relative to it — not as an absolute path (#628, review M1).
+        widget = self._build_map_widget(base_dir=".")
         self._widget = widget
         wrap = getattr(self, "_wrap_temporal", None)
         if wrap is not None and self._temporal is not None:
@@ -3559,10 +3642,13 @@ class WebMapBase:
             return self.save_animation(path, title=title, **kwargs)
         if kind == "png":
             return self._render_png(path, title=title, **kwargs)
-        html = self._build_map_widget().to_html(title=title, **kwargs)
+        out = pathlib.Path(path)
+        # A tiled raster addresses its tiles relative to the page, so the build is told where the page lands —
+        # a page saved into another directory than the one the pyramid was written in still points at it (#628).
+        widget = self._build_map_widget(base_dir=str(out.parent))
+        html = widget.to_html(title=title, **kwargs)
         if offline:
             html = self._inline_offline_assets(html)
-        out = pathlib.Path(path)
         out.write_text(html, encoding="utf-8")
         return out
 

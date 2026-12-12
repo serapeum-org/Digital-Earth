@@ -645,7 +645,9 @@ class TestTheTiledCompositeRoutes:
             tiles=TileRoute("xyz", tmp_path / "scene", zooms=(9, 9)),
         )
         spec = m._renderer.drawn[m._last_layer_id].source_spec
-        assert spec["tiles"] == ["scene/{z}/{x}/{y}.png"], spec
+        assert spec["tiles"] == [
+            f"{(tmp_path / 'scene').as_posix()}/{{z}}/{{x}}/{{y}}.png"
+        ], spec
         written = sorted((tmp_path / "scene").rglob("*.png"))
         assert written, "the route has to leave a pyramid behind"
         tile = mpimage.imread(io.BytesIO(written[0].read_bytes()))
@@ -669,7 +671,7 @@ class TestTheTiledCompositeRoutes:
             limits=[(0.0, 90.0)] * 3,
         )
         spec = m._renderer.drawn[m._last_layer_id].source_spec
-        assert spec["url"] == "cog://scene.tif", spec
+        assert spec["url"] == f"cog://{(tmp_path / 'scene.tif').as_posix()}", spec
 
     def test_the_stretch_is_measured_once_for_the_whole_pyramid(
         self, dataset, tmp_path
@@ -801,9 +803,9 @@ class TestTheTiledCompositeRoutes:
             json.loads(json.dumps(built.figure_spec.to_dict()))
         )
         drawn = WebMap()._renderer.draw_layer(reloaded, "scene")
-        assert drawn.source_spec["tiles"] == ["scene/{z}/{x}/{y}.png"], (
-            drawn.source_spec
-        )
+        assert drawn.source_spec["tiles"] == [
+            f"{(tmp_path / 'scene').as_posix()}/{{z}}/{{x}}/{{y}}.png"
+        ], drawn.source_spec
 
     def test_a_declined_tiled_composite_is_not_the_maps_last_layer(
         self, dataset, tmp_path, monkeypatch
