@@ -68,6 +68,25 @@ group; the layer switcher toggles only that main layer, because that is what py-
 - **Values from your data are escaped** before they reach the legend or the title, so a hostile attribute in a
   downloaded shapefile cannot inject markup into the page you share.
 
+## Open a tiled-raster page over HTTP, not by double-clicking it
+
+A raster rendered with `tiles=TileRoute(...)` writes its pixels as a folder of `{z}/{x}/{y}.png` tile images
+beside the page, and MapLibre fetches those tiles with a background request (`XMLHttpRequest`). Browsers block
+that kind of request when a page is opened as a local file (a `file://` URL), so **double-clicking the saved
+HTML shows the basemap and legend but no raster** — every tile is refused before it loads. This is browser
+security, not a rendering bug.
+
+Serve the page over HTTP instead, which is how it is normally viewed anyway — a notebook in Jupyter/JupyterLab,
+the docs site, or a one-liner for a saved file:
+
+```bash
+python -m http.server --directory <folder with the .html and its tile folder>
+# then open http://localhost:8000/<page>.html
+```
+
+A small raster plotted **without** `TileRoute` is inlined as a `data:` URI rather than tiled, so it is not
+affected and opens from `file://` directly.
+
 ## Time series
 
 `timeslider(collection)` gives a notebook an `ipywidgets` slider. A **saved** page has no kernel, so it gets a
