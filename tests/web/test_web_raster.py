@@ -539,6 +539,15 @@ class TestTileReferenceKeepsTheSubdirectory:
         )
         assert props["tiles_url"] == "cog://out/dem.tif"
 
+    def test_tile_directory_recovers_the_path_from_a_reference(self):
+        """_tile_directory is the inverse of _tile_reference: it recovers the destination, or None off-shape."""
+        from digitalearth.web.builders.raster import _tile_directory
+
+        assert _tile_directory("xyz", "out/t/{z}/{x}/{y}.png") == "out/t"
+        assert _tile_directory("cog", "cog://out/d.tif") == "out/d.tif"
+        assert _tile_directory("xyz", "not-a-tile-url") is None
+        assert _tile_directory("cog", "not-a-cog-url") is None
+
 
 class TestTheTiledRasterRoutes:
     """#189 — ``tiles=`` writes the pixels beside the page instead of inside it."""
@@ -571,6 +580,28 @@ class TestTheTiledRasterRoutes:
         html = out.read_text(encoding="utf-8")
         assert "../tiles/{z}/{x}/{y}.png" in html, [
             line for line in html.splitlines() if "tiles" in line
+        ][:3]
+
+    def test_save_into_another_directory_rewrites_a_cog_reference(
+        self, dataset, tmp_path
+    ):
+        """The COG route is rebased onto the page's directory too, not just the XYZ route (#628).
+
+        Args:
+            dataset: The shared pyramids raster fixture.
+            tmp_path: pytest's temporary directory.
+
+        Test scenario:
+            A COG written to ``<tmp>/dem.tif`` and a page saved into ``<tmp>/pages`` are one directory apart,
+            so the saved page must address it as ``cog://../dem.tif``.
+        """
+        pages = tmp_path / "pages"
+        pages.mkdir()
+        scene = WebMap().field(dataset, tiles=TileRoute("cog", tmp_path / "dem.tif"))
+        out = scene.save(pages / "m.html")
+        html = out.read_text(encoding="utf-8")
+        assert "cog://../dem.tif" in html, [
+            line for line in html.splitlines() if "cog" in line
         ][:3]
 
     def test_an_unknown_route_is_refused_by_name(self, dataset, tmp_path):
