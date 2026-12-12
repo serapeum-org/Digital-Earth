@@ -5,6 +5,8 @@ Mirrors the web tier's ``inline=`` (#583): ``'static'`` renders a self-contained
 live-widget path.
 """
 
+import re
+
 import pytest
 
 pytest.importorskip("holoviews")
@@ -13,6 +15,11 @@ import holoviews as hv  # noqa: E402
 
 import digitalearth  # noqa: E402
 from digitalearth.interactive import InteractiveMap  # noqa: E402
+
+#: The BokehJS CDN ``<script>`` URL a self-contained page embeds. Matched as a full path (not a bare-host
+#: substring) so the assertion pins a real script reference — and so it does not read as a weak
+#: host-in-string URL check (CodeQL py/incomplete-url-substring-sanitization).
+_BOKEH_CDN_SCRIPT = re.compile(r"cdn\.bokeh\.org/bokeh/release/bokeh-[\d.]+\.min\.js")
 
 
 @pytest.fixture(autouse=True)
@@ -69,8 +76,8 @@ class TestStaticRepr:
         data = bundle[0] if isinstance(bundle, tuple) else bundle
         assert "text/html" in data, "static mode must emit a text/html payload"
         html = data["text/html"]
-        assert "cdn.bokeh.org" in html, (
-            "the static bundle must embed a BokehJS reference, not a comm handshake"
+        assert _BOKEH_CDN_SCRIPT.search(html), (
+            "the static bundle must embed a BokehJS CDN script, not a comm handshake"
         )
         assert len(html) > 1000, (
             "the static bundle must be a full page, not an empty fragment"
@@ -82,4 +89,4 @@ class TestStaticRepr:
         assert scene._resolve_inline_mode() == "static"
         bundle = scene._repr_mimebundle_()
         data = bundle[0] if isinstance(bundle, tuple) else bundle
-        assert "cdn.bokeh.org" in data["text/html"]
+        assert _BOKEH_CDN_SCRIPT.search(data["text/html"])
