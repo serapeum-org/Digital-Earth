@@ -199,8 +199,12 @@ def authority_code(crs: Any) -> int | None:
 #: a fit-to-data frame measured from the reprojected artists (#637).
 WEB_MERCATOR_WORLD: float = 20037508.342789244
 
-#: EPSG codes for the Web-Mercator family a tile basemap draws in — 3857 and its historical aliases.
-_WEB_MERCATOR_CODES = frozenset({3857, 3785, 900913, 102100, 102113})
+#: EPSG codes for the Web-Mercator family a tile basemap draws in — 3857 and the two historical aliases
+#: :func:`authority_code` can actually return (``3785`` deprecated-EPSG, ``900913`` the OpenLayers code).
+#: The common ESRI spelling ``ESRI:102100`` resolves through pyramids to ``3857`` and so is covered by that
+#: entry; codes pyramids normalises away or cannot resolve to an EPSG number are left out rather than listed
+#: as unreachable members.
+_WEB_MERCATOR_CODES = frozenset({3857, 3785, 900913})
 
 
 def is_web_mercator(crs: Any) -> bool:
