@@ -31,6 +31,26 @@ class TestRejectMismatchedBackend:
         with pytest.raises(ValueError, match="off_screen="):
             digitalearth.quickmap(dataset, backend="static", off_screen=True)
 
+    def test_inline_on_the_interactive_backend_passes_the_gate(self):
+        """inline= is now honoured by backend='interactive' too, so the engine-free gate accepts it (#634).
+
+        Checked at the gate directly (``_reject_scene_option``), which is where the refusal lived; building the
+        interactive map needs the holoviz engine and is exercised in the interactive-tier tests.
+        """
+        from digitalearth.api import _reject_scene_option
+
+        assert (
+            _reject_scene_option("interactive", off_screen=None, inline="static")
+            is None
+        )
+
+    def test_inline_on_a_third_backend_still_names_both_honouring_backends(self):
+        """On a backend that is neither web nor interactive, inline= is refused, naming both that honour it."""
+        from digitalearth.api import _reject_scene_option
+
+        with pytest.raises(ValueError, match="web.*interactive|interactive.*web"):
+            _reject_scene_option("3d", off_screen=None, inline="static")
+
     def test_none_scene_kwargs_ask_for_nothing(self, dataset):
         """inline=None / off_screen=None request nothing, so they never trip the refusal on any backend."""
         scene = digitalearth.quickmap(

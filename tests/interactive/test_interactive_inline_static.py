@@ -17,10 +17,19 @@ from digitalearth.interactive import InteractiveMap  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def _restore_options():
-    """Reset the package options after each test so one test's inline setting does not leak."""
+    """Isolate each test: load the bokeh backend (as a live session does) and reset package options after.
+
+    The tier's ``_repr_mimebundle_`` restores ``holoviews.Store.current_backend`` to whatever it was before
+    the call; in a bare test process that default is the *unloaded* ``matplotlib``, so without pinning bokeh a
+    repr test would leave the next test's build on an unloaded backend. A real interactive notebook always has
+    bokeh loaded, so loading it here makes the tests order-independent and faithful to real use.
+    """
+    import holoviews as hv
+
+    hv.extension("bokeh")
+    yield
     from digitalearth.base.options import _reset_options
 
-    yield
     _reset_options()
 
 
@@ -66,3 +75,11 @@ class TestStaticRepr:
         assert len(html) > 1000, (
             "the static bundle must be a full page, not an empty fragment"
         )
+
+    def test_quickmap_interactive_inline_static_end_to_end(self, dataset):
+        """quickmap(backend="interactive", inline="static") passes the gate, plumbs inline, renders static."""
+        scene = digitalearth.quickmap(dataset, backend="interactive", inline="static")
+        assert scene._resolve_inline_mode() == "static"
+        bundle = scene._repr_mimebundle_()
+        data = bundle[0] if isinstance(bundle, tuple) else bundle
+        assert "cdn.bokeh.org" in data["text/html"]

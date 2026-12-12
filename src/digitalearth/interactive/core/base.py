@@ -2496,7 +2496,11 @@ class InteractiveMapBase:
             if self._resolve_inline_mode() == "static":
                 # Static mode (#634): emit the self-contained page `save()` produces (holoviews.save's
                 # CDN-embedding HTML path), not the comm-handshake-only components() payload — so a notebook
-                # saved/exported without a live front-end (nbconvert --execute) still renders the map.
+                # saved/exported without a live front-end (nbconvert --execute) still renders the map. Load
+                # the bokeh backend first (as the widget branch does): hv.save serialises through the current
+                # backend, so a session left on another one (matplotlib) would otherwise fail; the finally
+                # below restores the prior backend.
+                hv.extension("bokeh")
                 return {"text/html": self._static_inline_html(obj, hv)}, {}
             # Put BokehJS on the page; the components payload below carries no loader of its own, so without
             # this the cell renders blank in a session that has not otherwise loaded the engine.
