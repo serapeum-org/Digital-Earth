@@ -3335,6 +3335,11 @@ class WebMapBase:
             return spec
         if isinstance(spec.get("tiles"), list) and spec["tiles"]:
             route, reference, key = "xyz", str(spec["tiles"][0]), "tiles"
+            if "://" in reference:
+                # A remote XYZ basemap (``tiles(url)`` / ``basemap(...)``) has the same
+                # ``/{z}/{x}/{y}.png`` shape as a local pyramid; a local path never carries a URL
+                # scheme, so a reference with one is remote and must be left exactly as given (#628, review H1).
+                return spec
         elif isinstance(spec.get("url"), str):
             route, reference, key = "cog", spec["url"], "url"
         else:

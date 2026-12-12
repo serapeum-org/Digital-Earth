@@ -604,6 +604,24 @@ class TestTheTiledRasterRoutes:
             line for line in html.splitlines() if "cog" in line
         ][:3]
 
+    def test_save_leaves_a_remote_basemap_url_untouched(self, tmp_path):
+        """Only a local pyramid is rebased on save; a remote XYZ basemap URL survives unchanged (review H1).
+
+        Args:
+            tmp_path: pytest's temporary directory.
+
+        Test scenario:
+            A `.tiles(url)` basemap is a `type: "raster"` source whose template ends in `/{z}/{x}/{y}.png`,
+            the same shape as a local pyramid. Saving into another directory must not mistake the remote URL
+            for a local path and rewrite it (which would 404 every basemap tile and leak the project tree).
+        """
+        pages = tmp_path / "pages"
+        pages.mkdir()
+        url = "https://t.example.org/{z}/{x}/{y}.png"
+        out = WebMap().tiles(url).save(pages / "m.html")
+        html = out.read_text(encoding="utf-8")
+        assert url in html, [line for line in html.splitlines() if "example" in line][:3]
+
     def test_an_unknown_route_is_refused_by_name(self, dataset, tmp_path):
         """A misspelled route must not fall back to inlining a raster the caller asked to tile.
 
