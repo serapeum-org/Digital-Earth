@@ -560,7 +560,8 @@ def _reject_scene_kw_conflict(
     Args:
         scene_kw: The caller's scene-construction mapping, or ``None``.
         off_screen: The first-class ``off_screen=`` (honoured by ``backend="3d"``), or ``None``.
-        inline: The first-class ``inline=`` (honoured by ``backend="web"``), or ``None``.
+        inline: The first-class ``inline=`` (honoured by ``backend="web"`` and ``backend="interactive"``), or
+            ``None``.
 
     Raises:
         CapabilityError: when a non-``None`` first-class value names a key also present in ``scene_kw``.
