@@ -1097,6 +1097,40 @@ def _input_kind(data: PlottableData, caller: str) -> str:
     raise TypeError(f"{caller} cannot draw a {type(data).__name__}")
 
 
+def _drop_undrawable_geometries(data: PlottableData) -> PlottableData:
+    """Return ``data`` without its undrawable (null or empty) geometry rows, for the tiers that choke on them.
+
+    Only a ``FeatureCollection`` can carry such a row; a ``Dataset`` or ``MeshDataset`` has geometry for
+    every cell and is returned unchanged. Two kinds of row have nothing to draw and break the interactive
+    (geoviews) and 3-D (PyVista) tiers:
+
+    - a **null** (missing) geometry — ``geom_type`` is ``None``/``NaN``, so geoviews' ``geom_length`` reads
+      ``geom_type`` off ``None`` at render time and the 3-D tier's rejection message sorts a mix of ``None``
+      and strings; and
+    - an **empty** geometry (``POLYGON EMPTY`` …) — ``geom_type`` is a real string and ``isna()`` is
+      ``False``, so a null-only filter left it in, but it has no coordinates and the 3-D extrusion path
+      crashes on it (``TypeError: Indices must be either a mask or an integer array-like``).
+
+    Both are dropped before anything else looks at the geometry, the way a plotting library skips a row with
+    nothing to draw. A collection whose rows are *all* undrawable filters to empty, which :func:`_input_kind`
+    then rejects with its clear "empty FeatureCollection" error rather than letting the tier crash
+    downstream (#624).
+
+    Args:
+        data: A pyramids ``Dataset``/``MeshDataset`` (returned unchanged) or a ``FeatureCollection``.
+
+    Returns:
+        ``data`` itself when every geometry is drawable (the common case, so no copy is made); otherwise a
+        new ``FeatureCollection`` with the null- and empty-geometry rows removed, carrying the same CRS.
+    """
+    if not isinstance(data, FeatureCollection):
+        return data
+    undrawable = data.geometry.isna() | data.geometry.is_empty
+    if not undrawable.any():
+        return data
+    return data[~undrawable]
+
+
 def _draw_polygons(scene: Any, data: FeatureCollection, kwargs: dict) -> None:
     """Draw a polygon collection as a ``choropleth`` when a ``column`` selects one, else as outlines.
 
@@ -1811,6 +1845,10 @@ def _quickmap_interactive(
     from digitalearth.interactive import InteractiveMap
 
     scene = _scene_of(InteractiveMap, scene_kw, crs=crs)
+    # Undrawable (null or empty) geometry rows crash geoviews at render time (its `geom_length` reads
+    # `geom_type` off `None`), so drop them before the handoff — a collection of uniform geometries plus some
+    # undrawable rows then draws as its real family rather than reading as "mixed" and crashing on display (#624).
+    data = _drop_undrawable_geometries(data)
     family = _input_kind(data, "quickplot")
     if family == "mesh":
         # The `trimesh` builder (and the tier's declared `mesh` kind) already existed; this routes a
@@ -2153,6 +2191,11 @@ def _quickmap_3d(
     """
     from digitalearth.three_d import Scene3D
 
+    # Undrawable (null or empty) geometry rows have nothing to extrude: a null crashes this tier's own
+    # rejection message (which sorts a mix of `None` and strings) and an empty geometry crashes the extrusion
+    # path. Drop them before classifying — a collection of uniform geometries plus some undrawable rows then
+    # reads as its real family rather than "mixed", and the message below never sees a null to sort (#624).
+    data = _drop_undrawable_geometries(data)
     # Classify the input up front, through the same decision the other three backends make (DE-24): a bad
     # type, an empty collection or a geometry this tier has no builder for must raise BEFORE a Scene3D
     # (which opens a VTK plotter) is constructed, or every error path leaks an open plotter. The families
