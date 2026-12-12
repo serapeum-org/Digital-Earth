@@ -83,6 +83,30 @@ class TestATileTemplateStillWorks:
         assert source.tiles == [_DEFAULT_TERRAIN_TILES], source.tiles
         assert terrain[1] == 1.0, terrain
 
+    def test_save_leaves_a_remote_terrain_template_untouched(self, tmp_path):
+        """Only a local DEM pyramid is rebased on save; a remote terrain URL survives unchanged (#631).
+
+        Args:
+            tmp_path: pytest's temporary directory.
+
+        Test scenario:
+            A remote terrain template is a `raster-dem` source whose tiles end in `/{z}/{x}/{y}.png`, the same
+            shape as a local pyramid. Saving into another directory must not mistake the URL for a local path
+            and rebase it — the terrain analogue of the raster remote-basemap guard.
+        """
+        pages = tmp_path / "pages"
+        pages.mkdir()
+        template = "https://tiles.example/terrain/{z}/{x}/{y}.png"
+        page = (
+            WebMap()
+            .terrain_tiles(template)
+            .save(str(pages / "t.html"))
+            .read_text("utf-8")
+        )
+        assert template in page, [
+            line for line in page.splitlines() if "example" in line
+        ][:3]
+
 
 class TestAPyramidsDemIsEncodedHere:
     """DE-28 — ``terrain_tiles(dem)`` encodes the DEM rather than telling the caller to do it."""
