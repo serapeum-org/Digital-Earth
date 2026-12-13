@@ -83,6 +83,62 @@ class TestStaticRepr:
             "the static bundle must be a full page, not an empty fragment"
         )
 
+    def test_static_repr_is_an_iframe_srcdoc_so_scripts_execute(self):
+        """#644: the static payload must be an ``<iframe srcdoc>``, not a bare standalone document.
+
+        A notebook inserts a cell's ``text/html`` via innerHTML, and a ``<script>`` inserted that way never
+        runs (DOM spec) — so a full document pasted in renders blank. Wrapping it in an iframe whose ``srcdoc``
+        holds the escaped document makes the iframe parse it as its own page and run the scripts.
+        """
+        bundle = _map_with_layer(inline="static")._repr_mimebundle_()
+        data = bundle[0] if isinstance(bundle, tuple) else bundle
+        html = data["text/html"]
+        assert html.lstrip().startswith("<iframe"), (
+            f"static payload must be an iframe wrapper: {html[:60]!r}"
+        )
+        assert "srcdoc=" in html, (
+            "the iframe must carry the document in a srcdoc attribute"
+        )
+        assert not html.lstrip().startswith("<!DOCTYPE"), (
+            "payload must not be a bare standalone document"
+        )
+        # the standalone bokeh document lives inside srcdoc, HTML-escaped so the outer parser keeps it intact.
+        assert "&lt;!DOCTYPE html&gt;" in html, (
+            "the escaped standalone document must be inside the srcdoc"
+        )
+        assert _BOKEH_CDN_SCRIPT.search(html), (
+            "the embedded document must still reference the BokehJS CDN"
+        )
+
+    def test_static_iframe_is_sized_to_the_map_plus_toolbar_headroom(self):
+        """#644 review L1: the iframe carries the map's width and its height plus the toolbar headroom."""
+        from digitalearth.interactive.core.base import _IFRAME_TOOLBAR_HEADROOM
+
+        m = InteractiveMap(width=321, height=234, inline="static").add_layer(
+            hv.Points([(0, 0), (1, 1)])
+        )
+        html = m._repr_mimebundle_()[0]["text/html"]
+        assert 'width="321"' in html, "the iframe must pass the map's own width through"
+        assert f'height="{234 + _IFRAME_TOOLBAR_HEADROOM}"' in html, (
+            "the iframe height must be the map height plus the toolbar headroom"
+        )
+
+    def test_static_iframe_sandbox_is_allow_scripts_only(self):
+        """#644 review M1: the iframe sandbox is ``allow-scripts`` alone, never ``allow-same-origin``.
+
+        ``ops/browser.py`` embeds the same standalone backend pages (incl. interactive/Bokeh) with
+        ``allow-scripts`` alone and documents that the two tokens together let the framed document remove its
+        own sandbox; a script reaches its own iframe DOM regardless of the origin sandbox, so
+        ``allow-same-origin`` is both unnecessary and a regression on that convention.
+        """
+        html = _map_with_layer(inline="static")._repr_mimebundle_()[0]["text/html"]
+        assert 'sandbox="allow-scripts"' in html, (
+            "the iframe must be sandboxed to allow-scripts"
+        )
+        assert "allow-same-origin" not in html, (
+            "allow-same-origin lets the frame escape its sandbox"
+        )
+
     def test_quickmap_interactive_inline_static_end_to_end(self, dataset):
         """quickmap(backend="interactive", inline="static") passes the gate, plumbs inline, renders static."""
         scene = digitalearth.quickmap(dataset, backend="interactive", inline="static")
