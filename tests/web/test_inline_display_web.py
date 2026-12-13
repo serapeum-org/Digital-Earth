@@ -94,6 +94,23 @@ def test_with_unique_container_leaves_an_unrecognized_document_unchanged():
     assert _with_unique_container(doc, "digitalearth-map-x") == doc
 
 
+def test_with_unique_container_injects_into_empty_map_options_without_a_trailing_comma():
+    """An empty ``mapOptions`` (``{}``) gets ``container`` injected with no trailing comma — valid JSON (#642).
+
+    Test scenario:
+        A map with no map options still needs its container set; the empty-``{}`` branch must emit
+        ``{"container": "<uid>"}`` rather than ``{"container": "<uid>", }`` (a trailing comma JSON would reject).
+    """
+    from digitalearth.web.core.base import _with_unique_container
+
+    doc = '<div id="pymaplibregl"></div><script>const data = {"mapOptions": {}, "calls": []};</script>'
+    out = _with_unique_container(doc, "digitalearth-map-z")
+    assert '"mapOptions": {"container": "digitalearth-map-z"}' in out
+    assert ", }" not in out and ",}" not in out, (
+        "the empty-object branch must not leave a trailing comma"
+    )
+
+
 def test_repr_still_carries_the_live_widget_view():
     """The live widget-view survives, so an interactive session keeps the interactive map.
 
