@@ -2570,8 +2570,10 @@ class InteractiveMapBase:
         markup and BokehJS ``<script>`` tags were all present. An ``<iframe>`` whose ``srcdoc`` attribute holds
         the HTML-escaped document is parsed by the browser as the iframe's *own* top-level document, so its
         scripts run normally — the established pattern for embedding a standalone JS visualisation in a
-        notebook. The frame is sandboxed to ``allow-scripts allow-same-origin`` (BokehJS must run and reach its
-        own document) and sized to the map's own width/height, with headroom for the Bokeh toolbar.
+        notebook. The frame is sandboxed to ``allow-scripts`` alone — the same token ``ops/browser.py`` uses
+        for the identical standalone backend pages, which run (and reach their own iframe DOM) without
+        ``allow-same-origin``; adding it would let the framed document remove its own sandbox. The frame is
+        sized to the map's own width/height, with headroom for the Bokeh toolbar.
 
         Args:
             document: The complete standalone HTML page from :meth:`_static_inline_html`.
@@ -2585,6 +2587,6 @@ class InteractiveMapBase:
         return (
             f'<iframe srcdoc="{srcdoc}" '
             f'width="{self.width}" height="{self.height + _IFRAME_TOOLBAR_HEADROOM}" '
-            'style="border:none;" sandbox="allow-scripts allow-same-origin" '
+            'style="border:none;" sandbox="allow-scripts" '
             'loading="lazy"></iframe>'
         )

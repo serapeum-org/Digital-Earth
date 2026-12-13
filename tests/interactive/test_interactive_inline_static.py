@@ -123,6 +123,22 @@ class TestStaticRepr:
             "the iframe height must be the map height plus the toolbar headroom"
         )
 
+    def test_static_iframe_sandbox_is_allow_scripts_only(self):
+        """#644 review M1: the iframe sandbox is ``allow-scripts`` alone, never ``allow-same-origin``.
+
+        ``ops/browser.py`` embeds the same standalone backend pages (incl. interactive/Bokeh) with
+        ``allow-scripts`` alone and documents that the two tokens together let the framed document remove its
+        own sandbox; a script reaches its own iframe DOM regardless of the origin sandbox, so
+        ``allow-same-origin`` is both unnecessary and a regression on that convention.
+        """
+        html = _map_with_layer(inline="static")._repr_mimebundle_()[0]["text/html"]
+        assert 'sandbox="allow-scripts"' in html, (
+            "the iframe must be sandboxed to allow-scripts"
+        )
+        assert "allow-same-origin" not in html, (
+            "allow-same-origin lets the frame escape its sandbox"
+        )
+
     def test_quickmap_interactive_inline_static_end_to_end(self, dataset):
         """quickmap(backend="interactive", inline="static") passes the gate, plumbs inline, renders static."""
         scene = digitalearth.quickmap(dataset, backend="interactive", inline="static")
