@@ -350,7 +350,7 @@ def test_a_mesh_already_in_the_display_crs_needs_no_epsg_code(ugrid_mesh):
     mesh = ugrid_mesh("face")
     mesh = mesh.__class__(
         mesh=mesh.mesh,
-        data_variables=dict(mesh.data_vars),
+        data_variables=dict(mesh.variables),
         global_attributes={},
         crs_wkt=robinson,
     )
