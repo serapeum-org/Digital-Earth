@@ -110,6 +110,19 @@ class TestStaticRepr:
             "the embedded document must still reference the BokehJS CDN"
         )
 
+    def test_static_iframe_is_sized_to_the_map_plus_toolbar_headroom(self):
+        """#644 review L1: the iframe carries the map's width and its height plus the toolbar headroom."""
+        from digitalearth.interactive.core.base import _IFRAME_TOOLBAR_HEADROOM
+
+        m = InteractiveMap(width=321, height=234, inline="static").add_layer(
+            hv.Points([(0, 0), (1, 1)])
+        )
+        html = m._repr_mimebundle_()[0]["text/html"]
+        assert 'width="321"' in html, "the iframe must pass the map's own width through"
+        assert f'height="{234 + _IFRAME_TOOLBAR_HEADROOM}"' in html, (
+            "the iframe height must be the map height plus the toolbar headroom"
+        )
+
     def test_quickmap_interactive_inline_static_end_to_end(self, dataset):
         """quickmap(backend="interactive", inline="static") passes the gate, plumbs inline, renders static."""
         scene = digitalearth.quickmap(dataset, backend="interactive", inline="static")
