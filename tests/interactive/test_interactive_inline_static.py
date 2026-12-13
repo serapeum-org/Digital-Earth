@@ -83,6 +83,33 @@ class TestStaticRepr:
             "the static bundle must be a full page, not an empty fragment"
         )
 
+    def test_static_repr_is_an_iframe_srcdoc_so_scripts_execute(self):
+        """#644: the static payload must be an ``<iframe srcdoc>``, not a bare standalone document.
+
+        A notebook inserts a cell's ``text/html`` via innerHTML, and a ``<script>`` inserted that way never
+        runs (DOM spec) — so a full document pasted in renders blank. Wrapping it in an iframe whose ``srcdoc``
+        holds the escaped document makes the iframe parse it as its own page and run the scripts.
+        """
+        bundle = _map_with_layer(inline="static")._repr_mimebundle_()
+        data = bundle[0] if isinstance(bundle, tuple) else bundle
+        html = data["text/html"]
+        assert html.lstrip().startswith("<iframe"), (
+            f"static payload must be an iframe wrapper: {html[:60]!r}"
+        )
+        assert "srcdoc=" in html, (
+            "the iframe must carry the document in a srcdoc attribute"
+        )
+        assert not html.lstrip().startswith("<!DOCTYPE"), (
+            "payload must not be a bare standalone document"
+        )
+        # the standalone bokeh document lives inside srcdoc, HTML-escaped so the outer parser keeps it intact.
+        assert "&lt;!DOCTYPE html&gt;" in html, (
+            "the escaped standalone document must be inside the srcdoc"
+        )
+        assert _BOKEH_CDN_SCRIPT.search(html), (
+            "the embedded document must still reference the BokehJS CDN"
+        )
+
     def test_quickmap_interactive_inline_static_end_to_end(self, dataset):
         """quickmap(backend="interactive", inline="static") passes the gate, plumbs inline, renders static."""
         scene = digitalearth.quickmap(dataset, backend="interactive", inline="static")

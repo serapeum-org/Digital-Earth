@@ -72,6 +72,10 @@ from digitalearth.interactive.capabilities import CAPABILITIES
 #: reader of `figure_spec` sees the same panel id every tier writes.
 PANEL_ID: str = "main"
 
+#: Extra pixels added to the inline ``<iframe>``'s height over the map's own (#644), so the Bokeh toolbar and
+#: axis labels around the ``height``-px plot frame are not clipped by the iframe's fixed box.
+_IFRAME_TOOLBAR_HEADROOM: int = 60
+
 #: The file suffixes matplotlib writes as vector art. `save()` refuses them, because this tier declares
 #: `export_vector` absent and the static tier declares it as its own alone — and HoloViews' matplotlib
 #: fallback, which the raster suffixes ride, would otherwise write all three (review L3). `.eps` and `.ps`
@@ -2499,9 +2503,12 @@ class InteractiveMapBase:
                 # saved/exported without a live front-end (nbconvert --execute) still renders the map. Load
                 # the bokeh backend first (as the widget branch does): hv.save serialises through the current
                 # backend, so a session left on another one (matplotlib) would otherwise fail; the finally
-                # below restores the prior backend.
+                # below restores the prior backend. The page is wrapped in an <iframe srcdoc> so its
+                # <script> tags actually run (a notebook innerHTML-inserts text/html, and innerHTML-inserted
+                # scripts never execute — #644).
                 hv.extension("bokeh")
-                return {"text/html": self._static_inline_html(obj, hv)}, {}
+                document = self._static_inline_html(obj, hv)
+                return {"text/html": self._as_inline_iframe(document)}, {}
             # Put BokehJS on the page; the components payload below carries no loader of its own, so without
             # this the cell renders blank in a session that has not otherwise loaded the engine.
             hv.extension("bokeh")
@@ -2553,3 +2560,31 @@ class InteractiveMapBase:
         buffer = io.StringIO()
         hv.save(obj, buffer, fmt="html", backend="bokeh")
         return buffer.getvalue()
+
+    def _as_inline_iframe(self, document: str) -> str:
+        """Wrap a standalone HTML ``document`` in an ``<iframe srcdoc>`` so a notebook runs its scripts (#644).
+
+        A notebook frontend inserts a cell's ``text/html`` output into the page via innerHTML, and a
+        ``<script>`` inserted that way never executes (an HTML-spec rule, not a sanitizer setting). Returning
+        the full :meth:`_static_inline_html` page verbatim therefore rendered a blank cell even though the
+        markup and BokehJS ``<script>`` tags were all present. An ``<iframe>`` whose ``srcdoc`` attribute holds
+        the HTML-escaped document is parsed by the browser as the iframe's *own* top-level document, so its
+        scripts run normally — the established pattern for embedding a standalone JS visualisation in a
+        notebook. The frame is sandboxed to ``allow-scripts allow-same-origin`` (BokehJS must run and reach its
+        own document) and sized to the map's own width/height, with headroom for the Bokeh toolbar.
+
+        Args:
+            document: The complete standalone HTML page from :meth:`_static_inline_html`.
+
+        Returns:
+            An ``<iframe srcdoc="…">`` element carrying the escaped document, as the ``text/html`` payload.
+        """
+        import html
+
+        srcdoc = html.escape(document, quote=True)
+        return (
+            f'<iframe srcdoc="{srcdoc}" '
+            f'width="{self.width}" height="{self.height + _IFRAME_TOOLBAR_HEADROOM}" '
+            'style="border:none;" sandbox="allow-scripts allow-same-origin" '
+            'loading="lazy"></iframe>'
+        )
