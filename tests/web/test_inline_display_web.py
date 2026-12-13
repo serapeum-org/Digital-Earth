@@ -4,8 +4,9 @@
 ``_repr_mimebundle_`` delegated to the widget, so ``application/vnd.jupyter.widget-view+json`` was the only rich
 output and a saved/exported notebook (``nbconvert --execute``, ``mkdocs-jupyter`` with ``execute: false``) showed
 nothing once the widget state was gone. ``_repr_mimebundle_`` now also carries a self-contained ``text/html``
-fallback (the standalone map embedded in an isolating ``<iframe srcdoc>``), so a static export still renders the
-map while an interactive front-end keeps rendering the live widget. Gated on the ``web`` extra.
+fallback (the standalone map injected directly, under a per-map unique container id — an ``<iframe srcdoc>``
+never initializes a remote-style map, #642), so a static export still renders the map while an interactive
+front-end keeps rendering the live widget. Gated on the ``web`` extra.
 """
 
 # ruff: noqa: E402
@@ -28,17 +29,85 @@ def test_repr_carries_a_static_html_fallback_for_export():
     """The repr adds a ``text/html`` fallback, so a saved/exported notebook still renders the map.
 
     Test scenario:
-        A bare ``WebMap`` reprs to a bundle whose ``text/html`` is a self-contained MapLibre page wrapped in an
-        ``<iframe srcdoc>`` — the persistent output ``nbconvert``/mkdocs keeps, with no caller-side ``to_html``.
+        A bare ``WebMap`` reprs to a bundle whose ``text/html`` is the self-contained MapLibre page injected
+        directly (no ``<iframe srcdoc>``, which never initializes the map — #642) — the persistent output
+        ``nbconvert``/mkdocs keeps, with no caller-side ``to_html``.
     """
     data = _bundle_data(WebMap(center=(0.0, 0.0), zoom=2)._repr_mimebundle_())
     assert "text/html" in data, "expected a static HTML fallback for export"
     html = data["text/html"]
-    isolation = "the fallback must isolate the standalone page in an iframe so its scripts do not collide"
-    assert "<iframe" in html, isolation
-    assert "srcdoc=" in html, isolation
+    reason = "the fallback must inject the map directly: MapLibre never initializes a remote style in about:srcdoc"
+    assert "<iframe" not in html, reason
+    assert "srcdoc=" not in html, reason
+    assert "<!DOCTYPE html>" in html, (
+        "the standalone document is emitted directly for the cell to run"
+    )
     assert "maplibre" in html.lower(), (
         "the fallback must embed the actual MapLibre page"
+    )
+
+
+def test_inline_html_injects_directly_with_a_unique_container():
+    """The static fallback injects the map directly (no iframe) under a per-map unique container id (#642).
+
+    Test scenario:
+        A remote MapLibre style never finishes loading inside an ``about:srcdoc`` iframe, so the fallback must
+        emit the document for direct cell injection instead. pymaplibregl hardcodes ``id="pymaplibregl"``, which
+        would collide across maps on one page, so the container id — and the ``mapOptions.container`` the init
+        reads — is rewritten to one unique per map (two maps get two ids; the bare ``pymaplibregl`` id is gone).
+    """
+    html_a = _bundle_data(WebMap()._repr_mimebundle_())["text/html"]
+    html_b = _bundle_data(WebMap()._repr_mimebundle_())["text/html"]
+    direct = "the static map must inject directly, not via an about:srcdoc iframe that never initializes"
+    assert "<iframe" not in html_a, direct
+    assert "srcdoc=" not in html_a, direct
+    assert "<!DOCTYPE html>" in html_a, (
+        "the document is emitted directly, not entity-escaped into an attribute"
+    )
+    assert 'id="pymaplibregl"' not in html_a, (
+        "the hardcoded container id must be rewritten so several maps on one page do not collide"
+    )
+    import re as _re
+
+    ids_a = set(_re.findall(r'id="(digitalearth-map-[0-9a-f]+)"', html_a))
+    ids_b = set(_re.findall(r'id="(digitalearth-map-[0-9a-f]+)"', html_b))
+    unique = "each inline map must carry a unique digitalearth-map-<uid> container id"
+    assert ids_a, unique
+    assert ids_b, unique
+    assert ids_a.isdisjoint(ids_b), "two maps must not share a container id"
+    (uid,) = ids_a
+    assert f'"container": "{uid}"' in html_a, (
+        "the init's mapOptions.container must target the unique id"
+    )
+
+
+def test_with_unique_container_leaves_an_unrecognized_document_unchanged():
+    """If pymaplibregl's container div is absent (a template change), the document is returned unchanged (#642).
+
+    Test scenario:
+        ``_with_unique_container`` rewrites only the known ``<div id="pymaplibregl">``; a document without it is
+        passed through verbatim rather than silently mis-patched.
+    """
+    from digitalearth.web.core.base import _with_unique_container
+
+    doc = "<div id='other'></div><script>const data = {};</script>"
+    assert _with_unique_container(doc, "digitalearth-map-x") == doc
+
+
+def test_with_unique_container_injects_into_empty_map_options_without_a_trailing_comma():
+    """An empty ``mapOptions`` (``{}``) gets ``container`` injected with no trailing comma — valid JSON (#642).
+
+    Test scenario:
+        A map with no map options still needs its container set; the empty-``{}`` branch must emit
+        ``{"container": "<uid>"}`` rather than ``{"container": "<uid>", }`` (a trailing comma JSON would reject).
+    """
+    from digitalearth.web.core.base import _with_unique_container
+
+    doc = '<div id="pymaplibregl"></div><script>const data = {"mapOptions": {}, "calls": []};</script>'
+    out = _with_unique_container(doc, "digitalearth-map-z")
+    assert '"mapOptions": {"container": "digitalearth-map-z"}' in out
+    assert ", }" not in out and ",}" not in out, (
+        "the empty-object branch must not leave a trailing comma"
     )
 
 
@@ -62,7 +131,9 @@ def test_empty_map_repr_is_safe():
     """
     data = _bundle_data(WebMap()._repr_mimebundle_())
     assert "text/html" in data
-    assert "<iframe" in data["text/html"]
+    assert "<iframe" not in data["text/html"], (
+        "the undrawn map injects directly too, not via an iframe"
+    )
 
 
 def test_repr_never_raises_when_the_fallback_fails(monkeypatch):
@@ -171,30 +242,31 @@ def test_repr_handles_a_widget_without_the_hook(monkeypatch):
     )
 
 
-def test_export_fallback_html_escapes_the_document():
-    """The standalone page is HTML-escaped inside ``srcdoc`` so it is a valid, non-injecting attribute.
+def test_export_fallback_html_emits_the_document_directly():
+    """The fallback is the standalone page itself, injected directly rather than escaped into a ``srcdoc`` (#642).
 
     Test scenario:
-        A raw ``<!DOCTYPE html>`` is never emitted unescaped into the fragment; its ``<`` and ``"`` become
-        ``&lt;``/``&quot;`` entities, which is what makes the iframe srcdoc self-contained.
+        A raw ``<!DOCTYPE html>`` is emitted directly (not entity-escaped into an attribute), with no
+        ``<iframe srcdoc>`` wrapper — the only embedding in which MapLibre actually initializes the map.
     """
     fragment = WebMap(center=(0.0, 0.0), zoom=2)._export_fallback_html()
-    assert fragment.startswith('<iframe srcdoc="')
-    assert fragment.rstrip().endswith("></iframe>")
-    assert "&lt;!DOCTYPE html&gt;" in fragment, (
-        "the document body must be entity-escaped inside srcdoc"
+    assert fragment.lstrip().startswith("<!DOCTYPE html>"), (
+        "the document is emitted directly, not wrapped"
     )
-    assert "<!DOCTYPE html>" not in fragment, (
-        "an unescaped document would break out of the srcdoc attribute"
+    no_iframe = "an about:srcdoc iframe never initializes the remote-style map (#642)"
+    assert "<iframe" not in fragment, no_iframe
+    assert "srcdoc=" not in fragment, no_iframe
+    assert "&lt;!DOCTYPE html&gt;" not in fragment, (
+        "the document is not entity-escaped into an attribute"
     )
 
 
 def test_export_fallback_html_uses_the_configured_height():
-    """The iframe is sized to the map's configured pixel height.
+    """The injected map is sized to the map's configured pixel height via the container style.
 
     Test scenario:
-        A map built with ``height=321`` produces an iframe styled ``height:321px``, so the embedded map matches
-        the widget's footprint.
+        A map built with ``height=321`` produces a container styled ``height:321px``, so the embedded map
+        matches the widget's footprint.
     """
     fragment = WebMap(height=321)._export_fallback_html()
     assert "height:321px" in fragment, (
@@ -203,10 +275,10 @@ def test_export_fallback_html_uses_the_configured_height():
 
 
 def test_export_fallback_html_defaults_height_when_unset():
-    """A map with ``height=None`` falls back to a sensible default so the iframe is never zero-height.
+    """A map with ``height=None`` falls back to a sensible default so the injected map is never zero-height.
 
     Test scenario:
-        ``height=None`` (MapLibre's own default) yields ``height:500px`` in the iframe style rather than an
+        ``height=None`` (MapLibre's own default) yields ``height:500px`` in the container style rather than an
         empty or invalid length.
     """
     fragment = WebMap(height=None)._export_fallback_html()
@@ -311,12 +383,9 @@ def test_temporal_map_repr_falls_back_to_a_single_frame():
 
     Test scenario:
         A ``timeslider`` map's live view is the slider composite (a ``VBox``, not a bare ``MapWidget``), but its
-        export fallback embeds only the bare map: the unescaped inner document carries the map and carries no
-        slider control, since an interactive time-slider cannot survive a kernel-less export. Asserting on the
-        unescaped inner document (not the always-single outer ``<iframe>`` wrapper) is what gives this teeth.
+        export fallback embeds only the bare map: the directly-injected document carries the map and carries no
+        slider control, since an interactive time-slider cannot survive a kernel-less export.
     """
-    import html as html_
-
     import geopandas as gpd
     from maplibre.ipywidget import MapWidget
     from shapely.geometry import Polygon
@@ -338,7 +407,7 @@ def test_temporal_map_repr_falls_back_to_a_single_frame():
     assert "text/html" in data, (
         "a temporal map must still leave a viewable export fallback"
     )
-    inner = html_.unescape(data["text/html"].split('srcdoc="', 1)[1].rsplit('"', 1)[0])
+    inner = data["text/html"]
     assert "maplibre" in inner.lower(), "the static fallback must embed the map itself"
     assert "slider" not in inner.lower(), (
         "the static export is a single frame: the interactive time-slider is not carried into a kernel-less export"
@@ -361,22 +430,35 @@ def test_repr_degrades_a_malformed_hook_return(monkeypatch):
     )
 
 
-def test_export_fallback_html_escapes_a_breakout_payload(monkeypatch):
-    """A document containing a ``srcdoc`` breakout payload is entity-escaped, closing the injection vector.
+def test_export_fallback_html_passes_the_document_through_rewriting_only_the_container(
+    monkeypatch,
+):
+    """The fallback emits ``to_html``'s document verbatim except for the unique container id (#642).
 
     Test scenario:
-        ``to_html`` returning a page with ``"></iframe><script>`` yields a fragment with a single ``srcdoc="..."``
-        boundary and the payload entity-escaped, so the embedded document cannot break out of the attribute.
+        Direct injection no longer wraps or escapes the page (so the map can initialize); ``to_html`` is trusted
+        to have already escaped user data, as it does for ``save()``. Given a document carrying pymaplibregl's
+        container, the fallback rewrites only the container id (and ``mapOptions.container``) and leaves every
+        other byte untouched — no ``<iframe>`` and no entity-escaping of the document itself.
     """
-    payload = '"></iframe><script>alert(1)</script>'
-    monkeypatch.setattr(
-        WebMap, "to_html", lambda self, *a, **k: f"<html>{payload}</html>"
+    doc = (
+        '<!DOCTYPE html><div id="pymaplibregl" style="height:500px;"></div>'
+        '<script>const data = {"mapOptions": {"style": "s"}, "calls": []};pymaplibregl(data);</script>'
     )
+    monkeypatch.setattr(WebMap, "to_html", lambda self, *a, **k: doc)
     fragment = WebMap()._export_fallback_html()
-    assert fragment.count('srcdoc="') == 1, "exactly one srcdoc attribute boundary"
-    assert fragment.endswith("</iframe>"), "the only </iframe> is the real closer"
-    assert fragment.count("<script>") == 0, (
-        "the breakout payload must be entity-escaped, not live"
+    assert "<iframe" not in fragment, "no iframe wrapper"
+    assert "srcdoc=" not in fragment, "no srcdoc wrapper"
+    assert 'id="pymaplibregl"' not in fragment, (
+        "the hardcoded container id is rewritten"
     )
-    assert "&lt;script&gt;" in fragment
-    assert "&quot;" in fragment
+    import re as _re
+
+    (uid,) = set(_re.findall(r'id="(digitalearth-map-[0-9a-f]+)"', fragment))
+    assert f'"container": "{uid}", "style": "s"' in fragment, (
+        "mapOptions.container is injected ahead of the existing keys, targeting the unique id"
+    )
+    # everything else is byte-for-byte to_html's output (only the two container references changed).
+    assert fragment == doc.replace('id="pymaplibregl"', f'id="{uid}"').replace(
+        '"mapOptions": {', f'"mapOptions": {{"container": "{uid}", '
+    )

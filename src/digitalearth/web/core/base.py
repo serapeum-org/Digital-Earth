@@ -24,6 +24,8 @@ import copy
 import math
 import os
 import pathlib
+import re
+import uuid
 from dataclasses import dataclass
 from dataclasses import replace as replace_fields
 from typing import Any, Self
@@ -83,8 +85,8 @@ DEFAULT_TITLE = "Digital-Earth map"
 #: :data:`~digitalearth.base.ask.UNSET`, the same "not passed" the style keywords carry (#334).
 _DEFAULT_ZOOM = 2
 
-#: The constructor's widget height in pixels when the caller names none, reused as the export-fallback iframe
-#: height so the embedded map matches the live widget's footprint (the two cannot drift apart).
+#: The constructor's widget height in pixels when the caller names none, reused as the export-fallback map
+#: height so the inline map matches the live widget's footprint (the two cannot drift apart).
 _DEFAULT_HEIGHT = 500
 
 #: The mime type of the static export fallback the repr injects, named once so the repr's negotiate/guard/assign
@@ -97,6 +99,53 @@ _INSTALL_HINT = (
     "Install it with `pip install 'digitalearth[web]'` "
     "(or, in this repo, `pixi install -e web`)."
 )
+
+#: pymaplibregl's hardcoded inline-map container id, rewritten to a per-map unique id for direct cell injection
+#: so several maps on one exported page do not collide on it (#642).
+_PYMAPLIBREGL_CONTAINER_ID = "pymaplibregl"
+
+
+def _with_unique_container(document: str, container_id: str) -> str:
+    """Rewrite a pymaplibregl page's hardcoded container id to ``container_id`` so inline maps don't collide (#642).
+
+    pymaplibregl emits ``<div id="pymaplibregl">`` and an init that reads the container from ``mapOptions`` (its
+    default is that same hardcoded id). When the page is injected directly into a notebook cell — rather than
+    isolated in an iframe — several maps on one page would all resolve to the first ``pymaplibregl`` div. This
+    renames the container ``<div>`` and sets ``mapOptions.container`` to ``container_id`` so each map targets its
+    own element. If the expected ``<div id="pymaplibregl">`` is absent (a pymaplibregl template change), the
+    document is returned unchanged rather than silently mis-patched.
+
+    Args:
+        document: The standalone MapLibre page from ``to_html``.
+        container_id: The unique id to give this map's container (e.g. ``"digitalearth-map-<uid>"``).
+
+    Returns:
+        The document with its container id and ``mapOptions.container`` set to ``container_id``, or unchanged
+        when the expected container ``<div>`` is not found.
+
+    Examples:
+        >>> doc = '<div id="pymaplibregl" style="height:500px;"></div><script>const data = {"mapOptions": {}};</script>'
+        >>> out = _with_unique_container(doc, "digitalearth-map-abc")
+        >>> 'id="digitalearth-map-abc"' in out and 'id="pymaplibregl"' not in out
+        True
+        >>> '"container": "digitalearth-map-abc"' in out
+        True
+    """
+    div_marker = f'<div id="{_PYMAPLIBREGL_CONTAINER_ID}"'
+    if div_marker not in document:
+        return document
+    document = document.replace(div_marker, f'<div id="{container_id}"', 1)
+
+    def _inject(match: "re.Match[str]") -> str:
+        # group(2) is the object's closing brace only when mapOptions is empty (``{}``); then no trailing comma,
+        # otherwise ``container`` leads the existing keys.
+        closing = match.group(2)
+        if closing:
+            return f'"mapOptions": {{"container": "{container_id}"{closing}'
+        return f'"mapOptions": {{"container": "{container_id}", '
+
+    return re.sub(r'"mapOptions"\s*:\s*\{(\s*)(\})?', _inject, document, count=1)
+
 
 #: Short style aliases → CartoCDN basemap slugs. A bare name resolves to the CartoCDN style URL; a full URL
 #: (or a MapLibre style ``dict``) is passed through untouched. CartoCDN basemaps need no API token.
@@ -3972,27 +4021,32 @@ class WebMapBase:
         return True
 
     def _export_fallback_html(self) -> str:
-        """Return the standalone map wrapped in an ``<iframe srcdoc>`` for the notebook-export fallback (#559).
+        """Return the standalone map as a directly-injected HTML document for the notebook-export fallback (#642).
 
         The map's own :meth:`~digitalearth.web.output.export.ExportMixin.to_html` builds the kernel-independent
-        MapLibre page; embedding that whole document in an iframe (rather than inlining it into the cell) keeps
-        each map's scripts and globals isolated, so several ``plot(backend="web")`` cells on one exported page do
-        not collide. The iframe is sized to the map's configured height (``_DEFAULT_HEIGHT`` when unset). The page
-        references ``maplibre-gl`` from a CDN (``to_html``'s default), so it is independent of the kernel and
-        widget state but not of the network. A temporal map is rendered as a single frame, since an interactive
-        time-slider cannot survive a kernel-less export.
+        MapLibre page, sized to the map's configured height (``_DEFAULT_HEIGHT`` when unset) via pymaplibregl's
+        ``style=`` container style. #559 originally wrapped that document in an ``<iframe srcdoc>`` to isolate
+        each map's scripts and globals, but MapLibre never finishes loading a remote basemap style inside an
+        ``about:srcdoc`` document — ``style.json`` and the sprite load, then the style stalls before glyphs/tiles
+        with no error — so the inline map never initialized (#642). The document is therefore emitted directly, so
+        it runs in the cell's real origin where the style completes.
+
+        Direct injection loses the iframe's id isolation, and pymaplibregl hardcodes the container id
+        ``pymaplibregl``; several maps on one exported page would then collide on it. So the container id — and the
+        ``mapOptions.container`` the init reads — is rewritten to one unique per map by
+        :func:`_with_unique_container`, which is what the iframe used to provide. The page references
+        ``maplibre-gl`` from a CDN (``to_html``'s default), so it is independent of the kernel and widget state but
+        not of the network. A temporal map is rendered as a single frame, since an interactive time-slider cannot
+        survive a kernel-less export.
 
         Returns:
-            An ``<iframe srcdoc=...>`` HTML fragment carrying the standalone map page.
+            The standalone MapLibre page as an HTML string, its container id made unique for the cell.
 
         Raises:
             ImportError: when the ``web`` extra is not installed (propagated from ``to_html``).
         """
-        import html as html_
-
-        document = self.to_html()
         height = int(self.height) if self.height is not None else _DEFAULT_HEIGHT
-        return (
-            f'<iframe srcdoc="{html_.escape(document, quote=True)}" '
-            f'style="width:100%; height:{height}px; border:none;" loading="lazy"></iframe>'
+        document = self.to_html(style=f"height:{height}px;")
+        return _with_unique_container(
+            document, f"digitalearth-map-{uuid.uuid4().hex[:12]}"
         )
