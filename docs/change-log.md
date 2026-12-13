@@ -1,5 +1,11 @@
 # Change log
 
+## 0.21.1 (2026-12-13)
+
+### Refactor
+
+- **deps**: migrate mesh data_vars reads to .variables (pyramids 0.88) (#639)
+
 ## 0.21.0 (2026-12-13)
 
 ### Feat
