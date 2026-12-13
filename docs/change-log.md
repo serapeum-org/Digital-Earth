@@ -1,5 +1,19 @@
 # Change log
 
+## 0.21.0 (2026-12-13)
+
+### Feat
+
+- **interactive**: add an inline='static' self-contained render mode (#636)
+
+### Fix
+
+- **static,3d**: clamp a Web-Mercator frame to the valid world bound (#638)
+- **web**: address the terrain DEM pyramid relative to the page, not by basename (#633)
+- **3d,interactive**: drop undrawable (null/empty) geometry rows before plotting (#626)
+- **web**: address a TileRoute pyramid relative to the page, not by basename (#630)
+- **3d,interactive**: fail fast on a too-complex polygon layer instead of hanging (#627)
+
 ## 0.20.0 (2026-12-06)
 
 ### Feat
