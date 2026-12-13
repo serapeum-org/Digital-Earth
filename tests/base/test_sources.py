@@ -3,6 +3,7 @@
 Run from the repository root (data paths are repo-root-relative); ``MPLBACKEND=Agg`` is set in pytest config.
 """
 
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -987,6 +988,18 @@ def test_ugrid_source_records_the_mesh_in_metadata(ugrid_mesh):
     assert recorded == ("mesh", "depth", 2, 5), f"unexpected mesh metadata: {recorded}"
 
 
+def test_ugrid_source_reads_variables_without_a_deprecation(ugrid_mesh):
+    """Building a mesh source reads its variable through the canonical ``MeshDataset.variables``
+    mapping, not the deprecated ``data_vars`` alias, so it raises no pyramids ``data_vars``
+    ``DeprecationWarning`` (#632; the alias is removed at pyramids-core 0.90.0)."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        src = get_source(ugrid_mesh("face"))
+    offenders = [str(w.message) for w in caught if "data_vars" in str(w.message)]
+    assert not offenders, f"mesh source read through the deprecated data_vars alias: {offenders}"
+    assert src.metadata("variable") == "depth", src.metadata("variable")
+
+
 def test_ugrid_variable_not_carried_is_refused(ugrid_mesh):
     """Naming a variable the mesh does not carry is refused, listing the ones it does."""
     mesh = ugrid_mesh("face")
@@ -1042,7 +1055,7 @@ def test_ugrid_explicit_variable_name_is_read(ugrid_mesh):
     both = MeshDataset(
         mesh=face.mesh,
         data_variables={
-            "depth": face.data_vars["depth"],
+            "depth": face.variables["depth"],
             "zs": MeshVariable(
                 name="zs",
                 location="node",

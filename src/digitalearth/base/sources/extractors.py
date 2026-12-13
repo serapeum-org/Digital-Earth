@@ -975,7 +975,7 @@ def _from_ugrid(
         raise ValueError(
             f"variable={variable!r} is not in this MeshDataset, which carries {carried}"
         )
-    held = ug.data_vars[variable]
+    held = ug.variables[variable]
     location = getattr(held, "location", None)
     if location not in MESH_LOCATIONS:
         raise ValueError(
