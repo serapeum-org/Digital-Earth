@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from digitalearth.base.bigdata import refuse_complex_polygons
+from digitalearth.base.crs import WEB_MERCATOR_WORLD, is_web_mercator
 from digitalearth.base.spec import LayerSpec
 from digitalearth.three_d.builders.bigdata import reduce_points
 from digitalearth.three_d.builders.point_cloud import (
@@ -308,6 +309,9 @@ def draw_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
     geoms = gdf.geometry
     # Refuse a layer too complex to cap-triangulate without hanging, before the per-part loop below (#625).
     refuse_complex_polygons(geoms, caller=f"Scene3D.{layer.kind}()")
+    # Clamp a pole-touching ring into the Web-Mercator world square so the cap mesh does not carry an
+    # extreme reprojected vertex into the scene bounds (#637).
+    world = WEB_MERCATOR_WORLD if is_web_mercator(gdf.crs) else None
     colours = gdf[column].to_numpy() if column else None
 
     encoding = layer.symbology.encoding("color")
@@ -325,7 +329,7 @@ def draw_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
 
     caps: list[pv.PolyData] = []
     for i, geom in enumerate(geoms):
-        for exterior, interiors in _polygon_parts(geom):
+        for exterior, interiors in _polygon_parts(geom, world):
             cap = _cap_with_holes(exterior, interiors)
             if scalars is not None:
                 cap.cell_data[VALUE] = np.full(cap.n_cells, scalars[i])

@@ -192,6 +192,96 @@ def authority_code(crs: Any) -> int | None:
         return None
 
 
+#: Half-extent, in metres, of EPSG:3857's valid "square world": ``R * pi`` with ``R = 6378137`` (the WGS84
+#: semi-major axis Web Mercator is defined on). Latitudes ±85.0511287798° — the range every web-mapping
+#: library (Leaflet, Mapbox GL, D3) clips to — reproject to exactly ±this value. A latitude past that (a
+#: polygon edge sitting at a pole) reprojects to an extreme but finite number, which would otherwise blow out
+#: a fit-to-data frame measured from the reprojected artists (#637).
+WEB_MERCATOR_WORLD: float = 20037508.342789244
+
+#: EPSG codes for the Web-Mercator family a tile basemap draws in — 3857 and the two historical aliases
+#: :func:`authority_code` can actually return (``3785`` deprecated-EPSG, ``900913`` the OpenLayers code).
+#: The common ESRI spelling ``ESRI:102100`` resolves through pyramids to ``3857`` and so is covered by that
+#: entry; codes pyramids normalises away or cannot resolve to an EPSG number are left out rather than listed
+#: as unreachable members.
+_WEB_MERCATOR_CODES = frozenset({3857, 3785, 900913})
+
+
+def is_web_mercator(crs: Any) -> bool:
+    """Whether ``crs`` is a Web-Mercator-family CRS (the projection a tile basemap and ``basemap=True`` use).
+
+    Read through pyramids' CRS reader (:func:`authority_code`), so every spelling of the code answers alike;
+    an unreadable CRS, or one carrying no authority code, is not Web Mercator as far as this is concerned.
+
+    Args:
+        crs: A CRS in any form pyramids accepts, or ``None``/an unreadable value.
+
+    Returns:
+        ``True`` for EPSG:3857 (or an alias), ``False`` otherwise.
+
+    Examples:
+        - The one code in its spellings, and a geographic CRS which is not it:
+            ```python
+            >>> from digitalearth.base.crs import is_web_mercator
+            >>> is_web_mercator(3857), is_web_mercator("EPSG:3857")
+            (True, True)
+            >>> is_web_mercator(4326), is_web_mercator(None)
+            (False, False)
+
+            ```
+    """
+    return authority_code(crs) in _WEB_MERCATOR_CODES
+
+
+def clamp_bounds_to_web_mercator(
+    xmin: float, ymin: float, xmax: float, ymax: float
+) -> tuple[float, float, float, float]:
+    """Clamp an extent to EPSG:3857's valid world square, so a past-the-pole edge cannot blow out a frame.
+
+    Each edge is clipped **independently** into ``[-WEB_MERCATOR_WORLD, +WEB_MERCATOR_WORLD]``, so an extent
+    already inside the world — any real region short of the poles — is returned unchanged, while only the
+    extreme value a ±90° latitude reprojects to is pulled to the bound (#637). Clipping edge-by-edge keeps the
+    rectangle in order: an extent sitting **wholly** past one pole (both y edges beyond the bound) collapses to
+    a zero-height edge at the bound rather than inverting to ``ymin > ymax`` — the inversion that otherwise made
+    :class:`~digitalearth.base.spec.bounds.Bounds` raise (review M1). The caller decides a Web-Mercator display
+    CRS is in force (:func:`is_web_mercator`); this is pure arithmetic on numbers already in display metres and
+    reprojects nothing.
+
+    Args:
+        xmin: West edge, in display metres.
+        ymin: South edge, in display metres.
+        xmax: East edge, in display metres.
+        ymax: North edge, in display metres.
+
+    Returns:
+        The ``(xmin, ymin, xmax, ymax)`` extent with each edge clipped into the world square. The order is
+        preserved: ``xmin <= xmax`` and ``ymin <= ymax`` whenever the input was in order.
+
+    Examples:
+        - A pole-blown south edge is pulled to the world bound; a normal north edge is left alone:
+            ```python
+            >>> from digitalearth.base.crs import clamp_bounds_to_web_mercator, WEB_MERCATOR_WORLD
+            >>> xmin, ymin, xmax, ymax = clamp_bounds_to_web_mercator(-1e7, -2.4e8, 1e7, 1.1e6)
+            >>> ymin == -WEB_MERCATOR_WORLD, round(ymax, 1)
+            (True, 1100000.0)
+
+            ```
+        - An extent wholly past the south pole collapses to the bound in order, never inverted:
+            ```python
+            >>> _, ymin, _, ymax = clamp_bounds_to_web_mercator(-1e7, -3.0e8, 1e7, -2.5e8)
+            >>> ymin == ymax == -WEB_MERCATOR_WORLD
+            True
+
+            ```
+    """
+    world = WEB_MERCATOR_WORLD
+
+    def _clip(value: float) -> float:
+        return max(-world, min(value, world))
+
+    return (_clip(xmin), _clip(ymin), _clip(xmax), _clip(ymax))
+
+
 #: GDAL's complaint when a warp cannot place the data in the target CRS. It fires as soon as too few
 #: sample points survive to bound an output — its own threshold is ``failed > total - 10``, not all of
 #: them — and by then it has already refused to compute those bounds. So *any* occurrence means there is

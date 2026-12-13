@@ -27,6 +27,7 @@ from matplotlib.collections import LineCollection
 from matplotlib.text import Text
 from pyramids.base.crs import reproject_coordinates
 
+from digitalearth.base.crs import clamp_bounds_to_web_mercator, is_web_mercator
 from digitalearth.base.domains import DomainLike, resolve_domain
 from digitalearth.base.spec import Bounds, LayerSpec, Symbology, Viewport
 from digitalearth.base.spec.bounds import same_crs
@@ -1583,6 +1584,12 @@ class ProjectionMixin(_MixinBase):
             drawn = self._renderer.drawn.get(layer.id)
             covered = None if drawn is None else _drawn_extent(drawn.artists, self.ax)
             if covered is not None:
+                # A polygon edge at a pole reprojects to an extreme finite value in Web Mercator (PROJ does
+                # not clamp), so the artist extent read back here would blow the frame out ~10x past the
+                # valid world. Pull it into the world square before it fits — only a past-the-pole edge is
+                # affected; any real region short of the poles is unchanged (#637).
+                if is_web_mercator(self.crs):
+                    covered = clamp_bounds_to_web_mercator(*covered)
                 measured[layer.id] = Bounds(*covered, self.crs)
         return measured
 
