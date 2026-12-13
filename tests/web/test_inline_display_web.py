@@ -81,6 +81,19 @@ def test_inline_html_injects_directly_with_a_unique_container():
     )
 
 
+def test_with_unique_container_leaves_an_unrecognized_document_unchanged():
+    """If pymaplibregl's container div is absent (a template change), the document is returned unchanged (#642).
+
+    Test scenario:
+        ``_with_unique_container`` rewrites only the known ``<div id="pymaplibregl">``; a document without it is
+        passed through verbatim rather than silently mis-patched.
+    """
+    from digitalearth.web.core.base import _with_unique_container
+
+    doc = "<div id='other'></div><script>const data = {};</script>"
+    assert _with_unique_container(doc, "digitalearth-map-x") == doc
+
+
 def test_repr_still_carries_the_live_widget_view():
     """The live widget-view survives, so an interactive session keeps the interactive map.
 
