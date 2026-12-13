@@ -36,9 +36,9 @@ def test_repr_carries_a_static_html_fallback_for_export():
     data = _bundle_data(WebMap(center=(0.0, 0.0), zoom=2)._repr_mimebundle_())
     assert "text/html" in data, "expected a static HTML fallback for export"
     html = data["text/html"]
-    assert "<iframe" not in html and "srcdoc=" not in html, (
-        "the fallback must inject the map directly: MapLibre never initializes a remote style in about:srcdoc"
-    )
+    reason = "the fallback must inject the map directly: MapLibre never initializes a remote style in about:srcdoc"
+    assert "<iframe" not in html, reason
+    assert "srcdoc=" not in html, reason
     assert "<!DOCTYPE html>" in html, (
         "the standalone document is emitted directly for the cell to run"
     )
@@ -58,9 +58,9 @@ def test_inline_html_injects_directly_with_a_unique_container():
     """
     html_a = _bundle_data(WebMap()._repr_mimebundle_())["text/html"]
     html_b = _bundle_data(WebMap()._repr_mimebundle_())["text/html"]
-    assert "<iframe" not in html_a and "srcdoc=" not in html_a, (
-        "the static map must inject directly, not via an about:srcdoc iframe that never initializes"
-    )
+    direct = "the static map must inject directly, not via an about:srcdoc iframe that never initializes"
+    assert "<iframe" not in html_a, direct
+    assert "srcdoc=" not in html_a, direct
     assert "<!DOCTYPE html>" in html_a, (
         "the document is emitted directly, not entity-escaped into an attribute"
     )
@@ -71,9 +71,9 @@ def test_inline_html_injects_directly_with_a_unique_container():
 
     ids_a = set(_re.findall(r'id="(digitalearth-map-[0-9a-f]+)"', html_a))
     ids_b = set(_re.findall(r'id="(digitalearth-map-[0-9a-f]+)"', html_b))
-    assert ids_a and ids_b, (
-        "each inline map must carry a unique digitalearth-map-<uid> container id"
-    )
+    unique = "each inline map must carry a unique digitalearth-map-<uid> container id"
+    assert ids_a, unique
+    assert ids_b, unique
     assert ids_a.isdisjoint(ids_b), "two maps must not share a container id"
     (uid,) = ids_a
     assert f'"container": "{uid}"' in html_a, (
@@ -236,9 +236,9 @@ def test_export_fallback_html_emits_the_document_directly():
     assert fragment.lstrip().startswith("<!DOCTYPE html>"), (
         "the document is emitted directly, not wrapped"
     )
-    assert "<iframe" not in fragment and "srcdoc=" not in fragment, (
-        "an about:srcdoc iframe never initializes the remote-style map (#642)"
-    )
+    no_iframe = "an about:srcdoc iframe never initializes the remote-style map (#642)"
+    assert "<iframe" not in fragment, no_iframe
+    assert "srcdoc=" not in fragment, no_iframe
     assert "&lt;!DOCTYPE html&gt;" not in fragment, (
         "the document is not entity-escaped into an attribute"
     )
@@ -430,7 +430,8 @@ def test_export_fallback_html_passes_the_document_through_rewriting_only_the_con
     )
     monkeypatch.setattr(WebMap, "to_html", lambda self, *a, **k: doc)
     fragment = WebMap()._export_fallback_html()
-    assert "<iframe" not in fragment and "srcdoc=" not in fragment, "no iframe wrapper"
+    assert "<iframe" not in fragment, "no iframe wrapper"
+    assert "srcdoc=" not in fragment, "no srcdoc wrapper"
     assert 'id="pymaplibregl"' not in fragment, (
         "the hardcoded container id is rewritten"
     )
