@@ -634,13 +634,16 @@ doctests-web = { cmd = "pytest --doctest-modules src/digitalearth/web -p no:cach
 default = { solve-group = "default" }
 dev = { features = ["dev"], solve-group = "default" }
 notebook = { features = ["notebook"], solve-group = "default" }
-# The docs env carries **every** rendering tier, not just mkdocs, for two reasons. First, mkdocstrings
+# The docs env carries **every** rendering tier, not just mkdocs, for three reasons. First, mkdocstrings
 # imports the documented modules at build time, and docs/reference/*.md references three_d.scene3d,
 # three_d.app.headless, interactive.map and web.map, so VTK, the HoloViz stack and MapLibre must all import or
 # the build fails - this holds even though the pyvista notebooks are excluded from execution. Second, the
-# interactive and web notebooks that DO execute (notebooks-path) need their runtimes. Its own solve-group, so
-# resolving four stacks together can never move the single-backend envs' versions.
-docs = { features = ["docs", "3d", "interactive", "web"], solve-group = "docs" }
+# interactive and web notebooks that DO execute (notebooks-path) need their runtimes. Third, the city-model
+# notebook (threed/20_city_models) executes during the deploy and reads a CityJSON file, so the docs env needs
+# the `citymodels` feature's pyramids-citymodels driver too - without it the release deploy failed executing
+# that notebook. Its own solve-group, so resolving these stacks together can never move the single-backend
+# envs' versions.
+docs = { features = ["docs", "3d", "interactive", "web", "citymodels"], solve-group = "docs" }
 # 3D tier (PyVista). Uses the `3d` feature that pixi derives from the `[3d]` optional-dependencies extra.
 # Separate solve-group so VTK stays out of the lean default/dev envs. Run: pixi run -e viz3d test-3d
 viz3d = { features = ["dev", "3d", "citymodels"], solve-group = "viz3d" }
@@ -676,8 +679,9 @@ python = "3.13.*"
 
 # `pyramids-citymodels` is NOT a runtime dependency of digitalearth: it is the upstream file-format driver that
 # reads CityGML / CityJSON / 3D Tiles into a pyramids `FeatureCollection`, which the 3-D tier then renders via
-# `Scene3D.buildings()`. It is installed only in the `viz3d` env so the city-model example notebook can read a
-# real file end to end (CM-4); the package consumes the generic pyramids object, never this driver directly.
+# `Scene3D.buildings()`. It is installed in the `viz3d` and `docs` envs so the city-model example notebook can
+# read a real file end to end (CM-4) - viz3d for the notebooks-3d test run, docs because the release deploy
+# re-executes it; the package consumes the generic pyramids object, never this driver directly.
 [tool.pixi.feature.citymodels.pypi-dependencies]
 pyramids-citymodels = ">=0.4.0"
 
