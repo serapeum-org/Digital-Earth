@@ -996,7 +996,9 @@ def test_ugrid_source_reads_variables_without_a_deprecation(ugrid_mesh):
         warnings.simplefilter("always")
         src = get_source(ugrid_mesh("face"))
     offenders = [str(w.message) for w in caught if "data_vars" in str(w.message)]
-    assert not offenders, f"mesh source read through the deprecated data_vars alias: {offenders}"
+    assert not offenders, (
+        f"mesh source read through the deprecated data_vars alias: {offenders}"
+    )
     assert src.metadata("variable") == "depth", src.metadata("variable")
 
 
