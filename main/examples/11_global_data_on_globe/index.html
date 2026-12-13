@@ -2657,6 +2657,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../threed/20_city_models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3-D city models (CityGML / CityJSON / 3D Tiles)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4601,6 +4629,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../reference/city-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3-D city models (CityGML/CityJSON)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../reference/basemaps/" class="md-nav__link">
         
   
@@ -6001,6 +6057,14 @@ temperature grid: 72 x 144 EPSG 4326
 </pre>
 </div>
 </div>
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
+<pre>/tmp/ipykernel_3095/1009801023.py:13: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
+  _vals = np.asarray(_relief.read_array(band=0), dtype='float32')
+</pre>
+</div>
+</div>
 </div>
 </div>
 </div>
@@ -6068,6 +6132,14 @@ print(f'range: {vals.min():.0f} m (deep ocean) .. {vals.max():.0f} m (peaks)')</
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
 <pre>relief grid: 360 x 720 EPSG 4326
 range: -8264 m (deep ocean) .. 5627 m (peaks)
+</pre>
+</div>
+</div>
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
+<pre>/tmp/ipykernel_3095/3135850555.py:7: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
+  vals = np.asarray(relief.read_array(band=0), float)
 </pre>
 </div>
 </div>

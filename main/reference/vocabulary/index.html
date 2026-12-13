@@ -2495,6 +2495,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/threed/20_city_models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3-D city models (CityGML / CityJSON / 3D Tiles)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6968,6 +6996,34 @@
     
   
     3-D scenes (PyVista)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../city-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3-D city models (CityGML/CityJSON)
   
 
     
@@ -35334,8 +35390,8 @@ to derive it from, which is why a renderer must not be left to.</p>
 <a id="__codelineno-0-771" name="__codelineno-0-771"></a>        <span class="n">sentinel</span> <span class="o">=</span> <span class="n">sentinels</span><span class="p">[</span><span class="n">band</span> <span class="o">-</span> <span class="mi">1</span><span class="p">]</span>
 <a id="__codelineno-0-772" name="__codelineno-0-772"></a>        <span class="k">if</span> <span class="n">sentinel</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
 <a id="__codelineno-0-773" name="__codelineno-0-773"></a>            <span class="k">return</span> <span class="kc">None</span>
-<a id="__codelineno-0-774" name="__codelineno-0-774"></a>        <span class="n">scales</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="s2">&quot;scale&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">]</span>
-<a id="__codelineno-0-775" name="__codelineno-0-775"></a>        <span class="n">offsets</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="s2">&quot;offset&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[</span><span class="mf">0.0</span><span class="p">]</span>
+<a id="__codelineno-0-774" name="__codelineno-0-774"></a>        <span class="n">scales</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="s2">&quot;bands&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">),</span> <span class="s2">&quot;scale&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">]</span>
+<a id="__codelineno-0-775" name="__codelineno-0-775"></a>        <span class="n">offsets</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="s2">&quot;bands&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">),</span> <span class="s2">&quot;offset&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[</span><span class="mf">0.0</span><span class="p">]</span>
 <a id="__codelineno-0-776" name="__codelineno-0-776"></a>        <span class="n">index</span> <span class="o">=</span> <span class="n">band</span> <span class="o">-</span> <span class="mi">1</span> <span class="k">if</span> <span class="n">band</span> <span class="o">-</span> <span class="mi">1</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">scales</span><span class="p">)</span> <span class="k">else</span> <span class="mi">0</span>
 <a id="__codelineno-0-777" name="__codelineno-0-777"></a>        <span class="n">scale</span> <span class="o">=</span> <span class="n">scales</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="k">if</span> <span class="n">scales</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="mf">1.0</span>
 <a id="__codelineno-0-778" name="__codelineno-0-778"></a>        <span class="n">offset</span> <span class="o">=</span> <span class="p">(</span><span class="n">offsets</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="k">if</span> <span class="n">index</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">offsets</span><span class="p">)</span> <span class="k">else</span> <span class="mf">0.0</span><span class="p">)</span> <span class="ow">or</span> <span class="mf">0.0</span>
@@ -35388,11 +35444,11 @@ to derive it from, which is why a renderer must not be left to.</p>
 <a id="__codelineno-0-825" name="__codelineno-0-825"></a>        <span class="n">native</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_native_cells</span><span class="p">(</span><span class="n">window</span><span class="p">,</span> <span class="n">data</span><span class="p">)</span>
 <a id="__codelineno-0-826" name="__codelineno-0-826"></a>        <span class="k">if</span> <span class="n">native</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="p">(</span><span class="n">width</span><span class="p">,</span> <span class="n">height</span><span class="p">)</span> <span class="o">==</span> <span class="n">native</span><span class="p">:</span>
 <a id="__codelineno-0-827" name="__codelineno-0-827"></a>            <span class="n">values</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ma</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span>
-<a id="__codelineno-0-828" name="__codelineno-0-828"></a>                <span class="n">data</span><span class="o">.</span><span class="n">read_array</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="n">band</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="n">window</span><span class="o">.</span><span class="n">as_bbox</span><span class="p">(),</span> <span class="n">masked</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="__codelineno-0-828" name="__codelineno-0-828"></a>                <span class="n">data</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">read_array</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="n">band</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="n">window</span><span class="o">.</span><span class="n">as_bbox</span><span class="p">(),</span> <span class="n">masked</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <a id="__codelineno-0-829" name="__codelineno-0-829"></a>            <span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s2">&quot;float64&quot;</span><span class="p">)</span>
 <a id="__codelineno-0-830" name="__codelineno-0-830"></a>            <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">ma</span><span class="o">.</span><span class="n">filled</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span>
 <a id="__codelineno-0-831" name="__codelineno-0-831"></a>        <span class="k">return</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_unmasked</span><span class="p">(</span>
-<a id="__codelineno-0-832" name="__codelineno-0-832"></a>            <span class="n">data</span><span class="o">.</span><span class="n">read_part</span><span class="p">(</span>
+<a id="__codelineno-0-832" name="__codelineno-0-832"></a>            <span class="n">data</span><span class="o">.</span><span class="n">cog</span><span class="o">.</span><span class="n">read_part</span><span class="p">(</span>
 <a id="__codelineno-0-833" name="__codelineno-0-833"></a>                <span class="n">bbox</span><span class="o">=</span><span class="n">window</span><span class="o">.</span><span class="n">as_bbox</span><span class="p">(),</span>
 <a id="__codelineno-0-834" name="__codelineno-0-834"></a>                <span class="n">dst_width</span><span class="o">=</span><span class="n">width</span><span class="p">,</span>
 <a id="__codelineno-0-835" name="__codelineno-0-835"></a>                <span class="n">dst_height</span><span class="o">=</span><span class="n">height</span><span class="p">,</span>
