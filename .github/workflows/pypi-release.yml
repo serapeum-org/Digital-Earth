@@ -13,7 +13,9 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      # contents: write is required for the admin-gate step's collaborators/{actor}/permission REST call,
+      # which needs push access to the repository.
+      contents: write
       # Needed by download-artifact to fetch the release-ref artifact from the github-release run (cross-run).
       actions: read
     # Run on a manual dispatch, or automatically once github-release succeeds. The fork guard keeps the
@@ -23,6 +25,27 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_repository.fork == false)
     steps:
+      - name: Check actor is a repository admin
+        # Gate the MANUAL (workflow_dispatch) publish path only: publishing to PyPI is irreversible, and
+        # workflow_dispatch admits any collaborator with write access. The workflow_run path is already tied
+        # to github-release, which is itself admin-gated, so it does not need this check.
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! PERMISSION=$(gh api "repos/${REPO}/collaborators/${ACTOR}/permission" --jq '.permission'); then
+            echo "::error::could not verify repository permission for ${ACTOR} (GitHub API error)"
+            exit 1
+          fi
+          echo "Permission level for ${ACTOR}: ${PERMISSION}"
+          if [ "${PERMISSION}" != "admin" ]; then
+            echo "::error::${ACTOR} is not a repository admin. Only admins can publish."
+            exit 1
+          fi
+
       - name: Download the release ref from the github-release run
         # On the workflow_run (release) path, github-release cut the version bump + lockfile commit on the
         # release branch and uploaded that commit's SHA as the `release-ref` artifact. Fetch it so we publish
