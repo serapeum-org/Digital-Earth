@@ -1,3 +1,4 @@
+import os
 import shutil
 from pathlib import Path
 
@@ -291,3 +292,35 @@ def ugrid_mesh():
         )
 
     return build
+
+
+@pytest.fixture(autouse=True)
+def _isolate_digitalearth_env():
+    """Clear every ``DIGITALEARTH_*`` variable for the duration of each test, then restore it.
+
+    The package options (#583) seed ``base.options`` from the ``DIGITALEARTH_*`` environment variables at
+    import — which happens at collection, before any fixture runs — and again on every ``_reset_options()``.
+    So a value exported in the developer's or CI runner's environment is already in the live option store by
+    the time a test runs. This autouse fixture pops those variables and reseeds the store from the now-empty
+    environment, so a test that asserts a registered default is independent of the ambient environment and the
+    env-seeding cases (test_options.py, tests/base/test_basemaps.py) start from a known-clean slate; it
+    restores both the environment and the store afterwards.
+
+    Scope note: this reaches ``tests/`` only. The ``src/`` doctests collected separately by
+    ``--doctest-modules`` never loaded this guard, so the two default-asserting ``options.py`` doctests are
+    made hermetic in-place (they set the value before reading it).
+    """
+    # Reseed the option store too, not just the environment: base.options is seeded at import (collection),
+    # which happens before this fixture runs, so a value exported in the ambient env is already in the live
+    # store. Clearing os.environ alone would leave that stale seed in place (review R2-M1).
+    from digitalearth.base.options import _reset_options
+
+    saved = {
+        k: os.environ.pop(k) for k in list(os.environ) if k.startswith("DIGITALEARTH_")
+    }
+    _reset_options()
+    try:
+        yield
+    finally:
+        os.environ.update(saved)
+        _reset_options()
