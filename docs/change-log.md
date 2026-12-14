@@ -1,5 +1,13 @@
 # Change log
 
+## 0.21.2 (2026-12-13)
+
+### Fix
+
+- **interactive**: wrap inline='static' output in an iframe srcdoc so its scripts run (#647)
+- **ci**: add the citymodels feature to the docs env for the release deploy (#645)
+- **web**: inject the inline map directly instead of an about:srcdoc iframe (#643)
+
 ## 0.21.1 (2026-12-13)
 
 ### Refactor
