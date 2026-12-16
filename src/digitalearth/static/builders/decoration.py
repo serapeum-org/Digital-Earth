@@ -308,6 +308,7 @@ _NATURAL_EARTH_KINDS = {
 #: default (``OpenStreetMap.Mapnik``) — which is how the one backend that needs no extra ended up drawing a
 #: different basemap from the other two (#247).
 _SHARED_PROVIDERS = {
+    "esri.worldgraycanvas": "Esri.WorldGrayCanvas",
     "cartolight": "CartoDB.Positron",
     "cartodark": "CartoDB.DarkMatter",
     "cartovoyager": "CartoDB.Voyager",
@@ -784,7 +785,7 @@ def _resolve_tile_source(source: Any) -> Any:
             ```python
             >>> from digitalearth.static.builders.decoration import _resolve_tile_source
             >>> _resolve_tile_source(None)
-            'CartoDB.Positron'
+            'Esri.WorldGrayCanvas'
 
             ```
         - A shared name is translated case-insensitively, and anything else passes through:

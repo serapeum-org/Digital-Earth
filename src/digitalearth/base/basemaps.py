@@ -63,19 +63,23 @@ Extent = tuple[float, float, float, float]
 
 #: The basemap provider a backend reaches for when the caller named none.
 #:
-#: ``"CartoLight"`` is the one token-free provider every tier can render: the interactive tier resolves it
-#: through ``geoviews.tile_sources``, the web tier through its own token-free provider table, and the static
-#: tier through ``xyzservices``. Naming it once here is what keeps a default-basemap map looking the same
-#: whichever backend drew it — before this, each tier hard-coded its own choice and they disagreed
-#: (``CartoLight`` on interactive, ``CartoDark`` on web).
+#: ``"Esri.WorldGrayCanvas"`` is a genuinely token-free provider every tier can render: the static tier
+#: resolves it through ``xyzservices``, the web tier through its own provider table, and the interactive tier
+#: through ``xyzservices.providers.query_name`` (GeoViews' own catalog does not carry it). Naming it once here
+#: is what keeps a default-basemap map looking the same whichever backend drew it — before this, each tier
+#: hard-coded its own choice and they disagreed (``CartoLight`` on interactive, ``CartoDark`` on web).
 #:
-#: A light basemap is the default rather than a dark one because data is drawn *on top* of it: most colormaps
-#: are designed to read against white, and a dark ground inverts that contrast.
+#: It replaced ``"CartoLight"`` because CARTO's legacy ``*_all`` raster XYZ endpoints (``light_all`` etc.) now
+#: return a "API KEY REQUIRED" watermark PNG at HTTP 200, so the former default rendered a key wall (#653).
+#: Esri's light-gray canvas is keyless, embed-permitted with attribution, and still light — data is drawn *on
+#: top* of the basemap, so a light ground is wanted: most colormaps read against white, and a dark ground
+#: inverts that contrast. (The CARTO *vector* GL style the web map uses as its base style is unaffected — only
+#: the raster endpoints went behind a key.)
 #:
 #: #268: the basemap entry points are split so a provider name and a URL are no longer indistinguishable —
 #: ``basemap(provider=...)`` takes a name or keyed preset and ``tiles(url=...)`` takes a raw URL template, on
 #: every tier that exposes them.
-DEFAULT_BASEMAP_PROVIDER: str = "CartoLight"
+DEFAULT_BASEMAP_PROVIDER: str = "Esri.WorldGrayCanvas"
 
 #: NICFI publishes the tropics only, roughly 30°N–30°S. Outside this band the tiles 404, and cleopatra
 #: raises ``ConnectionError`` after its retries — an opaque way to learn the basemap does not cover you.

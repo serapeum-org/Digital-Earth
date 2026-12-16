@@ -17,8 +17,8 @@ from digitalearth.base.animation import DEFAULT_FPS  # noqa: E402
 from digitalearth.base.bigdata import DEFAULT_BIG_DATA_THRESHOLD  # noqa: E402
 from digitalearth.interactive import InteractiveMap  # noqa: E402
 
-#: The Carto tile set every tier requests for the shared default provider — see the base-tier test module.
-CARTO_LIGHT = "light_all"
+#: The tile set every tier requests for the shared default provider — see the base-tier test module.
+SHARED_TILESET = "World_Light_Gray_Base"
 
 
 @pytest.fixture
@@ -32,16 +32,20 @@ def point_fc():
 class TestTheDefaultBasemapIsTheSharedOne:
     """M4 — an unnamed basemap fetches the same tiles here as on the static and web tiers."""
 
-    def test_tiles_with_no_provider_requests_the_carto_light_set(self):
-        """The built WMTS element points at the Carto light tiles.
+    def test_tiles_with_no_provider_requests_the_shared_tile_set(self):
+        """The built WMTS element points at the shared keyless (Esri light-gray) tiles.
 
         Test scenario:
-            The constant only settles the *name*; each tier still resolves it through its own engine. Reading
-            the URL off the element is what proves this tier's resolution lands on the same tile set the
-            static tier's ``xyzservices`` path and the web tier's URL template do.
+            The constant only settles the *name*; each tier still resolves it through its own engine (here,
+            GeoViews falling through to ``xyzservices.query_name``). Reading the URL off the element is what
+            proves this tier's resolution lands on the same tile set the static tier's ``xyzservices`` path
+            and the web tier's URL template do.
         """
         element = InteractiveMap().basemap().layers[0]
-        assert CARTO_LIGHT in element.data, element.data
+        # A keyless provider resolved via xyzservices is handed to GeoViews as the provider object, so the
+        # element's ``data`` is that mapping (``variant='Canvas/World_Light_Gray_Base'``), not a URL string as
+        # the GeoViews-catalogued providers give; stringify so the tile-set check reads either shape.
+        assert SHARED_TILESET in str(element.data), element.data
 
 
 class TestTheAnimationRateIsTheSharedOne:

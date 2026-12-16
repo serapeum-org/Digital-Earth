@@ -35,10 +35,11 @@ from digitalearth.base.symbology import sample_cmap
 
 SRC = pathlib.Path(digitalearth.__file__).parent
 
-#: The Carto tile set every tier requests for the shared default provider. Comparing whole URLs would fail on
-#: cosmetic differences each engine introduces (a subdomain shard, upper-cased ``{Z}/{X}/{Y}`` placeholders);
-#: the ``light_all`` path segment is the tile set itself, which is what "the same basemap" means.
-CARTO_LIGHT = "light_all"
+#: The tile set every tier requests for the shared default provider (Esri's light-gray canvas, the keyless
+#: default after #653). Comparing whole URLs would fail on cosmetic differences each engine introduces (a
+#: subdomain shard, upper-cased ``{Z}/{X}/{Y}`` placeholders); the ``World_Light_Gray_Base`` path segment is
+#: the tile set itself, which is what "the same basemap" means.
+SHARED_TILESET = "World_Light_Gray_Base"
 
 
 def _tree(relative: str) -> ast.Module:
@@ -186,8 +187,26 @@ class TestM4TheBasemapDefaultReachesEveryTier:
         )
         assert get_provider(_resolve_tile_source(None)).name != cleopatras_own.name
 
+    def test_the_default_is_not_a_keyed_carto_raster(self):
+        """The shared default must not point at a CARTO ``*_all``/``rastertiles`` raster endpoint (#653).
+
+        Test scenario:
+            CARTO's legacy raster XYZ endpoints now serve an "API KEY REQUIRED" watermark PNG at HTTP 200, so
+            a default that resolves to one renders a key wall while every status check passes. The web tier's
+            resolved URL is the concrete thing to pin: it must be the keyless Esri gray tile set, not
+            ``light_all``/``dark_all``/``rastertiles``.
+        """
+        from digitalearth.web.decoration.decoration import _BASEMAP_PROVIDERS
+
+        web_url = _BASEMAP_PROVIDERS[DEFAULT_BASEMAP_PROVIDER.lower()][0]
+        for keyed in ("light_all", "dark_all", "rastertiles"):
+            assert keyed not in web_url, (
+                f"default resolves to the keyed CARTO raster {keyed!r}: {web_url}"
+            )
+        assert SHARED_TILESET in web_url, web_url
+
     def test_the_static_and_web_tiers_request_the_same_tiles(self):
-        """Both tiers' default basemap requests name the same Carto tile set.
+        """Both tiers' default basemap requests name the same keyless tile set.
 
         Test scenario:
             Each tier spells the provider for its own engine — an ``xyzservices`` path here, a URL template
@@ -201,8 +220,8 @@ class TestM4TheBasemapDefaultReachesEveryTier:
 
         static_url = get_provider(_resolve_tile_source(None)).build_url()
         web_url = _BASEMAP_PROVIDERS[DEFAULT_BASEMAP_PROVIDER.lower()][0]
-        assert CARTO_LIGHT in static_url, static_url
-        assert CARTO_LIGHT in web_url, web_url
+        assert SHARED_TILESET in static_url, static_url
+        assert SHARED_TILESET in web_url, web_url
 
     def test_a_shared_name_is_translated_not_rejected(self):
         """The four cross-tier names resolve on the static tier too, case-insensitively.
