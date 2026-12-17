@@ -17,15 +17,17 @@ from digitalearth.base.basemaps import DEFAULT_BASEMAP_PROVIDER
 class TestDefaultBasemapProvider:
     """Tests for the shared default-provider constant."""
 
-    def test_it_is_cartolight(self):
+    def test_it_is_the_keyless_esri_gray_canvas(self):
         """The constant holds the agreed default provider name.
 
         Test scenario:
-            The tiers only agree if the value is fixed, so the contract names it outright: ``"CartoLight"``,
-            a token-free provider every backend can resolve, and light because data is drawn on top of it.
+            The tiers only agree if the value is fixed, so the contract names it outright:
+            ``"Esri.WorldGrayCanvas"`` — a genuinely token-free provider every backend can resolve (CARTO's
+            ``*_all`` raster endpoints now serve a key-required watermark, #653), and light because data is
+            drawn on top of it.
         """
-        assert DEFAULT_BASEMAP_PROVIDER == "CartoLight", (
-            f"the shared default must be 'CartoLight', got {DEFAULT_BASEMAP_PROVIDER!r}"
+        assert DEFAULT_BASEMAP_PROVIDER == "Esri.WorldGrayCanvas", (
+            f"the shared default must be 'Esri.WorldGrayCanvas', got {DEFAULT_BASEMAP_PROVIDER!r}"
         )
 
     def test_it_is_exported_from_the_module(self):
@@ -35,9 +37,10 @@ class TestDefaultBasemapProvider:
             Two other tiers import this name directly. A constant that existed only inside a function body,
             or under a different spelling, would leave them hard-coding their own literal again.
         """
-        assert getattr(basemaps, "DEFAULT_BASEMAP_PROVIDER", None) == "CartoLight", (
-            "the constant must be importable from digitalearth.base.basemaps"
-        )
+        assert (
+            getattr(basemaps, "DEFAULT_BASEMAP_PROVIDER", None)
+            == "Esri.WorldGrayCanvas"
+        ), "the constant must be importable from digitalearth.base.basemaps"
 
     def test_it_is_documented(self):
         """The constant carries a ``#:`` doc comment, so the docs and the IDE explain the choice.

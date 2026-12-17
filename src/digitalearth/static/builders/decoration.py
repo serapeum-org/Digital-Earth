@@ -301,13 +301,17 @@ _NATURAL_EARTH_KINDS = {
 
 #: The cross-tier basemap names — :data:`~digitalearth.base.basemaps.DEFAULT_BASEMAP_PROVIDER` among them —
 #: keyed by their lower-cased spelling, mapped to the ``xyzservices`` dot-path
-#: ``cleopatra.basemap.tiles.get_provider`` resolves. Each tier names these four token-free basemaps the same
-#: way and translates to its own engine's spelling (GeoViews' ``tile_sources`` on the interactive tier, a URL
-#: template on the web tier); this is the static tier's half of that. Without it a shared name reached
+#: ``cleopatra.basemap.tiles.get_provider`` resolves. Each tier names these basemaps the same way and
+#: translates to its own engine's spelling (GeoViews' ``tile_sources`` on the interactive tier, a URL template
+#: on the web tier); this is the static tier's half of that. The default (``Esri.WorldGrayCanvas``) and ``osm``
+#: are token-free; the CARTO rasters now render a key-required watermark (#653), with no key path here, and are
+#: kept as named options only. Without it a shared
+#: name reached
 #: ``add_tiles`` as an unknown provider, and ``basemap()`` with no argument fell through to cleopatra's own
 #: default (``OpenStreetMap.Mapnik``) — which is how the one backend that needs no extra ended up drawing a
 #: different basemap from the other two (#247).
 _SHARED_PROVIDERS = {
+    "esri.worldgraycanvas": "Esri.WorldGrayCanvas",
     "cartolight": "CartoDB.Positron",
     "cartodark": "CartoDB.DarkMatter",
     "cartovoyager": "CartoDB.Voyager",
@@ -784,7 +788,7 @@ def _resolve_tile_source(source: Any) -> Any:
             ```python
             >>> from digitalearth.static.builders.decoration import _resolve_tile_source
             >>> _resolve_tile_source(None)
-            'CartoDB.Positron'
+            'Esri.WorldGrayCanvas'
 
             ```
         - A shared name is translated case-insensitively, and anything else passes through:
@@ -3657,7 +3661,7 @@ class DecorationMixin(_MixinBase):
         ``provider`` is passed through to cleopatra unchanged — a provider name or an
         ``xyzservices.TileProvider`` — with two additions. The name of a **keyed** basemap preset (see
         :mod:`digitalearth.base.basemaps`) is resolved here into a configured provider, with its credential
-        read from the environment and its coverage checked against the map's domain first. And the four
+        read from the environment and its coverage checked against the map's domain first. And the
         cross-tier basemap names (:data:`~digitalearth.base.basemaps.DEFAULT_BASEMAP_PROVIDER` among them)
         are translated into the ``xyzservices`` paths that request the same tiles the interactive and web
         tiers do — including when ``provider`` is omitted, which means the shared default here just as it
@@ -3666,8 +3670,8 @@ class DecorationMixin(_MixinBase):
         Args:
             provider: A cleopatra/``xyzservices`` provider name, an ``xyzservices.TileProvider``, a
                 ``cleopatra.basemap.ogc`` ``WMSProvider``/``WMTSProvider``, one of the cross-tier names
-                (``"CartoLight"``/``"CartoDark"``/``"CartoVoyager"``/``"OSM"``), a keyed preset name such as
-                ``"Planet.NICFI"``, or ``None`` for
+                (``"Esri.WorldGrayCanvas"``/``"CartoLight"``/``"CartoDark"``/``"CartoVoyager"``/``"OSM"``), a
+                keyed preset name such as ``"Planet.NICFI"``, or ``None`` for
                 :data:`~digitalearth.base.basemaps.DEFAULT_BASEMAP_PROVIDER`. An OGC provider is recorded in
                 the figure field by field, minus its ``extra_params``, so a figure read back through
                 ``Map.from_figure`` or ``to_backend(spec, "matplotlib")`` asks the same service —

@@ -40,8 +40,20 @@ from digitalearth.web.core.base import _require_layer_api, _require_maplibre, as
 _OSM_ATTRIBUTION = "© OpenStreetMap contributors"
 _CARTO_ATTRIBUTION = f"{_OSM_ATTRIBUTION} © CARTO"
 
-#: Named raster XYZ basemaps → ``(url_template, attribution)``. All are token-free public tile services.
+_ESRI_ATTRIBUTION = "Tiles © Esri"
+
+#: Named raster XYZ basemaps → ``(url_template, attribution)``. ``esri.worldgraycanvas`` (the shared keyless
+#: default) and ``osm`` are token-free. The three CARTO ``*_all``/``rastertiles`` raster endpoints are **not**:
+#: they now return a key-required watermark PNG at HTTP 200 (#653). ``basemap()`` still treats them as named
+#: (token-free) providers and has no path to supply a CARTO key, so selecting one now renders the watermark;
+#: they are kept as named options for backward compatibility but are no longer the default. (CARTO's *vector*
+#: GL style, used as the web map's base style, is unaffected.)
 _BASEMAP_PROVIDERS = {
+    "esri.worldgraycanvas": (
+        "https://server.arcgisonline.com/ArcGIS/rest/services/"
+        "Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+        _ESRI_ATTRIBUTION,
+    ),
     "cartodark": (
         "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
         _CARTO_ATTRIBUTION,
@@ -62,6 +74,7 @@ _BASEMAP_PROVIDERS = {
 
 #: Canonical (correctly-cased) display names for the basemap keys, used in the not-found error message.
 _BASEMAP_DISPLAY_NAMES = {
+    "esri.worldgraycanvas": "Esri.WorldGrayCanvas",
     "cartodark": "CartoDark",
     "cartolight": "CartoLight",
     "cartovoyager": "CartoVoyager",
@@ -818,11 +831,13 @@ class DecorationMixin(_MixinBase):
         source as its ``bounds``, so the engine stops asking for tiles the service does not have.
 
         Args:
-            provider: A token-free basemap name — ``"CartoLight"``, ``"CartoDark"``, ``"CartoVoyager"`` or
-                ``"OSM"`` (case-insensitive) — or a **keyed** preset name such as ``"Planet.NICFI"`` (see
-                :mod:`digitalearth.base.basemaps`), whose credential is read from the environment.
-                Defaults to ``digitalearth.base.basemaps.DEFAULT_BASEMAP_PROVIDER``, the one constant the
-                interactive tier reads too, so an unqualified basemap looks the same on both.
+            provider: A basemap name — the token-free ``"Esri.WorldGrayCanvas"`` (the default) or ``"OSM"``,
+                or one of the CARTO rasters ``"CartoLight"``/``"CartoDark"``/``"CartoVoyager"`` (case-insensitive),
+                whose legacy ``*_all`` endpoints now serve a key-required watermark (#653) with no keyless path
+                here — or a **keyed** preset name such as ``"Planet.NICFI"`` (see :mod:`digitalearth.base.basemaps`),
+                whose credential is read from the environment. Defaults to
+                ``digitalearth.base.basemaps.DEFAULT_BASEMAP_PROVIDER``, the one constant the interactive tier
+                reads too, so an unqualified basemap looks the same on both.
             opacity: Basemap opacity in ``[0, 1]``; not passed leaves :data:`BASEMAP_OPACITY`, and is
                 forwarded to :meth:`tiles` as the sentinel so the ask is recorded once, there.
             api_key: Credential for a keyed preset; ``None`` reads the preset's environment variable.

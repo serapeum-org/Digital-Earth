@@ -20,8 +20,8 @@ from digitalearth.base.bigdata import DEFAULT_BIG_DATA_THRESHOLD  # noqa: E402
 from digitalearth.web import WebMap  # noqa: E402
 from digitalearth.web.decoration.decoration import _BASEMAP_PROVIDERS  # noqa: E402
 
-#: The Carto tile set every tier requests for the shared default provider — see the base-tier test module.
-CARTO_LIGHT = "light_all"
+#: The tile set every tier requests for the shared default provider — see the base-tier test module.
+SHARED_TILESET = "World_Light_Gray_Base"
 
 
 @pytest.fixture
@@ -37,15 +37,15 @@ def points():
 class TestTheDefaultBasemapIsTheSharedOne:
     """M4 — an unnamed basemap fetches the same tiles here as on the static and interactive tiers."""
 
-    def test_the_default_provider_maps_to_the_carto_light_tiles(self):
-        """The tier's table resolves the shared name to the Carto light tile set.
+    def test_the_default_provider_maps_to_the_shared_tile_set(self):
+        """The tier's table resolves the shared name to the keyless (Esri light-gray) tile set.
 
         Test scenario:
             Each tier spells the provider for its own engine, so the only thing that can be compared across
             them is the tile set actually requested. This is the web tier's end of that comparison.
         """
         url = _BASEMAP_PROVIDERS[DEFAULT_BASEMAP_PROVIDER.lower()][0]
-        assert CARTO_LIGHT in url, url
+        assert SHARED_TILESET in url, url
 
     def test_a_bare_basemap_call_adds_a_layer(self):
         """``basemap()`` with no argument resolves and draws, rather than raising on an unknown name."""
