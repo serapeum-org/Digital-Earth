@@ -1,5 +1,11 @@
 # Change log
 
+## 0.21.3 (2026-12-17)
+
+### Fix
+
+- **basemap**: default to a keyless Esri gray basemap, not CARTO's keyed raster (#654)
+
 ## 0.21.2 (2026-12-13)
 
 ### Fix
