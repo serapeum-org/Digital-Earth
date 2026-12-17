@@ -2,8 +2,9 @@
 
 Most basemaps in `digitalearth` need nothing from you — `Map().basemap()`, `WebMap().basemap()` and
 `InteractiveMap().basemap()` all draw the token-free default (`Esri.WorldGrayCanvas`), and `"OSM"` is token-free
-too. (CARTO's `"CartoLight"`/`"CartoDark"`/`"CartoVoyager"` rasters now need a CARTO key — their legacy `*_all`
-endpoints serve a key-required watermark, #653 — so they are named options rather than the default.) A **keyed**
+too. (CARTO's `"CartoLight"`/`"CartoDark"`/`"CartoVoyager"` rasters now serve a key-required watermark from
+their legacy `*_all` endpoints, #653, and `digitalearth` has no key path for them, so they are kept as named
+options rather than the default.) A **keyed**
 basemap is one the service will not serve without a credential, so it needs two things you have to know in
 advance: an environment variable to set, and the preset's own keywords.
 

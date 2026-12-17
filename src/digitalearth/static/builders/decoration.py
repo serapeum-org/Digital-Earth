@@ -304,7 +304,8 @@ _NATURAL_EARTH_KINDS = {
 #: ``cleopatra.basemap.tiles.get_provider`` resolves. Each tier names these basemaps the same way and
 #: translates to its own engine's spelling (GeoViews' ``tile_sources`` on the interactive tier, a URL template
 #: on the web tier); this is the static tier's half of that. The default (``Esri.WorldGrayCanvas``) and ``osm``
-#: are token-free; the CARTO rasters now need a key (#653) but are kept as named options. Without it a shared
+#: are token-free; the CARTO rasters now render a key-required watermark (#653), with no key path here, and are
+#: kept as named options only. Without it a shared
 #: name reached
 #: ``add_tiles`` as an unknown provider, and ``basemap()`` with no argument fell through to cleopatra's own
 #: default (``OpenStreetMap.Mapnik``) — which is how the one backend that needs no extra ended up drawing a
