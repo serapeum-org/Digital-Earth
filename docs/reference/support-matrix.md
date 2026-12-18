@@ -68,7 +68,7 @@ only what their extra adds:
 | `lines` | ✓ | ✓ | ✓ | ✓ |
 | `mesh` | ✓ | ✓ | ✓ | ✓ |
 | `model` | — | ✓ | — | — |
-| `nightshade` | ✓ | — | — | — |
+| `nightshade` | ✓ | — | ✓ | — |
 | `ocean` | ✓ | — | ✓ | — |
 | `point_cloud` | — | ✓ | — | ✓ |
 | `points` | ✓ | ✓ | ✓ | ✓ |
@@ -85,7 +85,7 @@ only what their extra adds:
 | `streamlines` | ✓ | — | ✓ | ✓ |
 | `terrain` | — | ✓ | — | ✓ |
 | `text` | ✓ | ✓ | ✓ | ✓ |
-| `tissot` | ✓ | — | — | — |
+| `tissot` | ✓ | — | ✓ | — |
 | `unstructured` | ✓ | — | ✓ | — |
 | `vector_tiles` | — | ✓ | — | — |
 | `vectors` | ✓ | — | ✓ | ✓ |

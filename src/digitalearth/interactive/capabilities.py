@@ -60,6 +60,8 @@ CAPABILITIES = Capabilities(
             "borders",
             "states",
             "reference",
+            "nightshade",
+            "tissot",
             "land",
             "ocean",
             "lakes",

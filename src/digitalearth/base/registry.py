@@ -1392,13 +1392,13 @@ _BUILT_IN_KINDS = (
     (
         "nightshade",
         "none",
-        "the night side of the day/night terminator at one instant — static nightshade",
+        "the night side of the day/night terminator at one instant — static/interactive nightshade",
         "overlay",
     ),
     (
         "tissot",
         "none",
-        "Tissot indicatrices, circles of one ground radius through the projection — static tissot",
+        "Tissot indicatrices, circles of one ground radius through the projection — static/interactive tissot",
         "overlay",
     ),
     (

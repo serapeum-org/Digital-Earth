@@ -429,6 +429,74 @@ def draw_reference(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
     return DrawnLayer(element=element, style=opts)
 
 
+def draw_nightshade(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Build the day/night terminator's night-side polygon for one instant — #677 IBT-14.
+
+    The terminator geometry is cleopatra's (``cleopatra.basemap.solar.night_polygon``) — reused as a
+    computation, not a renderer — and drawn here as a lon/lat ``gv.Polygons`` that GeoViews reprojects to the
+    Web-Mercator display. The instant is read back from the recorded ISO-8601 string.
+
+    Args:
+        interactive_map: The map being drawn.
+        _data: Unused — the night polygon is computed from the recorded instant, not a caller's source.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
+    """
+    from datetime import datetime
+
+    import numpy as np
+    from cleopatra.basemap import solar
+
+    from digitalearth.interactive.render.renderer import DrawnLayer
+
+    gv, _ = _require_holoviz()
+    props = held_props(interactive_map, layer)
+    when = datetime.fromisoformat(props["when"])
+    polygons = solar.night_polygon(when, refraction=props["refraction"])
+    element = gv.Polygons(
+        [np.asarray(poly) for poly in polygons], crs=gv.util.process_crs(4326)
+    )
+    opts = dict(props.get("opts") or {})
+    if opts:
+        element = element.opts(**opts)
+    return DrawnLayer(element=element, style=opts)
+
+
+def draw_tissot(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Build Tissot's indicatrices — equal-ground-radius circles at given points — #677 IBT-14.
+
+    The circle geometry is cleopatra's (``cleopatra.basemap.solar.tissot_circles``), drawn as a lon/lat
+    ``gv.Polygons`` GeoViews reprojects to the display; their distortion on the map reveals the projection's.
+
+    Args:
+        interactive_map: The map being drawn.
+        _data: Unused — the circles are computed from the recorded centres and radius.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
+    """
+    import numpy as np
+    from cleopatra.basemap import solar
+
+    from digitalearth.interactive.render.renderer import DrawnLayer
+
+    gv, _ = _require_holoviz()
+    props = held_props(interactive_map, layer)
+    circles = solar.tissot_circles(
+        props["lons"], props["lats"], props["radius_m"], n=props["samples"]
+    )
+    element = gv.Polygons(
+        [np.asarray(circle) for circle in circles], crs=gv.util.process_crs(4326)
+    )
+    opts = dict(props.get("opts") or {})
+    if opts:
+        element = element.opts(**opts)
+    return DrawnLayer(element=element, style=opts)
+
+
 class DecorationMixin(_MixinBase):
     """Decoration builders (DI.1c): tile basemaps, Natural-Earth features, legend/colorbar toggles.
 
@@ -1075,6 +1143,100 @@ class DecorationMixin(_MixinBase):
                     "axis": axis,
                     "low": low,
                     "high": high,
+                    "opts": described_opts,
+                }
+            ),
+        )
+
+    def nightshade(
+        self,
+        when: Any,
+        *,
+        refraction: float = -0.83,
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Overlay the day/night terminator's night side at one instant (``gv.Polygons``) — #677 IBT-14.
+
+        The terminator geometry is computed by cleopatra (``cleopatra.basemap.solar.night_polygon``) and drawn
+        as a lon/lat polygon GeoViews reprojects to the Web-Mercator display.
+
+        Args:
+            when: A timezone-aware :class:`~datetime.datetime` — the instant the terminator is drawn for.
+            refraction: Solar-altitude offset (degrees) defining the terminator; the default ``-0.83``
+                matches the apparent sunset/sunrise horizon.
+            name: The caller's own name for the layer; ``None`` generates one from the kind.
+            visible: Whether the layer is drawn.
+            **opts: HoloViews style options applied to the element (e.g. ``fill_alpha``, ``fill_color``).
+
+        Returns:
+            The same map instance, so builder calls chain.
+        """
+        _require_holoviz()
+        held: dict = {}
+        described_opts = describe_opts(held, opts)
+        return self.add_layer(
+            None,
+            name=name,
+            visible=visible,
+            kind="nightshade",
+            held=held,
+            symbology=Symbology(
+                props={
+                    "via": "solar",
+                    "when": when.isoformat(),
+                    "refraction": refraction,
+                    "opts": described_opts,
+                }
+            ),
+        )
+
+    def tissot(
+        self,
+        lons: Any,
+        lats: Any,
+        radius_m: float,
+        *,
+        samples: int = 64,
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Overlay Tissot's indicatrices — equal-ground-radius circles (``gv.Polygons``) — #677 IBT-14.
+
+        Each circle has the same radius on the ground (``radius_m``); their varying shape on the map reveals
+        the projection's distortion. The circle geometry is cleopatra's
+        (``cleopatra.basemap.solar.tissot_circles``), drawn as lon/lat polygons GeoViews reprojects.
+
+        Args:
+            lons: Circle-centre longitudes (degrees).
+            lats: Circle-centre latitudes (degrees), the same length as ``lons``.
+            radius_m: Each circle's ground radius, in metres.
+            samples: Number of points around each circle.
+            name: The caller's own name for the layer; ``None`` generates one from the kind.
+            visible: Whether the layer is drawn.
+            **opts: HoloViews style options applied to the element (e.g. ``fill_alpha``, ``line_color``).
+
+        Returns:
+            The same map instance, so builder calls chain.
+        """
+        _require_holoviz()
+        held: dict = {}
+        described_opts = describe_opts(held, opts)
+        return self.add_layer(
+            None,
+            name=name,
+            visible=visible,
+            kind="tissot",
+            held=held,
+            symbology=Symbology(
+                props={
+                    "via": "solar",
+                    "lons": list(lons),
+                    "lats": list(lats),
+                    "radius_m": radius_m,
+                    "samples": samples,
                     "opts": described_opts,
                 }
             ),

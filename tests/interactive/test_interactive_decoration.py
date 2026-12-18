@@ -207,6 +207,20 @@ class TestReferenceLines:
             m.reference_band(1.0, 2.0, axis="z")
 
 
+class TestNightshadeTissot:
+    """``nightshade`` / ``tissot`` — solar terminator & indicatrix overlays (#677 IBT-14)."""
+
+    def test_nightshade_is_polygons(self, m):
+        from datetime import datetime, timezone
+
+        m.nightshade(datetime(2024, 3, 20, 12, 0, tzinfo=timezone.utc))
+        assert isinstance(m.layers[-1], gv.Polygons)
+
+    def test_tissot_is_polygons(self, m):
+        m.tissot([0.0, 30.0], [0.0, 45.0], 500_000.0)
+        assert isinstance(m.layers[-1], gv.Polygons)
+
+
 class TestTogglesAndCompose:
     """``legend`` / ``colorbar`` colour keys and the DI.1 acceptance overlay."""
 

@@ -127,6 +127,7 @@
         "land",
         "lines",
         "mesh",
+        "nightshade",
         "ocean",
         "points",
         "polygons",
@@ -139,6 +140,7 @@
         "states",
         "streamlines",
         "text",
+        "tissot",
         "unstructured",
         "vectors"
       ],
