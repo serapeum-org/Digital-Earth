@@ -595,10 +595,9 @@ def _redraw_actor(plotter: Any, attr: str, make: Any) -> None:
     """
     prior = getattr(plotter, attr, None)
     if prior is not None:
-        try:
+        # A plotter that cannot remove it is already without it, so a failed remove is the state we want.
+        with suppress(Exception):
             plotter.remove_actor(prior, render=False)
-        except Exception:  # noqa: BLE001 - a plotter that cannot remove it is already without it
-            pass
         setattr(plotter, attr, None)
     setattr(plotter, attr, make())
 
@@ -614,10 +613,9 @@ def _drop_actor(plotter: Any, attr: str) -> None:
         return
     actor = getattr(plotter, attr, None)
     if actor is not None:
-        try:
+        # Already gone is the state we want, so a failed remove is fine.
+        with suppress(Exception):
             plotter.remove_actor(actor, render=False)
-        except Exception:  # noqa: BLE001 - already gone is the state we want
-            pass
         setattr(plotter, attr, None)
 
 
@@ -631,10 +629,9 @@ def _drop_chart(plotter: Any) -> None:
         return
     chart = getattr(plotter, "_de_chart", None)
     if chart is not None:
-        try:
+        # Already gone is the state we want, so a failed remove is fine.
+        with suppress(Exception):
             plotter.remove_chart(chart)
-        except Exception:  # noqa: BLE001 - already gone is the state we want
-            pass
         setattr(plotter, "_de_chart", None)
 
 
