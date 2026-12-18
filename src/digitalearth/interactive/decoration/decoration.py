@@ -455,7 +455,7 @@ def draw_nightshade(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
     gv, _ = _require_holoviz()
     props = held_props(interactive_map, layer)
     when = datetime.fromisoformat(props["when"])
-    polygons = solar.night_polygon(when, refraction=props["refraction"])
+    polygons = solar.night_polygon(when, refraction=props["refraction"], n=props["n"])
     element = gv.Polygons(
         [np.asarray(poly) for poly in polygons], crs=gv.util.process_crs(4326)
     )
@@ -487,7 +487,7 @@ def draw_tissot(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
     gv, _ = _require_holoviz()
     props = held_props(interactive_map, layer)
     circles = solar.tissot_circles(
-        props["lons"], props["lats"], props["radius_m"], n=props["samples"]
+        props["lons"], props["lats"], props["radius_m"], n=props["n"]
     )
     element = gv.Polygons(
         [np.asarray(circle) for circle in circles], crs=gv.util.process_crs(4326)
@@ -1154,6 +1154,7 @@ class DecorationMixin(_MixinBase):
         when: Any,
         *,
         refraction: float = -0.83,
+        n: int = 720,
         name: str | None = None,
         visible: bool = True,
         **opts: Any,
@@ -1167,6 +1168,7 @@ class DecorationMixin(_MixinBase):
             when: A timezone-aware :class:`~datetime.datetime` — the instant the terminator is drawn for.
             refraction: Solar-altitude offset (degrees) defining the terminator; the default ``-0.83``
                 matches the apparent sunset/sunrise horizon.
+            n: Number of points sampled along the terminator (its resolution), matching the static tier.
             name: The caller's own name for the layer; ``None`` generates one from the kind.
             visible: Whether the layer is drawn.
             **opts: HoloViews style options applied to the element (e.g. ``fill_alpha``, ``fill_color``).
@@ -1188,6 +1190,7 @@ class DecorationMixin(_MixinBase):
                     "via": "solar",
                     "when": when.isoformat(),
                     "refraction": refraction,
+                    "n": n,
                     "opts": described_opts,
                 }
             ),
@@ -1199,7 +1202,7 @@ class DecorationMixin(_MixinBase):
         lats: Any,
         radius_m: float,
         *,
-        samples: int = 64,
+        n: int = 64,
         name: str | None = None,
         visible: bool = True,
         **opts: Any,
@@ -1214,7 +1217,7 @@ class DecorationMixin(_MixinBase):
             lons: Circle-centre longitudes (degrees).
             lats: Circle-centre latitudes (degrees), the same length as ``lons``.
             radius_m: Each circle's ground radius, in metres.
-            samples: Number of points around each circle.
+            n: Number of points sampled around each circle (matches the static tier and cleopatra).
             name: The caller's own name for the layer; ``None`` generates one from the kind.
             visible: Whether the layer is drawn.
             **opts: HoloViews style options applied to the element (e.g. ``fill_alpha``, ``line_color``).
@@ -1237,7 +1240,7 @@ class DecorationMixin(_MixinBase):
                     "lons": list(lons),
                     "lats": list(lats),
                     "radius_m": radius_m,
-                    "samples": samples,
+                    "n": n,
                     "opts": described_opts,
                 }
             ),

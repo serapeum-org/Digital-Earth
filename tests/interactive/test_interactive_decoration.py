@@ -220,6 +220,18 @@ class TestNightshadeTissot:
         m.tissot([0.0, 30.0], [0.0, 45.0], 500_000.0, fill_alpha=0.2)
         assert isinstance(m.layers[-1], gv.Polygons)
 
+    def test_tissot_accepts_n_sample_count(self, m):
+        """``n`` names the per-circle sample count, matching the static tier and cleopatra (review L1)."""
+        m.tissot([0.0], [0.0], 500_000.0, n=32)
+        assert isinstance(m.layers[-1], gv.Polygons)
+
+    def test_nightshade_accepts_n_terminator_samples(self, m):
+        """``nightshade`` exposes the terminator-resolution ``n``, like the static tier (review L2)."""
+        from datetime import datetime, timezone
+
+        m.nightshade(datetime(2024, 6, 21, 12, 0, tzinfo=timezone.utc), n=360)
+        assert isinstance(m.layers[-1], gv.Polygons)
+
 
 class TestTogglesAndCompose:
     """``legend`` / ``colorbar`` colour keys and the DI.1 acceptance overlay."""
