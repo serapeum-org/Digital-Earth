@@ -13,7 +13,7 @@ on a side the full read stands, so nothing already drawn moves.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from math import isfinite
 from typing import TYPE_CHECKING, Any, Self, cast
@@ -840,6 +840,54 @@ class FieldColors:
         return cast(DrawnLayer, replace(drawn, scale=scale))
 
 
+def _resolve_field_levels(
+    props: Mapping[str, Any], kind: str, z_values: Any, style: Mapping[str, Any]
+) -> Any:
+    """Return the contour levels a field render draws, or ``None`` for a non-contour kind.
+
+    A caller's recorded ``levels`` wins; otherwise, for a contour kind, an ``interval`` ("one level every N")
+    is resolved against the band's own range — a fact about the data, which only the drawer reads — and failing
+    that the variable's canonical levels (``style["levels"]``) are used. A non-contour kind takes no levels.
+
+    Args:
+        props: The layer's symbology props (``levels``/``interval`` read here).
+        kind: cleopatra's render kind (``imshow``/``pcolormesh``/``contour``/``contourf``).
+        z_values: The band's cell values, for an ``interval``-derived level set.
+        style: The variable's resolved style, carrying its canonical ``levels``.
+
+    Returns:
+        The levels to pass to the glyph, or ``None`` when the kind draws none.
+    """
+    levels = props.get("levels")
+    if levels is None and kind in _CONTOUR_KINDS:
+        interval = props.get("interval")
+        levels = (
+            levels_every(z_values, interval)
+            if interval is not None
+            else style.get("levels")
+        )
+    return levels
+
+
+def _apply_scale_norm(opts: dict[str, Any], props: Mapping[str, Any]) -> None:
+    """Set ``opts["norm"]`` from a recorded ``scale=`` colour scale (SMF-3), in place.
+
+    A named colour scale builds its own matplotlib norm from the recorded limits, so ``vmin``/``vmax`` feed the
+    norm rather than reaching cleopatra as a separate clim — matplotlib refuses a norm and ``vmin``/``vmax``
+    together. Rebuilt from the plain ``scale`` string, so a stored figure redrawn on another scene gets the same
+    normalisation without a ``Normalize`` object ever having to travel. A layer with no ``scale`` is left alone.
+
+    Args:
+        opts: The glyph options, mutated in place: ``vmin``/``vmax`` are popped into the norm and ``norm`` set.
+        props: The layer's symbology props, read for ``scale``.
+    """
+    scale_name = props.get("scale")
+    if scale_name:
+        opts["norm"] = _scale_norm(
+            scale_name, opts.pop("vmin", None), opts.pop("vmax", None)
+        )
+
+
 def draw_field(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     """Render the raster field a described layer asks for, through ``cleopatra.ArrayGlyph``.
 
@@ -902,28 +950,10 @@ def draw_field(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     # exactly what stops cleopatra supplying one — so the colour decisions supply it, and only when the band
     # straddles the centre (ST-3).
     opts["cmap"] = colors.ramp_over(resolved, z_values, requested)
-    levels = props.get("levels")
-    if levels is None and kind in _CONTOUR_KINDS:
-        # A caller's `interval=` wins over the variable's canonical levels, because it is the one the caller
-        # wrote. Resolved here rather than in the builder: "one level every N" is a fact about the band's
-        # range, and the builder records a description without reading the data.
-        interval = props.get("interval")
-        levels = (
-            levels_every(z_values, interval)
-            if interval is not None
-            else style.get("levels")  # the variable's canonical contour levels
-        )
+    levels = _resolve_field_levels(props, kind, z_values, style)
     if levels is not None:
         opts["levels"] = levels
-    scale_name = props.get("scale")
-    if scale_name:
-        # A named colour scale (SMF-3) builds its own matplotlib norm from the recorded limits, so vmin/vmax
-        # feed the norm rather than reaching cleopatra as a separate clim — matplotlib refuses a norm and
-        # vmin/vmax together. Rebuilt here from the plain `scale` string, so a stored figure redrawn on
-        # another scene gets the same normalisation without a `Normalize` object ever having to travel.
-        opts["norm"] = _scale_norm(
-            scale_name, opts.pop("vmin", None), opts.pop("vmax", None)
-        )
+    _apply_scale_norm(opts, props)
     # Geo-reference the data. cleopatra honours `extent` only for imshow (bbox order
     # [xmin, ymin, xmax, ymax]); contour/contourf/pcolormesh plot in array-index space unless given
     # `coords=(x, y)`. The two are mutually exclusive, so pick by kind — otherwise the field lands at the
@@ -1298,8 +1328,6 @@ class RasterMixin(_MixinBase):
         default_cmap: str = DEFAULT_FIELD_CMAP,
         draw_band: str | None = None,
         zorder: float | None = None,
-        scale: str | None = None,
-        rasterized: bool = False,
         name: str | None = None,
         visible: bool = True,
         **opts,
@@ -1370,6 +1398,11 @@ class RasterMixin(_MixinBase):
             caller=f"Map.{_FIELD_METHODS[kind]}()",
             accepts=("raster", "array"),
         )
+        # Read off `opts` rather than taken as formal parameters: both are recorded as symbology props below,
+        # and `field()` forwards them, so keeping them out of this helper's signature holds its parameter count
+        # down (the field family already threads a long list through here) without changing the public surface.
+        scale = opts.pop("scale", None)
+        rasterized = opts.pop("rasterized", False)
         if isinstance(dataset, np.ndarray) and self.globe:
             # A globe frame is a clipped projection with a limb, measured in the display CRS's own units —
             # metres, for every projection this tier draws a globe in. An array is placed at its indices, so
