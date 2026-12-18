@@ -172,7 +172,9 @@
         "export_image",
         "export_vector",
         "legend",
-        "raster_renderer"
+        "north_arrow",
+        "raster_renderer",
+        "scale_bar"
       ],
       "kinds": [
         "basemap",

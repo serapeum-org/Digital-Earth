@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.static.builders.animation import AnimationMixin
 from digitalearth.static.builders.base import GeoLayerBase
-from digitalearth.static.builders.decoration import DecorationMixin
+from digitalearth.static.builders.decoration import DecorationMixin, draw_furniture
 from digitalearth.static.builders.inset import InsetMixin
 from digitalearth.static.builders.projection import ProjectionMixin
 from digitalearth.static.builders.raster import RasterMixin
@@ -282,6 +282,15 @@ class Map(
         figure = retarget_via(figure)
         self._sources = dict(figure.sources)
         self._change(figure)
+        # Frame furniture (scale bar, north arrow) is anchored to the panel, not drawn in map coordinates, so
+        # `_change` — which reconciles the layer tree — does not carry it. Replay it from the panel here, after
+        # the layers are drawn (a cleopatra glyph clears the axes on its first render, so furniture must go on
+        # after), so a stored figure reproduces its furniture. The scene's own furniture is reset first, so a
+        # map drawn into twice does not keep the first figure's furniture.
+        self._furniture = []
+        self._furniture_artists = {}
+        for item in figure.panels[0].furniture:
+            self._record_furniture(item, draw_furniture(self.ax, item))
         # The layer diff does not re-read either title, so both are set here — each into the slot it was
         # described from. This tier describes two: the **panel's** title, which `set_title` paints on the
         # axes (ST-18), and the **figure's** heading, which is its `suptitle` (M4). Restoring them through

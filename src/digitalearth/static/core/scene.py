@@ -56,6 +56,7 @@ from digitalearth.base.spec import (
     DataRef,
     Encoding,
     FigureSpec,
+    Furniture,
     Guide,
     LayerSpec,
     LayerTree,
@@ -589,6 +590,13 @@ class Scene(WatermarkMixin):
         # `ax.title`, because matplotlib keeps three titles on an axes — centre, left and right — and a
         # panel has one title whichever of them it was drawn at.
         self._title: str | None = None
+        # Frame furniture (a scale bar, a north arrow): fixed to the panel's frame rather than drawn in map
+        # coordinates, so it is not a layer. Held here as an ordered list of `Furniture` descriptions — keyed
+        # by kind, so re-placing a kind replaces it — and carried into the panel by `_figure_with`, so it is
+        # written to a figure and reproduced by `draw_figure`. The drawn artists (the frameless inset axes
+        # cleopatra returns) are kept beside it, reachable through `furniture_artist`.
+        self._furniture: list[Furniture] = []
+        self._furniture_artists: dict[str, Any] = {}
         #: The renderer that turns this scene's description into artists on :attr:`ax`.
         self._renderer: Renderer = Renderer(self)
 
@@ -1014,7 +1022,11 @@ class Scene(WatermarkMixin):
             untitled figure does not blank a heading the map already has.
         """
         panel = PanelSpec(
-            PANEL_ID, self.viewport, layers=tuple(tree.ids), title=self._title
+            PANEL_ID,
+            self.viewport,
+            layers=tuple(tree.ids),
+            title=self._title,
+            furniture=tuple(self._furniture),
         )
         return FigureSpec(
             panels=(panel,),
@@ -2891,6 +2903,72 @@ class Scene(WatermarkMixin):
                 ```
         """
         return self.stamp_mark(mark, **kwargs)
+
+    def _record_furniture(self, item: Furniture, artist: Any) -> None:
+        """Hold a placed furniture description and the artist it drew, keyed by kind.
+
+        Re-placing a kind replaces it — a second ``scale_bar`` supersedes the first — so a panel carries one
+        of each and :meth:`furniture_artist` is unambiguous. Called by the furniture builders (``scale_bar``,
+        ``north_arrow``) and by :meth:`~digitalearth.static.map.Map.draw_figure` when it replays a figure's
+        furniture.
+
+        Args:
+            item: The furniture description to record on the panel.
+            artist: What the drawer handed back — the frameless inset ``Axes`` cleopatra drew it on.
+        """
+        self._furniture = [
+            held for held in self._furniture if held.kind != item.kind
+        ] + [item]
+        self._furniture_artists[item.kind] = artist
+
+    def furniture_artist(self, kind: str) -> Any:
+        """Return the artist a placed furniture item drew — the inset ``Axes`` for a scale bar or north arrow.
+
+        Frame furniture is not a layer, so it is not reached through :meth:`artist` (which answers for the
+        layer tree); this is its accessor, mirroring how :meth:`~digitalearth.static.builders.inset.InsetMixin.inset`
+        files its locator on :attr:`~digitalearth.static.map.Map.locator`.
+
+        Args:
+            kind: The furniture kind — ``"scale_bar"`` or ``"north_arrow"``.
+
+        Returns:
+            The frameless inset ``Axes`` the item was drawn on, as cleopatra returns it.
+
+        Raises:
+            KeyError: when no furniture of that kind has been placed on this scene.
+
+        Examples:
+            - A placed scale bar is reachable; an unplaced kind is a `KeyError`:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> import numpy as np
+                >>> from pyramids.dataset import Dataset, GeoReference
+                >>> from digitalearth.static import Map
+                >>> arr = np.arange(48, dtype="float32").reshape(6, 8)
+                >>> dem = Dataset.from_array(
+                ...     arr=arr, geo_ref=GeoReference(geo=(0.0, 1000.0, 0.0, 0.0, 0.0, -1000.0), epsg=3857)
+                ... )
+                >>> m = Map(crs=3857)
+                >>> _ = m.field(dem)
+                >>> _ = m.scale_bar(2000, label="2 km")
+                >>> m.furniture_artist("scale_bar").get_figure() is m.fig
+                True
+                >>> m.furniture_artist("north_arrow")
+                Traceback (most recent call last):
+                    ...
+                KeyError: "no 'north_arrow' furniture is placed on this scene; placed furniture is ['scale_bar']"
+                >>> m.close()
+
+                ```
+        """
+        try:
+            return self._furniture_artists[kind]
+        except KeyError:
+            raise KeyError(
+                f"no {kind!r} furniture is placed on this scene; placed furniture is "
+                f"{sorted(self._furniture_artists)}"
+            ) from None
 
     def save(self, path: str | os.PathLike[str], **kwargs: Any) -> Path:
         """Save the figure to ``path`` (``bbox_inches="tight"`` by default).

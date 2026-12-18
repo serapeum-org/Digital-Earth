@@ -1,0 +1,143 @@
+"""Scale-bar and north-arrow furniture on the static tier (SMF-1 / SMF-2).
+
+cleopatra 0.46 ships the drawing methods (`GeoMixin.add_scale_bar` / `add_north_arrow`) and
+`digitalearth.base.registry` already registers the `scale_bar` / `north_arrow` furniture, but the static `Map`
+exposed no builder to place them. These tests pin the four halves of wiring them in:
+
+- the builders chain (`-> Self`, return `self`) and draw an inset `Axes` reachable through an accessor;
+- each records a `Furniture` on the figure description, so it is not an unrecorded one-off like `stamp`;
+- the description round-trips (`figure_spec -> to_dict -> from_dict -> draw_figure`) and reproduces the furniture;
+- the tier declares `scale_bar` / `north_arrow` as features it supports.
+"""
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+import numpy as np
+import pytest
+from matplotlib.axes import Axes
+from pyramids.dataset import Dataset, GeoReference
+
+from digitalearth.base.spec import FigureSpec
+from digitalearth.static import Map
+from digitalearth.static.capabilities import CAPABILITIES
+
+
+@pytest.fixture
+def dem():
+    """A small synthetic single-band raster in a metric CRS, so a scale-bar length reads as ground distance.
+
+    Returns:
+        Dataset: a 6x8 increasing-value raster in EPSG:3857 (metres).
+    """
+    arr = np.arange(48, dtype="float32").reshape(6, 8)
+    geo = (0.0, 1000.0, 0.0, 0.0, 0.0, -1000.0)
+    return Dataset.from_array(arr=arr, geo_ref=GeoReference(geo=geo, epsg=3857))
+
+
+class TestScaleBarBuilder:
+    """`Map.scale_bar` places a scale bar as recorded furniture and chains."""
+
+    def test_returns_self_and_draws_an_axes(self, dem):
+        """scale_bar returns the same Map and the drawn bar is a reachable inset Axes.
+
+        Test scenario:
+            A field is drawn, then `scale_bar(2000)`; the call returns `self` and
+            `furniture_artist("scale_bar")` is the frameless inset axes cleopatra drew.
+        """
+        m = Map(crs=3857)
+        m.field(dem)
+        out = m.scale_bar(2000)
+        assert out is m, "scale_bar must return self so the call chains"
+        assert isinstance(m.furniture_artist("scale_bar"), Axes), (
+            "the drawn bar should be reachable as an Axes"
+        )
+        m.close()
+
+    def test_records_furniture_on_the_figure(self, dem):
+        """The bar is described on the panel, not drawn as an unrecorded artist.
+
+        Test scenario:
+            After `scale_bar(2000)`, the figure's one panel carries a `scale_bar` furniture entry.
+        """
+        m = Map(crs=3857)
+        m.field(dem)
+        m.scale_bar(2000, label="2 km")
+        kinds = [item.kind for item in m.figure_spec.panels[0].furniture]
+        assert "scale_bar" in kinds, (
+            f"expected a scale_bar furniture entry, got {kinds}"
+        )
+        m.close()
+
+
+class TestNorthArrowBuilder:
+    """`Map.north_arrow` places a north arrow as recorded furniture and chains."""
+
+    def test_returns_self_and_records_furniture(self, dem):
+        """north_arrow returns self and records a north_arrow furniture entry.
+
+        Test scenario:
+            After `north_arrow(rotation=0.0)`, the call returns `self` and the panel carries a
+            `north_arrow` furniture entry reachable as an inset Axes.
+        """
+        m = Map(crs=3857)
+        m.field(dem)
+        out = m.north_arrow()
+        assert out is m, "north_arrow must return self so the call chains"
+        kinds = [item.kind for item in m.figure_spec.panels[0].furniture]
+        assert "north_arrow" in kinds, (
+            f"expected a north_arrow furniture entry, got {kinds}"
+        )
+        assert isinstance(m.furniture_artist("north_arrow"), Axes), (
+            "the drawn arrow should be reachable"
+        )
+        m.close()
+
+
+class TestFurnitureRoundTrip:
+    """Furniture survives `figure_spec -> to_dict -> from_dict -> draw_figure`."""
+
+    def test_scale_bar_and_north_arrow_reproduced_from_a_stored_figure(
+        self, dem, tmp_path
+    ):
+        """A stored figure redraws its furniture into a fresh map.
+
+        Test scenario:
+            A map with a field (from a real file so the figure can serialise), a scale bar and a north arrow
+            is described, serialised and read back, then drawn into a fresh map; the fresh map's panel carries
+            the same two furniture kinds.
+        """
+        path = tmp_path / "dem.tif"
+        dem.io.to_file(str(path))
+
+        src = Map(crs=3857)
+        src.field(str(path))
+        src.scale_bar(2000, label="2 km")
+        src.north_arrow(rotation=0.0)
+        stored = src.figure_spec.to_dict()
+        src.close()
+
+        redrawn = Map(crs=3857).draw_figure(FigureSpec.from_dict(stored))
+        kinds = sorted(item.kind for item in redrawn.figure_spec.panels[0].furniture)
+        assert kinds == ["north_arrow", "scale_bar"], (
+            f"furniture not reproduced from the stored figure: {kinds}"
+        )
+        redrawn.close()
+
+
+class TestCapabilitiesDeclareFurniture:
+    """The tier declares the two furniture kinds it now supports."""
+
+    def test_features_name_scale_bar_and_north_arrow(self):
+        """CAPABILITIES.features contains scale_bar and north_arrow.
+
+        Test scenario:
+            Both furniture names are advertised as features the static tier supports.
+        """
+        assert "scale_bar" in CAPABILITIES.features, (
+            "scale_bar must be declared as a supported feature"
+        )
+        assert "north_arrow" in CAPABILITIES.features, (
+            "north_arrow must be declared as a supported feature"
+        )

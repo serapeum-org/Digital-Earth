@@ -142,9 +142,9 @@ only what their extra adds:
 | `lighting` | — | — | — | ✓ |
 | `measure` | — | ✓ | — | — |
 | `navigation` | — | ✓ | — | — |
-| `north_arrow` | — | — | — | ✓ |
+| `north_arrow` | ✓ | — | — | ✓ |
 | `raster_renderer` | ✓ | — | ✓ | — |
-| `scale_bar` | — | ✓ | — | ✓ |
+| `scale_bar` | ✓ | ✓ | — | ✓ |
 | `scene_bundle` | — | — | — | ✓ |
 | `terrain_control` | — | ✓ | — | — |
 | `time_slider` | — | ✓ | ✓ | — |

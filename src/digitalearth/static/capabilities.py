@@ -101,6 +101,8 @@ CAPABILITIES = Capabilities(
             "animation",
             "export_image",
             "export_vector",
+            "scale_bar",
+            "north_arrow",
         }
     ),
     absent={
