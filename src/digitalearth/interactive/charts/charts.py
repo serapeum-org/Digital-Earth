@@ -18,10 +18,15 @@ Beyond those, the module exposes the chart families the interactive deps make av
   three transform an element another builder returned, e.g. ``decimate(scatter(x, y))``);
 - **other** — ``waterfall``, ``slope``, ``ohlc``, ``dendrogram``.
 
-Every builder returns a HoloViews object and forwards ``**opts``. For the element builders (everything except
-the four operation wrappers) that means styling (``color``/``width``/…) passes straight through to the element,
-exactly as the original four do; for the operation wrappers (``decimate``, ``adjoined_histogram``,
-``categorical_aggregate2d``, ``dendrogram``) ``**opts`` are the *operation's* parameters, not element styling.
+Every builder returns a HoloViews object and forwards ``**opts``, but where ``**opts`` land differs by group:
+
+- **element builders** (the original four plus ``box``/``violin``/``distribution``/``bivariate``/``area``/
+  ``spread``/``errorbars``/``spikes``/``sankey``/``chord``/``step``/``waterfall``/``slope``) apply ``**opts`` to
+  the element via ``.opts(...)``, so styling (``color``/``width``/…) passes straight through;
+- **hvplot-backed builders** (``scatter_matrix``/``parallel_coordinates``/``andrews_curves``/``lag_plot``/
+  ``ohlc``) pass ``**opts`` as keyword arguments to the underlying ``hvplot`` function;
+- **operation wrappers** (``decimate``/``adjoined_histogram``/``categorical_aggregate2d``/``dendrogram``) pass
+  ``**opts`` as the wrapped operation's parameters, not element styling.
 
 holoviews is imported lazily (the optional ``interactive`` extra): importing this module needs no engine; only
 calling a chart builder does, and a missing extra raises an actionable :class:`ImportError`. The ``hvplot``-backed
