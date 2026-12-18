@@ -55,6 +55,12 @@ class TestLazyImport:
         with pytest.raises(ImportError, match=r"digitalearth\[interactive\]"):
             icharts.histogram([1, 2, 3])
 
+    def test_missing_hvplot_raises_actionable_error(self, monkeypatch):
+        pytest.importorskip("holoviews")  # holoviews present; only hvplot is missing
+        monkeypatch.setitem(sys.modules, "hvplot", None)  # makes `import hvplot` raise
+        with pytest.raises(ImportError, match=r"digitalearth\[interactive\]"):
+            icharts.scatter_matrix([[1, 2], [3, 4]])
+
 
 class TestInteractiveCharts:
     """The chart builders return the expected HoloViews elements (engine required)."""
@@ -192,12 +198,14 @@ class TestInteractiveCharts:
         assert isinstance(icharts.scatter_matrix(frame, c="cls"), hv.GridMatrix)
 
     def test_scatter_matrix_drops_geometry(self, gdf):
-        """A GeoDataFrame's geometry column is dropped so the SPLOM plots only the data columns."""
+        """A GeoDataFrame carrying its active geometry column still plots — geometry is dropped first."""
         import holoviews as hv
 
-        assert isinstance(
-            icharts.scatter_matrix(gdf[["a_val", "b_val"]]), hv.GridMatrix
-        )
+        with_geometry = gdf[["a_val", "b_val", "geometry"]]
+        assert (
+            with_geometry.geometry.name == "geometry"
+        )  # the drop branch has work to do
+        assert isinstance(icharts.scatter_matrix(with_geometry), hv.GridMatrix)
 
     def test_parallel_coordinates(self, frame):
         import holoviews as hv
