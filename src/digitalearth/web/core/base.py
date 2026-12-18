@@ -2156,6 +2156,88 @@ class WebMapBase:
         self._require_layer(layer_id)
         return self._layer_tree.get(layer_id)
 
+    def restyle(self, layer_id: str, **paint: Any) -> Self:
+        """Re-colour or re-size a drawn layer in place, by id (WBT-1).
+
+        The named MapLibre paint properties are merged onto the layer's recorded style and the figure is
+        redrawn, so the change round-trips to a saved page exactly as a hidden layer does — this tier redraws
+        from the description rather than mutating the live widget. Only the properties named change; the rest
+        of the layer's paint is kept. Keyword names use ``_`` where MapLibre uses ``-`` (``circle_opacity`` →
+        ``circle-opacity``), the same spelling the builders translate from.
+
+        Args:
+            layer_id: The layer to re-style.
+            **paint: MapLibre paint properties to set — e.g. ``circle_opacity=0.5``, ``fill_color="#f00"``.
+                Each replaces that one property; the others on the layer are untouched.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            KeyError: if no layer has that id, naming the ids that do.
+
+        Examples:
+            - Recolour a point layer; the new paint is on its description and the rest is kept:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> pts = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> m = WebMap().points(pts, name="obs").restyle("obs", circle_opacity=0.25)
+                >>> m.get_layer("obs").symbology.props["paint"]["circle-opacity"]
+                0.25
+
+                ```
+        """
+        self._require_layer(layer_id)
+        layer = self.get_layer(layer_id)
+        merged_paint = dict(layer.symbology.props.get("paint") or {})
+        merged_paint.update(
+            {key.replace("_", "-"): value for key, value in paint.items()}
+        )
+        restyled = replace_fields(
+            layer, symbology=layer.symbology.with_props(paint=merged_paint)
+        )
+        self._change(self._figure_with(self._layer_tree.replace(restyled)))
+        return self
+
+    def filter(self, layer_id: str, expression: Any) -> Self:
+        """Filter a drawn layer's features by an expression, by id (WBT-1).
+
+        The expression is recorded on the layer and the figure redrawn, so it reaches the live widget and a
+        saved page alike (the renderer reads a layer's ``filter`` when it draws it). Pass a MapLibre/deck.gl
+        JSON expression — ``["==", ["get", "class"], "road"]`` — which is stored as nested tuples and written
+        back as a list by ``to_dict``. Passing ``None`` clears the filter.
+
+        Args:
+            layer_id: The layer to filter.
+            expression: A MapLibre filter expression (a list), or ``None`` to clear it.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            KeyError: if no layer has that id, naming the ids that do.
+
+        Examples:
+            - A filter is recorded on the layer (stored as nested tuples):
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> pts = gpd.GeoDataFrame({"k": ["a"]}, geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> m = WebMap().points(pts, name="obs").filter("obs", ["==", ["get", "k"], "a"])
+                >>> m.get_layer("obs").filter
+                ('==', ('get', 'k'), 'a')
+
+                ```
+        """
+        self._require_layer(layer_id)
+        layer = self.get_layer(layer_id)
+        filtered = replace_fields(layer, filter=expression)
+        self._change(self._figure_with(self._layer_tree.replace(filtered)))
+        return self
+
     def colorbar(
         self,
         layer_id: str | None = None,
