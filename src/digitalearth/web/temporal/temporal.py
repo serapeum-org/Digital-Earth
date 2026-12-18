@@ -569,7 +569,8 @@ class TemporalMixin(_MixinBase):
             widget: The built MapLibre ``MapWidget``.
 
         Returns:
-            An ``ipywidgets.VBox`` of ``[slider, widget]``. The first time step is shown initially.
+            An ``ipywidgets.VBox`` of ``[[play, slider], widget]``. The first time step is shown initially,
+            and a ``Play`` button steps the slider (WBT-5).
         """
         import ipywidgets
 
@@ -589,7 +590,19 @@ class TemporalMixin(_MixinBase):
         slider.observe(_on_change, names="value")
         if times:
             show(times[0])
-        return ipywidgets.VBox([slider, widget])
+        # WBT-5: a Play button that advances the slider. It is `jslink`-ed to the slider's integer `index`
+        # rather than wired through an `observe` callback, so the link runs client-side — the animation plays
+        # in a live kernel AND in an exported page, where no kernel exists to service a Python callback.
+        player = ipywidgets.Play(
+            value=0,
+            min=0,
+            max=max(len(times) - 1, 0),
+            step=1,
+            interval=1000,
+            description=kdim,
+        )
+        ipywidgets.jslink((player, "value"), (slider, "index"))
+        return ipywidgets.VBox([ipywidgets.HBox([player, slider]), widget])
 
     @staticmethod
     def _step_shower(widget: Any, config: dict) -> Any:
