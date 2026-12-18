@@ -418,10 +418,10 @@ PENDING: Mapping[str, Mapping[str, str]] = MappingProxyType(
                 # encoding and draws from it — PyVista's scalar bar for a ramp, its keyed legend for classes,
                 # derived from the layer's `Scale` — so the key follows the layer it explains. Both are
                 # declared features of the tier as well (`three_d/capabilities.py`).
-                "set_bounds": (
-                    "Scene3D.domain() frames the camera on a named region or a box; the Core-spelled "
-                    "set_bounds(bounds, padding) is not yet adopted here"
-                ),
+                # `set_bounds` was listed here against the framing order — now built: Scene3D.set_bounds(bounds,
+                # padding) adopts the Core name beside domain(), taking a Bounds (reprojected) or a
+                # (west, south, east, north) box in the display CRS, and fitting the data on None. The row came
+                # off that list as a result.
             }
         ),
         "interactive": MappingProxyType(

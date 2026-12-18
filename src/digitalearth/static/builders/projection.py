@@ -1297,15 +1297,12 @@ class ProjectionMixin(_MixinBase):
 
         Returns:
             This map, so the call chains (``Map(crs=3857).set_bounds(bounds).coastlines()``). The Core
-            declares `returns="self"` for this name, and every tier that has it answers that way — the
-            static, interactive and web tiers; the 3-D tier declares the name **pending**, in
-            `base.contract.PENDING["3d"]`, as *"Scene3D.domain() frames the camera on a named region or a
-            box; the Core-spelled set_bounds(bounds, padding) is not yet adopted here"*. That tier frames to
-            an extent through `Scene3D.domain()` (its `domain` feature) rather than through a `set_bounds` of
-            this shape, so `"set_bounds" in CAPABILITIES.absent` is `False` — and so is
-            `"domain" in CAPABILITIES.absent`, now that `domain` is a declared feature rather than an absent
-            one. The spelling this tier used to carry returned `None`, so one line worked on one tier and
-            raised on another.
+            declares `returns="self"` for this name, and **every tier now answers that way** — static,
+            interactive, web and 3-D. The 3-D tier adopted the Core name at GRP-1 (`Scene3D.set_bounds`), beside
+            its `domain()`, so `base.contract.PENDING["3d"]` no longer lists it; that tier frames the camera on
+            the box (a `Bounds`, reprojected, or a `(west, south, east, north)` sequence in the display CRS) and
+            fits the data on `None`, exactly as `domain()` frames. The spelling this tier used to carry returned
+            `None`, so one line worked on one tier and raised on another; it returns `self` everywhere now.
 
         Raises:
             ValueError: if the sequence form does not hold exactly four values; if ``bounds=None`` and the

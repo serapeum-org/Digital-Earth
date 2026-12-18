@@ -541,8 +541,7 @@
     "pending": {
       "3d": [
         "add_layer",
-        "field",
-        "set_bounds"
+        "field"
       ],
       "interactive": [],
       "static": [],
