@@ -204,6 +204,14 @@ class TestInteractiveCharts:
         assert isinstance(icharts.scatter_matrix(frame[["a", "b", "c"]]), hv.GridMatrix)
         assert isinstance(icharts.scatter_matrix(frame, c="cls"), hv.GridMatrix)
 
+    def test_drop_geometry_keeps_plain_dataframe_geometry_column(self):
+        """A plain DataFrame column literally named 'geometry' is kept; only a GeoDataFrame's active geom goes."""
+        pd = pytest.importorskip("pandas")
+        from digitalearth.interactive.charts.charts import _drop_geometry
+
+        df = pd.DataFrame({"a": [1, 2], "geometry": [10, 20]})
+        assert list(_drop_geometry(df).columns) == ["a", "geometry"]
+
     def test_scatter_matrix_drops_geometry(self, gdf):
         """A GeoDataFrame carrying its active geometry column still plots — geometry is dropped first."""
         import holoviews as hv

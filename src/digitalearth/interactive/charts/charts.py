@@ -100,10 +100,13 @@ def _require_hvplot():
 def _drop_geometry(data: Any) -> Any:
     """Return ``data`` without its active geometry column, so a (Geo)DataFrame plots only its data columns.
 
-    A plain ``DataFrame`` (no active geometry) is returned unchanged. Uses the (Geo)DataFrame API only — no
+    A plain ``DataFrame`` is returned unchanged — including one with a data column literally named
+    ``"geometry"``, which must NOT be dropped. Only a ``GeoDataFrame``'s *active* geometry column is removed,
+    identified by its ``_geometry_column_name`` (a plain ``DataFrame`` has no such attribute, so attribute
+    access on a same-named column cannot trigger a false drop). Uses the (Geo)DataFrame API only — no
     geopandas/shapely import — honouring the rule that geopandas is a return type here, not a GIS engine.
     """
-    name = getattr(getattr(data, "geometry", None), "name", None)
+    name = getattr(data, "_geometry_column_name", None)
     if name is not None and name in getattr(data, "columns", []):
         return data.drop(columns=[name])
     return data
