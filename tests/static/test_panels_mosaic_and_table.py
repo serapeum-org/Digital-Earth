@@ -39,6 +39,18 @@ class TestMosaic:
         )
         plt.close(fig)
 
+    def test_suptitle_sets_the_figure_heading(self):
+        """`mosaic(..., suptitle=...)` sets the shared figure's heading.
+
+        Test scenario:
+            `mosaic([["a"]], suptitle="rainfall")` returns a figure whose suptitle is "rainfall".
+        """
+        fig, maps = mosaic([["a"]], crs=4326, suptitle="rainfall")
+        assert fig.get_suptitle() == "rainfall", (
+            f"suptitle should head the figure, got {fig.get_suptitle()!r}"
+        )
+        plt.close(fig)
+
     def test_empty_cell_gets_no_panel(self):
         """A '.' cell leaves a gap and produces no Map.
 

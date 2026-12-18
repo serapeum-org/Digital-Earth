@@ -16,6 +16,7 @@ from pyramids.dataset import Dataset, GeoReference
 
 from digitalearth.base.spec import FigureSpec
 from digitalearth.static import Map
+from digitalearth.static.builders.raster import _scale_norm
 
 
 @pytest.fixture
@@ -121,6 +122,19 @@ class TestScaleIsRefusedWithConflictingOptions:
         with pytest.raises(ValueError, match="scale= or scheme"):
             m.field(dem, scale="log", scheme="quantiles", k=4)
         m.close()
+
+
+class TestScaleNormGuard:
+    """`_scale_norm` refuses a scale it does not build (the guard behind the builder's validation)."""
+
+    def test_unknown_scale_raises(self):
+        """`_scale_norm("bogus", ...)` raises ValueError naming the valid scales.
+
+        Test scenario:
+            The builder validates first, so this guard is defensive; exercise it directly.
+        """
+        with pytest.raises(ValueError, match="is not one of"):
+            _scale_norm("bogus", None, None)
 
 
 class TestRasterized:

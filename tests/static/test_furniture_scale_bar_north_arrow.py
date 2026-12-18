@@ -22,7 +22,11 @@ from pyramids.dataset import Dataset, GeoReference
 
 from digitalearth.base.spec import FigureSpec, Furniture
 from digitalearth.static import Map
-from digitalearth.static.builders.decoration import draw_furniture
+from digitalearth.static.builders.decoration import (
+    _anchor_from_location,
+    _furniture_placement,
+    draw_furniture,
+)
 from digitalearth.static.capabilities import CAPABILITIES
 
 
@@ -248,6 +252,47 @@ class TestDrawFurnitureRefusals:
         with pytest.raises(KeyError, match="needs a 'length'"):
             draw_furniture(ax, lengthless)
         plt.close(fig)
+
+
+class TestFurnitureHelpers:
+    """Direct coverage of the placement helpers' edge branches."""
+
+    def test_anchor_from_location_none_returns_none(self):
+        """`_anchor_from_location(None)` returns None (take the registered default).
+
+        Test scenario:
+            With no cleopatra location, there is no anchor to derive.
+        """
+        assert _anchor_from_location(None) is None, (
+            "no location means no derived anchor"
+        )
+
+    def test_placement_leaves_an_unmapped_anchor_without_a_location(self):
+        """An anchor outside the four corners injects no location and is left for Furniture to refuse.
+
+        Test scenario:
+            `_furniture_placement("scale_bar", "middle", {})` records "middle" and adds no location.
+        """
+        spec, recorded = _furniture_placement("scale_bar", "middle", {})
+        assert recorded == "middle", (
+            "the unmapped anchor is still recorded (Furniture refuses it later)"
+        )
+        assert "location" not in spec, (
+            "no cleopatra location is injected for an unmapped anchor"
+        )
+
+    def test_furniture_artist_refuses_an_unplaced_kind(self, dem):
+        """`furniture_artist` raises KeyError for a kind that was never placed.
+
+        Test scenario:
+            A map with only a scale bar has no north arrow to hand back.
+        """
+        m = Map(crs=3857)
+        m.field(dem)
+        m.scale_bar(2000)
+        with pytest.raises(KeyError, match="no 'north_arrow' furniture"):
+            m.furniture_artist("north_arrow")
+        m.close()
 
 
 class TestCapabilitiesDeclareFurniture:
