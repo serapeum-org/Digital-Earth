@@ -30,6 +30,7 @@ from digitalearth.base.spec import (
     Scale,
     Symbology,
 )
+from digitalearth.base.spec._serial import thawed_value
 from digitalearth.base.symbology import (
     DEFAULT_LABEL_COLOR,
     DEFAULT_LABEL_HALO_COLOR,
@@ -392,6 +393,9 @@ def draw_vector(web_map: Any, data: Any, layer: LayerSpec) -> Any:
             source=source_id,
             paint=dict(props["paint"]),
             layout=spec_layout or None,
+            # A `filter` recorded by `WebMap.filter` (WBT-1) is applied here, thawed from the nested tuples it
+            # is stored as back to the JSON list MapLibre reads; `None` (no filter) draws every feature.
+            filter=thawed_value(layer.filter) if layer.filter is not None else None,
         ),
     )
 
@@ -441,6 +445,9 @@ def draw_vector_tiles(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
             source_layer=props["source_layer"],
             paint=dict(props["paint"]),
             layout=spec_layout or None,
+            # A `filter` recorded by `WebMap.filter` (WBT-1), thawed to the JSON list MapLibre reads; `None`
+            # draws every feature of the named source-layer.
+            filter=thawed_value(layer.filter) if layer.filter is not None else None,
         ),
     )
 

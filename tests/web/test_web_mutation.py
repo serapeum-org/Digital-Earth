@@ -86,6 +86,31 @@ class TestFilter:
         )
         assert drawn.get_layer("obs").filter == ("==", ("get", "klass"), "a")
 
+    def test_it_reaches_the_drawn_maplibre_layer(self, points):
+        """The expression is applied to the drawn layer (as a JSON list), not only recorded on the spec.
+
+        Args:
+            points: The two-point fixture.
+        """
+        drawn = (
+            WebMap()
+            .points(points, name="obs")
+            .filter("obs", ["==", ["get", "klass"], "a"])
+        )
+        built = drawn._renderer.drawn["obs"].layer
+        assert built.filter == ["==", ["get", "klass"], "a"]
+
+    def test_clearing_removes_the_filter_from_the_drawn_layer(self, points):
+        """Clearing the filter leaves the drawn layer with no filter.
+
+        Args:
+            points: The two-point fixture.
+        """
+        drawn = WebMap().points(points, name="obs")
+        drawn.filter("obs", ["==", ["get", "klass"], "a"])
+        drawn.filter("obs", None)
+        assert drawn._renderer.drawn["obs"].layer.filter is None
+
     def test_none_clears_the_filter(self, points):
         """Passing ``None`` leaves the layer with no filter.
 
