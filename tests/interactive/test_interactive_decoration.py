@@ -183,7 +183,7 @@ class TestReferenceLines:
     """``reference_line`` / ``reference_band`` — annotation lines & shaded bands (#677 IBT-12)."""
 
     def test_reference_line_y_is_hline(self, m):
-        m.reference_line(5_000_000.0)
+        m.reference_line(5_000_000.0, color="red")
         assert isinstance(m.layers[-1], hv.HLine)
 
     def test_reference_line_x_is_vline(self, m):
@@ -213,11 +213,11 @@ class TestNightshadeTissot:
     def test_nightshade_is_polygons(self, m):
         from datetime import datetime, timezone
 
-        m.nightshade(datetime(2024, 3, 20, 12, 0, tzinfo=timezone.utc))
+        m.nightshade(datetime(2024, 3, 20, 12, 0, tzinfo=timezone.utc), fill_alpha=0.3)
         assert isinstance(m.layers[-1], gv.Polygons)
 
     def test_tissot_is_polygons(self, m):
-        m.tissot([0.0, 30.0], [0.0, 45.0], 500_000.0)
+        m.tissot([0.0, 30.0], [0.0, 45.0], 500_000.0, fill_alpha=0.2)
         assert isinstance(m.layers[-1], gv.Polygons)
 
 

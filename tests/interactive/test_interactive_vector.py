@@ -1027,7 +1027,7 @@ class TestSegmentsAndRectangles:
         )
 
     def test_segments_kind(self, m, box_df):
-        m.segments(box_df)
+        m.segments(box_df, line_width=2)
         assert isinstance(m.layers[-1], gv.Segments)
 
     def test_rectangles_kind(self, m, box_df):
