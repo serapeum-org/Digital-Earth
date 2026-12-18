@@ -5879,11 +5879,11 @@ print('polygons:', len(cells))</div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_3638/548562418.py:6: DeprecationWarning: `ds.resample` is deprecated and will be removed in a future release; use `ds.spatial.resample`.
+<pre>/tmp/ipykernel_2660/548562418.py:6: DeprecationWarning: `ds.resample` is deprecated and will be removed in a future release; use `ds.spatial.resample`.
   coarse = ds.resample(ds.cell_size * 12)   # coarse cells -&gt; polygon features
-/tmp/ipykernel_3638/548562418.py:8: DeprecationWarning: `ds.to_geodataframe` is deprecated and will be removed in a future release; use `ds.vector.to_geodataframe`.
+/tmp/ipykernel_2660/548562418.py:8: DeprecationWarning: `ds.to_geodataframe` is deprecated and will be removed in a future release; use `ds.vector.to_geodataframe`.
   cells = coarse.to_geodataframe(geometry="polygon", values=False)
-/tmp/ipykernel_3638/548562418.py:9: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
+/tmp/ipykernel_2660/548562418.py:9: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
   cells['elevation'] = coarse.read_array(band=0).astype('float64').ravel()
 </pre>
 </div>

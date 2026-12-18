@@ -16028,10 +16028,7 @@ element while the figure went on calling it visible (#327).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/digitalearth/interactive/builders/bigdata.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-360">360</a></span>
-<span class="normal"><a href="#__codelineno-0-361">361</a></span>
-<span class="normal"><a href="#__codelineno-0-362">362</a></span>
-<span class="normal"><a href="#__codelineno-0-363">363</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-363">363</a></span>
 <span class="normal"><a href="#__codelineno-0-364">364</a></span>
 <span class="normal"><a href="#__codelineno-0-365">365</a></span>
 <span class="normal"><a href="#__codelineno-0-366">366</a></span>
@@ -16109,88 +16106,91 @@ element while the figure went on calling it visible (#327).</p>
 <span class="normal"><a href="#__codelineno-0-438">438</a></span>
 <span class="normal"><a href="#__codelineno-0-439">439</a></span>
 <span class="normal"><a href="#__codelineno-0-440">440</a></span>
-<span class="normal"><a href="#__codelineno-0-441">441</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-360" name="__codelineno-0-360"></a><span class="k">def</span><span class="w"> </span><span class="nf">rasterize</span><span class="p">(</span>
-<a id="__codelineno-0-361" name="__codelineno-0-361"></a>    <span class="bp">self</span><span class="p">,</span>
-<a id="__codelineno-0-362" name="__codelineno-0-362"></a>    <span class="n">layer</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-<a id="__codelineno-0-363" name="__codelineno-0-363"></a>    <span class="o">*</span><span class="p">,</span>
-<a id="__codelineno-0-364" name="__codelineno-0-364"></a>    <span class="n">aggregator</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="s2">&quot;count&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-365" name="__codelineno-0-365"></a>    <span class="n">column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-366" name="__codelineno-0-366"></a>    <span class="n">dynamic</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-0-367" name="__codelineno-0-367"></a>    <span class="n">cmap</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;viridis&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-368" name="__codelineno-0-368"></a>    <span class="n">clim</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-369" name="__codelineno-0-369"></a>    <span class="n">cnorm</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-370" name="__codelineno-0-370"></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-371" name="__codelineno-0-371"></a>    <span class="n">visible</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-0-372" name="__codelineno-0-372"></a>    <span class="o">**</span><span class="n">opts</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-<a id="__codelineno-0-373" name="__codelineno-0-373"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
-<a id="__codelineno-0-374" name="__codelineno-0-374"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Add a server-rasterized density layer that re-aggregates on zoom.</span>
-<a id="__codelineno-0-375" name="__codelineno-0-375"></a>
-<a id="__codelineno-0-376" name="__codelineno-0-376"></a><span class="sd">    Produces a numeric image (Bokeh keeps colorbar + hover + live recolor), aggregating all</span>
-<a id="__codelineno-0-377" name="__codelineno-0-377"></a><span class="sd">    rows per screen pixel — a million points cost the same as a thousand.</span>
+<span class="normal"><a href="#__codelineno-0-441">441</a></span>
+<span class="normal"><a href="#__codelineno-0-442">442</a></span>
+<span class="normal"><a href="#__codelineno-0-443">443</a></span>
+<span class="normal"><a href="#__codelineno-0-444">444</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-363" name="__codelineno-0-363"></a><span class="k">def</span><span class="w"> </span><span class="nf">rasterize</span><span class="p">(</span>
+<a id="__codelineno-0-364" name="__codelineno-0-364"></a>    <span class="bp">self</span><span class="p">,</span>
+<a id="__codelineno-0-365" name="__codelineno-0-365"></a>    <span class="n">layer</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+<a id="__codelineno-0-366" name="__codelineno-0-366"></a>    <span class="o">*</span><span class="p">,</span>
+<a id="__codelineno-0-367" name="__codelineno-0-367"></a>    <span class="n">aggregator</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="s2">&quot;count&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-368" name="__codelineno-0-368"></a>    <span class="n">column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-369" name="__codelineno-0-369"></a>    <span class="n">dynamic</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-0-370" name="__codelineno-0-370"></a>    <span class="n">cmap</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;viridis&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-371" name="__codelineno-0-371"></a>    <span class="n">clim</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-372" name="__codelineno-0-372"></a>    <span class="n">cnorm</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-373" name="__codelineno-0-373"></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-374" name="__codelineno-0-374"></a>    <span class="n">visible</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-0-375" name="__codelineno-0-375"></a>    <span class="o">**</span><span class="n">opts</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+<a id="__codelineno-0-376" name="__codelineno-0-376"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+<a id="__codelineno-0-377" name="__codelineno-0-377"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Add a server-rasterized density layer that re-aggregates on zoom.</span>
 <a id="__codelineno-0-378" name="__codelineno-0-378"></a>
-<a id="__codelineno-0-379" name="__codelineno-0-379"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-380" name="__codelineno-0-380"></a><span class="sd">        layer: A HoloViews element or a (Feature)GeoDataFrame (becomes a point layer).</span>
-<a id="__codelineno-0-381" name="__codelineno-0-381"></a><span class="sd">        aggregator: Reduction name (``&quot;count&quot;``/``&quot;mean&quot;``/``&quot;sum&quot;``/…/``&quot;count_cat&quot;``) or a</span>
-<a id="__codelineno-0-382" name="__codelineno-0-382"></a><span class="sd">            Datashader reduction object.</span>
-<a id="__codelineno-0-383" name="__codelineno-0-383"></a><span class="sd">        column: The value column aggregated by column-requiring reductions.</span>
-<a id="__codelineno-0-384" name="__codelineno-0-384"></a><span class="sd">        dynamic: Re-rasterize on every viewport change (needs a live kernel/server); ``False``</span>
-<a id="__codelineno-0-385" name="__codelineno-0-385"></a><span class="sd">            bakes a single static image (deterministic — what the tests assert on).</span>
-<a id="__codelineno-0-386" name="__codelineno-0-386"></a><span class="sd">        cmap: Colormap for the rasterized image.</span>
-<a id="__codelineno-0-387" name="__codelineno-0-387"></a><span class="sd">        clim: Frozen ``(vmin, vmax)`` colour limits (IN-4). ``None`` (default) lets Bokeh auto-range</span>
-<a id="__codelineno-0-388" name="__codelineno-0-388"></a><span class="sd">            the rasterized image, which re-ranges per viewport; a pair pins the colour scale so a</span>
-<a id="__codelineno-0-389" name="__codelineno-0-389"></a><span class="sd">            rasterized layer can share one range with a neighbouring ``field``. The limits reach Bokeh&#39;s</span>
-<a id="__codelineno-0-390" name="__codelineno-0-390"></a><span class="sd">            colour mapper rather than Datashader, so a frozen scale works even under ``cnorm=&quot;eq_hist&quot;``,</span>
-<a id="__codelineno-0-391" name="__codelineno-0-391"></a><span class="sd">            which Datashader itself refuses to combine with a span (the X-4 workaround).</span>
-<a id="__codelineno-0-392" name="__codelineno-0-392"></a><span class="sd">        cnorm: Colour normalisation Bokeh applies — ``&quot;linear&quot;`` (the default when limits are pinned),</span>
-<a id="__codelineno-0-393" name="__codelineno-0-393"></a><span class="sd">            ``&quot;log&quot;`` or ``&quot;eq_hist&quot;``. ``None`` leaves Bokeh&#39;s default. With ``clim`` and</span>
-<a id="__codelineno-0-394" name="__codelineno-0-394"></a><span class="sd">            ``cnorm=&quot;eq_hist&quot;`` the equalisation is Bokeh&#39;s ``EqHistColorMapper``, which takes explicit</span>
-<a id="__codelineno-0-395" name="__codelineno-0-395"></a><span class="sd">            limits.</span>
-<a id="__codelineno-0-396" name="__codelineno-0-396"></a><span class="sd">        name: The caller&#39;s own name for the layer, used as its id and its label; ``None``</span>
-<a id="__codelineno-0-397" name="__codelineno-0-397"></a><span class="sd">            (default) generates one from the kind, and a name already on the map is suffixed</span>
-<a id="__codelineno-0-398" name="__codelineno-0-398"></a><span class="sd">            ``-2``, ``-3``, … (#321).</span>
-<a id="__codelineno-0-399" name="__codelineno-0-399"></a><span class="sd">        visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it</span>
-<a id="__codelineno-0-400" name="__codelineno-0-400"></a><span class="sd">            hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the</span>
-<a id="__codelineno-0-401" name="__codelineno-0-401"></a><span class="sd">            element while the figure went on calling it visible (#327).</span>
-<a id="__codelineno-0-402" name="__codelineno-0-402"></a><span class="sd">        **opts: ``width``/``height`` pin the canvas; everything else styles the result.</span>
-<a id="__codelineno-0-403" name="__codelineno-0-403"></a>
-<a id="__codelineno-0-404" name="__codelineno-0-404"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-405" name="__codelineno-0-405"></a><span class="sd">        The same map instance, so builder calls chain.</span>
-<a id="__codelineno-0-406" name="__codelineno-0-406"></a><span class="sd">    &quot;&quot;&quot;</span>
-<a id="__codelineno-0-407" name="__codelineno-0-407"></a>    <span class="n">_require_holoviz</span><span class="p">()</span>
-<a id="__codelineno-0-408" name="__codelineno-0-408"></a>    <span class="n">canvas</span> <span class="o">=</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="n">opts</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;width&quot;</span><span class="p">,</span> <span class="s2">&quot;height&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">opts</span><span class="p">}</span>
-<a id="__codelineno-0-409" name="__codelineno-0-409"></a>    <span class="n">held</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}</span>
-<a id="__codelineno-0-410" name="__codelineno-0-410"></a>    <span class="n">described_opts</span> <span class="o">=</span> <span class="n">describe_opts</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="n">opts</span><span class="p">)</span>
-<a id="__codelineno-0-411" name="__codelineno-0-411"></a>    <span class="n">common</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
-<a id="__codelineno-0-412" name="__codelineno-0-412"></a>        <span class="s2">&quot;cmap&quot;</span><span class="p">:</span> <span class="n">style_value</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;cmap&quot;</span><span class="p">,</span> <span class="n">cmap</span><span class="p">,</span> <span class="n">cmap_name</span><span class="p">(</span><span class="n">cmap</span><span class="p">)),</span>
-<a id="__codelineno-0-413" name="__codelineno-0-413"></a>        <span class="s2">&quot;colorbar&quot;</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-0-414" name="__codelineno-0-414"></a>    <span class="p">}</span>
-<a id="__codelineno-0-415" name="__codelineno-0-415"></a>    <span class="c1"># A frozen colour scale rides in `common` so the drawer hands it to Bokeh&#39;s colour mapper (IN-4). The</span>
-<a id="__codelineno-0-416" name="__codelineno-0-416"></a>    <span class="c1"># pair is recorded in the travelling (list) spelling, as `field`/`timecube` record theirs.</span>
-<a id="__codelineno-0-417" name="__codelineno-0-417"></a>    <span class="k">if</span> <span class="n">clim</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-0-418" name="__codelineno-0-418"></a>        <span class="n">common</span><span class="p">[</span><span class="s2">&quot;clim&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">style_value</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;clim&quot;</span><span class="p">,</span> <span class="n">_travelling_pair</span><span class="p">(</span><span class="n">clim</span><span class="p">))</span>
-<a id="__codelineno-0-419" name="__codelineno-0-419"></a>    <span class="k">if</span> <span class="n">cnorm</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-0-420" name="__codelineno-0-420"></a>        <span class="n">common</span><span class="p">[</span><span class="s2">&quot;cnorm&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">cnorm</span>
-<a id="__codelineno-0-421" name="__codelineno-0-421"></a>    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">add_layer</span><span class="p">(</span>
-<a id="__codelineno-0-422" name="__codelineno-0-422"></a>        <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-423" name="__codelineno-0-423"></a>        <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
-<a id="__codelineno-0-424" name="__codelineno-0-424"></a>        <span class="n">visible</span><span class="o">=</span><span class="n">visible</span><span class="p">,</span>
-<a id="__codelineno-0-425" name="__codelineno-0-425"></a>        <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;raster&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-426" name="__codelineno-0-426"></a>        <span class="n">source</span><span class="o">=</span><span class="n">layer</span><span class="p">,</span>
-<a id="__codelineno-0-427" name="__codelineno-0-427"></a>        <span class="n">held</span><span class="o">=</span><span class="n">held</span><span class="p">,</span>
-<a id="__codelineno-0-428" name="__codelineno-0-428"></a>        <span class="n">symbology</span><span class="o">=</span><span class="n">Symbology</span><span class="p">(</span>
-<a id="__codelineno-0-429" name="__codelineno-0-429"></a>            <span class="n">props</span><span class="o">=</span><span class="p">{</span>
-<a id="__codelineno-0-430" name="__codelineno-0-430"></a>                <span class="s2">&quot;via&quot;</span><span class="p">:</span> <span class="s2">&quot;rasterize&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-431" name="__codelineno-0-431"></a>                <span class="c1"># A Datashader reduction is a live object; held beside the layer, and described as</span>
-<a id="__codelineno-0-432" name="__codelineno-0-432"></a>                <span class="c1"># nothing, which is the `&quot;count&quot;` every reader without it aggregates by.</span>
-<a id="__codelineno-0-433" name="__codelineno-0-433"></a>                <span class="s2">&quot;aggregator&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;aggregator&quot;</span><span class="p">,</span> <span class="n">aggregator</span><span class="p">),</span>
-<a id="__codelineno-0-434" name="__codelineno-0-434"></a>                <span class="s2">&quot;column&quot;</span><span class="p">:</span> <span class="n">column</span><span class="p">,</span>
-<a id="__codelineno-0-435" name="__codelineno-0-435"></a>                <span class="s2">&quot;dynamic&quot;</span><span class="p">:</span> <span class="n">dynamic</span><span class="p">,</span>
-<a id="__codelineno-0-436" name="__codelineno-0-436"></a>                <span class="s2">&quot;canvas&quot;</span><span class="p">:</span> <span class="n">canvas</span><span class="p">,</span>
-<a id="__codelineno-0-437" name="__codelineno-0-437"></a>                <span class="s2">&quot;common&quot;</span><span class="p">:</span> <span class="n">common</span><span class="p">,</span>
-<a id="__codelineno-0-438" name="__codelineno-0-438"></a>                <span class="s2">&quot;opts&quot;</span><span class="p">:</span> <span class="n">described_opts</span><span class="p">,</span>
-<a id="__codelineno-0-439" name="__codelineno-0-439"></a>            <span class="p">}</span>
-<a id="__codelineno-0-440" name="__codelineno-0-440"></a>        <span class="p">),</span>
-<a id="__codelineno-0-441" name="__codelineno-0-441"></a>    <span class="p">)</span>
+<a id="__codelineno-0-379" name="__codelineno-0-379"></a><span class="sd">    Produces a numeric image (Bokeh keeps colorbar + hover + live recolor), aggregating all</span>
+<a id="__codelineno-0-380" name="__codelineno-0-380"></a><span class="sd">    rows per screen pixel — a million points cost the same as a thousand.</span>
+<a id="__codelineno-0-381" name="__codelineno-0-381"></a>
+<a id="__codelineno-0-382" name="__codelineno-0-382"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-383" name="__codelineno-0-383"></a><span class="sd">        layer: A HoloViews element or a (Feature)GeoDataFrame (becomes a point layer).</span>
+<a id="__codelineno-0-384" name="__codelineno-0-384"></a><span class="sd">        aggregator: Reduction name (``&quot;count&quot;``/``&quot;mean&quot;``/``&quot;sum&quot;``/…/``&quot;count_cat&quot;``) or a</span>
+<a id="__codelineno-0-385" name="__codelineno-0-385"></a><span class="sd">            Datashader reduction object.</span>
+<a id="__codelineno-0-386" name="__codelineno-0-386"></a><span class="sd">        column: The value column aggregated by column-requiring reductions.</span>
+<a id="__codelineno-0-387" name="__codelineno-0-387"></a><span class="sd">        dynamic: Re-rasterize on every viewport change (needs a live kernel/server); ``False``</span>
+<a id="__codelineno-0-388" name="__codelineno-0-388"></a><span class="sd">            bakes a single static image (deterministic — what the tests assert on).</span>
+<a id="__codelineno-0-389" name="__codelineno-0-389"></a><span class="sd">        cmap: Colormap for the rasterized image.</span>
+<a id="__codelineno-0-390" name="__codelineno-0-390"></a><span class="sd">        clim: Frozen ``(vmin, vmax)`` colour limits (IN-4). ``None`` (default) lets Bokeh auto-range</span>
+<a id="__codelineno-0-391" name="__codelineno-0-391"></a><span class="sd">            the rasterized image, which re-ranges per viewport; a pair pins the colour scale so a</span>
+<a id="__codelineno-0-392" name="__codelineno-0-392"></a><span class="sd">            rasterized layer can share one range with a neighbouring ``field``. The limits reach Bokeh&#39;s</span>
+<a id="__codelineno-0-393" name="__codelineno-0-393"></a><span class="sd">            colour mapper rather than Datashader, so a frozen scale works even under ``cnorm=&quot;eq_hist&quot;``,</span>
+<a id="__codelineno-0-394" name="__codelineno-0-394"></a><span class="sd">            which Datashader itself refuses to combine with a span (the X-4 workaround).</span>
+<a id="__codelineno-0-395" name="__codelineno-0-395"></a><span class="sd">        cnorm: Colour normalisation Bokeh applies — ``&quot;linear&quot;`` (the default when limits are pinned),</span>
+<a id="__codelineno-0-396" name="__codelineno-0-396"></a><span class="sd">            ``&quot;log&quot;`` or ``&quot;eq_hist&quot;``. ``None`` leaves Bokeh&#39;s default. With ``clim`` and</span>
+<a id="__codelineno-0-397" name="__codelineno-0-397"></a><span class="sd">            ``cnorm=&quot;eq_hist&quot;`` the equalisation is Bokeh&#39;s ``EqHistColorMapper``, which takes explicit</span>
+<a id="__codelineno-0-398" name="__codelineno-0-398"></a><span class="sd">            limits.</span>
+<a id="__codelineno-0-399" name="__codelineno-0-399"></a><span class="sd">        name: The caller&#39;s own name for the layer, used as its id and its label; ``None``</span>
+<a id="__codelineno-0-400" name="__codelineno-0-400"></a><span class="sd">            (default) generates one from the kind, and a name already on the map is suffixed</span>
+<a id="__codelineno-0-401" name="__codelineno-0-401"></a><span class="sd">            ``-2``, ``-3``, … (#321).</span>
+<a id="__codelineno-0-402" name="__codelineno-0-402"></a><span class="sd">        visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it</span>
+<a id="__codelineno-0-403" name="__codelineno-0-403"></a><span class="sd">            hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the</span>
+<a id="__codelineno-0-404" name="__codelineno-0-404"></a><span class="sd">            element while the figure went on calling it visible (#327).</span>
+<a id="__codelineno-0-405" name="__codelineno-0-405"></a><span class="sd">        **opts: ``width``/``height`` pin the canvas; everything else styles the result.</span>
+<a id="__codelineno-0-406" name="__codelineno-0-406"></a>
+<a id="__codelineno-0-407" name="__codelineno-0-407"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-408" name="__codelineno-0-408"></a><span class="sd">        The same map instance, so builder calls chain.</span>
+<a id="__codelineno-0-409" name="__codelineno-0-409"></a><span class="sd">    &quot;&quot;&quot;</span>
+<a id="__codelineno-0-410" name="__codelineno-0-410"></a>    <span class="n">_require_holoviz</span><span class="p">()</span>
+<a id="__codelineno-0-411" name="__codelineno-0-411"></a>    <span class="n">canvas</span> <span class="o">=</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="n">opts</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;width&quot;</span><span class="p">,</span> <span class="s2">&quot;height&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">opts</span><span class="p">}</span>
+<a id="__codelineno-0-412" name="__codelineno-0-412"></a>    <span class="n">held</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}</span>
+<a id="__codelineno-0-413" name="__codelineno-0-413"></a>    <span class="n">described_opts</span> <span class="o">=</span> <span class="n">describe_opts</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="n">opts</span><span class="p">)</span>
+<a id="__codelineno-0-414" name="__codelineno-0-414"></a>    <span class="n">common</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+<a id="__codelineno-0-415" name="__codelineno-0-415"></a>        <span class="s2">&quot;cmap&quot;</span><span class="p">:</span> <span class="n">style_value</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;cmap&quot;</span><span class="p">,</span> <span class="n">cmap</span><span class="p">,</span> <span class="n">cmap_name</span><span class="p">(</span><span class="n">cmap</span><span class="p">)),</span>
+<a id="__codelineno-0-416" name="__codelineno-0-416"></a>        <span class="s2">&quot;colorbar&quot;</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-0-417" name="__codelineno-0-417"></a>    <span class="p">}</span>
+<a id="__codelineno-0-418" name="__codelineno-0-418"></a>    <span class="c1"># A frozen colour scale rides in `common` so the drawer hands it to Bokeh&#39;s colour mapper (IN-4). The</span>
+<a id="__codelineno-0-419" name="__codelineno-0-419"></a>    <span class="c1"># pair is recorded in the travelling (list) spelling, as `field`/`timecube` record theirs.</span>
+<a id="__codelineno-0-420" name="__codelineno-0-420"></a>    <span class="k">if</span> <span class="n">clim</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-0-421" name="__codelineno-0-421"></a>        <span class="n">common</span><span class="p">[</span><span class="s2">&quot;clim&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">style_value</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;clim&quot;</span><span class="p">,</span> <span class="n">_travelling_pair</span><span class="p">(</span><span class="n">clim</span><span class="p">))</span>
+<a id="__codelineno-0-422" name="__codelineno-0-422"></a>    <span class="k">if</span> <span class="n">cnorm</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-0-423" name="__codelineno-0-423"></a>        <span class="n">common</span><span class="p">[</span><span class="s2">&quot;cnorm&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">cnorm</span>
+<a id="__codelineno-0-424" name="__codelineno-0-424"></a>    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">add_layer</span><span class="p">(</span>
+<a id="__codelineno-0-425" name="__codelineno-0-425"></a>        <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-426" name="__codelineno-0-426"></a>        <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
+<a id="__codelineno-0-427" name="__codelineno-0-427"></a>        <span class="n">visible</span><span class="o">=</span><span class="n">visible</span><span class="p">,</span>
+<a id="__codelineno-0-428" name="__codelineno-0-428"></a>        <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;raster&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-429" name="__codelineno-0-429"></a>        <span class="n">source</span><span class="o">=</span><span class="n">layer</span><span class="p">,</span>
+<a id="__codelineno-0-430" name="__codelineno-0-430"></a>        <span class="n">held</span><span class="o">=</span><span class="n">held</span><span class="p">,</span>
+<a id="__codelineno-0-431" name="__codelineno-0-431"></a>        <span class="n">symbology</span><span class="o">=</span><span class="n">Symbology</span><span class="p">(</span>
+<a id="__codelineno-0-432" name="__codelineno-0-432"></a>            <span class="n">props</span><span class="o">=</span><span class="p">{</span>
+<a id="__codelineno-0-433" name="__codelineno-0-433"></a>                <span class="s2">&quot;via&quot;</span><span class="p">:</span> <span class="s2">&quot;rasterize&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-434" name="__codelineno-0-434"></a>                <span class="c1"># A Datashader reduction is a live object; held beside the layer, and described as</span>
+<a id="__codelineno-0-435" name="__codelineno-0-435"></a>                <span class="c1"># nothing, which is the `&quot;count&quot;` every reader without it aggregates by.</span>
+<a id="__codelineno-0-436" name="__codelineno-0-436"></a>                <span class="s2">&quot;aggregator&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;aggregator&quot;</span><span class="p">,</span> <span class="n">aggregator</span><span class="p">),</span>
+<a id="__codelineno-0-437" name="__codelineno-0-437"></a>                <span class="s2">&quot;column&quot;</span><span class="p">:</span> <span class="n">column</span><span class="p">,</span>
+<a id="__codelineno-0-438" name="__codelineno-0-438"></a>                <span class="s2">&quot;dynamic&quot;</span><span class="p">:</span> <span class="n">dynamic</span><span class="p">,</span>
+<a id="__codelineno-0-439" name="__codelineno-0-439"></a>                <span class="s2">&quot;canvas&quot;</span><span class="p">:</span> <span class="n">canvas</span><span class="p">,</span>
+<a id="__codelineno-0-440" name="__codelineno-0-440"></a>                <span class="s2">&quot;common&quot;</span><span class="p">:</span> <span class="n">common</span><span class="p">,</span>
+<a id="__codelineno-0-441" name="__codelineno-0-441"></a>                <span class="s2">&quot;opts&quot;</span><span class="p">:</span> <span class="n">described_opts</span><span class="p">,</span>
+<a id="__codelineno-0-442" name="__codelineno-0-442"></a>            <span class="p">}</span>
+<a id="__codelineno-0-443" name="__codelineno-0-443"></a>        <span class="p">),</span>
+<a id="__codelineno-0-444" name="__codelineno-0-444"></a>    <span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -16201,7 +16201,7 @@ element while the figure went on calling it visible (#327).</p>
 
 
 <h3 id="digitalearth.interactive.map.InteractiveMap.datashade" class="doc doc-heading"><a href="#digitalearth.interactive.map.InteractiveMap.datashade" class="toclink">
-            <code class="highlight language-python"><span class="n">datashade</span><span class="p">(</span><span class="n">layer</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">cmap</span><span class="o">=</span><span class="s1">&#39;viridis&#39;</span><span class="p">,</span> <span class="n">color_key</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">aggregator</span><span class="o">=</span><span class="s1">&#39;count&#39;</span><span class="p">,</span> <span class="n">column</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">dynamic</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">clim</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cnorm</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">visible</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="o">**</span><span class="n">opts</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">datashade</span><span class="p">(</span><span class="n">layer</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">cmap</span><span class="o">=</span><span class="s1">&#39;viridis&#39;</span><span class="p">,</span> <span class="n">color_key</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">aggregator</span><span class="o">=</span><span class="s1">&#39;count&#39;</span><span class="p">,</span> <span class="n">column</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">dynamic</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">clim</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cnorm</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">inspect</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">visible</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="o">**</span><span class="n">opts</span><span class="p">)</span></code>
 
 </a><a href="#digitalearth.interactive.map.InteractiveMap.datashade" class="headerlink" title="Permanent link">#</a></h3>
 
@@ -16361,6 +16361,28 @@ Datashader refuses a span under <code>eq_hist</code> (the X-4 trap).</p>
           </tr>
           <tr class="doc-section-item">
             <td>
+                <code>inspect</code>
+            </td>
+            <td>
+                  <code><span title="bool">bool</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Overlay a hover layer (HoloViews' <code>inspect_points</code>) so hovering the shaded RGB
+reads the <strong>aggregate under the cursor</strong> rather than the bare image pixel (D9). The drawn
+layer becomes an overlay of the RGB and the inspect points; it needs a live server to
+populate (like any dynamic datashaded layer), so a static <code>dynamic=False</code> render shows
+the empty hover layer. <code>False</code> (default) leaves the plain RGB. Pair it with a <strong>numeric</strong>
+aggregation (a <code>column</code> of numbers) — <code>inspect_points</code> samples the layer's columns, and
+Datashader cannot aggregate a non-numeric (string) column.</p>
+              </div>
+            </td>
+            <td>
+                  <code>False</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
                 <code>name</code>
             </td>
             <td>
@@ -16440,10 +16462,7 @@ element while the figure went on calling it visible (#327).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/digitalearth/interactive/builders/bigdata.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-443">443</a></span>
-<span class="normal"><a href="#__codelineno-0-444">444</a></span>
-<span class="normal"><a href="#__codelineno-0-445">445</a></span>
-<span class="normal"><a href="#__codelineno-0-446">446</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-446">446</a></span>
 <span class="normal"><a href="#__codelineno-0-447">447</a></span>
 <span class="normal"><a href="#__codelineno-0-448">448</a></span>
 <span class="normal"><a href="#__codelineno-0-449">449</a></span>
@@ -16522,89 +16541,110 @@ element while the figure went on calling it visible (#327).</p>
 <span class="normal"><a href="#__codelineno-0-522">522</a></span>
 <span class="normal"><a href="#__codelineno-0-523">523</a></span>
 <span class="normal"><a href="#__codelineno-0-524">524</a></span>
-<span class="normal"><a href="#__codelineno-0-525">525</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-443" name="__codelineno-0-443"></a><span class="k">def</span><span class="w"> </span><span class="nf">datashade</span><span class="p">(</span>
-<a id="__codelineno-0-444" name="__codelineno-0-444"></a>    <span class="bp">self</span><span class="p">,</span>
-<a id="__codelineno-0-445" name="__codelineno-0-445"></a>    <span class="n">layer</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-<a id="__codelineno-0-446" name="__codelineno-0-446"></a>    <span class="o">*</span><span class="p">,</span>
-<a id="__codelineno-0-447" name="__codelineno-0-447"></a>    <span class="n">cmap</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;viridis&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-448" name="__codelineno-0-448"></a>    <span class="n">color_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-449" name="__codelineno-0-449"></a>    <span class="n">aggregator</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="s2">&quot;count&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-450" name="__codelineno-0-450"></a>    <span class="n">column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-451" name="__codelineno-0-451"></a>    <span class="n">dynamic</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-0-452" name="__codelineno-0-452"></a>    <span class="n">clim</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-453" name="__codelineno-0-453"></a>    <span class="n">cnorm</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-454" name="__codelineno-0-454"></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-455" name="__codelineno-0-455"></a>    <span class="n">visible</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-0-456" name="__codelineno-0-456"></a>    <span class="o">**</span><span class="n">opts</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-<a id="__codelineno-0-457" name="__codelineno-0-457"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
-<a id="__codelineno-0-458" name="__codelineno-0-458"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Add a fully shaded (RGB) density layer — categorical blends via ``color_key`` (DI.2a).</span>
-<a id="__codelineno-0-459" name="__codelineno-0-459"></a>
-<a id="__codelineno-0-460" name="__codelineno-0-460"></a><span class="sd">    Unlike :meth:`rasterize` the colour-mapping happens server-side too (no Bokeh colorbar /</span>
-<a id="__codelineno-0-461" name="__codelineno-0-461"></a><span class="sd">    live recolor) — use it when categories must blend per pixel, e.g. landcover classes.</span>
-<a id="__codelineno-0-462" name="__codelineno-0-462"></a>
-<a id="__codelineno-0-463" name="__codelineno-0-463"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-464" name="__codelineno-0-464"></a><span class="sd">        layer: A HoloViews element or a (Feature)GeoDataFrame (becomes a point layer).</span>
-<a id="__codelineno-0-465" name="__codelineno-0-465"></a><span class="sd">        cmap: Colormap for continuous shading (ignored when ``color_key`` is given).</span>
-<a id="__codelineno-0-466" name="__codelineno-0-466"></a><span class="sd">        color_key: ``{category: colour}`` mapping for categorical shading, or a list of colours in</span>
-<a id="__codelineno-0-467" name="__codelineno-0-467"></a><span class="sd">            category order — the two forms HoloViews takes; requires a</span>
-<a id="__codelineno-0-468" name="__codelineno-0-468"></a><span class="sd">            ``count_cat``/``by`` aggregation over ``column``. Non-categorical columns are</span>
-<a id="__codelineno-0-469" name="__codelineno-0-469"></a><span class="sd">            converted (and the conversion logged — no silent dtype switch).</span>
-<a id="__codelineno-0-470" name="__codelineno-0-470"></a><span class="sd">        aggregator: Reduction name or Datashader reduction; ``color_key`` implies</span>
-<a id="__codelineno-0-471" name="__codelineno-0-471"></a><span class="sd">            ``count_cat`` when the aggregator is left at ``&quot;count&quot;``.</span>
-<a id="__codelineno-0-472" name="__codelineno-0-472"></a><span class="sd">        column: The value/category column.</span>
-<a id="__codelineno-0-473" name="__codelineno-0-473"></a><span class="sd">        dynamic: Re-shade on every viewport change; ``False`` bakes a static RGB.</span>
-<a id="__codelineno-0-474" name="__codelineno-0-474"></a><span class="sd">        clim: Frozen ``(vmin, vmax)`` colour span (IN-4). ``None`` (default) re-autoranges per frame;</span>
-<a id="__codelineno-0-475" name="__codelineno-0-475"></a><span class="sd">            a pair pins the shade&#39;s domain (passed to the shade operation as ``clims``).</span>
-<a id="__codelineno-0-476" name="__codelineno-0-476"></a><span class="sd">        cnorm: Shade normalisation — ``&quot;linear&quot;`` / ``&quot;log&quot;`` / ``&quot;eq_hist&quot;``. ``None`` leaves</span>
-<a id="__codelineno-0-477" name="__codelineno-0-477"></a><span class="sd">            HoloViews&#39; default, but **defaults to ``&quot;linear&quot;`` when ``clim`` is set**, because</span>
-<a id="__codelineno-0-478" name="__codelineno-0-478"></a><span class="sd">            Datashader refuses a span under ``eq_hist`` (the X-4 trap).</span>
-<a id="__codelineno-0-479" name="__codelineno-0-479"></a><span class="sd">        name: The caller&#39;s own name for the layer, used as its id and its label; ``None``</span>
-<a id="__codelineno-0-480" name="__codelineno-0-480"></a><span class="sd">            (default) generates one from the kind, and a name already on the map is suffixed</span>
-<a id="__codelineno-0-481" name="__codelineno-0-481"></a><span class="sd">            ``-2``, ``-3``, … (#321).</span>
-<a id="__codelineno-0-482" name="__codelineno-0-482"></a><span class="sd">        visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it</span>
-<a id="__codelineno-0-483" name="__codelineno-0-483"></a><span class="sd">            hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the</span>
-<a id="__codelineno-0-484" name="__codelineno-0-484"></a><span class="sd">            element while the figure went on calling it visible (#327).</span>
-<a id="__codelineno-0-485" name="__codelineno-0-485"></a><span class="sd">        **opts: ``width``/``height`` pin the canvas; everything else styles the result.</span>
-<a id="__codelineno-0-486" name="__codelineno-0-486"></a>
-<a id="__codelineno-0-487" name="__codelineno-0-487"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-488" name="__codelineno-0-488"></a><span class="sd">        The same map instance, so builder calls chain.</span>
-<a id="__codelineno-0-489" name="__codelineno-0-489"></a><span class="sd">    &quot;&quot;&quot;</span>
-<a id="__codelineno-0-490" name="__codelineno-0-490"></a>    <span class="n">_require_holoviz</span><span class="p">()</span>
-<a id="__codelineno-0-491" name="__codelineno-0-491"></a>    <span class="n">_reject_invalid_span</span><span class="p">(</span><span class="n">clim</span><span class="p">,</span> <span class="n">cnorm</span><span class="p">,</span> <span class="n">color_key</span><span class="p">,</span> <span class="s2">&quot;datashade&quot;</span><span class="p">)</span>
-<a id="__codelineno-0-492" name="__codelineno-0-492"></a>    <span class="k">if</span> <span class="n">color_key</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">aggregator</span> <span class="o">==</span> <span class="s2">&quot;count&quot;</span><span class="p">:</span>
-<a id="__codelineno-0-493" name="__codelineno-0-493"></a>        <span class="n">aggregator</span> <span class="o">=</span> <span class="s2">&quot;count_cat&quot;</span>
-<a id="__codelineno-0-494" name="__codelineno-0-494"></a>    <span class="k">if</span> <span class="n">aggregator</span> <span class="o">==</span> <span class="s2">&quot;count_cat&quot;</span> <span class="ow">and</span> <span class="n">column</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-0-495" name="__codelineno-0-495"></a>        <span class="c1"># Cast before the source is recorded, so the frame the layer draws is the categorical one the</span>
-<a id="__codelineno-0-496" name="__codelineno-0-496"></a>        <span class="c1"># reduction needs — the drawer opens what was recorded, not what the caller passed.</span>
-<a id="__codelineno-0-497" name="__codelineno-0-497"></a>        <span class="n">layer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_categorical</span><span class="p">(</span><span class="n">layer</span><span class="p">,</span> <span class="n">column</span><span class="p">)</span>
-<a id="__codelineno-0-498" name="__codelineno-0-498"></a>    <span class="n">canvas</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{</span>
-<a id="__codelineno-0-499" name="__codelineno-0-499"></a>        <span class="n">key</span><span class="p">:</span> <span class="n">opts</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;width&quot;</span><span class="p">,</span> <span class="s2">&quot;height&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">opts</span>
-<a id="__codelineno-0-500" name="__codelineno-0-500"></a>    <span class="p">}</span>
-<a id="__codelineno-0-501" name="__codelineno-0-501"></a>    <span class="n">held</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}</span>
-<a id="__codelineno-0-502" name="__codelineno-0-502"></a>    <span class="n">described_opts</span> <span class="o">=</span> <span class="n">describe_opts</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="n">opts</span><span class="p">)</span>
-<a id="__codelineno-0-503" name="__codelineno-0-503"></a>    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">add_layer</span><span class="p">(</span>
-<a id="__codelineno-0-504" name="__codelineno-0-504"></a>        <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-505" name="__codelineno-0-505"></a>        <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
-<a id="__codelineno-0-506" name="__codelineno-0-506"></a>        <span class="n">visible</span><span class="o">=</span><span class="n">visible</span><span class="p">,</span>
-<a id="__codelineno-0-507" name="__codelineno-0-507"></a>        <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;points&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-508" name="__codelineno-0-508"></a>        <span class="n">source</span><span class="o">=</span><span class="n">layer</span><span class="p">,</span>
-<a id="__codelineno-0-509" name="__codelineno-0-509"></a>        <span class="n">held</span><span class="o">=</span><span class="n">held</span><span class="p">,</span>
-<a id="__codelineno-0-510" name="__codelineno-0-510"></a>        <span class="n">symbology</span><span class="o">=</span><span class="n">Symbology</span><span class="p">(</span>
-<a id="__codelineno-0-511" name="__codelineno-0-511"></a>            <span class="n">props</span><span class="o">=</span><span class="p">{</span>
-<a id="__codelineno-0-512" name="__codelineno-0-512"></a>                <span class="s2">&quot;via&quot;</span><span class="p">:</span> <span class="s2">&quot;datashade&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-513" name="__codelineno-0-513"></a>                <span class="s2">&quot;aggregator&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;aggregator&quot;</span><span class="p">,</span> <span class="n">aggregator</span><span class="p">),</span>
-<a id="__codelineno-0-514" name="__codelineno-0-514"></a>                <span class="s2">&quot;column&quot;</span><span class="p">:</span> <span class="n">column</span><span class="p">,</span>
-<a id="__codelineno-0-515" name="__codelineno-0-515"></a>                <span class="s2">&quot;dynamic&quot;</span><span class="p">:</span> <span class="n">dynamic</span><span class="p">,</span>
-<a id="__codelineno-0-516" name="__codelineno-0-516"></a>                <span class="s2">&quot;canvas&quot;</span><span class="p">:</span> <span class="n">canvas</span><span class="p">,</span>
-<a id="__codelineno-0-517" name="__codelineno-0-517"></a>                <span class="s2">&quot;color_key&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;color_key&quot;</span><span class="p">,</span> <span class="n">color_key</span><span class="p">),</span>
-<a id="__codelineno-0-518" name="__codelineno-0-518"></a>                <span class="s2">&quot;cmap&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;cmap&quot;</span><span class="p">,</span> <span class="n">cmap</span><span class="p">,</span> <span class="n">cmap_name</span><span class="p">(</span><span class="n">cmap</span><span class="p">)),</span>
-<a id="__codelineno-0-519" name="__codelineno-0-519"></a>                <span class="s2">&quot;clim&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;clim&quot;</span><span class="p">,</span> <span class="n">_travelling_pair</span><span class="p">(</span><span class="n">clim</span><span class="p">)),</span>
-<a id="__codelineno-0-520" name="__codelineno-0-520"></a>                <span class="s2">&quot;cnorm&quot;</span><span class="p">:</span> <span class="n">cnorm</span><span class="p">,</span>
-<a id="__codelineno-0-521" name="__codelineno-0-521"></a>                <span class="s2">&quot;common&quot;</span><span class="p">:</span> <span class="p">{},</span>
-<a id="__codelineno-0-522" name="__codelineno-0-522"></a>                <span class="s2">&quot;opts&quot;</span><span class="p">:</span> <span class="n">described_opts</span><span class="p">,</span>
-<a id="__codelineno-0-523" name="__codelineno-0-523"></a>            <span class="p">}</span>
-<a id="__codelineno-0-524" name="__codelineno-0-524"></a>        <span class="p">),</span>
-<a id="__codelineno-0-525" name="__codelineno-0-525"></a>    <span class="p">)</span>
+<span class="normal"><a href="#__codelineno-0-525">525</a></span>
+<span class="normal"><a href="#__codelineno-0-526">526</a></span>
+<span class="normal"><a href="#__codelineno-0-527">527</a></span>
+<span class="normal"><a href="#__codelineno-0-528">528</a></span>
+<span class="normal"><a href="#__codelineno-0-529">529</a></span>
+<span class="normal"><a href="#__codelineno-0-530">530</a></span>
+<span class="normal"><a href="#__codelineno-0-531">531</a></span>
+<span class="normal"><a href="#__codelineno-0-532">532</a></span>
+<span class="normal"><a href="#__codelineno-0-533">533</a></span>
+<span class="normal"><a href="#__codelineno-0-534">534</a></span>
+<span class="normal"><a href="#__codelineno-0-535">535</a></span>
+<span class="normal"><a href="#__codelineno-0-536">536</a></span>
+<span class="normal"><a href="#__codelineno-0-537">537</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-446" name="__codelineno-0-446"></a><span class="k">def</span><span class="w"> </span><span class="nf">datashade</span><span class="p">(</span>
+<a id="__codelineno-0-447" name="__codelineno-0-447"></a>    <span class="bp">self</span><span class="p">,</span>
+<a id="__codelineno-0-448" name="__codelineno-0-448"></a>    <span class="n">layer</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+<a id="__codelineno-0-449" name="__codelineno-0-449"></a>    <span class="o">*</span><span class="p">,</span>
+<a id="__codelineno-0-450" name="__codelineno-0-450"></a>    <span class="n">cmap</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;viridis&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-451" name="__codelineno-0-451"></a>    <span class="n">color_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-452" name="__codelineno-0-452"></a>    <span class="n">aggregator</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="s2">&quot;count&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-453" name="__codelineno-0-453"></a>    <span class="n">column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-454" name="__codelineno-0-454"></a>    <span class="n">dynamic</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-0-455" name="__codelineno-0-455"></a>    <span class="n">clim</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-456" name="__codelineno-0-456"></a>    <span class="n">cnorm</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-457" name="__codelineno-0-457"></a>    <span class="n">inspect</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<a id="__codelineno-0-458" name="__codelineno-0-458"></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-459" name="__codelineno-0-459"></a>    <span class="n">visible</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-0-460" name="__codelineno-0-460"></a>    <span class="o">**</span><span class="n">opts</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+<a id="__codelineno-0-461" name="__codelineno-0-461"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+<a id="__codelineno-0-462" name="__codelineno-0-462"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Add a fully shaded (RGB) density layer — categorical blends via ``color_key`` (DI.2a).</span>
+<a id="__codelineno-0-463" name="__codelineno-0-463"></a>
+<a id="__codelineno-0-464" name="__codelineno-0-464"></a><span class="sd">    Unlike :meth:`rasterize` the colour-mapping happens server-side too (no Bokeh colorbar /</span>
+<a id="__codelineno-0-465" name="__codelineno-0-465"></a><span class="sd">    live recolor) — use it when categories must blend per pixel, e.g. landcover classes.</span>
+<a id="__codelineno-0-466" name="__codelineno-0-466"></a>
+<a id="__codelineno-0-467" name="__codelineno-0-467"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-468" name="__codelineno-0-468"></a><span class="sd">        layer: A HoloViews element or a (Feature)GeoDataFrame (becomes a point layer).</span>
+<a id="__codelineno-0-469" name="__codelineno-0-469"></a><span class="sd">        cmap: Colormap for continuous shading (ignored when ``color_key`` is given).</span>
+<a id="__codelineno-0-470" name="__codelineno-0-470"></a><span class="sd">        color_key: ``{category: colour}`` mapping for categorical shading, or a list of colours in</span>
+<a id="__codelineno-0-471" name="__codelineno-0-471"></a><span class="sd">            category order — the two forms HoloViews takes; requires a</span>
+<a id="__codelineno-0-472" name="__codelineno-0-472"></a><span class="sd">            ``count_cat``/``by`` aggregation over ``column``. Non-categorical columns are</span>
+<a id="__codelineno-0-473" name="__codelineno-0-473"></a><span class="sd">            converted (and the conversion logged — no silent dtype switch).</span>
+<a id="__codelineno-0-474" name="__codelineno-0-474"></a><span class="sd">        aggregator: Reduction name or Datashader reduction; ``color_key`` implies</span>
+<a id="__codelineno-0-475" name="__codelineno-0-475"></a><span class="sd">            ``count_cat`` when the aggregator is left at ``&quot;count&quot;``.</span>
+<a id="__codelineno-0-476" name="__codelineno-0-476"></a><span class="sd">        column: The value/category column.</span>
+<a id="__codelineno-0-477" name="__codelineno-0-477"></a><span class="sd">        dynamic: Re-shade on every viewport change; ``False`` bakes a static RGB.</span>
+<a id="__codelineno-0-478" name="__codelineno-0-478"></a><span class="sd">        clim: Frozen ``(vmin, vmax)`` colour span (IN-4). ``None`` (default) re-autoranges per frame;</span>
+<a id="__codelineno-0-479" name="__codelineno-0-479"></a><span class="sd">            a pair pins the shade&#39;s domain (passed to the shade operation as ``clims``).</span>
+<a id="__codelineno-0-480" name="__codelineno-0-480"></a><span class="sd">        cnorm: Shade normalisation — ``&quot;linear&quot;`` / ``&quot;log&quot;`` / ``&quot;eq_hist&quot;``. ``None`` leaves</span>
+<a id="__codelineno-0-481" name="__codelineno-0-481"></a><span class="sd">            HoloViews&#39; default, but **defaults to ``&quot;linear&quot;`` when ``clim`` is set**, because</span>
+<a id="__codelineno-0-482" name="__codelineno-0-482"></a><span class="sd">            Datashader refuses a span under ``eq_hist`` (the X-4 trap).</span>
+<a id="__codelineno-0-483" name="__codelineno-0-483"></a><span class="sd">        inspect: Overlay a hover layer (HoloViews&#39; ``inspect_points``) so hovering the shaded RGB</span>
+<a id="__codelineno-0-484" name="__codelineno-0-484"></a><span class="sd">            reads the **aggregate under the cursor** rather than the bare image pixel (D9). The drawn</span>
+<a id="__codelineno-0-485" name="__codelineno-0-485"></a><span class="sd">            layer becomes an overlay of the RGB and the inspect points; it needs a live server to</span>
+<a id="__codelineno-0-486" name="__codelineno-0-486"></a><span class="sd">            populate (like any dynamic datashaded layer), so a static ``dynamic=False`` render shows</span>
+<a id="__codelineno-0-487" name="__codelineno-0-487"></a><span class="sd">            the empty hover layer. ``False`` (default) leaves the plain RGB. Pair it with a **numeric**</span>
+<a id="__codelineno-0-488" name="__codelineno-0-488"></a><span class="sd">            aggregation (a ``column`` of numbers) — ``inspect_points`` samples the layer&#39;s columns, and</span>
+<a id="__codelineno-0-489" name="__codelineno-0-489"></a><span class="sd">            Datashader cannot aggregate a non-numeric (string) column.</span>
+<a id="__codelineno-0-490" name="__codelineno-0-490"></a><span class="sd">        name: The caller&#39;s own name for the layer, used as its id and its label; ``None``</span>
+<a id="__codelineno-0-491" name="__codelineno-0-491"></a><span class="sd">            (default) generates one from the kind, and a name already on the map is suffixed</span>
+<a id="__codelineno-0-492" name="__codelineno-0-492"></a><span class="sd">            ``-2``, ``-3``, … (#321).</span>
+<a id="__codelineno-0-493" name="__codelineno-0-493"></a><span class="sd">        visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it</span>
+<a id="__codelineno-0-494" name="__codelineno-0-494"></a><span class="sd">            hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the</span>
+<a id="__codelineno-0-495" name="__codelineno-0-495"></a><span class="sd">            element while the figure went on calling it visible (#327).</span>
+<a id="__codelineno-0-496" name="__codelineno-0-496"></a><span class="sd">        **opts: ``width``/``height`` pin the canvas; everything else styles the result.</span>
+<a id="__codelineno-0-497" name="__codelineno-0-497"></a>
+<a id="__codelineno-0-498" name="__codelineno-0-498"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-499" name="__codelineno-0-499"></a><span class="sd">        The same map instance, so builder calls chain.</span>
+<a id="__codelineno-0-500" name="__codelineno-0-500"></a><span class="sd">    &quot;&quot;&quot;</span>
+<a id="__codelineno-0-501" name="__codelineno-0-501"></a>    <span class="n">_require_holoviz</span><span class="p">()</span>
+<a id="__codelineno-0-502" name="__codelineno-0-502"></a>    <span class="n">_reject_invalid_span</span><span class="p">(</span><span class="n">clim</span><span class="p">,</span> <span class="n">cnorm</span><span class="p">,</span> <span class="n">color_key</span><span class="p">,</span> <span class="s2">&quot;datashade&quot;</span><span class="p">)</span>
+<a id="__codelineno-0-503" name="__codelineno-0-503"></a>    <span class="k">if</span> <span class="n">color_key</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">aggregator</span> <span class="o">==</span> <span class="s2">&quot;count&quot;</span><span class="p">:</span>
+<a id="__codelineno-0-504" name="__codelineno-0-504"></a>        <span class="n">aggregator</span> <span class="o">=</span> <span class="s2">&quot;count_cat&quot;</span>
+<a id="__codelineno-0-505" name="__codelineno-0-505"></a>    <span class="k">if</span> <span class="n">aggregator</span> <span class="o">==</span> <span class="s2">&quot;count_cat&quot;</span> <span class="ow">and</span> <span class="n">column</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-0-506" name="__codelineno-0-506"></a>        <span class="c1"># Cast before the source is recorded, so the frame the layer draws is the categorical one the</span>
+<a id="__codelineno-0-507" name="__codelineno-0-507"></a>        <span class="c1"># reduction needs — the drawer opens what was recorded, not what the caller passed.</span>
+<a id="__codelineno-0-508" name="__codelineno-0-508"></a>        <span class="n">layer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_categorical</span><span class="p">(</span><span class="n">layer</span><span class="p">,</span> <span class="n">column</span><span class="p">)</span>
+<a id="__codelineno-0-509" name="__codelineno-0-509"></a>    <span class="n">canvas</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{</span>
+<a id="__codelineno-0-510" name="__codelineno-0-510"></a>        <span class="n">key</span><span class="p">:</span> <span class="n">opts</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;width&quot;</span><span class="p">,</span> <span class="s2">&quot;height&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">opts</span>
+<a id="__codelineno-0-511" name="__codelineno-0-511"></a>    <span class="p">}</span>
+<a id="__codelineno-0-512" name="__codelineno-0-512"></a>    <span class="n">held</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}</span>
+<a id="__codelineno-0-513" name="__codelineno-0-513"></a>    <span class="n">described_opts</span> <span class="o">=</span> <span class="n">describe_opts</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="n">opts</span><span class="p">)</span>
+<a id="__codelineno-0-514" name="__codelineno-0-514"></a>    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">add_layer</span><span class="p">(</span>
+<a id="__codelineno-0-515" name="__codelineno-0-515"></a>        <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-516" name="__codelineno-0-516"></a>        <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
+<a id="__codelineno-0-517" name="__codelineno-0-517"></a>        <span class="n">visible</span><span class="o">=</span><span class="n">visible</span><span class="p">,</span>
+<a id="__codelineno-0-518" name="__codelineno-0-518"></a>        <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;points&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-519" name="__codelineno-0-519"></a>        <span class="n">source</span><span class="o">=</span><span class="n">layer</span><span class="p">,</span>
+<a id="__codelineno-0-520" name="__codelineno-0-520"></a>        <span class="n">held</span><span class="o">=</span><span class="n">held</span><span class="p">,</span>
+<a id="__codelineno-0-521" name="__codelineno-0-521"></a>        <span class="n">symbology</span><span class="o">=</span><span class="n">Symbology</span><span class="p">(</span>
+<a id="__codelineno-0-522" name="__codelineno-0-522"></a>            <span class="n">props</span><span class="o">=</span><span class="p">{</span>
+<a id="__codelineno-0-523" name="__codelineno-0-523"></a>                <span class="s2">&quot;via&quot;</span><span class="p">:</span> <span class="s2">&quot;datashade&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-524" name="__codelineno-0-524"></a>                <span class="s2">&quot;aggregator&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;aggregator&quot;</span><span class="p">,</span> <span class="n">aggregator</span><span class="p">),</span>
+<a id="__codelineno-0-525" name="__codelineno-0-525"></a>                <span class="s2">&quot;column&quot;</span><span class="p">:</span> <span class="n">column</span><span class="p">,</span>
+<a id="__codelineno-0-526" name="__codelineno-0-526"></a>                <span class="s2">&quot;dynamic&quot;</span><span class="p">:</span> <span class="n">dynamic</span><span class="p">,</span>
+<a id="__codelineno-0-527" name="__codelineno-0-527"></a>                <span class="s2">&quot;canvas&quot;</span><span class="p">:</span> <span class="n">canvas</span><span class="p">,</span>
+<a id="__codelineno-0-528" name="__codelineno-0-528"></a>                <span class="s2">&quot;color_key&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;color_key&quot;</span><span class="p">,</span> <span class="n">color_key</span><span class="p">),</span>
+<a id="__codelineno-0-529" name="__codelineno-0-529"></a>                <span class="s2">&quot;cmap&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;cmap&quot;</span><span class="p">,</span> <span class="n">cmap</span><span class="p">,</span> <span class="n">cmap_name</span><span class="p">(</span><span class="n">cmap</span><span class="p">)),</span>
+<a id="__codelineno-0-530" name="__codelineno-0-530"></a>                <span class="s2">&quot;clim&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;clim&quot;</span><span class="p">,</span> <span class="n">_travelling_pair</span><span class="p">(</span><span class="n">clim</span><span class="p">)),</span>
+<a id="__codelineno-0-531" name="__codelineno-0-531"></a>                <span class="s2">&quot;cnorm&quot;</span><span class="p">:</span> <span class="n">cnorm</span><span class="p">,</span>
+<a id="__codelineno-0-532" name="__codelineno-0-532"></a>                <span class="s2">&quot;inspect&quot;</span><span class="p">:</span> <span class="n">inspect</span><span class="p">,</span>
+<a id="__codelineno-0-533" name="__codelineno-0-533"></a>                <span class="s2">&quot;common&quot;</span><span class="p">:</span> <span class="p">{},</span>
+<a id="__codelineno-0-534" name="__codelineno-0-534"></a>                <span class="s2">&quot;opts&quot;</span><span class="p">:</span> <span class="n">described_opts</span><span class="p">,</span>
+<a id="__codelineno-0-535" name="__codelineno-0-535"></a>            <span class="p">}</span>
+<a id="__codelineno-0-536" name="__codelineno-0-536"></a>        <span class="p">),</span>
+<a id="__codelineno-0-537" name="__codelineno-0-537"></a>    <span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -16869,19 +16909,7 @@ element while the figure went on calling it visible (#327).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/digitalearth/interactive/builders/bigdata.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-527">527</a></span>
-<span class="normal"><a href="#__codelineno-0-528">528</a></span>
-<span class="normal"><a href="#__codelineno-0-529">529</a></span>
-<span class="normal"><a href="#__codelineno-0-530">530</a></span>
-<span class="normal"><a href="#__codelineno-0-531">531</a></span>
-<span class="normal"><a href="#__codelineno-0-532">532</a></span>
-<span class="normal"><a href="#__codelineno-0-533">533</a></span>
-<span class="normal"><a href="#__codelineno-0-534">534</a></span>
-<span class="normal"><a href="#__codelineno-0-535">535</a></span>
-<span class="normal"><a href="#__codelineno-0-536">536</a></span>
-<span class="normal"><a href="#__codelineno-0-537">537</a></span>
-<span class="normal"><a href="#__codelineno-0-538">538</a></span>
-<span class="normal"><a href="#__codelineno-0-539">539</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-539">539</a></span>
 <span class="normal"><a href="#__codelineno-0-540">540</a></span>
 <span class="normal"><a href="#__codelineno-0-541">541</a></span>
 <span class="normal"><a href="#__codelineno-0-542">542</a></span>
@@ -16947,85 +16975,97 @@ element while the figure went on calling it visible (#327).</p>
 <span class="normal"><a href="#__codelineno-0-602">602</a></span>
 <span class="normal"><a href="#__codelineno-0-603">603</a></span>
 <span class="normal"><a href="#__codelineno-0-604">604</a></span>
-<span class="normal"><a href="#__codelineno-0-605">605</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-527" name="__codelineno-0-527"></a><span class="k">def</span><span class="w"> </span><span class="nf">trajectory</span><span class="p">(</span>
-<a id="__codelineno-0-528" name="__codelineno-0-528"></a>    <span class="bp">self</span><span class="p">,</span>
-<a id="__codelineno-0-529" name="__codelineno-0-529"></a>    <span class="n">features</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-<a id="__codelineno-0-530" name="__codelineno-0-530"></a>    <span class="o">*</span><span class="p">,</span>
-<a id="__codelineno-0-531" name="__codelineno-0-531"></a>    <span class="n">track_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-532" name="__codelineno-0-532"></a>    <span class="n">by</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-533" name="__codelineno-0-533"></a>    <span class="n">dynspread</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-0-534" name="__codelineno-0-534"></a>    <span class="n">cmap</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;viridis&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-535" name="__codelineno-0-535"></a>    <span class="n">color_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-536" name="__codelineno-0-536"></a>    <span class="n">dynamic</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-0-537" name="__codelineno-0-537"></a>    <span class="n">clim</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-538" name="__codelineno-0-538"></a>    <span class="n">cnorm</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-539" name="__codelineno-0-539"></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-540" name="__codelineno-0-540"></a>    <span class="n">visible</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-0-541" name="__codelineno-0-541"></a>    <span class="o">**</span><span class="n">opts</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-<a id="__codelineno-0-542" name="__codelineno-0-542"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
-<a id="__codelineno-0-543" name="__codelineno-0-543"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Datashade millions of ordered track points as line density (GPS/AIS, DI.2b).</span>
-<a id="__codelineno-0-544" name="__codelineno-0-544"></a>
-<a id="__codelineno-0-545" name="__codelineno-0-545"></a><span class="sd">    Point rows are connected into per-track paths (NaN-separated, the ``Canvas.line`` recipe)</span>
-<a id="__codelineno-0-546" name="__codelineno-0-546"></a><span class="sd">    and aggregated server-side; with ``by`` the tracks blend per class via ``count_cat``.</span>
-<a id="__codelineno-0-547" name="__codelineno-0-547"></a>
-<a id="__codelineno-0-548" name="__codelineno-0-548"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-549" name="__codelineno-0-549"></a><span class="sd">        features: A point (Feature)GeoDataFrame whose row order walks each track; reprojected</span>
-<a id="__codelineno-0-550" name="__codelineno-0-550"></a><span class="sd">            through pyramids first.</span>
-<a id="__codelineno-0-551" name="__codelineno-0-551"></a><span class="sd">        track_column: Column identifying the track each point belongs to; ``None`` treats the</span>
-<a id="__codelineno-0-552" name="__codelineno-0-552"></a><span class="sd">            whole table as one track.</span>
-<a id="__codelineno-0-553" name="__codelineno-0-553"></a><span class="sd">        by: Optional categorical column colouring tracks per class (``count_cat`` blend).</span>
-<a id="__codelineno-0-554" name="__codelineno-0-554"></a><span class="sd">        dynspread: Grow isolated pixels so sparse tracks stay visible.</span>
-<a id="__codelineno-0-555" name="__codelineno-0-555"></a><span class="sd">        clim: Frozen ``(vmin, vmax)`` colour span (IN-4). ``None`` (default) re-autoranges per frame;</span>
-<a id="__codelineno-0-556" name="__codelineno-0-556"></a><span class="sd">            a pair pins the shade&#39;s domain (passed to the shade operation as ``clims``).</span>
-<a id="__codelineno-0-557" name="__codelineno-0-557"></a><span class="sd">        cnorm: Shade normalisation — ``&quot;linear&quot;`` / ``&quot;log&quot;`` / ``&quot;eq_hist&quot;``. ``None`` leaves</span>
-<a id="__codelineno-0-558" name="__codelineno-0-558"></a><span class="sd">            HoloViews&#39; default, but **defaults to ``&quot;linear&quot;`` when ``clim`` is set**, because</span>
-<a id="__codelineno-0-559" name="__codelineno-0-559"></a><span class="sd">            Datashader refuses a span under ``eq_hist`` (the X-4 trap).</span>
-<a id="__codelineno-0-560" name="__codelineno-0-560"></a><span class="sd">        cmap: Colormap for continuous shading (ignored when ``color_key`` is given).</span>
-<a id="__codelineno-0-561" name="__codelineno-0-561"></a><span class="sd">        color_key: ``{category: colour}`` mapping used with ``by``, or a list of colours in category</span>
-<a id="__codelineno-0-562" name="__codelineno-0-562"></a><span class="sd">            order — the two forms HoloViews takes.</span>
-<a id="__codelineno-0-563" name="__codelineno-0-563"></a><span class="sd">        dynamic: Re-shade on every viewport change; ``False`` bakes a static RGB.</span>
-<a id="__codelineno-0-564" name="__codelineno-0-564"></a><span class="sd">        name: The caller&#39;s own name for the layer, used as its id and its label; ``None``</span>
-<a id="__codelineno-0-565" name="__codelineno-0-565"></a><span class="sd">            (default) generates one from the kind, and a name already on the map is suffixed</span>
-<a id="__codelineno-0-566" name="__codelineno-0-566"></a><span class="sd">            ``-2``, ``-3``, … (#321).</span>
-<a id="__codelineno-0-567" name="__codelineno-0-567"></a><span class="sd">        visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it</span>
-<a id="__codelineno-0-568" name="__codelineno-0-568"></a><span class="sd">            hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the</span>
-<a id="__codelineno-0-569" name="__codelineno-0-569"></a><span class="sd">            element while the figure went on calling it visible (#327).</span>
-<a id="__codelineno-0-570" name="__codelineno-0-570"></a><span class="sd">        **opts: ``width``/``height`` pin the canvas; everything else styles the result.</span>
-<a id="__codelineno-0-571" name="__codelineno-0-571"></a>
-<a id="__codelineno-0-572" name="__codelineno-0-572"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-573" name="__codelineno-0-573"></a><span class="sd">        The same map instance, so builder calls chain.</span>
-<a id="__codelineno-0-574" name="__codelineno-0-574"></a><span class="sd">    &quot;&quot;&quot;</span>
-<a id="__codelineno-0-575" name="__codelineno-0-575"></a>    <span class="n">_require_holoviz</span><span class="p">()</span>
-<a id="__codelineno-0-576" name="__codelineno-0-576"></a>    <span class="n">_reject_invalid_span</span><span class="p">(</span><span class="n">clim</span><span class="p">,</span> <span class="n">cnorm</span><span class="p">,</span> <span class="n">color_key</span><span class="p">,</span> <span class="s2">&quot;trajectory&quot;</span><span class="p">)</span>
-<a id="__codelineno-0-577" name="__codelineno-0-577"></a>    <span class="n">canvas</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{</span>
-<a id="__codelineno-0-578" name="__codelineno-0-578"></a>        <span class="n">key</span><span class="p">:</span> <span class="n">opts</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;width&quot;</span><span class="p">,</span> <span class="s2">&quot;height&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">opts</span>
-<a id="__codelineno-0-579" name="__codelineno-0-579"></a>    <span class="p">}</span>
-<a id="__codelineno-0-580" name="__codelineno-0-580"></a>    <span class="n">held</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}</span>
-<a id="__codelineno-0-581" name="__codelineno-0-581"></a>    <span class="n">described_opts</span> <span class="o">=</span> <span class="n">describe_opts</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="n">opts</span><span class="p">)</span>
-<a id="__codelineno-0-582" name="__codelineno-0-582"></a>    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">add_layer</span><span class="p">(</span>
-<a id="__codelineno-0-583" name="__codelineno-0-583"></a>        <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-584" name="__codelineno-0-584"></a>        <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
-<a id="__codelineno-0-585" name="__codelineno-0-585"></a>        <span class="n">visible</span><span class="o">=</span><span class="n">visible</span><span class="p">,</span>
-<a id="__codelineno-0-586" name="__codelineno-0-586"></a>        <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;lines&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-587" name="__codelineno-0-587"></a>        <span class="n">source</span><span class="o">=</span><span class="n">features</span><span class="p">,</span>
-<a id="__codelineno-0-588" name="__codelineno-0-588"></a>        <span class="n">held</span><span class="o">=</span><span class="n">held</span><span class="p">,</span>
-<a id="__codelineno-0-589" name="__codelineno-0-589"></a>        <span class="n">symbology</span><span class="o">=</span><span class="n">Symbology</span><span class="p">(</span>
-<a id="__codelineno-0-590" name="__codelineno-0-590"></a>            <span class="n">props</span><span class="o">=</span><span class="p">{</span>
-<a id="__codelineno-0-591" name="__codelineno-0-591"></a>                <span class="s2">&quot;clim&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;clim&quot;</span><span class="p">,</span> <span class="n">_travelling_pair</span><span class="p">(</span><span class="n">clim</span><span class="p">)),</span>
-<a id="__codelineno-0-592" name="__codelineno-0-592"></a>                <span class="s2">&quot;cnorm&quot;</span><span class="p">:</span> <span class="n">cnorm</span><span class="p">,</span>
-<a id="__codelineno-0-593" name="__codelineno-0-593"></a>                <span class="s2">&quot;via&quot;</span><span class="p">:</span> <span class="s2">&quot;trajectory&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-594" name="__codelineno-0-594"></a>                <span class="s2">&quot;track_column&quot;</span><span class="p">:</span> <span class="n">track_column</span><span class="p">,</span>
-<a id="__codelineno-0-595" name="__codelineno-0-595"></a>                <span class="s2">&quot;by&quot;</span><span class="p">:</span> <span class="n">by</span><span class="p">,</span>
-<a id="__codelineno-0-596" name="__codelineno-0-596"></a>                <span class="s2">&quot;dynspread&quot;</span><span class="p">:</span> <span class="n">dynspread</span><span class="p">,</span>
-<a id="__codelineno-0-597" name="__codelineno-0-597"></a>                <span class="s2">&quot;cmap&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;cmap&quot;</span><span class="p">,</span> <span class="n">cmap</span><span class="p">,</span> <span class="n">cmap_name</span><span class="p">(</span><span class="n">cmap</span><span class="p">)),</span>
-<a id="__codelineno-0-598" name="__codelineno-0-598"></a>                <span class="s2">&quot;color_key&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;color_key&quot;</span><span class="p">,</span> <span class="n">color_key</span><span class="p">),</span>
-<a id="__codelineno-0-599" name="__codelineno-0-599"></a>                <span class="s2">&quot;dynamic&quot;</span><span class="p">:</span> <span class="n">dynamic</span><span class="p">,</span>
-<a id="__codelineno-0-600" name="__codelineno-0-600"></a>                <span class="s2">&quot;canvas&quot;</span><span class="p">:</span> <span class="n">canvas</span><span class="p">,</span>
-<a id="__codelineno-0-601" name="__codelineno-0-601"></a>                <span class="s2">&quot;common&quot;</span><span class="p">:</span> <span class="p">{},</span>
-<a id="__codelineno-0-602" name="__codelineno-0-602"></a>                <span class="s2">&quot;opts&quot;</span><span class="p">:</span> <span class="n">described_opts</span><span class="p">,</span>
-<a id="__codelineno-0-603" name="__codelineno-0-603"></a>            <span class="p">}</span>
-<a id="__codelineno-0-604" name="__codelineno-0-604"></a>        <span class="p">),</span>
-<a id="__codelineno-0-605" name="__codelineno-0-605"></a>    <span class="p">)</span>
+<span class="normal"><a href="#__codelineno-0-605">605</a></span>
+<span class="normal"><a href="#__codelineno-0-606">606</a></span>
+<span class="normal"><a href="#__codelineno-0-607">607</a></span>
+<span class="normal"><a href="#__codelineno-0-608">608</a></span>
+<span class="normal"><a href="#__codelineno-0-609">609</a></span>
+<span class="normal"><a href="#__codelineno-0-610">610</a></span>
+<span class="normal"><a href="#__codelineno-0-611">611</a></span>
+<span class="normal"><a href="#__codelineno-0-612">612</a></span>
+<span class="normal"><a href="#__codelineno-0-613">613</a></span>
+<span class="normal"><a href="#__codelineno-0-614">614</a></span>
+<span class="normal"><a href="#__codelineno-0-615">615</a></span>
+<span class="normal"><a href="#__codelineno-0-616">616</a></span>
+<span class="normal"><a href="#__codelineno-0-617">617</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-539" name="__codelineno-0-539"></a><span class="k">def</span><span class="w"> </span><span class="nf">trajectory</span><span class="p">(</span>
+<a id="__codelineno-0-540" name="__codelineno-0-540"></a>    <span class="bp">self</span><span class="p">,</span>
+<a id="__codelineno-0-541" name="__codelineno-0-541"></a>    <span class="n">features</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+<a id="__codelineno-0-542" name="__codelineno-0-542"></a>    <span class="o">*</span><span class="p">,</span>
+<a id="__codelineno-0-543" name="__codelineno-0-543"></a>    <span class="n">track_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-544" name="__codelineno-0-544"></a>    <span class="n">by</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-545" name="__codelineno-0-545"></a>    <span class="n">dynspread</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-0-546" name="__codelineno-0-546"></a>    <span class="n">cmap</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;viridis&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-547" name="__codelineno-0-547"></a>    <span class="n">color_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-548" name="__codelineno-0-548"></a>    <span class="n">dynamic</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-0-549" name="__codelineno-0-549"></a>    <span class="n">clim</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-550" name="__codelineno-0-550"></a>    <span class="n">cnorm</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-551" name="__codelineno-0-551"></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-552" name="__codelineno-0-552"></a>    <span class="n">visible</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-0-553" name="__codelineno-0-553"></a>    <span class="o">**</span><span class="n">opts</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+<a id="__codelineno-0-554" name="__codelineno-0-554"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+<a id="__codelineno-0-555" name="__codelineno-0-555"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Datashade millions of ordered track points as line density (GPS/AIS, DI.2b).</span>
+<a id="__codelineno-0-556" name="__codelineno-0-556"></a>
+<a id="__codelineno-0-557" name="__codelineno-0-557"></a><span class="sd">    Point rows are connected into per-track paths (NaN-separated, the ``Canvas.line`` recipe)</span>
+<a id="__codelineno-0-558" name="__codelineno-0-558"></a><span class="sd">    and aggregated server-side; with ``by`` the tracks blend per class via ``count_cat``.</span>
+<a id="__codelineno-0-559" name="__codelineno-0-559"></a>
+<a id="__codelineno-0-560" name="__codelineno-0-560"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-561" name="__codelineno-0-561"></a><span class="sd">        features: A point (Feature)GeoDataFrame whose row order walks each track; reprojected</span>
+<a id="__codelineno-0-562" name="__codelineno-0-562"></a><span class="sd">            through pyramids first.</span>
+<a id="__codelineno-0-563" name="__codelineno-0-563"></a><span class="sd">        track_column: Column identifying the track each point belongs to; ``None`` treats the</span>
+<a id="__codelineno-0-564" name="__codelineno-0-564"></a><span class="sd">            whole table as one track.</span>
+<a id="__codelineno-0-565" name="__codelineno-0-565"></a><span class="sd">        by: Optional categorical column colouring tracks per class (``count_cat`` blend).</span>
+<a id="__codelineno-0-566" name="__codelineno-0-566"></a><span class="sd">        dynspread: Grow isolated pixels so sparse tracks stay visible.</span>
+<a id="__codelineno-0-567" name="__codelineno-0-567"></a><span class="sd">        clim: Frozen ``(vmin, vmax)`` colour span (IN-4). ``None`` (default) re-autoranges per frame;</span>
+<a id="__codelineno-0-568" name="__codelineno-0-568"></a><span class="sd">            a pair pins the shade&#39;s domain (passed to the shade operation as ``clims``).</span>
+<a id="__codelineno-0-569" name="__codelineno-0-569"></a><span class="sd">        cnorm: Shade normalisation — ``&quot;linear&quot;`` / ``&quot;log&quot;`` / ``&quot;eq_hist&quot;``. ``None`` leaves</span>
+<a id="__codelineno-0-570" name="__codelineno-0-570"></a><span class="sd">            HoloViews&#39; default, but **defaults to ``&quot;linear&quot;`` when ``clim`` is set**, because</span>
+<a id="__codelineno-0-571" name="__codelineno-0-571"></a><span class="sd">            Datashader refuses a span under ``eq_hist`` (the X-4 trap).</span>
+<a id="__codelineno-0-572" name="__codelineno-0-572"></a><span class="sd">        cmap: Colormap for continuous shading (ignored when ``color_key`` is given).</span>
+<a id="__codelineno-0-573" name="__codelineno-0-573"></a><span class="sd">        color_key: ``{category: colour}`` mapping used with ``by``, or a list of colours in category</span>
+<a id="__codelineno-0-574" name="__codelineno-0-574"></a><span class="sd">            order — the two forms HoloViews takes.</span>
+<a id="__codelineno-0-575" name="__codelineno-0-575"></a><span class="sd">        dynamic: Re-shade on every viewport change; ``False`` bakes a static RGB.</span>
+<a id="__codelineno-0-576" name="__codelineno-0-576"></a><span class="sd">        name: The caller&#39;s own name for the layer, used as its id and its label; ``None``</span>
+<a id="__codelineno-0-577" name="__codelineno-0-577"></a><span class="sd">            (default) generates one from the kind, and a name already on the map is suffixed</span>
+<a id="__codelineno-0-578" name="__codelineno-0-578"></a><span class="sd">            ``-2``, ``-3``, … (#321).</span>
+<a id="__codelineno-0-579" name="__codelineno-0-579"></a><span class="sd">        visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it</span>
+<a id="__codelineno-0-580" name="__codelineno-0-580"></a><span class="sd">            hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the</span>
+<a id="__codelineno-0-581" name="__codelineno-0-581"></a><span class="sd">            element while the figure went on calling it visible (#327).</span>
+<a id="__codelineno-0-582" name="__codelineno-0-582"></a><span class="sd">        **opts: ``width``/``height`` pin the canvas; everything else styles the result.</span>
+<a id="__codelineno-0-583" name="__codelineno-0-583"></a>
+<a id="__codelineno-0-584" name="__codelineno-0-584"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-585" name="__codelineno-0-585"></a><span class="sd">        The same map instance, so builder calls chain.</span>
+<a id="__codelineno-0-586" name="__codelineno-0-586"></a><span class="sd">    &quot;&quot;&quot;</span>
+<a id="__codelineno-0-587" name="__codelineno-0-587"></a>    <span class="n">_require_holoviz</span><span class="p">()</span>
+<a id="__codelineno-0-588" name="__codelineno-0-588"></a>    <span class="n">_reject_invalid_span</span><span class="p">(</span><span class="n">clim</span><span class="p">,</span> <span class="n">cnorm</span><span class="p">,</span> <span class="n">color_key</span><span class="p">,</span> <span class="s2">&quot;trajectory&quot;</span><span class="p">)</span>
+<a id="__codelineno-0-589" name="__codelineno-0-589"></a>    <span class="n">canvas</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{</span>
+<a id="__codelineno-0-590" name="__codelineno-0-590"></a>        <span class="n">key</span><span class="p">:</span> <span class="n">opts</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;width&quot;</span><span class="p">,</span> <span class="s2">&quot;height&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">opts</span>
+<a id="__codelineno-0-591" name="__codelineno-0-591"></a>    <span class="p">}</span>
+<a id="__codelineno-0-592" name="__codelineno-0-592"></a>    <span class="n">held</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}</span>
+<a id="__codelineno-0-593" name="__codelineno-0-593"></a>    <span class="n">described_opts</span> <span class="o">=</span> <span class="n">describe_opts</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="n">opts</span><span class="p">)</span>
+<a id="__codelineno-0-594" name="__codelineno-0-594"></a>    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">add_layer</span><span class="p">(</span>
+<a id="__codelineno-0-595" name="__codelineno-0-595"></a>        <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-596" name="__codelineno-0-596"></a>        <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
+<a id="__codelineno-0-597" name="__codelineno-0-597"></a>        <span class="n">visible</span><span class="o">=</span><span class="n">visible</span><span class="p">,</span>
+<a id="__codelineno-0-598" name="__codelineno-0-598"></a>        <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;lines&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-599" name="__codelineno-0-599"></a>        <span class="n">source</span><span class="o">=</span><span class="n">features</span><span class="p">,</span>
+<a id="__codelineno-0-600" name="__codelineno-0-600"></a>        <span class="n">held</span><span class="o">=</span><span class="n">held</span><span class="p">,</span>
+<a id="__codelineno-0-601" name="__codelineno-0-601"></a>        <span class="n">symbology</span><span class="o">=</span><span class="n">Symbology</span><span class="p">(</span>
+<a id="__codelineno-0-602" name="__codelineno-0-602"></a>            <span class="n">props</span><span class="o">=</span><span class="p">{</span>
+<a id="__codelineno-0-603" name="__codelineno-0-603"></a>                <span class="s2">&quot;clim&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;clim&quot;</span><span class="p">,</span> <span class="n">_travelling_pair</span><span class="p">(</span><span class="n">clim</span><span class="p">)),</span>
+<a id="__codelineno-0-604" name="__codelineno-0-604"></a>                <span class="s2">&quot;cnorm&quot;</span><span class="p">:</span> <span class="n">cnorm</span><span class="p">,</span>
+<a id="__codelineno-0-605" name="__codelineno-0-605"></a>                <span class="s2">&quot;via&quot;</span><span class="p">:</span> <span class="s2">&quot;trajectory&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-606" name="__codelineno-0-606"></a>                <span class="s2">&quot;track_column&quot;</span><span class="p">:</span> <span class="n">track_column</span><span class="p">,</span>
+<a id="__codelineno-0-607" name="__codelineno-0-607"></a>                <span class="s2">&quot;by&quot;</span><span class="p">:</span> <span class="n">by</span><span class="p">,</span>
+<a id="__codelineno-0-608" name="__codelineno-0-608"></a>                <span class="s2">&quot;dynspread&quot;</span><span class="p">:</span> <span class="n">dynspread</span><span class="p">,</span>
+<a id="__codelineno-0-609" name="__codelineno-0-609"></a>                <span class="s2">&quot;cmap&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;cmap&quot;</span><span class="p">,</span> <span class="n">cmap</span><span class="p">,</span> <span class="n">cmap_name</span><span class="p">(</span><span class="n">cmap</span><span class="p">)),</span>
+<a id="__codelineno-0-610" name="__codelineno-0-610"></a>                <span class="s2">&quot;color_key&quot;</span><span class="p">:</span> <span class="n">describe</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="s2">&quot;color_key&quot;</span><span class="p">,</span> <span class="n">color_key</span><span class="p">),</span>
+<a id="__codelineno-0-611" name="__codelineno-0-611"></a>                <span class="s2">&quot;dynamic&quot;</span><span class="p">:</span> <span class="n">dynamic</span><span class="p">,</span>
+<a id="__codelineno-0-612" name="__codelineno-0-612"></a>                <span class="s2">&quot;canvas&quot;</span><span class="p">:</span> <span class="n">canvas</span><span class="p">,</span>
+<a id="__codelineno-0-613" name="__codelineno-0-613"></a>                <span class="s2">&quot;common&quot;</span><span class="p">:</span> <span class="p">{},</span>
+<a id="__codelineno-0-614" name="__codelineno-0-614"></a>                <span class="s2">&quot;opts&quot;</span><span class="p">:</span> <span class="n">described_opts</span><span class="p">,</span>
+<a id="__codelineno-0-615" name="__codelineno-0-615"></a>            <span class="p">}</span>
+<a id="__codelineno-0-616" name="__codelineno-0-616"></a>        <span class="p">),</span>
+<a id="__codelineno-0-617" name="__codelineno-0-617"></a>    <span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>

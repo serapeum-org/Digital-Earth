@@ -6254,7 +6254,7 @@ gif
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_3879/3417289336.py:19: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
+<pre>/tmp/ipykernel_2872/3417289336.py:19: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
   band = tavg[m].read_array(band=0).astype('float32')
 </pre>
 </div>
@@ -6416,16 +6416,16 @@ print('bounds after wrap_longitude:', sst.bounds.geometry.iloc[0].bounds)</div>
 <div class="jp-OutputArea jp-Cell-outputArea">
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_3879/212269912.py:1: DeprecationWarning: `ds.wrap_longitude` is deprecated and will be removed in a future release; use `ds.spatial.wrap_longitude`.
-  sst = raw.wrap_longitude()
+<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
+<pre>bounds after wrap_longitude: (-181.0, -89.0, 179.0, 89.0)
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>bounds after wrap_longitude: (-181.0, -89.0, 179.0, 89.0)
+<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
+<pre>/tmp/ipykernel_2872/212269912.py:1: DeprecationWarning: `ds.wrap_longitude` is deprecated and will be removed in a future release; use `ds.spatial.wrap_longitude`.
+  sst = raw.wrap_longitude()
 </pre>
 </div>
 </div>
@@ -6508,7 +6508,7 @@ print(f'{len(sst_stack)} monthly grids | real SST range {SST_MIN} to {SST_MAX} d
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_3879/223508712.py:4: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
+<pre>/tmp/ipykernel_2872/223508712.py:4: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
   arrays = [sst.read_array(band=i).astype('float32')
 </pre>
 </div>
