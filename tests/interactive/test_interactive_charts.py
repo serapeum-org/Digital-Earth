@@ -248,6 +248,11 @@ class TestInteractiveCharts:
 
         assert isinstance(icharts.step([0, 1, 2, 3], [0, 1, 0, 2]), hv.Curve)
 
+    def test_step_rejects_invalid_where(self):
+        """An invalid ``where`` is rejected at the call, not silently deferred to a broken render."""
+        with pytest.raises(ValueError, match="where"):
+            icharts.step([0, 1], [0, 1], where="nonsense")
+
     def test_decimate(self):
         import holoviews as hv
 

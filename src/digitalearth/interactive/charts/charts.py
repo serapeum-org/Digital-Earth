@@ -561,8 +561,11 @@ def step(x: Any, y: Any, *, where: str = "mid", **opts: Any) -> Any:
         An ``hv.Curve`` drawn with ``steps-<where>`` interpolation.
 
     Raises:
+        ValueError: when ``where`` is not ``"pre"``, ``"mid"`` or ``"post"``.
         ImportError: when the ``interactive`` extra is not installed.
     """
+    if where not in ("pre", "mid", "post"):
+        raise ValueError(f"where must be one of 'pre', 'mid', 'post', not {where!r}")
     hv = _require_holoviews()
     element = hv.Curve((np.asarray(x), np.asarray(y)))
     return element.opts(interpolation=f"steps-{where}", **opts)
