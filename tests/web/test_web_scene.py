@@ -65,7 +65,9 @@ class TestSetLight:
 
     def test_an_out_of_range_intensity_is_refused_at_the_call(self):
         """MapLibre bounds intensity to [0, 1]; a bad value is refused when `set_light` builds the Light."""
-        with pytest.raises(Exception):
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
             WebMap().set_light(intensity=5.0)
 
 
@@ -85,3 +87,11 @@ class TestSky:
         assert payload is not None
         assert payload.get("sky-color") == "#111111"
         assert "fog-color" not in payload
+
+    def test_a_zero_blend_is_kept_not_dropped(self):
+        """A falsy-but-valid blend of ``0.0`` is sent, not filtered out as if unset."""
+        drawn = WebMap().basemap().sky(sky_horizon_blend=0.0)
+        drawn.render()
+        payload = _payload(drawn._widget, "setSky")
+        assert payload is not None
+        assert payload["sky-horizon-blend"] == 0.0
