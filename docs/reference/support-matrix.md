@@ -74,6 +74,7 @@ only what their extra adds:
 | `points` | ✓ | ✓ | ✓ | ✓ |
 | `polygons` | ✓ | ✓ | ✓ | ✓ |
 | `raster` | ✓ | ✓ | ✓ | ✓ |
+| `reference` | — | — | ✓ | — |
 | `reference_fill` | — | — | — | ✓ |
 | `reference_lines` | — | — | — | ✓ |
 | `rgb` | ✓ | ✓ | ✓ | — |

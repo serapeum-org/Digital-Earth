@@ -1324,6 +1324,12 @@ _BUILT_IN_KINDS = (
         "overlay",
     ),
     (
+        "reference",
+        "none",
+        "a horizontal/vertical reference line or shaded band at a display-coordinate constant — reference",
+        "overlay",
+    ),
+    (
         "reference_lines",
         "none",
         "Natural Earth coastlines/borders as 3-D reference lines — 3-D coastlines/borders",

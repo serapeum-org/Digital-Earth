@@ -131,6 +131,7 @@
         "points",
         "polygons",
         "raster",
+        "reference",
         "rgb",
         "rivers",
         "states",

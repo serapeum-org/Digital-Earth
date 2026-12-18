@@ -179,6 +179,34 @@ class TestCoastlinesAndFeatures:
             interactiveMap.coastlines()
 
 
+class TestReferenceLines:
+    """``reference_line`` / ``reference_band`` — annotation lines & shaded bands (#677 IBT-12)."""
+
+    def test_reference_line_y_is_hline(self, m):
+        m.reference_line(5_000_000.0)
+        assert isinstance(m.layers[-1], hv.HLine)
+
+    def test_reference_line_x_is_vline(self, m):
+        m.reference_line(1_000_000.0, axis="x")
+        assert isinstance(m.layers[-1], hv.VLine)
+
+    def test_reference_band_y_is_hspan(self, m):
+        m.reference_band(4_000_000.0, 5_000_000.0)
+        assert isinstance(m.layers[-1], hv.HSpan)
+
+    def test_reference_band_x_is_vspan(self, m):
+        m.reference_band(1_000_000.0, 2_000_000.0, axis="x")
+        assert isinstance(m.layers[-1], hv.VSpan)
+
+    def test_reference_line_rejects_bad_axis(self, m):
+        with pytest.raises(ValueError, match="axis"):
+            m.reference_line(5_000_000.0, axis="z")
+
+    def test_reference_band_rejects_bad_axis(self, m):
+        with pytest.raises(ValueError, match="axis"):
+            m.reference_band(1.0, 2.0, axis="z")
+
+
 class TestTogglesAndCompose:
     """``legend`` / ``colorbar`` colour keys and the DI.1 acceptance overlay."""
 

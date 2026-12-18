@@ -157,6 +157,7 @@ DRAWN_KINDS: tuple[str, ...] = (
     "states",
     "rivers",
     "lakes",
+    "reference",
 )
 
 
@@ -345,6 +346,7 @@ def _recipes() -> dict[str, dict[str, Any]]:
         "states": {"natural_earth": decoration.draw_natural_earth},
         "rivers": {"natural_earth": decoration.draw_natural_earth},
         "lakes": {"natural_earth": decoration.draw_natural_earth},
+        "reference": {"reference": decoration.draw_reference},
         "points": {
             "geometry": vector.draw_vector,
             "datashade": bigdata.draw_datashade,

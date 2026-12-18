@@ -397,6 +397,38 @@ def draw_coastlines(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
     return DrawnLayer(element=element, style=opts)
 
 
+def draw_reference(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Build a reference line or shaded band annotation — #677 IBT-12.
+
+    Reads the recorded ``mode`` (``"line"``/``"band"``) and ``axis`` (``"x"``/``"y"``): a ``y``-axis line is an
+    ``hv.HLine`` and a ``y``-axis band an ``hv.HSpan`` (both span the x range at a constant y), while an ``x``-axis
+    line/band are the transposed ``hv.VLine``/``hv.VSpan``. Values are in the map's display coordinates.
+
+    Args:
+        interactive_map: The map being drawn.
+        _data: Unused — a reference annotation carries its position in its description, not a caller's source.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
+    """
+    from digitalearth.interactive.render.renderer import DrawnLayer
+
+    _, hv = _require_holoviz()
+    props = held_props(interactive_map, layer)
+    axis = props["axis"]
+    if props["mode"] == "band":
+        low, high = props["low"], props["high"]
+        element = hv.HSpan(low, high) if axis == "y" else hv.VSpan(low, high)
+    else:
+        value = props["value"]
+        element = hv.HLine(value) if axis == "y" else hv.VLine(value)
+    opts = dict(props.get("opts") or {})
+    if opts:
+        element = element.opts(**opts)
+    return DrawnLayer(element=element, style=opts)
+
+
 class DecorationMixin(_MixinBase):
     """Decoration builders (DI.1c): tile basemaps, Natural-Earth features, legend/colorbar toggles.
 
@@ -948,6 +980,104 @@ class DecorationMixin(_MixinBase):
         """
         return self.features(
             states=True, resolution=resolution, name=name, visible=visible, **opts
+        )
+
+    def reference_line(
+        self,
+        value: float,
+        *,
+        axis: str = "y",
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Overlay a horizontal or vertical reference line (``hv.HLine``/``hv.VLine``) — #677 IBT-12.
+
+        Args:
+            value: The constant the line is drawn at, in the map's display coordinates (Web-Mercator metres).
+            axis: ``"y"`` (default) draws a horizontal line at ``value`` (``hv.HLine``); ``"x"`` draws a
+                vertical line at ``value`` (``hv.VLine``).
+            name: The caller's own name for the layer; ``None`` generates one from the kind (a repeat is
+                suffixed ``-2``, ``-3``, …).
+            visible: Whether the layer is drawn.
+            **opts: HoloViews style options applied to the element (e.g. ``color``, ``line_dash``).
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            ValueError: when ``axis`` is not ``"x"`` or ``"y"``.
+        """
+        _require_holoviz()
+        if axis not in ("x", "y"):
+            raise ValueError(f"axis must be 'x' or 'y', not {axis!r}")
+        held: dict = {}
+        described_opts = describe_opts(held, opts)
+        return self.add_layer(
+            None,
+            name=name,
+            visible=visible,
+            kind="reference",
+            held=held,
+            symbology=Symbology(
+                props={
+                    "via": "reference",
+                    "mode": "line",
+                    "axis": axis,
+                    "value": value,
+                    "opts": described_opts,
+                }
+            ),
+        )
+
+    def reference_band(
+        self,
+        low: float,
+        high: float,
+        *,
+        axis: str = "y",
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Overlay a shaded reference band between two constants (``hv.HSpan``/``hv.VSpan``) — #677 IBT-12.
+
+        Args:
+            low: The band's lower bound, in the map's display coordinates (Web-Mercator metres).
+            high: The band's upper bound, same coordinates.
+            axis: ``"y"`` (default) shades a horizontal band between ``low`` and ``high`` (``hv.HSpan``);
+                ``"x"`` shades a vertical band (``hv.VSpan``).
+            name: The caller's own name for the layer; ``None`` generates one from the kind.
+            visible: Whether the layer is drawn.
+            **opts: HoloViews style options applied to the element (e.g. ``color``, ``alpha``).
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            ValueError: when ``axis`` is not ``"x"`` or ``"y"``.
+        """
+        _require_holoviz()
+        if axis not in ("x", "y"):
+            raise ValueError(f"axis must be 'x' or 'y', not {axis!r}")
+        held: dict = {}
+        described_opts = describe_opts(held, opts)
+        return self.add_layer(
+            None,
+            name=name,
+            visible=visible,
+            kind="reference",
+            held=held,
+            symbology=Symbology(
+                props={
+                    "via": "reference",
+                    "mode": "band",
+                    "axis": axis,
+                    "low": low,
+                    "high": high,
+                    "opts": described_opts,
+                }
+            ),
         )
 
     def land(

@@ -57,6 +57,7 @@ CAPABILITIES = Capabilities(
             "coastlines",
             "borders",
             "states",
+            "reference",
             "land",
             "ocean",
             "lakes",
