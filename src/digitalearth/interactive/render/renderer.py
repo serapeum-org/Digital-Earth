@@ -138,6 +138,8 @@ DRAWN_KINDS: tuple[str, ...] = (
     "points",
     "lines",
     "polygons",
+    "segments",
+    "rectangles",
     "choropleth",
     "raster",
     "rgb",
@@ -356,6 +358,8 @@ def _recipes() -> dict[str, dict[str, Any]]:
             "trajectory": bigdata.draw_trajectory,
         },
         "polygons": {"geometry": vector.draw_vector},
+        "segments": {"coords": vector.draw_box_coords},
+        "rectangles": {"coords": vector.draw_box_coords},
         "choropleth": {"geometry": vector.draw_vector},
         "raster": {
             "image": raster.draw_image,

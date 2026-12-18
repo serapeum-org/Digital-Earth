@@ -1012,3 +1012,31 @@ class TestACallersFillAlphaReachesTheDrawnElement:
         assert style.get("fill_alpha") == 0.4, (
             f"the caller's fill_alpha lost to the resolved style: {style.get('fill_alpha')}"
         )
+
+
+class TestSegmentsAndRectangles:
+    """``segments`` / ``rectangles`` — data kinds via gv.Segments / gv.Rectangles (#677 IBT-13)."""
+
+    @pytest.fixture
+    def box_df(self):
+        """Two boxes/segments as display-coordinate (x0, y0, x1, y1) corners."""
+        import pandas as pd
+
+        return pd.DataFrame(
+            {"x0": [0.0, 1e6], "y0": [0.0, 1e6], "x1": [2e6, 3e6], "y1": [2e6, 3e6]}
+        )
+
+    def test_segments_kind(self, m, box_df):
+        m.segments(box_df)
+        assert isinstance(m.layers[-1], gv.Segments)
+
+    def test_rectangles_kind(self, m, box_df):
+        m.rectangles(box_df)
+        assert isinstance(m.layers[-1], gv.Rectangles)
+
+    def test_segments_custom_columns(self, m):
+        import pandas as pd
+
+        df = pd.DataFrame({"a": [0.0], "b": [0.0], "c": [1e6], "d": [1e6]})
+        m.segments(df, x0="a", y0="b", x1="c", y1="d")
+        assert isinstance(m.layers[-1], gv.Segments)

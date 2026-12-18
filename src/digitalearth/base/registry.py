@@ -1246,6 +1246,18 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "segments",
+        "lines",
+        "line segments from explicit (x0, y0, x1, y1) display-coordinate columns — interactive segments",
+        "data",
+    ),
+    (
+        "rectangles",
+        "polygons",
+        "axis-aligned rectangles from (x0, y0, x1, y1) corner columns — interactive rectangles",
+        "data",
+    ),
+    (
         "choropleth",
         "polygons",
         "polygons coloured by a column — choropleth, static grid_cells/cartogram/quadtree/hexbin",

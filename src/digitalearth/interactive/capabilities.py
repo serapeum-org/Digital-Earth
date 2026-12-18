@@ -46,6 +46,8 @@ CAPABILITIES = Capabilities(
             "points",
             "lines",
             "polygons",
+            "segments",
+            "rectangles",
             "choropleth",
             "labels",
             "heatmap",

@@ -74,11 +74,13 @@ only what their extra adds:
 | `points` | ✓ | ✓ | ✓ | ✓ |
 | `polygons` | ✓ | ✓ | ✓ | ✓ |
 | `raster` | ✓ | ✓ | ✓ | ✓ |
+| `rectangles` | — | — | ✓ | — |
 | `reference` | — | — | ✓ | — |
 | `reference_fill` | — | — | — | ✓ |
 | `reference_lines` | — | — | — | ✓ |
 | `rgb` | ✓ | ✓ | ✓ | — |
 | `rivers` | ✓ | — | ✓ | — |
+| `segments` | — | — | ✓ | — |
 | `states` | — | — | ✓ | — |
 | `streamlines` | ✓ | — | ✓ | ✓ |
 | `terrain` | — | ✓ | — | ✓ |
