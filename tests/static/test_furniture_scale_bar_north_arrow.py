@@ -197,9 +197,8 @@ class TestRecordedAnchorMatchesDrawnCorner:
             f"default anchor should be bottom-left, got {item.anchor!r}"
         )
         pos = m.furniture_artist("scale_bar").get_position()
-        assert pos.x0 < 0.5 and pos.y0 < 0.5, (
-            f"default bar should draw bottom-left, got bounds {pos.bounds}"
-        )
+        assert pos.x0 < 0.5, f"default bar should draw at the left, got x0={pos.x0}"
+        assert pos.y0 < 0.5, f"default bar should draw at the bottom, got y0={pos.y0}"
         m.close()
 
     def test_explicit_location_wins_over_anchor_in_the_record(self, dem):
@@ -219,9 +218,8 @@ class TestRecordedAnchorMatchesDrawnCorner:
             f"an explicit location should win the record, got {item.anchor!r}"
         )
         pos = m.furniture_artist("scale_bar").get_position()
-        assert pos.x0 < 0.5 and pos.y0 < 0.5, (
-            f"the bar should draw lower-left, got bounds {pos.bounds}"
-        )
+        assert pos.x0 < 0.5, f"the bar should draw at the left, got x0={pos.x0}"
+        assert pos.y0 < 0.5, f"the bar should draw at the bottom, got y0={pos.y0}"
         m.close()
 
 
