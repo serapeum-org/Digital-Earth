@@ -1246,6 +1246,18 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "segments",
+        "lines",
+        "line segments from explicit (x0, y0, x1, y1) display-coordinate columns — interactive segments",
+        "data",
+    ),
+    (
+        "rectangles",
+        "polygons",
+        "axis-aligned rectangles from (x0, y0, x1, y1) corner columns — interactive rectangles",
+        "data",
+    ),
+    (
         "choropleth",
         "polygons",
         "polygons coloured by a column — choropleth, static grid_cells/cartogram/quadtree/hexbin",
@@ -1318,6 +1330,18 @@ _BUILT_IN_KINDS = (
         "overlay",
     ),
     (
+        "states",
+        "none",
+        "Natural Earth admin-1 state/province borders — states",
+        "overlay",
+    ),
+    (
+        "reference",
+        "none",
+        "a horizontal/vertical reference line or shaded band at a display-coordinate constant — reference",
+        "overlay",
+    ),
+    (
         "reference_lines",
         "none",
         "Natural Earth coastlines/borders as 3-D reference lines — 3-D coastlines/borders",
@@ -1368,13 +1392,13 @@ _BUILT_IN_KINDS = (
     (
         "nightshade",
         "none",
-        "the night side of the day/night terminator at one instant — static nightshade",
+        "the night side of the day/night terminator at one instant — static/interactive nightshade",
         "overlay",
     ),
     (
         "tissot",
         "none",
-        "Tissot indicatrices, circles of one ground radius through the projection — static tissot",
+        "Tissot indicatrices, circles of one ground radius through the projection — static/interactive tissot",
         "overlay",
     ),
     (

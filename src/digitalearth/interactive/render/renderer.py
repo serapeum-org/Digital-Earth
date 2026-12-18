@@ -138,6 +138,8 @@ DRAWN_KINDS: tuple[str, ...] = (
     "points",
     "lines",
     "polygons",
+    "segments",
+    "rectangles",
     "choropleth",
     "raster",
     "rgb",
@@ -154,8 +156,12 @@ DRAWN_KINDS: tuple[str, ...] = (
     "land",
     "ocean",
     "borders",
+    "states",
     "rivers",
     "lakes",
+    "reference",
+    "nightshade",
+    "tissot",
 )
 
 
@@ -341,8 +347,12 @@ def _recipes() -> dict[str, dict[str, Any]]:
         "land": {"natural_earth": decoration.draw_natural_earth},
         "ocean": {"natural_earth": decoration.draw_natural_earth},
         "borders": {"natural_earth": decoration.draw_natural_earth},
+        "states": {"natural_earth": decoration.draw_natural_earth},
         "rivers": {"natural_earth": decoration.draw_natural_earth},
         "lakes": {"natural_earth": decoration.draw_natural_earth},
+        "reference": {"reference": decoration.draw_reference},
+        "nightshade": {"solar": decoration.draw_nightshade},
+        "tissot": {"solar": decoration.draw_tissot},
         "points": {
             "geometry": vector.draw_vector,
             "datashade": bigdata.draw_datashade,
@@ -352,6 +362,8 @@ def _recipes() -> dict[str, dict[str, Any]]:
             "trajectory": bigdata.draw_trajectory,
         },
         "polygons": {"geometry": vector.draw_vector},
+        "segments": {"coords": vector.draw_box_coords},
+        "rectangles": {"coords": vector.draw_box_coords},
         "choropleth": {"geometry": vector.draw_vector},
         "raster": {
             "image": raster.draw_image,

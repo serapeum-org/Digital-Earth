@@ -1,9 +1,10 @@
 """DecorationMixin — tiles & cartographic features for :class:`~digitalearth.interactive.map.InteractiveMap`.
 
 Owns ``tiles`` / ``features`` + the six named Natural-Earth layers (``coastlines`` / ``borders`` /
-``land`` / ``ocean`` / ``lakes`` / ``rivers`` — the canonical cross-tier surface, #253), the
-``legend``/``colorbar`` colour keys (DI.1c) and the ``text`` / ``labels`` annotations (DI.5); the full
-provider catalog + custom WMTS lands in DI.10.
+``land`` / ``ocean`` / ``lakes`` / ``rivers`` — the canonical cross-tier surface, #253), the admin-1
+``states`` overlay, the ``reference_line`` / ``reference_band`` annotations and the ``nightshade`` /
+``tissot`` solar overlays (#677), the ``legend``/``colorbar`` colour keys (DI.1c) and the ``text`` /
+``labels`` annotations (DI.5); the full provider catalog + custom WMTS lands in DI.10.
 
 ``legend`` and ``colorbar`` are **guides on a layer's colour encoding** since order 24 (#261), not ``show=``
 toggles on whichever layer was added last: each records a
@@ -391,6 +392,106 @@ def draw_coastlines(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
     props = held_props(interactive_map, layer)
     # clone: .opts() would otherwise restyle the shared gv.feature.coastline singleton
     element = gv.feature.coastline.clone().opts(scale=props["resolution"])
+    opts = dict(props.get("opts") or {})
+    if opts:
+        element = element.opts(**opts)
+    return DrawnLayer(element=element, style=opts)
+
+
+def draw_reference(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Build a reference line or shaded band annotation — #677 IBT-12.
+
+    Reads the recorded ``mode`` (``"line"``/``"band"``) and ``axis`` (``"x"``/``"y"``): a ``y``-axis line is an
+    ``hv.HLine`` and a ``y``-axis band an ``hv.HSpan`` (both span the x range at a constant y), while an ``x``-axis
+    line/band are the transposed ``hv.VLine``/``hv.VSpan``. Values are in the map's display coordinates.
+
+    Args:
+        interactive_map: The map being drawn.
+        _data: Unused — a reference annotation carries its position in its description, not a caller's source.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
+    """
+    from digitalearth.interactive.render.renderer import DrawnLayer
+
+    _, hv = _require_holoviz()
+    props = held_props(interactive_map, layer)
+    axis = props["axis"]
+    if props["mode"] == "band":
+        low, high = props["low"], props["high"]
+        element = hv.HSpan(low, high) if axis == "y" else hv.VSpan(low, high)
+    else:
+        value = props["value"]
+        element = hv.HLine(value) if axis == "y" else hv.VLine(value)
+    opts = dict(props.get("opts") or {})
+    if opts:
+        element = element.opts(**opts)
+    return DrawnLayer(element=element, style=opts)
+
+
+def draw_nightshade(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Build the day/night terminator's night-side polygon for one instant — #677 IBT-14.
+
+    The terminator geometry is cleopatra's (``cleopatra.basemap.solar.night_polygon``) — reused as a
+    computation, not a renderer — and drawn here as a lon/lat ``gv.Polygons`` that GeoViews reprojects to the
+    Web-Mercator display. The instant is read back from the recorded ISO-8601 string.
+
+    Args:
+        interactive_map: The map being drawn.
+        _data: Unused — the night polygon is computed from the recorded instant, not a caller's source.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
+    """
+    from datetime import datetime
+
+    import numpy as np
+    from cleopatra.basemap import solar
+
+    from digitalearth.interactive.render.renderer import DrawnLayer
+
+    gv, _ = _require_holoviz()
+    props = held_props(interactive_map, layer)
+    when = datetime.fromisoformat(props["when"])
+    polygons = solar.night_polygon(when, refraction=props["refraction"], n=props["n"])
+    element = gv.Polygons(
+        [np.asarray(poly) for poly in polygons], crs=gv.util.process_crs(4326)
+    )
+    opts = dict(props.get("opts") or {})
+    if opts:
+        element = element.opts(**opts)
+    return DrawnLayer(element=element, style=opts)
+
+
+def draw_tissot(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Build Tissot's indicatrices — equal-ground-radius circles at given points — #677 IBT-14.
+
+    The circle geometry is cleopatra's (``cleopatra.basemap.solar.tissot_circles``), drawn as a lon/lat
+    ``gv.Polygons`` GeoViews reprojects to the display; their distortion on the map reveals the projection's.
+
+    Args:
+        interactive_map: The map being drawn.
+        _data: Unused — the circles are computed from the recorded centres and radius.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
+    """
+    import numpy as np
+    from cleopatra.basemap import solar
+
+    from digitalearth.interactive.render.renderer import DrawnLayer
+
+    gv, _ = _require_holoviz()
+    props = held_props(interactive_map, layer)
+    circles = solar.tissot_circles(
+        props["lons"], props["lats"], props["radius_m"], n=props["n"]
+    )
+    element = gv.Polygons(
+        [np.asarray(circle) for circle in circles], crs=gv.util.process_crs(4326)
+    )
     opts = dict(props.get("opts") or {})
     if opts:
         element = element.opts(**opts)
@@ -798,6 +899,7 @@ class DecorationMixin(_MixinBase):
         borders: bool = False,
         rivers: bool = False,
         lakes: bool = False,
+        states: bool = False,
         resolution: str = "110m",
         name: str | None = None,
         visible: bool = True,
@@ -816,6 +918,7 @@ class DecorationMixin(_MixinBase):
             rivers: Draw river centerlines (overlay).
             lakes: Draw lake polygons (underlay — the band the registry files ``lakes`` under, which is
                 where :meth:`lakes` draws them: beneath the data, with land and ocean).
+            states: Draw Natural-Earth admin-1 state/province borders (overlay).
             resolution: Natural-Earth scale — ``"110m"`` (default), ``"50m"`` or ``"10m"``.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from each feature's kind. This call draws **one layer per
@@ -855,6 +958,7 @@ class DecorationMixin(_MixinBase):
             ("land", land),
             ("ocean", ocean),
             ("borders", borders),
+            ("states", states),
             ("rivers", rivers),
             ("lakes", lakes),
         ):
@@ -914,6 +1018,232 @@ class DecorationMixin(_MixinBase):
         """
         return self.features(
             borders=True, resolution=resolution, name=name, visible=visible, **opts
+        )
+
+    def states(
+        self,
+        resolution: str = "110m",
+        *,
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Overlay Natural-Earth admin-1 state / province borders (``gv.feature.states``) — #677 IBT-6.
+
+        The sub-national counterpart of :meth:`borders` (country borders), drawn in the same overlay band.
+
+        Args:
+            resolution: Natural-Earth scale — ``"110m"`` (default), ``"50m"`` or ``"10m"``.
+            name: The caller's own name for the layer, used as its id and its label; ``None``
+                (default) generates one from the kind, and a name already on the figure is suffixed
+                ``-2``, ``-3``, … (#321).
+            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
+                hidden, so a switcher reading the figure agrees with the drawing (#327).
+            **opts: Extra HoloViews style options applied to the feature element.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            ValueError: when the display CRS is not Web Mercator.
+        """
+        return self.features(
+            states=True, resolution=resolution, name=name, visible=visible, **opts
+        )
+
+    def reference_line(
+        self,
+        value: float,
+        *,
+        axis: str = "y",
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Overlay a horizontal or vertical reference line (``hv.HLine``/``hv.VLine``) — #677 IBT-12.
+
+        Args:
+            value: The constant the line is drawn at, in the map's display coordinates (Web-Mercator metres).
+            axis: ``"y"`` (default) draws a horizontal line at ``value`` (``hv.HLine``); ``"x"`` draws a
+                vertical line at ``value`` (``hv.VLine``).
+            name: The caller's own name for the layer; ``None`` generates one from the kind (a repeat is
+                suffixed ``-2``, ``-3``, …).
+            visible: Whether the layer is drawn.
+            **opts: HoloViews style options applied to the element (e.g. ``color``, ``line_dash``).
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            ValueError: when ``axis`` is not ``"x"`` or ``"y"``.
+        """
+        _require_holoviz()
+        if axis not in ("x", "y"):
+            raise ValueError(f"axis must be 'x' or 'y', not {axis!r}")
+        held: dict = {}
+        described_opts = describe_opts(held, opts)
+        return self.add_layer(
+            None,
+            name=name,
+            visible=visible,
+            kind="reference",
+            held=held,
+            symbology=Symbology(
+                props={
+                    "via": "reference",
+                    "mode": "line",
+                    "axis": axis,
+                    "value": value,
+                    "opts": described_opts,
+                }
+            ),
+        )
+
+    def reference_band(
+        self,
+        low: float,
+        high: float,
+        *,
+        axis: str = "y",
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Overlay a shaded reference band between two constants (``hv.HSpan``/``hv.VSpan``) — #677 IBT-12.
+
+        Args:
+            low: The band's lower bound, in the map's display coordinates (Web-Mercator metres).
+            high: The band's upper bound, same coordinates.
+            axis: ``"y"`` (default) shades a horizontal band between ``low`` and ``high`` (``hv.HSpan``);
+                ``"x"`` shades a vertical band (``hv.VSpan``).
+            name: The caller's own name for the layer; ``None`` generates one from the kind.
+            visible: Whether the layer is drawn.
+            **opts: HoloViews style options applied to the element (e.g. ``color``, ``alpha``).
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            ValueError: when ``axis`` is not ``"x"`` or ``"y"``.
+        """
+        _require_holoviz()
+        if axis not in ("x", "y"):
+            raise ValueError(f"axis must be 'x' or 'y', not {axis!r}")
+        held: dict = {}
+        described_opts = describe_opts(held, opts)
+        return self.add_layer(
+            None,
+            name=name,
+            visible=visible,
+            kind="reference",
+            held=held,
+            symbology=Symbology(
+                props={
+                    "via": "reference",
+                    "mode": "band",
+                    "axis": axis,
+                    "low": low,
+                    "high": high,
+                    "opts": described_opts,
+                }
+            ),
+        )
+
+    def nightshade(
+        self,
+        when: Any,
+        *,
+        refraction: float = -0.83,
+        n: int = 720,
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Overlay the day/night terminator's night side at one instant (``gv.Polygons``) — #677 IBT-14.
+
+        The terminator geometry is computed by cleopatra (``cleopatra.basemap.solar.night_polygon``) and drawn
+        as a lon/lat polygon GeoViews reprojects to the Web-Mercator display.
+
+        Args:
+            when: A timezone-aware :class:`~datetime.datetime` — the instant the terminator is drawn for.
+            refraction: Solar-altitude offset (degrees) defining the terminator; the default ``-0.83``
+                matches the apparent sunset/sunrise horizon.
+            n: Number of points sampled along the terminator (its resolution), matching the static tier.
+            name: The caller's own name for the layer; ``None`` generates one from the kind.
+            visible: Whether the layer is drawn.
+            **opts: HoloViews style options applied to the element (e.g. ``fill_alpha``, ``fill_color``).
+
+        Returns:
+            The same map instance, so builder calls chain.
+        """
+        _require_holoviz()
+        held: dict = {}
+        described_opts = describe_opts(held, opts)
+        return self.add_layer(
+            None,
+            name=name,
+            visible=visible,
+            kind="nightshade",
+            held=held,
+            symbology=Symbology(
+                props={
+                    "via": "solar",
+                    "when": when.isoformat(),
+                    "refraction": refraction,
+                    "n": n,
+                    "opts": described_opts,
+                }
+            ),
+        )
+
+    def tissot(
+        self,
+        lons: Any,
+        lats: Any,
+        radius_m: float,
+        *,
+        n: int = 64,
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Overlay Tissot's indicatrices — equal-ground-radius circles (``gv.Polygons``) — #677 IBT-14.
+
+        Each circle has the same radius on the ground (``radius_m``); their varying shape on the map reveals
+        the projection's distortion. The circle geometry is cleopatra's
+        (``cleopatra.basemap.solar.tissot_circles``), drawn as lon/lat polygons GeoViews reprojects.
+
+        Args:
+            lons: Circle-centre longitudes (degrees).
+            lats: Circle-centre latitudes (degrees), the same length as ``lons``.
+            radius_m: Each circle's ground radius, in metres.
+            n: Number of points sampled around each circle (matches the static tier and cleopatra).
+            name: The caller's own name for the layer; ``None`` generates one from the kind.
+            visible: Whether the layer is drawn.
+            **opts: HoloViews style options applied to the element (e.g. ``fill_alpha``, ``line_color``).
+
+        Returns:
+            The same map instance, so builder calls chain.
+        """
+        _require_holoviz()
+        held: dict = {}
+        described_opts = describe_opts(held, opts)
+        return self.add_layer(
+            None,
+            name=name,
+            visible=visible,
+            kind="tissot",
+            held=held,
+            symbology=Symbology(
+                props={
+                    "via": "solar",
+                    "lons": list(lons),
+                    "lats": list(lats),
+                    "radius_m": radius_m,
+                    "n": n,
+                    "opts": described_opts,
+                }
+            ),
         )
 
     def land(

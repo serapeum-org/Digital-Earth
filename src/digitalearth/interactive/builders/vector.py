@@ -295,6 +295,41 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     return DrawnLayer(element=element, style=common)
 
 
+def draw_box_coords(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
+    """Build a ``segments`` or ``rectangles`` layer from explicit ``(x0, y0, x1, y1)`` columns — #677 IBT-13.
+
+    Unlike the geometry kinds, these read four display-coordinate columns straight off the source frame (no
+    reprojection — the coordinates are already in the map's display CRS) and hand them to ``gv.Segments`` /
+    ``gv.Rectangles`` as the four-tuple those elements take. The element type is chosen by the layer's kind.
+
+    Args:
+        interactive_map: The map being drawn.
+        data: The source frame carrying the four coordinate columns named in the description.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
+    """
+    from digitalearth.interactive.render.renderer import DrawnLayer
+
+    gv, _ = _require_holoviz()
+    props = held_props(interactive_map, layer)
+    x0, y0, x1, y1 = props["columns"]
+    coords = (
+        data[x0].to_numpy(),
+        data[y0].to_numpy(),
+        data[x1].to_numpy(),
+        data[y1].to_numpy(),
+    )
+    crs = gv.util.process_crs(interactive_map.crs)
+    factory = gv.Segments if layer.kind == "segments" else gv.Rectangles
+    element = factory(coords, crs=crs)
+    opts = dict(props.get("opts") or {})
+    if opts:
+        element = element.opts(**opts)
+    return DrawnLayer(element=element, style=opts)
+
+
 def draw_hexbin(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Bin a layer's points into hexagons and colour them by the described reduction.
 
@@ -993,6 +1028,104 @@ class VectorMixin(_MixinBase):
                 described_opts,
                 (),
                 colour,
+            ),
+        )
+
+    def segments(
+        self,
+        data: Any,
+        *,
+        x0: str = "x0",
+        y0: str = "y0",
+        x1: str = "x1",
+        y1: str = "y1",
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Draw line segments from explicit ``(x0, y0, x1, y1)`` columns (``gv.Segments``) — #677 IBT-13.
+
+        Each row is one segment from ``(x0, y0)`` to ``(x1, y1)`` in the map's display coordinates
+        (Web-Mercator metres) — e.g. origin-destination flows or connectors.
+
+        Args:
+            data: A frame with the four coordinate columns.
+            x0: Column of each segment's start x (default ``"x0"``).
+            y0: Column of each segment's start y (default ``"y0"``).
+            x1: Column of each segment's end x (default ``"x1"``).
+            y1: Column of each segment's end y (default ``"y1"``).
+            name: The caller's own name for the layer; ``None`` generates one from the kind.
+            visible: Whether the layer is drawn.
+            **opts: HoloViews style options applied to the element (e.g. ``color``, ``line_width``).
+
+        Returns:
+            The same map instance, so builder calls chain.
+        """
+        _require_holoviz()
+        held: dict = {}
+        described_opts = describe_opts(held, opts)
+        return self.add_layer(
+            None,
+            name=name,
+            visible=visible,
+            kind="segments",
+            source=data,
+            held=held,
+            symbology=Symbology(
+                props={
+                    "via": "coords",
+                    "columns": [x0, y0, x1, y1],
+                    "opts": described_opts,
+                }
+            ),
+        )
+
+    def rectangles(
+        self,
+        data: Any,
+        *,
+        x0: str = "x0",
+        y0: str = "y0",
+        x1: str = "x1",
+        y1: str = "y1",
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Draw axis-aligned rectangles from ``(x0, y0, x1, y1)`` corner columns (``gv.Rectangles``) — #677 IBT-13.
+
+        Each row is one box with lower-left ``(x0, y0)`` and upper-right ``(x1, y1)`` in the map's display
+        coordinates (Web-Mercator metres) — e.g. bounding boxes or tile footprints.
+
+        Args:
+            data: A frame with the four corner columns.
+            x0: Column of each box's lower-left x (default ``"x0"``).
+            y0: Column of each box's lower-left y (default ``"y0"``).
+            x1: Column of each box's upper-right x (default ``"x1"``).
+            y1: Column of each box's upper-right y (default ``"y1"``).
+            name: The caller's own name for the layer; ``None`` generates one from the kind.
+            visible: Whether the layer is drawn.
+            **opts: HoloViews style options applied to the element (e.g. ``fill_color``, ``fill_alpha``).
+
+        Returns:
+            The same map instance, so builder calls chain.
+        """
+        _require_holoviz()
+        held: dict = {}
+        described_opts = describe_opts(held, opts)
+        return self.add_layer(
+            None,
+            name=name,
+            visible=visible,
+            kind="rectangles",
+            source=data,
+            held=held,
+            symbology=Symbology(
+                props={
+                    "via": "coords",
+                    "columns": [x0, y0, x1, y1],
+                    "opts": described_opts,
+                }
             ),
         )
 

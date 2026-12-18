@@ -125,6 +125,15 @@ class TestCoastlinesAndFeatures:
         m.field(dataset).coastlines()
         assert isinstance(m.layers[-1], gv.element.Feature), f"got {type(m.layers[-1])}"
 
+    def test_states_is_feature_overlay(self, m, dataset):
+        m.field(dataset).states()
+        assert isinstance(m.layers[-1], gv.element.Feature), f"got {type(m.layers[-1])}"
+
+    def test_states_resolution_recorded(self, m):
+        m.states(resolution="50m")
+        plot = hv.Store.lookup_options("bokeh", m.layers[-1], "plot").kwargs
+        assert plot["scale"] == "50m", f"scale not honoured: {plot.get('scale')}"
+
     def test_coastline_resolution_recorded(self, m):
         m.coastlines(resolution="50m")
         plot = hv.Store.lookup_options("bokeh", m.layers[-1], "plot").kwargs
@@ -168,6 +177,60 @@ class TestCoastlinesAndFeatures:
         interactiveMap = InteractiveMap(crs=4326)
         with pytest.raises(ValueError, match="crs=3857"):
             interactiveMap.coastlines()
+
+
+class TestReferenceLines:
+    """``reference_line`` / ``reference_band`` — annotation lines & shaded bands (#677 IBT-12)."""
+
+    def test_reference_line_y_is_hline(self, m):
+        m.reference_line(5_000_000.0, color="red")
+        assert isinstance(m.layers[-1], hv.HLine)
+
+    def test_reference_line_x_is_vline(self, m):
+        m.reference_line(1_000_000.0, axis="x")
+        assert isinstance(m.layers[-1], hv.VLine)
+
+    def test_reference_band_y_is_hspan(self, m):
+        m.reference_band(4_000_000.0, 5_000_000.0)
+        assert isinstance(m.layers[-1], hv.HSpan)
+
+    def test_reference_band_x_is_vspan(self, m):
+        m.reference_band(1_000_000.0, 2_000_000.0, axis="x")
+        assert isinstance(m.layers[-1], hv.VSpan)
+
+    def test_reference_line_rejects_bad_axis(self, m):
+        with pytest.raises(ValueError, match="axis"):
+            m.reference_line(5_000_000.0, axis="z")
+
+    def test_reference_band_rejects_bad_axis(self, m):
+        with pytest.raises(ValueError, match="axis"):
+            m.reference_band(1.0, 2.0, axis="z")
+
+
+class TestNightshadeTissot:
+    """``nightshade`` / ``tissot`` — solar terminator & indicatrix overlays (#677 IBT-14)."""
+
+    def test_nightshade_is_polygons(self, m):
+        from datetime import datetime, timezone
+
+        m.nightshade(datetime(2024, 3, 20, 12, 0, tzinfo=timezone.utc), fill_alpha=0.3)
+        assert isinstance(m.layers[-1], gv.Polygons)
+
+    def test_tissot_is_polygons(self, m):
+        m.tissot([0.0, 30.0], [0.0, 45.0], 500_000.0, fill_alpha=0.2)
+        assert isinstance(m.layers[-1], gv.Polygons)
+
+    def test_tissot_accepts_n_sample_count(self, m):
+        """``n`` names the per-circle sample count, matching the static tier and cleopatra (review L1)."""
+        m.tissot([0.0], [0.0], 500_000.0, n=32)
+        assert isinstance(m.layers[-1], gv.Polygons)
+
+    def test_nightshade_accepts_n_terminator_samples(self, m):
+        """``nightshade`` exposes the terminator-resolution ``n``, like the static tier (review L2)."""
+        from datetime import datetime, timezone
+
+        m.nightshade(datetime(2024, 6, 21, 12, 0, tzinfo=timezone.utc), n=360)
+        assert isinstance(m.layers[-1], gv.Polygons)
 
 
 class TestTogglesAndCompose:
@@ -315,6 +378,7 @@ class TestANamedLayerSaysWhereItIsDrawn:
         ("rivers", "rivers"),
         ("coastlines", "coastlines"),
         ("borders", "borders"),
+        ("states", "states"),
     ]
 
     @pytest.mark.parametrize("builder, kind", NAMED_LAYERS)
