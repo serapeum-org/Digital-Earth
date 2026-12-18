@@ -667,6 +667,7 @@
     "Source",
     "TexturedGlobe",
     "TimeSeries",
+    "band",
     "bar",
     "bar_by",
     "boxplot",
@@ -681,6 +682,7 @@
     "line_by",
     "load_plugins",
     "multiboxplot",
+    "pie",
     "projections",
     "quantile_band",
     "quickmap",
@@ -692,6 +694,7 @@
     "shared_colorbars",
     "statistics",
     "stripes",
-    "to_backend"
+    "to_backend",
+    "twin"
   ]
 }

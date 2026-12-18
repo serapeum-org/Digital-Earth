@@ -293,13 +293,16 @@ _LAZY_MODULES = {
     ),
     "digitalearth.static.view": ("projections",),
     "digitalearth.static.charts.charts": (
+        "band",
         "bar",
         "bar_by",
         "histogram",
         "line",
         "line_by",
+        "pie",
         "scatter",
         "statistics",
+        "twin",
     ),
     "digitalearth.static.charts.series": (
         "boxplot",
@@ -349,13 +352,16 @@ if TYPE_CHECKING:
         shared_colorbars,
     )
     from digitalearth.static.charts.charts import (
+        band,
         bar,
         bar_by,
         histogram,
         line,
         line_by,
+        pie,
         scatter,
         statistics,
+        twin,
     )
     from digitalearth.static.charts.series import (
         boxplot,
@@ -397,6 +403,9 @@ __all__ = [
     "histogram",
     "scatter",
     "statistics",
+    "pie",
+    "band",
+    "twin",
     "envelope",
     "quantile_band",
     "boxplot",
