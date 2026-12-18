@@ -37,6 +37,10 @@ __all__ = [
     "spread",
     "errorbars",
     "spikes",
+    "scatter_matrix",
+    "parallel_coordinates",
+    "andrews_curves",
+    "lag_plot",
 ]
 
 _INSTALL_HINT = (
@@ -54,6 +58,29 @@ def _require_holoviews():
     if "bokeh" not in hv.Store.renderers:
         hv.renderer("bokeh")
     return hv
+
+
+def _require_hvplot():
+    """Import and return ``hvplot`` (pandas accessor registered), raising an actionable error when absent."""
+    _require_holoviews()
+    try:
+        import hvplot
+        import hvplot.pandas  # noqa: F401  (registers the ``.hvplot`` accessor)
+    except ImportError as err:
+        raise ImportError(_INSTALL_HINT) from err
+    return hvplot
+
+
+def _drop_geometry(data: Any) -> Any:
+    """Return ``data`` without its active geometry column, so a (Geo)DataFrame plots only its data columns.
+
+    A plain ``DataFrame`` (no active geometry) is returned unchanged. Uses the (Geo)DataFrame API only — no
+    geopandas/shapely import — honouring the rule that geopandas is a return type here, not a GIS engine.
+    """
+    name = getattr(getattr(data, "geometry", None), "name", None)
+    if name is not None and name in getattr(data, "columns", []):
+        return data.drop(columns=[name])
+    return data
 
 
 def histogram(
@@ -368,3 +395,92 @@ def spikes(positions: Any, **opts: Any) -> Any:
     hv = _require_holoviews()
     element = hv.Spikes(as_finite_array(positions))
     return element.opts(**opts) if opts else element
+
+
+def scatter_matrix(data: Any, *, c: str | None = None, **opts: Any) -> Any:
+    """Interactive scatter-plot matrix / SPLOM of a table's columns (``hv.GridMatrix``) — #644 IBT-2.
+
+    Pairwise scatters off-diagonal and per-column histograms on the diagonal. A (Geo)DataFrame's geometry
+    column is dropped so only the data columns are plotted; styling kwargs pass straight to ``hvplot``.
+
+    Args:
+        data: A (Geo)DataFrame (or any table hvplot accepts) of the columns to cross-plot.
+        c: Optional column to colour points by.
+        **opts: ``hvplot.scatter_matrix`` options (e.g. ``chart``, ``diagonal``, ``alpha``).
+
+    Returns:
+        An ``hv.GridMatrix`` of pairwise scatters.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hvplot = _require_hvplot()
+    return hvplot.scatter_matrix(_drop_geometry(data), c=c, **opts)
+
+
+def parallel_coordinates(
+    data: Any, class_column: str, *, cols: Any = None, **opts: Any
+) -> Any:
+    """Interactive parallel-coordinates plot of a table by class (``hv.Overlay``) — #644 IBT-2.
+
+    Args:
+        data: A (Geo)DataFrame (or any table hvplot accepts); its geometry column is dropped.
+        class_column: Column whose values colour and label each polyline.
+        cols: Optional subset/order of value columns to draw as axes; ``None`` uses all numeric columns.
+        **opts: ``hvplot.parallel_coordinates`` options (e.g. ``alpha``, ``width``, ``cmap``).
+
+    Returns:
+        An ``hv.Overlay`` of one polyline per row, coloured by ``class_column``.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hvplot = _require_hvplot()
+    return hvplot.parallel_coordinates(
+        _drop_geometry(data), class_column, cols=cols, **opts
+    )
+
+
+def andrews_curves(
+    data: Any, class_column: str, *, samples: int = 200, **opts: Any
+) -> Any:
+    """Interactive Andrews curves of a table by class (``hv.Overlay``) — #644 IBT-2.
+
+    Each row becomes a Fourier-series curve, so rows of the same class trace similar shapes.
+
+    Args:
+        data: A (Geo)DataFrame (or any table hvplot accepts); its geometry column is dropped.
+        class_column: Column whose values colour and label each curve.
+        samples: Number of points sampled along each curve.
+        **opts: ``hvplot.andrews_curves`` options (e.g. ``alpha``, ``width``, ``cmap``).
+
+    Returns:
+        An ``hv.Overlay`` of one curve per row, coloured by ``class_column``.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hvplot = _require_hvplot()
+    return hvplot.andrews_curves(
+        _drop_geometry(data), class_column, samples=samples, **opts
+    )
+
+
+def lag_plot(data: Any, *, lag: int = 1, **opts: Any) -> Any:
+    """Interactive lag plot of a 1-D series against its own lag (``hv.Scatter``) — #644 IBT-2.
+
+    Reveals autocorrelation/structure: a diagonal cloud means the series tracks itself ``lag`` steps back.
+
+    Args:
+        data: A 1-D series (a (Geo)DataFrame column or any sequence hvplot accepts).
+        lag: Number of steps to shift the series against itself.
+        **opts: ``hvplot.lag_plot`` options (e.g. ``size``, ``alpha``, ``width``).
+
+    Returns:
+        An ``hv.Scatter`` of ``y(t)`` against ``y(t - lag)``.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hvplot = _require_hvplot()
+    return hvplot.lag_plot(data, lag=lag, **opts)

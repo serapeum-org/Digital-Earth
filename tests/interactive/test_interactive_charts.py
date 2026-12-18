@@ -31,6 +31,10 @@ class TestLazyImport:
             "spread",
             "errorbars",
             "spikes",
+            "scatter_matrix",
+            "parallel_coordinates",
+            "andrews_curves",
+            "lag_plot",
         ):
             assert hasattr(icharts, name), f"interactive.charts.{name} should exist"
 
@@ -157,3 +161,45 @@ class TestInteractiveCharts:
         import holoviews as hv
 
         assert isinstance(icharts.spikes([0.1, 0.5, 0.9]), hv.Spikes)
+
+    @pytest.fixture
+    def frame(self):
+        pd = pytest.importorskip("pandas")
+        rng = np.random.default_rng(0)
+        return pd.DataFrame(
+            {
+                "a": rng.normal(size=30),
+                "b": rng.normal(size=30),
+                "c": rng.normal(size=30),
+                "cls": ["x"] * 15 + ["y"] * 15,
+            }
+        )
+
+    def test_scatter_matrix(self, frame):
+        import holoviews as hv
+
+        assert isinstance(icharts.scatter_matrix(frame[["a", "b", "c"]]), hv.GridMatrix)
+        assert isinstance(icharts.scatter_matrix(frame, c="cls"), hv.GridMatrix)
+
+    def test_scatter_matrix_drops_geometry(self, gdf):
+        """A GeoDataFrame's geometry column is dropped so the SPLOM plots only the data columns."""
+        import holoviews as hv
+
+        assert isinstance(
+            icharts.scatter_matrix(gdf[["a_val", "b_val"]]), hv.GridMatrix
+        )
+
+    def test_parallel_coordinates(self, frame):
+        import holoviews as hv
+
+        assert isinstance(icharts.parallel_coordinates(frame, "cls"), hv.Overlay)
+
+    def test_andrews_curves(self, frame):
+        import holoviews as hv
+
+        assert isinstance(icharts.andrews_curves(frame, "cls"), hv.Overlay)
+
+    def test_lag_plot(self, frame):
+        import holoviews as hv
+
+        assert isinstance(icharts.lag_plot(frame["a"], lag=1), hv.Scatter)
