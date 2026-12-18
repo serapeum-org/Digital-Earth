@@ -18,8 +18,10 @@ Beyond those, the module exposes the chart families the interactive deps make av
   three transform an element another builder returned, e.g. ``decimate(scatter(x, y))``);
 - **other** — ``waterfall``, ``slope``, ``ohlc``, ``dendrogram``.
 
-Every builder returns a HoloViews object and forwards ``**opts`` to it, so styling (``color``/``width``/…)
-passes straight through, exactly as the original four do.
+Every builder returns a HoloViews object and forwards ``**opts``. For the element builders (everything except
+the four operation wrappers) that means styling (``color``/``width``/…) passes straight through to the element,
+exactly as the original four do; for the operation wrappers (``decimate``, ``adjoined_histogram``,
+``categorical_aggregate2d``, ``dendrogram``) ``**opts`` are the *operation's* parameters, not element styling.
 
 holoviews is imported lazily (the optional ``interactive`` extra): importing this module needs no engine; only
 calling a chart builder does, and a missing extra raises an actionable :class:`ImportError`. The ``hvplot``-backed
