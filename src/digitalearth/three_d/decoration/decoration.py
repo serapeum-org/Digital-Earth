@@ -581,6 +581,85 @@ def draw_basemap(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | 
     return plane, scene.plotter.add_mesh(plane, texture=_as_texture(image), **props)
 
 
+def _redraw_actor(plotter: Any, attr: str, make: Any) -> None:
+    """Add a furniture actor to the plotter, replacing any prior one it put there.
+
+    Furniture is re-applied on every decoration redraw, so an actor added afresh each time would stack. This
+    files the actor under ``attr`` on the plotter and removes the prior one before adding the new, exactly as
+    the named scale-bar actor replaces itself — so a redraw keeps the furniture count flat.
+
+    Args:
+        plotter: The plotter to draw on.
+        attr: The attribute the actor is filed under, so the next redraw can remove it first.
+        make: A zero-argument callable that adds the actor and returns it.
+    """
+    prior = getattr(plotter, attr, None)
+    if prior is not None:
+        try:
+            plotter.remove_actor(prior, render=False)
+        except Exception:  # noqa: BLE001 - a plotter that cannot remove it is already without it
+            pass
+        setattr(plotter, attr, None)
+    setattr(plotter, attr, make())
+
+
+def _drop_actor(plotter: Any, attr: str) -> None:
+    """Remove a furniture actor the scene filed on the plotter, if there is one and a plotter to remove from.
+
+    Args:
+        plotter: The plotter the actor was filed on, or ``None`` when the scene has no window yet.
+        attr: The attribute the actor is filed under.
+    """
+    if plotter is None:
+        return
+    actor = getattr(plotter, attr, None)
+    if actor is not None:
+        try:
+            plotter.remove_actor(actor, render=False)
+        except Exception:  # noqa: BLE001 - already gone is the state we want
+            pass
+        setattr(plotter, attr, None)
+
+
+def _draw_floor(plotter: Any, style: dict[str, Any]) -> None:
+    """Draw a datum reference plane at a face of the data bounds (`add_floor`).
+
+    Args:
+        plotter: The plotter to draw on.
+        style: The keywords :meth:`DecorationMixin.floor` recorded; ``face`` picks the bounds face, the rest
+            are forwarded to :meth:`pyvista.Plotter.add_floor`.
+    """
+    kwargs = {key: value for key, value in style.items() if key != "face"}
+    face = style.get("face", "-z")
+    _redraw_actor(
+        plotter, "_de_floor_actor", lambda: plotter.add_floor(face=face, **kwargs)
+    )
+
+
+def _draw_bounding_box(plotter: Any, style: dict[str, Any]) -> None:
+    """Draw an outline round the data bounds (`add_bounding_box`).
+
+    Args:
+        plotter: The plotter to draw on.
+        style: The keywords :meth:`DecorationMixin.bounding_box` recorded, forwarded to
+            :meth:`pyvista.Plotter.add_bounding_box`.
+    """
+    _redraw_actor(plotter, "_de_bbox_actor", lambda: plotter.add_bounding_box(**style))
+
+
+def _draw_origin_axes(plotter: Any, style: dict[str, Any]) -> None:
+    """Draw an axis triad at the scene origin (`add_axes_at_origin`).
+
+    Args:
+        plotter: The plotter to draw on.
+        style: The keywords :meth:`DecorationMixin.origin_axes` recorded, forwarded to
+            :meth:`pyvista.Plotter.add_axes_at_origin`.
+    """
+    _redraw_actor(
+        plotter, "_de_origin_axes_actor", lambda: plotter.add_axes_at_origin(**style)
+    )
+
+
 def redraw_decoration(scene: Any) -> None:
     """Put the scene's own decoration onto the plotter it is about to draw on.
 
@@ -619,6 +698,12 @@ def redraw_decoration(scene: Any) -> None:
         _draw_scale_bar(plotter, held["scale_bar"])
     if "north_arrow" in held:
         _draw_north_arrow(scene, plotter, held["north_arrow"])
+    if "floor" in held:
+        _draw_floor(plotter, held["floor"])
+    if "bounding_box" in held:
+        _draw_bounding_box(plotter, held["bounding_box"])
+    if "origin_axes" in held:
+        _draw_origin_axes(plotter, held["origin_axes"])
     _apply_lighting(scene, plotter, held)
 
 
@@ -2099,6 +2184,127 @@ class DecorationMixin(_MixinBase):
             self._decoration["stereo"] = True
         else:
             self._decoration.pop("stereo", None)
+        redraw_decoration(self)
+        return self
+
+    def floor(self, show: bool = True, *, face: str = "-z", **kwargs: Any) -> Self:
+        """Draw a datum reference plane at a face of the data bounds.
+
+        A floor grounds geometry that otherwise floats in space — a plane at the bottom (or any face) of the
+        data's bounding box, the water/ground datum a city or terrain sits on. Figure furniture like
+        :meth:`axes`, re-applied on each plotter the scene is dressed with; ``show=False`` takes it off.
+
+        Args:
+            show: Whether the floor is drawn. ``False`` removes it and keeps it off the next window.
+            face: Which bounds face the plane sits on — ``"-z"`` (bottom, the default), ``"+z"``, ``"-x"``, ….
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_floor` — ``color``, ``opacity``, ``line_width``,
+                ``show_edges``, ….
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - A floor under relief:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.floor()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            bounding_box: an outline round all six faces rather than one plane.
+        """
+        if not show:
+            self._decoration.pop("floor", None)
+            _drop_actor(self._plotter, "_de_floor_actor")
+            return self
+        self._decoration["floor"] = {"face": face, **kwargs}
+        redraw_decoration(self)
+        return self
+
+    def bounding_box(self, show: bool = True, **kwargs: Any) -> Self:
+        """Draw an outline round the data's bounding box.
+
+        An unlabelled wireframe box round the extent of what is drawn — a lighter frame than :meth:`axes`, which
+        adds ticks and titled axes. Figure furniture, re-applied on each plotter; ``show=False`` takes it off.
+
+        Args:
+            show: Whether the box is drawn. ``False`` removes it and keeps it off the next window.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_bounding_box` — ``color``, ``line_width``,
+                ``corner_factor``, ``opacity``, ….
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - A bounds outline round relief:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.bounding_box()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            axes: the labelled box with ticks and CRS-named axis titles.
+        """
+        if not show:
+            self._decoration.pop("bounding_box", None)
+            _drop_actor(self._plotter, "_de_bbox_actor")
+            return self
+        self._decoration["bounding_box"] = dict(kwargs)
+        redraw_decoration(self)
+        return self
+
+    def origin_axes(self, show: bool = True, **kwargs: Any) -> Self:
+        """Draw an axis triad at the scene origin.
+
+        Three labelled arrows standing at ``(0, 0, 0)`` in the scene's own coordinates — unlike
+        :meth:`orientation_axes`, which pins a triad to a corner of the window. Useful for reading where the
+        origin sits relative to the data. Figure furniture, re-applied on each plotter; ``show=False`` removes
+        it.
+
+        Args:
+            show: Whether the triad is drawn. ``False`` removes it and keeps it off the next window.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_axes_at_origin` — ``xlabel``, ``ylabel``,
+                ``zlabel``, ``line_width``, ``labels_off``, ….
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - An origin triad beside relief:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.origin_axes()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            orientation_axes: the corner triad that turns with the camera.
+        """
+        if not show:
+            self._decoration.pop("origin_axes", None)
+            _drop_actor(self._plotter, "_de_origin_axes_actor")
+            return self
+        self._decoration["origin_axes"] = dict(kwargs)
         redraw_decoration(self)
         return self
 
