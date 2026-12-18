@@ -581,6 +581,121 @@ def draw_basemap(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | 
     return plane, scene.plotter.add_mesh(plane, texture=_as_texture(image), **props)
 
 
+def _redraw_actor(plotter: Any, attr: str, make: Any) -> None:
+    """Add a furniture actor to the plotter, replacing any prior one it put there.
+
+    Furniture is re-applied on every decoration redraw, so an actor added afresh each time would stack. This
+    files the actor under ``attr`` on the plotter and removes the prior one before adding the new, exactly as
+    the named scale-bar actor replaces itself — so a redraw keeps the furniture count flat.
+
+    Args:
+        plotter: The plotter to draw on.
+        attr: The attribute the actor is filed under, so the next redraw can remove it first.
+        make: A zero-argument callable that adds the actor and returns it.
+    """
+    prior = getattr(plotter, attr, None)
+    if prior is not None:
+        # A plotter that cannot remove it is already without it, so a failed remove is the state we want.
+        with suppress(Exception):
+            plotter.remove_actor(prior, render=False)
+        setattr(plotter, attr, None)
+    setattr(plotter, attr, make())
+
+
+def _drop_actor(plotter: Any, attr: str) -> None:
+    """Remove a furniture actor the scene filed on the plotter, if there is one and a plotter to remove from.
+
+    Args:
+        plotter: The plotter the actor was filed on, or ``None`` when the scene has no window yet.
+        attr: The attribute the actor is filed under.
+    """
+    if plotter is None:
+        return
+    actor = getattr(plotter, attr, None)
+    if actor is not None:
+        # Already gone is the state we want, so a failed remove is fine.
+        with suppress(Exception):
+            plotter.remove_actor(actor, render=False)
+        setattr(plotter, attr, None)
+
+
+def _drop_chart(plotter: Any) -> None:
+    """Remove the embedded 2-D chart the scene filed on the plotter, if there is one.
+
+    Args:
+        plotter: The plotter the chart was filed on, or ``None`` when the scene has no window yet.
+    """
+    if plotter is None:
+        return
+    chart = getattr(plotter, "_de_chart", None)
+    if chart is not None:
+        # Already gone is the state we want, so a failed remove is fine.
+        with suppress(Exception):
+            plotter.remove_chart(chart)
+        setattr(plotter, "_de_chart", None)
+
+
+def _draw_floor(plotter: Any, style: dict[str, Any]) -> None:
+    """Draw a datum reference plane at a face of the data bounds (`add_floor`).
+
+    Args:
+        plotter: The plotter to draw on.
+        style: The keywords :meth:`DecorationMixin.floor` recorded; ``face`` picks the bounds face, the rest
+            are forwarded to :meth:`pyvista.Plotter.add_floor`.
+    """
+    kwargs = {key: value for key, value in style.items() if key != "face"}
+    face = style.get("face", "-z")
+    _redraw_actor(
+        plotter, "_de_floor_actor", lambda: plotter.add_floor(face=face, **kwargs)
+    )
+
+
+def _draw_bounding_box(plotter: Any, style: dict[str, Any]) -> None:
+    """Draw an outline round the data bounds (`add_bounding_box`).
+
+    Args:
+        plotter: The plotter to draw on.
+        style: The keywords :meth:`DecorationMixin.bounding_box` recorded, forwarded to
+            :meth:`pyvista.Plotter.add_bounding_box`.
+    """
+    _redraw_actor(plotter, "_de_bbox_actor", lambda: plotter.add_bounding_box(**style))
+
+
+def _draw_origin_axes(plotter: Any, style: dict[str, Any]) -> None:
+    """Draw an axis triad at the scene origin (`add_axes_at_origin`).
+
+    Args:
+        plotter: The plotter to draw on.
+        style: The keywords :meth:`DecorationMixin.origin_axes` recorded, forwarded to
+            :meth:`pyvista.Plotter.add_axes_at_origin`.
+    """
+    _redraw_actor(
+        plotter, "_de_origin_axes_actor", lambda: plotter.add_axes_at_origin(**style)
+    )
+
+
+def _draw_chart(plotter: Any, spec: dict[str, Any]) -> None:
+    """Embed a 2-D matplotlib chart in a corner of the scene (`add_chart` via `ChartMPL`).
+
+    Added at most once per plotter — a :class:`pyvista.ChartMPL` is bound to the plotter it is added to, so a
+    redraw on the same plotter must not add a second; a plotter swapped in (which has no chart filed) gets a
+    fresh one. :meth:`DecorationMixin.chart` removes the filed chart before recording a new spec, so a changed
+    chart re-adds.
+
+    Args:
+        plotter: The plotter to embed the chart on.
+        spec: The ``{"figure": ..., "size": ..., "loc": ...}`` the chart call recorded — a matplotlib figure
+            (built through cleopatra, the tier's plotting layer) and its placement in the window.
+    """
+    if getattr(plotter, "_de_chart", None) is not None:
+        return
+    import pyvista as pv
+
+    chart = pv.ChartMPL(spec["figure"], size=spec["size"], loc=spec["loc"])
+    plotter.add_chart(chart)
+    setattr(plotter, "_de_chart", chart)
+
+
 def redraw_decoration(scene: Any) -> None:
     """Put the scene's own decoration onto the plotter it is about to draw on.
 
@@ -619,6 +734,14 @@ def redraw_decoration(scene: Any) -> None:
         _draw_scale_bar(plotter, held["scale_bar"])
     if "north_arrow" in held:
         _draw_north_arrow(scene, plotter, held["north_arrow"])
+    if "floor" in held:
+        _draw_floor(plotter, held["floor"])
+    if "bounding_box" in held:
+        _draw_bounding_box(plotter, held["bounding_box"])
+    if "origin_axes" in held:
+        _draw_origin_axes(plotter, held["origin_axes"])
+    if "chart" in held:
+        _draw_chart(plotter, held["chart"])
     _apply_lighting(scene, plotter, held)
 
 
@@ -1164,16 +1287,18 @@ def _toggle_pass(
 
 
 def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
-    """Apply the scene's sun and shadow/ambient-occlusion settings to the plotter it is drawing on.
+    """Apply the scene's lighting and render-quality passes to the plotter it is drawing on.
 
-    Lighting is **drawn view state**, re-applied to whichever plotter the scene is dressed with, exactly as the
-    vertical exaggeration and the camera are — so a sun set before anything is drawn survives the render, and a
-    plotter swapped in later gets it too.
+    These are **drawn view state**, re-applied to whichever plotter the scene is dressed with, exactly as the
+    vertical exaggeration and the camera are — so a pass set before anything is drawn survives the render, and a
+    plotter swapped in later gets it too. Covered: the sun and its shadow/ambient-occlusion passes, plus the
+    depth-peeling (order-independent transparency), depth-of-field and stereo render passes.
 
     Args:
         scene: The scene whose lighting is applied (unused today beyond the signature the redraw hook shares).
         plotter: The plotter being dressed.
-        held: The scene's decoration state, which carries ``sun`` / ``shadows`` / ``ssao`` when set.
+        held: The scene's decoration state, which carries ``sun`` / ``shadows`` / ``ssao`` / ``depth_peeling`` /
+            ``depth_of_field`` / ``stereo`` when set.
     """
     sun = held.get("sun")
     if sun is not None and hasattr(plotter, "add_light"):
@@ -1188,6 +1313,52 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
     _toggle_pass(
         plotter, "_de_ssao", "enable_ssao", "disable_ssao", bool(held.get("ssao"))
     )
+    _toggle_pass(
+        plotter,
+        "_de_depth_peeling",
+        "enable_depth_peeling",
+        "disable_depth_peeling",
+        bool(held.get("depth_peeling")),
+    )
+    _toggle_pass(
+        plotter,
+        "_de_depth_of_field",
+        "enable_depth_of_field",
+        "disable_depth_of_field",
+        bool(held.get("depth_of_field")),
+    )
+    _toggle_pass(
+        plotter,
+        "_de_stereo",
+        "enable_stereo_render",
+        "disable_stereo_render",
+        bool(held.get("stereo")),
+    )
+    _apply_environment(plotter, held.get("environment"))
+
+
+def _apply_environment(plotter: Any, spec: dict[str, Any] | None) -> None:
+    """Drape the scene's environment map on the plotter, turning image-based lighting on.
+
+    The environment is drawn view state like the sun: re-applied to whichever plotter the scene is dressed with.
+    The texture is read through the tier's own image-I/O path
+    (:func:`~digitalearth.three_d.builders.terrain._as_texture`), not GIS, and built once per ``spec`` — a redraw
+    with the same spec is a no-op, a fresh ``environment()`` call is a new spec and re-applies.
+
+    Args:
+        plotter: The plotter to drape on.
+        spec: The ``{"texture": ..., "is_srgb": ...}`` the scene recorded, or ``None`` when no environment is set.
+    """
+    if spec is None or not hasattr(plotter, "set_environment_texture"):
+        return
+    if getattr(plotter, "_de_environment_spec", None) is spec:
+        return
+    from digitalearth.three_d.builders.terrain import _as_texture
+
+    plotter.set_environment_texture(
+        _as_texture(spec["texture"]), is_srgb=spec["is_srgb"]
+    )
+    setattr(plotter, "_de_environment_spec", spec)
 
 
 def _label_anchors(
@@ -1974,6 +2145,324 @@ class DecorationMixin(_MixinBase):
             self._decoration["ssao"] = True
         else:
             self._decoration.pop("ssao", None)
+        redraw_decoration(self)
+        return self
+
+    def transparency(self, on: bool = True) -> Self:
+        """Turn order-independent transparency on or off (VTK's depth-peeling pass).
+
+        Without it, overlapping translucent surfaces — a volume, an isosurface, extruded polygons, a draped
+        basemap — are blended in draw order, so a nearer translucent surface can wrongly show through a farther
+        one. Depth peeling blends them in depth order. It is drawn view state like :meth:`shadows`, re-applied
+        on each plotter; ``on=False`` turns it off and keeps it off.
+
+        Args:
+            on: Whether depth peeling is enabled.
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - Order-independent transparency over relief:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.transparency()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+        """
+        if on:
+            self._decoration["depth_peeling"] = True
+        else:
+            self._decoration.pop("depth_peeling", None)
+        redraw_decoration(self)
+        return self
+
+    def depth_of_field(self, on: bool = True) -> Self:
+        """Turn depth of field on or off (VTK's depth-of-field pass).
+
+        Depth of field blurs what is far from the camera's focal plane, drawing the eye to the focused subject —
+        a cinematic cue for a hero still of a city or terrain. It is drawn view state like :meth:`shadows`,
+        re-applied on each plotter; ``on=False`` turns it off and keeps it off.
+
+        Args:
+            on: Whether depth of field is enabled.
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - Focal blur over relief:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.depth_of_field()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+        """
+        if on:
+            self._decoration["depth_of_field"] = True
+        else:
+            self._decoration.pop("depth_of_field", None)
+        redraw_decoration(self)
+        return self
+
+    def stereo(self, on: bool = True) -> Self:
+        """Turn stereoscopic rendering on or off (VTK's stereo render).
+
+        Stereo renders the scene from two eye positions for anaglyph glasses or a headset. It is drawn view
+        state like :meth:`shadows`, re-applied on each plotter; ``on=False`` turns it off and keeps it off.
+
+        Args:
+            on: Whether stereo rendering is enabled.
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - Stereo render over relief:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.stereo()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+        """
+        if on:
+            self._decoration["stereo"] = True
+        else:
+            self._decoration.pop("stereo", None)
+        redraw_decoration(self)
+        return self
+
+    def floor(self, show: bool = True, *, face: str = "-z", **kwargs: Any) -> Self:
+        """Draw a datum reference plane at a face of the data bounds.
+
+        A floor grounds geometry that otherwise floats in space — a plane at the bottom (or any face) of the
+        data's bounding box, the water/ground datum a city or terrain sits on. Figure furniture like
+        :meth:`axes`, re-applied on each plotter the scene is dressed with; ``show=False`` takes it off.
+
+        Args:
+            show: Whether the floor is drawn. ``False`` removes it and keeps it off the next window.
+            face: Which bounds face the plane sits on — ``"-z"`` (bottom, the default), ``"+z"``, ``"-x"``, ….
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_floor` — ``color``, ``opacity``, ``line_width``,
+                ``show_edges``, ….
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - A floor under relief:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.floor()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            bounding_box: an outline round all six faces rather than one plane.
+        """
+        if not show:
+            self._decoration.pop("floor", None)
+            _drop_actor(self._plotter, "_de_floor_actor")
+            return self
+        self._decoration["floor"] = {"face": face, **kwargs}
+        redraw_decoration(self)
+        return self
+
+    def bounding_box(self, show: bool = True, **kwargs: Any) -> Self:
+        """Draw an outline round the data's bounding box.
+
+        An unlabelled wireframe box round the extent of what is drawn — a lighter frame than :meth:`axes`, which
+        adds ticks and titled axes. Figure furniture, re-applied on each plotter; ``show=False`` takes it off.
+
+        Args:
+            show: Whether the box is drawn. ``False`` removes it and keeps it off the next window.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_bounding_box` — ``color``, ``line_width``,
+                ``corner_factor``, ``opacity``, ….
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - A bounds outline round relief:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.bounding_box()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            axes: the labelled box with ticks and CRS-named axis titles.
+        """
+        if not show:
+            self._decoration.pop("bounding_box", None)
+            _drop_actor(self._plotter, "_de_bbox_actor")
+            return self
+        self._decoration["bounding_box"] = dict(kwargs)
+        redraw_decoration(self)
+        return self
+
+    def origin_axes(self, show: bool = True, **kwargs: Any) -> Self:
+        """Draw an axis triad at the scene origin.
+
+        Three labelled arrows standing at ``(0, 0, 0)`` in the scene's own coordinates — unlike
+        :meth:`orientation_axes`, which pins a triad to a corner of the window. Useful for reading where the
+        origin sits relative to the data. Figure furniture, re-applied on each plotter; ``show=False`` removes
+        it.
+
+        Args:
+            show: Whether the triad is drawn. ``False`` removes it and keeps it off the next window.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_axes_at_origin` — ``xlabel``, ``ylabel``,
+                ``zlabel``, ``line_width``, ``labels_off``, ….
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - An origin triad beside relief:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.origin_axes()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            orientation_axes: the corner triad that turns with the camera.
+        """
+        if not show:
+            self._decoration.pop("origin_axes", None)
+            _drop_actor(self._plotter, "_de_origin_axes_actor")
+            return self
+        self._decoration["origin_axes"] = dict(kwargs)
+        redraw_decoration(self)
+        return self
+
+    def environment(self, texture: Any = None, *, is_srgb: bool = True) -> Self:
+        """Light the scene by an environment map (image-based lighting).
+
+        Drapes an equirectangular image as the scene's environment and turns VTK's image-based lighting on, so
+        PBR surfaces — the textured glTF city models the tier imports — reflect it and pick up ambient colour
+        from it, the biggest realism lever short of the Mitsuba ``photoreal`` path tracer. It is drawn view
+        state like :meth:`sun`, re-applied on each plotter; ``environment(None)`` turns it off.
+
+        The image is read through the tier's own **image I/O** (never GIS), the same path
+        :meth:`terrain` drapes a texture through.
+
+        Args:
+            texture: An equirectangular image — a path to an image file, or an ``(H, W, 3|4)`` RGB(A) array.
+                ``None`` (the default) removes the environment and turns image-based lighting back off.
+            is_srgb: Whether the image is sRGB-encoded (the usual case for a photographic environment), passed
+                to :meth:`pyvista.Plotter.set_environment_texture`.
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - An environment map over relief, lighting it image-based:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> img = np.random.default_rng(0).integers(0, 256, size=(16, 32, 3), dtype=np.uint8)
+                >>> scene.environment(img) is scene
+                True
+                >>> bool(scene.plotter.renderer.GetUseImageBasedLighting())
+                True
+                >>> scene.close()
+
+                ```
+        """
+        if texture is None:
+            self._decoration.pop("environment", None)
+            if self._plotter is not None and hasattr(
+                self._plotter, "remove_environment_texture"
+            ):
+                self._plotter.remove_environment_texture()
+                setattr(self._plotter, "_de_environment_spec", None)
+            return self
+        self._decoration["environment"] = {"texture": texture, "is_srgb": is_srgb}
+        redraw_decoration(self)
+        return self
+
+    def chart(
+        self,
+        figure: Any = None,
+        *,
+        size: tuple[float, float] = (0.3, 0.3),
+        loc: tuple[float, float] = (0.68, 0.02),
+    ) -> Self:
+        """Embed a 2-D chart in a corner of the scene.
+
+        A matplotlib ``Figure`` — built through **cleopatra**, the tier's plotting layer, or any matplotlib
+        figure — pinned in a corner of the render window as a :class:`pyvista.ChartMPL`, for a value
+        distribution, a time series or a colour key beside the 3-D data. Figure furniture like :meth:`axes`,
+        re-applied on each plotter the scene is dressed with; ``chart(None)`` removes it.
+
+        Args:
+            figure: A matplotlib ``Figure`` to embed. ``None`` (the default) removes the chart.
+            size: The chart's size as a fraction of the window, ``(width, height)``.
+            loc: The chart's lower-left corner as a fraction of the window, ``(x, y)``.
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - A line chart pinned in the corner beside relief:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> import matplotlib.pyplot as plt
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> fig, ax = plt.subplots(figsize=(2, 2))
+                >>> _ = ax.plot([0, 1, 2], [0, 1, 4])
+                >>> scene.chart(fig) is scene
+                True
+                >>> scene.close()
+
+                ```
+        """
+        _drop_chart(self._plotter)
+        if figure is None:
+            self._decoration.pop("chart", None)
+            return self
+        self._decoration["chart"] = {"figure": figure, "size": size, "loc": loc}
         redraw_decoration(self)
         return self
 

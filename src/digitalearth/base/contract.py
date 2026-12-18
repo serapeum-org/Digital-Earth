@@ -418,10 +418,10 @@ PENDING: Mapping[str, Mapping[str, str]] = MappingProxyType(
                 # encoding and draws from it — PyVista's scalar bar for a ramp, its keyed legend for classes,
                 # derived from the layer's `Scale` — so the key follows the layer it explains. Both are
                 # declared features of the tier as well (`three_d/capabilities.py`).
-                "set_bounds": (
-                    "Scene3D.domain() frames the camera on a named region or a box; the Core-spelled "
-                    "set_bounds(bounds, padding) is not yet adopted here"
-                ),
+                # `set_bounds` was listed here against the framing order — now built: Scene3D.set_bounds(bounds,
+                # padding) adopts the Core name beside domain(), taking a Bounds (reprojected) or a
+                # (west, south, east, north) box in the display CRS, and fitting the data on None. The row came
+                # off that list as a result.
             }
         ),
         "interactive": MappingProxyType(
@@ -513,10 +513,13 @@ def pending_for(backend: str) -> Mapping[str, str]:
         `{name: reason}`, empty for a tier that answers to every Core name.
 
     Examples:
-        - The 3-D tier frames with ``domain()`` but has not adopted the Core ``set_bounds`` spelling yet:
+        - The 3-D tier has adopted the Core ``set_bounds`` spelling, but still answers a raster ``field`` with
+          its own builders (terrain / volume / globe) rather than one method:
             ```python
             >>> from digitalearth.base.contract import pending_for
-            >>> "Scene3D.domain()" in pending_for("3d")["set_bounds"]
+            >>> "set_bounds" in pending_for("3d")
+            False
+            >>> "field" in pending_for("3d")
             True
 
             ```

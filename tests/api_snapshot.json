@@ -24,16 +24,20 @@
         "animation",
         "attribution",
         "colorbar",
+        "depth_of_field",
         "display_crs",
         "domain",
+        "environment_lighting",
         "export_html",
         "export_image",
         "export_vector",
         "legend",
         "lighting",
         "north_arrow",
+        "order_independent_transparency",
         "scale_bar",
-        "scene_bundle"
+        "scene_bundle",
+        "stereo"
       ],
       "kinds": [
         "basemap",
@@ -538,8 +542,7 @@
     "pending": {
       "3d": [
         "add_layer",
-        "field",
-        "set_bounds"
+        "field"
       ],
       "interactive": [],
       "static": [],

@@ -647,8 +647,11 @@ def _web_frame(drawn) -> tuple:
 #: Keyed by the tiers that subclass :class:`MapConformanceBase`, and held to that by
 #: :meth:`TestTheTablesDescribeThePackage.test_every_tier_that_signs_can_have_its_frame_read` — so a fourth
 #: tier signing the suite cannot inherit the framing probes with nothing to read them with. The 3-D tier is
-#: absent on purpose and says so in `PENDING`: it frames the camera through `Scene3D.domain()` rather than a
-#: Core `set_bounds`, so it has no `set_bounds` under any spelling for these readers to call.
+#: absent on purpose, but no longer because it lacks the Core name: it adopted `Scene3D.set_bounds` at GRP-1
+#: (beside `domain()`), so `PENDING["3d"]` no longer lists it. It stays out of these readers because it draws a
+#: scene, not a `Map`, and has no `points`/`graticule` under the Core names to subclass :class:`MapConformanceBase`
+#: with — it is reached through `ABSENT_TIERS` below instead, and its `set_bounds` is covered by
+#: `tests/three_d/test_set_bounds3d.py`.
 FRAME_READERS: dict[str, Callable[[Any], tuple]] = {
     "static": _static_frame,
     "interactive": _interactive_frame,
