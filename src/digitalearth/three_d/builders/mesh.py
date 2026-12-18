@@ -293,6 +293,72 @@ class MeshMixin(_MixinBase):
             visible=visible,
         )
 
+    def import_model(self, path: Any, *, name: Any = None, visible: bool = True) -> Any:
+        """Import a 3-D model file as one layer, choosing VTK's importer by file suffix (PV4).
+
+        The general form of :meth:`import_gltf`: ``.gltf`` / ``.glb`` keep their PBR materials and textures
+        (VTK's glTF importer), while ``.obj``, ``.wrl`` / ``.vrml`` and ``.3ds`` import geometry through VTK's
+        OBJ / VRML / 3DS importers. Like :meth:`import_gltf` the model is a path-sourced layer — hideable,
+        removable by id, and bundle-round-tripping, since the path string serialises cleanly. The imported
+        surfaces are grouped under one assembly, so the layer toggles and removes as a unit.
+
+        Args:
+            path: A filesystem path whose suffix is one of ``.gltf``, ``.glb``, ``.obj``, ``.wrl``, ``.vrml``
+                or ``.3ds``.
+            name: The layer's name; ``None`` numbers it by kind.
+            visible: Whether the layer is drawn when it is added.
+
+        Returns:
+            The registered actor grouping the model's surfaces, or ``None`` when the model held no drawable
+            surface and the scene is not ``strict``.
+
+        Raises:
+            ValueError: when ``path``'s suffix is not one these importers read.
+
+        Examples:
+            - Import a one-triangle OBJ model as a layer:
+                ```python
+                >>> import os, tempfile
+                >>> from digitalearth.three_d import Scene3D
+                >>> path = os.path.join(tempfile.mkdtemp(), "tri.obj")
+                >>> _ = open(path, "w").write("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+                >>> scene = Scene3D(off_screen=True)
+                >>> scene.import_model(path) is not None
+                True
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            import_gltf: the glTF/GLB-only form, kept for its textured-city-model intent.
+        """
+        import os
+
+        suffix = os.path.splitext(os.fspath(path))[1].lower()
+        if suffix not in _MODEL_IMPORTERS:
+            raise ValueError(
+                f"import_model() cannot import a {suffix!r} file; supported suffixes are "
+                f"{sorted(_MODEL_IMPORTERS)}"
+            )
+        return self._add_described_layer(
+            kind="gltf",
+            path=os.fspath(path),
+            name=name,
+            visible=visible,
+        )
+
+
+#: File suffix → the :class:`pyvista.Plotter` importer that reads it. glTF/GLB keep PBR materials and textures;
+#: the rest import geometry. :meth:`MeshMixin.import_model` and :func:`draw_gltf` dispatch on the suffix (PV4).
+_MODEL_IMPORTERS = {
+    ".gltf": "import_gltf",
+    ".glb": "import_gltf",
+    ".obj": "import_obj",
+    ".wrl": "import_vrml",
+    ".vrml": "import_vrml",
+    ".3ds": "import_3ds",
+}
+
 
 def _mesh_color_encoding(values: Any, scheme: Any, k: int, cmap: Any) -> Any:
     """Return the colour encoding a value-shaded mesh publishes, or ``None`` for a flat one (#557).
@@ -699,18 +765,28 @@ def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
         The ``(assembly, actor)`` pair, or ``None`` when the model imported no surface and the scene is not
         ``strict``.
     """
+    import os
+
     import vtk
 
     path = drawing_props(layer.symbology.props)["path"]
     plotter = scene.plotter
     renderer = plotter.renderer
     before = {id(actor) for actor in renderer.actors.values()}
-    plotter.import_gltf(path, set_camera=False)
+    # Dispatch on suffix: glTF/GLB through import_gltf (keeping PBR materials, set_camera off), OBJ/VRML/3DS
+    # through their own importers (which take only the path). Defaults to glTF for the import_gltf() entry point.
+    importer_name = _MODEL_IMPORTERS.get(
+        os.path.splitext(path)[1].lower(), "import_gltf"
+    )
+    if importer_name == "import_gltf":
+        plotter.import_gltf(path, set_camera=False)
+    else:
+        getattr(plotter, importer_name)(path)
     imported = [actor for actor in renderer.actors.values() if id(actor) not in before]
     if not imported:
         scene._skip_empty(
             "gltf",
-            f"the glTF model at {path!r} imported no drawable surface, so there is nothing to draw",
+            f"the model at {path!r} imported no drawable surface, so there is nothing to draw",
         )
         return None
     # The importer added each surface as its own loose actor; group them under one assembly and take the loose
