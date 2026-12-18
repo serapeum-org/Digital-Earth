@@ -1,14 +1,29 @@
 """Interactive (HoloViz / Bokeh) charts — the counterpart of :mod:`digitalearth.static.charts.charts` (DC.6).
 
-``digitalearth.static.charts.charts`` renders static matplotlib charts via cleopatra; these return **HoloViews elements**
-(``hv.Histogram`` / ``hv.Scatter`` / ``hv.Bars`` / ``hv.Curve``) for pan/zoom/hover charts in the interactive
+``digitalearth.static.charts.charts`` renders static matplotlib charts via cleopatra; these return **HoloViews
+elements** (``hv.Histogram`` / ``hv.Scatter`` / ``hv.Bars`` / ``hv.Curve``) for pan/zoom/hover charts in the interactive
 tier — surfacing DC.1 (histogram), DC.3 (scatter) and DC.4 (aggregate bar/line) on the HoloViz stack. The
 field-extraction and aggregation logic is shared with the static tier and lives in
 :mod:`digitalearth.base.chartdata` (one source of truth, engine-neutral so neither backend owns it); only the
 rendering engine differs.
 
+Beyond those, the module exposes the chart families the interactive deps make available (#657, GRP-1):
+
+- **statistical / distribution** — ``box``, ``violin``, ``distribution``, ``bivariate``, ``area``, ``spread``,
+  ``errorbars``, ``spikes``;
+- **multivariate** (``hvplot``-backed) — ``scatter_matrix``, ``parallel_coordinates``, ``andrews_curves``,
+  ``lag_plot``;
+- **relational / flow** — ``sankey``, ``chord``;
+- **chart operations** — ``step``, ``decimate``, ``adjoined_histogram``, ``categorical_aggregate2d`` (the last
+  three transform an element another builder returned, e.g. ``decimate(scatter(x, y))``);
+- **other** — ``waterfall``, ``slope``, ``ohlc``, ``dendrogram``.
+
+Every builder returns a HoloViews object and forwards ``**opts`` to it, so styling (``color``/``width``/…)
+passes straight through, exactly as the original four do.
+
 holoviews is imported lazily (the optional ``interactive`` extra): importing this module needs no engine; only
-calling a chart builder does, and a missing extra raises an actionable :class:`ImportError`.
+calling a chart builder does, and a missing extra raises an actionable :class:`ImportError`. The ``hvplot``-backed
+builders register the ``.hvplot`` accessor the same way, via ``_require_hvplot``.
 """
 
 from typing import Any
