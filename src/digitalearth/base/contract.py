@@ -513,10 +513,13 @@ def pending_for(backend: str) -> Mapping[str, str]:
         `{name: reason}`, empty for a tier that answers to every Core name.
 
     Examples:
-        - The 3-D tier frames with ``domain()`` but has not adopted the Core ``set_bounds`` spelling yet:
+        - The 3-D tier has adopted the Core ``set_bounds`` spelling, but still answers a raster ``field`` with
+          its own builders (terrain / volume / globe) rather than one method:
             ```python
             >>> from digitalearth.base.contract import pending_for
-            >>> "Scene3D.domain()" in pending_for("3d")["set_bounds"]
+            >>> "set_bounds" in pending_for("3d")
+            False
+            >>> "field" in pending_for("3d")
             True
 
             ```
