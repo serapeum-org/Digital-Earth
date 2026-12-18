@@ -255,12 +255,15 @@ def draw_datashade(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         **op_kwargs,
     )
     common = {**dict(props.get("common") or {}), **dict(props.get("opts") or {})}
-    return DrawnLayer(
-        element=interactive_map._styled(
-            shaded, common=common or None, element_name="RGB"
-        ),
-        style=common,
-    )
+    styled = interactive_map._styled(shaded, common=common or None, element_name="RGB")
+    if props.get("inspect"):
+        # Overlay HoloViews' inspect_points so hover reads the aggregate under the cursor, not the bare
+        # RGB pixel (D9). Built off the un-styled shade, which carries the datashade pipeline it samples;
+        # it follows the layer's own dynamic/static mode.
+        from holoviews.operation.datashader import inspect_points as _inspect_points
+
+        styled = styled * _inspect_points(shaded, dynamic=props.get("dynamic", True))
+    return DrawnLayer(element=styled, style=common)
 
 
 def draw_trajectory(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -451,6 +454,7 @@ class BigDataMixin(_MixinBase):
         dynamic: bool = True,
         clim: tuple[float, float] | None = None,
         cnorm: str | None = None,
+        inspect: bool = False,
         name: str | None = None,
         visible: bool = True,
         **opts: Any,
@@ -476,6 +480,13 @@ class BigDataMixin(_MixinBase):
             cnorm: Shade normalisation — ``"linear"`` / ``"log"`` / ``"eq_hist"``. ``None`` leaves
                 HoloViews' default, but **defaults to ``"linear"`` when ``clim`` is set**, because
                 Datashader refuses a span under ``eq_hist`` (the X-4 trap).
+            inspect: Overlay a hover layer (HoloViews' ``inspect_points``) so hovering the shaded RGB
+                reads the **aggregate under the cursor** rather than the bare image pixel (D9). The drawn
+                layer becomes an overlay of the RGB and the inspect points; it needs a live server to
+                populate (like any dynamic datashaded layer), so a static ``dynamic=False`` render shows
+                the empty hover layer. ``False`` (default) leaves the plain RGB. Pair it with a **numeric**
+                aggregation (a ``column`` of numbers) — ``inspect_points`` samples the layer's columns, and
+                Datashader cannot aggregate a non-numeric (string) column.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from the kind, and a name already on the map is suffixed
                 ``-2``, ``-3``, … (#321).
@@ -518,6 +529,7 @@ class BigDataMixin(_MixinBase):
                     "cmap": describe(held, "cmap", cmap, cmap_name(cmap)),
                     "clim": describe(held, "clim", _travelling_pair(clim)),
                     "cnorm": cnorm,
+                    "inspect": inspect,
                     "common": {},
                     "opts": described_opts,
                 }
