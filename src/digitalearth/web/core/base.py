@@ -2207,22 +2207,29 @@ class WebMapBase:
         return self
 
     def filter(self, layer_id: str, expression: Any) -> Self:
-        """Filter a drawn layer's features by an expression, by id (WBT-1).
+        """Filter a drawn layer's features by a MapLibre expression, by id (WBT-1).
 
         The expression is recorded on the layer and the figure redrawn, so it reaches the live widget and a
-        saved page alike (the renderer reads a layer's ``filter`` when it draws it). Pass a MapLibre/deck.gl
-        JSON expression — ``["==", ["get", "class"], "road"]`` — which is stored as nested tuples and written
-        back as a list by ``to_dict``. Passing ``None`` clears the filter.
+        saved page alike. It is **applied by the vector drawers** — ``points`` / ``lines`` / ``polygons`` /
+        ``choropleth`` / ``labels`` / the contour kinds, and MVT ``vector_tiles`` — which pass it to the
+        MapLibre layer. The other kinds (``heatmap``, ``clusters``, the deck overlays, ``extrusion``, ``mesh``)
+        record it but do not draw it, so a filter on one of those is a no-op today. Pass a MapLibre JSON
+        expression — ``["==", ["get", "class"], "road"]`` — stored as nested tuples and written back as a list
+        by ``to_dict``; ``None`` clears the filter.
 
         Args:
             layer_id: The layer to filter.
-            expression: A MapLibre filter expression (a list), or ``None`` to clear it.
+            expression: A MapLibre filter expression as a list (the only form MapLibre reads), or ``None`` to
+                clear it. A SQL-like string — the form the static / interactive tiers accept — is refused
+                here, because MapLibre cannot read it.
 
         Returns:
             This map (chainable).
 
         Raises:
             KeyError: if no layer has that id, naming the ids that do.
+            ValueError: if `expression` is neither ``None`` nor a list/tuple — refused at the call rather than
+                deferred to an opaque engine error when the figure is drawn.
 
         Examples:
             - A filter is recorded on the layer (stored as nested tuples):
@@ -2238,6 +2245,12 @@ class WebMapBase:
                 ```
         """
         self._require_layer(layer_id)
+        if expression is not None and not isinstance(expression, (list, tuple)):
+            raise ValueError(
+                f"filter() takes a MapLibre JSON expression (a list), e.g. ['==', ['get', 'class'], 'road'], "
+                f"or None to clear it; got {type(expression).__name__}. A SQL-like string filter is a static / "
+                f"interactive-tier form MapLibre cannot read."
+            )
         layer = self.get_layer(layer_id)
         filtered = replace_fields(layer, filter=expression)
         self._change(self._figure_with(self._layer_tree.replace(filtered)))

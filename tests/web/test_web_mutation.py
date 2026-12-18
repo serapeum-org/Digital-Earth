@@ -135,6 +135,16 @@ class TestFilter:
         with pytest.raises(KeyError):
             drawn.filter("nope", ["==", ["get", "klass"], "a"])
 
+    def test_a_string_filter_is_refused_at_the_call(self, points):
+        """A SQL-like string filter is rejected at the call, not deferred to an opaque render error.
+
+        Args:
+            points: The two-point fixture.
+        """
+        drawn = WebMap().points(points, name="obs")
+        with pytest.raises(ValueError, match="MapLibre JSON expression"):
+            drawn.filter("obs", "klass = 'a'")
+
 
 class TestSetData:
     """`set_data` repoints a layer at new data, keeping its id, kind and style."""

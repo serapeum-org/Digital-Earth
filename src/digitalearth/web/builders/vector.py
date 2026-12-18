@@ -394,8 +394,9 @@ def draw_vector(web_map: Any, data: Any, layer: LayerSpec) -> Any:
             paint=dict(props["paint"]),
             layout=spec_layout or None,
             # A `filter` recorded by `WebMap.filter` (WBT-1) is applied here, thawed from the nested tuples it
-            # is stored as back to the JSON list MapLibre reads; `None` (no filter) draws every feature.
-            filter=thawed_value(layer.filter) if layer.filter is not None else None,
+            # is stored as back to the JSON list MapLibre reads; `None` (no filter) thaws to `None` and
+            # `Layer.to_dict()` drops it, so every feature draws.
+            filter=thawed_value(layer.filter),
         ),
     )
 
@@ -446,8 +447,8 @@ def draw_vector_tiles(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
             paint=dict(props["paint"]),
             layout=spec_layout or None,
             # A `filter` recorded by `WebMap.filter` (WBT-1), thawed to the JSON list MapLibre reads; `None`
-            # draws every feature of the named source-layer.
-            filter=thawed_value(layer.filter) if layer.filter is not None else None,
+            # thaws to `None` and is dropped by `Layer.to_dict()`, so every feature of the source-layer draws.
+            filter=thawed_value(layer.filter),
         ),
     )
 
