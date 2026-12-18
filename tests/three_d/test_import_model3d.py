@@ -123,5 +123,6 @@ class TestImportModel:
         """
         path = tmp_path / "m.xyz"
         path.write_text("nope", encoding="utf-8")
+        unsupported = str(path)
         with pytest.raises(ValueError, match="import_model"):
-            scene.import_model(str(path))
+            scene.import_model(unsupported)
