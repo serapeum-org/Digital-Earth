@@ -1,9 +1,10 @@
 """DecorationMixin — tiles & cartographic features for :class:`~digitalearth.interactive.map.InteractiveMap`.
 
 Owns ``tiles`` / ``features`` + the six named Natural-Earth layers (``coastlines`` / ``borders`` /
-``land`` / ``ocean`` / ``lakes`` / ``rivers`` — the canonical cross-tier surface, #253), the
-``legend``/``colorbar`` colour keys (DI.1c) and the ``text`` / ``labels`` annotations (DI.5); the full
-provider catalog + custom WMTS lands in DI.10.
+``land`` / ``ocean`` / ``lakes`` / ``rivers`` — the canonical cross-tier surface, #253), the admin-1
+``states`` overlay, the ``reference_line`` / ``reference_band`` annotations and the ``nightshade`` /
+``tissot`` solar overlays (#677), the ``legend``/``colorbar`` colour keys (DI.1c) and the ``text`` /
+``labels`` annotations (DI.5); the full provider catalog + custom WMTS lands in DI.10.
 
 ``legend`` and ``colorbar`` are **guides on a layer's colour encoding** since order 24 (#261), not ``show=``
 toggles on whichever layer was added last: each records a
