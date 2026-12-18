@@ -107,6 +107,28 @@ class TestBoundingBox:
         scene.bounding_box()
         assert _actor_count(scene) > before, "no bounding-box actor was added"
 
+    def test_it_does_not_stack_on_redraw(self, scene):
+        """Drawing the box twice on the same plotter does not add a second.
+
+        Args:
+            scene: The scene under test.
+        """
+        scene.bounding_box()
+        after = _actor_count(scene)
+        scene.bounding_box()
+        assert _actor_count(scene) == after, "the bounding box stacked on a redraw"
+
+    def test_off_removes_it(self, scene):
+        """`bounding_box(False)` takes the box off.
+
+        Args:
+            scene: The scene under test.
+        """
+        scene.bounding_box()
+        with_box = _actor_count(scene)
+        scene.bounding_box(False)
+        assert _actor_count(scene) < with_box, "bounding_box(False) left the box on"
+
 
 class TestOriginAxes:
     """`Scene3D.origin_axes` adds an axis triad at the origin."""
@@ -128,3 +150,25 @@ class TestOriginAxes:
         before = _actor_count(scene)
         scene.origin_axes()
         assert _actor_count(scene) > before, "no origin-axes actor was added"
+
+    def test_it_does_not_stack_on_redraw(self, scene):
+        """Drawing the triad twice on the same plotter does not add a second.
+
+        Args:
+            scene: The scene under test.
+        """
+        scene.origin_axes()
+        after = _actor_count(scene)
+        scene.origin_axes()
+        assert _actor_count(scene) == after, "the origin triad stacked on a redraw"
+
+    def test_off_removes_it(self, scene):
+        """`origin_axes(False)` takes the triad off.
+
+        Args:
+            scene: The scene under test.
+        """
+        scene.origin_axes()
+        with_triad = _actor_count(scene)
+        scene.origin_axes(False)
+        assert _actor_count(scene) < with_triad, "origin_axes(False) left the triad on"

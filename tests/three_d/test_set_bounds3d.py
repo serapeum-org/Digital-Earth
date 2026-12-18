@@ -97,6 +97,35 @@ class TestSetBounds:
         with pytest.raises(ValueError, match="west, south, east, north"):
             scene.set_bounds([0.0, 0.0, 5.0])
 
+    def test_a_bounds_input_is_accepted(self, scene):
+        """A `Bounds` (not just a bare sequence) frames the scene — the `isinstance` branch.
+
+        Args:
+            scene: The scene under test.
+        """
+        from digitalearth.base.spec.bounds import Bounds
+
+        assert (
+            scene.set_bounds(Bounds.from_bbox([10.0, 20.0, 30.0, 40.0], 4326)) is scene
+        ), "a Bounds input must frame and return self"
+
+    def test_a_bounds_in_another_crs_is_reprojected(self):
+        """A `Bounds` in a CRS other than the scene's display CRS is reprojected, not refused.
+
+        Test scenario:
+            A scene drawn in EPSG:3857 framed with a `Bounds` in EPSG:4326 exercises the reprojection arm of
+            `_domain_bounds`; it must frame and return self rather than raise.
+        """
+        from digitalearth.base.spec.bounds import Bounds
+
+        built = Scene3D(off_screen=True, crs=3857)
+        built.terrain(_relief())
+        try:
+            framed = built.set_bounds(Bounds.from_bbox([-10.0, 40.0, 10.0, 55.0], 4326))
+            assert framed is built, "a reprojected Bounds must frame and return self"
+        finally:
+            built.close()
+
 
 def test_set_bounds_is_no_longer_pending_for_the_3d_tier():
     """The Core name is adopted, so it is gone from ``contract.PENDING['3d']``."""
