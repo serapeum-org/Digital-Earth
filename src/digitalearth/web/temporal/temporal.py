@@ -590,9 +590,11 @@ class TemporalMixin(_MixinBase):
         slider.observe(_on_change, names="value")
         if times:
             show(times[0])
-        # WBT-5: a Play button that advances the slider. It is `jslink`-ed to the slider's integer `index`
-        # rather than wired through an `observe` callback, so the link runs client-side — the animation plays
-        # in a live kernel AND in an exported page, where no kernel exists to service a Python callback.
+        # WBT-5: a Play button that advances the slider. `jslink` ties the button's value to the slider's
+        # integer `index` so pressing play drives the slider client-side; the step itself is the slider's
+        # `observe` callback above, so this is **live-kernel only**. A saved page does not carry this composite
+        # at all — `to_html`/`save` serialise the bare widget and reach each step through the step-picker
+        # switcher (`_temporal_switcher`), not this slider.
         player = ipywidgets.Play(
             value=0,
             min=0,
