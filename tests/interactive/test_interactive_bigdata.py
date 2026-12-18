@@ -341,6 +341,38 @@ class TestDatashade:
             f"expected shaded hv.RGB, got {type(m.layers[0])}"
         )
 
+    def test_inspect_overlays_points_on_the_shade(self, m, big_points):
+        """``inspect=True`` overlays a hover layer so the aggregate under the cursor is readable (D9)."""
+        m.datashade(
+            big_points,
+            aggregator="mean",
+            column="value",
+            inspect=True,
+            dynamic=False,
+            width=60,
+            height=40,
+        )
+        layer = m.layers[0]
+        assert isinstance(layer, hv.Overlay), (
+            "inspect must overlay a hover layer on the RGB"
+        )
+        element_types = {type(element).__name__ for element in layer}
+        assert "RGB" in element_types, "the shaded raster must still be present"
+        assert "Points" in element_types, "the inspect hover layer must be overlaid"
+
+    def test_inspect_false_leaves_a_bare_rgb(self, m, big_points):
+        """Without ``inspect`` the layer is the plain shaded RGB, unchanged."""
+        m.datashade(
+            big_points,
+            aggregator="mean",
+            column="value",
+            inspect=False,
+            dynamic=False,
+            width=60,
+            height=40,
+        )
+        assert isinstance(m.layers[0], hv.RGB)
+
     def test_categorical_color_key_blend(self, m, big_points):
         key = {"a": "#ff0000", "b": "#00ff00", "c": "#0000ff"}
         m.datashade(
