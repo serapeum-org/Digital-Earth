@@ -68,6 +68,11 @@ FEATURES: Mapping[str, str] = MappingProxyType(
         "export_html": "the figure can be written as a page that opens in a browser",
         "lighting": "the scene can be lit by a positioned sun, with cast shadows and ambient occlusion",
         "scene_bundle": "the whole scene can be saved to a file and opened back into an equivalent scene",
+        "order_independent_transparency": (
+            "overlapping translucent surfaces are blended in depth order rather than draw order"
+        ),
+        "depth_of_field": "the scene can be rendered with a camera focal depth, blurring what is out of focus",
+        "stereo": "the scene can be rendered stereoscopically, for anaglyph glasses or a headset",
     }
 )
 

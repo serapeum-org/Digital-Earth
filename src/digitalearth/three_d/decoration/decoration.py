@@ -1164,16 +1164,18 @@ def _toggle_pass(
 
 
 def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
-    """Apply the scene's sun and shadow/ambient-occlusion settings to the plotter it is drawing on.
+    """Apply the scene's lighting and render-quality passes to the plotter it is drawing on.
 
-    Lighting is **drawn view state**, re-applied to whichever plotter the scene is dressed with, exactly as the
-    vertical exaggeration and the camera are — so a sun set before anything is drawn survives the render, and a
-    plotter swapped in later gets it too.
+    These are **drawn view state**, re-applied to whichever plotter the scene is dressed with, exactly as the
+    vertical exaggeration and the camera are — so a pass set before anything is drawn survives the render, and a
+    plotter swapped in later gets it too. Covered: the sun and its shadow/ambient-occlusion passes, plus the
+    depth-peeling (order-independent transparency), depth-of-field and stereo render passes.
 
     Args:
         scene: The scene whose lighting is applied (unused today beyond the signature the redraw hook shares).
         plotter: The plotter being dressed.
-        held: The scene's decoration state, which carries ``sun`` / ``shadows`` / ``ssao`` when set.
+        held: The scene's decoration state, which carries ``sun`` / ``shadows`` / ``ssao`` / ``depth_peeling`` /
+            ``depth_of_field`` / ``stereo`` when set.
     """
     sun = held.get("sun")
     if sun is not None and hasattr(plotter, "add_light"):
@@ -1187,6 +1189,27 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
     )
     _toggle_pass(
         plotter, "_de_ssao", "enable_ssao", "disable_ssao", bool(held.get("ssao"))
+    )
+    _toggle_pass(
+        plotter,
+        "_de_depth_peeling",
+        "enable_depth_peeling",
+        "disable_depth_peeling",
+        bool(held.get("depth_peeling")),
+    )
+    _toggle_pass(
+        plotter,
+        "_de_depth_of_field",
+        "enable_depth_of_field",
+        "disable_depth_of_field",
+        bool(held.get("depth_of_field")),
+    )
+    _toggle_pass(
+        plotter,
+        "_de_stereo",
+        "enable_stereo_render",
+        "disable_stereo_render",
+        bool(held.get("stereo")),
     )
 
 
@@ -1974,6 +1997,108 @@ class DecorationMixin(_MixinBase):
             self._decoration["ssao"] = True
         else:
             self._decoration.pop("ssao", None)
+        redraw_decoration(self)
+        return self
+
+    def transparency(self, on: bool = True) -> Self:
+        """Turn order-independent transparency on or off (VTK's depth-peeling pass).
+
+        Without it, overlapping translucent surfaces — a volume, an isosurface, extruded polygons, a draped
+        basemap — are blended in draw order, so a nearer translucent surface can wrongly show through a farther
+        one. Depth peeling blends them in depth order. It is drawn view state like :meth:`shadows`, re-applied
+        on each plotter; ``on=False`` turns it off and keeps it off.
+
+        Args:
+            on: Whether depth peeling is enabled.
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - Order-independent transparency over relief:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.transparency()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+        """
+        if on:
+            self._decoration["depth_peeling"] = True
+        else:
+            self._decoration.pop("depth_peeling", None)
+        redraw_decoration(self)
+        return self
+
+    def depth_of_field(self, on: bool = True) -> Self:
+        """Turn depth of field on or off (VTK's depth-of-field pass).
+
+        Depth of field blurs what is far from the camera's focal plane, drawing the eye to the focused subject —
+        a cinematic cue for a hero still of a city or terrain. It is drawn view state like :meth:`shadows`,
+        re-applied on each plotter; ``on=False`` turns it off and keeps it off.
+
+        Args:
+            on: Whether depth of field is enabled.
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - Focal blur over relief:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.depth_of_field()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+        """
+        if on:
+            self._decoration["depth_of_field"] = True
+        else:
+            self._decoration.pop("depth_of_field", None)
+        redraw_decoration(self)
+        return self
+
+    def stereo(self, on: bool = True) -> Self:
+        """Turn stereoscopic rendering on or off (VTK's stereo render).
+
+        Stereo renders the scene from two eye positions for anaglyph glasses or a headset. It is drawn view
+        state like :meth:`shadows`, re-applied on each plotter; ``on=False`` turns it off and keeps it off.
+
+        Args:
+            on: Whether stereo rendering is enabled.
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - Stereo render over relief:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.stereo()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+        """
+        if on:
+            self._decoration["stereo"] = True
+        else:
+            self._decoration.pop("stereo", None)
         redraw_decoration(self)
         return self
 

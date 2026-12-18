@@ -142,6 +142,15 @@ CAPABILITIES = Capabilities(
             # a reloadable scene bundle (#495). Stores the figure description plus the drawn decoration; a
             # layer drawn from a path or URL round-trips, an in-memory source or a caller mesh is refused.
             "scene_bundle",
+            # Order-independent transparency via VTK's depth-peeling pass (`transparency()`, PV2). Drawn view
+            # state like `lighting`, re-applied on each plotter so overlapping translucent surfaces (volume,
+            # isosurface, extrusion, draped basemap) blend in depth order rather than draw order.
+            "order_independent_transparency",
+            # Camera focal depth via VTK's depth-of-field pass (`depth_of_field()`, PV9). Drawn view state.
+            "depth_of_field",
+            # Stereoscopic rendering via VTK's stereo render (`stereo()`, PV10) — anaglyph glasses or a headset.
+            # Drawn view state, re-applied on each plotter.
+            "stereo",
         }
     ),
     absent={

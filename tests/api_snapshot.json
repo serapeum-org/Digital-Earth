@@ -24,6 +24,7 @@
         "animation",
         "attribution",
         "colorbar",
+        "depth_of_field",
         "display_crs",
         "domain",
         "export_html",
@@ -32,8 +33,10 @@
         "legend",
         "lighting",
         "north_arrow",
+        "order_independent_transparency",
         "scale_bar",
-        "scene_bundle"
+        "scene_bundle",
+        "stereo"
       ],
       "kinds": [
         "basemap",

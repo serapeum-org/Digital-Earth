@@ -128,6 +128,7 @@ only what their extra adds:
 | `attribution` | — | ✓ | — | ✓ |
 | `coastline_overlay` | ✓ | — | ✓ | — |
 | `colorbar` | ✓ | ✓ | ✓ | ✓ |
+| `depth_of_field` | — | — | — | ✓ |
 | `display_crs` | ✓ | ✓ | ✓ | ✓ |
 | `domain` | ✓ | — | — | ✓ |
 | `export_html` | — | ✓ | ✓ | ✓ |
@@ -143,9 +144,11 @@ only what their extra adds:
 | `measure` | — | ✓ | — | — |
 | `navigation` | — | ✓ | — | — |
 | `north_arrow` | — | — | — | ✓ |
+| `order_independent_transparency` | — | — | — | ✓ |
 | `raster_renderer` | ✓ | — | ✓ | — |
 | `scale_bar` | — | ✓ | — | ✓ |
 | `scene_bundle` | — | — | — | ✓ |
+| `stereo` | — | — | — | ✓ |
 | `terrain_control` | — | ✓ | — | — |
 | `time_slider` | — | ✓ | ✓ | — |
 
