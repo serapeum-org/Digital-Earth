@@ -63,6 +63,14 @@ class TestSetLight:
         assert payload is not None
         assert payload["intensity"] == 0.8
 
+    def test_a_given_position_reaches_the_light(self):
+        """An explicit ``position`` is forwarded to the light (the non-default branch)."""
+        drawn = WebMap().basemap().set_light(position=[1.2, 200, 40])
+        drawn.render()
+        payload = _payload(drawn._widget, "setLight")
+        assert payload is not None
+        assert payload["position"] == [1.2, 200, 40]
+
     def test_an_out_of_range_intensity_is_refused_at_the_call(self):
         """MapLibre bounds intensity to [0, 1]; a bad value is refused when `set_light` builds the Light."""
         from pydantic import ValidationError
