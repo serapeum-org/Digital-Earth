@@ -159,7 +159,12 @@ class MeshMixin(_MixinBase):
                 fan-cut, or ``"triangle"`` the per-fan-triangle (VTK cell→point) mean; it is ignored for a
                 node-located or non-relief mesh. On a value-shaded mesh ``scalars`` and ``lighting`` are set by
                 the builder (the values are the scalars, drawn unlit), so passing them here collides with those;
-                shade with ``values``/``cmap`` and leave them alone.
+                shade with ``values``/``cmap`` and leave them alone. ``outline=True`` traces a silhouette
+                around the surface (PyVista's ``add_silhouette``) — the 3-D counterpart of a polygon stroke —
+                with optional ``outline_color`` / ``outline_width`` / ``outline_feature_angle``; the outline is
+                recorded on the layer and hides and removes with it. These outline keywords are intercepted for
+                the silhouette and not forwarded to ``add_mesh``. ``outline=`` is a general layer keyword, so it
+                works the same way on the vector and buildings builders.
 
         Returns:
             The registered actor, or ``None`` when the mesh placed no drawable face (see ``strict``).
