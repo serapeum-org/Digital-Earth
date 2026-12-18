@@ -67,8 +67,9 @@ class TestSetLight:
         """MapLibre bounds intensity to [0, 1]; a bad value is refused when `set_light` builds the Light."""
         from pydantic import ValidationError
 
+        web_map = WebMap()
         with pytest.raises(ValidationError):
-            WebMap().set_light(intensity=5.0)
+            web_map.set_light(intensity=5.0)
 
 
 class TestSky:
