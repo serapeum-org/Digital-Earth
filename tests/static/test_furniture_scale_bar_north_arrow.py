@@ -173,6 +173,54 @@ class TestAnchorDrivesDrawnPosition:
         m.close()
 
 
+class TestRecordedAnchorMatchesDrawnCorner:
+    """The recorded Furniture.anchor always matches the corner the bar is actually drawn in (M1/L1)."""
+
+    def test_default_scale_bar_records_and_draws_the_registered_corner(self, dem):
+        """A default `scale_bar(2000)` draws in — and records — the registry's default corner (bottom-left).
+
+        Test scenario:
+            With no anchor/location, the registered default anchor (bottom-left) drives both the record and
+            the drawing, instead of leaving the draw to cleopatra's own differing default (lower right).
+        """
+        m = Map(crs=3857)
+        m.field(dem)
+        m.scale_bar(2000)
+        item = next(
+            f for f in m.figure_spec.panels[0].furniture if f.kind == "scale_bar"
+        )
+        assert item.anchor == "bottom-left", (
+            f"default anchor should be bottom-left, got {item.anchor!r}"
+        )
+        pos = m.furniture_artist("scale_bar").get_position()
+        assert pos.x0 < 0.5 and pos.y0 < 0.5, (
+            f"default bar should draw bottom-left, got bounds {pos.bounds}"
+        )
+        m.close()
+
+    def test_explicit_location_wins_over_anchor_in_the_record(self, dem):
+        """When both are given, an explicit `location` drives drawing and the record follows it, not `anchor`.
+
+        Test scenario:
+            `scale_bar(2000, anchor="top-right", location="lower left")` draws lower-left and records
+            bottom-left (the location's corner), matching the docstring — not top-right.
+        """
+        m = Map(crs=3857)
+        m.field(dem)
+        m.scale_bar(2000, anchor="top-right", location="lower left")
+        item = next(
+            f for f in m.figure_spec.panels[0].furniture if f.kind == "scale_bar"
+        )
+        assert item.anchor == "bottom-left", (
+            f"an explicit location should win the record, got {item.anchor!r}"
+        )
+        pos = m.furniture_artist("scale_bar").get_position()
+        assert pos.x0 < 0.5 and pos.y0 < 0.5, (
+            f"the bar should draw lower-left, got bounds {pos.bounds}"
+        )
+        m.close()
+
+
 class TestDrawFurnitureRefusals:
     """The furniture drawer refuses a kind it does not draw, and a scale bar with no length."""
 

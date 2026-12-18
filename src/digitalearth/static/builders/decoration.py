@@ -72,6 +72,7 @@ from digitalearth.base.basemaps import (
     is_keyed_basemap,
 )
 from digitalearth.base.domains import resolve_domain
+from digitalearth.base.registry import furniture_info
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
 from digitalearth.base.spec._serial import crs_to_json
 from digitalearth.base.spec.bounds import same_crs
@@ -2373,28 +2374,46 @@ def _anchor_from_location(location: Any) -> str | None:
     return _LOCATION_TO_ANCHOR.get(location)
 
 
-def _located_spec(spec: dict[str, Any], anchor: str | None) -> dict[str, Any]:
-    """Return ``spec`` with a cleopatra ``location`` derived from ``anchor`` when it carries none.
+def _furniture_placement(
+    kind: str, anchor: str | None, spec: dict[str, Any]
+) -> tuple[dict[str, Any], str | None]:
+    """Resolve ``(spec, recorded_anchor)`` so the drawn corner and the recorded anchor always agree.
 
-    So an explicit ``anchor=`` moves the drawn furniture, not only the recorded corner: when the caller passes an
-    ``anchor`` a cleopatra corner maps to and gives no ``location`` of their own, the matching ``location`` is
-    injected. A ``location`` the caller passed wins and is left untouched; an ``anchor`` outside the four corners
-    maps to nothing and is left for ``Furniture`` to refuse.
+    The record exists to place the furniture when a figure is replayed on another tier, so it must match where
+    the bar is actually drawn — on **every** path, including the default. The three inputs are reconciled so
+    they cannot disagree:
+
+    - **An explicit ``location`` wins.** It drives cleopatra's drawing, so the recorded anchor is derived from
+      it (not from an ``anchor`` the caller also passed), and the spec is left untouched.
+    - **Otherwise the anchor decides both.** The caller's ``anchor``, or — crucially — the kind's **registered
+      default** when they gave none, is mapped to a cleopatra ``location`` and injected, so the drawing follows
+      digitalearth's declared default rather than cleopatra's own (which differs: ``ScaleBar`` defaults to
+      ``"lower right"`` where the registry's ``scale_bar`` default is ``bottom-left``). The same anchor is
+      recorded, so the two match.
+
+    An ``anchor`` outside the four corners maps to no ``location`` and is left for :class:`Furniture` to refuse;
+    a ``location`` outside cleopatra's four is left for cleopatra to refuse, and the record falls back to the
+    registered default.
 
     Args:
-        spec: The presentation keywords headed for cleopatra's ``ScaleBar`` / ``NorthArrow``.
+        kind: The furniture kind — ``"scale_bar"`` or ``"north_arrow"`` — used to read the registered default.
         anchor: The caller's explicit anchor, or ``None``.
+        spec: The presentation keywords headed for cleopatra's ``ScaleBar`` / ``NorthArrow``.
 
     Returns:
-        ``spec`` unchanged when it already has a ``location`` or ``anchor`` maps to no corner; otherwise a copy
-        with ``location`` set to the corner ``anchor`` names.
+        A ``(spec, recorded_anchor)`` pair: ``spec`` is a copy carrying the resolved ``location`` (or the
+        caller's own), and ``recorded_anchor`` is the corner to record on the :class:`Furniture`.
     """
-    if anchor is None or "location" in spec:
-        return spec
-    location = _ANCHOR_TO_LOCATION.get(anchor)
-    if location is None:
-        return spec
-    return {**spec, "location": location}
+    caller_location = spec.get("location")
+    if caller_location is not None:
+        return spec, _anchor_from_location(caller_location) or furniture_info(
+            kind
+        ).anchor
+    recorded = anchor if anchor is not None else furniture_info(kind).anchor
+    location = _ANCHOR_TO_LOCATION.get(recorded)
+    if location is not None:
+        spec = {**spec, "location": location}
+    return spec, recorded
 
 
 def draw_furniture(ax: Any, item: Furniture) -> Any:
@@ -3934,13 +3953,9 @@ class DecorationMixin(_MixinBase):
 
                 ```
         """
-        spec = _located_spec(spec, anchor)
+        spec, resolved_anchor = _furniture_placement("scale_bar", anchor, spec)
         item = Furniture(
-            "scale_bar",
-            anchor=anchor
-            if anchor is not None
-            else _anchor_from_location(spec.get("location")),
-            options={"length": length, **spec},
+            "scale_bar", anchor=resolved_anchor, options={"length": length, **spec}
         )
         self._record_furniture(item, draw_furniture(self.ax, item))
         return self
@@ -3993,12 +4008,10 @@ class DecorationMixin(_MixinBase):
 
                 ```
         """
-        spec = _located_spec(spec, anchor)
+        spec, resolved_anchor = _furniture_placement("north_arrow", anchor, spec)
         item = Furniture(
             "north_arrow",
-            anchor=anchor
-            if anchor is not None
-            else _anchor_from_location(spec.get("location")),
+            anchor=resolved_anchor,
             options={"rotation": rotation, **spec},
         )
         self._record_furniture(item, draw_furniture(self.ax, item))
