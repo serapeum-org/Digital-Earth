@@ -16,7 +16,22 @@ class TestLazyImport:
     """The module imports without holoviews; builders fail actionably without it."""
 
     def test_module_imports_without_engine(self):
-        for name in ("histogram", "scatter", "bar", "line", "bar_by", "line_by"):
+        for name in (
+            "histogram",
+            "scatter",
+            "bar",
+            "line",
+            "bar_by",
+            "line_by",
+            "box",
+            "violin",
+            "distribution",
+            "bivariate",
+            "area",
+            "spread",
+            "errorbars",
+            "spikes",
+        ):
             assert hasattr(icharts, name), f"interactive.charts.{name} should exist"
 
     def test_missing_engine_raises_actionable_error(self, monkeypatch):
@@ -89,3 +104,56 @@ class TestInteractiveCharts:
 
         assert isinstance(icharts.bar_by(gdf, "cat", "a_val", agg="sum"), hv.Bars)
         assert isinstance(icharts.line_by(gdf, "year", "a_val", agg="mean"), hv.Curve)
+
+    def test_box_single_and_grouped(self, gdf):
+        import holoviews as hv
+
+        assert isinstance(icharts.box(gdf, column="a_val"), hv.BoxWhisker)
+        assert isinstance(icharts.box(gdf, column="a_val", by="cat"), hv.BoxWhisker)
+
+    def test_violin_single_and_grouped(self, gdf):
+        import holoviews as hv
+
+        assert isinstance(icharts.violin(gdf, column="a_val"), hv.Violin)
+        assert isinstance(icharts.violin(gdf, column="a_val", by="cat"), hv.Violin)
+
+    def test_distribution(self, gdf):
+        import holoviews as hv
+
+        assert isinstance(icharts.distribution(gdf, column="a_val"), hv.Distribution)
+
+    def test_distribution_raw_array_drops_nonfinite(self):
+        import holoviews as hv
+
+        assert isinstance(
+            icharts.distribution([1.0, np.nan, 3.0, 2.0]), hv.Distribution
+        )
+
+    def test_bivariate(self, gdf):
+        import holoviews as hv
+
+        assert isinstance(icharts.bivariate("a_val", "b_val", data=gdf), hv.Bivariate)
+
+    def test_area(self):
+        import holoviews as hv
+
+        assert isinstance(icharts.area([0, 1, 2], [0, 1, 4]), hv.Area)
+
+    def test_spread(self):
+        import holoviews as hv
+
+        assert isinstance(
+            icharts.spread([0, 1, 2], [0, 1, 4], [0.1, 0.1, 0.2]), hv.Spread
+        )
+
+    def test_errorbars(self):
+        import holoviews as hv
+
+        assert isinstance(
+            icharts.errorbars([0, 1, 2], [0, 1, 4], [0.1, 0.1, 0.2]), hv.ErrorBars
+        )
+
+    def test_spikes(self):
+        import holoviews as hv
+
+        assert isinstance(icharts.spikes([0.1, 0.5, 0.9]), hv.Spikes)

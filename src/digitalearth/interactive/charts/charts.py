@@ -15,9 +15,29 @@ from typing import Any
 
 import numpy as np
 
-from digitalearth.base.chartdata import column_or_array, field_values, grouped_series
+from digitalearth.base.chartdata import (
+    as_finite_array,
+    column_or_array,
+    field_values,
+    grouped_series,
+)
 
-__all__ = ["histogram", "scatter", "bar", "line", "bar_by", "line_by"]
+__all__ = [
+    "histogram",
+    "scatter",
+    "bar",
+    "line",
+    "bar_by",
+    "line_by",
+    "box",
+    "violin",
+    "distribution",
+    "bivariate",
+    "area",
+    "spread",
+    "errorbars",
+    "spikes",
+]
 
 _INSTALL_HINT = (
     "the interactive charts need the HoloViz stack (holoviews). "
@@ -167,4 +187,184 @@ def line_by(
     hv = _require_holoviews()
     keys, values = grouped_series(data, by, column, agg)
     element = hv.Curve((keys, values))
+    return element.opts(**opts) if opts else element
+
+
+def box(
+    data: Any, *, column: str | None = None, by: str | None = None, **opts: Any
+) -> Any:
+    """Interactive box-and-whisker of a field's distribution (``hv.BoxWhisker``) — #644 IBT-1.
+
+    Args:
+        data: A 1-D array, a pyramids ``Dataset`` (first band, nodata dropped), or a (Geo)DataFrame with
+            ``column``.
+        column: Value column when ``data`` is a (Geo)DataFrame.
+        by: Category column to split the distribution on; ``None`` draws one box over all values.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.BoxWhisker`` — one box when ``by`` is ``None``, one per category otherwise.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    if by is None:
+        element = hv.BoxWhisker(field_values(data, column))
+    else:
+        element = hv.BoxWhisker(
+            (list(data[by]), column_or_array(data, column)),
+            by,
+            column or "value",
+        )
+    return element.opts(**opts) if opts else element
+
+
+def violin(
+    data: Any, *, column: str | None = None, by: str | None = None, **opts: Any
+) -> Any:
+    """Interactive violin (box + kernel density) of a field (``hv.Violin``) — #644 IBT-1.
+
+    Args:
+        data: A 1-D array, a pyramids ``Dataset`` (first band, nodata dropped), or a (Geo)DataFrame with
+            ``column``.
+        column: Value column when ``data`` is a (Geo)DataFrame.
+        by: Category column to split on; ``None`` draws one violin over all values.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Violin`` — one violin when ``by`` is ``None``, one per category otherwise.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    if by is None:
+        element = hv.Violin(field_values(data, column))
+    else:
+        element = hv.Violin(
+            (list(data[by]), column_or_array(data, column)),
+            by,
+            column or "value",
+        )
+    return element.opts(**opts) if opts else element
+
+
+def distribution(data: Any, *, column: str | None = None, **opts: Any) -> Any:
+    """Interactive 1-D kernel-density curve of a field (``hv.Distribution``) — #644 IBT-1.
+
+    Distinct from the 2-D spatial ``kde`` map layer: this is the univariate density companion to
+    :func:`histogram`. Non-finite values are dropped (via :func:`~digitalearth.base.chartdata.field_values`).
+
+    Args:
+        data: A 1-D array, a pyramids ``Dataset`` (first band, nodata dropped), or a (Geo)DataFrame with
+            ``column``.
+        column: Value column when ``data`` is a (Geo)DataFrame.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Distribution`` of the field's density.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Distribution(field_values(data, column))
+    return element.opts(**opts) if opts else element
+
+
+def bivariate(x: Any, y: Any, *, data: Any = None, **opts: Any) -> Any:
+    """Interactive 2-D kernel-density contours of two fields (``hv.Bivariate``) — #644 IBT-1.
+
+    Args:
+        x: x values, or a column name of ``data``.
+        y: y values (same length as ``x``), or a column name of ``data``.
+        data: Optional (Geo)DataFrame; when given, ``x``/``y`` may name its columns.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Bivariate`` density of ``y`` against ``x``.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Bivariate((column_or_array(data, x), column_or_array(data, y)))
+    return element.opts(**opts) if opts else element
+
+
+def area(x: Any, y: Any, **opts: Any) -> Any:
+    """Interactive filled area under an x–y series (``hv.Area``) — #644 IBT-1.
+
+    Args:
+        x: 1-D x coordinates.
+        y: 1-D y values, the same length as ``x``.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Area`` element.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Area((np.asarray(x), np.asarray(y)))
+    return element.opts(**opts) if opts else element
+
+
+def spread(x: Any, y: Any, yerr: Any, **opts: Any) -> Any:
+    """Interactive shaded ±band around an x–y line (``hv.Spread``) — an uncertainty envelope (#644 IBT-1).
+
+    Args:
+        x: 1-D x coordinates.
+        y: 1-D central values, the same length as ``x``.
+        yerr: 1-D half-band widths, the same length as ``x``.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Spread`` element.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Spread((np.asarray(x), np.asarray(y), np.asarray(yerr)))
+    return element.opts(**opts) if opts else element
+
+
+def errorbars(x: Any, y: Any, yerr: Any, **opts: Any) -> Any:
+    """Interactive error-bar whiskers on an x–y series (``hv.ErrorBars``) — #644 IBT-1.
+
+    Args:
+        x: 1-D x coordinates.
+        y: 1-D central values, the same length as ``x``.
+        yerr: 1-D half-whisker lengths, the same length as ``x``.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.ErrorBars`` element.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.ErrorBars((np.asarray(x), np.asarray(y), np.asarray(yerr)))
+    return element.opts(**opts) if opts else element
+
+
+def spikes(positions: Any, **opts: Any) -> Any:
+    """Interactive 1-D event marks / rug (``hv.Spikes``) — sample positions or breakpoints (#644 IBT-1).
+
+    Args:
+        positions: 1-D positions along the axis; non-finite values are dropped.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Spikes`` element.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Spikes(as_finite_array(positions))
     return element.opts(**opts) if opts else element
