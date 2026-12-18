@@ -921,13 +921,13 @@ class ThreeDMixin(_MixinBase):
     def sky(
         self,
         *,
-        sky_color: Any = None,
+        sky_color: str | list | None = None,
         sky_horizon_blend: float | None = None,
-        horizon_color: Any = None,
+        horizon_color: str | list | None = None,
         horizon_fog_blend: float | None = None,
-        fog_color: Any = None,
-        fog_ground_blend: Any = None,
-        atmosphere_blend: Any = None,
+        fog_color: str | list | None = None,
+        fog_ground_blend: float | list | None = None,
+        atmosphere_blend: float | list | None = None,
     ) -> Self:
         """Add an atmospheric sky to the scene — the horizon and halo a globe / tilted view needs (WBT-3).
 
@@ -948,6 +948,16 @@ class ThreeDMixin(_MixinBase):
 
         Returns:
             This map (chainable).
+
+        Examples:
+            - The call returns the map, so it chains onto a globe scene:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().projection("globe")
+                >>> m.sky(sky_color="#88c6fc") is m
+                True
+
+                ```
         """
         provided = {
             "sky-color": sky_color,
