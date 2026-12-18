@@ -880,6 +880,11 @@ class WebMapBase:
         #: each carry ``layer_ids`` (one per step) plus ``kdim`` and ``times``. ``mode`` is kept because
         #: only ``"raster"`` is renderable to animation frames (``_temporal_frames``).
         self._temporal: dict | None = None
+        #: The basemap-picker request (WBT-9), set by
+        #: :meth:`~digitalearth.web.decoration.decoration.DecorationMixin.basemap_picker`: ``providers`` and
+        #: ``position``. ``None`` when no picker was added. Live-kernel only — the dropdown drives the live
+        #: widget through ``add_call("setStyle", ...)`` and does not survive ``to_html``.
+        self._basemap_picker: dict | None = None
         #: The bare ``MapWidget`` :meth:`render` built last — the one on screen after ``show()`` or a notebook
         #: repr — kept so :meth:`~digitalearth.web.decoration.decoration.DecorationMixin.drawn_features` can read what the
         #: user drew on it. ``None`` until the map is first rendered; :meth:`save` builds its own and leaves this.
@@ -3786,10 +3791,15 @@ class WebMapBase:
         # directory, so a tiled reference is expressed relative to it — not as an absolute path (#628, review M1).
         widget = self._build_map_widget(base_dir=".")
         self._widget = widget
+        result: Any = widget
         wrap = getattr(self, "_wrap_temporal", None)
         if wrap is not None and self._temporal is not None:
-            return wrap(widget)
-        return widget
+            result = wrap(widget)
+        # WBT-9: a basemap picker wraps the result (outermost) and drives the bare widget held above.
+        pick = getattr(self, "_wrap_basemap_picker", None)
+        if pick is not None and self._basemap_picker is not None:
+            result = pick(result)
+        return result
 
     def save(
         self,

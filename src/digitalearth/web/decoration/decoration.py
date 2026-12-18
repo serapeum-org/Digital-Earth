@@ -1353,6 +1353,72 @@ class DecorationMixin(_MixinBase):
         self._title = heading
         return self
 
+    def basemap_picker(
+        self,
+        providers: Any = None,
+        *,
+        position: str = "top-right",
+    ) -> Self:
+        """Add a dropdown that switches the base style, beside the map (WBT-9).
+
+        A small interaction affordance composed with the map at :meth:`~digitalearth.web.core.base.WebMapBase.render`
+        time: a notebook renders the map wrapped in an ``ipywidgets`` dropdown, and choosing an entry switches
+        the base style on the live widget. The entries are base-style names the tier already resolves
+        (``"positron"``/``"dark"``/``"voyager"``, or a full style URL).
+
+        This is **live-kernel only**: the dropdown drives the widget through ``setStyle`` and does **not**
+        survive ``to_html`` — a saved page shows the map with its current style and no working picker. A
+        genuinely on-map, export-safe control is a py-maplibregl capability this tier cannot add without
+        upstream JavaScript; it is not built here.
+
+        Args:
+            providers: The base styles to offer, in order; the first is selected initially. ``None`` offers
+                ``("positron", "dark", "voyager")``.
+            position: Kept for parity with the on-map controls; the dropdown is composed beside the map, so
+                it is advisory here.
+
+        Returns:
+            This map (chainable).
+
+        Examples:
+            - The request is recorded; the dropdown appears when the map is rendered:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap().basemap().basemap_picker(["positron", "dark"])._basemap_picker["providers"]
+                ('positron', 'dark')
+
+                ```
+        """
+        chosen = tuple(providers) if providers else ("positron", "dark", "voyager")
+        self._basemap_picker = {"providers": chosen, "position": position}
+        return self
+
+    def _wrap_basemap_picker(self, widget: Any) -> Any:
+        """Wrap ``widget`` in a base-style dropdown that switches the live map (WBT-9).
+
+        Args:
+            widget: The widget to wrap — the bare ``MapWidget`` or the temporal composite around it.
+
+        Returns:
+            An ``ipywidgets.VBox`` of ``[dropdown, widget]``; changing the dropdown calls ``setStyle`` on the
+            bare widget :meth:`~digitalearth.web.core.base.WebMapBase.render` remembered.
+        """
+        import ipywidgets
+
+        from digitalearth.web.core.base import _resolve_style
+
+        providers = (self._basemap_picker or {}).get("providers") or ("positron",)
+        dropdown = ipywidgets.Dropdown(
+            options=list(providers), value=providers[0], description="basemap"
+        )
+
+        def _switch(change: Any) -> None:
+            if self._widget is not None:
+                self._widget.add_call("setStyle", _resolve_style(change["new"]))
+
+        dropdown.observe(_switch, names="value")
+        return ipywidgets.VBox([dropdown, widget])
+
     def graticule(
         self,
         *,
