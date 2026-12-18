@@ -131,6 +131,7 @@ only what their extra adds:
 | `depth_of_field` | — | — | — | ✓ |
 | `display_crs` | ✓ | ✓ | ✓ | ✓ |
 | `domain` | ✓ | — | — | ✓ |
+| `environment_lighting` | — | — | — | ✓ |
 | `export_html` | — | ✓ | ✓ | ✓ |
 | `export_image` | ✓ | ✓ | ✓ | ✓ |
 | `export_vector` | ✓ | — | — | ✓ |

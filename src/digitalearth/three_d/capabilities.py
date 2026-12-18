@@ -151,6 +151,10 @@ CAPABILITIES = Capabilities(
             # Stereoscopic rendering via VTK's stereo render (`stereo()`, PV10) — anaglyph glasses or a headset.
             # Drawn view state, re-applied on each plotter.
             "stereo",
+            # Image-based lighting from an environment map (`environment()`, PV1): an equirectangular image is
+            # draped as the scene's environment so the PBR glTF surfaces reflect it. Drawn view state, read
+            # through the tier's image I/O (never GIS), re-applied on each plotter.
+            "environment_lighting",
         }
     ),
     absent={

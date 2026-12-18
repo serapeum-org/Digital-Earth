@@ -1296,6 +1296,31 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
         "disable_stereo_render",
         bool(held.get("stereo")),
     )
+    _apply_environment(plotter, held.get("environment"))
+
+
+def _apply_environment(plotter: Any, spec: dict[str, Any] | None) -> None:
+    """Drape the scene's environment map on the plotter, turning image-based lighting on.
+
+    The environment is drawn view state like the sun: re-applied to whichever plotter the scene is dressed with.
+    The texture is read through the tier's own image-I/O path (:func:`~digitalearth.three_d.builders.terrain._as_texture`),
+    not GIS, and built once per ``spec`` — a redraw with the same spec is a no-op, a fresh ``environment()`` call
+    is a new spec and re-applies.
+
+    Args:
+        plotter: The plotter to drape on.
+        spec: The ``{"texture": ..., "is_srgb": ...}`` the scene recorded, or ``None`` when no environment is set.
+    """
+    if spec is None or not hasattr(plotter, "set_environment_texture"):
+        return
+    if getattr(plotter, "_de_environment_spec", None) is spec:
+        return
+    from digitalearth.three_d.builders.terrain import _as_texture
+
+    plotter.set_environment_texture(
+        _as_texture(spec["texture"]), is_srgb=spec["is_srgb"]
+    )
+    setattr(plotter, "_de_environment_spec", spec)
 
 
 def _label_anchors(
@@ -2305,6 +2330,55 @@ class DecorationMixin(_MixinBase):
             _drop_actor(self._plotter, "_de_origin_axes_actor")
             return self
         self._decoration["origin_axes"] = dict(kwargs)
+        redraw_decoration(self)
+        return self
+
+    def environment(self, texture: Any = None, *, is_srgb: bool = True) -> Self:
+        """Light the scene by an environment map (image-based lighting).
+
+        Drapes an equirectangular image as the scene's environment and turns VTK's image-based lighting on, so
+        PBR surfaces — the textured glTF city models the tier imports — reflect it and pick up ambient colour
+        from it, the biggest realism lever short of the Mitsuba ``photoreal`` path tracer. It is drawn view
+        state like :meth:`sun`, re-applied on each plotter; ``environment(None)`` turns it off.
+
+        The image is read through the tier's own **image I/O** (never GIS), the same path
+        :meth:`terrain` drapes a texture through.
+
+        Args:
+            texture: An equirectangular image — a path to an image file, or an ``(H, W, 3|4)`` RGB(A) array.
+                ``None`` (the default) removes the environment and turns image-based lighting back off.
+            is_srgb: Whether the image is sRGB-encoded (the usual case for a photographic environment), passed
+                to :meth:`pyvista.Plotter.set_environment_texture`.
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - An environment map over relief, lighting it image-based:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> img = np.random.default_rng(0).integers(0, 256, size=(16, 32, 3), dtype=np.uint8)
+                >>> scene.environment(img) is scene
+                True
+                >>> bool(scene.plotter.renderer.GetUseImageBasedLighting())
+                True
+                >>> scene.close()
+
+                ```
+        """
+        if texture is None:
+            self._decoration.pop("environment", None)
+            if self._plotter is not None and hasattr(
+                self._plotter, "remove_environment_texture"
+            ):
+                self._plotter.remove_environment_texture()
+                setattr(self._plotter, "_de_environment_spec", None)
+            return self
+        self._decoration["environment"] = {"texture": texture, "is_srgb": is_srgb}
         redraw_decoration(self)
         return self
 

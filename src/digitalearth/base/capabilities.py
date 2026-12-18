@@ -73,6 +73,9 @@ FEATURES: Mapping[str, str] = MappingProxyType(
         ),
         "depth_of_field": "the scene can be rendered with a camera focal depth, blurring what is out of focus",
         "stereo": "the scene can be rendered stereoscopically, for anaglyph glasses or a headset",
+        "environment_lighting": (
+            "the scene can be lit by an environment map, so lit surfaces reflect it (image-based lighting)"
+        ),
     }
 )
 
