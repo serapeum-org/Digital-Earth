@@ -31,7 +31,6 @@ from typing import Any
 import numpy as np
 
 from digitalearth.base.chartdata import (
-    as_finite_array,
     column_or_array,
     field_values,
     grouped_series,
@@ -418,7 +417,7 @@ def spikes(positions: Any, **opts: Any) -> Any:
         ImportError: when the ``interactive`` extra is not installed.
     """
     hv = _require_holoviews()
-    element = hv.Spikes(as_finite_array(positions))
+    element = hv.Spikes(field_values(positions))
     return element.opts(**opts) if opts else element
 
 

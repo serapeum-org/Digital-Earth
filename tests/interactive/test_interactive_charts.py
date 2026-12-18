@@ -178,6 +178,13 @@ class TestInteractiveCharts:
 
         assert isinstance(icharts.spikes([0.1, 0.5, 0.9]), hv.Spikes)
 
+    def test_spikes_drops_nonfinite(self):
+        """A raw array with NaN/inf yields only the finite positions, as the docstring promises."""
+        sp = icharts.spikes([0.1, np.nan, 0.9, np.inf, 0.5])
+        vals = sp.dimension_values(0)
+        assert np.isfinite(vals).all()
+        assert len(vals) == 3
+
     @pytest.fixture
     def frame(self):
         pd = pytest.importorskip("pandas")
