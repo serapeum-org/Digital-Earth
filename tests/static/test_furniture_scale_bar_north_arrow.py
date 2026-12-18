@@ -232,8 +232,9 @@ class TestDrawFurnitureRefusals:
             furniture kind, but not one the static tier draws.
         """
         fig, ax = plt.subplots()
+        attribution = Furniture("attribution")
         with pytest.raises(KeyError, match="draws no"):
-            draw_furniture(ax, Furniture("attribution"))
+            draw_furniture(ax, attribution)
         plt.close(fig)
 
     def test_scale_bar_without_length_is_refused(self):
@@ -243,8 +244,9 @@ class TestDrawFurnitureRefusals:
             `draw_furniture(ax, Furniture("scale_bar"))` raises KeyError naming the missing 'length'.
         """
         fig, ax = plt.subplots()
+        lengthless = Furniture("scale_bar")
         with pytest.raises(KeyError, match="needs a 'length'"):
-            draw_furniture(ax, Furniture("scale_bar"))
+            draw_furniture(ax, lengthless)
         plt.close(fig)
 
 
