@@ -35,6 +35,8 @@ class TestLazyImport:
             "parallel_coordinates",
             "andrews_curves",
             "lag_plot",
+            "sankey",
+            "chord",
         ):
             assert hasattr(icharts, name), f"interactive.charts.{name} should exist"
 
@@ -203,3 +205,17 @@ class TestInteractiveCharts:
         import holoviews as hv
 
         assert isinstance(icharts.lag_plot(frame["a"], lag=1), hv.Scatter)
+
+    def test_sankey(self):
+        import holoviews as hv
+
+        assert isinstance(
+            icharts.sankey([("A", "X", 5), ("B", "X", 3), ("A", "Y", 2)]), hv.Sankey
+        )
+
+    def test_chord(self):
+        import holoviews as hv
+
+        assert isinstance(
+            icharts.chord([("A", "B", 5), ("B", "C", 3), ("A", "C", 2)]), hv.Chord
+        )

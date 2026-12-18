@@ -41,6 +41,8 @@ __all__ = [
     "parallel_coordinates",
     "andrews_curves",
     "lag_plot",
+    "sankey",
+    "chord",
 ]
 
 _INSTALL_HINT = (
@@ -484,3 +486,41 @@ def lag_plot(data: Any, *, lag: int = 1, **opts: Any) -> Any:
     """
     hvplot = _require_hvplot()
     return hvplot.lag_plot(data, lag=lag, **opts)
+
+
+def sankey(edges: Any, **opts: Any) -> Any:
+    """Interactive Sankey flow diagram of weighted source -> target edges (``hv.Sankey``) — #644 IBT-10.
+
+    Args:
+        edges: The flow edges — a sequence of ``(source, target, value)`` tuples, or a DataFrame whose first
+            three columns are source, target and value.
+        **opts: HoloViews options applied to the element (e.g. ``label_position``, ``edge_color``, ``cmap``).
+
+    Returns:
+        An ``hv.Sankey`` of the weighted flows.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Sankey(edges)
+    return element.opts(**opts) if opts else element
+
+
+def chord(edges: Any, **opts: Any) -> Any:
+    """Interactive chord diagram of weighted relationships between nodes (``hv.Chord``) — #644 IBT-10.
+
+    Args:
+        edges: The relationships — a sequence of ``(source, target, value)`` tuples, or a DataFrame whose first
+            three columns are source, target and value.
+        **opts: HoloViews options applied to the element (e.g. ``node_color``, ``edge_color``, ``cmap``).
+
+    Returns:
+        An ``hv.Chord`` of the weighted relationships.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Chord(edges)
+    return element.opts(**opts) if opts else element
