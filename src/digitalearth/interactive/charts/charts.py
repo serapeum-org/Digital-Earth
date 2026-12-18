@@ -1,23 +1,78 @@
 """Interactive (HoloViz / Bokeh) charts — the counterpart of :mod:`digitalearth.static.charts.charts` (DC.6).
 
-``digitalearth.static.charts.charts`` renders static matplotlib charts via cleopatra; these return **HoloViews elements**
-(``hv.Histogram`` / ``hv.Scatter`` / ``hv.Bars`` / ``hv.Curve``) for pan/zoom/hover charts in the interactive
+``digitalearth.static.charts.charts`` renders static matplotlib charts via cleopatra; these return **HoloViews
+elements** (``hv.Histogram`` / ``hv.Scatter`` / ``hv.Bars`` / ``hv.Curve``) for pan/zoom/hover charts in the interactive
 tier — surfacing DC.1 (histogram), DC.3 (scatter) and DC.4 (aggregate bar/line) on the HoloViz stack. The
 field-extraction and aggregation logic is shared with the static tier and lives in
 :mod:`digitalearth.base.chartdata` (one source of truth, engine-neutral so neither backend owns it); only the
 rendering engine differs.
 
+Beyond those, the module exposes the chart families the interactive deps make available (#657, GRP-1):
+
+- **statistical / distribution** — ``box``, ``violin``, ``distribution``, ``bivariate``, ``area``, ``spread``,
+  ``errorbars``, ``spikes``;
+- **multivariate** (``hvplot``-backed) — ``scatter_matrix``, ``parallel_coordinates``, ``andrews_curves``,
+  ``lag_plot``;
+- **relational / flow** — ``sankey``, ``chord``;
+- **chart operations** — ``step``, ``decimate``, ``adjoined_histogram``, ``categorical_aggregate2d`` (the last
+  three transform an element another builder returned, e.g. ``decimate(scatter(x, y))``);
+- **other** — ``waterfall``, ``slope``, ``ohlc``, ``dendrogram``.
+
+Every builder returns a HoloViews object and forwards ``**opts``, but where ``**opts`` land differs by group:
+
+- **element builders** (the original four plus ``box``/``violin``/``distribution``/``bivariate``/``area``/
+  ``spread``/``errorbars``/``spikes``/``sankey``/``chord``/``step``/``waterfall``/``slope``) apply ``**opts`` to
+  the element via ``.opts(...)``, so styling (``color``/``width``/…) passes straight through;
+- **hvplot-backed builders** (``scatter_matrix``/``parallel_coordinates``/``andrews_curves``/``lag_plot``/
+  ``ohlc``) pass ``**opts`` as keyword arguments to the underlying ``hvplot`` function;
+- **operation wrappers** (``decimate``/``adjoined_histogram``/``categorical_aggregate2d``/``dendrogram``) pass
+  ``**opts`` as the wrapped operation's parameters, not element styling.
+
 holoviews is imported lazily (the optional ``interactive`` extra): importing this module needs no engine; only
-calling a chart builder does, and a missing extra raises an actionable :class:`ImportError`.
+calling a chart builder does, and a missing extra raises an actionable :class:`ImportError`. The ``hvplot``-backed
+builders register the ``.hvplot`` accessor the same way, via ``_require_hvplot``.
 """
 
 from typing import Any
 
 import numpy as np
 
-from digitalearth.base.chartdata import column_or_array, field_values, grouped_series
+from digitalearth.base.chartdata import (
+    column_or_array,
+    field_values,
+    grouped_series,
+)
 
-__all__ = ["histogram", "scatter", "bar", "line", "bar_by", "line_by"]
+__all__ = [
+    "histogram",
+    "scatter",
+    "bar",
+    "line",
+    "bar_by",
+    "line_by",
+    "box",
+    "violin",
+    "distribution",
+    "bivariate",
+    "area",
+    "spread",
+    "errorbars",
+    "spikes",
+    "scatter_matrix",
+    "parallel_coordinates",
+    "andrews_curves",
+    "lag_plot",
+    "sankey",
+    "chord",
+    "step",
+    "decimate",
+    "adjoined_histogram",
+    "categorical_aggregate2d",
+    "waterfall",
+    "slope",
+    "ohlc",
+    "dendrogram",
+]
 
 _INSTALL_HINT = (
     "the interactive charts need the HoloViz stack (holoviews). "
@@ -34,6 +89,32 @@ def _require_holoviews():
     if "bokeh" not in hv.Store.renderers:
         hv.renderer("bokeh")
     return hv
+
+
+def _require_hvplot():
+    """Import and return ``hvplot`` (pandas accessor registered), raising an actionable error when absent."""
+    _require_holoviews()
+    try:
+        import hvplot
+        import hvplot.pandas  # noqa: F401  (registers the ``.hvplot`` accessor)
+    except ImportError as err:
+        raise ImportError(_INSTALL_HINT) from err
+    return hvplot
+
+
+def _drop_geometry(data: Any) -> Any:
+    """Return ``data`` without its active geometry column, so a (Geo)DataFrame plots only its data columns.
+
+    A plain ``DataFrame`` is returned unchanged — including one with a data column literally named
+    ``"geometry"``, which must NOT be dropped. Only a ``GeoDataFrame``'s *active* geometry column is removed,
+    identified by its ``_geometry_column_name`` (a plain ``DataFrame`` has no such attribute, so attribute
+    access on a same-named column cannot trigger a false drop). Uses the (Geo)DataFrame API only — no
+    geopandas/shapely import — honouring the rule that geopandas is a return type here, not a GIS engine.
+    """
+    name = getattr(data, "_geometry_column_name", None)
+    if name is not None and name in getattr(data, "columns", []):
+        return data.drop(columns=[name])
+    return data
 
 
 def histogram(
@@ -168,3 +249,484 @@ def line_by(
     keys, values = grouped_series(data, by, column, agg)
     element = hv.Curve((keys, values))
     return element.opts(**opts) if opts else element
+
+
+def box(
+    data: Any, *, column: str | None = None, by: str | None = None, **opts: Any
+) -> Any:
+    """Interactive box-and-whisker of a field's distribution (``hv.BoxWhisker``) — #644 IBT-1.
+
+    Args:
+        data: A 1-D array, a pyramids ``Dataset`` (first band, nodata dropped), or a (Geo)DataFrame with
+            ``column``.
+        column: Value column when ``data`` is a (Geo)DataFrame.
+        by: Category column to split the distribution on; ``None`` draws one box over all values.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.BoxWhisker`` — one box when ``by`` is ``None``, one per category otherwise.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    if by is None:
+        element = hv.BoxWhisker(field_values(data, column))
+    else:
+        element = hv.BoxWhisker(
+            (list(data[by]), column_or_array(data, column)),
+            by,
+            column or "value",
+        )
+    return element.opts(**opts) if opts else element
+
+
+def violin(
+    data: Any, *, column: str | None = None, by: str | None = None, **opts: Any
+) -> Any:
+    """Interactive violin (box + kernel density) of a field (``hv.Violin``) — #644 IBT-1.
+
+    Args:
+        data: A 1-D array, a pyramids ``Dataset`` (first band, nodata dropped), or a (Geo)DataFrame with
+            ``column``.
+        column: Value column when ``data`` is a (Geo)DataFrame.
+        by: Category column to split on; ``None`` draws one violin over all values.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Violin`` — one violin when ``by`` is ``None``, one per category otherwise.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    if by is None:
+        element = hv.Violin(field_values(data, column))
+    else:
+        element = hv.Violin(
+            (list(data[by]), column_or_array(data, column)),
+            by,
+            column or "value",
+        )
+    return element.opts(**opts) if opts else element
+
+
+def distribution(data: Any, *, column: str | None = None, **opts: Any) -> Any:
+    """Interactive 1-D kernel-density curve of a field (``hv.Distribution``) — #644 IBT-1.
+
+    Distinct from the 2-D spatial ``kde`` map layer: this is the univariate density companion to
+    :func:`histogram`. Non-finite values are dropped (via :func:`~digitalearth.base.chartdata.field_values`).
+
+    Args:
+        data: A 1-D array, a pyramids ``Dataset`` (first band, nodata dropped), or a (Geo)DataFrame with
+            ``column``.
+        column: Value column when ``data`` is a (Geo)DataFrame.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Distribution`` of the field's density.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Distribution(field_values(data, column))
+    return element.opts(**opts) if opts else element
+
+
+def bivariate(x: Any, y: Any, *, data: Any = None, **opts: Any) -> Any:
+    """Interactive 2-D kernel-density contours of two fields (``hv.Bivariate``) — #644 IBT-1.
+
+    Args:
+        x: x values, or a column name of ``data``.
+        y: y values (same length as ``x``), or a column name of ``data``.
+        data: Optional (Geo)DataFrame; when given, ``x``/``y`` may name its columns.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Bivariate`` density of ``y`` against ``x``.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Bivariate((column_or_array(data, x), column_or_array(data, y)))
+    return element.opts(**opts) if opts else element
+
+
+def area(x: Any, y: Any, **opts: Any) -> Any:
+    """Interactive filled area under an x–y series (``hv.Area``) — #644 IBT-1.
+
+    Args:
+        x: 1-D x coordinates.
+        y: 1-D y values, the same length as ``x``.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Area`` element.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Area((np.asarray(x), np.asarray(y)))
+    return element.opts(**opts) if opts else element
+
+
+def spread(x: Any, y: Any, yerr: Any, **opts: Any) -> Any:
+    """Interactive shaded ±band around an x–y line (``hv.Spread``) — an uncertainty envelope (#644 IBT-1).
+
+    Args:
+        x: 1-D x coordinates.
+        y: 1-D central values, the same length as ``x``.
+        yerr: 1-D half-band widths, the same length as ``x``.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Spread`` element.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Spread((np.asarray(x), np.asarray(y), np.asarray(yerr)))
+    return element.opts(**opts) if opts else element
+
+
+def errorbars(x: Any, y: Any, yerr: Any, **opts: Any) -> Any:
+    """Interactive error-bar whiskers on an x–y series (``hv.ErrorBars``) — #644 IBT-1.
+
+    Args:
+        x: 1-D x coordinates.
+        y: 1-D central values, the same length as ``x``.
+        yerr: 1-D half-whisker lengths, the same length as ``x``.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.ErrorBars`` element.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.ErrorBars((np.asarray(x), np.asarray(y), np.asarray(yerr)))
+    return element.opts(**opts) if opts else element
+
+
+def spikes(positions: Any, **opts: Any) -> Any:
+    """Interactive 1-D event marks / rug (``hv.Spikes``) — sample positions or breakpoints (#644 IBT-1).
+
+    Args:
+        positions: 1-D positions along the axis; non-finite values are dropped.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Spikes`` element.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Spikes(field_values(positions))
+    return element.opts(**opts) if opts else element
+
+
+def scatter_matrix(data: Any, *, c: str | None = None, **opts: Any) -> Any:
+    """Interactive scatter-plot matrix / SPLOM of a table's columns (``hv.GridMatrix``) — #644 IBT-2.
+
+    Pairwise scatters off-diagonal and per-column histograms on the diagonal. A (Geo)DataFrame's geometry
+    column is dropped so only the data columns are plotted; styling kwargs pass straight to ``hvplot``.
+
+    Args:
+        data: A (Geo)DataFrame (or any table hvplot accepts) of the columns to cross-plot.
+        c: Optional column to colour points by.
+        **opts: ``hvplot.scatter_matrix`` options (e.g. ``chart``, ``diagonal``, ``alpha``).
+
+    Returns:
+        An ``hv.GridMatrix`` of pairwise scatters.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hvplot = _require_hvplot()
+    return hvplot.scatter_matrix(_drop_geometry(data), c=c, **opts)
+
+
+def parallel_coordinates(
+    data: Any, class_column: str, *, cols: Any = None, **opts: Any
+) -> Any:
+    """Interactive parallel-coordinates plot of a table by class (``hv.Overlay``) — #644 IBT-2.
+
+    Args:
+        data: A (Geo)DataFrame (or any table hvplot accepts); its geometry column is dropped.
+        class_column: Column whose values colour and label each polyline.
+        cols: Optional subset/order of value columns to draw as axes; ``None`` uses all numeric columns.
+        **opts: ``hvplot.parallel_coordinates`` options (e.g. ``alpha``, ``width``, ``cmap``).
+
+    Returns:
+        An ``hv.Overlay`` of one polyline per row, coloured by ``class_column``.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hvplot = _require_hvplot()
+    return hvplot.parallel_coordinates(
+        _drop_geometry(data), class_column, cols=cols, **opts
+    )
+
+
+def andrews_curves(
+    data: Any, class_column: str, *, samples: int = 200, **opts: Any
+) -> Any:
+    """Interactive Andrews curves of a table by class (``hv.Overlay``) — #644 IBT-2.
+
+    Each row becomes a Fourier-series curve, so rows of the same class trace similar shapes.
+
+    Args:
+        data: A (Geo)DataFrame (or any table hvplot accepts); its geometry column is dropped.
+        class_column: Column whose values colour and label each curve.
+        samples: Number of points sampled along each curve.
+        **opts: ``hvplot.andrews_curves`` options (e.g. ``alpha``, ``width``, ``cmap``).
+
+    Returns:
+        An ``hv.Overlay`` of one curve per row, coloured by ``class_column``.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hvplot = _require_hvplot()
+    return hvplot.andrews_curves(
+        _drop_geometry(data), class_column, samples=samples, **opts
+    )
+
+
+def lag_plot(data: Any, *, lag: int = 1, **opts: Any) -> Any:
+    """Interactive lag plot of a 1-D series against its own lag (``hv.Scatter``) — #644 IBT-2.
+
+    Reveals autocorrelation/structure: a diagonal cloud means the series tracks itself ``lag`` steps back.
+
+    Args:
+        data: A 1-D series (a (Geo)DataFrame column or any sequence hvplot accepts).
+        lag: Number of steps to shift the series against itself.
+        **opts: ``hvplot.lag_plot`` options (e.g. ``size``, ``alpha``, ``width``).
+
+    Returns:
+        An ``hv.Scatter`` of ``y(t)`` against ``y(t - lag)``.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hvplot = _require_hvplot()
+    return hvplot.lag_plot(data, lag=lag, **opts)
+
+
+def sankey(edges: Any, **opts: Any) -> Any:
+    """Interactive Sankey flow diagram of weighted source -> target edges (``hv.Sankey``) — #644 IBT-10.
+
+    Args:
+        edges: The flow edges — a sequence of ``(source, target, value)`` tuples, or a DataFrame whose first
+            three columns are source, target and value.
+        **opts: HoloViews options applied to the element (e.g. ``label_position``, ``edge_color``, ``cmap``).
+
+    Returns:
+        An ``hv.Sankey`` of the weighted flows.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Sankey(edges)
+    return element.opts(**opts) if opts else element
+
+
+def chord(edges: Any, **opts: Any) -> Any:
+    """Interactive chord diagram of weighted relationships between nodes (``hv.Chord``) — #644 IBT-10.
+
+    Args:
+        edges: The relationships — a sequence of ``(source, target, value)`` tuples, or a DataFrame whose first
+            three columns are source, target and value.
+        **opts: HoloViews options applied to the element (e.g. ``node_color``, ``edge_color``, ``cmap``).
+
+    Returns:
+        An ``hv.Chord`` of the weighted relationships.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Chord(edges)
+    return element.opts(**opts) if opts else element
+
+
+def step(x: Any, y: Any, *, where: str = "mid", **opts: Any) -> Any:
+    """Interactive step line — a piecewise-constant x–y series (``hv.Curve``) — #644 IBT-23.
+
+    Args:
+        x: 1-D x coordinates.
+        y: 1-D y values, the same length as ``x``.
+        where: Where the step occurs relative to each point — ``"pre"``, ``"mid"`` or ``"post"``.
+        **opts: Further HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Curve`` drawn with ``steps-<where>`` interpolation.
+
+    Raises:
+        ValueError: when ``where`` is not ``"pre"``, ``"mid"`` or ``"post"``.
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    if where not in ("pre", "mid", "post"):
+        raise ValueError(f"where must be one of 'pre', 'mid', 'post', not {where!r}")
+    hv = _require_holoviews()
+    element = hv.Curve((np.asarray(x), np.asarray(y)))
+    return element.opts(interpolation=f"steps-{where}", **opts)
+
+
+def decimate(element: Any, *, max_samples: int = 5000, **opts: Any) -> Any:
+    """Decimate a dense point element for responsive pan/zoom (``hv.DynamicMap``) — #644 IBT-23.
+
+    Wraps a scatter/points element in HoloViews' ``decimate`` operation, which re-samples down to at most
+    ``max_samples`` points inside the current viewport on every zoom — so a million-point overlay stays
+    interactive. Compose it over another chart, e.g. ``decimate(scatter(x, y))``.
+
+    Args:
+        element: A HoloViews point-like element (e.g. from :func:`scatter`, or ``hv.Points``).
+        max_samples: Maximum number of points drawn within the viewport.
+        **opts: HoloViews options applied to the decimated element.
+
+    Returns:
+        An ``hv.DynamicMap`` that re-decimates ``element`` per viewport.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    _require_holoviews()
+    from holoviews.operation import decimate as _decimate
+
+    result = _decimate(element, max_samples=max_samples)
+    return result.opts(**opts) if opts else result
+
+
+def adjoined_histogram(element: Any, **opts: Any) -> Any:
+    """Adjoin marginal histogram(s) to a chart's axes (``hv.AdjointLayout``) — #644 IBT-23.
+
+    Attaches a distribution of the element's values alongside the main plot (the ``element.hist()`` product),
+    e.g. ``adjoined_histogram(scatter(x, y))``.
+
+    Args:
+        element: A HoloViews element to adjoin a histogram to (e.g. from :func:`scatter`).
+        **opts: Options forwarded to ``element.hist`` (e.g. ``num_bins``, ``dimension``).
+
+    Returns:
+        An ``hv.AdjointLayout`` of the element with its marginal histogram.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    _require_holoviews()
+    return element.hist(**opts)
+
+
+def categorical_aggregate2d(element: Any, **opts: Any) -> Any:
+    """Aggregate a 2-D categorical element onto a dense grid, filling gaps (``hv.Dataset``) — #644 IBT-23.
+
+    Wraps HoloViews' ``categorical_aggregate2d`` operation: given an element with two categorical key
+    dimensions and one value dimension (e.g. ``hv.HeatMap``), it returns the regular grid of aggregated
+    values with missing category pairs made explicit — the tidy input a heatmap render expects.
+
+    Args:
+        element: A HoloViews element with two categorical kdims and a value vdim (e.g. ``hv.HeatMap``).
+        **opts: Options forwarded to the ``categorical_aggregate2d`` operation.
+
+    Returns:
+        An ``hv.Dataset`` on the regular categorical grid.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    _require_holoviews()
+    from holoviews.operation import categorical_aggregate2d as _cat_agg2d
+
+    return _cat_agg2d(element, **opts)
+
+
+def waterfall(x: Any, heights: Any, **opts: Any) -> Any:
+    """Interactive waterfall chart of running cumulative contributions (``hv.Waterfall``) — #644 IBT-24.
+
+    Each bar starts where the previous one ended, so signed contributions sum visually to a total.
+
+    Args:
+        x: 1-D bar positions / categories.
+        heights: Signed contribution per category, the same length as ``x``.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Waterfall`` element.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Waterfall((list(x), np.asarray(heights)))
+    return element.opts(**opts) if opts else element
+
+
+def slope(gradient: float, intercept: float, **opts: Any) -> Any:
+    """Interactive infinite reference line from a gradient and intercept (``hv.Slope``) — #644 IBT-24.
+
+    Draws ``y = gradient * x + intercept`` across the whole axis range — a trend/reference line to overlay on
+    another chart, e.g. ``scatter(x, y) * slope(m, b)``.
+
+    Args:
+        gradient: The line's slope.
+        intercept: The line's y-intercept.
+        **opts: HoloViews options applied to the element (e.g. ``color``, ``line_dash``).
+
+    Returns:
+        An ``hv.Slope`` element.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Slope(gradient, intercept)
+    return element.opts(**opts) if opts else element
+
+
+def ohlc(data: Any, **opts: Any) -> Any:
+    """Interactive open-high-low-close candlestick chart (``hv.Overlay``) — #644 IBT-24.
+
+    Args:
+        data: A DataFrame with ``open``/``high``/``low``/``close`` columns (typically a datetime index).
+        **opts: ``hvplot.ohlc`` options (e.g. ``pos_color``, ``neg_color``, ``bar_width``).
+
+    Returns:
+        An ``hv.Overlay`` of the candlestick segments and bars.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    _require_hvplot()  # registers the ``.hvplot`` accessor on ``data``
+    return data.hvplot.ohlc(**opts)
+
+
+def dendrogram(element: Any, **opts: Any) -> Any:
+    """Adjoin hierarchical-clustering dendrogram(s) to a chart (``hv.AdjointLayout``) — #644 IBT-24.
+
+    Wraps HoloViews' ``dendrogram`` operation: it clusters along the requested dimension(s) of ``element``
+    (e.g. an ``hv.HeatMap``) and adjoins the resulting tree to the matching axis. Pass the operation's
+    ``adjoint_dims`` and ``main_dim`` through ``**opts``.
+
+    Args:
+        element: A HoloViews element to cluster and adjoin a dendrogram to (e.g. ``hv.HeatMap``).
+        **opts: Options forwarded to the ``dendrogram`` operation — notably ``adjoint_dims`` and ``main_dim``.
+
+    Returns:
+        An ``hv.AdjointLayout`` of ``element`` with its dendrogram adjoined.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    _require_holoviews()
+    from holoviews.operation import dendrogram as _dendrogram
+
+    return _dendrogram(element, **opts)

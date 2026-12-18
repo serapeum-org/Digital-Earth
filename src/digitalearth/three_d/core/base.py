@@ -2233,6 +2233,80 @@ class Scene3DBase:
         )
         return float(min(xs)), float(min(ys)), float(max(xs)), float(max(ys))
 
+    def set_bounds(self, bounds: Any = None, *, padding: float = 0.0) -> Self:
+        """Frame the camera on a box, or fit it to the data — the Core contract's framing method.
+
+        The tier already frames through :meth:`domain` (a named region or a box in a given CRS); this adopts the
+        Core name every tier shares, so one framing call means the same thing everywhere. The vertical range of
+        whatever is drawn is kept, so the relief is not flattened out of frame — the same way :meth:`domain`
+        frames.
+
+        Args:
+            bounds: A :class:`~digitalearth.base.spec.bounds.Bounds` in any CRS — reprojected into the scene's
+                display CRS — or a bare ``(west, south, east, north)`` sequence taken to be in the display CRS
+                already (bbox order, as the interactive and web tiers' ``set_bounds`` take it). ``None`` (the
+                default) fits the camera to the data.
+            padding: Breathing room around a named box, as a fraction of its own span — ``0.05`` leaves a 5%
+                margin on every side. Units are this tier's: a scene is framed in data coordinates, so a
+                proportion of the span is the padding that means something. Applies when ``bounds`` is a box;
+                the ``None`` fit-to-data path uses PyVista's own framing.
+
+        Returns:
+            This scene, so it chains with the builders.
+
+        Raises:
+            ValueError: when ``bounds`` is a sequence that does not hold exactly four numbers.
+
+        Examples:
+            - Draw a field, then frame the view on a box:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> scene.set_bounds([0.0, 0.0, 5.0, 5.0]) is scene
+                True
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            domain: the same framing by a named region, or a box in a named CRS.
+        """
+        if bounds is None:
+            return self.reset_camera()
+        from digitalearth.base.spec.bounds import Bounds
+
+        if isinstance(bounds, Bounds):
+            west, south, east, north = bounds.as_bbox()
+            box = self._domain_bounds(west, south, east, north, bounds.crs)
+        else:
+            values = list(bounds)
+            if len(values) != 4:
+                raise ValueError(
+                    "set_bounds() needs a Bounds or a (west, south, east, north) box; "
+                    f"got {len(values)} values"
+                )
+            box = (
+                float(values[0]),
+                float(values[1]),
+                float(values[2]),
+                float(values[3]),
+            )
+        xmin, ymin, xmax, ymax = box
+        if padding:
+            dx = (xmax - xmin) * padding
+            dy = (ymax - ymin) * padding
+            xmin, ymin, xmax, ymax = xmin - dx, ymin - dy, xmax + dx, ymax + dy
+        existing = self._plotter.bounds if self._plotter is not None else None
+        zmin, zmax = (
+            (float(existing[4]), float(existing[5])) if existing else (0.0, 0.0)
+        )
+        self.plotter.reset_camera(bounds=(xmin, xmax, ymin, ymax, zmin, zmax))
+        self.camera = self._live_camera()
+        return self
+
     def screenshot(self, path: Destination | None = None, **kwargs: Any) -> np.ndarray:
         """Render the scene off-screen and return the RGB image (optionally writing it to ``path``).
 
@@ -2708,8 +2782,9 @@ class Scene3DBase:
             json.dumps(decoration)
         except TypeError as error:
             raise ValueError(
-                f"save_bundle(): the scene's decoration is not JSON-serialisable ({error}); a keyword passed "
-                "to axes()/orientation_axes() holds a value a bundle cannot store — remove it before bundling"
+                f"save_bundle(): the scene's decoration is not JSON-serialisable ({error}); a decoration value "
+                "a bundle cannot store — a keyword passed to axes()/orientation_axes(), a chart() figure, or an "
+                "in-memory environment() texture (array) — must be removed before bundling"
             ) from error
         from digitalearth.three_d.app.bundle import write_bundle
 

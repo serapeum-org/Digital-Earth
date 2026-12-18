@@ -93,6 +93,24 @@ def fake_widget():
     return _RecordingWidget()
 
 
+def _slider_of(composite):
+    """Return the ``SelectionSlider`` inside a temporal composite.
+
+    Since WBT-5 the composite is ``VBox([HBox([play, slider]), map])`` — a Play button sits beside the slider
+    in a bar above the map — so the slider is the second child of the first (the bar), not the first child of
+    the composite.
+
+    Args:
+        composite: The ``VBox`` ``_wrap_temporal`` / ``render`` returns.
+
+    Returns:
+        The ``ipywidgets.SelectionSlider`` driving the steps.
+    """
+    bar, _map = composite.children
+    _play, slider = bar.children
+    return slider
+
+
 def test_temporal_times_empty_without_slider():
     assert WebMap()._temporal_times() == []
 
@@ -121,7 +139,7 @@ class TestTimeSliderNeedsEngine:
             WebMap().timeslider(timed_polygons, kdim="time", column="pop").render()
         )
         assert isinstance(composite, ipywidgets.VBox)
-        slider, _map = composite.children
+        slider = _slider_of(composite)
         assert isinstance(slider, ipywidgets.SelectionSlider)
         assert len(slider.options) == 3, "one slider stop per distinct time step"
 
@@ -984,9 +1002,14 @@ class TestWrapTemporal:
         assert isinstance(composite, ipywidgets.VBox), (
             f"expected a VBox, got {type(composite).__name__}"
         )
-        slider, mapped = composite.children
+        bar, mapped = composite.children
+        assert isinstance(bar, ipywidgets.HBox), (
+            "the first child is the play+slider bar (WBT-5)"
+        )
+        play, slider = bar.children
+        assert isinstance(play, ipywidgets.Play), "the bar leads with the Play button"
         assert isinstance(slider, ipywidgets.SelectionSlider), (
-            "the first child must be the slider"
+            "the bar holds the slider beside the Play button"
         )
         assert mapped is fake_widget, "the second child must be the map widget itself"
 
@@ -996,7 +1019,7 @@ class TestWrapTemporal:
         Test scenario:
             A reader of the notebook has to know which attribute the slider scrubs.
         """
-        slider, _ = configured._wrap_temporal(fake_widget).children
+        slider = _slider_of(configured._wrap_temporal(fake_widget))
         assert slider.description == "time", (
             f"expected the kdim as label, got {slider.description!r}"
         )
@@ -1028,7 +1051,7 @@ class TestWrapTemporal:
             Setting ``slider.value`` fires the ``value`` observer, which toggles exactly the outgoing and
             incoming step layers — the same mechanism the raster stack uses.
         """
-        slider, _ = configured._wrap_temporal(fake_widget).children
+        slider = _slider_of(configured._wrap_temporal(fake_widget))
         fake_widget.visibility.clear()
         slider.value = 2020
         assert fake_widget.visibility == [("step-0", False), ("step-2", True)], (
@@ -1062,7 +1085,7 @@ class TestWrapTemporal:
             This is the "swaps the active source" behaviour recipe W6 specifies. Toggling all N layers
             would send O(stack) widget messages per slider step.
         """
-        slider, _ = configured_stack._wrap_temporal(fake_widget).children
+        slider = _slider_of(configured_stack._wrap_temporal(fake_widget))
         fake_widget.visibility.clear()
         slider.value = 2
         assert fake_widget.visibility == [("img-0", False), ("img-2", True)], (
@@ -1077,7 +1100,7 @@ class TestWrapTemporal:
         Test scenario:
             A stale cursor would hide the wrong layer on the second move and leave two frames visible.
         """
-        slider, _ = configured_stack._wrap_temporal(fake_widget).children
+        slider = _slider_of(configured_stack._wrap_temporal(fake_widget))
         slider.value = 2
         fake_widget.visibility.clear()
         slider.value = 1

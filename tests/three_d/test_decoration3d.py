@@ -364,6 +364,8 @@ class TestTheSurfaceExists:
         assert _decoration_names(Scene3D) == [
             "axes",
             "orientation_axes",
+            "origin_axes",
+            "set_bounds",
             "set_title",
             "text",
         ], f"the 3-D tier's decoration surface is {_decoration_names(Scene3D)}"

@@ -880,6 +880,11 @@ class WebMapBase:
         #: each carry ``layer_ids`` (one per step) plus ``kdim`` and ``times``. ``mode`` is kept because
         #: only ``"raster"`` is renderable to animation frames (``_temporal_frames``).
         self._temporal: dict | None = None
+        #: The basemap-picker request (WBT-9), set by
+        #: :meth:`~digitalearth.web.decoration.decoration.DecorationMixin.basemap_picker`: ``providers`` and
+        #: ``position``. ``None`` when no picker was added. Live-kernel only — the dropdown drives the live
+        #: widget through ``add_call("setStyle", ...)`` and does not survive ``to_html``.
+        self._basemap_picker: dict | None = None
         #: The bare ``MapWidget`` :meth:`render` built last — the one on screen after ``show()`` or a notebook
         #: repr — kept so :meth:`~digitalearth.web.decoration.decoration.DecorationMixin.drawn_features` can read what the
         #: user drew on it. ``None`` until the map is first rendered; :meth:`save` builds its own and leaves this.
@@ -2155,6 +2160,148 @@ class WebMapBase:
         """
         self._require_layer(layer_id)
         return self._layer_tree.get(layer_id)
+
+    def restyle(self, layer_id: str, **paint: Any) -> Self:
+        """Re-colour or re-size a drawn layer in place, by id (WBT-1).
+
+        The named MapLibre paint properties are merged onto the layer's recorded style and the figure is
+        redrawn, so the change round-trips to a saved page exactly as a hidden layer does — this tier redraws
+        from the description rather than mutating the live widget. Only the properties named change; the rest
+        of the layer's paint is kept. Keyword names use ``_`` where MapLibre uses ``-`` (``circle_opacity`` →
+        ``circle-opacity``), the same spelling the builders translate from.
+
+        Args:
+            layer_id: The layer to re-style.
+            **paint: MapLibre paint properties to set — e.g. ``circle_opacity=0.5``, ``fill_color="#f00"``.
+                Each replaces that one property; the others on the layer are untouched.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            KeyError: if no layer has that id, naming the ids that do.
+
+        Examples:
+            - Recolour a point layer; the new paint is on its description and the rest is kept:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> pts = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> m = WebMap().points(pts, name="obs").restyle("obs", circle_opacity=0.25)
+                >>> m.get_layer("obs").symbology.props["paint"]["circle-opacity"]
+                0.25
+
+                ```
+        """
+        self._require_layer(layer_id)
+        layer = self.get_layer(layer_id)
+        merged_paint = dict(layer.symbology.props.get("paint") or {})
+        merged_paint.update(
+            {key.replace("_", "-"): value for key, value in paint.items()}
+        )
+        restyled = replace_fields(
+            layer, symbology=layer.symbology.with_props(paint=merged_paint)
+        )
+        self._change(self._figure_with(self._layer_tree.replace(restyled)))
+        return self
+
+    def filter(self, layer_id: str, expression: Any) -> Self:
+        """Filter a drawn layer's features by a MapLibre expression, by id (WBT-1).
+
+        The expression is recorded on the layer and the figure redrawn, so it reaches the live widget and a
+        saved page alike. It is **applied by the vector drawers** — ``points`` / ``lines`` / ``polygons`` /
+        ``choropleth`` / ``labels`` / the contour kinds, and MVT ``vector_tiles`` — which pass it to the
+        MapLibre layer. The other kinds (``heatmap``, ``clusters``, the deck overlays, ``extrusion``, ``mesh``)
+        record it but do not draw it, so a filter on one of those is a no-op today. Pass a MapLibre JSON
+        expression — ``["==", ["get", "class"], "road"]`` — stored as nested tuples and written back as a list
+        by ``to_dict``; ``None`` clears the filter.
+
+        Args:
+            layer_id: The layer to filter.
+            expression: A MapLibre filter expression as a list (the only form MapLibre reads), or ``None`` to
+                clear it. A SQL-like string — the form the static / interactive tiers accept — is refused
+                here, because MapLibre cannot read it.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            KeyError: if no layer has that id, naming the ids that do.
+            ValueError: if `expression` is neither ``None`` nor a list/tuple — refused at the call rather than
+                deferred to an opaque engine error when the figure is drawn.
+
+        Examples:
+            - A filter is recorded on the layer (stored as nested tuples):
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> pts = gpd.GeoDataFrame({"k": ["a"]}, geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> m = WebMap().points(pts, name="obs").filter("obs", ["==", ["get", "k"], "a"])
+                >>> m.get_layer("obs").filter
+                ('==', ('get', 'k'), 'a')
+
+                ```
+        """
+        self._require_layer(layer_id)
+        if expression is not None and not isinstance(expression, (list, tuple)):
+            raise ValueError(
+                f"filter() takes a MapLibre JSON expression (a list), e.g. ['==', ['get', 'class'], 'road'], "
+                f"or None to clear it; got {type(expression).__name__}. A SQL-like string filter is a static / "
+                f"interactive-tier form MapLibre cannot read."
+            )
+        layer = self.get_layer(layer_id)
+        filtered = replace_fields(layer, filter=expression)
+        self._change(self._figure_with(self._layer_tree.replace(filtered)))
+        return self
+
+    def set_data(self, layer_id: str, data: Any) -> Self:
+        """Replace the data a drawn layer reads, by id (WBT-1).
+
+        The layer keeps its id, kind and style; only the features it draws change. The new data is referenced
+        the way a builder references its own — a path or URL records as itself (and the figure stays savable),
+        an in-memory GeoDataFrame / ``FeatureCollection`` records as an ``object:`` reference (and, like any
+        in-memory source, cannot be written to a page). The figure is then redrawn through ``_change``.
+
+        Args:
+            layer_id: The layer whose data to replace.
+            data: A pyramids ``FeatureCollection`` / ``Dataset`` or GeoDataFrame, or a path / URL to one —
+                whatever the layer's builder accepts.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            KeyError: if no layer has that id, naming the ids that do.
+            ValueError: if the layer draws from no data source (a graticule, a tile basemap), so there is no
+                source to replace.
+
+        Examples:
+            - Swap a point layer's features; the layer keeps its id and source:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> one = gpd.GeoDataFrame(geometry=[Point(0, 0)], crs=4326)
+                >>> two = gpd.GeoDataFrame(geometry=[Point(1, 1)], crs=4326)
+                >>> WebMap().points(one, name="obs").set_data("obs", two).get_layer("obs").source_id
+                'obs'
+
+                ```
+        """
+        self._require_layer(layer_id)
+        layer = self.get_layer(layer_id)
+        if layer.source_id is None:
+            raise ValueError(
+                f"layer {layer_id!r} draws from no data source, so there is nothing to replace; set_data "
+                f"applies to a data layer such as points / polygons / field"
+            )
+        self._sources[layer.source_id] = DataRef.of(
+            data, name=f"{self._objects_ns}:{layer.source_id}"
+        )
+        self._change(self._figure_with(self._layer_tree))
+        return self
 
     def colorbar(
         self,
@@ -3657,10 +3804,15 @@ class WebMapBase:
         # directory, so a tiled reference is expressed relative to it — not as an absolute path (#628, review M1).
         widget = self._build_map_widget(base_dir=".")
         self._widget = widget
+        result: Any = widget
         wrap = getattr(self, "_wrap_temporal", None)
         if wrap is not None and self._temporal is not None:
-            return wrap(widget)
-        return widget
+            result = wrap(widget)
+        # WBT-9: a basemap picker wraps the result (outermost) and drives the bare widget held above.
+        pick = getattr(self, "_wrap_basemap_picker", None)
+        if pick is not None and self._basemap_picker is not None:
+            result = pick(result)
+        return result
 
     def save(
         self,
