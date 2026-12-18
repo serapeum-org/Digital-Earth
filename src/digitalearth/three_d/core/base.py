@@ -2782,8 +2782,9 @@ class Scene3DBase:
             json.dumps(decoration)
         except TypeError as error:
             raise ValueError(
-                f"save_bundle(): the scene's decoration is not JSON-serialisable ({error}); a keyword passed "
-                "to axes()/orientation_axes() holds a value a bundle cannot store — remove it before bundling"
+                f"save_bundle(): the scene's decoration is not JSON-serialisable ({error}); a decoration value "
+                "a bundle cannot store — a keyword passed to axes()/orientation_axes(), a chart() figure, or an "
+                "in-memory environment() texture (array) — must be removed before bundling"
             ) from error
         from digitalearth.three_d.app.bundle import write_bundle
 

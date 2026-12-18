@@ -108,3 +108,22 @@ class TestChart:
         scene.chart(_figure())
         scene.chart(None)
         assert _chart_count(scene) == 0, "chart(None) left the chart embedded"
+
+
+def test_save_bundle_refuses_a_chart_and_names_the_decoration(tmp_path):
+    """A chart holds a matplotlib figure, so a scene carrying one cannot bundle — and the message says so.
+
+    Args:
+        tmp_path: The pytest temporary directory.
+
+    Test scenario:
+        The chart figure is not JSON-serialisable, so `save_bundle` hits the decoration guard (a layerless scene
+        so no earlier in-memory-source guard fires first) and refuses with the decoration-serialisation message.
+    """
+    scene = Scene3D(off_screen=True)
+    scene.chart(_figure())
+    try:
+        with pytest.raises(ValueError, match="decoration is not JSON-serialisable"):
+            scene.save_bundle(str(tmp_path / "scene.zip"))
+    finally:
+        scene.close()
