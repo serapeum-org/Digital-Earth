@@ -1344,9 +1344,9 @@ def _apply_environment(plotter: Any, spec: dict[str, Any] | None) -> None:
     """Drape the scene's environment map on the plotter, turning image-based lighting on.
 
     The environment is drawn view state like the sun: re-applied to whichever plotter the scene is dressed with.
-    The texture is read through the tier's own image-I/O path (:func:`~digitalearth.three_d.builders.terrain._as_texture`),
-    not GIS, and built once per ``spec`` — a redraw with the same spec is a no-op, a fresh ``environment()`` call
-    is a new spec and re-applies.
+    The texture is read through the tier's own image-I/O path
+    (:func:`~digitalearth.three_d.builders.terrain._as_texture`), not GIS, and built once per ``spec`` — a redraw
+    with the same spec is a no-op, a fresh ``environment()`` call is a new spec and re-applies.
 
     Args:
         plotter: The plotter to drape on.

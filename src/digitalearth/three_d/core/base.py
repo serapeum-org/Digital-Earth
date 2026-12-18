@@ -2246,9 +2246,10 @@ class Scene3DBase:
                 display CRS — or a bare ``(west, south, east, north)`` sequence taken to be in the display CRS
                 already (bbox order, as the interactive and web tiers' ``set_bounds`` take it). ``None`` (the
                 default) fits the camera to the data.
-            padding: Breathing room around the framed box, as a fraction of its own span — ``0.05`` leaves a 5%
+            padding: Breathing room around a named box, as a fraction of its own span — ``0.05`` leaves a 5%
                 margin on every side. Units are this tier's: a scene is framed in data coordinates, so a
-                proportion of the span is the padding that means something.
+                proportion of the span is the padding that means something. Applies when ``bounds`` is a box;
+                the ``None`` fit-to-data path uses PyVista's own framing.
 
         Returns:
             This scene, so it chains with the builders.
