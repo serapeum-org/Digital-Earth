@@ -37,6 +37,10 @@ class TestLazyImport:
             "lag_plot",
             "sankey",
             "chord",
+            "step",
+            "decimate",
+            "adjoined_histogram",
+            "categorical_aggregate2d",
         ):
             assert hasattr(icharts, name), f"interactive.charts.{name} should exist"
 
@@ -219,3 +223,34 @@ class TestInteractiveCharts:
         assert isinstance(
             icharts.chord([("A", "B", 5), ("B", "C", 3), ("A", "C", 2)]), hv.Chord
         )
+
+    def test_step(self):
+        import holoviews as hv
+
+        assert isinstance(icharts.step([0, 1, 2, 3], [0, 1, 0, 2]), hv.Curve)
+
+    def test_decimate(self):
+        import holoviews as hv
+
+        pts = hv.Points([(float(i), float(i)) for i in range(5000)])
+        assert isinstance(icharts.decimate(pts, max_samples=1000), hv.DynamicMap)
+
+    def test_adjoined_histogram(self):
+        import holoviews as hv
+
+        adj = icharts.adjoined_histogram(icharts.scatter([1, 2, 3], [4, 5, 6]))
+        assert isinstance(adj, hv.AdjointLayout)
+
+    def test_categorical_aggregate2d(self):
+        import holoviews as hv
+
+        pd = pytest.importorskip("pandas")
+        df = pd.DataFrame(
+            {
+                "x": ["a", "b", "a", "b"],
+                "y": ["p", "p", "q", "q"],
+                "z": [1.0, 2.0, 3.0, 4.0],
+            }
+        )
+        out = icharts.categorical_aggregate2d(hv.HeatMap(df, ["x", "y"], "z"))
+        assert isinstance(out, hv.Dataset)

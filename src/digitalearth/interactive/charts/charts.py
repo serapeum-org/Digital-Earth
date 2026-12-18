@@ -43,6 +43,10 @@ __all__ = [
     "lag_plot",
     "sankey",
     "chord",
+    "step",
+    "decimate",
+    "adjoined_histogram",
+    "categorical_aggregate2d",
 ]
 
 _INSTALL_HINT = (
@@ -524,3 +528,91 @@ def chord(edges: Any, **opts: Any) -> Any:
     hv = _require_holoviews()
     element = hv.Chord(edges)
     return element.opts(**opts) if opts else element
+
+
+def step(x: Any, y: Any, *, where: str = "mid", **opts: Any) -> Any:
+    """Interactive step line — a piecewise-constant x–y series (``hv.Curve``) — #644 IBT-23.
+
+    Args:
+        x: 1-D x coordinates.
+        y: 1-D y values, the same length as ``x``.
+        where: Where the step occurs relative to each point — ``"pre"``, ``"mid"`` or ``"post"``.
+        **opts: Further HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Curve`` drawn with ``steps-<where>`` interpolation.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Curve((np.asarray(x), np.asarray(y)))
+    return element.opts(interpolation=f"steps-{where}", **opts)
+
+
+def decimate(element: Any, *, max_samples: int = 5000, **opts: Any) -> Any:
+    """Decimate a dense point element for responsive pan/zoom (``hv.DynamicMap``) — #644 IBT-23.
+
+    Wraps a scatter/points element in HoloViews' ``decimate`` operation, which re-samples down to at most
+    ``max_samples`` points inside the current viewport on every zoom — so a million-point overlay stays
+    interactive. Compose it over another chart, e.g. ``decimate(scatter(x, y))``.
+
+    Args:
+        element: A HoloViews point-like element (e.g. from :func:`scatter`, or ``hv.Points``).
+        max_samples: Maximum number of points drawn within the viewport.
+        **opts: HoloViews options applied to the decimated element.
+
+    Returns:
+        An ``hv.DynamicMap`` that re-decimates ``element`` per viewport.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    _require_holoviews()
+    from holoviews.operation import decimate as _decimate
+
+    result = _decimate(element, max_samples=max_samples)
+    return result.opts(**opts) if opts else result
+
+
+def adjoined_histogram(element: Any, **opts: Any) -> Any:
+    """Adjoin marginal histogram(s) to a chart's axes (``hv.AdjointLayout``) — #644 IBT-23.
+
+    Attaches a distribution of the element's values alongside the main plot (the ``element.hist()`` product),
+    e.g. ``adjoined_histogram(scatter(x, y))``.
+
+    Args:
+        element: A HoloViews element to adjoin a histogram to (e.g. from :func:`scatter`).
+        **opts: Options forwarded to ``element.hist`` (e.g. ``num_bins``, ``dimension``).
+
+    Returns:
+        An ``hv.AdjointLayout`` of the element with its marginal histogram.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    _require_holoviews()
+    return element.hist(**opts)
+
+
+def categorical_aggregate2d(element: Any, **opts: Any) -> Any:
+    """Aggregate a 2-D categorical element onto a dense grid, filling gaps (``hv.Dataset``) — #644 IBT-23.
+
+    Wraps HoloViews' ``categorical_aggregate2d`` operation: given an element with two categorical key
+    dimensions and one value dimension (e.g. ``hv.HeatMap``), it returns the regular grid of aggregated
+    values with missing category pairs made explicit — the tidy input a heatmap render expects.
+
+    Args:
+        element: A HoloViews element with two categorical kdims and a value vdim (e.g. ``hv.HeatMap``).
+        **opts: Options forwarded to the ``categorical_aggregate2d`` operation.
+
+    Returns:
+        An ``hv.Dataset`` on the regular categorical grid.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    _require_holoviews()
+    from holoviews.operation import categorical_aggregate2d as _cat_agg2d
+
+    return _cat_agg2d(element, **opts)
