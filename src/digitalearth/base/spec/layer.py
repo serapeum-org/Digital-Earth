@@ -332,7 +332,7 @@ class LayerSpec:
     label: str | None = None
     group: str | None = None
     band: str | None = None
-    filter: str | None = None
+    filter: str | list[Any] | tuple[Any, ...] | None = None
 
     def __post_init__(self) -> None:
         """Refuse a layer that could not be addressed, looked up or drawn.

@@ -87,6 +87,54 @@ def frames(tmp_path):
     return paths
 
 
+def _descendants(widget):
+    """Yield ``widget`` and every widget nested in its ``children`` (depth-first).
+
+    Args:
+        widget: An ``ipywidgets`` widget, possibly a container.
+
+    Yields:
+        Each widget in the tree, including the root.
+    """
+    yield widget
+    for child in getattr(widget, "children", ()) or ():
+        yield from _descendants(child)
+
+
+class TestThePlayButton:
+    """WBT-5: the time-slider composite carries a Play that steps the slider."""
+
+    def test_the_composite_carries_one_play_over_the_step_range(self, raster_stack):
+        """The temporal composite holds a single Play whose range spans the steps.
+
+        Args:
+            raster_stack: The 3-member collection fixture.
+        """
+        import ipywidgets
+
+        composite = WebMap().basemap().timeslider(raster_stack).render()
+        widgets = list(_descendants(composite))
+        plays = [w for w in widgets if isinstance(w, ipywidgets.Play)]
+        sliders = [w for w in widgets if isinstance(w, ipywidgets.SelectionSlider)]
+        assert len(sliders) == 1
+        assert len(plays) == 1
+        assert plays[0].min == 0
+
+    def test_the_play_spans_exactly_the_three_steps(self, raster_stack):
+        """A 3-step stack gives a Play addressing indices 0..2.
+
+        Args:
+            raster_stack: The 3-member collection fixture.
+        """
+        import ipywidgets
+
+        composite = WebMap().basemap().timeslider(raster_stack).render()
+        play = next(
+            w for w in _descendants(composite) if isinstance(w, ipywidgets.Play)
+        )
+        assert play.max == 2
+
+
 class TestTheGifEncoder:
     """Pillow arrives with matplotlib, so an animation needs no dependency the tier lacks."""
 
