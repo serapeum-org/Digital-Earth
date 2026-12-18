@@ -41,6 +41,10 @@ class TestLazyImport:
             "decimate",
             "adjoined_histogram",
             "categorical_aggregate2d",
+            "waterfall",
+            "slope",
+            "ohlc",
+            "dendrogram",
         ):
             assert hasattr(icharts, name), f"interactive.charts.{name} should exist"
 
@@ -254,3 +258,42 @@ class TestInteractiveCharts:
         )
         out = icharts.categorical_aggregate2d(hv.HeatMap(df, ["x", "y"], "z"))
         assert isinstance(out, hv.Dataset)
+
+    def test_waterfall(self):
+        import holoviews as hv
+
+        assert isinstance(
+            icharts.waterfall(["a", "b", "c"], [10.0, -3.0, 5.0]), hv.Waterfall
+        )
+
+    def test_slope(self):
+        import holoviews as hv
+
+        assert isinstance(icharts.slope(2.0, 1.0), hv.Slope)
+
+    def test_ohlc(self):
+        import holoviews as hv
+
+        pd = pytest.importorskip("pandas")
+        df = pd.DataFrame(
+            {
+                "open": [1.0, 2.0],
+                "high": [2.0, 3.0],
+                "low": [0.5, 1.5],
+                "close": [1.5, 2.5],
+            },
+            index=pd.date_range("2020", periods=2),
+        )
+        assert isinstance(icharts.ohlc(df), hv.Overlay)
+
+    def test_dendrogram(self):
+        import holoviews as hv
+
+        pd = pytest.importorskip("pandas")
+        data = pd.DataFrame(
+            np.random.default_rng(0).normal(size=(6, 3)), columns=["a", "b", "c"]
+        )
+        data["lbl"] = list("pqrstu")
+        heatmap = hv.HeatMap(data.melt(id_vars="lbl"), ["variable", "lbl"], "value")
+        out = icharts.dendrogram(heatmap, adjoint_dims=["lbl"], main_dim="value")
+        assert isinstance(out, hv.AdjointLayout)

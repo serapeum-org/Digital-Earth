@@ -47,6 +47,10 @@ __all__ = [
     "decimate",
     "adjoined_histogram",
     "categorical_aggregate2d",
+    "waterfall",
+    "slope",
+    "ohlc",
+    "dendrogram",
 ]
 
 _INSTALL_HINT = (
@@ -616,3 +620,86 @@ def categorical_aggregate2d(element: Any, **opts: Any) -> Any:
     from holoviews.operation import categorical_aggregate2d as _cat_agg2d
 
     return _cat_agg2d(element, **opts)
+
+
+def waterfall(x: Any, heights: Any, **opts: Any) -> Any:
+    """Interactive waterfall chart of running cumulative contributions (``hv.Waterfall``) — #644 IBT-24.
+
+    Each bar starts where the previous one ended, so signed contributions sum visually to a total.
+
+    Args:
+        x: 1-D bar positions / categories.
+        heights: Signed contribution per category, the same length as ``x``.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Waterfall`` element.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Waterfall((list(x), np.asarray(heights)))
+    return element.opts(**opts) if opts else element
+
+
+def slope(gradient: float, intercept: float, **opts: Any) -> Any:
+    """Interactive infinite reference line from a gradient and intercept (``hv.Slope``) — #644 IBT-24.
+
+    Draws ``y = gradient * x + intercept`` across the whole axis range — a trend/reference line to overlay on
+    another chart, e.g. ``scatter(x, y) * slope(m, b)``.
+
+    Args:
+        gradient: The line's slope.
+        intercept: The line's y-intercept.
+        **opts: HoloViews options applied to the element (e.g. ``color``, ``line_dash``).
+
+    Returns:
+        An ``hv.Slope`` element.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Slope(gradient, intercept)
+    return element.opts(**opts) if opts else element
+
+
+def ohlc(data: Any, **opts: Any) -> Any:
+    """Interactive open-high-low-close candlestick chart (``hv.Overlay``) — #644 IBT-24.
+
+    Args:
+        data: A DataFrame with ``open``/``high``/``low``/``close`` columns (typically a datetime index).
+        **opts: ``hvplot.ohlc`` options (e.g. ``pos_color``, ``neg_color``, ``bar_width``).
+
+    Returns:
+        An ``hv.Overlay`` of the candlestick segments and bars.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    _require_hvplot()  # registers the ``.hvplot`` accessor on ``data``
+    return data.hvplot.ohlc(**opts)
+
+
+def dendrogram(element: Any, **opts: Any) -> Any:
+    """Adjoin hierarchical-clustering dendrogram(s) to a chart (``hv.AdjointLayout``) — #644 IBT-24.
+
+    Wraps HoloViews' ``dendrogram`` operation: it clusters along the requested dimension(s) of ``element``
+    (e.g. an ``hv.HeatMap``) and adjoins the resulting tree to the matching axis. Pass the operation's
+    ``adjoint_dims`` and ``main_dim`` through ``**opts``.
+
+    Args:
+        element: A HoloViews element to cluster and adjoin a dendrogram to (e.g. ``hv.HeatMap``).
+        **opts: Options forwarded to the ``dendrogram`` operation — notably ``adjoint_dims`` and ``main_dim``.
+
+    Returns:
+        An ``hv.AdjointLayout`` of ``element`` with its dendrogram adjoined.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    _require_holoviews()
+    from holoviews.operation import dendrogram as _dendrogram
+
+    return _dendrogram(element, **opts)
