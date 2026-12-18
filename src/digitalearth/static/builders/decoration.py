@@ -2350,6 +2350,13 @@ _LOCATION_TO_ANCHOR = {
 }
 
 
+#: The inverse of :data:`_LOCATION_TO_ANCHOR`: a furniture anchor -> the cleopatra ``location`` that draws there,
+#: so an explicit ``anchor=`` positions the furniture as well as recording the corner (L1).
+_ANCHOR_TO_LOCATION = {
+    anchor: location for location, anchor in _LOCATION_TO_ANCHOR.items()
+}
+
+
 def _anchor_from_location(location: Any) -> str | None:
     """Return the furniture anchor matching a cleopatra ``location``, or ``None`` to take the registered default.
 
@@ -2364,6 +2371,30 @@ def _anchor_from_location(location: Any) -> str | None:
     if location is None:
         return None
     return _LOCATION_TO_ANCHOR.get(location)
+
+
+def _located_spec(spec: dict[str, Any], anchor: str | None) -> dict[str, Any]:
+    """Return ``spec`` with a cleopatra ``location`` derived from ``anchor`` when it carries none.
+
+    So an explicit ``anchor=`` moves the drawn furniture, not only the recorded corner: when the caller passes an
+    ``anchor`` a cleopatra corner maps to and gives no ``location`` of their own, the matching ``location`` is
+    injected. A ``location`` the caller passed wins and is left untouched; an ``anchor`` outside the four corners
+    maps to nothing and is left for ``Furniture`` to refuse.
+
+    Args:
+        spec: The presentation keywords headed for cleopatra's ``ScaleBar`` / ``NorthArrow``.
+        anchor: The caller's explicit anchor, or ``None``.
+
+    Returns:
+        ``spec`` unchanged when it already has a ``location`` or ``anchor`` maps to no corner; otherwise a copy
+        with ``location`` set to the corner ``anchor`` names.
+    """
+    if anchor is None or "location" in spec:
+        return spec
+    location = _ANCHOR_TO_LOCATION.get(anchor)
+    if location is None:
+        return spec
+    return {**spec, "location": location}
 
 
 def draw_furniture(ax: Any, item: Furniture) -> Any:
@@ -3868,10 +3899,12 @@ class DecorationMixin(_MixinBase):
 
         Args:
             length: The bar length in the axes' x data units (the display CRS's units).
-            anchor: The corner the panel records the bar in, one of
-                :data:`~digitalearth.base.registry.FURNITURE_ANCHORS`. ``None`` (default) derives it from a
-                ``location`` in ``**spec`` when one is given, else takes the registered default
-                (``"bottom-left"``).
+            anchor: The corner the bar sits in, one of
+                :data:`~digitalearth.base.registry.FURNITURE_ANCHORS`. It both records the corner on the panel
+                **and** positions the drawn bar: when given without a ``location`` in ``**spec`` it derives
+                cleopatra's matching ``location``, so the record and the drawing agree. An explicit
+                ``location`` in ``**spec`` wins and ``anchor`` is derived from it instead. ``None`` (default)
+                takes the registered default (``"bottom-left"``).
             **spec: Presentation options forwarded to cleopatra's ``ScaleBar`` — ``label``, ``location``,
                 ``segments``, ``ticks``, ``color``, ``edge_color``, ``height``, ``pad``, ``label_location``.
 
@@ -3901,6 +3934,7 @@ class DecorationMixin(_MixinBase):
 
                 ```
         """
+        spec = _located_spec(spec, anchor)
         item = Furniture(
             "scale_bar",
             anchor=anchor
@@ -3924,10 +3958,12 @@ class DecorationMixin(_MixinBase):
 
         Args:
             rotation: Degrees clockwise from up to rotate the arrow. Defaults to ``0``.
-            anchor: The corner the panel records the arrow in, one of
-                :data:`~digitalearth.base.registry.FURNITURE_ANCHORS`. ``None`` (default) derives it from a
-                ``location`` in ``**spec`` when one is given, else takes the registered default
-                (``"top-right"``).
+            anchor: The corner the arrow sits in, one of
+                :data:`~digitalearth.base.registry.FURNITURE_ANCHORS`. It both records the corner on the panel
+                **and** positions the drawn arrow: when given without a ``location`` in ``**spec`` it derives
+                cleopatra's matching ``location``, so the record and the drawing agree. An explicit
+                ``location`` in ``**spec`` wins and ``anchor`` is derived from it instead. ``None`` (default)
+                takes the registered default (``"top-right"``).
             **spec: Presentation options forwarded to cleopatra's ``NorthArrow`` — ``location``, ``size``,
                 ``style``, ``label``, ``box`` ….
 
@@ -3957,6 +3993,7 @@ class DecorationMixin(_MixinBase):
 
                 ```
         """
+        spec = _located_spec(spec, anchor)
         item = Furniture(
             "north_arrow",
             anchor=anchor

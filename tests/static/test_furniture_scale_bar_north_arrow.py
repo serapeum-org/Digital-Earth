@@ -149,6 +149,30 @@ class TestLocationSetsAnchor:
         m.close()
 
 
+class TestAnchorDrivesDrawnPosition:
+    """An explicit `anchor=` moves the drawn furniture, not only the recorded corner (L1)."""
+
+    def test_anchor_top_right_draws_in_the_upper_half(self, dem):
+        """`scale_bar(anchor="top-right")` both records top-right and draws the bar in the upper half.
+
+        Test scenario:
+            With no `location=`, an explicit `anchor="top-right"` derives cleopatra's `location`, so the drawn
+            inset axes sits in the upper half (y0 > 0.5) and the recorded corner agrees.
+        """
+        m = Map(crs=3857)
+        m.field(dem)
+        m.scale_bar(2000, anchor="top-right")
+        item = next(
+            f for f in m.figure_spec.panels[0].furniture if f.kind == "scale_bar"
+        )
+        assert item.anchor == "top-right", "the recorded corner should be top-right"
+        y0 = float(m.furniture_artist("scale_bar").get_position().y0)
+        assert y0 > 0.5, (
+            f"anchor='top-right' should draw in the upper half, got y0={y0}"
+        )
+        m.close()
+
+
 class TestDrawFurnitureRefusals:
     """The furniture drawer refuses a kind it does not draw, and a scale bar with no length."""
 
