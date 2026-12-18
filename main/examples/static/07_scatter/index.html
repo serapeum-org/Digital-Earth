@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -5673,7 +5673,7 @@ from pyramids.feature import FeatureCollection</div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_4621/3482572748.py:12: DeprecationWarning: `ds.resample` is deprecated and will be removed in a future release; use `ds.spatial.resample`.
+<pre>/tmp/ipykernel_4435/3482572748.py:12: DeprecationWarning: `ds.resample` is deprecated and will be removed in a future release; use `ds.spatial.resample`.
   coarse = ds.resample(ds.cell_size * 10)   # downsample for legible markers/cells
 </pre>
 </div>
@@ -5739,9 +5739,9 @@ m.fig;</div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_4621/2200100783.py:1: DeprecationWarning: `ds.to_geodataframe` is deprecated and will be removed in a future release; use `ds.vector.to_geodataframe`.
+<pre>/tmp/ipykernel_4435/2200100783.py:1: DeprecationWarning: `ds.to_geodataframe` is deprecated and will be removed in a future release; use `ds.vector.to_geodataframe`.
   pts = coarse.to_geodataframe(geometry="point", values=False)
-/tmp/ipykernel_4621/2200100783.py:2: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
+/tmp/ipykernel_4435/2200100783.py:2: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
   pts['elevation'] = coarse.read_array(band=0).astype('float64').ravel()
 </pre>
 </div>
