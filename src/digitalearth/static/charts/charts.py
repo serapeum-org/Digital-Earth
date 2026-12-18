@@ -9,11 +9,14 @@ Parallel to :mod:`digitalearth.static.charts.series` (the ensemble/statistical s
 from collections.abc import Sequence
 from typing import Any
 
+import matplotlib.pyplot as plt
 import numpy as np
 from cleopatra.glyphs.primitives.line_glyph import LineGlyph
 from cleopatra.glyphs.primitives.scatter_glyph import ScatterGlyph
 from cleopatra.glyphs.stats.histogram_glyph import HistogramGlyph
+from cleopatra.glyphs.stats.pie_glyph import PieGlyph
 from matplotlib.axes import Axes
+from matplotlib.table import Table
 
 from digitalearth.base.arrays import finite
 from digitalearth.base.chartdata import (
@@ -24,7 +27,19 @@ from digitalearth.base.chartdata import (
 )
 from digitalearth.static.charts.figures import fig_of as _fig_of
 
-__all__ = ["line", "bar", "bar_by", "line_by", "histogram", "scatter", "statistics"]
+__all__ = [
+    "line",
+    "bar",
+    "bar_by",
+    "line_by",
+    "histogram",
+    "scatter",
+    "statistics",
+    "pie",
+    "band",
+    "twin",
+    "table",
+]
 
 
 def statistics(
@@ -470,3 +485,222 @@ def line_by(
     """
     keys, values = grouped_series(data, by, column, agg)
     return line(keys, values, ax=ax, **kwargs)
+
+
+def pie(
+    categories: Sequence,
+    values: Any,
+    *,
+    ax: Axes | None = None,
+    colors: Sequence | None = None,
+    **kwargs,
+) -> Axes:
+    """Draw a categorical pie chart (cleopatra ``PieGlyph``); returns the Axes.
+
+    Args:
+        categories: The category labels, one per slice.
+        values: The slice sizes, the same length as ``categories`` — non-negative and not all zero.
+        ax: Existing axes to draw on; a new figure/axes is created when ``None``.
+        colors: Per-category colours; ``None`` takes cleopatra's palette.
+        **kwargs: Forwarded to ``PieGlyph.plot`` (e.g. ``title``, ``autopct``, ``add_legend``).
+
+    Returns:
+        The :class:`matplotlib.axes.Axes` the pie was drawn on (one wedge patch per category).
+
+    Examples:
+        - Two equal values give two wedges:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from digitalearth.static.charts.charts import pie
+            >>> ax = pie(["a", "b"], [1.0, 1.0])
+            >>> len(ax.patches)
+            2
+
+            ```
+        - The wedge sizes follow the values (equal values span half the circle each):
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from digitalearth.static.charts.charts import pie
+            >>> ax = pie(["a", "b"], [1.0, 1.0])
+            >>> round(float(ax.patches[0].theta2 - ax.patches[0].theta1), 1)
+            180.0
+
+            ```
+    """
+    glyph = PieGlyph(categories, values, colors=colors, ax=ax, fig=_fig_of(ax))
+    _, ax, _ = glyph.plot(ax=ax, **kwargs)
+    return ax
+
+
+def band(
+    x: Any,
+    y: Any,
+    y2: Any = 0.0,
+    *,
+    ax: Axes | None = None,
+    color: Any = None,
+    **kwargs,
+) -> Axes:
+    """Fill the band between an upper curve ``y`` and ``y2`` (cleopatra ``LineGlyph.fill_between``); returns the Axes.
+
+    The envelope / quantile-spread primitive: ``y`` is the upper curve and ``y2`` the lower (a scalar baseline
+    or an array matching ``x``).
+
+    Args:
+        x: 1-D sequence of x positions.
+        y: 1-D upper curve, the same length as ``x``.
+        y2: Lower curve — a scalar baseline (default ``0.0``) or an array matching ``x``.
+        ax: Existing axes to draw on; a new figure/axes is created when ``None``.
+        color: Fill colour passed through to the glyph.
+        **kwargs: Forwarded to ``LineGlyph.fill_between`` / ``Axes.fill_between`` (e.g. ``alpha``, ``label``).
+
+    Returns:
+        The :class:`matplotlib.axes.Axes` the band was drawn on (one filled ``PolyCollection``).
+
+    Examples:
+        - A band between an upper curve and a scalar baseline adds one filled collection:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from digitalearth.static.charts.charts import band
+            >>> ax = band([0, 1, 2], [1.0, 3.0, 2.0], y2=0.0)
+            >>> len(ax.collections)
+            1
+
+            ```
+        - An array lower curve makes a varying-width envelope:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from digitalearth.static.charts.charts import band
+            >>> ax = band([0, 1, 2], [2.0, 4.0, 3.0], y2=[0.0, 1.0, 1.5])
+            >>> len(ax.collections)
+            1
+
+            ```
+    """
+    glyph = LineGlyph(np.asarray(x), np.asarray(y), ax=ax, fig=_fig_of(ax))
+    _, ax, _ = glyph.fill_between(y2=y2, ax=ax, color=color, **kwargs)
+    return ax
+
+
+def twin(ax: Axes, *, axis: str = "y") -> Axes:
+    """Return a twinned Axes sharing one of ``ax``'s axes, for a second series in different units.
+
+    The dual-unit helper: the twin overlays ``ax`` at the same position but carries its own independent scale
+    on the other axis, so two series in different units (mm and inches, °C and °F) share one chart.
+
+    Args:
+        ax: The axes to twin.
+        axis: ``"y"`` (default) shares the x axis and gives an independent right-hand y axis
+            (``Axes.twinx``); ``"x"`` shares the y axis and gives an independent top x axis (``Axes.twiny``).
+
+    Returns:
+        The twinned :class:`matplotlib.axes.Axes`, occupying the same position as ``ax``.
+
+    Raises:
+        ValueError: when ``axis`` is neither ``"x"`` nor ``"y"``.
+
+    Examples:
+        - A y-twin overlays the original axes at the same position:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> import matplotlib.pyplot as plt
+            >>> from digitalearth.static.charts.charts import twin
+            >>> fig, ax = plt.subplots()
+            >>> right = twin(ax)
+            >>> right is not ax, right.get_position().bounds == ax.get_position().bounds
+            (True, True)
+            >>> plt.close(fig)
+
+            ```
+        - An unknown axis is refused:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> import matplotlib.pyplot as plt
+            >>> from digitalearth.static.charts.charts import twin
+            >>> fig, ax = plt.subplots()
+            >>> twin(ax, axis="z")
+            Traceback (most recent call last):
+                ...
+            ValueError: twin axis must be 'x' or 'y'; got 'z'
+            >>> plt.close(fig)
+
+            ```
+    """
+    if axis == "y":
+        return ax.twinx()
+    if axis == "x":
+        return ax.twiny()
+    raise ValueError(f"twin axis must be 'x' or 'y'; got {axis!r}")
+
+
+def table(
+    cell_text: Sequence[Sequence[Any]],
+    *,
+    ax: Axes | None = None,
+    col_labels: Sequence[str] | None = None,
+    row_labels: Sequence[str] | None = None,
+    loc: str = "center",
+    **kwargs,
+) -> Table:
+    """Draw a data table on an axes (matplotlib ``Axes.table``); returns the ``Table``.
+
+    A summary grid of values beside — or instead of — a chart. The return is the ``Table`` itself, because
+    the point of the call is to style it (fonts, scale, cell colours), so it is handed back the way
+    :func:`~digitalearth.static.core.scene.Scene.stamp` hands back its mark.
+
+    Args:
+        cell_text: The body rows — a sequence of rows, each a sequence of cell values; every value is
+            rendered through ``str``.
+        ax: Existing axes to draw on; a new figure/axes is created when ``None``. The axes frame is left as
+            it is, so a table can sit beside other content — call ``ax.axis("off")`` yourself for a
+            frameless table on its own axes.
+        col_labels: Header labels, one per column, or ``None`` for no header row.
+        row_labels: Row labels, one per body row, or ``None`` for no row header column.
+        loc: Where the table sits on the axes (matplotlib's ``loc``: ``"center"``, ``"top"``, ``"bottom"``…).
+        **kwargs: Forwarded to ``Axes.table`` (e.g. ``cellColours``, ``colWidths``, ``colColours``).
+
+    Returns:
+        The :class:`matplotlib.table.Table` drawn, so the caller can style or scale it.
+
+    Examples:
+        - A two-row table with a header reads back its cells:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> import matplotlib.pyplot as plt
+            >>> from digitalearth.static.charts.charts import table
+            >>> tbl = table([["a", 1], ["b", 2]], col_labels=["name", "n"])
+            >>> tbl.get_celld()[(1, 0)].get_text().get_text()
+            'a'
+            >>> plt.close("all")
+
+            ```
+        - Values are stringified, so numbers and text share a column cleanly:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> import matplotlib.pyplot as plt
+            >>> from digitalearth.static.charts.charts import table
+            >>> tbl = table([[1.5], ["n/a"]])
+            >>> tbl.get_celld()[(0, 0)].get_text().get_text()
+            '1.5'
+            >>> plt.close("all")
+
+            ```
+    """
+    if ax is None:
+        _, ax = plt.subplots()
+    cells = [[str(value) for value in row] for row in cell_text]
+    return ax.table(
+        cellText=cells,
+        colLabels=list(col_labels) if col_labels is not None else None,
+        rowLabels=list(row_labels) if row_labels is not None else None,
+        loc=loc,
+        **kwargs,
+    )

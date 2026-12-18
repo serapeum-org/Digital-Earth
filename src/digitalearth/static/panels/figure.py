@@ -43,7 +43,14 @@ from digitalearth.static.map import Map
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["facet", "grid", "quickpanels", "shared_colorbar", "shared_colorbars"]
+__all__ = [
+    "facet",
+    "grid",
+    "mosaic",
+    "quickpanels",
+    "shared_colorbar",
+    "shared_colorbars",
+]
 
 #: The render each ``facet(kind=)`` names, as ``(Map method, keywords it is called with)``.
 _FACET_KINDS: dict[str, tuple[str, dict[str, Any]]] = {
@@ -240,6 +247,76 @@ def grid(
     # Through the panels' own normaliser, not a guard of its own: `None`, `""` and `"   "` are the one
     # request "no heading" on this tier (ST-18), and a bare `is not None` put an empty `Text` on the figure
     # where `set_title("")` draws and records none (L4).
+    heading = Scene._recorded_title(suptitle)
+    if heading is not None:
+        fig.suptitle(heading)
+    return fig, maps
+
+
+def mosaic(
+    layout: Any,
+    *,
+    crs: Any = 3857,
+    globe: bool = False,
+    figsize: tuple[float, float] | None = None,
+    suptitle: str | None = None,
+    **kwargs,
+) -> tuple[Figure, dict[str, "Map"]]:
+    """Lay out named panels of arbitrary, possibly spanning, shape via ``matplotlib`` ``subplot_mosaic``.
+
+    Where :func:`grid` builds a regular ``nrows`` × ``ncols`` grid, this takes a **mosaic** — a list of rows
+    of names, or a multi-line string — so one panel can span several cells and the layout can be ragged. Each
+    named region becomes one :class:`Map` (all sharing the figure), keyed by its name; a ``"."`` marks an
+    empty cell and gets no panel, exactly as ``subplot_mosaic`` reads it.
+
+    Args:
+        layout: The mosaic ``subplot_mosaic`` accepts — a list of equal-length rows of string keys (e.g.
+            ``[["map", "map"], ["a", "b"]]``, where ``"map"`` spans the top row), or the multi-line-string
+            form. ``"."`` is an empty cell.
+        crs: Display CRS for every panel (passed to each ``Map``).
+        globe: When True, every panel is a globe (``Map(globe=True)``).
+        figsize: Figure size in inches; ``None`` uses the matplotlib default.
+        suptitle: One heading over the whole figure (``Figure.suptitle``); ``None``/``""``/``"   "`` add
+            none, through the same normaliser :func:`grid` uses.
+        **kwargs: Forwarded to each ``Map`` (e.g. ``domain``).
+
+    Returns:
+        ``(fig, maps)`` — the shared :class:`~matplotlib.figure.Figure` and a dict mapping each mosaic key to
+        its ``Map`` panel. A spanning key appears once; a ``"."`` cell is absent.
+
+    Examples:
+        - A big top panel spanning two columns over two small ones below:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> import matplotlib.pyplot as plt
+            >>> from digitalearth.static.panels.figure import mosaic
+            >>> fig, maps = mosaic([["main", "main"], ["a", "b"]], crs=4326)
+            >>> sorted(maps)
+            ['a', 'b', 'main']
+            >>> all(m.fig is fig for m in maps.values())
+            True
+            >>> plt.close(fig)
+
+            ```
+        - A ``"."`` cell leaves a gap and gets no panel:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> import matplotlib.pyplot as plt
+            >>> from digitalearth.static.panels.figure import mosaic
+            >>> fig, maps = mosaic([["a", "."], ["a", "b"]], crs=4326)
+            >>> sorted(maps)
+            ['a', 'b']
+            >>> plt.close(fig)
+
+            ```
+    """
+    fig, axd = plt.subplot_mosaic(layout, figsize=figsize)
+    maps = {
+        key: Map(crs=crs, globe=globe, ax=ax, fig=fig, **kwargs)
+        for key, ax in axd.items()
+    }
     heading = Scene._recorded_title(suptitle)
     if heading is not None:
         fig.suptitle(heading)

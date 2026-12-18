@@ -144,10 +144,10 @@ only what their extra adds:
 | `lighting` | — | — | — | ✓ |
 | `measure` | — | ✓ | — | — |
 | `navigation` | — | ✓ | — | — |
-| `north_arrow` | — | — | — | ✓ |
+| `north_arrow` | ✓ | — | — | ✓ |
 | `order_independent_transparency` | — | — | — | ✓ |
 | `raster_renderer` | ✓ | — | ✓ | — |
-| `scale_bar` | — | ✓ | — | ✓ |
+| `scale_bar` | ✓ | ✓ | — | ✓ |
 | `scene_bundle` | — | — | — | ✓ |
 | `stereo` | — | — | — | ✓ |
 | `terrain_control` | — | ✓ | — | — |

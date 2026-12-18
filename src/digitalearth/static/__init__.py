@@ -39,6 +39,7 @@ from digitalearth.static.map import Map
 from digitalearth.static.panels.figure import (
     facet,
     grid,
+    mosaic,
     quickpanels,
     shared_colorbar,
     shared_colorbars,
@@ -51,6 +52,7 @@ __all__ = [
     "TexturedGlobe",
     "facet",
     "grid",
+    "mosaic",
     "quickpanels",
     "shared_colorbar",
     "shared_colorbars",

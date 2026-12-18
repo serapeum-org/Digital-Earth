@@ -13,7 +13,7 @@ on a side the full read stands, so nothing already drawn moves.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from math import isfinite
 from typing import TYPE_CHECKING, Any, Self, cast
@@ -23,7 +23,14 @@ from cleopatra.glyphs.gridded.array_glyph import ArrayGlyph, RgbBands
 from cleopatra.styling.perceptual import make_diverging
 from cleopatra.styling.scaling import ColorScale
 from matplotlib import colormaps
-from matplotlib.colors import BoundaryNorm, ListedColormap, to_hex
+from matplotlib.colors import (
+    BoundaryNorm,
+    ListedColormap,
+    LogNorm,
+    Normalize,
+    SymLogNorm,
+    to_hex,
+)
 
 from digitalearth.base.autostyle import auto_style
 from digitalearth.base.display import auto_cmap
@@ -75,6 +82,58 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
 #: kept *behind* the lookup rather than in a signature, so one variable-driven default decides the colour of
 #: every backend's render of the same data.
 DEFAULT_FIELD_CMAP = "viridis"
+
+#: The named non-linear colour scales ``field()``'s ``scale=`` accepts (SMF-3). Each builds a matplotlib
+#: norm in :func:`_scale_norm`, recorded as a plain string on the layer so it is rebuilt — not held as a
+#: ``Normalize`` object, which could not travel — when a stored figure is redrawn. ``"power"`` is left out
+#: deliberately: a power scale needs a ``gamma`` the other two do not, so it is a follow-up, not a member here.
+_COLOUR_SCALES = frozenset({"log", "symlog"})
+
+
+def _scale_norm(scale: str, vmin: float | None, vmax: float | None) -> Normalize:
+    """Build the matplotlib norm a named colour ``scale`` asks for, over an optional ``vmin``/``vmax``.
+
+    The ends come from the layer's ``limits=`` (recorded as ``vmin``/``vmax``); ``None`` on either leaves that
+    end for matplotlib to autoscale from the data. A ``"log"`` scale needs strictly-positive data, which
+    matplotlib enforces when it draws.
+
+    Args:
+        scale: One of :data:`_COLOUR_SCALES` — ``"log"`` or ``"symlog"``.
+        vmin: The lower colour limit, or ``None`` to autoscale it.
+        vmax: The upper colour limit, or ``None`` to autoscale it.
+
+    Returns:
+        A ``LogNorm`` for ``"log"`` or a ``SymLogNorm`` for ``"symlog"``, carrying the given ends.
+
+    Raises:
+        ValueError: for a scale that is not in :data:`_COLOUR_SCALES` (guarded earlier at the builder, so
+            this is the belt to that braces).
+
+    Examples:
+        - A log scale carries the limits it was built with:
+            ```python
+            >>> from digitalearth.static.builders.raster import _scale_norm
+            >>> norm = _scale_norm("log", 1.0, 1000.0)
+            >>> type(norm).__name__, norm.vmin, norm.vmax
+            ('LogNorm', 1.0, 1000.0)
+
+            ```
+        - A symlog scale autoscales an end left as ``None``:
+            ```python
+            >>> from digitalearth.static.builders.raster import _scale_norm
+            >>> norm = _scale_norm("symlog", None, None)
+            >>> type(norm).__name__, norm.vmin, norm.vmax
+            ('SymLogNorm', None, None)
+
+            ```
+    """
+    if scale == "log":
+        return LogNorm(vmin=vmin, vmax=vmax)
+    if scale == "symlog":
+        # `linthresh` is the half-width of the linear region around zero; 1.0 is matplotlib's own default and
+        # the only value a scale with no further parameters can mean.
+        return SymLogNorm(linthresh=1.0, vmin=vmin, vmax=vmax)
+    raise ValueError(f"scale={scale!r} is not one of {sorted(_COLOUR_SCALES)}")
 
 
 #: cleopatra's render kind -> the registered layer kind that render *is* (#303). The two vocabularies are not
@@ -781,6 +840,54 @@ class FieldColors:
         return cast(DrawnLayer, replace(drawn, scale=scale))
 
 
+def _resolve_field_levels(
+    props: Mapping[str, Any], kind: str, z_values: Any, style: Mapping[str, Any]
+) -> Any:
+    """Return the contour levels a field render draws, or ``None`` for a non-contour kind.
+
+    A caller's recorded ``levels`` wins; otherwise, for a contour kind, an ``interval`` ("one level every N")
+    is resolved against the band's own range — a fact about the data, which only the drawer reads — and failing
+    that the variable's canonical levels (``style["levels"]``) are used. A non-contour kind takes no levels.
+
+    Args:
+        props: The layer's symbology props (``levels``/``interval`` read here).
+        kind: cleopatra's render kind (``imshow``/``pcolormesh``/``contour``/``contourf``).
+        z_values: The band's cell values, for an ``interval``-derived level set.
+        style: The variable's resolved style, carrying its canonical ``levels``.
+
+    Returns:
+        The levels to pass to the glyph, or ``None`` when the kind draws none.
+    """
+    levels = props.get("levels")
+    if levels is None and kind in _CONTOUR_KINDS:
+        interval = props.get("interval")
+        levels = (
+            levels_every(z_values, interval)
+            if interval is not None
+            else style.get("levels")
+        )
+    return levels
+
+
+def _apply_scale_norm(opts: dict[str, Any], props: Mapping[str, Any]) -> None:
+    """Set ``opts["norm"]`` from a recorded ``scale=`` colour scale (SMF-3), in place.
+
+    A named colour scale builds its own matplotlib norm from the recorded limits, so ``vmin``/``vmax`` feed the
+    norm rather than reaching cleopatra as a separate clim — matplotlib refuses a norm and ``vmin``/``vmax``
+    together. Rebuilt from the plain ``scale`` string, so a stored figure redrawn on another scene gets the same
+    normalisation without a ``Normalize`` object ever having to travel. A layer with no ``scale`` is left alone.
+
+    Args:
+        opts: The glyph options, mutated in place: ``vmin``/``vmax`` are popped into the norm and ``norm`` set.
+        props: The layer's symbology props, read for ``scale``.
+    """
+    scale_name = props.get("scale")
+    if scale_name:
+        opts["norm"] = _scale_norm(
+            scale_name, opts.pop("vmin", None), opts.pop("vmax", None)
+        )
+
+
 def draw_field(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     """Render the raster field a described layer asks for, through ``cleopatra.ArrayGlyph``.
 
@@ -843,19 +950,10 @@ def draw_field(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     # exactly what stops cleopatra supplying one — so the colour decisions supply it, and only when the band
     # straddles the centre (ST-3).
     opts["cmap"] = colors.ramp_over(resolved, z_values, requested)
-    levels = props.get("levels")
-    if levels is None and kind in _CONTOUR_KINDS:
-        # A caller's `interval=` wins over the variable's canonical levels, because it is the one the caller
-        # wrote. Resolved here rather than in the builder: "one level every N" is a fact about the band's
-        # range, and the builder records a description without reading the data.
-        interval = props.get("interval")
-        levels = (
-            levels_every(z_values, interval)
-            if interval is not None
-            else style.get("levels")  # the variable's canonical contour levels
-        )
+    levels = _resolve_field_levels(props, kind, z_values, style)
     if levels is not None:
         opts["levels"] = levels
+    _apply_scale_norm(opts, props)
     # Geo-reference the data. cleopatra honours `extent` only for imshow (bbox order
     # [xmin, ymin, xmax, ymax]); contour/contourf/pcolormesh plot in array-index space unless given
     # `coords=(x, y)`. The two are mutually exclusive, so pick by kind — otherwise the field lands at the
@@ -898,6 +996,10 @@ def draw_field(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         drawn = cast(DrawnLayer, replace(drawn, scale=classes.scale))
     if colors.states_extremes:
         drawn = colors.applied_to(drawn)
+    if props.get("rasterized") and drawn.artist is not None:
+        # Recorded, so a redraw/rollback/figure-read-back rasterises the heavy layer again: the point of
+        # `rasterized=` is a compact vector (PDF/SVG) export, and the builder is not there the second time.
+        drawn.artist.set_rasterized(True)
     # The band's own name, which only the drawer can answer: the builder records a band *number* and never
     # opens the source. It is the same `identity` `auto_style` matched the colormap and the units on.
     return drawn.colored_by(source_field(identity, props["band"]))
@@ -1261,6 +1363,11 @@ class RasterMixin(_MixinBase):
                 recorded for the same reason: a backdrop drawn again from its description — a redraw, a
                 rollback, a figure read back — has to come back *behind* the data rather than at the
                 default 0.
+            scale: A named non-linear colour scale (``"log"``/``"symlog"``) built into a matplotlib norm by
+                the drawer, or ``None`` for a linear one. Recorded as a plain string so it round-trips.
+                Refused with ``color_scale=``/``norm=`` or a classification ``scheme=``.
+            rasterized: When ``True`` the drawn artist is rasterised (``set_rasterized``), so a vector export
+                embeds it as an image. Recorded, so a redraw rasterises it again. Defaults to ``False``.
             name: The caller's own name for the layer, used as its id and its label. ``None`` (default)
                 generates one from the kind. A name already on the figure is suffixed ``-2``, ``-3``, …
                 (#321).
@@ -1291,6 +1398,11 @@ class RasterMixin(_MixinBase):
             caller=f"Map.{_FIELD_METHODS[kind]}()",
             accepts=("raster", "array"),
         )
+        # Read off `opts` rather than taken as formal parameters: both are recorded as symbology props below,
+        # and `field()` forwards them, so keeping them out of this helper's signature holds its parameter count
+        # down (the field family already threads a long list through here) without changing the public surface.
+        scale = opts.pop("scale", None)
+        rasterized = opts.pop("rasterized", False)
         if isinstance(dataset, np.ndarray) and self.globe:
             # A globe frame is a clipped projection with a limb, measured in the display CRS's own units —
             # metres, for every projection this tier draws a globe in. An array is placed at its indices, so
@@ -1302,6 +1414,22 @@ class RasterMixin(_MixinBase):
                 "nothing relates the two. Wrap the array in a pyramids Dataset to place it, or build the Map "
                 "with globe=False"
             )
+        if scale is not None:
+            if scale not in _COLOUR_SCALES:
+                raise ValueError(
+                    f"Map.{_FIELD_METHODS[kind]}() scale={scale!r} is not a colour scale; use one of "
+                    f"{sorted(_COLOUR_SCALES)}"
+                )
+            if "color_scale" in opts or "norm" in opts:
+                raise ValueError(
+                    f"Map.{_FIELD_METHODS[kind]}() takes scale= or color_scale=/norm=, not both: scale= builds "
+                    "the colour normalisation itself and would override them"
+                )
+            if opts.get("scheme") is not None:
+                raise ValueError(
+                    f"Map.{_FIELD_METHODS[kind]}() takes scale= or scheme=, not both: scale= is a continuous "
+                    "colour normalisation and a classification scheme replaces it with discrete classes"
+                )
         recorded_cmap, held_cmap = _described_cmap(cmap)
         if held_cmap is not None:
             opts["cmap"] = held_cmap
@@ -1321,6 +1449,8 @@ class RasterMixin(_MixinBase):
                     "add_colorbar": add_colorbar,
                     "default_cmap": default_cmap,
                     "zorder": zorder,
+                    "scale": scale,
+                    "rasterized": rasterized,
                 }
             ),
             # What the figure records is the call the caller made, not the call cleopatra receives:
@@ -1342,6 +1472,8 @@ class RasterMixin(_MixinBase):
         cmap: str | None = None,
         limits: tuple[float, float] | None = None,
         opacity: float | None = None,
+        scale: str | None = None,
+        rasterized: bool = False,
         name: str | None = None,
         visible: bool = True,
         **kwargs: Any,
@@ -1387,6 +1519,16 @@ class RasterMixin(_MixinBase):
             opacity: How opaque the field is, in ``[0, 1]``. The Core spelling; ``None`` (default) sets no
                 opacity at all, which is not the same as ``1.0``. matplotlib's own ``alpha`` is what it
                 arrives as (#332).
+            scale: A named non-linear colour scale — ``"log"`` or ``"symlog"`` — or ``None`` (default) for a
+                linear one. It builds the matplotlib norm itself (a ``LogNorm`` / ``SymLogNorm`` over
+                ``limits`` when given, else autoscaled) and is recorded as a plain string, so it survives a
+                figure round trip where a ``Normalize`` object could not. ``"log"`` needs strictly-positive
+                data. Refused together with ``color_scale=``/``norm=`` (it would override them) or
+                ``scheme=`` (a classification replaces the continuous scale).
+            rasterized: When ``True`` the field is drawn as a rasterised artist, so a vector export (PDF / SVG
+                / EPS) embeds it as an image rather than as per-cell geometry — a far smaller, faster file for
+                a dense raster, while axes, text and furniture stay vector. Recorded, so a redrawn figure
+                rasterises it again. Defaults to ``False``.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from the kind, and a name already on the figure is suffixed
                 ``-2``, ``-3``, … (#321).
@@ -1597,6 +1739,8 @@ class RasterMixin(_MixinBase):
             kind="imshow",
             band=band,
             cmap=cmap,
+            scale=scale,
+            rasterized=rasterized,
             name=name,
             visible=visible,
             **kwargs,

@@ -176,7 +176,9 @@
         "export_image",
         "export_vector",
         "legend",
-        "raster_renderer"
+        "north_arrow",
+        "raster_renderer",
+        "scale_bar"
       ],
       "kinds": [
         "basemap",
@@ -668,6 +670,7 @@
     "Source",
     "TexturedGlobe",
     "TimeSeries",
+    "band",
     "bar",
     "bar_by",
     "boxplot",
@@ -681,7 +684,9 @@
     "line",
     "line_by",
     "load_plugins",
+    "mosaic",
     "multiboxplot",
+    "pie",
     "projections",
     "quantile_band",
     "quickmap",
@@ -693,6 +698,8 @@
     "shared_colorbars",
     "statistics",
     "stripes",
-    "to_backend"
+    "table",
+    "to_backend",
+    "twin"
   ]
 }
