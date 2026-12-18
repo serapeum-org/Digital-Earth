@@ -122,8 +122,9 @@ def test_save_bundle_refuses_a_chart_and_names_the_decoration(tmp_path):
     """
     scene = Scene3D(off_screen=True)
     scene.chart(_figure())
+    bundle_path = str(tmp_path / "scene.zip")
     try:
         with pytest.raises(ValueError, match="decoration is not JSON-serialisable"):
-            scene.save_bundle(str(tmp_path / "scene.zip"))
+            scene.save_bundle(bundle_path)
     finally:
         scene.close()
