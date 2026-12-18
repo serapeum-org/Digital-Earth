@@ -681,6 +681,7 @@
     "line",
     "line_by",
     "load_plugins",
+    "mosaic",
     "multiboxplot",
     "pie",
     "projections",
@@ -694,6 +695,7 @@
     "shared_colorbars",
     "statistics",
     "stripes",
+    "table",
     "to_backend",
     "twin"
   ]

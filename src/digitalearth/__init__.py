@@ -287,6 +287,7 @@ _LAZY_MODULES = {
         "TexturedGlobe",
         "facet",
         "grid",
+        "mosaic",
         "quickpanels",
         "shared_colorbar",
         "shared_colorbars",
@@ -302,6 +303,7 @@ _LAZY_MODULES = {
         "pie",
         "scatter",
         "statistics",
+        "table",
         "twin",
     ),
     "digitalearth.static.charts.series": (
@@ -347,6 +349,7 @@ if TYPE_CHECKING:
         TexturedGlobe,
         facet,
         grid,
+        mosaic,
         quickpanels,
         shared_colorbar,
         shared_colorbars,
@@ -361,6 +364,7 @@ if TYPE_CHECKING:
         pie,
         scatter,
         statistics,
+        table,
         twin,
     )
     from digitalearth.static.charts.series import (
@@ -384,6 +388,7 @@ __all__ = [
     "TexturedGlobe",
     "facet",
     "grid",
+    "mosaic",
     "quickpanels",
     "shared_colorbar",
     "shared_colorbars",
@@ -406,6 +411,7 @@ __all__ = [
     "pie",
     "band",
     "twin",
+    "table",
     "envelope",
     "quantile_band",
     "boxplot",

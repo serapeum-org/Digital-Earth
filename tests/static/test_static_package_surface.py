@@ -21,6 +21,7 @@ STATIC_EXPORTS = {
     "TexturedGlobe": "digitalearth.static.globe.textured_globe",
     "facet": "digitalearth.static.panels.figure",
     "grid": "digitalearth.static.panels.figure",
+    "mosaic": "digitalearth.static.panels.figure",
     "quickpanels": "digitalearth.static.panels.figure",
     "shared_colorbar": "digitalearth.static.panels.figure",
     "shared_colorbars": "digitalearth.static.panels.figure",

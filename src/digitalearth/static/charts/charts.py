@@ -9,12 +9,14 @@ Parallel to :mod:`digitalearth.static.charts.series` (the ensemble/statistical s
 from collections.abc import Sequence
 from typing import Any
 
+import matplotlib.pyplot as plt
 import numpy as np
 from cleopatra.glyphs.primitives.line_glyph import LineGlyph
 from cleopatra.glyphs.primitives.scatter_glyph import ScatterGlyph
 from cleopatra.glyphs.stats.histogram_glyph import HistogramGlyph
 from cleopatra.glyphs.stats.pie_glyph import PieGlyph
 from matplotlib.axes import Axes
+from matplotlib.table import Table
 
 from digitalearth.base.arrays import finite
 from digitalearth.base.chartdata import (
@@ -36,6 +38,7 @@ __all__ = [
     "pie",
     "band",
     "twin",
+    "table",
 ]
 
 
@@ -634,3 +637,70 @@ def twin(ax: Axes, *, axis: str = "y") -> Axes:
     if axis == "x":
         return ax.twiny()
     raise ValueError(f"twin axis must be 'x' or 'y'; got {axis!r}")
+
+
+def table(
+    cell_text: Sequence[Sequence[Any]],
+    *,
+    ax: Axes | None = None,
+    col_labels: Sequence[str] | None = None,
+    row_labels: Sequence[str] | None = None,
+    loc: str = "center",
+    **kwargs,
+) -> Table:
+    """Draw a data table on an axes (matplotlib ``Axes.table``); returns the ``Table``.
+
+    A summary grid of values beside — or instead of — a chart. The return is the ``Table`` itself, because
+    the point of the call is to style it (fonts, scale, cell colours), so it is handed back the way
+    :func:`~digitalearth.static.core.scene.Scene.stamp` hands back its mark.
+
+    Args:
+        cell_text: The body rows — a sequence of rows, each a sequence of cell values; every value is
+            rendered through ``str``.
+        ax: Existing axes to draw on; a new figure/axes is created when ``None``. The axes frame is left as
+            it is, so a table can sit beside other content — call ``ax.axis("off")`` yourself for a
+            frameless table on its own axes.
+        col_labels: Header labels, one per column, or ``None`` for no header row.
+        row_labels: Row labels, one per body row, or ``None`` for no row header column.
+        loc: Where the table sits on the axes (matplotlib's ``loc``: ``"center"``, ``"top"``, ``"bottom"``…).
+        **kwargs: Forwarded to ``Axes.table`` (e.g. ``cellColours``, ``colWidths``, ``colColours``).
+
+    Returns:
+        The :class:`matplotlib.table.Table` drawn, so the caller can style or scale it.
+
+    Examples:
+        - A two-row table with a header reads back its cells:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> import matplotlib.pyplot as plt
+            >>> from digitalearth.static.charts.charts import table
+            >>> tbl = table([["a", 1], ["b", 2]], col_labels=["name", "n"])
+            >>> tbl.get_celld()[(1, 0)].get_text().get_text()
+            'a'
+            >>> plt.close("all")
+
+            ```
+        - Values are stringified, so numbers and text share a column cleanly:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> import matplotlib.pyplot as plt
+            >>> from digitalearth.static.charts.charts import table
+            >>> tbl = table([[1.5], ["n/a"]])
+            >>> tbl.get_celld()[(0, 0)].get_text().get_text()
+            '1.5'
+            >>> plt.close("all")
+
+            ```
+    """
+    if ax is None:
+        _, ax = plt.subplots()
+    cells = [[str(value) for value in row] for row in cell_text]
+    return ax.table(
+        cellText=cells,
+        colLabels=list(col_labels) if col_labels is not None else None,
+        rowLabels=list(row_labels) if row_labels is not None else None,
+        loc=loc,
+        **kwargs,
+    )
