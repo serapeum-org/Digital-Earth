@@ -149,28 +149,45 @@ def resolved(value: Any) -> Any:
     return value
 
 
+#: Keywords a drawer must NOT forward to ``add_mesh``: they configure the layer's silhouette outline (PV3),
+#: which the renderer draws from the layer's own props after the drawer returns. :func:`drawing_props` strips
+#: them so every drawer is covered in one place rather than each having to pop them.
+_OUTLINE_KEYS = frozenset(
+    {"outline", "outline_color", "outline_width", "outline_feature_angle"}
+)
+
+
 def drawing_props(props: Mapping[str, Any]) -> dict[str, Any]:
     """Return a layer's stored properties as the keywords its builder was given.
+
+    The outline keywords (:data:`_OUTLINE_KEYS`) are left out: they are not ``add_mesh`` keywords but the
+    silhouette config the renderer reads straight off the layer's props (PV3), so forwarding them would make
+    ``add_mesh`` raise on an unexpected keyword.
 
     Args:
         props: The layer's `Symbology.props`.
 
     Returns:
-        A fresh dict with every reference resolved and every stored tuple back as a list.
+        A fresh dict with every reference resolved, every stored tuple back as a list, and the outline
+        keywords removed.
 
     Examples:
-        - What a builder stored is what the renderer passes on:
+        - What a builder stored is what the renderer passes on (outline keywords excluded):
             ```python
             >>> import numpy as np
             >>> from digitalearth.three_d.core.layer import drawing_props, ref
-            >>> stored = {"cmap": "terrain", "values": ref(np.array([1.0, 2.0]))}
+            >>> stored = {"cmap": "terrain", "values": ref(np.array([1.0, 2.0])), "outline": True}
             >>> drawn = drawing_props(stored)
-            >>> drawn["cmap"], drawn["values"].tolist()
-            ('terrain', [1.0, 2.0])
+            >>> drawn["cmap"], drawn["values"].tolist(), "outline" in drawn
+            ('terrain', [1.0, 2.0], False)
 
             ```
     """
-    return {key: resolved(value) for key, value in dict(props).items()}
+    return {
+        key: resolved(value)
+        for key, value in dict(props).items()
+        if key not in _OUTLINE_KEYS
+    }
 
 
 def stored_props(**kwargs: Any) -> dict[str, Any]:
