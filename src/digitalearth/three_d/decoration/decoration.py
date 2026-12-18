@@ -621,6 +621,23 @@ def _drop_actor(plotter: Any, attr: str) -> None:
         setattr(plotter, attr, None)
 
 
+def _drop_chart(plotter: Any) -> None:
+    """Remove the embedded 2-D chart the scene filed on the plotter, if there is one.
+
+    Args:
+        plotter: The plotter the chart was filed on, or ``None`` when the scene has no window yet.
+    """
+    if plotter is None:
+        return
+    chart = getattr(plotter, "_de_chart", None)
+    if chart is not None:
+        try:
+            plotter.remove_chart(chart)
+        except Exception:  # noqa: BLE001 - already gone is the state we want
+            pass
+        setattr(plotter, "_de_chart", None)
+
+
 def _draw_floor(plotter: Any, style: dict[str, Any]) -> None:
     """Draw a datum reference plane at a face of the data bounds (`add_floor`).
 
@@ -658,6 +675,28 @@ def _draw_origin_axes(plotter: Any, style: dict[str, Any]) -> None:
     _redraw_actor(
         plotter, "_de_origin_axes_actor", lambda: plotter.add_axes_at_origin(**style)
     )
+
+
+def _draw_chart(plotter: Any, spec: dict[str, Any]) -> None:
+    """Embed a 2-D matplotlib chart in a corner of the scene (`add_chart` via `ChartMPL`).
+
+    Added at most once per plotter — a :class:`pyvista.ChartMPL` is bound to the plotter it is added to, so a
+    redraw on the same plotter must not add a second; a plotter swapped in (which has no chart filed) gets a
+    fresh one. :meth:`DecorationMixin.chart` removes the filed chart before recording a new spec, so a changed
+    chart re-adds.
+
+    Args:
+        plotter: The plotter to embed the chart on.
+        spec: The ``{"figure": ..., "size": ..., "loc": ...}`` the chart call recorded — a matplotlib figure
+            (built through cleopatra, the tier's plotting layer) and its placement in the window.
+    """
+    if getattr(plotter, "_de_chart", None) is not None:
+        return
+    import pyvista as pv
+
+    chart = pv.ChartMPL(spec["figure"], size=spec["size"], loc=spec["loc"])
+    plotter.add_chart(chart)
+    setattr(plotter, "_de_chart", chart)
 
 
 def redraw_decoration(scene: Any) -> None:
@@ -704,6 +743,8 @@ def redraw_decoration(scene: Any) -> None:
         _draw_bounding_box(plotter, held["bounding_box"])
     if "origin_axes" in held:
         _draw_origin_axes(plotter, held["origin_axes"])
+    if "chart" in held:
+        _draw_chart(plotter, held["chart"])
     _apply_lighting(scene, plotter, held)
 
 
@@ -2379,6 +2420,52 @@ class DecorationMixin(_MixinBase):
                 setattr(self._plotter, "_de_environment_spec", None)
             return self
         self._decoration["environment"] = {"texture": texture, "is_srgb": is_srgb}
+        redraw_decoration(self)
+        return self
+
+    def chart(
+        self,
+        figure: Any = None,
+        *,
+        size: tuple[float, float] = (0.3, 0.3),
+        loc: tuple[float, float] = (0.68, 0.02),
+    ) -> Self:
+        """Embed a 2-D chart in a corner of the scene.
+
+        A matplotlib ``Figure`` — built through **cleopatra**, the tier's plotting layer, or any matplotlib
+        figure — pinned in a corner of the render window as a :class:`pyvista.ChartMPL`, for a value
+        distribution, a time series or a colour key beside the 3-D data. Figure furniture like :meth:`axes`,
+        re-applied on each plotter the scene is dressed with; ``chart(None)`` removes it.
+
+        Args:
+            figure: A matplotlib ``Figure`` to embed. ``None`` (the default) removes the chart.
+            size: The chart's size as a fraction of the window, ``(width, height)``.
+            loc: The chart's lower-left corner as a fraction of the window, ``(x, y)``.
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - A line chart pinned in the corner beside relief:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> import matplotlib.pyplot as plt
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> fig, ax = plt.subplots(figsize=(2, 2))
+                >>> _ = ax.plot([0, 1, 2], [0, 1, 4])
+                >>> scene.chart(fig) is scene
+                True
+                >>> scene.close()
+
+                ```
+        """
+        _drop_chart(self._plotter)
+        if figure is None:
+            self._decoration.pop("chart", None)
+            return self
+        self._decoration["chart"] = {"figure": figure, "size": size, "loc": loc}
         redraw_decoration(self)
         return self
 

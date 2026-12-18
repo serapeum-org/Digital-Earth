@@ -1,0 +1,110 @@
+"""Embed a 2-D chart in the 3-D scene (GRP-1: PV12).
+
+`Scene3D.chart(figure)` pins a matplotlib figure — built through cleopatra, or any matplotlib figure — in a
+corner of the render window as a `pyvista.ChartMPL`. Like the other furniture it is view state, added at most
+once per plotter (no stacking on a redraw), and `chart(None)` takes it off. All headless.
+"""
+
+import numpy as np
+import pytest
+
+pv = pytest.importorskip("pyvista")
+
+import matplotlib  # noqa: E402
+
+matplotlib.use("Agg")
+
+from digitalearth.base.sources import get_source  # noqa: E402
+from digitalearth.three_d import Scene3D  # noqa: E402
+
+
+def _relief() -> object:
+    """Return a small ramped relief source.
+
+    Returns:
+        A `Source` built from a 6x6 ramp.
+    """
+    return get_source(np.add.outer(np.arange(6.0), np.arange(6.0)))
+
+
+def _figure():
+    """Build a tiny matplotlib line figure to embed.
+
+    Returns:
+        A matplotlib `Figure` with one line plotted.
+    """
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(2, 2))
+    ax.plot([0, 1, 2], [0, 1, 4])
+    return fig
+
+
+@pytest.fixture
+def scene():
+    """Yield an off-screen scene with relief, closed on the way out.
+
+    Yields:
+        A scene carrying a terrain so there is 3-D data beside the chart.
+    """
+    built = Scene3D(off_screen=True)
+    built.terrain(_relief())
+    yield built
+    built.close()
+
+
+def _chart_count(scene) -> int:
+    """Return how many charts the scene's plotter holds.
+
+    Args:
+        scene: The scene whose renderer is counted.
+
+    Returns:
+        The number of charts on the renderer.
+    """
+    return len(list(scene.plotter.renderer._charts))
+
+
+class TestChart:
+    """`Scene3D.chart` embeds a 2-D matplotlib chart in a corner."""
+
+    def test_it_returns_self(self, scene):
+        """The builder returns the scene.
+
+        Args:
+            scene: The scene under test.
+        """
+        assert scene.chart(_figure()) is scene, "chart must return self"
+
+    def test_it_adds_a_chart(self, scene):
+        """Embedding a figure adds exactly one chart to the plotter.
+
+        Args:
+            scene: The scene under test.
+        """
+        scene.chart(_figure())
+        assert _chart_count(scene) == 1, "no chart was embedded"
+
+    def test_it_does_not_stack_on_redraw(self, scene):
+        """A decoration redraw must not embed a second copy of the chart.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            A ChartMPL is bound to its plotter; the once-per-plotter guard keeps a redraw (here triggered by a
+            second, unrelated decoration call) from adding a second chart.
+        """
+        scene.chart(_figure())
+        scene.origin_axes()  # triggers a decoration redraw
+        assert _chart_count(scene) == 1, "the chart stacked on a redraw"
+
+    def test_off_removes_it(self, scene):
+        """`chart(None)` removes the embedded chart.
+
+        Args:
+            scene: The scene under test.
+        """
+        scene.chart(_figure())
+        scene.chart(None)
+        assert _chart_count(scene) == 0, "chart(None) left the chart embedded"
