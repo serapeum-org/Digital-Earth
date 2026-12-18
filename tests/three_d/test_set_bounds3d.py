@@ -97,6 +97,16 @@ class TestSetBounds:
         with pytest.raises(ValueError, match="west, south, east, north"):
             scene.set_bounds([0.0, 0.0, 5.0])
 
+    def test_padding_frames_a_box(self, scene):
+        """A box with ``padding`` frames and returns self (the padding path adds a margin each side).
+
+        Args:
+            scene: The scene under test.
+        """
+        assert scene.set_bounds([10.0, 20.0, 30.0, 40.0], padding=0.5) is scene, (
+            "a padded box must frame and return self"
+        )
+
     def test_a_bounds_input_is_accepted(self, scene):
         """A `Bounds` (not just a bare sequence) frames the scene — the `isinstance` branch.
 

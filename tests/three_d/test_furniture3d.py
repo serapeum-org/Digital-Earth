@@ -172,3 +172,29 @@ class TestOriginAxes:
         with_triad = _actor_count(scene)
         scene.origin_axes(False)
         assert _actor_count(scene) < with_triad, "origin_axes(False) left the triad on"
+
+
+def test_turning_furniture_off_before_any_draw_is_a_noop():
+    """`show=False` before the scene has a plotter is a safe no-op (the no-plotter guard)."""
+    fresh = Scene3D(off_screen=True)
+    try:
+        assert fresh.bounding_box(False) is fresh, (
+            "bounding_box(False) must return self"
+        )
+        assert fresh.origin_axes(False) is fresh, "origin_axes(False) must return self"
+        assert fresh.floor(False) is fresh, "floor(False) must return self"
+    finally:
+        fresh.close()
+
+
+def test_turning_furniture_off_when_never_drawn_is_a_noop(scene):
+    """`floor(False)` with a plotter but no floor ever drawn hits the no-actor branch and is a no-op.
+
+    Args:
+        scene: The scene under test (carries a plotter from its terrain, but no floor).
+    """
+    before = _actor_count(scene)
+    assert scene.floor(False) is scene, "floor(False) must return self"
+    assert _actor_count(scene) == before, (
+        "floor(False) changed the actor count with no floor drawn"
+    )

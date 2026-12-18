@@ -93,6 +93,33 @@ class TestEnvironment:
             "IBL stayed on"
         )
 
+    def test_it_is_not_rebuilt_on_a_redraw_with_the_same_spec(self, scene, tmp_path):
+        """A decoration redraw with the unchanged environment spec keeps it on without rebuilding it.
+
+        Args:
+            scene: The scene under test.
+            tmp_path: The pytest temporary directory.
+
+        Test scenario:
+            After `environment()` applies once, another decoration call triggers a redraw whose
+            `_apply_environment` sees the same spec object and skips the rebuild — image-based lighting stays on.
+        """
+        scene.environment(_texture_file(tmp_path))
+        scene.transparency()  # a second decoration verb → redraw with the same environment spec
+        assert bool(scene.plotter.renderer.GetUseImageBasedLighting()), (
+            "IBL dropped on redraw"
+        )
+
+    def test_off_before_any_plotter_is_a_noop(self):
+        """`environment(None)` before the scene has a plotter is a safe no-op (the no-plotter branch)."""
+        fresh = Scene3D(off_screen=True)
+        try:
+            assert fresh.environment(None) is fresh, (
+                "environment(None) must return self"
+            )
+        finally:
+            fresh.close()
+
     def test_it_reapplies_to_a_swapped_plotter(self, scene, tmp_path):
         """An environment set before a plotter swap is re-applied to the new plotter.
 
