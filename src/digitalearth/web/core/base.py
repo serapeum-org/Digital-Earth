@@ -2238,6 +2238,53 @@ class WebMapBase:
         self._change(self._figure_with(self._layer_tree.replace(filtered)))
         return self
 
+    def set_data(self, layer_id: str, data: Any) -> Self:
+        """Replace the data a drawn layer reads, by id (WBT-1).
+
+        The layer keeps its id, kind and style; only the features it draws change. The new data is referenced
+        the way a builder references its own — a path or URL records as itself (and the figure stays savable),
+        an in-memory GeoDataFrame / ``FeatureCollection`` records as an ``object:`` reference (and, like any
+        in-memory source, cannot be written to a page). The figure is then redrawn through ``_change``.
+
+        Args:
+            layer_id: The layer whose data to replace.
+            data: A pyramids ``FeatureCollection`` / ``Dataset`` or GeoDataFrame, or a path / URL to one —
+                whatever the layer's builder accepts.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            KeyError: if no layer has that id, naming the ids that do.
+            ValueError: if the layer draws from no data source (a graticule, a tile basemap), so there is no
+                source to replace.
+
+        Examples:
+            - Swap a point layer's features; the layer keeps its id and source:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> one = gpd.GeoDataFrame(geometry=[Point(0, 0)], crs=4326)
+                >>> two = gpd.GeoDataFrame(geometry=[Point(1, 1)], crs=4326)
+                >>> WebMap().points(one, name="obs").set_data("obs", two).get_layer("obs").source_id
+                'obs'
+
+                ```
+        """
+        self._require_layer(layer_id)
+        layer = self.get_layer(layer_id)
+        if layer.source_id is None:
+            raise ValueError(
+                f"layer {layer_id!r} draws from no data source, so there is nothing to replace; set_data "
+                f"applies to a data layer such as points / polygons / field"
+            )
+        self._sources[layer.source_id] = DataRef.of(
+            data, name=f"{self._objects_ns}:{layer.source_id}"
+        )
+        self._change(self._figure_with(self._layer_tree))
+        return self
+
     def colorbar(
         self,
         layer_id: str | None = None,

@@ -109,3 +109,40 @@ class TestFilter:
         drawn = WebMap().points(points, name="obs")
         with pytest.raises(KeyError):
             drawn.filter("nope", ["==", ["get", "klass"], "a"])
+
+
+class TestSetData:
+    """`set_data` repoints a layer at new data, keeping its id, kind and style."""
+
+    def test_it_repoints_a_path_source_at_the_new_file(self, tmp_path, points):
+        """After the swap the recorded source references the second file, not the first.
+
+        Args:
+            tmp_path: pytest's per-test directory.
+            points: The two-point fixture (written out as the first file).
+        """
+        other = gpd.GeoDataFrame(geometry=[Point(6.0, 53.0)], crs=4326)
+        first = tmp_path / "first.geojson"
+        second = tmp_path / "second.geojson"
+        points.to_file(first, driver="GeoJSON")
+        other.to_file(second, driver="GeoJSON")
+        drawn = WebMap().points(str(first), name="obs").set_data("obs", str(second))
+        assert "second.geojson" in drawn.figure_spec.sources["obs"].uri
+
+    def test_it_refuses_a_layer_with_no_source(self):
+        """A graticule draws from no data, so there is nothing for set_data to replace."""
+        drawn = WebMap().graticule(name="grid")
+        source_id = drawn.get_layer("grid").source_id
+        assert source_id is None
+        with pytest.raises(ValueError, match="no data source"):
+            drawn.set_data("grid", "whatever.geojson")
+
+    def test_it_refuses_an_unknown_layer(self, points):
+        """Replacing the data of a layer that is not there is refused.
+
+        Args:
+            points: The two-point fixture.
+        """
+        drawn = WebMap().points(points, name="obs")
+        with pytest.raises(KeyError):
+            drawn.set_data("nope", points)
