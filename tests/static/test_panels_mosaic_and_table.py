@@ -61,7 +61,9 @@ class TestTable:
         Test scenario:
             `table([["a", 1], ["b", 2]], col_labels=["name", "n"])` returns a Table whose (1, 0) cell is 'a'.
         """
-        tbl = table([["a", 1], ["b", 2]], col_labels=["name", "n"])
+        tbl = table(
+            [["a", 1], ["b", 2]], col_labels=["name", "n"], row_labels=["r1", "r2"]
+        )
         assert isinstance(tbl, Table), "table must return a matplotlib Table"
         assert tbl.get_celld()[(1, 0)].get_text().get_text() == "a", (
             "the first body cell should read 'a'"
@@ -79,6 +81,20 @@ class TestTable:
             "a float cell should render as '1.5'"
         )
         plt.close("all")
+
+    def test_without_labels_on_an_existing_axes(self):
+        """A table with no labels, drawn on a caller's axes, starts its body at row 0.
+
+        Test scenario:
+            `table([["a", "b"]], ax=ax)` (no column/row labels, explicit axes) puts the first body row at
+            row index 0 and draws on the given axes.
+        """
+        fig, ax = plt.subplots()
+        tbl = table([["a", "b"]], ax=ax)
+        assert tbl.get_celld()[(0, 0)].get_text().get_text() == "a", (
+            "the body should start at row 0 when there is no header"
+        )
+        plt.close(fig)
 
 
 class TestRootExports:

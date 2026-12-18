@@ -14,13 +14,15 @@ import matplotlib
 
 matplotlib.use("Agg")
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from matplotlib.axes import Axes
 from pyramids.dataset import Dataset, GeoReference
 
-from digitalearth.base.spec import FigureSpec
+from digitalearth.base.spec import FigureSpec, Furniture
 from digitalearth.static import Map
+from digitalearth.static.builders.decoration import draw_furniture
 from digitalearth.static.capabilities import CAPABILITIES
 
 
@@ -124,6 +126,54 @@ class TestFurnitureRoundTrip:
             f"furniture not reproduced from the stored figure: {kinds}"
         )
         redrawn.close()
+
+
+class TestLocationSetsAnchor:
+    """A cleopatra `location` sets the abstract corner the panel records."""
+
+    def test_location_maps_to_the_recorded_anchor(self, dem):
+        """Passing location='upper right' records the scale bar in the top-right corner.
+
+        Test scenario:
+            `scale_bar(2000, location="upper right")` records a furniture entry whose anchor is 'top-right'.
+        """
+        m = Map(crs=3857)
+        m.field(dem)
+        m.scale_bar(2000, location="upper right")
+        item = next(
+            f for f in m.figure_spec.panels[0].furniture if f.kind == "scale_bar"
+        )
+        assert item.anchor == "top-right", (
+            f"location should map to the top-right anchor, got {item.anchor!r}"
+        )
+        m.close()
+
+
+class TestDrawFurnitureRefusals:
+    """The furniture drawer refuses a kind it does not draw, and a scale bar with no length."""
+
+    def test_unknown_kind_is_refused(self):
+        """A registered-but-undrawn furniture kind is refused by the static drawer.
+
+        Test scenario:
+            `draw_furniture(ax, Furniture("attribution"))` raises KeyError — 'attribution' is a registered
+            furniture kind, but not one the static tier draws.
+        """
+        fig, ax = plt.subplots()
+        with pytest.raises(KeyError, match="draws no"):
+            draw_furniture(ax, Furniture("attribution"))
+        plt.close(fig)
+
+    def test_scale_bar_without_length_is_refused(self):
+        """A scale_bar furniture carrying no length is refused.
+
+        Test scenario:
+            `draw_furniture(ax, Furniture("scale_bar"))` raises KeyError naming the missing 'length'.
+        """
+        fig, ax = plt.subplots()
+        with pytest.raises(KeyError, match="needs a 'length'"):
+            draw_furniture(ax, Furniture("scale_bar"))
+        plt.close(fig)
 
 
 class TestCapabilitiesDeclareFurniture:
