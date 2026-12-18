@@ -125,6 +125,49 @@ class TestRasterize:
             "dynamic=True must wrap a DynamicMap"
         )
 
+    def test_count_cat_rasterizes_to_an_imagestack(self, m, big_points):
+        """A categorical count aggregates to a per-pixel category composite — an hv.ImageStack (D1/H20).
+
+        Pins already-shipped behaviour (count_cat is in _AGGREGATORS): the GRP-2 ImageStack composite needs
+        no new code, so this guard keeps the categorical-rasterize path from silently regressing to a flat Image.
+        """
+        m.rasterize(
+            big_points,
+            aggregator="count_cat",
+            column="cls",
+            dynamic=False,
+            width=60,
+            height=40,
+        )
+        layer = m.layers[0]
+        assert isinstance(layer, hv.ImageStack), (
+            f"expected an hv.ImageStack, got {type(layer)}"
+        )
+        assert {str(v) for v in layer.vdims} == {"a", "b", "c"}, (
+            "one stacked level per category"
+        )
+
+    def test_summary_aggregator_yields_a_multi_vdim_image(self, m, big_points):
+        """A ds.summary passes through as a multi-value Image (D4), so several aggregates render in one pass.
+
+        Pins already-shipped behaviour: _resolve_aggregator forwards a pre-built reduction, so a summary needs
+        no new code; this guard keeps the multi-vdim render from regressing.
+        """
+        import datashader as ds
+
+        m.rasterize(
+            big_points,
+            aggregator=ds.summary(n=ds.count(), mean=ds.mean("value")),
+            dynamic=False,
+            width=60,
+            height=40,
+        )
+        layer = m.layers[0]
+        assert isinstance(layer, hv.Image)
+        assert {str(v) for v in layer.vdims} == {"n", "mean"}, (
+            "both summarised aggregates must survive"
+        )
+
     def test_aggregators_change_the_output(self, m, big_points):
         m.rasterize(big_points, aggregator="count", dynamic=False, width=60, height=40)
         m.rasterize(
