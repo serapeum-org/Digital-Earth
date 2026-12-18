@@ -867,6 +867,107 @@ class ThreeDMixin(_MixinBase):
 
         return self._queue(apply)
 
+    def set_light(
+        self,
+        *,
+        anchor: str = "map",
+        position: Any = None,
+        color: str = "#ffffff",
+        intensity: float = 0.5,
+    ) -> Self:
+        """Light the 3-D scene — the illumination `fill-extrusion` geometry is shaded by (WBT-2).
+
+        `extrusion` and `buildings` raise geometry but take no light, so they render flat-lit; this sets the
+        style's global light, exactly as MapLibre's ``setLight`` does. It is queued like :meth:`projection`,
+        so the light is applied both in the live widget and in a saved page (``to_html`` replays the same
+        queue). The scene has one light, so calling this again replaces it.
+
+        Args:
+            anchor: `"map"` (the light moves with the map) or `"viewport"` (fixed to the screen).
+            position: ``[radial, azimuthal, polar]`` — distance, compass angle and elevation of the light;
+                ``None`` keeps MapLibre's default ``[1.15, 210, 30]``.
+            color: The light's colour.
+            intensity: Brightness in ``[0, 1]`` (MapLibre refuses anything outside it).
+
+        Returns:
+            This map (chainable).
+
+        Examples:
+            - The call returns the map, so it chains onto the geometry it lights:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap()
+                >>> m.set_light(intensity=0.8) is m
+                True
+
+                ```
+        """
+        from maplibre.light import Light
+
+        settings: dict[str, Any] = {
+            "anchor": anchor,
+            "color": color,
+            "intensity": intensity,
+        }
+        if position is not None:
+            settings["position"] = list(position)
+        light = Light(**settings)
+
+        def apply(widget: Any) -> None:
+            widget.set_light(light)
+
+        return self._queue(apply)
+
+    def sky(
+        self,
+        *,
+        sky_color: Any = None,
+        sky_horizon_blend: float | None = None,
+        horizon_color: Any = None,
+        horizon_fog_blend: float | None = None,
+        fog_color: Any = None,
+        fog_ground_blend: Any = None,
+        atmosphere_blend: Any = None,
+    ) -> Self:
+        """Add an atmospheric sky to the scene — the horizon and halo a globe / tilted view needs (WBT-3).
+
+        A flat 2-D map shows no sky, but a globe (:meth:`projection`), draped terrain or a pitched 3-D view
+        reads as a scene only with one. This sets the style's ``sky``, as MapLibre's ``setSky`` does; only the
+        arguments you pass are sent, so the rest keep MapLibre's defaults. Queued like :meth:`projection`, so
+        it applies in the live widget and in a saved page alike. The scene has one sky, so a later call
+        replaces it.
+
+        Args:
+            sky_color: The upper-sky colour.
+            sky_horizon_blend: How far the sky colour blends toward the horizon, in ``[0, 1]``.
+            horizon_color: The horizon-band colour.
+            horizon_fog_blend: How far the horizon blends into the fog, in ``[0, 1]``.
+            fog_color: The fog colour near the ground.
+            fog_ground_blend: How far the fog blends into the ground, in ``[0, 1]``.
+            atmosphere_blend: Overall atmosphere opacity, in ``[0, 1]``.
+
+        Returns:
+            This map (chainable).
+        """
+        provided = {
+            "sky-color": sky_color,
+            "sky-horizon-blend": sky_horizon_blend,
+            "horizon-color": horizon_color,
+            "horizon-fog-blend": horizon_fog_blend,
+            "fog-color": fog_color,
+            "fog-ground-blend": fog_ground_blend,
+            "atmosphere-blend": atmosphere_blend,
+        }
+        # A plain dict of only the keys the caller set — `set_sky` takes a dict and MapLibre merges it over the
+        # sky defaults, so unset fields stay at their defaults rather than being re-sent. (A maplibre `Sky`
+        # object would serialise all seven with its own defaults, which is not "only what was passed".)
+        sky = {key: value for key, value in provided.items() if value is not None}
+
+        def apply(widget: Any) -> None:
+            widget.set_sky(sky)
+
+        return self._queue(apply)
+
     @staticmethod
     def _point_cloud_data(points: Any, z_column: str | None) -> list:
         """Build deck.gl ``PointCloudLayer`` rows (``[{"position": [x, y, z]}, …]``) from ``points``.
