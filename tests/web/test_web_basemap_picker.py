@@ -69,3 +69,24 @@ class TestBasemapPicker:
             if isinstance(widget, ipywidgets.Dropdown)
         ]
         assert dropdowns == []
+
+    def test_choosing_a_style_issues_a_live_setstyle(self):
+        """Selecting a provider drives the live widget with a `setStyle` call for that base style."""
+        import ipywidgets
+
+        from digitalearth.web.core.base import _resolve_style
+
+        drawn = WebMap().basemap().basemap_picker(["positron", "dark"])
+        composite = drawn.render()
+        dropdown = next(
+            widget
+            for widget in _descendants(composite)
+            if isinstance(widget, ipywidgets.Dropdown)
+        )
+        dropdown.value = "dark"
+        # `add_call` lands in `calls` or the pre-render `_message_queue` depending on the widget's mode; the
+        # setStyle for the chosen base style must be in one of them.
+        issued = list(drawn._widget.calls) + list(
+            getattr(drawn._widget, "_message_queue", [])
+        )
+        assert ["setStyle", (_resolve_style("dark"),)] in issued
