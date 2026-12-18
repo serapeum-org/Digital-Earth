@@ -125,6 +125,15 @@ class TestCoastlinesAndFeatures:
         m.field(dataset).coastlines()
         assert isinstance(m.layers[-1], gv.element.Feature), f"got {type(m.layers[-1])}"
 
+    def test_states_is_feature_overlay(self, m, dataset):
+        m.field(dataset).states()
+        assert isinstance(m.layers[-1], gv.element.Feature), f"got {type(m.layers[-1])}"
+
+    def test_states_resolution_recorded(self, m):
+        m.states(resolution="50m")
+        plot = hv.Store.lookup_options("bokeh", m.layers[-1], "plot").kwargs
+        assert plot["scale"] == "50m", f"scale not honoured: {plot.get('scale')}"
+
     def test_coastline_resolution_recorded(self, m):
         m.coastlines(resolution="50m")
         plot = hv.Store.lookup_options("bokeh", m.layers[-1], "plot").kwargs
@@ -315,6 +324,7 @@ class TestANamedLayerSaysWhereItIsDrawn:
         ("rivers", "rivers"),
         ("coastlines", "coastlines"),
         ("borders", "borders"),
+        ("states", "states"),
     ]
 
     @pytest.mark.parametrize("builder, kind", NAMED_LAYERS)

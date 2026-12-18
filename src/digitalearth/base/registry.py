@@ -1318,6 +1318,12 @@ _BUILT_IN_KINDS = (
         "overlay",
     ),
     (
+        "states",
+        "none",
+        "Natural Earth admin-1 state/province borders — states",
+        "overlay",
+    ),
+    (
         "reference_lines",
         "none",
         "Natural Earth coastlines/borders as 3-D reference lines — 3-D coastlines/borders",

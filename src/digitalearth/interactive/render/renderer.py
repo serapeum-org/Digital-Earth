@@ -154,6 +154,7 @@ DRAWN_KINDS: tuple[str, ...] = (
     "land",
     "ocean",
     "borders",
+    "states",
     "rivers",
     "lakes",
 )
@@ -341,6 +342,7 @@ def _recipes() -> dict[str, dict[str, Any]]:
         "land": {"natural_earth": decoration.draw_natural_earth},
         "ocean": {"natural_earth": decoration.draw_natural_earth},
         "borders": {"natural_earth": decoration.draw_natural_earth},
+        "states": {"natural_earth": decoration.draw_natural_earth},
         "rivers": {"natural_earth": decoration.draw_natural_earth},
         "lakes": {"natural_earth": decoration.draw_natural_earth},
         "points": {

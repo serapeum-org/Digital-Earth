@@ -78,6 +78,7 @@ only what their extra adds:
 | `reference_lines` | — | — | — | ✓ |
 | `rgb` | ✓ | ✓ | ✓ | — |
 | `rivers` | ✓ | — | ✓ | — |
+| `states` | — | — | ✓ | — |
 | `streamlines` | ✓ | — | ✓ | ✓ |
 | `terrain` | — | ✓ | — | ✓ |
 | `text` | ✓ | ✓ | ✓ | ✓ |

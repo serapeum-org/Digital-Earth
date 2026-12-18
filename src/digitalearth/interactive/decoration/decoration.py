@@ -798,6 +798,7 @@ class DecorationMixin(_MixinBase):
         borders: bool = False,
         rivers: bool = False,
         lakes: bool = False,
+        states: bool = False,
         resolution: str = "110m",
         name: str | None = None,
         visible: bool = True,
@@ -816,6 +817,7 @@ class DecorationMixin(_MixinBase):
             rivers: Draw river centerlines (overlay).
             lakes: Draw lake polygons (underlay — the band the registry files ``lakes`` under, which is
                 where :meth:`lakes` draws them: beneath the data, with land and ocean).
+            states: Draw Natural-Earth admin-1 state/province borders (overlay).
             resolution: Natural-Earth scale — ``"110m"`` (default), ``"50m"`` or ``"10m"``.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from each feature's kind. This call draws **one layer per
@@ -855,6 +857,7 @@ class DecorationMixin(_MixinBase):
             ("land", land),
             ("ocean", ocean),
             ("borders", borders),
+            ("states", states),
             ("rivers", rivers),
             ("lakes", lakes),
         ):
@@ -914,6 +917,37 @@ class DecorationMixin(_MixinBase):
         """
         return self.features(
             borders=True, resolution=resolution, name=name, visible=visible, **opts
+        )
+
+    def states(
+        self,
+        resolution: str = "110m",
+        *,
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Overlay Natural-Earth admin-1 state / province borders (``gv.feature.states``) — #677 IBT-6.
+
+        The sub-national counterpart of :meth:`borders` (country borders), drawn in the same overlay band.
+
+        Args:
+            resolution: Natural-Earth scale — ``"110m"`` (default), ``"50m"`` or ``"10m"``.
+            name: The caller's own name for the layer, used as its id and its label; ``None``
+                (default) generates one from the kind, and a name already on the figure is suffixed
+                ``-2``, ``-3``, … (#321).
+            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
+                hidden, so a switcher reading the figure agrees with the drawing (#327).
+            **opts: Extra HoloViews style options applied to the feature element.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            ValueError: when the display CRS is not Web Mercator.
+        """
+        return self.features(
+            states=True, resolution=resolution, name=name, visible=visible, **opts
         )
 
     def land(

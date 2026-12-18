@@ -56,6 +56,7 @@ CAPABILITIES = Capabilities(
             "basemap",
             "coastlines",
             "borders",
+            "states",
             "land",
             "ocean",
             "lakes",
