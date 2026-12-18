@@ -943,8 +943,10 @@ class ThreeDMixin(_MixinBase):
             horizon_color: The horizon-band colour.
             horizon_fog_blend: How far the horizon blends into the fog, in ``[0, 1]``.
             fog_color: The fog colour near the ground.
-            fog_ground_blend: How far the fog blends into the ground, in ``[0, 1]``.
-            atmosphere_blend: Overall atmosphere opacity, in ``[0, 1]``.
+            fog_ground_blend: How far the fog blends into the ground, in ``[0, 1]`` — or a list (a MapLibre
+                zoom expression) for a value that varies with zoom.
+            atmosphere_blend: Overall atmosphere opacity, in ``[0, 1]`` — or a list (a MapLibre zoom
+                expression) for a value that varies with zoom.
 
         Returns:
             This map (chainable).
