@@ -72,6 +72,7 @@ __all__ = [
     "slope",
     "ohlc",
     "dendrogram",
+    "donut",
 ]
 
 _INSTALL_HINT = (
@@ -667,6 +668,29 @@ def waterfall(x: Any, heights: Any, **opts: Any) -> Any:
     """
     hv = _require_holoviews()
     element = hv.Waterfall((list(x), np.asarray(heights)))
+    return element.opts(**opts) if opts else element
+
+
+def donut(labels: Any, values: Any, **opts: Any) -> Any:
+    """Interactive donut (ring) chart of category shares (``hv.Donut``) — #689.
+
+    Each wedge's angle is proportional to its value; the hole in the middle makes it a donut rather than a
+    full pie. Use sparingly — a `bar` chart lets a reader compare category magnitudes far more precisely
+    than wedge angles do.
+
+    Args:
+        labels: 1-D category labels, one per wedge.
+        values: The value per category, the same length as ``labels``.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Donut`` element.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Donut((list(labels), np.asarray(values)))
     return element.opts(**opts) if opts else element
 
 

@@ -294,6 +294,11 @@ class TestInteractiveCharts:
             icharts.waterfall(["a", "b", "c"], [10.0, -3.0, 5.0]), hv.Waterfall
         )
 
+    def test_donut(self):
+        import holoviews as hv
+
+        assert isinstance(icharts.donut(["a", "b", "c"], [3.0, 5.0, 2.0]), hv.Donut)
+
     def test_slope(self):
         import holoviews as hv
 
