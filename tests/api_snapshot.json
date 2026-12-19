@@ -48,6 +48,7 @@
         "cross_section",
         "custom:pyvista",
         "extrusion",
+        "geodesic_line",
         "gltf",
         "graticule",
         "isosurface",

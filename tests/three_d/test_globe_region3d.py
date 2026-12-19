@@ -86,11 +86,22 @@ class TestGlobeRegion:
         assert poly.n_cells > 0, poly.n_cells
 
     def test_a_bad_region_spec_is_refused(self, scene):
-        """A region spec that is neither a bbox, a wedge, nor a panel is refused (GV4).
+        """A region spec that is neither a bbox, a wedge, nor a panel is refused, in each wrong shape (GV4).
 
         Args:
             scene: The scene under test.
+
+        Test scenario:
+            Three wrong shapes are each refused: a bare string (not a sequence), a tagged tuple whose tag is
+            neither ``"wedge"`` nor ``"panel"``, and a non-tagged sequence that is not the two ``(lons, lats)``
+            corner arrays.
         """
         field = _global_field()
         with pytest.raises(ValueError, match="region"):
             scene.globe(field, coastlines=False, region="nonsense")
+        field2 = _global_field()
+        with pytest.raises(ValueError, match="region"):
+            scene.globe(field2, coastlines=False, region=("spin", 1.0, 2.0))
+        field3 = _global_field()
+        with pytest.raises(ValueError, match="region"):
+            scene.globe(field3, coastlines=False, region=([0.0], [1.0], [2.0]))

@@ -1330,6 +1330,12 @@ _BUILT_IN_KINDS = (
         "overlay",
     ),
     (
+        "geodesic_line",
+        "none",
+        "a great-circle polyline on the globe sphere — 3-D geodesic_line",
+        "overlay",
+    ),
+    (
         "borders",
         "none",
         "Natural Earth country borders — borders",

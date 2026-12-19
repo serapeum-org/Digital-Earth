@@ -60,6 +60,7 @@ DRAWS_WITH_KWARGS = {
     "isosurface": "`add_mesh(mesh, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
     "cross_section": "`add_mesh(section, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
     "globe": "geovista's own `add_mesh` call, reached with `scalars` already pinned",
+    "geodesic_line": "`add_mesh(line, **props)` — a great-circle line carries no array, so PyVista refuses a scalars keyword",
     "text": "`add_point_labels(anchor, [label], **style, **props)` — it takes no array, so PyVista refuses one",
     "add_mesh": "the caller's own object and the caller's own array name; VTK refuses a missing array",
     "add_volume": "the caller's own grid and array name; VTK refuses a missing array",
@@ -235,6 +236,7 @@ def _draw(scene, builder: str, extra: dict):
             _cube(), [[0.0, 5.0], [11.0, 5.0]], **extra
         ),
         "globe": lambda: scene.globe(_dem(), coastlines=False, **extra),
+        "geodesic_line": lambda: scene.geodesic_line([0.0, 40.0], [0.0, 40.0], **extra),
         "text": lambda: scene.text(0.0, 0.0, "here", **extra),
         "graticule": lambda: scene.graticule(bbox=(-10.0, 35.0, 30.0, 60.0), **extra),
         "labels": lambda: scene.labels(_point_gdf(), "pop", **extra),

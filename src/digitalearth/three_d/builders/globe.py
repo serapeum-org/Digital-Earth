@@ -280,6 +280,70 @@ class GlobeMixin(_MixinBase):
             )
         return actor
 
+    def geodesic_line(
+        self,
+        lons: Any,
+        lats: Any,
+        *,
+        name: Any = None,
+        close: bool = False,
+        npts: int | None = None,
+        color: Any = "black",
+        **kwargs: Any,
+    ) -> Any:
+        """Draw a great-circle (geodesic) polyline on the globe sphere and register it as a layer.
+
+        The curved counterpart of a flat reference line: :func:`geovista.geodesic.line` densifies the shortest
+        great-circle path through the given ``(lon, lat)`` vertices and returns a ``pyvista.PolyData`` added on
+        the scene's plain plotter (no ``GeoPlotter``). Draws on an EPSG:4326 sphere, adopting that as the
+        scene's display CRS when the scene has none — so it composes with a :meth:`globe`.
+
+        Args:
+            lons: Longitudes of the line's vertices (degrees), any shape matching ``lats``.
+            lats: Latitudes of the line's vertices (degrees), the same shape as ``lons``.
+            name: The layer's name; ``None`` numbers it by kind.
+            close: Join the final vertex back to the first, framing a closed region.
+            npts: How many points each great-circle segment is sampled into; ``None`` uses geovista's default.
+            color: Line colour — any PyVista colour.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
+
+        Returns:
+            The registered actor for the line.
+
+        Raises:
+            ValueError: when ``lons`` and ``lats`` are not the same shape.
+            ImportError: when the optional ``geovista`` dependency is not installed.
+
+        Examples:
+            - Draw a great circle from the equator to (40, 40) (needs the ``3d`` extra / geovista):
+                ```python
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.geodesic_line([0, 40], [0, 40], name="gc")
+                >>> scene.get_layer("gc").kind
+                'geodesic_line'
+                >>> scene.close()
+
+                ```
+        """
+        lons_a = np.asarray(lons, dtype="float64")
+        lats_a = np.asarray(lats, dtype="float64")
+        if lons_a.shape != lats_a.shape:
+            raise ValueError(
+                f"geodesic_line() needs lons and lats of the same shape, got {lons_a.shape} and "
+                f"{lats_a.shape}"
+            )
+        return self._add_described_layer(
+            kind="geodesic_line",
+            name=name,
+            lons=lons_a,
+            lats=lats_a,
+            close=bool(close),
+            npts=npts,
+            color=color,
+            **kwargs,
+        )
+
 
 def draw_globe(scene: Any, data: Any, layer: LayerSpec) -> Any:
     """Drape the field a globe layer describes onto a sphere.
@@ -335,7 +399,7 @@ def _geodesic_region(spec: Any) -> Any:
             wedge ``("wedge", lon1, lon2)``, or a named cubed-sphere panel ``("panel", name)``.
 
     Returns:
-        A ``geovista.geodesic.BBox`` whose :meth:`enclosed` clips a globe mesh to the region.
+        A ``geovista.geodesic.BBox`` whose ``enclosed`` method clips a globe mesh to the region.
 
     Raises:
         ValueError: when ``spec`` is not one of the three accepted region shapes.
@@ -381,4 +445,46 @@ def draw_coastlines(scene: Any, _data: Any, layer: LayerSpec) -> Any:
 
     props = drawing_props(layer.symbology.props)
     mesh = _load_coastlines(props.pop("resolution", "110m"))
+    return mesh, scene.plotter.add_mesh(mesh, **props)
+
+
+def draw_geodesic_line(scene: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Draw the great-circle line a `geodesic_line` layer describes (GV5).
+
+    Reads the vertices off the layer's props (a geodesic line draws from no figure source — its ``lons``/``lats``
+    are recorded, like a UGRID ``trimesh``'s rings), densifies the great-circle path with
+    :func:`geovista.geodesic.line`, and adds the resulting ``pyvista.PolyData`` on the scene's plain plotter.
+    Draws on an EPSG:4326 sphere, adopting that CRS when the scene has none.
+
+    Args:
+        scene: The scene being drawn into. A geodesic line draws in EPSG:4326 and declares it when the scene has
+            no CRS yet.
+        _data: Unused — a geodesic line has no feature source; its vertices are on the layer.
+        layer: The layer's description, whose props carry ``lons`` / ``lats`` / ``close`` / ``npts`` / colour.
+
+    Returns:
+        The `(mesh, actor)` pair.
+
+    Raises:
+        ImportError: when geovista is not installed.
+        ValueError: when the scene is already drawn in a CRS other than EPSG:4326.
+    """
+    _require_geovista()
+    from geovista.geodesic import line as _geodesic_line
+
+    if scene.display_crs is None:
+        scene.display_crs = GEOGRAPHIC_EPSG
+    elif not same_crs(scene.display_crs, GEOGRAPHIC_EPSG):
+        raise ValueError(
+            f"geodesic_line() draws on an EPSG:{GEOGRAPHIC_EPSG} sphere, but this scene is drawn in "
+            f"{scene.display_crs!r}; draw it in its own Scene3D"
+        )
+    props = drawing_props(layer.symbology.props)
+    lons = np.asarray(props.pop("lons"), dtype="float64")
+    lats = np.asarray(props.pop("lats"), dtype="float64")
+    line_kwargs: dict[str, Any] = {"close": bool(props.pop("close", False))}
+    npts = props.pop("npts", None)
+    if npts is not None:
+        line_kwargs["npts"] = int(npts)
+    mesh = _geodesic_line(lons, lats, **line_kwargs)
     return mesh, scene.plotter.add_mesh(mesh, **props)

@@ -59,6 +59,7 @@ only what their extra adds:
 | `extrusion` | — | ✓ | — | ✓ |
 | `filled_contours` | ✓ | ✓ | ✓ | — |
 | `flow` | ✓ | — | ✓ | — |
+| `geodesic_line` | — | — | — | ✓ |
 | `gltf` | — | — | — | ✓ |
 | `graticule` | ✓ | ✓ | ✓ | ✓ |
 | `heatmap` | ✓ | ✓ | ✓ | — |

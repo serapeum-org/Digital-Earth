@@ -119,6 +119,11 @@ REDUCTIONS: Mapping[str, str] = MappingProxyType(
 #: whole; nothing is silently thinned.
 UNREDUCED: Mapping[str, str] = MappingProxyType(
     {
+        "geodesic_line": (
+            "a geodesic line is a densified great-circle path, not a sampled surface; its point count is set "
+            "by its vertices and the npts sampling at build time, so there is nothing to simplify after the "
+            "fact (and decimate_pro refuses a non-triangle mesh anyway)"
+        ),
         "cross_section": (
             "a cross-section is a single thin slice through a volume (one curtain along the transect), not a "
             "sampled surface or a dense cube; its size is set by the transect's resolution at build time, so "

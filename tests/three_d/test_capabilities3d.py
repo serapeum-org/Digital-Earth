@@ -227,6 +227,7 @@ BUILDERS = {
     "streamlines": lambda scene: scene.streamlines(_flow_field(), n_points=30),
     "raster": lambda scene: scene.globe(_dem()),
     "coastlines": lambda scene: scene.globe(_dem()),
+    "geodesic_line": lambda scene: scene.geodesic_line([0.0, 40.0], [0.0, 40.0]),
     "reference_lines": lambda scene: scene.coastlines(),
     "reference_fill": lambda scene: scene.ocean(),
     "text": lambda scene: scene.text(0.0, 0.0, "here"),
