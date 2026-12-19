@@ -975,3 +975,16 @@ class TestIndicatorPanes:
     def test_indicator_rejects_unknown_kind(self, m):
         with pytest.raises(ValueError, match="kind"):
             m.indicator(1, kind="bogus")
+
+
+class TestExplorer:
+    """``explorer`` — an hvPlot EDA GUI over a layer's attribute frame (#683 IBT-3)."""
+
+    def test_explorer_over_featurecollection(self, m, point_fc):
+        import hvplot.ui
+
+        assert isinstance(m.explorer(point_fc), hvplot.ui.hvDataFrameExplorer)
+
+    def test_explorer_drops_geometry(self, m, point_fc):
+        explorer = m.explorer(point_fc)
+        assert "geometry" not in list(explorer._data.columns)

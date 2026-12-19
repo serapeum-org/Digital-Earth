@@ -970,6 +970,35 @@ class DashboardMixin(_MixinBase):
         payload = {"data": value} if kind == "trend" else {"value": value}
         return factory(**payload, **kwargs)
 
+    def explorer(self, data: Any, **kwargs: Any) -> Any:
+        """Open an hvPlot ``explorer`` EDA GUI over a (Geo)DataFrame / FeatureCollection — #683 IBT-3.
+
+        A point-and-click exploration app: pick x/y/colour/kind from the frame's columns and see the chart
+        update live. A GeoDataFrame's / FeatureCollection's active geometry column is dropped first (identified
+        by ``_geometry_column_name``, so a plain frame with a data column merely *named* ``geometry`` is kept),
+        since the explorer plots tabular columns, not geometry.
+
+        Args:
+            data: A (Geo)DataFrame or pyramids ``FeatureCollection`` to explore.
+            **kwargs: Forwarded to ``hvplot.explorer`` (e.g. ``x``, ``y``, ``by``, ``kind``).
+
+        Returns:
+            An ``hvplot.ui.hvDataFrameExplorer`` app.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        _require_panel()  # hvplot ships with the same extra; reuse its actionable message
+        import hvplot
+
+        name = getattr(data, "_geometry_column_name", None)
+        frame = (
+            data.drop(columns=[name])
+            if name is not None and name in getattr(data, "columns", [])
+            else data
+        )
+        return hvplot.explorer(frame, **kwargs)
+
     #: The Panel layer manager the last :meth:`layer_control` built, or ``None`` before the first one.
     #: Declared on the class rather than in ``__init__`` — which belongs to the shared base, not to this
     #: capability — so a map that never asks for a layer control never carries one.
