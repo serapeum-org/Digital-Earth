@@ -112,16 +112,15 @@ class TestGlobeBaseImagery:
         mesh = scene.renderer.drawn[base[0]][0]
         pts = np.asarray(mesh.points, dtype="float64")
         uv = np.asarray(mesh.active_texture_coordinates, dtype="float64")
-        assert uv.min() >= -1e-6 and uv.max() <= 1.0 + 1e-6, (uv.min(), uv.max())
+        assert uv.min() >= -1e-6, uv.min()
+        assert uv.max() <= 1.0 + 1e-6, uv.max()
         assert uv[np.argmax(pts[:, 2]), 1] > 0.98, uv[np.argmax(pts[:, 2]), 1]
         assert uv[np.argmin(pts[:, 2]), 1] < 0.02, uv[np.argmin(pts[:, 2]), 1]
         prime = np.argmax(pts[:, 0])
         assert abs(uv[prime, 0] - 0.5) < 0.02, uv[prime, 0]
         assert abs(uv[prime, 1] - 0.5) < 0.02, uv[prime, 1]
-        assert uv[:, 0].min() < 0.01 and uv[:, 0].max() > 0.99, (
-            uv[:, 0].min(),
-            uv[:, 0].max(),
-        )
+        assert uv[:, 0].min() < 0.01, uv[:, 0].min()
+        assert uv[:, 0].max() > 0.99, uv[:, 0].max()
 
     def test_a_field_failure_leaves_no_orphan_base_layer(self, scene):
         """When the field is refused, `imagery=` adds no `globe_base` layer to the scene (GV2).
