@@ -554,9 +554,12 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
         # default-change deprecation does not fire. The banded body carries a per-cell band index ("Scalars"),
         # which is what colours the stepped fill; the original scalar is replaced by it.
         scalar_name = props.pop("scalars", None) or ELEVATION
+        # `contour_banded` counts contour *lines*, which bound one fewer band than there are lines, so `bands`
+        # filled bands need `bands + 1` contours. This also keeps `bands=1` valid: it asks for two contours and
+        # one band, where `n_contours=1` would yield zero bands and crash PyVista with a cryptic reduction error.
         banded, _edges = mesh.extract_surface(
             algorithm="dataset_surface"
-        ).contour_banded(bands, scalars=scalar_name)
+        ).contour_banded(bands + 1, scalars=scalar_name)
         return banded, scene.plotter.add_mesh(
             banded,
             scalars="Scalars",

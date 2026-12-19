@@ -48,14 +48,31 @@ class TestBandedTerrain:
 
         Test scenario:
             A monotonic DEM drawn with ``bands=4`` comes back as a surface carrying a per-cell band index
-            (PyVista's ``Scalars``) with between 2 and 4 distinct bands — the stepped fill a continuous ramp
-            lacks.
+            (PyVista's ``Scalars``) with exactly 4 distinct bands — ``bands`` is the literal count of filled
+            bands, the stepped fill a continuous ramp lacks.
         """
         scene.terrain(_dem(), bands=4)
         poly = scene.layers[0][0]
         assert "Scalars" in poly.cell_data, list(poly.cell_data.keys())
         distinct = len(np.unique(poly.cell_data["Scalars"]))
-        assert 2 <= distinct <= 4, distinct
+        assert distinct == 4, distinct
+
+    def test_a_single_band_is_valid(self, scene):
+        """``bands=1`` is a valid positive count that draws one filled band, not a crash (PV6, M1).
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            ``bands=1`` must produce exactly one band. The builder maps ``bands`` to ``n_contours = bands + 1``
+            (``contour_banded`` counts contour *lines*, one more than the bands between them), so ``bands=1``
+            asks for two contour lines and one band — rather than ``n_contours=1``, which yields zero bands and
+            crashes PyVista with a cryptic reduction error.
+        """
+        scene.terrain(_dem(), bands=1)
+        poly = scene.layers[0][0]
+        assert "Scalars" in poly.cell_data, list(poly.cell_data.keys())
+        assert len(np.unique(poly.cell_data["Scalars"])) == 1, poly.cell_data["Scalars"]
 
     def test_no_bands_leaves_a_continuous_surface(self, scene):
         """Without ``bands`` the surface carries no per-cell band index — it is the smooth ramp (PV6).
