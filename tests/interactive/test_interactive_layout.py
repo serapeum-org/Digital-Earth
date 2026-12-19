@@ -196,3 +196,11 @@ class TestFreeFormLayouts:
     def test_accordion_needs_a_map(self):
         with pytest.raises(ValueError, match="at least one"):
             accordion()
+
+    def test_gridstack_needs_two_maps(self, maps):
+        with pytest.raises(ValueError, match="two or more"):
+            gridstack(maps[0])
+
+    def test_modal_needs_content(self):
+        with pytest.raises(ValueError, match="at least one"):
+            modal()
