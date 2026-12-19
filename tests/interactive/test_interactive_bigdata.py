@@ -188,7 +188,12 @@ class TestRasterize:
     def test_first_last_reductions_render(self, name, m, big_points):
         """first/last are accepted aggregator names and rasterize points to an Image (#689)."""
         m.rasterize(
-            big_points, aggregator=name, column="value", dynamic=False, width=60, height=40
+            big_points,
+            aggregator=name,
+            column="value",
+            dynamic=False,
+            width=60,
+            height=40,
         )
         assert isinstance(m.layers[0], hv.Image)
 
