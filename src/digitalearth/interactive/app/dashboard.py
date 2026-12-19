@@ -951,7 +951,8 @@ class DashboardMixin(_MixinBase):
         Args:
             value: The value to display — a scalar for ``number``/``gauge``/``string``; the trend ``data``
                 mapping (e.g. ``{"x": [...], "y": [...]}``) for ``trend``.
-            kind: Which indicator — ``"number"`` (default), ``"gauge"``, ``"string"`` or ``"trend"``.
+            kind: Which indicator — ``"number"`` (default), ``"gauge"``, ``"string"``, ``"trend"``,
+                ``"dial"``, ``"linear_gauge"``, ``"progress"`` or ``"boolean_status"``.
             **kwargs: Forwarded to the indicator (e.g. ``label``, ``format``, ``colors``, ``bounds``).
                 Prefer ``label`` over ``name`` — Panel deprecates ``name`` on indicators in favour of it.
 
@@ -959,7 +960,8 @@ class DashboardMixin(_MixinBase):
             The ``panel.indicators`` pane for ``kind``.
 
         Raises:
-            ValueError: when ``kind`` is not one of ``number``/``gauge``/``string``/``trend``.
+            ValueError: when ``kind`` is not one of ``number``/``gauge``/``string``/``trend``/``dial``/
+                ``linear_gauge``/``progress``/``boolean_status``.
             ImportError: when the ``interactive`` extra is not installed.
         """
         pn = _require_panel()
@@ -968,6 +970,10 @@ class DashboardMixin(_MixinBase):
             "gauge": "Gauge",
             "string": "String",
             "trend": "Trend",
+            "dial": "Dial",
+            "linear_gauge": "LinearGauge",
+            "progress": "Progress",
+            "boolean_status": "BooleanStatus",
         }
         if kind not in classes:
             raise ValueError(f"kind must be one of {sorted(classes)}, not {kind!r}")

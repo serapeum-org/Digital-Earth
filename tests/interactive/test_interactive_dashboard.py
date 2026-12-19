@@ -972,6 +972,19 @@ class TestIndicatorPanes:
         trend = m.indicator({"x": [1, 2, 3], "y": [1, 3, 2]}, kind="trend")
         assert isinstance(trend, pn.indicators.Trend)
 
+    @pytest.mark.parametrize(
+        "kind, cls, value",
+        [
+            ("dial", "Dial", 50),
+            ("linear_gauge", "LinearGauge", 50),
+            ("progress", "Progress", 50),
+            ("boolean_status", "BooleanStatus", True),
+        ],
+    )
+    def test_extra_indicator_kinds(self, kind, cls, value, m):
+        """dial/linear_gauge/progress/boolean_status map to their panel indicators (#689)."""
+        assert isinstance(m.indicator(value, kind=kind), getattr(pn.indicators, cls))
+
     def test_indicator_rejects_unknown_kind(self, m):
         with pytest.raises(ValueError, match="kind"):
             m.indicator(1, kind="bogus")
