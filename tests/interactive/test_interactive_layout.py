@@ -14,8 +14,12 @@ import panel as pn  # noqa: E402
 
 from digitalearth.interactive import (  # noqa: E402
     InteractiveMap,
+    accordion,
+    card,
     grid,
+    gridstack,
     linked_views,
+    modal,
     panels,
     swipe,
     tabs,
@@ -172,3 +176,23 @@ class TestGrid:
         """
         with pytest.raises(ValueError, match="at least 1"):
             grid(*maps, cols=0)
+
+
+class TestFreeFormLayouts:
+    """``gridstack``/``accordion``/``card``/``modal`` — free-form dashboard layouts (#683 IBT-25)."""
+
+    def test_gridstack(self, maps):
+        assert isinstance(gridstack(*maps, ncols=2), pn.GridStack)
+
+    def test_accordion(self, maps):
+        assert isinstance(accordion(rain=maps[0], temp=maps[1]), pn.Accordion)
+
+    def test_card(self, maps):
+        assert isinstance(card(maps[0], title="overview"), pn.Card)
+
+    def test_modal(self, maps):
+        assert isinstance(modal(maps[0]), pn.layout.Modal)
+
+    def test_accordion_needs_a_map(self):
+        with pytest.raises(ValueError, match="at least one"):
+            accordion()

@@ -16,7 +16,17 @@ from typing import Any
 
 from digitalearth.interactive.core.base import _require_holoviz
 
-__all__ = ["panels", "tabs", "swipe", "linked_views", "grid"]
+__all__ = [
+    "panels",
+    "tabs",
+    "swipe",
+    "linked_views",
+    "grid",
+    "gridstack",
+    "accordion",
+    "card",
+    "modal",
+]
 
 #: The axis specifications `linked_views` accepts, mapped to the axes a `RangeToolLink` drives.
 _LINK_AXES: dict[str, list[str]] = {
@@ -244,3 +254,91 @@ def grid(*maps: Any, cols: int = 2) -> Any:
         (index % cols, index // cols): _rendered(m) for index, m in enumerate(maps)
     }
     return hv.GridSpace(cells, kdims=["col", "row"])
+
+
+def gridstack(*maps: Any, ncols: int = 2, width: int = 800, height: int = 600) -> Any:
+    """Lay several maps out as a draggable, resizable grid (``panel.GridStack``) — #683 IBT-25.
+
+    Unlike :func:`panels`/:func:`grid` (fixed, axis-linked small multiples), a ``GridStack`` lets the viewer
+    drag and resize each cell at run time. Maps fill left to right, wrapping every ``ncols`` cells; each takes
+    one 1x1 cell.
+
+    Args:
+        *maps: Two or more ``InteractiveMap`` instances (or already-rendered objects).
+        ncols: How many cells wide the grid is before it wraps to the next row.
+        width: The grid's overall pixel width (``GridStack`` requires fixed dimensions).
+        height: The grid's overall pixel height.
+
+    Returns:
+        A ``panel.GridStack`` with one draggable cell per map.
+
+    Raises:
+        ValueError: when fewer than two maps are given, or ``ncols`` is below one.
+    """
+    pn = _panel()
+    if len(maps) < 2:
+        raise ValueError(
+            f"gridstack() lays out two or more maps; got {len(maps)}. One panel is a plain render()."
+        )
+    if ncols < 1:
+        raise ValueError(f"ncols must be at least 1; got {ncols}")
+    stack = pn.GridStack(width=width, height=height)
+    for index, item in enumerate(maps):
+        row, col = divmod(index, ncols)
+        stack[row, col] = _rendered(item)
+    return stack
+
+
+def accordion(**named_maps: Any) -> Any:
+    """Put each named map in a collapsible section of a ``panel.Accordion`` — #683 IBT-25.
+
+    Args:
+        **named_maps: ``title=map`` pairs — each value an ``InteractiveMap`` or rendered object, each key the
+            section label.
+
+    Returns:
+        A ``panel.Accordion`` with one collapsible section per map, in the order given.
+
+    Raises:
+        ValueError: when no maps are given.
+    """
+    pn = _panel()
+    if not named_maps:
+        raise ValueError("accordion() needs at least one named map")
+    return pn.Accordion(*[(title, _rendered(m)) for title, m in named_maps.items()])
+
+
+def card(content: Any, *, title: str | None = None, collapsed: bool = False) -> Any:
+    """Wrap a map (or any object) in a titled, collapsible ``panel.Card`` — #683 IBT-25.
+
+    Args:
+        content: An ``InteractiveMap`` or already-rendered object to place in the card.
+        title: The card's header text; ``None`` leaves it untitled.
+        collapsed: Whether the card starts collapsed.
+
+    Returns:
+        A ``panel.Card`` holding the rendered content.
+    """
+    pn = _panel()
+    return pn.Card(_rendered(content), title=title, collapsed=collapsed)
+
+
+def modal(*content: Any) -> Any:
+    """Hold one or more maps in a ``panel.layout.Modal`` overlay — #683 IBT-25.
+
+    The modal is shown on demand — attach it to a template and call its ``.open()`` (or ``.show()``), rather
+    than laying it out inline.
+
+    Args:
+        *content: One or more ``InteractiveMap`` instances (or rendered objects) shown inside the modal.
+
+    Returns:
+        A ``panel.layout.Modal`` wrapping the rendered content.
+
+    Raises:
+        ValueError: when no content is given.
+    """
+    pn = _panel()
+    if not content:
+        raise ValueError("modal() needs at least one map")
+    return pn.layout.Modal(*[_rendered(m) for m in content])
