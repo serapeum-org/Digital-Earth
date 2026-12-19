@@ -1342,6 +1342,12 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "globe_base",
+        "none",
+        "base imagery draped on the globe sphere under the field — 3-D globe_base",
+        "overlay",
+    ),
+    (
         "borders",
         "none",
         "Natural Earth country borders — borders",

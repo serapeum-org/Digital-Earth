@@ -27,6 +27,12 @@ _GEOVISTA_DATA = "point_data"
 #: warped to this through pyramids before it is extracted.
 GEOGRAPHIC_EPSG = 4326
 
+#: geovista's base-imagery texture functions, by name. Each is fetched from geovista-data on first use and
+#: cached locally; ``globe(imagery=<name>)`` resolves one of these, or takes a ready ``pyvista.Texture`` instead.
+_GLOBE_TEXTURES = frozenset(
+    {"natural_earth_1", "natural_earth_hypsometric", "blue_marble", "checkerboard"}
+)
+
 
 def _check_geographic(lon: np.ndarray, lat: np.ndarray) -> None:
     """Last-resort guard for input carrying **no CRS**: do its coordinates at least look like lon/lat?
@@ -199,6 +205,7 @@ class GlobeMixin(_MixinBase):
         band: int = DEFAULT_BAND,
         cmap: str | None = None,
         region: Any = None,
+        imagery: Any = None,
         coastlines: bool = True,
         coastline_resolution: str = "110m",
         coastline_color: str = "black",
@@ -232,6 +239,11 @@ class GlobeMixin(_MixinBase):
                 ``("panel", "asia")`` (one of africa/americas/antarctic/arctic/asia/pacific) — via
                 :mod:`geovista.geodesic`. ``None`` (default) draws the whole
                 sphere. A spec that is none of these is refused, naming ``region``.
+            imagery: Drape base imagery on a sphere *under* the field. Either a geovista texture name —
+                ``"natural_earth_1"``, ``"natural_earth_hypsometric"``, ``"blue_marble"`` or ``"checkerboard"``
+                (downloaded from geovista-data on first use and cached) — or a ready ``pyvista.Texture`` to use
+                as-is (no download). ``None`` (default) draws no base. An unknown name is refused, naming the
+                valid set.
             coastlines: Overlay Natural-Earth coastlines on the globe.
             coastline_resolution: Coastline detail (``"110m"``, ``"50m"``, ``"10m"``).
             coastline_color: Colour of the coastline lines.
@@ -263,6 +275,15 @@ class GlobeMixin(_MixinBase):
 
                 ```
         """
+        if isinstance(imagery, str) and imagery not in _GLOBE_TEXTURES:
+            raise ValueError(
+                f"globe() imagery={imagery!r} is not a geovista texture; choose one of "
+                f"{sorted(_GLOBE_TEXTURES)}, or pass a ready pyvista.Texture"
+            )
+        if imagery is not None:
+            # A base-imagery underlay is its own layer, drawn just inside the field sphere so the field reads
+            # over it — the same two-layer shape `coastlines` uses.
+            self._add_described_layer(kind="globe_base", imagery=imagery)
         actor = self._add_described_layer(
             kind="raster",
             data=data,
@@ -591,3 +612,50 @@ def draw_globe_points(scene: Any, _data: Any, layer: LayerSpec) -> Any:
     return mesh, scene.plotter.add_mesh(
         mesh, scalars=scalars, cmap=cmap or "viridis", **props
     )
+
+
+def draw_globe_base(scene: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Drape base imagery on a sphere under the field (GV2).
+
+    Builds a global sphere with :func:`geovista.Transform.from_1d`, gives it texture coordinates computed from
+    its own geometry (``lon``/``lat`` recovered from the cartesian points → equirectangular ``u``/``v``), drops
+    it just inside the unit field sphere so the field reads over it, and drapes the texture. The texture is a
+    geovista function resolved by name (downloaded + cached on first use) or a ready ``pyvista.Texture`` passed
+    straight through — the latter is what keeps this network-free in tests. No ``GeoPlotter`` is used.
+
+    Args:
+        scene: The scene being drawn into. Draws in EPSG:4326, adopting it when the scene has no CRS.
+        _data: Unused — the base sphere is synthetic, with no feature source.
+        layer: The layer's description, whose props carry ``imagery`` (a texture name or a ``pyvista.Texture``).
+
+    Returns:
+        The `(mesh, actor)` pair.
+
+    Raises:
+        ImportError: when geovista is not installed.
+        ValueError: when the scene is already drawn in a CRS other than EPSG:4326.
+    """
+    gv = _require_geovista()
+    if scene.display_crs is None:
+        scene.display_crs = GEOGRAPHIC_EPSG
+    elif not same_crs(scene.display_crs, GEOGRAPHIC_EPSG):
+        raise ValueError(
+            f"globe(imagery=) draws on an EPSG:{GEOGRAPHIC_EPSG} sphere, but this scene is drawn in "
+            f"{scene.display_crs!r}; draw it in its own Scene3D"
+        )
+    props = drawing_props(layer.symbology.props)
+    imagery = props.pop("imagery")
+    texture = getattr(gv, imagery)() if isinstance(imagery, str) else imagery
+    base_lon = np.linspace(-180.0, 180.0, 181)
+    base_lat = np.linspace(-90.0, 90.0, 91)
+    sphere = gv.Transform.from_1d(base_lon, base_lat)
+    # Drop the backdrop just inside the unit field sphere so the data layer composites in front of it.
+    sphere.points *= 0.999
+    pts = np.asarray(sphere.points, dtype="float64")
+    radius = np.linalg.norm(pts, axis=1)
+    lon = np.degrees(np.arctan2(pts[:, 1], pts[:, 0]))
+    lat = np.degrees(np.arcsin(np.clip(pts[:, 2] / radius, -1.0, 1.0)))
+    sphere.active_texture_coordinates = np.column_stack(
+        [(lon + 180.0) / 360.0, (lat + 90.0) / 180.0]
+    ).astype("float32")
+    return sphere, scene.plotter.add_mesh(sphere, texture=texture, **props)

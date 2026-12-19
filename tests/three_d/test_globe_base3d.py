@@ -1,0 +1,127 @@
+"""Base imagery draped under a globe field (geovista Natural-Earth / Blue-Marble textures).
+
+`globe(imagery=…)` adds a textured base sphere under the field — a `globe_base` layer — carrying one of
+geovista's texture functions (`natural_earth_1` / `natural_earth_hypsometric` / `blue_marble` / `checkerboard`).
+The sphere is built with `Transform.from_1d` and given texture coordinates computed from its own geometry, then
+drawn on the plain plotter (no GeoPlotter). The texture download is stubbed here so no test touches the network.
+Headless; needs the `3d` extra (geovista).
+"""
+
+# ruff: noqa: E402
+import numpy as np
+import pytest
+
+pv = pytest.importorskip("pyvista")
+pytest.importorskip("geovista")
+
+import geovista as gv
+
+from digitalearth.base.sources import get_source
+from digitalearth.three_d import Scene3D
+
+
+def _global_field():
+    """Return a small global field source.
+
+    Returns:
+        A `Source` over a cosine-of-latitude field spanning the sphere.
+    """
+    lon = np.linspace(-180.0, 180.0, 19)
+    lat = np.linspace(-90.0, 90.0, 10)
+    field = np.add.outer(np.cos(np.deg2rad(lat)), np.zeros(len(lon)))
+    return get_source(field, x=lon, y=lat)
+
+
+@pytest.fixture
+def no_network_texture(monkeypatch):
+    """Replace every geovista texture function with a synthetic 2x2 RGB `pyvista.Texture` (no download).
+
+    Args:
+        monkeypatch: pytest's monkeypatch fixture.
+
+    Returns:
+        The synthetic `pyvista.Texture` the stubs return, for identity assertions.
+    """
+    texture = pv.Texture(np.zeros((2, 2, 3), dtype=np.uint8))
+    for fn in (
+        "natural_earth_1",
+        "natural_earth_hypsometric",
+        "blue_marble",
+        "checkerboard",
+    ):
+        monkeypatch.setattr(gv, fn, lambda texture=texture: texture)
+    return texture
+
+
+@pytest.fixture
+def scene():
+    """Yield an off-screen scene, closed on the way out.
+
+    Yields:
+        A fresh scene to drape imagery into.
+    """
+    built = Scene3D(off_screen=True)
+    yield built
+    built.close()
+
+
+class TestGlobeBaseImagery:
+    """`globe(imagery=…)` drapes a textured base sphere under the field."""
+
+    def test_imagery_adds_a_textured_base_layer(self, scene, no_network_texture):
+        """`imagery="natural_earth_1"` adds a `globe_base` layer carrying the texture (GV2).
+
+        Args:
+            scene: The scene under test.
+            no_network_texture: Stub that returns a synthetic texture instead of downloading.
+
+        Test scenario:
+            The field layer plus a `globe_base` layer are drawn; the base sphere carries texture coordinates
+            and its actor a texture, with no network access (the fetch is stubbed).
+        """
+        scene.globe(
+            _global_field(), coastlines=False, imagery="natural_earth_1", name="f"
+        )
+        base = [i for i in scene.layer_ids if scene.get_layer(i).kind == "globe_base"]
+        assert base, list(scene.layer_ids)
+        mesh = scene.renderer.drawn[base[0]][0]
+        assert mesh.active_texture_coordinates is not None, (
+            "base sphere has no texture coords"
+        )
+
+    def test_no_imagery_adds_no_base_layer(self, scene):
+        """Without `imagery` there is no `globe_base` layer (GV2).
+
+        Args:
+            scene: The scene under test.
+        """
+        scene.globe(_global_field(), coastlines=False, name="f")
+        assert not [
+            i for i in scene.layer_ids if scene.get_layer(i).kind == "globe_base"
+        ]
+
+    def test_an_unknown_imagery_name_is_refused(self, scene):
+        """An imagery name geovista does not provide is refused, naming the valid set (GV2).
+
+        Args:
+            scene: The scene under test.
+        """
+        field = _global_field()
+        with pytest.raises(ValueError, match="imagery"):
+            scene.globe(field, coastlines=False, imagery="not_a_texture")
+
+    def test_base_imagery_refuses_a_non_geographic_scene(self, scene):
+        """The base sphere needs an EPSG:4326 scene, so one already in another CRS is refused (GV2).
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            With the scene pinned to EPSG:3857 and a ready `pyvista.Texture` passed (no download), the base
+            sphere is refused — it drapes on the WGS84 sphere, which the projected scene is not.
+        """
+        field = _global_field()
+        texture = pv.Texture(np.zeros((2, 2, 3), dtype=np.uint8))
+        scene.display_crs = "EPSG:3857"
+        with pytest.raises(ValueError, match="globe"):
+            scene.globe(field, coastlines=False, imagery=texture)

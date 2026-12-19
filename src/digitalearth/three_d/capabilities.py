@@ -69,6 +69,9 @@ CAPABILITIES = Capabilities(
             # Point markers draped on the globe sphere, drawn by `globe_points()` with
             # `geovista.Transform.from_points` — the sphere analogue of the flat point layers.
             "globe_points",
+            # Base imagery (Natural-Earth / Blue-Marble textures) draped on a sphere under the globe field,
+            # added by `globe(imagery=)` — a textured backdrop built with `Transform.from_1d` + computed UVs.
+            "globe_base",
             # Natural-Earth coastlines/borders drawn as reference lines in a non-globe scene (TD-5b, #205),
             # through `coastlines()`/`borders()` on the decoration mixin.
             "reference_lines",
