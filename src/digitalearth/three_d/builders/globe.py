@@ -280,10 +280,6 @@ class GlobeMixin(_MixinBase):
                 f"globe() imagery={imagery!r} is not a geovista texture; choose one of "
                 f"{sorted(_GLOBE_TEXTURES)}, or pass a ready pyvista.Texture"
             )
-        if imagery is not None:
-            # A base-imagery underlay is its own layer, drawn just inside the field sphere so the field reads
-            # over it — the same two-layer shape `coastlines` uses.
-            self._add_described_layer(kind="globe_base", imagery=imagery)
         actor = self._add_described_layer(
             kind="raster",
             data=data,
@@ -293,6 +289,12 @@ class GlobeMixin(_MixinBase):
             region=region,
             **kwargs,
         )
+        if imagery is not None:
+            # A base-imagery underlay is its own layer, drawn just inside the field sphere so the field reads
+            # over it — the same two-layer shape `coastlines` uses. Added after the field so a field-validation
+            # failure does not leave an orphan backdrop; the 0.999-radius scaling keeps it behind regardless of
+            # draw order.
+            self._add_described_layer(kind="globe_base", imagery=imagery)
         if coastlines:
             self._add_described_layer(
                 kind="coastlines",

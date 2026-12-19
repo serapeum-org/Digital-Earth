@@ -123,6 +123,30 @@ class TestGlobeBaseImagery:
             uv[:, 0].max(),
         )
 
+    def test_a_field_failure_leaves_no_orphan_base_layer(self, scene):
+        """When the field is refused, `imagery=` adds no `globe_base` layer to the scene (GV2).
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            A bare Source in a projected CRS (EPSG:3857) cannot be draped, so `globe()` raises. With
+            `imagery=` also set, the base sphere must not be committed before that refusal — otherwise the
+            scene is left holding a textured sphere with no field. No `globe_base` layer may remain.
+        """
+        texture = pv.Texture(np.zeros((2, 2, 3), dtype=np.uint8))
+        projected = get_source(
+            np.zeros((5, 7)),
+            x=np.linspace(-300.0, 300.0, 7),
+            y=np.linspace(-80.0, 80.0, 5),
+            crs="EPSG:3857",
+        )
+        with pytest.raises(ValueError, match="projected"):
+            scene.globe(projected, coastlines=False, imagery=texture)
+        assert not [
+            i for i in scene.layer_ids if scene.get_layer(i).kind == "globe_base"
+        ], list(scene.layer_ids)
+
     def test_no_imagery_adds_no_base_layer(self, scene):
         """Without `imagery` there is no `globe_base` layer (GV2).
 
