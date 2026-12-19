@@ -216,6 +216,9 @@ BUILDERS = {
     "mesh": lambda scene: scene.trimesh(_mesh()),
     "volume": lambda scene: scene.volume(_cube()),
     "isosurface": lambda scene: scene.isosurface(_cube(), isosurfaces=[0.5]),
+    "cross_section": lambda scene: scene.cross_section(
+        _cube(), [[0.0, 5.0], [11.0, 5.0]]
+    ),
     "vectors": lambda scene: scene.vectors(np.zeros((2, 3)), np.ones((2, 3))),
     "extrusion": lambda scene: scene.extruded_polygons(_polygons(), height=10.0),
     "buildings": lambda scene: scene.buildings(_building_surfaces()),

@@ -49,6 +49,7 @@ only what their extra adds:
 | `clusters` | — | ✓ | — | — |
 | `coastlines` | ✓ | — | ✓ | ✓ |
 | `contours` | ✓ | ✓ | ✓ | — |
+| `cross_section` | — | — | — | ✓ |
 | `custom:holoviews` | — | — | ✓ | — |
 | `custom:maplibre` | — | ✓ | — | — |
 | `custom:matplotlib` | ✓ | — | — | — |

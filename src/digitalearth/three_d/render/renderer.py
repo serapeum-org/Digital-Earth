@@ -20,6 +20,7 @@ recorded but not applied: VTK composites by depth, not by the order actors were 
 
 import logging
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import replace as with_fields
 from typing import Any
 
@@ -46,6 +47,7 @@ DRAWN_KINDS: tuple[str, ...] = (
     "mesh",
     "volume",
     "isosurface",
+    "cross_section",
     "vectors",
     "extrusion",
     "buildings",
@@ -135,6 +137,7 @@ def drawer_for(kind: str) -> Any:
         "mesh": mesh.draw_trimesh,
         "volume": volume.draw_volume,
         "isosurface": volume.draw_isosurface,
+        "cross_section": volume.draw_cross_section,
         "vectors": vector.draw_vectors,
         "extrusion": vector.draw_extruded_polygons,
         "buildings": vector.draw_buildings,
@@ -227,6 +230,10 @@ class Renderer3D:
         """
         self.scene = scene
         self._drawn: dict[str, tuple[Any, Any]] = {}
+        # A layer drawn with `outline=` also gets a PyVista silhouette actor, held here beside its main actor
+        # (not grouped into it — a shaded layer's main actor carries the scalar mapper the colorbar reads, so an
+        # assembly would hide it). Keyed by layer id; the entry rides with the layer through hide and remove.
+        self._silhouettes: dict[str, Any] = {}
 
     @property
     def drawn(self) -> Mapping[str, tuple[Any, Any]]:
@@ -237,6 +244,16 @@ class Renderer3D:
             entry, which is how a caller tells "drawn" from "described".
         """
         return dict(self._drawn)
+
+    @property
+    def silhouettes(self) -> Mapping[str, Any]:
+        """The outline (silhouette) actor drawn for each layer that asked for one, keyed by layer id.
+
+        Returns:
+            A read-only view. Only layers drawn with ``outline=`` have an entry; it is added, hidden, shown and
+            removed in step with the layer's main actor.
+        """
+        return dict(self._silhouettes)
 
     def draw_layer(self, figure: FigureSpec, layer_id: str) -> Any:
         """Draw one layer of a figure and keep what it produced.
@@ -263,9 +280,38 @@ class Renderer3D:
         # is what stops "too big" being a hung notebook instead of a line in the log.
         report_unreduced(layer.kind, drawn[0], self.scene.big_data_threshold)
         self._drawn[layer_id] = drawn
+        self._draw_outline(layer, layer_id, drawn[0])
         if not figure.layers.is_visible(layer_id):
             _set_visible(drawn[1], False)
+            silhouette = self._silhouettes.get(layer_id)
+            if silhouette is not None:
+                _set_visible(silhouette, False)
         return drawn[1]
+
+    def _draw_outline(self, layer: LayerSpec, layer_id: str, mesh: Any) -> None:
+        """Draw a silhouette around ``mesh`` when the layer asked for one, and record it (PV3).
+
+        Reads ``outline`` (and the optional ``outline_color`` / ``outline_width`` /
+        ``outline_feature_angle``) off the layer's own props — not the drawer's, which never see them because
+        :func:`~digitalearth.three_d.core.layer.drawing_props` strips them before ``add_mesh``. The outline is
+        best-effort: a mesh VTK cannot silhouette (no renderable surface) is left without one rather than failing
+        the whole draw, matching the scene's best-effort decoration policy.
+
+        Args:
+            layer: The layer being drawn, whose props carry the outline keywords.
+            layer_id: The id the silhouette is registered under, so it rides with the layer.
+            mesh: The mesh the drawer built (``drawn[0]``) — what the silhouette is traced around.
+        """
+        props = layer.symbology.props
+        if not props.get("outline"):
+            return
+        with suppress(Exception):
+            self._silhouettes[layer_id] = self.scene.plotter.add_silhouette(
+                mesh,
+                color=props.get("outline_color"),
+                line_width=props.get("outline_width"),
+                feature_angle=props.get("outline_feature_angle"),
+            )
 
     @staticmethod
     def _source_object(figure: FigureSpec, layer: LayerSpec) -> Any:
@@ -378,6 +424,7 @@ class Renderer3D:
                 rendered — is ignored, so removing a layer twice is harmless.
         """
         drawn = self._drawn.pop(layer_id, None)
+        silhouette = self._silhouettes.pop(layer_id, None)
         if drawn is None:
             return
         # Only through the plotter the scene already has: asking for `scene.plotter` here would build one for
@@ -387,6 +434,9 @@ class Renderer3D:
             plotter is not None
         ):  # pragma: no branch - a drawn layer means a plotter was built
             plotter.remove_actor(drawn[1], render=False)
+            if silhouette is not None:
+                # The layer's outline (PV3) goes off with it, so a removed layer leaves no orphan silhouette.
+                plotter.remove_actor(silhouette, render=False)
 
     def set_visible(self, layer_id: str, visible: bool) -> None:
         """Show or hide what was drawn for a layer.
@@ -400,6 +450,10 @@ class Renderer3D:
         drawn = self._drawn.get(layer_id)
         if drawn is not None:
             _set_visible(drawn[1], visible)
+            silhouette = self._silhouettes.get(layer_id)
+            if silhouette is not None:
+                # A layer's outline (PV3) shows and hides with it, so a hidden layer shows no stray silhouette.
+                _set_visible(silhouette, visible)
 
     def is_visible(self, layer_id: str) -> bool:
         """Whether the plotter is currently drawing the actor this renderer holds for a layer.

@@ -141,9 +141,21 @@ class MeshMixin(_MixinBase):
                 ``scheme`` (default ``5``). ``relief_reduce`` chooses how a **face**-located ``relief`` averages
                 each face's value onto the nodes — ``"face"`` (default) a true per-face mean, independent of the
                 fan-cut, or ``"triangle"`` the per-fan-triangle (VTK cell→point) mean; it is ignored for a
-                node-located or non-relief mesh. On a value-shaded mesh ``scalars`` and ``lighting`` are set by
+                node-located or non-relief mesh. ``warp_by`` is a per-node scalar field that warps the surface
+                with ``pyvista.PolyData.warp_by_scalar``: unlike ``node_z`` / ``relief`` (which *set* z), it
+                **adds** ``value * warp_factor`` to each node's existing z, composing a second field on top of a
+                base elevation; ``warp_factor`` (default ``1.0``) scales it. ``warp_vector`` is a per-node
+                ``(node_count, 3)`` field that displaces each node by its vector (also scaled by
+                ``warp_factor``) with ``warp_by_vector``, so a node can move in x and y as well as z, and it wins
+                over ``warp_by`` when both are given. A warp field whose shape is not one value / one 3-vector
+                per node is refused. On a value-shaded mesh ``scalars`` and ``lighting`` are set by
                 the builder (the values are the scalars, drawn unlit), so passing them here collides with those;
-                shade with ``values``/``cmap`` and leave them alone.
+                shade with ``values``/``cmap`` and leave them alone. ``outline=True`` traces a silhouette
+                around the surface (PyVista's ``add_silhouette``) — the 3-D counterpart of a polygon stroke —
+                with optional ``outline_color`` / ``outline_width`` / ``outline_feature_angle``; the outline is
+                recorded on the layer and hides and removes with it. These outline keywords are intercepted for
+                the silhouette and not forwarded to ``add_mesh``. ``outline=`` is a general layer keyword, so it
+                works the same way on the vector and buildings builders.
 
         Returns:
             The registered actor, or ``None`` when the mesh placed no drawable face (see ``strict``).
@@ -186,6 +198,11 @@ class MeshMixin(_MixinBase):
         scheme = kwargs.pop("scheme", None)
         k = kwargs.pop("k", 5)
         relief_reduce = kwargs.pop("relief_reduce", "face")
+        # The warp keywords ride in **kwargs too (like `cmap`/`relief_reduce`), so `trimesh` stays under
+        # SonarCloud's parameter-count limit (S107); the drawer pops them back off the layer's props.
+        warp_by = kwargs.pop("warp_by", None)
+        warp_factor = kwargs.pop("warp_factor", 1.0)
+        warp_vector = kwargs.pop("warp_vector", None)
         if relief_reduce not in ("face", "triangle"):
             raise ValueError(
                 f"relief_reduce={relief_reduce!r} is not 'face' or 'triangle'; it chooses how a face-located "
@@ -227,6 +244,7 @@ class MeshMixin(_MixinBase):
                 else _face_values_to_nodes(mesh, values, how=relief_reduce)
             )
             node_z = heights * (1.0 if relief is True else float(relief))
+        _validate_warp(mesh, warp_by, warp_vector)
         return self._add_described_layer(
             kind="mesh",
             data=mesh,
@@ -239,6 +257,9 @@ class MeshMixin(_MixinBase):
             scheme=scheme,
             k=k,
             node_z=node_z,
+            warp_by=warp_by,
+            warp_factor=warp_factor,
+            warp_vector=warp_vector,
             source_crs=source_crs,
             color=color,
             opacity=opacity,
@@ -291,6 +312,106 @@ class MeshMixin(_MixinBase):
             path=os.fspath(path),
             name=name,
             visible=visible,
+        )
+
+    def import_model(self, path: Any, *, name: Any = None, visible: bool = True) -> Any:
+        """Import a 3-D model file as one layer, choosing VTK's importer by file suffix (PV4).
+
+        The general form of :meth:`import_gltf`: ``.gltf`` / ``.glb`` keep their PBR materials and textures
+        (VTK's glTF importer), while ``.obj``, ``.wrl`` / ``.vrml`` and ``.3ds`` import geometry through VTK's
+        OBJ / VRML / 3DS importers. Like :meth:`import_gltf` the model is a path-sourced layer — hideable,
+        removable by id, and bundle-round-tripping, since the path string serialises cleanly. The imported
+        surfaces are grouped under one assembly, so the layer toggles and removes as a unit.
+
+        Args:
+            path: A filesystem path whose suffix is one of ``.gltf``, ``.glb``, ``.obj``, ``.wrl``, ``.vrml``
+                or ``.3ds``.
+            name: The layer's name; ``None`` numbers it by kind.
+            visible: Whether the layer is drawn when it is added.
+
+        Returns:
+            The registered actor grouping the model's surfaces, or ``None`` when the model held no drawable
+            surface and the scene is not ``strict``.
+
+        Raises:
+            ValueError: when ``path``'s suffix is not one these importers read.
+
+        Examples:
+            - Import a one-triangle OBJ model as a layer (``chr(10)`` is the line separator, so the OBJ's own
+              newlines are not embedded in this docstring):
+                ```python
+                >>> import os, tempfile
+                >>> from digitalearth.three_d import Scene3D
+                >>> path = os.path.join(tempfile.mkdtemp(), "tri.obj")
+                >>> rows = ["v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3"]
+                >>> _ = open(path, "w").write(chr(10).join(rows) + chr(10))
+                >>> scene = Scene3D(off_screen=True)
+                >>> scene.import_model(path) is not None
+                True
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            import_gltf: the glTF/GLB-only form, kept for its textured-city-model intent.
+        """
+        import os
+
+        suffix = os.path.splitext(os.fspath(path))[1].lower()
+        if suffix not in _MODEL_IMPORTERS:
+            raise ValueError(
+                f"import_model() cannot import a {suffix!r} file; supported suffixes are "
+                f"{sorted(_MODEL_IMPORTERS)}"
+            )
+        return self._add_described_layer(
+            kind="gltf",
+            path=os.fspath(path),
+            name=name,
+            visible=visible,
+        )
+
+
+#: File suffix → the :class:`pyvista.Plotter` importer that reads it. glTF/GLB keep PBR materials and textures;
+#: the rest import geometry. :meth:`MeshMixin.import_model` and :func:`draw_gltf` dispatch on the suffix (PV4).
+_MODEL_IMPORTERS = {
+    ".gltf": "import_gltf",
+    ".glb": "import_gltf",
+    ".obj": "import_obj",
+    ".wrl": "import_vrml",
+    ".vrml": "import_vrml",
+    ".3ds": "import_3ds",
+}
+
+
+def _validate_warp(mesh: Any, warp_by: Any, warp_vector: Any) -> None:
+    """Refuse a warp field whose shape is not one value (or one 3-vector) per node (PV5).
+
+    Validated before the layer is built — like the shading values — so a wrong shape leaves the scene
+    untouched. ``warp_vector`` wins over ``warp_by`` when both are passed (the drawer applies the vector warp
+    and skips the scalar one), but both are shape-checked here regardless.
+
+    Args:
+        mesh: The mesh being warped; its node count sets the expected length.
+        warp_by: A per-node scalar field, or ``None`` for no scalar warp.
+        warp_vector: A per-node ``(node_count, 3)`` vector field, or ``None`` for no vector warp.
+
+    Raises:
+        ValueError: when ``warp_by`` is not shape ``(node_count,)`` or ``warp_vector`` is not
+            ``(node_count, 3)``.
+    """
+    if warp_by is None and warp_vector is None:
+        return
+    import numpy as np
+
+    nodes = len(mesh.node_x)
+    if warp_by is not None and np.asarray(warp_by).shape != (nodes,):
+        raise ValueError(
+            f"warp_by must be one scalar per node ({nodes},), got {np.asarray(warp_by).shape}"
+        )
+    if warp_vector is not None and np.asarray(warp_vector).shape != (nodes, 3):
+        raise ValueError(
+            f"warp_vector must be one 3-vector per node ({nodes}, 3), got "
+            f"{np.asarray(warp_vector).shape}"
         )
 
 
@@ -513,6 +634,9 @@ def _mesh_surface(
     values: Any = None,
     location: str = "node",
     source_crs: Any = None,
+    warp_by: Any = None,
+    warp_factor: float = 1.0,
+    warp_vector: Any = None,
 ) -> Any:
     """Build the PyVista ``PolyData`` surface a mesh layer draws, placed in the scene's display CRS.
 
@@ -536,6 +660,11 @@ def _mesh_surface(
         location: ``"node"`` or ``"face"`` — which of the two ``values`` is aligned with.
         source_crs: The CRS ``mesh`` is in, used to reproject into the scene's display CRS; ``None`` falls back
             to ``mesh.crs`` (a ``MeshDataset`` carries its CRS on the wrapper, not the bare ``Mesh2d``).
+        warp_by: A per-node scalar field (mesh order) to warp the built surface by along z with
+            ``warp_by_scalar``, added on top of ``node_z``; subset to the drawn nodes. ``None`` applies none.
+        warp_factor: The multiplier ``warp_by`` / ``warp_vector`` is scaled by before it displaces the surface.
+        warp_vector: A per-node ``(node_count, 3)`` vector field to warp the surface by with ``warp_by_vector``
+            (x/y/z displacement); subset to the drawn nodes. Wins over ``warp_by``. ``None`` applies none.
 
     Returns:
         A ``pyvista.PolyData`` surface whose cells are the mesh's fan triangles, or ``None`` when no triangle
@@ -600,6 +729,18 @@ def _mesh_surface(
             surface.cell_data[VALUE] = column[drawable]
         else:
             surface.point_data[VALUE] = column[used]
+    # Warp last, so it composes on top of the base z the geometry just set (PV5). The per-node fields take the
+    # same `used` re-index as the geometry, so a partly off-view mesh warps the part that drew. `warp_by_scalar`
+    # adds `scalar * factor` along z; `warp_by_vector` displaces each node by its 3-vector (x/y/z). A vector warp
+    # wins over a scalar one when both are present. PyVista's warp returns a new surface carrying the data arrays.
+    if warp_vector is not None:
+        surface.point_data["_warp_vector"] = np.asarray(warp_vector, dtype="float64")[
+            used
+        ]
+        surface = surface.warp_by_vector("_warp_vector", factor=warp_factor)
+    elif warp_by is not None:
+        surface.point_data["_warp_scalar"] = np.asarray(warp_by, dtype="float64")[used]
+        surface = surface.warp_by_scalar("_warp_scalar", factor=warp_factor)
     return surface
 
 
@@ -628,6 +769,9 @@ def draw_trimesh(scene: Any, data: Any, layer: Any) -> Any:
 
     props = drawing_props(layer.symbology.props)
     node_z = props.pop("node_z", None)
+    warp_by = props.pop("warp_by", None)
+    warp_factor = props.pop("warp_factor", 1.0)
+    warp_vector = props.pop("warp_vector", None)
     values = props.pop("values", None)
     location = props.pop("location", "node")
     cmap = props.pop("cmap", "viridis")
@@ -638,7 +782,17 @@ def draw_trimesh(scene: Any, data: Any, layer: Any) -> Any:
     opacity = props.pop("opacity", None)
     show_edges = props.pop("show_edges", True)
     edge_color = props.pop("edge_color", MESH_EDGE_COLOR)
-    surface = _mesh_surface(scene, data, node_z, values, location, source_crs)
+    surface = _mesh_surface(
+        scene,
+        data,
+        node_z,
+        values,
+        location,
+        source_crs,
+        warp_by=warp_by,
+        warp_factor=warp_factor,
+        warp_vector=warp_vector,
+    )
     if surface is None:
         scene._skip_empty(
             "trimesh",
@@ -699,18 +853,28 @@ def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
         The ``(assembly, actor)`` pair, or ``None`` when the model imported no surface and the scene is not
         ``strict``.
     """
+    import os
+
     import vtk
 
     path = drawing_props(layer.symbology.props)["path"]
     plotter = scene.plotter
     renderer = plotter.renderer
     before = {id(actor) for actor in renderer.actors.values()}
-    plotter.import_gltf(path, set_camera=False)
+    # Dispatch on suffix: glTF/GLB through import_gltf (keeping PBR materials, set_camera off), OBJ/VRML/3DS
+    # through their own importers (which take only the path). Defaults to glTF for the import_gltf() entry point.
+    importer_name = _MODEL_IMPORTERS.get(
+        os.path.splitext(path)[1].lower(), "import_gltf"
+    )
+    if importer_name == "import_gltf":
+        plotter.import_gltf(path, set_camera=False)
+    else:
+        getattr(plotter, importer_name)(path)
     imported = [actor for actor in renderer.actors.values() if id(actor) not in before]
     if not imported:
         scene._skip_empty(
             "gltf",
-            f"the glTF model at {path!r} imported no drawable surface, so there is nothing to draw",
+            f"the model at {path!r} imported no drawable surface, so there is nothing to draw",
         )
         return None
     # The importer added each surface as its own loose actor; group them under one assembly and take the loose

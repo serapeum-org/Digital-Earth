@@ -45,6 +45,7 @@
         "buildings",
         "choropleth",
         "coastlines",
+        "cross_section",
         "custom:pyvista",
         "extrusion",
         "gltf",

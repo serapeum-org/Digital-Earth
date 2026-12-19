@@ -215,6 +215,7 @@ class TerrainMixin(_MixinBase):
         z_exaggeration: float | None = None,
         cmap: str | None = None,
         scalars: str | None = ELEVATION,
+        bands: int | None = None,
         texture: Any = None,
         big_data_threshold: int | None = None,
         **kwargs: Any,
@@ -255,6 +256,11 @@ class TerrainMixin(_MixinBase):
                 four — falling back to ``"terrain"`` only when the lookup yields nothing.
             scalars: Scalar array to colour by (default the elevation); ``None`` for a flat colour. Ignored
                 when ``texture`` is given — a draped image colours the surface instead of a scalar ramp.
+            bands: Cut the surface into this many filled elevation bands with ``PolyData.contour_banded`` — the
+                3-D filled-contour relief, so the DEM reads as discrete stepped bands rather than a continuous
+                ramp. ``None`` (default) draws the smooth ramp. Must be a positive count, and cannot be combined
+                with ``texture`` (a draped image colours the surface instead of the band scalar); both are
+                refused with a ``ValueError`` naming ``bands``.
             texture: Imagery to drape over the relief (#202) — a path to an image file, a numpy
                 ``(H, W, 3|4)`` RGB(A) array, or a band-first ``(3|4, H, W)`` array as a pyramids RGB raster's
                 ``values``. The image is mapped orthographically from the surface's own x/y extent (planar
@@ -323,6 +329,17 @@ class TerrainMixin(_MixinBase):
         """
         if z_exaggeration is not None:
             self.vertical_exaggeration = z_exaggeration
+        if bands is not None:
+            # Validated here, before the layer is built, so a bad request leaves the scene untouched. Banding
+            # colours by the elevation band, so a draped `texture` (which colours by the image) has nothing to
+            # band — the two are mutually exclusive rather than silently letting one win.
+            if bands < 1:
+                raise ValueError(f"bands must be a positive band count, got {bands}")
+            if texture is not None:
+                raise ValueError(
+                    "bands colours the surface by its elevation band, so it cannot be combined with a draped "
+                    "texture; pass one or the other"
+                )
         return self._add_described_layer(
             kind="terrain",
             data=data,
@@ -335,6 +352,7 @@ class TerrainMixin(_MixinBase):
             encodings=None if texture is not None else _color_encoding(scalars, kwargs),
             cmap=cmap,
             scalars=scalars,
+            bands=bands,
             texture=texture,
             big_data_threshold=self._resolve_big_data_threshold(
                 big_data_threshold, caller="Scene3D.terrain()"
@@ -501,6 +519,7 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
     props = drawing_props(layer.symbology.props)
     cmap = props.pop("cmap", None)
     texture = props.pop("texture", None)
+    bands = props.pop("bands", None)
     budget = int(props.pop("big_data_threshold", DEFAULT_CELL_BUDGET))
     band = layer.selection.band[0] if layer.selection.band else 1
     placed = scene._place(data, layer="terrain")
@@ -528,6 +547,25 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
     if texture is not None:
         props.pop("scalars", None)
         return mesh, scene.plotter.add_mesh(mesh, texture=_as_texture(texture), **props)
+    if bands is not None:
+        # Filled banded contours (PV6): cut the surface into `bands` elevation bands with
+        # `contour_banded`, a PolyData filter — so the StructuredGrid is first turned into a PolyData
+        # (keeping its ELEVATION point scalar). `algorithm="dataset_surface"` pins the extractor so the
+        # default-change deprecation does not fire. The banded body carries a per-cell band index ("Scalars"),
+        # which is what colours the stepped fill; the original scalar is replaced by it.
+        scalar_name = props.pop("scalars", None) or ELEVATION
+        # `contour_banded` counts contour *lines*, which bound one fewer band than there are lines, so `bands`
+        # filled bands need `bands + 1` contours. This also keeps `bands=1` valid: it asks for two contours and
+        # one band, where `n_contours=1` would yield zero bands and crash PyVista with a cryptic reduction error.
+        banded, _edges = mesh.extract_surface(
+            algorithm="dataset_surface"
+        ).contour_banded(bands + 1, scalars=scalar_name)
+        return banded, scene.plotter.add_mesh(
+            banded,
+            scalars="Scalars",
+            cmap=scene._auto_cmap(src, cmap, fallback="terrain"),
+            **props,
+        )
     return mesh, scene.plotter.add_mesh(
         mesh, cmap=scene._auto_cmap(src, cmap, fallback="terrain"), **props
     )

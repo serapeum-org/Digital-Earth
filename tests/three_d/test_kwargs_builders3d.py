@@ -58,6 +58,7 @@ DRAWS_WITH_KWARGS = {
     "streamlines": "`add_mesh(mesh, scalars=_SPEED, **props)` — Python's duplicate-keyword TypeError",
     "volume": "the caller's array name is honoured; VTK refuses one the grid does not carry",
     "isosurface": "`add_mesh(mesh, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
+    "cross_section": "`add_mesh(section, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
     "globe": "geovista's own `add_mesh` call, reached with `scalars` already pinned",
     "text": "`add_point_labels(anchor, [label], **style, **props)` — it takes no array, so PyVista refuses one",
     "add_mesh": "the caller's own object and the caller's own array name; VTK refuses a missing array",
@@ -230,6 +231,9 @@ def _draw(scene, builder: str, extra: dict):
         "trimesh": lambda: scene.trimesh(_mesh(), **extra),
         "volume": lambda: scene.volume(_cube(), **extra),
         "isosurface": lambda: scene.isosurface(_cube(), isosurfaces=[0.3], **extra),
+        "cross_section": lambda: scene.cross_section(
+            _cube(), [[0.0, 5.0], [11.0, 5.0]], **extra
+        ),
         "globe": lambda: scene.globe(_dem(), coastlines=False, **extra),
         "text": lambda: scene.text(0.0, 0.0, "here", **extra),
         "graticule": lambda: scene.graticule(bbox=(-10.0, 35.0, 30.0, 60.0), **extra),
