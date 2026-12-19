@@ -70,6 +70,11 @@ class TestTheMultiPanelExportRegistersTheProtocol:
         assert "/pmtiles@" in html  # the pinned CDN library
         assert 'addProtocol("pmtiles"' in html
 
+    def test_the_protocol_is_registered_before_the_maps_build(self):
+        """The `addProtocol` call precedes the bootstrap, so the protocol exists when a map adds the source."""
+        html = _doc_with_source({"type": "vector", "url": ROADS_PMTILES}).render()
+        assert html.index('addProtocol("pmtiles"') < html.index("DE.buildMap")
+
     def test_a_plain_panel_does_not_pull_in_pmtiles(self):
         """A panel with a plain MVT template renders no pmtiles library or protocol registration."""
         html = _doc_with_source({"type": "vector", "tiles": [ROADS_MVT]}).render()
