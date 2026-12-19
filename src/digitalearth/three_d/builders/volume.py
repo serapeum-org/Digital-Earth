@@ -446,14 +446,18 @@ def _transect_coords(line: Any, line_crs: Any) -> tuple[np.ndarray, Any]:
     if hasattr(line, "geometry") and hasattr(line, "crs"):
         # A pyramids FeatureCollection: take its first geometry's coordinates and (unless overridden) its CRS.
         coords = np.asarray(line.geometry.iloc[0].coords, dtype="float64")
-        crs = line_crs if line_crs is not None else getattr(line, "crs", None)
-        return coords, (None if crs is None else str(crs))
-    coords = np.asarray(line, dtype="float64")
+        held = line_crs if line_crs is not None else getattr(line, "crs", None)
+        crs = None if held is None else str(held)
+    else:
+        coords = np.asarray(line, dtype="float64")
+        crs = line_crs
+    # Validate after extracting coordinates, so both input shapes — raw coordinates and a FeatureCollection
+    # geometry — are held to the same rule (a one-point Point / degenerate line is refused either way).
     if coords.ndim != 2 or coords.shape[1] < 2 or len(coords) < 2:
         raise ValueError(
             f"cross_section line must be at least two points of (x, y); got shape {coords.shape}"
         )
-    return coords, line_crs
+    return coords, crs
 
 
 def draw_volume(scene: Any, data: Any, layer: LayerSpec) -> Any:

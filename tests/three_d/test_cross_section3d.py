@@ -99,6 +99,27 @@ class TestCrossSection:
         with pytest.raises(ValueError, match="cross_section line"):
             scene.cross_section(cube, [[0.0, 5.0]])
 
+    def test_a_feature_collection_with_too_few_points_is_refused(
+        self, scene, make_feature_collection
+    ):
+        """A ``FeatureCollection`` transect is held to the same >=2-points rule as raw coordinates (PV7, L2).
+
+        Args:
+            scene: The scene under test.
+            make_feature_collection: Factory building an EPSG:4326 ``FeatureCollection``.
+
+        Test scenario:
+            A degenerate single-point geometry (a ``Point``) is refused with the same ``cross_section line``
+            error the coordinate path raises — the validation is applied after the coordinates are extracted,
+            so both input shapes are checked.
+        """
+        from shapely.geometry import Point
+
+        cube = _cube()
+        fc = make_feature_collection([Point(0.0, 5.0)])
+        with pytest.raises(ValueError, match="cross_section line"):
+            scene.cross_section(cube, fc)
+
     def test_a_transect_in_another_crs_is_reprojected(self, scene):
         """A transect whose CRS differs from the scene's display CRS is reprojected through pyramids (PV7).
 
