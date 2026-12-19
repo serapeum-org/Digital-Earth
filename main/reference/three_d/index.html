@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -6750,7 +6750,7 @@ built, with :func:<code>house_theme</code> when no theme was given.</p>
 
 
 <h3 id="digitalearth.three_d.scene3d.Scene3D.terrain" class="doc doc-heading"><a href="#digitalearth.three_d.scene3d.Scene3D.terrain" class="toclink">
-            <code class="highlight language-python"><span class="n">terrain</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">band</span><span class="o">=</span><span class="n">DEFAULT_BAND</span><span class="p">,</span> <span class="n">z_exaggeration</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cmap</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">scalars</span><span class="o">=</span><span class="n">ELEVATION</span><span class="p">,</span> <span class="n">bands</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">texture</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">big_data_threshold</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">terrain</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">band</span><span class="o">=</span><span class="n">DEFAULT_BAND</span><span class="p">,</span> <span class="n">z_exaggeration</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cmap</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">scalars</span><span class="o">=</span><span class="n">ELEVATION</span><span class="p">,</span> <span class="n">texture</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">big_data_threshold</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 </a><a href="#digitalearth.three_d.scene3d.Scene3D.terrain" class="headerlink" title="Permanent link">#</a></h3>
 
@@ -6876,26 +6876,6 @@ when <code>texture</code> is given — a draped image colours the surface instea
             </td>
             <td>
                   <code><span title="digitalearth.three_d.builders.terrain.ELEVATION">ELEVATION</span></code>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>bands</code>
-            </td>
-            <td>
-                  <code><span title="int">int</span> | None</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Cut the surface into this many filled elevation bands with <code>PolyData.contour_banded</code> — the
-3-D filled-contour relief, so the DEM reads as discrete stepped bands rather than a continuous
-ramp. <code>None</code> (default) draws the smooth ramp. Must be a positive count, and cannot be combined
-with <code>texture</code> (a draped image colours the surface instead of the band scalar); both are
-refused with a <code>ValueError</code> naming <code>bands</code>.</p>
-              </div>
-            </td>
-            <td>
-                  <code>None</code>
             </td>
           </tr>
           <tr class="doc-section-item">
@@ -7214,25 +7194,7 @@ reprojected; or if <code>big_data_threshold</code> is negative or not a whole nu
 <span class="normal"><a href="#__codelineno-0-340">340</a></span>
 <span class="normal"><a href="#__codelineno-0-341">341</a></span>
 <span class="normal"><a href="#__codelineno-0-342">342</a></span>
-<span class="normal"><a href="#__codelineno-0-343">343</a></span>
-<span class="normal"><a href="#__codelineno-0-344">344</a></span>
-<span class="normal"><a href="#__codelineno-0-345">345</a></span>
-<span class="normal"><a href="#__codelineno-0-346">346</a></span>
-<span class="normal"><a href="#__codelineno-0-347">347</a></span>
-<span class="normal"><a href="#__codelineno-0-348">348</a></span>
-<span class="normal"><a href="#__codelineno-0-349">349</a></span>
-<span class="normal"><a href="#__codelineno-0-350">350</a></span>
-<span class="normal"><a href="#__codelineno-0-351">351</a></span>
-<span class="normal"><a href="#__codelineno-0-352">352</a></span>
-<span class="normal"><a href="#__codelineno-0-353">353</a></span>
-<span class="normal"><a href="#__codelineno-0-354">354</a></span>
-<span class="normal"><a href="#__codelineno-0-355">355</a></span>
-<span class="normal"><a href="#__codelineno-0-356">356</a></span>
-<span class="normal"><a href="#__codelineno-0-357">357</a></span>
-<span class="normal"><a href="#__codelineno-0-358">358</a></span>
-<span class="normal"><a href="#__codelineno-0-359">359</a></span>
-<span class="normal"><a href="#__codelineno-0-360">360</a></span>
-<span class="normal"><a href="#__codelineno-0-361">361</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-209" name="__codelineno-0-209"></a><span class="k">def</span><span class="w"> </span><span class="nf">terrain</span><span class="p">(</span>
+<span class="normal"><a href="#__codelineno-0-343">343</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-209" name="__codelineno-0-209"></a><span class="k">def</span><span class="w"> </span><span class="nf">terrain</span><span class="p">(</span>
 <a id="__codelineno-0-210" name="__codelineno-0-210"></a>    <span class="bp">self</span><span class="p">,</span>
 <a id="__codelineno-0-211" name="__codelineno-0-211"></a>    <span class="n">data</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
 <a id="__codelineno-0-212" name="__codelineno-0-212"></a>    <span class="o">*</span><span class="p">,</span>
@@ -7241,150 +7203,132 @@ reprojected; or if <code>big_data_threshold</code> is negative or not a whole nu
 <a id="__codelineno-0-215" name="__codelineno-0-215"></a>    <span class="n">z_exaggeration</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <a id="__codelineno-0-216" name="__codelineno-0-216"></a>    <span class="n">cmap</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <a id="__codelineno-0-217" name="__codelineno-0-217"></a>    <span class="n">scalars</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">ELEVATION</span><span class="p">,</span>
-<a id="__codelineno-0-218" name="__codelineno-0-218"></a>    <span class="n">bands</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-219" name="__codelineno-0-219"></a>    <span class="n">texture</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-220" name="__codelineno-0-220"></a>    <span class="n">big_data_threshold</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-221" name="__codelineno-0-221"></a>    <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-<a id="__codelineno-0-222" name="__codelineno-0-222"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
-<a id="__codelineno-0-223" name="__codelineno-0-223"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Render a raster/DEM as a 3-D relief surface and register it as a layer.</span>
-<a id="__codelineno-0-224" name="__codelineno-0-224"></a>
-<a id="__codelineno-0-225" name="__codelineno-0-225"></a><span class="sd">    The raster is read through pyramids (via :func:`~digitalearth.base.sources.get_source` — numpy + coords +</span>
-<a id="__codelineno-0-226" name="__codelineno-0-226"></a><span class="sd">    CRS, no xarray), turned into a ``StructuredGrid``, and added to the plotter. Colour by elevation</span>
-<a id="__codelineno-0-227" name="__codelineno-0-227"></a><span class="sd">    (default) or pass ``scalars=None`` to colour by something else / a uniform colour.</span>
-<a id="__codelineno-0-228" name="__codelineno-0-228"></a>
-<a id="__codelineno-0-229" name="__codelineno-0-229"></a><span class="sd">    The raster is placed in the scene&#39;s display CRS: it sets that CRS when the scene has none, and is</span>
-<a id="__codelineno-0-230" name="__codelineno-0-230"></a><span class="sd">    reprojected through pyramids when it is in another.</span>
-<a id="__codelineno-0-231" name="__codelineno-0-231"></a>
-<a id="__codelineno-0-232" name="__codelineno-0-232"></a><span class="sd">    **The surface spans the cell centres, not the cell edges.** One height is set per node, at the middle</span>
-<a id="__codelineno-0-233" name="__codelineno-0-233"></a><span class="sd">    of each cell, which is what a surface through sampled elevations means — so the mesh is half a cell</span>
-<a id="__codelineno-0-234" name="__codelineno-0-234"></a><span class="sd">    narrower than the raster&#39;s own extent on each side. The 2-D tiers draw the cells themselves and cover</span>
-<a id="__codelineno-0-235" name="__codelineno-0-235"></a><span class="sd">    that extent (#301); whether a draped surface should too is decided with draping (#202).</span>
-<a id="__codelineno-0-236" name="__codelineno-0-236"></a>
-<a id="__codelineno-0-237" name="__codelineno-0-237"></a><span class="sd">    Metre elevations over a geographic scene are converted to degrees by the scene&#39;s CRS, not the</span>
-<a id="__codelineno-0-238" name="__codelineno-0-238"></a><span class="sd">    raster&#39;s.</span>
-<a id="__codelineno-0-239" name="__codelineno-0-239"></a>
-<a id="__codelineno-0-240" name="__codelineno-0-240"></a><span class="sd">    **Vertical exaggeration is a property of the scene, not of this layer.** ``z_exaggeration`` sets</span>
-<a id="__codelineno-0-241" name="__codelineno-0-241"></a><span class="sd">    :attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`, a PyVista view scale that applies</span>
-<a id="__codelineno-0-242" name="__codelineno-0-242"></a><span class="sd">    to every actor — so two terrains in one scene cannot disagree about it, the value can be read back off</span>
-<a id="__codelineno-0-243" name="__codelineno-0-243"></a><span class="sd">    the scene, and changing it needs no mesh rebuild. Leaving it ``None`` keeps whatever the scene is</span>
-<a id="__codelineno-0-244" name="__codelineno-0-244"></a><span class="sd">    already set to (``1.0``, true scale, on a fresh scene). The ``exaggeration`` property of the web tier&#39;s</span>
-<a id="__codelineno-0-245" name="__codelineno-0-245"></a><span class="sd">    MapLibre terrain behaves the same way.</span>
-<a id="__codelineno-0-246" name="__codelineno-0-246"></a>
-<a id="__codelineno-0-247" name="__codelineno-0-247"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-248" name="__codelineno-0-248"></a><span class="sd">        data: A pyramids ``Dataset`` (or anything :func:`get_source` accepts), or an already-built</span>
-<a id="__codelineno-0-249" name="__codelineno-0-249"></a><span class="sd">            :class:`~digitalearth.base.sources.Source`, holding the elevation raster.</span>
-<a id="__codelineno-0-250" name="__codelineno-0-250"></a><span class="sd">        band: 1-based band index to read.</span>
-<a id="__codelineno-0-251" name="__codelineno-0-251"></a><span class="sd">        z_exaggeration: Vertical exaggeration to render the **scene** at (``1.0`` = true scale; ``&gt;1``</span>
-<a id="__codelineno-0-252" name="__codelineno-0-252"></a><span class="sd">            accentuates relief). ``None`` leaves the scene&#39;s current exaggeration untouched.</span>
-<a id="__codelineno-0-253" name="__codelineno-0-253"></a><span class="sd">        cmap: Matplotlib/colorcet colormap name for the elevation surface. ``None`` (the default) resolves</span>
-<a id="__codelineno-0-254" name="__codelineno-0-254"></a><span class="sd">            it from the variable through :func:`~digitalearth.base.autostyle.auto_style` — the same lookup</span>
-<a id="__codelineno-0-255" name="__codelineno-0-255"></a><span class="sd">            the static, interactive and web tiers use, so a DEM/field is drawn in the same colours on all</span>
-<a id="__codelineno-0-256" name="__codelineno-0-256"></a><span class="sd">            four — falling back to ``&quot;terrain&quot;`` only when the lookup yields nothing.</span>
-<a id="__codelineno-0-257" name="__codelineno-0-257"></a><span class="sd">        scalars: Scalar array to colour by (default the elevation); ``None`` for a flat colour. Ignored</span>
-<a id="__codelineno-0-258" name="__codelineno-0-258"></a><span class="sd">            when ``texture`` is given — a draped image colours the surface instead of a scalar ramp.</span>
-<a id="__codelineno-0-259" name="__codelineno-0-259"></a><span class="sd">        bands: Cut the surface into this many filled elevation bands with ``PolyData.contour_banded`` — the</span>
-<a id="__codelineno-0-260" name="__codelineno-0-260"></a><span class="sd">            3-D filled-contour relief, so the DEM reads as discrete stepped bands rather than a continuous</span>
-<a id="__codelineno-0-261" name="__codelineno-0-261"></a><span class="sd">            ramp. ``None`` (default) draws the smooth ramp. Must be a positive count, and cannot be combined</span>
-<a id="__codelineno-0-262" name="__codelineno-0-262"></a><span class="sd">            with ``texture`` (a draped image colours the surface instead of the band scalar); both are</span>
-<a id="__codelineno-0-263" name="__codelineno-0-263"></a><span class="sd">            refused with a ``ValueError`` naming ``bands``.</span>
-<a id="__codelineno-0-264" name="__codelineno-0-264"></a><span class="sd">        texture: Imagery to drape over the relief (#202) — a path to an image file, a numpy</span>
-<a id="__codelineno-0-265" name="__codelineno-0-265"></a><span class="sd">            ``(H, W, 3|4)`` RGB(A) array, or a band-first ``(3|4, H, W)`` array as a pyramids RGB raster&#39;s</span>
-<a id="__codelineno-0-266" name="__codelineno-0-266"></a><span class="sd">            ``values``. The image is mapped orthographically from the surface&#39;s own x/y extent (planar</span>
-<a id="__codelineno-0-267" name="__codelineno-0-267"></a><span class="sd">            draping); ``None`` (the default) colours by ``scalars`` as before. When given, no colour key</span>
-<a id="__codelineno-0-268" name="__codelineno-0-268"></a><span class="sd">            is published, since the surface is coloured by the image rather than by a field.</span>
-<a id="__codelineno-0-269" name="__codelineno-0-269"></a><span class="sd">        big_data_threshold: Cells above which the surface is coarsened before it is drawn (#207) — a</span>
-<a id="__codelineno-0-270" name="__codelineno-0-270"></a><span class="sd">            terrain grid is strided to a coarser grid (#606), the way gdal builds overviews. ``None`` (the</span>
-<a id="__codelineno-0-271" name="__codelineno-0-271"></a><span class="sd">            default) uses the scene&#39;s</span>
-<a id="__codelineno-0-272" name="__codelineno-0-272"></a><span class="sd">            :attr:`~digitalearth.three_d.core.base.Scene3DBase.big_data_threshold`; a DEM at or under the budget</span>
-<a id="__codelineno-0-273" name="__codelineno-0-273"></a><span class="sd">            is drawn exactly as it was built. Measured: a 708x708 DEM is drawn whole, a 709x709 one is</span>
-<a id="__codelineno-0-274" name="__codelineno-0-274"></a><span class="sd">            reduced, and a 1000x1000 one goes from a 39.0 MB ``export_html`` page to a 12.3 MB one — see</span>
-<a id="__codelineno-0-275" name="__codelineno-0-275"></a><span class="sd">            :mod:`digitalearth.three_d.builders.bigdata` for the table the budget comes from.</span>
-<a id="__codelineno-0-276" name="__codelineno-0-276"></a><span class="sd">        **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh` (``opacity``, ``show_edges``, ``pbr`` …).</span>
-<a id="__codelineno-0-277" name="__codelineno-0-277"></a>
-<a id="__codelineno-0-278" name="__codelineno-0-278"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-279" name="__codelineno-0-279"></a><span class="sd">        The registered :class:`pyvista.Actor` for the terrain surface, or ``None`` when the raster held</span>
-<a id="__codelineno-0-280" name="__codelineno-0-280"></a><span class="sd">        no elevation to build a surface from (see ``strict`` on</span>
-<a id="__codelineno-0-281" name="__codelineno-0-281"></a><span class="sd">        :class:`~digitalearth.three_d.core.base.Scene3DBase`).</span>
-<a id="__codelineno-0-282" name="__codelineno-0-282"></a>
-<a id="__codelineno-0-283" name="__codelineno-0-283"></a><span class="sd">    Raises:</span>
-<a id="__codelineno-0-284" name="__codelineno-0-284"></a><span class="sd">        OffLimbError: only when the scene was built with ``strict=True`` and the raster is empty or</span>
-<a id="__codelineno-0-285" name="__codelineno-0-285"></a><span class="sd">            entirely nodata; by default that layer is skipped with a warning instead, so one blank tile</span>
-<a id="__codelineno-0-286" name="__codelineno-0-286"></a><span class="sd">            does not cost a composed scene its other layers.</span>
-<a id="__codelineno-0-287" name="__codelineno-0-287"></a><span class="sd">        ValueError: if `data` is a `Source` in a CRS other than the scene&#39;s — extracted coordinates cannot be</span>
-<a id="__codelineno-0-288" name="__codelineno-0-288"></a><span class="sd">            reprojected; or if ``big_data_threshold`` is negative or not a whole number of cells.</span>
-<a id="__codelineno-0-289" name="__codelineno-0-289"></a>
-<a id="__codelineno-0-290" name="__codelineno-0-290"></a><span class="sd">    Examples:</span>
-<a id="__codelineno-0-291" name="__codelineno-0-291"></a><span class="sd">        - A ramped DEM renders as a non-flat, correctly-oriented surface, and the exaggeration asked for is</span>
-<a id="__codelineno-0-292" name="__codelineno-0-292"></a><span class="sd">          readable back off the scene:</span>
-<a id="__codelineno-0-293" name="__codelineno-0-293"></a><span class="sd">            ```python</span>
-<a id="__codelineno-0-294" name="__codelineno-0-294"></a><span class="sd">            &gt;&gt;&gt; import numpy as np, pyvista as pv</span>
-<a id="__codelineno-0-295" name="__codelineno-0-295"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.three_d import Scene3D</span>
-<a id="__codelineno-0-296" name="__codelineno-0-296"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.base.sources import get_source</span>
-<a id="__codelineno-0-297" name="__codelineno-0-297"></a><span class="sd">            &gt;&gt;&gt; dem = np.add.outer(np.linspace(0, 1, 8), np.linspace(0, 1, 8))</span>
-<a id="__codelineno-0-298" name="__codelineno-0-298"></a><span class="sd">            &gt;&gt;&gt; scene = Scene3D(off_screen=True)</span>
-<a id="__codelineno-0-299" name="__codelineno-0-299"></a><span class="sd">            &gt;&gt;&gt; actor = scene.terrain(get_source(dem), z_exaggeration=3.0)</span>
-<a id="__codelineno-0-300" name="__codelineno-0-300"></a><span class="sd">            &gt;&gt;&gt; len(scene.layers)</span>
-<a id="__codelineno-0-301" name="__codelineno-0-301"></a><span class="sd">            1</span>
-<a id="__codelineno-0-302" name="__codelineno-0-302"></a><span class="sd">            &gt;&gt;&gt; scene.vertical_exaggeration</span>
-<a id="__codelineno-0-303" name="__codelineno-0-303"></a><span class="sd">            3.0</span>
-<a id="__codelineno-0-304" name="__codelineno-0-304"></a><span class="sd">            &gt;&gt;&gt; scene.close()</span>
-<a id="__codelineno-0-305" name="__codelineno-0-305"></a>
-<a id="__codelineno-0-306" name="__codelineno-0-306"></a><span class="sd">            ```</span>
-<a id="__codelineno-0-307" name="__codelineno-0-307"></a><span class="sd">        - An all-nodata tile is skipped with a warning rather than rendered as a flat blank sheet; under</span>
-<a id="__codelineno-0-308" name="__codelineno-0-308"></a><span class="sd">          ``strict=True`` it raises instead:</span>
-<a id="__codelineno-0-309" name="__codelineno-0-309"></a><span class="sd">            ```python</span>
-<a id="__codelineno-0-310" name="__codelineno-0-310"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
-<a id="__codelineno-0-311" name="__codelineno-0-311"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.three_d import Scene3D</span>
-<a id="__codelineno-0-312" name="__codelineno-0-312"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.base.crs import OffLimbError</span>
-<a id="__codelineno-0-313" name="__codelineno-0-313"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.base.sources import get_source</span>
-<a id="__codelineno-0-314" name="__codelineno-0-314"></a><span class="sd">            &gt;&gt;&gt; blank = get_source(np.full((4, 4), np.nan))</span>
-<a id="__codelineno-0-315" name="__codelineno-0-315"></a><span class="sd">            &gt;&gt;&gt; scene = Scene3D(off_screen=True)</span>
-<a id="__codelineno-0-316" name="__codelineno-0-316"></a><span class="sd">            &gt;&gt;&gt; scene.terrain(blank) is None, len(scene.layers)</span>
-<a id="__codelineno-0-317" name="__codelineno-0-317"></a><span class="sd">            (True, 0)</span>
-<a id="__codelineno-0-318" name="__codelineno-0-318"></a><span class="sd">            &gt;&gt;&gt; scene.close()</span>
-<a id="__codelineno-0-319" name="__codelineno-0-319"></a><span class="sd">            &gt;&gt;&gt; strict = Scene3D(off_screen=True, strict=True)</span>
-<a id="__codelineno-0-320" name="__codelineno-0-320"></a><span class="sd">            &gt;&gt;&gt; try:</span>
-<a id="__codelineno-0-321" name="__codelineno-0-321"></a><span class="sd">            ...     strict.terrain(blank)</span>
-<a id="__codelineno-0-322" name="__codelineno-0-322"></a><span class="sd">            ... except OffLimbError as error:</span>
-<a id="__codelineno-0-323" name="__codelineno-0-323"></a><span class="sd">            ...     print(error)</span>
-<a id="__codelineno-0-324" name="__codelineno-0-324"></a><span class="sd">            ... finally:</span>
-<a id="__codelineno-0-325" name="__codelineno-0-325"></a><span class="sd">            ...     strict.close()</span>
-<a id="__codelineno-0-326" name="__codelineno-0-326"></a><span class="sd">            terrain: the raster holds no finite elevation</span>
-<a id="__codelineno-0-327" name="__codelineno-0-327"></a>
-<a id="__codelineno-0-328" name="__codelineno-0-328"></a><span class="sd">            ```</span>
-<a id="__codelineno-0-329" name="__codelineno-0-329"></a><span class="sd">    &quot;&quot;&quot;</span>
-<a id="__codelineno-0-330" name="__codelineno-0-330"></a>    <span class="k">if</span> <span class="n">z_exaggeration</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-0-331" name="__codelineno-0-331"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">vertical_exaggeration</span> <span class="o">=</span> <span class="n">z_exaggeration</span>
-<a id="__codelineno-0-332" name="__codelineno-0-332"></a>    <span class="k">if</span> <span class="n">bands</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-0-333" name="__codelineno-0-333"></a>        <span class="c1"># Validated here, before the layer is built, so a bad request leaves the scene untouched. Banding</span>
-<a id="__codelineno-0-334" name="__codelineno-0-334"></a>        <span class="c1"># colours by the elevation band, so a draped `texture` (which colours by the image) has nothing to</span>
-<a id="__codelineno-0-335" name="__codelineno-0-335"></a>        <span class="c1"># band — the two are mutually exclusive rather than silently letting one win.</span>
-<a id="__codelineno-0-336" name="__codelineno-0-336"></a>        <span class="k">if</span> <span class="n">bands</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
-<a id="__codelineno-0-337" name="__codelineno-0-337"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;bands must be a positive band count, got </span><span class="si">{</span><span class="n">bands</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
-<a id="__codelineno-0-338" name="__codelineno-0-338"></a>        <span class="k">if</span> <span class="n">texture</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-0-339" name="__codelineno-0-339"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-<a id="__codelineno-0-340" name="__codelineno-0-340"></a>                <span class="s2">&quot;bands colours the surface by its elevation band, so it cannot be combined with a draped &quot;</span>
-<a id="__codelineno-0-341" name="__codelineno-0-341"></a>                <span class="s2">&quot;texture; pass one or the other&quot;</span>
-<a id="__codelineno-0-342" name="__codelineno-0-342"></a>            <span class="p">)</span>
-<a id="__codelineno-0-343" name="__codelineno-0-343"></a>    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_add_described_layer</span><span class="p">(</span>
-<a id="__codelineno-0-344" name="__codelineno-0-344"></a>        <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;terrain&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-345" name="__codelineno-0-345"></a>        <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">,</span>
-<a id="__codelineno-0-346" name="__codelineno-0-346"></a>        <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
-<a id="__codelineno-0-347" name="__codelineno-0-347"></a>        <span class="n">selection</span><span class="o">=</span><span class="n">Selection</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="p">(</span><span class="n">band</span><span class="p">,)),</span>
-<a id="__codelineno-0-348" name="__codelineno-0-348"></a>        <span class="c1"># The array the surface&#39;s colour comes from, so a key over this layer explains that array and is</span>
-<a id="__codelineno-0-349" name="__codelineno-0-349"></a>        <span class="c1"># titled after it (order 24). No scale: VTK holds the mapping from the array&#39;s own range through</span>
-<a id="__codelineno-0-350" name="__codelineno-0-350"></a>        <span class="c1"># its lookup table, which is what `scale=None` means. A draped image is not a field, so a textured</span>
-<a id="__codelineno-0-351" name="__codelineno-0-351"></a>        <span class="c1"># terrain publishes no colour encoding — a key over it would label nothing.</span>
-<a id="__codelineno-0-352" name="__codelineno-0-352"></a>        <span class="n">encodings</span><span class="o">=</span><span class="kc">None</span> <span class="k">if</span> <span class="n">texture</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">_color_encoding</span><span class="p">(</span><span class="n">scalars</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">),</span>
-<a id="__codelineno-0-353" name="__codelineno-0-353"></a>        <span class="n">cmap</span><span class="o">=</span><span class="n">cmap</span><span class="p">,</span>
-<a id="__codelineno-0-354" name="__codelineno-0-354"></a>        <span class="n">scalars</span><span class="o">=</span><span class="n">scalars</span><span class="p">,</span>
-<a id="__codelineno-0-355" name="__codelineno-0-355"></a>        <span class="n">bands</span><span class="o">=</span><span class="n">bands</span><span class="p">,</span>
-<a id="__codelineno-0-356" name="__codelineno-0-356"></a>        <span class="n">texture</span><span class="o">=</span><span class="n">texture</span><span class="p">,</span>
-<a id="__codelineno-0-357" name="__codelineno-0-357"></a>        <span class="n">big_data_threshold</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_resolve_big_data_threshold</span><span class="p">(</span>
-<a id="__codelineno-0-358" name="__codelineno-0-358"></a>            <span class="n">big_data_threshold</span><span class="p">,</span> <span class="n">caller</span><span class="o">=</span><span class="s2">&quot;Scene3D.terrain()&quot;</span>
-<a id="__codelineno-0-359" name="__codelineno-0-359"></a>        <span class="p">),</span>
-<a id="__codelineno-0-360" name="__codelineno-0-360"></a>        <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
-<a id="__codelineno-0-361" name="__codelineno-0-361"></a>    <span class="p">)</span>
+<a id="__codelineno-0-218" name="__codelineno-0-218"></a>    <span class="n">texture</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-219" name="__codelineno-0-219"></a>    <span class="n">big_data_threshold</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-220" name="__codelineno-0-220"></a>    <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+<a id="__codelineno-0-221" name="__codelineno-0-221"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<a id="__codelineno-0-222" name="__codelineno-0-222"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Render a raster/DEM as a 3-D relief surface and register it as a layer.</span>
+<a id="__codelineno-0-223" name="__codelineno-0-223"></a>
+<a id="__codelineno-0-224" name="__codelineno-0-224"></a><span class="sd">    The raster is read through pyramids (via :func:`~digitalearth.base.sources.get_source` — numpy + coords +</span>
+<a id="__codelineno-0-225" name="__codelineno-0-225"></a><span class="sd">    CRS, no xarray), turned into a ``StructuredGrid``, and added to the plotter. Colour by elevation</span>
+<a id="__codelineno-0-226" name="__codelineno-0-226"></a><span class="sd">    (default) or pass ``scalars=None`` to colour by something else / a uniform colour.</span>
+<a id="__codelineno-0-227" name="__codelineno-0-227"></a>
+<a id="__codelineno-0-228" name="__codelineno-0-228"></a><span class="sd">    The raster is placed in the scene&#39;s display CRS: it sets that CRS when the scene has none, and is</span>
+<a id="__codelineno-0-229" name="__codelineno-0-229"></a><span class="sd">    reprojected through pyramids when it is in another.</span>
+<a id="__codelineno-0-230" name="__codelineno-0-230"></a>
+<a id="__codelineno-0-231" name="__codelineno-0-231"></a><span class="sd">    **The surface spans the cell centres, not the cell edges.** One height is set per node, at the middle</span>
+<a id="__codelineno-0-232" name="__codelineno-0-232"></a><span class="sd">    of each cell, which is what a surface through sampled elevations means — so the mesh is half a cell</span>
+<a id="__codelineno-0-233" name="__codelineno-0-233"></a><span class="sd">    narrower than the raster&#39;s own extent on each side. The 2-D tiers draw the cells themselves and cover</span>
+<a id="__codelineno-0-234" name="__codelineno-0-234"></a><span class="sd">    that extent (#301); whether a draped surface should too is decided with draping (#202).</span>
+<a id="__codelineno-0-235" name="__codelineno-0-235"></a>
+<a id="__codelineno-0-236" name="__codelineno-0-236"></a><span class="sd">    Metre elevations over a geographic scene are converted to degrees by the scene&#39;s CRS, not the</span>
+<a id="__codelineno-0-237" name="__codelineno-0-237"></a><span class="sd">    raster&#39;s.</span>
+<a id="__codelineno-0-238" name="__codelineno-0-238"></a>
+<a id="__codelineno-0-239" name="__codelineno-0-239"></a><span class="sd">    **Vertical exaggeration is a property of the scene, not of this layer.** ``z_exaggeration`` sets</span>
+<a id="__codelineno-0-240" name="__codelineno-0-240"></a><span class="sd">    :attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`, a PyVista view scale that applies</span>
+<a id="__codelineno-0-241" name="__codelineno-0-241"></a><span class="sd">    to every actor — so two terrains in one scene cannot disagree about it, the value can be read back off</span>
+<a id="__codelineno-0-242" name="__codelineno-0-242"></a><span class="sd">    the scene, and changing it needs no mesh rebuild. Leaving it ``None`` keeps whatever the scene is</span>
+<a id="__codelineno-0-243" name="__codelineno-0-243"></a><span class="sd">    already set to (``1.0``, true scale, on a fresh scene). The ``exaggeration`` property of the web tier&#39;s</span>
+<a id="__codelineno-0-244" name="__codelineno-0-244"></a><span class="sd">    MapLibre terrain behaves the same way.</span>
+<a id="__codelineno-0-245" name="__codelineno-0-245"></a>
+<a id="__codelineno-0-246" name="__codelineno-0-246"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-247" name="__codelineno-0-247"></a><span class="sd">        data: A pyramids ``Dataset`` (or anything :func:`get_source` accepts), or an already-built</span>
+<a id="__codelineno-0-248" name="__codelineno-0-248"></a><span class="sd">            :class:`~digitalearth.base.sources.Source`, holding the elevation raster.</span>
+<a id="__codelineno-0-249" name="__codelineno-0-249"></a><span class="sd">        band: 1-based band index to read.</span>
+<a id="__codelineno-0-250" name="__codelineno-0-250"></a><span class="sd">        z_exaggeration: Vertical exaggeration to render the **scene** at (``1.0`` = true scale; ``&gt;1``</span>
+<a id="__codelineno-0-251" name="__codelineno-0-251"></a><span class="sd">            accentuates relief). ``None`` leaves the scene&#39;s current exaggeration untouched.</span>
+<a id="__codelineno-0-252" name="__codelineno-0-252"></a><span class="sd">        cmap: Matplotlib/colorcet colormap name for the elevation surface. ``None`` (the default) resolves</span>
+<a id="__codelineno-0-253" name="__codelineno-0-253"></a><span class="sd">            it from the variable through :func:`~digitalearth.base.autostyle.auto_style` — the same lookup</span>
+<a id="__codelineno-0-254" name="__codelineno-0-254"></a><span class="sd">            the static, interactive and web tiers use, so a DEM/field is drawn in the same colours on all</span>
+<a id="__codelineno-0-255" name="__codelineno-0-255"></a><span class="sd">            four — falling back to ``&quot;terrain&quot;`` only when the lookup yields nothing.</span>
+<a id="__codelineno-0-256" name="__codelineno-0-256"></a><span class="sd">        scalars: Scalar array to colour by (default the elevation); ``None`` for a flat colour. Ignored</span>
+<a id="__codelineno-0-257" name="__codelineno-0-257"></a><span class="sd">            when ``texture`` is given — a draped image colours the surface instead of a scalar ramp.</span>
+<a id="__codelineno-0-258" name="__codelineno-0-258"></a><span class="sd">        texture: Imagery to drape over the relief (#202) — a path to an image file, a numpy</span>
+<a id="__codelineno-0-259" name="__codelineno-0-259"></a><span class="sd">            ``(H, W, 3|4)`` RGB(A) array, or a band-first ``(3|4, H, W)`` array as a pyramids RGB raster&#39;s</span>
+<a id="__codelineno-0-260" name="__codelineno-0-260"></a><span class="sd">            ``values``. The image is mapped orthographically from the surface&#39;s own x/y extent (planar</span>
+<a id="__codelineno-0-261" name="__codelineno-0-261"></a><span class="sd">            draping); ``None`` (the default) colours by ``scalars`` as before. When given, no colour key</span>
+<a id="__codelineno-0-262" name="__codelineno-0-262"></a><span class="sd">            is published, since the surface is coloured by the image rather than by a field.</span>
+<a id="__codelineno-0-263" name="__codelineno-0-263"></a><span class="sd">        big_data_threshold: Cells above which the surface is coarsened before it is drawn (#207) — a</span>
+<a id="__codelineno-0-264" name="__codelineno-0-264"></a><span class="sd">            terrain grid is strided to a coarser grid (#606), the way gdal builds overviews. ``None`` (the</span>
+<a id="__codelineno-0-265" name="__codelineno-0-265"></a><span class="sd">            default) uses the scene&#39;s</span>
+<a id="__codelineno-0-266" name="__codelineno-0-266"></a><span class="sd">            :attr:`~digitalearth.three_d.core.base.Scene3DBase.big_data_threshold`; a DEM at or under the budget</span>
+<a id="__codelineno-0-267" name="__codelineno-0-267"></a><span class="sd">            is drawn exactly as it was built. Measured: a 708x708 DEM is drawn whole, a 709x709 one is</span>
+<a id="__codelineno-0-268" name="__codelineno-0-268"></a><span class="sd">            reduced, and a 1000x1000 one goes from a 39.0 MB ``export_html`` page to a 12.3 MB one — see</span>
+<a id="__codelineno-0-269" name="__codelineno-0-269"></a><span class="sd">            :mod:`digitalearth.three_d.builders.bigdata` for the table the budget comes from.</span>
+<a id="__codelineno-0-270" name="__codelineno-0-270"></a><span class="sd">        **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh` (``opacity``, ``show_edges``, ``pbr`` …).</span>
+<a id="__codelineno-0-271" name="__codelineno-0-271"></a>
+<a id="__codelineno-0-272" name="__codelineno-0-272"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-273" name="__codelineno-0-273"></a><span class="sd">        The registered :class:`pyvista.Actor` for the terrain surface, or ``None`` when the raster held</span>
+<a id="__codelineno-0-274" name="__codelineno-0-274"></a><span class="sd">        no elevation to build a surface from (see ``strict`` on</span>
+<a id="__codelineno-0-275" name="__codelineno-0-275"></a><span class="sd">        :class:`~digitalearth.three_d.core.base.Scene3DBase`).</span>
+<a id="__codelineno-0-276" name="__codelineno-0-276"></a>
+<a id="__codelineno-0-277" name="__codelineno-0-277"></a><span class="sd">    Raises:</span>
+<a id="__codelineno-0-278" name="__codelineno-0-278"></a><span class="sd">        OffLimbError: only when the scene was built with ``strict=True`` and the raster is empty or</span>
+<a id="__codelineno-0-279" name="__codelineno-0-279"></a><span class="sd">            entirely nodata; by default that layer is skipped with a warning instead, so one blank tile</span>
+<a id="__codelineno-0-280" name="__codelineno-0-280"></a><span class="sd">            does not cost a composed scene its other layers.</span>
+<a id="__codelineno-0-281" name="__codelineno-0-281"></a><span class="sd">        ValueError: if `data` is a `Source` in a CRS other than the scene&#39;s — extracted coordinates cannot be</span>
+<a id="__codelineno-0-282" name="__codelineno-0-282"></a><span class="sd">            reprojected; or if ``big_data_threshold`` is negative or not a whole number of cells.</span>
+<a id="__codelineno-0-283" name="__codelineno-0-283"></a>
+<a id="__codelineno-0-284" name="__codelineno-0-284"></a><span class="sd">    Examples:</span>
+<a id="__codelineno-0-285" name="__codelineno-0-285"></a><span class="sd">        - A ramped DEM renders as a non-flat, correctly-oriented surface, and the exaggeration asked for is</span>
+<a id="__codelineno-0-286" name="__codelineno-0-286"></a><span class="sd">          readable back off the scene:</span>
+<a id="__codelineno-0-287" name="__codelineno-0-287"></a><span class="sd">            ```python</span>
+<a id="__codelineno-0-288" name="__codelineno-0-288"></a><span class="sd">            &gt;&gt;&gt; import numpy as np, pyvista as pv</span>
+<a id="__codelineno-0-289" name="__codelineno-0-289"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.three_d import Scene3D</span>
+<a id="__codelineno-0-290" name="__codelineno-0-290"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.base.sources import get_source</span>
+<a id="__codelineno-0-291" name="__codelineno-0-291"></a><span class="sd">            &gt;&gt;&gt; dem = np.add.outer(np.linspace(0, 1, 8), np.linspace(0, 1, 8))</span>
+<a id="__codelineno-0-292" name="__codelineno-0-292"></a><span class="sd">            &gt;&gt;&gt; scene = Scene3D(off_screen=True)</span>
+<a id="__codelineno-0-293" name="__codelineno-0-293"></a><span class="sd">            &gt;&gt;&gt; actor = scene.terrain(get_source(dem), z_exaggeration=3.0)</span>
+<a id="__codelineno-0-294" name="__codelineno-0-294"></a><span class="sd">            &gt;&gt;&gt; len(scene.layers)</span>
+<a id="__codelineno-0-295" name="__codelineno-0-295"></a><span class="sd">            1</span>
+<a id="__codelineno-0-296" name="__codelineno-0-296"></a><span class="sd">            &gt;&gt;&gt; scene.vertical_exaggeration</span>
+<a id="__codelineno-0-297" name="__codelineno-0-297"></a><span class="sd">            3.0</span>
+<a id="__codelineno-0-298" name="__codelineno-0-298"></a><span class="sd">            &gt;&gt;&gt; scene.close()</span>
+<a id="__codelineno-0-299" name="__codelineno-0-299"></a>
+<a id="__codelineno-0-300" name="__codelineno-0-300"></a><span class="sd">            ```</span>
+<a id="__codelineno-0-301" name="__codelineno-0-301"></a><span class="sd">        - An all-nodata tile is skipped with a warning rather than rendered as a flat blank sheet; under</span>
+<a id="__codelineno-0-302" name="__codelineno-0-302"></a><span class="sd">          ``strict=True`` it raises instead:</span>
+<a id="__codelineno-0-303" name="__codelineno-0-303"></a><span class="sd">            ```python</span>
+<a id="__codelineno-0-304" name="__codelineno-0-304"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
+<a id="__codelineno-0-305" name="__codelineno-0-305"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.three_d import Scene3D</span>
+<a id="__codelineno-0-306" name="__codelineno-0-306"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.base.crs import OffLimbError</span>
+<a id="__codelineno-0-307" name="__codelineno-0-307"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.base.sources import get_source</span>
+<a id="__codelineno-0-308" name="__codelineno-0-308"></a><span class="sd">            &gt;&gt;&gt; blank = get_source(np.full((4, 4), np.nan))</span>
+<a id="__codelineno-0-309" name="__codelineno-0-309"></a><span class="sd">            &gt;&gt;&gt; scene = Scene3D(off_screen=True)</span>
+<a id="__codelineno-0-310" name="__codelineno-0-310"></a><span class="sd">            &gt;&gt;&gt; scene.terrain(blank) is None, len(scene.layers)</span>
+<a id="__codelineno-0-311" name="__codelineno-0-311"></a><span class="sd">            (True, 0)</span>
+<a id="__codelineno-0-312" name="__codelineno-0-312"></a><span class="sd">            &gt;&gt;&gt; scene.close()</span>
+<a id="__codelineno-0-313" name="__codelineno-0-313"></a><span class="sd">            &gt;&gt;&gt; strict = Scene3D(off_screen=True, strict=True)</span>
+<a id="__codelineno-0-314" name="__codelineno-0-314"></a><span class="sd">            &gt;&gt;&gt; try:</span>
+<a id="__codelineno-0-315" name="__codelineno-0-315"></a><span class="sd">            ...     strict.terrain(blank)</span>
+<a id="__codelineno-0-316" name="__codelineno-0-316"></a><span class="sd">            ... except OffLimbError as error:</span>
+<a id="__codelineno-0-317" name="__codelineno-0-317"></a><span class="sd">            ...     print(error)</span>
+<a id="__codelineno-0-318" name="__codelineno-0-318"></a><span class="sd">            ... finally:</span>
+<a id="__codelineno-0-319" name="__codelineno-0-319"></a><span class="sd">            ...     strict.close()</span>
+<a id="__codelineno-0-320" name="__codelineno-0-320"></a><span class="sd">            terrain: the raster holds no finite elevation</span>
+<a id="__codelineno-0-321" name="__codelineno-0-321"></a>
+<a id="__codelineno-0-322" name="__codelineno-0-322"></a><span class="sd">            ```</span>
+<a id="__codelineno-0-323" name="__codelineno-0-323"></a><span class="sd">    &quot;&quot;&quot;</span>
+<a id="__codelineno-0-324" name="__codelineno-0-324"></a>    <span class="k">if</span> <span class="n">z_exaggeration</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-0-325" name="__codelineno-0-325"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">vertical_exaggeration</span> <span class="o">=</span> <span class="n">z_exaggeration</span>
+<a id="__codelineno-0-326" name="__codelineno-0-326"></a>    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_add_described_layer</span><span class="p">(</span>
+<a id="__codelineno-0-327" name="__codelineno-0-327"></a>        <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;terrain&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-328" name="__codelineno-0-328"></a>        <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">,</span>
+<a id="__codelineno-0-329" name="__codelineno-0-329"></a>        <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
+<a id="__codelineno-0-330" name="__codelineno-0-330"></a>        <span class="n">selection</span><span class="o">=</span><span class="n">Selection</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="p">(</span><span class="n">band</span><span class="p">,)),</span>
+<a id="__codelineno-0-331" name="__codelineno-0-331"></a>        <span class="c1"># The array the surface&#39;s colour comes from, so a key over this layer explains that array and is</span>
+<a id="__codelineno-0-332" name="__codelineno-0-332"></a>        <span class="c1"># titled after it (order 24). No scale: VTK holds the mapping from the array&#39;s own range through</span>
+<a id="__codelineno-0-333" name="__codelineno-0-333"></a>        <span class="c1"># its lookup table, which is what `scale=None` means. A draped image is not a field, so a textured</span>
+<a id="__codelineno-0-334" name="__codelineno-0-334"></a>        <span class="c1"># terrain publishes no colour encoding — a key over it would label nothing.</span>
+<a id="__codelineno-0-335" name="__codelineno-0-335"></a>        <span class="n">encodings</span><span class="o">=</span><span class="kc">None</span> <span class="k">if</span> <span class="n">texture</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">_color_encoding</span><span class="p">(</span><span class="n">scalars</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">),</span>
+<a id="__codelineno-0-336" name="__codelineno-0-336"></a>        <span class="n">cmap</span><span class="o">=</span><span class="n">cmap</span><span class="p">,</span>
+<a id="__codelineno-0-337" name="__codelineno-0-337"></a>        <span class="n">scalars</span><span class="o">=</span><span class="n">scalars</span><span class="p">,</span>
+<a id="__codelineno-0-338" name="__codelineno-0-338"></a>        <span class="n">texture</span><span class="o">=</span><span class="n">texture</span><span class="p">,</span>
+<a id="__codelineno-0-339" name="__codelineno-0-339"></a>        <span class="n">big_data_threshold</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_resolve_big_data_threshold</span><span class="p">(</span>
+<a id="__codelineno-0-340" name="__codelineno-0-340"></a>            <span class="n">big_data_threshold</span><span class="p">,</span> <span class="n">caller</span><span class="o">=</span><span class="s2">&quot;Scene3D.terrain()&quot;</span>
+<a id="__codelineno-0-341" name="__codelineno-0-341"></a>        <span class="p">),</span>
+<a id="__codelineno-0-342" name="__codelineno-0-342"></a>        <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
+<a id="__codelineno-0-343" name="__codelineno-0-343"></a>    <span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
