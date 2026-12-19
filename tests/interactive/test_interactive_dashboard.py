@@ -988,3 +988,18 @@ class TestExplorer:
     def test_explorer_drops_geometry(self, m, point_fc):
         explorer = m.explorer(point_fc)
         assert "geometry" not in list(explorer._data.columns)
+
+
+class TestNotificationsAndLoading:
+    """``loading_indicator`` / ``notify`` — in-app loading state & notifications (#683 IBT-26)."""
+
+    def test_loading_indicator(self, m):
+        assert isinstance(m.loading_indicator(), pn.indicators.LoadingSpinner)
+
+    def test_notify_posts_a_notification(self, m):
+        note = m.notify("done", kind="success", duration=0)
+        assert note is not None and type(note).__name__ == "Notification"
+
+    def test_notify_rejects_unknown_kind(self, m):
+        with pytest.raises(ValueError, match="kind"):
+            m.notify("x", kind="bogus")

@@ -999,6 +999,52 @@ class DashboardMixin(_MixinBase):
         )
         return hvplot.explorer(frame, **kwargs)
 
+    def loading_indicator(self, *, active: bool = True, **kwargs: Any) -> Any:
+        """Build a loading-state spinner pane (``panel.indicators.LoadingSpinner``) — #683 IBT-26.
+
+        Show it (``active=True``) while a long build or a ``_reconcile_view`` restyle runs, and clear it
+        after — the dashboard's visible "working…" state.
+
+        Args:
+            active: Whether the spinner starts spinning.
+            **kwargs: Forwarded to ``panel.indicators.LoadingSpinner`` (e.g. ``name``, ``size``, ``color``).
+
+        Returns:
+            A ``panel.indicators.LoadingSpinner``.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        pn = _require_panel()
+        return pn.indicators.LoadingSpinner(value=active, **kwargs)
+
+    def notify(self, message: str, *, kind: str = "info", **kwargs: Any) -> Any:
+        """Post an in-app toast notification to the dashboard's notification area — #683 IBT-26.
+
+        Enables Panel's notification area and pushes a message of the given severity. In a live app the toast
+        pops in the corner; when no notification area is active (no running server) it is a no-op returning
+        ``None``.
+
+        Args:
+            message: The notification text.
+            kind: Severity — ``"info"`` (default), ``"success"``, ``"warning"`` or ``"error"``.
+            **kwargs: Forwarded to the notification (e.g. ``duration``, ``background``, ``icon``).
+
+        Returns:
+            The ``panel`` ``Notification`` posted, or ``None`` when no notification area is active.
+
+        Raises:
+            ValueError: when ``kind`` is not one of ``info``/``success``/``warning``/``error``.
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        pn = _require_panel()
+        kinds = ("info", "success", "warning", "error")
+        if kind not in kinds:
+            raise ValueError(f"kind must be one of {kinds}, not {kind!r}")
+        pn.extension(notifications=True)
+        area = pn.state.notifications
+        return getattr(area, kind)(message, **kwargs) if area is not None else None
+
     #: The Panel layer manager the last :meth:`layer_control` built, or ``None`` before the first one.
     #: Declared on the class rather than in ``__init__`` — which belongs to the shared base, not to this
     #: capability — so a map that never asks for a layer control never carries one.
