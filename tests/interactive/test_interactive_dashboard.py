@@ -912,3 +912,31 @@ class TestOverridesMergeOverRecordedStyle:
         assert tuple(plot.get("clim", ())) == (0.0, 10.0), (
             f"the recorded clim must survive the override: {plot.get('clim')}"
         )
+
+
+class TestCrossTierAndArbitraryPanes:
+    """``matplotlib_pane``/``plotly_pane``/``pane`` — embed static/Plotly/arbitrary panes (#683 IBT-18)."""
+
+    def test_matplotlib_pane_from_static_map(self, m):
+        import digitalearth
+
+        static_map = digitalearth.Map()
+        try:
+            assert isinstance(m.matplotlib_pane(static_map), pn.pane.Matplotlib)
+        finally:
+            static_map.close()
+
+    def test_matplotlib_pane_from_bare_figure(self, m):
+        import matplotlib.pyplot as plt
+
+        figure = plt.figure()
+        try:
+            assert isinstance(m.matplotlib_pane(figure), pn.pane.Matplotlib)
+        finally:
+            plt.close(figure)
+
+    def test_plotly_pane_from_figure_spec(self, m):
+        assert isinstance(m.plotly_pane({"data": [], "layout": {}}), pn.pane.Plotly)
+
+    def test_pane_wraps_arbitrary_object(self, m):
+        assert isinstance(m.pane(pn.pane.Markdown("hi")), pn.pane.Markdown)

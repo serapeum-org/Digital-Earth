@@ -880,6 +880,63 @@ class DashboardMixin(_MixinBase):
         render_window = getattr(plotter, "ren_win", plotter)
         return pn.pane.VTK(render_window, **kwargs)
 
+    def matplotlib_pane(self, source: Any, **kwargs: Any) -> Any:
+        """Embed a static matplotlib ``Map`` (or a bare figure) as a Panel pane beside this map — #683 IBT-18.
+
+        The cross-tier counterpart of :meth:`cross_tier_pane` for the **static** (matplotlib) tier: a
+        ``digitalearth.Map``'s figure (its ``.fig``) is wrapped in a ``panel.pane.Matplotlib`` so a static map
+        can sit in the same interactive dashboard. A plain ``matplotlib.figure.Figure`` is accepted directly.
+
+        Args:
+            source: A static ``digitalearth.Map`` (its ``.fig`` is used) or a ``matplotlib.figure.Figure``.
+            **kwargs: Forwarded to ``panel.pane.Matplotlib``.
+
+        Returns:
+            A ``panel.pane.Matplotlib`` rendering the figure.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        pn = _require_panel()
+        figure = getattr(source, "fig", source)
+        return pn.pane.Matplotlib(figure, **kwargs)
+
+    def plotly_pane(self, figure: Any, **kwargs: Any) -> Any:
+        """Embed a Plotly figure as a Panel pane beside this map — #683 IBT-18.
+
+        Args:
+            figure: A Plotly ``Figure`` (or its dict spec) to render.
+            **kwargs: Forwarded to ``panel.pane.Plotly``.
+
+        Returns:
+            A ``panel.pane.Plotly`` rendering the figure.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        pn = _require_panel()
+        return pn.pane.Plotly(figure, **kwargs)
+
+    def pane(self, obj: Any, **kwargs: Any) -> Any:
+        """Wrap an arbitrary object as a Panel pane (``panel.panel``) for the dashboard — #683 IBT-18.
+
+        The generic escape hatch beside :meth:`matplotlib_pane` / :meth:`plotly_pane` / :meth:`cross_tier_pane`:
+        hand it anything Panel can resolve (a Markdown string, a DataFrame, a HoloViews element, …) and it
+        returns the Panel pane for it, so arbitrary content composes into the dashboard.
+
+        Args:
+            obj: Any object ``panel.panel`` can turn into a pane.
+            **kwargs: Forwarded to ``panel.panel``.
+
+        Returns:
+            The ``panel`` pane for ``obj``.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        pn = _require_panel()
+        return pn.panel(obj, **kwargs)
+
     #: The Panel layer manager the last :meth:`layer_control` built, or ``None`` before the first one.
     #: Declared on the class rather than in ``__init__`` — which belongs to the shared base, not to this
     #: capability — so a map that never asks for a layer control never carries one.
