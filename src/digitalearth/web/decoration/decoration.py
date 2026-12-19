@@ -1448,6 +1448,10 @@ class DecorationMixin(_MixinBase):
         Returns:
             This map (chainable).
 
+        Raises:
+            KeyError: when `popup` names a column absent from `points` — reported at the call, listing the
+                available columns, rather than as a bare pandas error once rendering reaches the row.
+
         Examples:
             - One marker per point; the builder returns the map so it chains:
                 ```python
@@ -1488,7 +1492,16 @@ class DecorationMixin(_MixinBase):
         Returns:
             One ``(lng, lat, text)`` per feature, captured at call time so the queued closure holds plain
             values rather than the frame.
+
+        Raises:
+            KeyError: when `popup` names a column absent from `points`, reported at the call with the available
+                columns rather than as a bare pandas error from inside the row loop.
         """
+        if popup is not None and popup not in getattr(points, "columns", ()):
+            raise KeyError(
+                f"markers(popup={popup!r}): column not in the points frame; "
+                f"available columns: {list(getattr(points, 'columns', []))}"
+            )
         crs = getattr(points, "crs", None)
         if crs is not None and not same_crs(crs, DISPLAY_CRS):
             points = points.to_crs(DISPLAY_CRS)

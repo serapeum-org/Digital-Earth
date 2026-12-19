@@ -88,6 +88,11 @@ class TestMarkers:
         assert lng == pytest.approx(4.9, abs=1e-6)
         assert lat == pytest.approx(52.4, abs=1e-6)
 
+    def test_a_missing_popup_column_is_refused(self, points):
+        """A popup column absent from the frame raises a clear KeyError that lists the available columns."""
+        with pytest.raises(KeyError, match="available columns"):
+            WebMap().markers(points, popup="not_a_column")
+
     def test_without_markers_none_are_added(self, points):
         """A map with no markers issues no `addMarker` call."""
         drawn = WebMap().basemap()
