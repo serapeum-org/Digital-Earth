@@ -959,7 +959,7 @@ class TestIndicatorPanes:
 
     def test_number_indicator(self, m):
         assert isinstance(
-            m.indicator(42, kind="number", name="KPI"), pn.indicators.Number
+            m.indicator(42, kind="number", label="KPI"), pn.indicators.Number
         )
 
     def test_gauge_indicator(self, m):

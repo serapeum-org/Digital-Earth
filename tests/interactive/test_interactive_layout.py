@@ -204,3 +204,7 @@ class TestFreeFormLayouts:
     def test_modal_needs_content(self):
         with pytest.raises(ValueError, match="at least one"):
             modal()
+
+    def test_gridstack_rejects_bad_ncols(self, maps):
+        with pytest.raises(ValueError, match="at least 1"):
+            gridstack(*maps, ncols=0)

@@ -952,7 +952,8 @@ class DashboardMixin(_MixinBase):
             value: The value to display — a scalar for ``number``/``gauge``/``string``; the trend ``data``
                 mapping (e.g. ``{"x": [...], "y": [...]}``) for ``trend``.
             kind: Which indicator — ``"number"`` (default), ``"gauge"``, ``"string"`` or ``"trend"``.
-            **kwargs: Forwarded to the indicator (e.g. ``name``, ``format``, ``colors``, ``bounds``).
+            **kwargs: Forwarded to the indicator (e.g. ``label``, ``format``, ``colors``, ``bounds``).
+                Prefer ``label`` over ``name`` — Panel deprecates ``name`` on indicators in favour of it.
 
         Returns:
             The ``panel.indicators`` pane for ``kind``.
