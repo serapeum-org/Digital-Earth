@@ -198,6 +198,7 @@ class GlobeMixin(_MixinBase):
         name: Any = None,
         band: int = DEFAULT_BAND,
         cmap: str | None = None,
+        region: Any = None,
         coastlines: bool = True,
         coastline_resolution: str = "110m",
         coastline_color: str = "black",
@@ -225,6 +226,12 @@ class GlobeMixin(_MixinBase):
             cmap: Colormap for the draped field. ``None`` (the default) resolves it from the variable through
                 :func:`~digitalearth.base.autostyle.auto_style` — the same lookup the other three tiers use, so
                 a field is drawn in the same colours whichever tier renders it.
+            region: Clip the draped field to a geodesic region before it is drawn. A great-circle bounding box
+                ``(lons, lats)`` (two equal-length sequences of corner lon/lat), a longitudinal wedge
+                ``("wedge", lon1, lon2)``, or a named cubed-sphere panel ``("panel", name)`` such as
+                ``("panel", "asia")`` (one of africa/americas/antarctic/arctic/asia/pacific) — via
+                :mod:`geovista.geodesic`. ``None`` (default) draws the whole
+                sphere. A spec that is none of these is refused, naming ``region``.
             coastlines: Overlay Natural-Earth coastlines on the globe.
             coastline_resolution: Coastline detail (``"110m"``, ``"50m"``, ``"10m"``).
             coastline_color: Colour of the coastline lines.
@@ -262,6 +269,7 @@ class GlobeMixin(_MixinBase):
             name=name,
             selection=Selection(band=(band,)),
             cmap=cmap,
+            region=region,
             **kwargs,
         )
         if coastlines:
@@ -299,6 +307,7 @@ def draw_globe(scene: Any, data: Any, layer: LayerSpec) -> Any:
         )
     props = drawing_props(layer.symbology.props)
     cmap = props.pop("cmap", None)
+    region = props.pop("region", None)
     band = layer.selection.band[0] if layer.selection.band else 1
     src = scene._to_geographic_source(data, band=band)
     lon = np.asarray(src.x.values, dtype="float64")
@@ -306,11 +315,49 @@ def draw_globe(scene: Any, data: Any, layer: LayerSpec) -> Any:
     field = np.asarray(src.z.values, dtype="float64")
 
     mesh = gv.Transform.from_1d(lon, lat, data=field)
+    if region is not None:
+        # Keep only the cells inside the geodesic region (great-circle bbox / wedge / cubed-sphere panel). A pure
+        # PolyData op on the existing plain plotter — no GeoPlotter — so the clipped sphere draws like any mesh.
+        mesh = _geodesic_region(region).enclosed(mesh)
     # Colour by whatever scalar geovista set active, so the binding tracks geovista rather than a hardcoded
     # array name; fall back to the documented constant only if no active scalar is present.
     scalars = mesh.active_scalars_name or _GEOVISTA_DATA
     return mesh, scene.plotter.add_mesh(
         mesh, scalars=scalars, cmap=scene._auto_cmap(src, cmap), **props
+    )
+
+
+def _geodesic_region(spec: Any) -> Any:
+    """Build a :class:`geovista.geodesic.BBox` from a region spec (GV4).
+
+    Args:
+        spec: A great-circle bounding box ``(lons, lats)`` (two equal-length corner sequences), a longitudinal
+            wedge ``("wedge", lon1, lon2)``, or a named cubed-sphere panel ``("panel", name)``.
+
+    Returns:
+        A ``geovista.geodesic.BBox`` whose :meth:`enclosed` clips a globe mesh to the region.
+
+    Raises:
+        ValueError: when ``spec`` is not one of the three accepted region shapes.
+    """
+    from geovista import geodesic
+
+    bad = ValueError(
+        f"globe() region={spec!r} is not a ('wedge', lon1, lon2), ('panel', name), or (lons, lats) spec"
+    )
+    if not isinstance(spec, (tuple, list)) or len(spec) < 2:
+        raise bad
+    if isinstance(spec[0], str):
+        if spec[0] == "wedge" and len(spec) == 3:
+            return geodesic.wedge(float(spec[1]), float(spec[2]))
+        if spec[0] == "panel" and len(spec) == 2:
+            return geodesic.panel(spec[1])
+        raise bad
+    if len(spec) != 2:
+        raise bad
+    lons, lats = spec
+    return geodesic.BBox(
+        np.asarray(lons, dtype="float64"), np.asarray(lats, dtype="float64")
     )
 
 
