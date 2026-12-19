@@ -120,13 +120,17 @@ REDUCTIONS: Mapping[str, str] = MappingProxyType(
 UNREDUCED: Mapping[str, str] = MappingProxyType(
     {
         "globe_mesh": (
-            "a globe mesh is draped by geovista, which owns the sphere topology (node order, wrapping, poles); decimate_pro would break that tessellation, so it is drawn whole — thin the source grid upstream instead"
+            "a globe mesh is draped by geovista, which owns the sphere topology (node order, wrapping, "
+            "poles); decimate_pro would break that tessellation, so it is drawn whole — thin the source "
+            "grid upstream instead"
         ),
         "globe_base": (
-            "the base-imagery sphere is built at a fixed, chosen lon/lat density as a textured backdrop; its size is set at build time, not scanned, so there is nothing to simplify after the fact"
+            "the base-imagery sphere is built at a fixed, chosen lon/lat density as a textured backdrop; "
+            "its size is set at build time, not scanned, so there is nothing to simplify after the fact"
         ),
         "globe_points": (
-            "globe markers are an explicit, caller-sized set of points (one per lon/lat), not a scanned cloud; there is no even-stride thinning to apply — pass fewer points instead"
+            "globe markers are an explicit, caller-sized set of points (one per lon/lat), not a scanned "
+            "cloud; there is no even-stride thinning to apply — pass fewer points instead"
         ),
         "geodesic_line": (
             "a geodesic line is a densified great-circle path, not a sampled surface; its point count is set "
