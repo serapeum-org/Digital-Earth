@@ -154,5 +154,6 @@ class TestCrossSection:
 
         scene.cross_section(_cube(), [[0.0, 5.0], [11.0, 5.0]], name="xs")
         props = scene.get_layer("xs").symbology.props
-        assert "line" in props and "resolution" in props, sorted(props)
+        assert "line" in props, sorted(props)
+        assert "resolution" in props, sorted(props)
         assert np.asarray(drawing_props(props)["line"]).shape == (2, 2)
