@@ -39,6 +39,11 @@ CAPABILITIES = Capabilities(
             "mesh",
             "volume",
             "isosurface",
+            # A vertical cross-section cut through a 3-D field along a transect line, drawn by
+            # `cross_section()` with `DataSet.slice_along_line` (PV7). The volume stays unseen; what is drawn is
+            # the "curtain" where the transect cuts the field, coloured by it — a bathymetry/geology section or
+            # an atmospheric profile. The transect comes as coordinates or a pyramids `FeatureCollection` line.
+            "cross_section",
             "vectors",
             "extrusion",
             # 3-D building surfaces (LOD2 city models) handed over as Polygon-Z features by

@@ -354,6 +354,107 @@ class VolumeMixin(_MixinBase):
             **kwargs,
         )
 
+    def cross_section(
+        self,
+        data: Any,
+        line: Any,
+        *,
+        name: Any = None,
+        cmap: str = "viridis",
+        line_crs: Any = None,
+        resolution: int = 100,
+        origin: tuple[float, float, float] | None = None,
+        spacing: tuple[float, float, float] | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Slice a 3-D field along a transect and draw the vertical cross-section as a layer (PV7).
+
+        The volume stays unseen; what is drawn is the "curtain" where a vertical surface along ``line`` cuts
+        through the field (PyVista's :meth:`pyvista.DataSet.slice_along_line`). The slice carries the field, so
+        it reads as a coloured section — a bathymetry/geology transect, or an atmospheric profile.
+
+        Args:
+            data: The 3-D field to slice — a numpy cube or a pyramids ``DatasetCollection`` (as
+                :meth:`volume`/:meth:`isosurface` take).
+            line: The transect, either an ``(N, 2)``/``(N, 3)`` sequence of coordinates (in the field's own
+                world placement, or in ``line_crs``) or a pyramids ``FeatureCollection`` whose first line
+                geometry gives the path; the collection's CRS is used unless ``line_crs`` overrides it.
+            name: The layer's name; ``None`` numbers it by kind.
+            cmap: Colormap the section is coloured by.
+            line_crs: The CRS ``line`` is in, reprojected into the scene's display CRS when they differ (through
+                pyramids). ``None`` takes a ``FeatureCollection``'s own CRS, or treats raw coordinates as already
+                in the field's placement.
+            resolution: How many points the transect is sampled into before slicing.
+            origin: World ``(x, y, z)`` of the cube's corner, as :meth:`volume` (``None`` derives it).
+            spacing: World cell size ``(dx, dy, dz)``, as :meth:`volume` (``None`` derives it).
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
+
+        Returns:
+            The registered cross-section actor, or ``None`` when the transect falls clear of the volume (so
+            the slice is empty) and the scene is not ``strict``.
+
+        Raises:
+            ValueError: when ``line`` is coordinates but not at least two points of ``(x, y)``.
+
+        Examples:
+            - Slice a Gaussian blob along a straight transect:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.three_d import Scene3D
+                >>> ax = np.linspace(-2, 2, 12)
+                >>> xx, yy, zz = np.meshgrid(ax, ax, ax, indexing="ij")
+                >>> cube = np.exp(-(xx**2 + yy**2 + zz**2))
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.cross_section(cube, [[0, 5], [11, 5]], name="xs")
+                >>> scene.get_layer("xs").kind
+                'cross_section'
+                >>> scene.close()
+
+                ```
+        """
+        coords, resolved_line_crs = _transect_coords(line, line_crs)
+        return self._add_described_layer(
+            kind="cross_section",
+            data=data,
+            name=name,
+            encodings={"color": Encoding.by_field("color", FIELD)},
+            cmap=cmap,
+            line=coords,
+            line_crs=resolved_line_crs,
+            resolution=resolution,
+            origin=origin,
+            spacing=spacing,
+            **kwargs,
+        )
+
+
+def _transect_coords(line: Any, line_crs: Any) -> tuple[np.ndarray, Any]:
+    """Resolve a transect's coordinates and CRS from coordinates or a ``FeatureCollection`` (PV7).
+
+    Args:
+        line: An ``(N, 2)``/``(N, 3)`` coordinate sequence, or a pyramids ``FeatureCollection`` whose first line
+            geometry gives the path.
+        line_crs: The caller's CRS override, or ``None``.
+
+    Returns:
+        A ``(coords, crs)`` pair: an ``(N, >=2)`` float array and the CRS to reproject it from (``line_crs``,
+        else a collection's own CRS, else ``None``).
+
+    Raises:
+        ValueError: when coordinates are not at least two points of ``(x, y)``.
+    """
+    if hasattr(line, "geometry") and hasattr(line, "crs"):
+        # A pyramids FeatureCollection: take its first geometry's coordinates and (unless overridden) its CRS.
+        coords = np.asarray(line.geometry.iloc[0].coords, dtype="float64")
+        crs = line_crs if line_crs is not None else getattr(line, "crs", None)
+        return coords, (None if crs is None else str(crs))
+    coords = np.asarray(line, dtype="float64")
+    if coords.ndim != 2 or coords.shape[1] < 2 or len(coords) < 2:
+        raise ValueError(
+            f"cross_section line must be at least two points of (x, y); got shape {coords.shape}"
+        )
+    return coords, line_crs
+
 
 def draw_volume(scene: Any, data: Any, layer: LayerSpec) -> Any:
     """Ray-cast the cube a `volume` layer describes.
@@ -410,3 +511,85 @@ def draw_isosurface(scene: Any, data: Any, layer: LayerSpec) -> Any:
         grid.contour(scalars=FIELD, **contour_kwargs), budget, kind="isosurface"
     )
     return mesh, scene.plotter.add_mesh(mesh, scalars=FIELD, **props)
+
+
+def _transect_polyline(
+    scene: Any, grid: Any, coords: np.ndarray, line_crs: Any, resolution: int
+) -> Any:
+    """Build the sampled transect polyline the cross-section is cut along (PV7).
+
+    The polyline is laid at the volume's mid-height so :meth:`pyvista.DataSet.slice_along_line` cuts a vertical
+    curtain through the full field along it. Its ``x`` / ``y`` are reprojected into the scene's display CRS when
+    the transect declares another — through pyramids, the only reprojection path (no competitor GIS).
+
+    Args:
+        scene: The scene being drawn into, whose ``display_crs`` the transect is placed in.
+        grid: The ``pyvista.ImageData`` being sliced — its z-bounds set the polyline's height.
+        coords: The transect's ``(N, >=2)`` coordinates, ``x`` / ``y`` in the leading two columns.
+        line_crs: The CRS ``coords`` are in, or ``None`` to take them as already in the display CRS.
+        resolution: How many points the transect is sampled into.
+
+    Returns:
+        A ``pyvista.PolyData`` line (a spline through the transect) at the volume's mid-height.
+    """
+    import pyvista as pv
+
+    from digitalearth.base.spec.bounds import same_crs
+
+    xy = coords[:, :2]
+    if (
+        line_crs is not None
+        and scene.display_crs is not None
+        and not same_crs(line_crs, scene.display_crs)
+    ):
+        from pyramids.base.crs import reproject_coordinates
+
+        xs, ys = reproject_coordinates(
+            list(xy[:, 0]), list(xy[:, 1]), from_crs=line_crs, to_crs=scene.display_crs
+        )
+        xy = np.column_stack(
+            [np.asarray(xs, dtype="float64"), np.asarray(ys, dtype="float64")]
+        )
+    z_mid = 0.5 * (grid.bounds[4] + grid.bounds[5])
+    points = np.column_stack([xy[:, 0], xy[:, 1], np.full(len(xy), z_mid)])
+    return pv.Spline(points, resolution)
+
+
+def draw_cross_section(scene: Any, data: Any, layer: LayerSpec) -> Any:
+    """Slice the volume a `cross_section` layer describes along its transect and draw the section (PV7).
+
+    The 3-D drawer counterpart of :meth:`VolumeMixin.cross_section`. It builds the same point-data grid the
+    isosurface path does, samples the transect into a polyline (reprojected into the display CRS), and cuts the
+    grid along it with :meth:`pyvista.DataSet.slice_along_line` — a vertical curtain carrying the field, drawn
+    coloured by it.
+
+    Args:
+        scene: The scene being drawn into.
+        data: The layer's source object: a 3-D cube, or a pyramids collection holding one.
+        layer: The layer's description, whose props carry the transect, its CRS, the sampling and the colormap.
+
+    Returns:
+        The `(section, actor)` pair, or `None` when the transect slices nothing and the scene is not `strict`.
+    """
+    props = drawing_props(layer.symbology.props)
+    coords = np.asarray(props.pop("line"), dtype="float64")
+    line_crs = props.pop("line_crs", None)
+    resolution = int(props.pop("resolution", 100))
+    origin = props.pop("origin", None)
+    spacing = props.pop("spacing", None)
+    cmap = props.pop("cmap", "viridis")
+    cube = _cube(data)
+    placed_origin, placed_spacing = _grid_geo(data, cube, origin, spacing)
+    grid = _point_grid(cube, placed_origin, placed_spacing)
+    polyline = _transect_polyline(scene, grid, coords, line_crs, resolution)
+    section = grid.slice_along_line(polyline)
+    if section.n_points == 0:
+        # A transect that falls clear of the volume slices nothing, and PyVista refuses to plot an empty mesh;
+        # skip it (a warning, or a raise under `strict`) rather than crash the whole scene — the same policy a
+        # terrain with no finite cell follows.
+        scene._skip_empty(
+            "cross_section",
+            "the transect does not cross the volume, so there is nothing to slice",
+        )
+        return None
+    return section, scene.plotter.add_mesh(section, scalars=FIELD, cmap=cmap, **props)

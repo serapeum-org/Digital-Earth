@@ -1192,6 +1192,12 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "cross_section",
+        "volume",
+        "a vertical slice through a cube along a transect line — 3-D cross_section",
+        "data",
+    ),
+    (
         "points",
         "points",
         "point features — static points/grid_points, interactive/web points",

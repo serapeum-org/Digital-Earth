@@ -616,6 +616,7 @@ CONTRACT_CARVE_OUTS = {
     "digitalearth.three_d.builders.vector:VectorMixin.streamlines": _THREE_D_ACTOR,
     "digitalearth.three_d.builders.volume:VolumeMixin.isosurface": _THREE_D_ACTOR,
     "digitalearth.three_d.builders.volume:VolumeMixin.volume": _THREE_D_ACTOR,
+    "digitalearth.three_d.builders.volume:VolumeMixin.cross_section": _THREE_D_ACTOR,
     "digitalearth.three_d.builders.flat:FlatMixin.points": _THREE_D_ACTOR,
     "digitalearth.three_d.builders.flat:FlatMixin.polygons": _THREE_D_ACTOR,
     "digitalearth.three_d.builders.flat:FlatMixin.choropleth": _THREE_D_ACTOR,

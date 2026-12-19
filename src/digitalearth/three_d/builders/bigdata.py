@@ -119,6 +119,11 @@ REDUCTIONS: Mapping[str, str] = MappingProxyType(
 #: whole; nothing is silently thinned.
 UNREDUCED: Mapping[str, str] = MappingProxyType(
     {
+        "cross_section": (
+            "a cross-section is a single thin slice through a volume (one curtain along the transect), not a "
+            "sampled surface or a dense cube; its size is set by the transect's resolution at build time, so "
+            "there is nothing to simplify after the fact"
+        ),
         "vectors": (
             "arrow glyphs are one small solid per sample rather than one sampled surface, so simplifying the "
             "block merges neighbouring arrows into shapes that are no longer arrows; the field is thinned by "
