@@ -29,7 +29,13 @@ from digitalearth.base.basemaps import (
 )
 from digitalearth.base.controls import check_control_position, resolved_controls
 from digitalearth.base.spec import Guide, LayerSpec, Symbology
-from digitalearth.web.core.base import _require_layer_api, _require_maplibre, as_finite
+from digitalearth.base.spec.bounds import same_crs
+from digitalearth.web.core.base import (
+    DISPLAY_CRS,
+    _require_layer_api,
+    _require_maplibre,
+    as_finite,
+)
 
 # #268: `tiles()` takes a URL while `basemap()` takes a provider name — the split that settles the overloaded
 # `provider=` collision, now applied on every tier (the interactive tier was the last to carry it).
@@ -1418,6 +1424,93 @@ class DecorationMixin(_MixinBase):
 
         dropdown.observe(_switch, names="value")
         return ipywidgets.VBox([dropdown, widget])
+
+    def markers(
+        self,
+        points: Any,
+        *,
+        draggable: bool = False,
+        popup: str | None = None,
+    ) -> Self:
+        """Place HTML pin markers at point features, optionally draggable and with a popup.
+
+        A marker is a DOM pin anchored to a coordinate — distinct from ``points()``, which draws a MapLibre
+        ``circle`` data layer. Use it for a handful of labelled or editable locations (a result, a waypoint)
+        rather than a dataset. Queued like :meth:`~digitalearth.web.builders.threed.ThreeDMixin.projection`, so
+        the markers are added in the live widget and in a saved page alike (``to_html`` replays the queue).
+
+        Args:
+            points: A point ``GeoDataFrame``. It is taken in the display CRS (EPSG:4326); a frame in another
+                CRS is reprojected to 4326 first, as the tier places all inline data in degrees.
+            draggable: Whether each marker can be dragged.
+            popup: A column name whose value is shown in a click popup on each marker; ``None`` adds no popup.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            KeyError: when `popup` names a column absent from `points` — reported at the call, listing the
+                available columns, rather than as a bare pandas error once rendering reaches the row.
+
+        Examples:
+            - One marker per point; the builder returns the map so it chains:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> pts = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> WebMap().markers(pts) is not None
+                True
+
+                ```
+        """
+        rows = self._marker_rows(points, popup)
+
+        def apply(widget: Any) -> None:
+            from maplibre.controls import Marker, MarkerOptions, Popup
+
+            for lng, lat, text in rows:
+                marker = Marker(
+                    lng_lat=[lng, lat], options=MarkerOptions(draggable=bool(draggable))
+                )
+                if text is not None:
+                    marker.popup = Popup(text=text)
+                widget.add_marker(marker)
+
+        return self._queue(apply)
+
+    @staticmethod
+    def _marker_rows(
+        points: Any, popup: str | None
+    ) -> list[tuple[float, float, str | None]]:
+        """Extract ``(lng, lat, popup_text)`` from a point ``GeoDataFrame``, reprojected to EPSG:4326.
+
+        Args:
+            points: The point ``GeoDataFrame``.
+            popup: Column whose value becomes each marker's popup text, or ``None``.
+
+        Returns:
+            One ``(lng, lat, text)`` per feature, captured at call time so the queued closure holds plain
+            values rather than the frame.
+
+        Raises:
+            KeyError: when `popup` names a column absent from `points`, reported at the call with the available
+                columns rather than as a bare pandas error from inside the row loop.
+        """
+        if popup is not None and popup not in getattr(points, "columns", ()):
+            raise KeyError(
+                f"markers(popup={popup!r}): column not in the points frame; "
+                f"available columns: {list(getattr(points, 'columns', []))}"
+            )
+        crs = getattr(points, "crs", None)
+        if crs is not None and not same_crs(crs, DISPLAY_CRS):
+            points = points.to_crs(DISPLAY_CRS)
+        rows: list[tuple[float, float, str | None]] = []
+        for _, row in points.iterrows():
+            geometry = row.geometry
+            text = None if popup is None else str(row[popup])
+            rows.append((float(geometry.x), float(geometry.y), text))
+        return rows
 
     def graticule(
         self,
