@@ -21224,351 +21224,351 @@ digitalearth.base.controls.resolved_controls: the shared control vocabulary.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/digitalearth/interactive/app/dashboard.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-985"> 985</a></span>
-<span class="normal"><a href="#__codelineno-0-986"> 986</a></span>
-<span class="normal"><a href="#__codelineno-0-987"> 987</a></span>
-<span class="normal"><a href="#__codelineno-0-988"> 988</a></span>
-<span class="normal"><a href="#__codelineno-0-989"> 989</a></span>
-<span class="normal"><a href="#__codelineno-0-990"> 990</a></span>
-<span class="normal"><a href="#__codelineno-0-991"> 991</a></span>
-<span class="normal"><a href="#__codelineno-0-992"> 992</a></span>
-<span class="normal"><a href="#__codelineno-0-993"> 993</a></span>
-<span class="normal"><a href="#__codelineno-0-994"> 994</a></span>
-<span class="normal"><a href="#__codelineno-0-995"> 995</a></span>
-<span class="normal"><a href="#__codelineno-0-996"> 996</a></span>
-<span class="normal"><a href="#__codelineno-0-997"> 997</a></span>
-<span class="normal"><a href="#__codelineno-0-998"> 998</a></span>
-<span class="normal"><a href="#__codelineno-0-999"> 999</a></span>
-<span class="normal"><a href="#__codelineno-0-1000">1000</a></span>
-<span class="normal"><a href="#__codelineno-0-1001">1001</a></span>
-<span class="normal"><a href="#__codelineno-0-1002">1002</a></span>
-<span class="normal"><a href="#__codelineno-0-1003">1003</a></span>
-<span class="normal"><a href="#__codelineno-0-1004">1004</a></span>
-<span class="normal"><a href="#__codelineno-0-1005">1005</a></span>
-<span class="normal"><a href="#__codelineno-0-1006">1006</a></span>
-<span class="normal"><a href="#__codelineno-0-1007">1007</a></span>
-<span class="normal"><a href="#__codelineno-0-1008">1008</a></span>
-<span class="normal"><a href="#__codelineno-0-1009">1009</a></span>
-<span class="normal"><a href="#__codelineno-0-1010">1010</a></span>
-<span class="normal"><a href="#__codelineno-0-1011">1011</a></span>
-<span class="normal"><a href="#__codelineno-0-1012">1012</a></span>
-<span class="normal"><a href="#__codelineno-0-1013">1013</a></span>
-<span class="normal"><a href="#__codelineno-0-1014">1014</a></span>
-<span class="normal"><a href="#__codelineno-0-1015">1015</a></span>
-<span class="normal"><a href="#__codelineno-0-1016">1016</a></span>
-<span class="normal"><a href="#__codelineno-0-1017">1017</a></span>
-<span class="normal"><a href="#__codelineno-0-1018">1018</a></span>
-<span class="normal"><a href="#__codelineno-0-1019">1019</a></span>
-<span class="normal"><a href="#__codelineno-0-1020">1020</a></span>
-<span class="normal"><a href="#__codelineno-0-1021">1021</a></span>
-<span class="normal"><a href="#__codelineno-0-1022">1022</a></span>
-<span class="normal"><a href="#__codelineno-0-1023">1023</a></span>
-<span class="normal"><a href="#__codelineno-0-1024">1024</a></span>
-<span class="normal"><a href="#__codelineno-0-1025">1025</a></span>
-<span class="normal"><a href="#__codelineno-0-1026">1026</a></span>
-<span class="normal"><a href="#__codelineno-0-1027">1027</a></span>
-<span class="normal"><a href="#__codelineno-0-1028">1028</a></span>
-<span class="normal"><a href="#__codelineno-0-1029">1029</a></span>
-<span class="normal"><a href="#__codelineno-0-1030">1030</a></span>
-<span class="normal"><a href="#__codelineno-0-1031">1031</a></span>
-<span class="normal"><a href="#__codelineno-0-1032">1032</a></span>
-<span class="normal"><a href="#__codelineno-0-1033">1033</a></span>
-<span class="normal"><a href="#__codelineno-0-1034">1034</a></span>
-<span class="normal"><a href="#__codelineno-0-1035">1035</a></span>
-<span class="normal"><a href="#__codelineno-0-1036">1036</a></span>
-<span class="normal"><a href="#__codelineno-0-1037">1037</a></span>
-<span class="normal"><a href="#__codelineno-0-1038">1038</a></span>
-<span class="normal"><a href="#__codelineno-0-1039">1039</a></span>
-<span class="normal"><a href="#__codelineno-0-1040">1040</a></span>
-<span class="normal"><a href="#__codelineno-0-1041">1041</a></span>
-<span class="normal"><a href="#__codelineno-0-1042">1042</a></span>
-<span class="normal"><a href="#__codelineno-0-1043">1043</a></span>
-<span class="normal"><a href="#__codelineno-0-1044">1044</a></span>
-<span class="normal"><a href="#__codelineno-0-1045">1045</a></span>
-<span class="normal"><a href="#__codelineno-0-1046">1046</a></span>
-<span class="normal"><a href="#__codelineno-0-1047">1047</a></span>
-<span class="normal"><a href="#__codelineno-0-1048">1048</a></span>
-<span class="normal"><a href="#__codelineno-0-1049">1049</a></span>
-<span class="normal"><a href="#__codelineno-0-1050">1050</a></span>
-<span class="normal"><a href="#__codelineno-0-1051">1051</a></span>
-<span class="normal"><a href="#__codelineno-0-1052">1052</a></span>
-<span class="normal"><a href="#__codelineno-0-1053">1053</a></span>
-<span class="normal"><a href="#__codelineno-0-1054">1054</a></span>
-<span class="normal"><a href="#__codelineno-0-1055">1055</a></span>
-<span class="normal"><a href="#__codelineno-0-1056">1056</a></span>
-<span class="normal"><a href="#__codelineno-0-1057">1057</a></span>
-<span class="normal"><a href="#__codelineno-0-1058">1058</a></span>
-<span class="normal"><a href="#__codelineno-0-1059">1059</a></span>
-<span class="normal"><a href="#__codelineno-0-1060">1060</a></span>
-<span class="normal"><a href="#__codelineno-0-1061">1061</a></span>
-<span class="normal"><a href="#__codelineno-0-1062">1062</a></span>
-<span class="normal"><a href="#__codelineno-0-1063">1063</a></span>
-<span class="normal"><a href="#__codelineno-0-1064">1064</a></span>
-<span class="normal"><a href="#__codelineno-0-1065">1065</a></span>
-<span class="normal"><a href="#__codelineno-0-1066">1066</a></span>
-<span class="normal"><a href="#__codelineno-0-1067">1067</a></span>
-<span class="normal"><a href="#__codelineno-0-1068">1068</a></span>
-<span class="normal"><a href="#__codelineno-0-1069">1069</a></span>
-<span class="normal"><a href="#__codelineno-0-1070">1070</a></span>
-<span class="normal"><a href="#__codelineno-0-1071">1071</a></span>
-<span class="normal"><a href="#__codelineno-0-1072">1072</a></span>
-<span class="normal"><a href="#__codelineno-0-1073">1073</a></span>
-<span class="normal"><a href="#__codelineno-0-1074">1074</a></span>
-<span class="normal"><a href="#__codelineno-0-1075">1075</a></span>
-<span class="normal"><a href="#__codelineno-0-1076">1076</a></span>
-<span class="normal"><a href="#__codelineno-0-1077">1077</a></span>
-<span class="normal"><a href="#__codelineno-0-1078">1078</a></span>
-<span class="normal"><a href="#__codelineno-0-1079">1079</a></span>
-<span class="normal"><a href="#__codelineno-0-1080">1080</a></span>
-<span class="normal"><a href="#__codelineno-0-1081">1081</a></span>
-<span class="normal"><a href="#__codelineno-0-1082">1082</a></span>
-<span class="normal"><a href="#__codelineno-0-1083">1083</a></span>
-<span class="normal"><a href="#__codelineno-0-1084">1084</a></span>
-<span class="normal"><a href="#__codelineno-0-1085">1085</a></span>
-<span class="normal"><a href="#__codelineno-0-1086">1086</a></span>
-<span class="normal"><a href="#__codelineno-0-1087">1087</a></span>
-<span class="normal"><a href="#__codelineno-0-1088">1088</a></span>
-<span class="normal"><a href="#__codelineno-0-1089">1089</a></span>
-<span class="normal"><a href="#__codelineno-0-1090">1090</a></span>
-<span class="normal"><a href="#__codelineno-0-1091">1091</a></span>
-<span class="normal"><a href="#__codelineno-0-1092">1092</a></span>
-<span class="normal"><a href="#__codelineno-0-1093">1093</a></span>
-<span class="normal"><a href="#__codelineno-0-1094">1094</a></span>
-<span class="normal"><a href="#__codelineno-0-1095">1095</a></span>
-<span class="normal"><a href="#__codelineno-0-1096">1096</a></span>
-<span class="normal"><a href="#__codelineno-0-1097">1097</a></span>
-<span class="normal"><a href="#__codelineno-0-1098">1098</a></span>
-<span class="normal"><a href="#__codelineno-0-1099">1099</a></span>
-<span class="normal"><a href="#__codelineno-0-1100">1100</a></span>
-<span class="normal"><a href="#__codelineno-0-1101">1101</a></span>
-<span class="normal"><a href="#__codelineno-0-1102">1102</a></span>
-<span class="normal"><a href="#__codelineno-0-1103">1103</a></span>
-<span class="normal"><a href="#__codelineno-0-1104">1104</a></span>
-<span class="normal"><a href="#__codelineno-0-1105">1105</a></span>
-<span class="normal"><a href="#__codelineno-0-1106">1106</a></span>
-<span class="normal"><a href="#__codelineno-0-1107">1107</a></span>
-<span class="normal"><a href="#__codelineno-0-1108">1108</a></span>
-<span class="normal"><a href="#__codelineno-0-1109">1109</a></span>
-<span class="normal"><a href="#__codelineno-0-1110">1110</a></span>
-<span class="normal"><a href="#__codelineno-0-1111">1111</a></span>
-<span class="normal"><a href="#__codelineno-0-1112">1112</a></span>
-<span class="normal"><a href="#__codelineno-0-1113">1113</a></span>
-<span class="normal"><a href="#__codelineno-0-1114">1114</a></span>
-<span class="normal"><a href="#__codelineno-0-1115">1115</a></span>
-<span class="normal"><a href="#__codelineno-0-1116">1116</a></span>
-<span class="normal"><a href="#__codelineno-0-1117">1117</a></span>
-<span class="normal"><a href="#__codelineno-0-1118">1118</a></span>
-<span class="normal"><a href="#__codelineno-0-1119">1119</a></span>
-<span class="normal"><a href="#__codelineno-0-1120">1120</a></span>
-<span class="normal"><a href="#__codelineno-0-1121">1121</a></span>
-<span class="normal"><a href="#__codelineno-0-1122">1122</a></span>
-<span class="normal"><a href="#__codelineno-0-1123">1123</a></span>
-<span class="normal"><a href="#__codelineno-0-1124">1124</a></span>
-<span class="normal"><a href="#__codelineno-0-1125">1125</a></span>
-<span class="normal"><a href="#__codelineno-0-1126">1126</a></span>
-<span class="normal"><a href="#__codelineno-0-1127">1127</a></span>
-<span class="normal"><a href="#__codelineno-0-1128">1128</a></span>
-<span class="normal"><a href="#__codelineno-0-1129">1129</a></span>
-<span class="normal"><a href="#__codelineno-0-1130">1130</a></span>
-<span class="normal"><a href="#__codelineno-0-1131">1131</a></span>
-<span class="normal"><a href="#__codelineno-0-1132">1132</a></span>
-<span class="normal"><a href="#__codelineno-0-1133">1133</a></span>
-<span class="normal"><a href="#__codelineno-0-1134">1134</a></span>
-<span class="normal"><a href="#__codelineno-0-1135">1135</a></span>
-<span class="normal"><a href="#__codelineno-0-1136">1136</a></span>
-<span class="normal"><a href="#__codelineno-0-1137">1137</a></span>
-<span class="normal"><a href="#__codelineno-0-1138">1138</a></span>
-<span class="normal"><a href="#__codelineno-0-1139">1139</a></span>
-<span class="normal"><a href="#__codelineno-0-1140">1140</a></span>
-<span class="normal"><a href="#__codelineno-0-1141">1141</a></span>
-<span class="normal"><a href="#__codelineno-0-1142">1142</a></span>
-<span class="normal"><a href="#__codelineno-0-1143">1143</a></span>
-<span class="normal"><a href="#__codelineno-0-1144">1144</a></span>
-<span class="normal"><a href="#__codelineno-0-1145">1145</a></span>
-<span class="normal"><a href="#__codelineno-0-1146">1146</a></span>
-<span class="normal"><a href="#__codelineno-0-1147">1147</a></span>
-<span class="normal"><a href="#__codelineno-0-1148">1148</a></span>
-<span class="normal"><a href="#__codelineno-0-1149">1149</a></span>
-<span class="normal"><a href="#__codelineno-0-1150">1150</a></span>
-<span class="normal"><a href="#__codelineno-0-1151">1151</a></span>
-<span class="normal"><a href="#__codelineno-0-1152">1152</a></span>
-<span class="normal"><a href="#__codelineno-0-1153">1153</a></span>
-<span class="normal"><a href="#__codelineno-0-1154">1154</a></span>
-<span class="normal"><a href="#__codelineno-0-1155">1155</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1155">1155</a></span>
 <span class="normal"><a href="#__codelineno-0-1156">1156</a></span>
-<span class="normal"><a href="#__codelineno-0-1157">1157</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-985" name="__codelineno-0-985"></a><span class="k">def</span><span class="w"> </span><span class="nf">layer_control</span><span class="p">(</span>
-<a id="__codelineno-0-986" name="__codelineno-0-986"></a>    <span class="bp">self</span><span class="p">,</span>
-<a id="__codelineno-0-987" name="__codelineno-0-987"></a>    <span class="o">*</span><span class="p">,</span>
-<a id="__codelineno-0-988" name="__codelineno-0-988"></a>    <span class="n">layers</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-989" name="__codelineno-0-989"></a>    <span class="n">position</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;top-right&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-990" name="__codelineno-0-990"></a>    <span class="n">controls</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-991" name="__codelineno-0-991"></a>    <span class="n">reorder</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-<a id="__codelineno-0-992" name="__codelineno-0-992"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
-<a id="__codelineno-0-993" name="__codelineno-0-993"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Build a layer manager — per-layer visibility, an opacity slider, a basemap switch (DI.13).</span>
-<a id="__codelineno-0-994" name="__codelineno-0-994"></a>
-<a id="__codelineno-0-995" name="__codelineno-0-995"></a><span class="sd">    The three keywords are the ones the Tier-2 contract declares and the web tier answers to as well —</span>
-<a id="__codelineno-0-996" name="__codelineno-0-996"></a><span class="sd">    the layers to include, the position, the controls to expose — and **the map comes back**, so one call</span>
-<a id="__codelineno-0-997" name="__codelineno-0-997"></a><span class="sd">    adds a layer control on either tier (#264). The panel itself is held on the map and read back through</span>
-<a id="__codelineno-0-998" name="__codelineno-0-998"></a><span class="sd">    :attr:`layer_control_panel`; before, this method returned it, and so ended any chain it appeared in.</span>
-<a id="__codelineno-0-999" name="__codelineno-0-999"></a>
-<a id="__codelineno-0-1000" name="__codelineno-0-1000"></a><span class="sd">    The toggle order follows **draw** order — the order `layers` is in, which is the band each layer&#39;s</span>
-<a id="__codelineno-0-1001" name="__codelineno-0-1001"></a><span class="sd">    kind declares and then the order they were built in within that band, so a basemap added last is</span>
-<a id="__codelineno-0-1002" name="__codelineno-0-1002"></a><span class="sd">    still the first toggle. ``reorder=True`` adds a ``▲``/``▼`` button per offered layer that moves it</span>
-<a id="__codelineno-0-1003" name="__codelineno-0-1003"></a><span class="sd">    within its band (``move_layer(layer_id, index)``) and re-stacks the overlay live (IN-1); it is **off</span>
-<a id="__codelineno-0-1004" name="__codelineno-0-1004"></a><span class="sd">    by default** because the buttons are furniture most maps do not need. It is still not one of the</span>
-<a id="__codelineno-0-1005" name="__codelineno-0-1005"></a><span class="sd">    ``controls``: those are the vocabulary the two tiers share, and only this tier builds the reorder</span>
-<a id="__codelineno-0-1006" name="__codelineno-0-1006"></a><span class="sd">    buttons, so advertising it there would make the web tier refuse a name this one honours.</span>
-<a id="__codelineno-0-1007" name="__codelineno-0-1007"></a>
-<a id="__codelineno-0-1008" name="__codelineno-0-1008"></a><span class="sd">    The control is keyed by layer **id**, not by the position a layer held when it was built: toggling,</span>
-<a id="__codelineno-0-1009" name="__codelineno-0-1009"></a><span class="sd">    reordering and removing all address the layer, so the switch keeps working after the overlay is</span>
-<a id="__codelineno-0-1010" name="__codelineno-0-1010"></a><span class="sd">    re-stacked or a layer is taken off the map.</span>
-<a id="__codelineno-0-1011" name="__codelineno-0-1011"></a>
-<a id="__codelineno-0-1012" name="__codelineno-0-1012"></a><span class="sd">    Bokeh renders tiles in EPSG:3857 only, so the basemap switch is Web-Mercator-only — and which</span>
-<a id="__codelineno-0-1013" name="__codelineno-0-1013"></a><span class="sd">    way that lands depends on whether it was *asked for*. Left at the default ``controls`` the switch</span>
-<a id="__codelineno-0-1014" name="__codelineno-0-1014"></a><span class="sd">    is furniture this method offers unprompted, so a non-Mercator map drops it and logs why; named in</span>
-<a id="__codelineno-0-1015" name="__codelineno-0-1015"></a><span class="sd">    ``controls`` it is an explicit request, and a non-Mercator map is refused with its CRS named. That</span>
-<a id="__codelineno-0-1016" name="__codelineno-0-1016"></a><span class="sd">    is the one policy this module applies to an explicit basemap request — the same answer</span>
-<a id="__codelineno-0-1017" name="__codelineno-0-1017"></a><span class="sd">    ``dashboard(widgets=(&quot;basemap&quot;,))`` gives.</span>
-<a id="__codelineno-0-1018" name="__codelineno-0-1018"></a>
-<a id="__codelineno-0-1019" name="__codelineno-0-1019"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-1020" name="__codelineno-0-1020"></a><span class="sd">        layers: The layers to offer, by id from</span>
-<a id="__codelineno-0-1021" name="__codelineno-0-1021"></a><span class="sd">            :attr:`~digitalearth.interactive.core.base.InteractiveMapBase.layer_ids`; ``None`` (default)</span>
-<a id="__codelineno-0-1022" name="__codelineno-0-1022"></a><span class="sd">            offers every layer on the map. A layer left out is hidden from the switch, **not** from the</span>
-<a id="__codelineno-0-1023" name="__codelineno-0-1023"></a><span class="sd">            map — it stays in the composed overlay whatever the toggles say, which is what the web</span>
-<a id="__codelineno-0-1024" name="__codelineno-0-1024"></a><span class="sd">            tier&#39;s ``layers=`` means too.</span>
-<a id="__codelineno-0-1025" name="__codelineno-0-1025"></a><span class="sd">        position: Which of :data:`~digitalearth.base.controls.CONTROL_POSITIONS` the widget column sits</span>
-<a id="__codelineno-0-1026" name="__codelineno-0-1026"></a><span class="sd">            in. The corner is honoured as far as a two-cell row can: ``*-left`` puts the widgets before</span>
-<a id="__codelineno-0-1027" name="__codelineno-0-1027"></a><span class="sd">            the map and ``*-right`` after it, while ``top-*``/``bottom-*`` align the column to the top or</span>
-<a id="__codelineno-0-1028" name="__codelineno-0-1028"></a><span class="sd">            the bottom of the row. Note ``&quot;top-right&quot;`` is the default both tiers share, so the widgets</span>
-<a id="__codelineno-0-1029" name="__codelineno-0-1029"></a><span class="sd">            sit to the **right** of the map rather than the left.</span>
-<a id="__codelineno-0-1030" name="__codelineno-0-1030"></a><span class="sd">        controls: Which controls to expose, from</span>
-<a id="__codelineno-0-1031" name="__codelineno-0-1031"></a><span class="sd">            :data:`~digitalearth.base.controls.LAYER_CONTROLS`; ``None`` (default) offers all three, and</span>
-<a id="__codelineno-0-1032" name="__codelineno-0-1032"></a><span class="sd">            ``&quot;visibility&quot;`` cannot be dropped. Naming a control is an explicit request — see the</span>
-<a id="__codelineno-0-1033" name="__codelineno-0-1033"></a><span class="sd">            basemap policy above.</span>
-<a id="__codelineno-0-1034" name="__codelineno-0-1034"></a><span class="sd">        reorder: Add a ``▲``/``▼`` reorder button per offered layer (IN-1). ``False`` (default) builds</span>
-<a id="__codelineno-0-1035" name="__codelineno-0-1035"></a><span class="sd">            visibility/opacity/basemap only.</span>
-<a id="__codelineno-0-1036" name="__codelineno-0-1036"></a>
-<a id="__codelineno-0-1037" name="__codelineno-0-1037"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-1038" name="__codelineno-0-1038"></a><span class="sd">        The same map instance, so builder calls chain. The panel is :attr:`layer_control_panel`.</span>
-<a id="__codelineno-0-1039" name="__codelineno-0-1039"></a>
-<a id="__codelineno-0-1040" name="__codelineno-0-1040"></a><span class="sd">    Raises:</span>
-<a id="__codelineno-0-1041" name="__codelineno-0-1041"></a><span class="sd">        ValueError: when ``position`` is not one of the four corners; when ``controls`` names something</span>
-<a id="__codelineno-0-1042" name="__codelineno-0-1042"></a><span class="sd">            outside the shared vocabulary, drops ``&quot;visibility&quot;``, or names a control this tier cannot</span>
-<a id="__codelineno-0-1043" name="__codelineno-0-1043"></a><span class="sd">            build; when there are no layers to control; when a ``layers`` id is not on this map; or when</span>
-<a id="__codelineno-0-1044" name="__codelineno-0-1044"></a><span class="sd">            ``&quot;basemap&quot;`` is named on a map whose display CRS is not EPSG:3857 (Bokeh renders tiles in</span>
-<a id="__codelineno-0-1045" name="__codelineno-0-1045"></a><span class="sd">            Web Mercator only).</span>
-<a id="__codelineno-0-1046" name="__codelineno-0-1046"></a>
-<a id="__codelineno-0-1047" name="__codelineno-0-1047"></a><span class="sd">    Examples:</span>
-<a id="__codelineno-0-1048" name="__codelineno-0-1048"></a><span class="sd">        - One toggle per registered layer, labelled by index and element type, in draw order, carrying</span>
-<a id="__codelineno-0-1049" name="__codelineno-0-1049"></a><span class="sd">          each layer&#39;s id as its value — and the map comes back, so the control is part of the chain</span>
-<a id="__codelineno-0-1050" name="__codelineno-0-1050"></a><span class="sd">          rather than the end of it:</span>
-<a id="__codelineno-0-1051" name="__codelineno-0-1051"></a><span class="sd">            ```python</span>
-<a id="__codelineno-0-1052" name="__codelineno-0-1052"></a><span class="sd">            &gt;&gt;&gt; from pyramids.dataset import Dataset                       # doctest: +SKIP</span>
-<a id="__codelineno-0-1053" name="__codelineno-0-1053"></a><span class="sd">            &gt;&gt;&gt; from pyramids.feature import FeatureCollection             # doctest: +SKIP</span>
-<a id="__codelineno-0-1054" name="__codelineno-0-1054"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
-<a id="__codelineno-0-1055" name="__codelineno-0-1055"></a><span class="sd">            &gt;&gt;&gt; dem = Dataset.read_file(&quot;examples/data/acc4000.tif&quot;)       # doctest: +SKIP</span>
-<a id="__codelineno-0-1056" name="__codelineno-0-1056"></a><span class="sd">            &gt;&gt;&gt; fc = FeatureCollection.read_file(&quot;tests/data/points.geojson&quot;)  # doctest: +SKIP</span>
-<a id="__codelineno-0-1057" name="__codelineno-0-1057"></a><span class="sd">            &gt;&gt;&gt; m = InteractiveMap().field(dem).points(fc).layer_control()  # doctest: +SKIP</span>
-<a id="__codelineno-0-1058" name="__codelineno-0-1058"></a><span class="sd">            &gt;&gt;&gt; list(m.layer_control_panel[1][0].options)                  # doctest: +SKIP</span>
-<a id="__codelineno-0-1059" name="__codelineno-0-1059"></a><span class="sd">            [&#39;0: Image&#39;, &#39;1: Points&#39;]</span>
-<a id="__codelineno-0-1060" name="__codelineno-0-1060"></a>
-<a id="__codelineno-0-1061" name="__codelineno-0-1061"></a><span class="sd">            ```</span>
-<a id="__codelineno-0-1062" name="__codelineno-0-1062"></a><span class="sd">        - ``reorder=True`` adds the move buttons, so the overlay can be re-stacked from the control:</span>
-<a id="__codelineno-0-1063" name="__codelineno-0-1063"></a><span class="sd">            ```python</span>
-<a id="__codelineno-0-1064" name="__codelineno-0-1064"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
-<a id="__codelineno-0-1065" name="__codelineno-0-1065"></a><span class="sd">            &gt;&gt;&gt; m = InteractiveMap().field(dem).points(fc).layer_control(reorder=True)  # doctest: +SKIP</span>
-<a id="__codelineno-0-1066" name="__codelineno-0-1066"></a><span class="sd">            &gt;&gt;&gt; bool(m.layer_control_panel.select(type(m.layer_control_panel[1][-1][0])))  # doctest: +SKIP</span>
-<a id="__codelineno-0-1067" name="__codelineno-0-1067"></a><span class="sd">            True</span>
-<a id="__codelineno-0-1068" name="__codelineno-0-1068"></a>
-<a id="__codelineno-0-1069" name="__codelineno-0-1069"></a><span class="sd">            ```</span>
-<a id="__codelineno-0-1070" name="__codelineno-0-1070"></a><span class="sd">        - Unprompted, the switch is furniture: on a Web-Mercator map the controls are toggles +</span>
-<a id="__codelineno-0-1071" name="__codelineno-0-1071"></a><span class="sd">          opacity + basemap; on any other display CRS it is dropped (and logged) rather than</span>
-<a id="__codelineno-0-1072" name="__codelineno-0-1072"></a><span class="sd">          drawn misaligned:</span>
-<a id="__codelineno-0-1073" name="__codelineno-0-1073"></a><span class="sd">            ```python</span>
-<a id="__codelineno-0-1074" name="__codelineno-0-1074"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
-<a id="__codelineno-0-1075" name="__codelineno-0-1075"></a><span class="sd">            &gt;&gt;&gt; mercator = InteractiveMap().field(dem).layer_control()     # doctest: +SKIP</span>
-<a id="__codelineno-0-1076" name="__codelineno-0-1076"></a><span class="sd">            &gt;&gt;&gt; len(mercator.layer_control_panel[1])                       # doctest: +SKIP</span>
-<a id="__codelineno-0-1077" name="__codelineno-0-1077"></a><span class="sd">            3</span>
-<a id="__codelineno-0-1078" name="__codelineno-0-1078"></a><span class="sd">            &gt;&gt;&gt; other = InteractiveMap(crs=4326).field(dem).layer_control()  # doctest: +SKIP</span>
-<a id="__codelineno-0-1079" name="__codelineno-0-1079"></a><span class="sd">            &gt;&gt;&gt; len(other.layer_control_panel[1])                          # doctest: +SKIP</span>
-<a id="__codelineno-0-1080" name="__codelineno-0-1080"></a><span class="sd">            2</span>
-<a id="__codelineno-0-1081" name="__codelineno-0-1081"></a>
-<a id="__codelineno-0-1082" name="__codelineno-0-1082"></a><span class="sd">            ```</span>
-<a id="__codelineno-0-1083" name="__codelineno-0-1083"></a><span class="sd">        - Named outright, the same condition is refused instead, with the display CRS named:</span>
-<a id="__codelineno-0-1084" name="__codelineno-0-1084"></a><span class="sd">            ```python</span>
-<a id="__codelineno-0-1085" name="__codelineno-0-1085"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
-<a id="__codelineno-0-1086" name="__codelineno-0-1086"></a><span class="sd">            &gt;&gt;&gt; try:                                                       # doctest: +SKIP</span>
-<a id="__codelineno-0-1087" name="__codelineno-0-1087"></a><span class="sd">            ...     other.layer_control(controls=(&quot;visibility&quot;, &quot;basemap&quot;))</span>
-<a id="__codelineno-0-1088" name="__codelineno-0-1088"></a><span class="sd">            ... except ValueError as error:</span>
-<a id="__codelineno-0-1089" name="__codelineno-0-1089"></a><span class="sd">            ...     print(str(error).split(&quot; — &quot;)[0])</span>
-<a id="__codelineno-0-1090" name="__codelineno-0-1090"></a><span class="sd">            layer_control basemap() needs the Web-Mercator display CRS (crs=3857)</span>
-<a id="__codelineno-0-1091" name="__codelineno-0-1091"></a>
-<a id="__codelineno-0-1092" name="__codelineno-0-1092"></a><span class="sd">            ```</span>
-<a id="__codelineno-0-1093" name="__codelineno-0-1093"></a>
-<a id="__codelineno-0-1094" name="__codelineno-0-1094"></a><span class="sd">    See Also:</span>
-<a id="__codelineno-0-1095" name="__codelineno-0-1095"></a><span class="sd">        layer_control_panel: the panel this builds, held on the map.</span>
-<a id="__codelineno-0-1096" name="__codelineno-0-1096"></a><span class="sd">        digitalearth.base.controls.resolved_controls: the shared control vocabulary.</span>
-<a id="__codelineno-0-1097" name="__codelineno-0-1097"></a><span class="sd">    &quot;&quot;&quot;</span>
-<a id="__codelineno-0-1098" name="__codelineno-0-1098"></a>    <span class="n">pn</span> <span class="o">=</span> <span class="n">_require_panel</span><span class="p">()</span>
-<a id="__codelineno-0-1099" name="__codelineno-0-1099"></a>    <span class="c1"># Before the labels are built. A map built with `tiles=` defers its basemap until something renders,</span>
-<a id="__codelineno-0-1100" name="__codelineno-0-1100"></a>    <span class="c1"># and the flush inserts it at index 0 — so labels frozen beforehand named the layer one place to</span>
-<a id="__codelineno-0-1101" name="__codelineno-0-1101"></a>    <span class="c1"># their left, and the control drew the basemap where the data should be (review H10).</span>
-<a id="__codelineno-0-1102" name="__codelineno-0-1102"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_flush_deferred_tiles</span><span class="p">()</span>
-<a id="__codelineno-0-1103" name="__codelineno-0-1103"></a>    <span class="n">check_control_position</span><span class="p">(</span><span class="n">position</span><span class="p">)</span>
-<a id="__codelineno-0-1104" name="__codelineno-0-1104"></a>    <span class="n">wanted</span><span class="p">,</span> <span class="n">requested</span> <span class="o">=</span> <span class="n">_controls_named</span><span class="p">(</span>
-<a id="__codelineno-0-1105" name="__codelineno-0-1105"></a>        <span class="n">controls</span><span class="p">,</span> <span class="n">caller</span><span class="o">=</span><span class="s2">&quot;InteractiveMap.layer_control()&quot;</span>
-<a id="__codelineno-0-1106" name="__codelineno-0-1106"></a>    <span class="p">)</span>
-<a id="__codelineno-0-1107" name="__codelineno-0-1107"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">layers</span><span class="p">:</span>
-<a id="__codelineno-0-1108" name="__codelineno-0-1108"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-<a id="__codelineno-0-1109" name="__codelineno-0-1109"></a>            <span class="s2">&quot;layer_control() needs at least one layer — add a builder call first&quot;</span>
-<a id="__codelineno-0-1110" name="__codelineno-0-1110"></a>        <span class="p">)</span>
-<a id="__codelineno-0-1111" name="__codelineno-0-1111"></a>    <span class="n">offered</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_control_layer_indices</span><span class="p">(</span><span class="n">layers</span><span class="p">)</span>
-<a id="__codelineno-0-1112" name="__codelineno-0-1112"></a>    <span class="c1"># Label → id, in draw order. The label still shows the build-time position for a human to read, but</span>
-<a id="__codelineno-0-1113" name="__codelineno-0-1113"></a>    <span class="c1"># the control carries the **id**: a toggle, a reorder or a removal addresses the layer, not the</span>
-<a id="__codelineno-0-1114" name="__codelineno-0-1114"></a>    <span class="c1"># position it happened to hold when the control was built (IN-1).</span>
-<a id="__codelineno-0-1115" name="__codelineno-0-1115"></a>    <span class="n">offered_ids</span> <span class="o">=</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">layer_ids</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">offered</span><span class="p">]</span>
-<a id="__codelineno-0-1116" name="__codelineno-0-1116"></a>    <span class="n">label_to_id</span> <span class="o">=</span> <span class="p">{</span>
-<a id="__codelineno-0-1117" name="__codelineno-0-1117"></a>        <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">index</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">layers</span><span class="p">[</span><span class="n">index</span><span class="p">])</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">:</span> <span class="n">layer_id</span>
-<a id="__codelineno-0-1118" name="__codelineno-0-1118"></a>        <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">layer_id</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">offered</span><span class="p">,</span> <span class="n">offered_ids</span><span class="p">)</span>
-<a id="__codelineno-0-1119" name="__codelineno-0-1119"></a>    <span class="p">}</span>
-<a id="__codelineno-0-1120" name="__codelineno-0-1120"></a>    <span class="n">widgets</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_layer_control_widgets</span><span class="p">(</span>
-<a id="__codelineno-0-1121" name="__codelineno-0-1121"></a>        <span class="n">pn</span><span class="p">,</span> <span class="n">wanted</span><span class="p">,</span> <span class="n">label_to_id</span><span class="o">=</span><span class="n">label_to_id</span><span class="p">,</span> <span class="n">requested</span><span class="o">=</span><span class="n">requested</span>
-<a id="__codelineno-0-1122" name="__codelineno-0-1122"></a>    <span class="p">)</span>
-<a id="__codelineno-0-1123" name="__codelineno-0-1123"></a>    <span class="c1"># A layer nobody offered is not a layer the viewer chose to hide, so it is composed in whatever the</span>
-<a id="__codelineno-0-1124" name="__codelineno-0-1124"></a>    <span class="c1"># toggles say — the same thing `layers=` means on the web tier, where the switch lists a subset of a</span>
-<a id="__codelineno-0-1125" name="__codelineno-0-1125"></a>    <span class="c1"># map that still draws all of it. Named by id, so a reorder cannot turn &quot;always on&quot; into a different</span>
-<a id="__codelineno-0-1126" name="__codelineno-0-1126"></a>    <span class="c1"># layer than the one the caller left off the switch.</span>
-<a id="__codelineno-0-1127" name="__codelineno-0-1127"></a>    <span class="n">offered_set</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">offered_ids</span><span class="p">)</span>
-<a id="__codelineno-0-1128" name="__codelineno-0-1128"></a>    <span class="n">bound</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{</span>
-<a id="__codelineno-0-1129" name="__codelineno-0-1129"></a>        <span class="s2">&quot;shown&quot;</span><span class="p">:</span> <span class="n">widgets</span><span class="p">[</span><span class="s2">&quot;visibility&quot;</span><span class="p">],</span>
-<a id="__codelineno-0-1130" name="__codelineno-0-1130"></a>        <span class="s2">&quot;always&quot;</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span>
-<a id="__codelineno-0-1131" name="__codelineno-0-1131"></a>            <span class="n">layer_id</span> <span class="k">for</span> <span class="n">layer_id</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">layer_ids</span> <span class="k">if</span> <span class="n">layer_id</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">offered_set</span>
-<a id="__codelineno-0-1132" name="__codelineno-0-1132"></a>        <span class="p">),</span>
-<a id="__codelineno-0-1133" name="__codelineno-0-1133"></a>    <span class="p">}</span>
-<a id="__codelineno-0-1134" name="__codelineno-0-1134"></a>    <span class="k">if</span> <span class="s2">&quot;opacity&quot;</span> <span class="ow">in</span> <span class="n">widgets</span><span class="p">:</span>
-<a id="__codelineno-0-1135" name="__codelineno-0-1135"></a>        <span class="n">bound</span><span class="p">[</span><span class="s2">&quot;op&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">widgets</span><span class="p">[</span><span class="s2">&quot;opacity&quot;</span><span class="p">]</span>
-<a id="__codelineno-0-1136" name="__codelineno-0-1136"></a>    <span class="k">if</span> <span class="s2">&quot;basemap&quot;</span> <span class="ow">in</span> <span class="n">widgets</span><span class="p">:</span>
-<a id="__codelineno-0-1137" name="__codelineno-0-1137"></a>        <span class="n">bound</span><span class="p">[</span><span class="s2">&quot;basemap&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">widgets</span><span class="p">[</span><span class="s2">&quot;basemap&quot;</span><span class="p">]</span>
-<a id="__codelineno-0-1138" name="__codelineno-0-1138"></a>    <span class="n">view</span> <span class="o">=</span> <span class="n">pn</span><span class="o">.</span><span class="n">bind</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_compose_visible_layers</span><span class="p">,</span> <span class="o">**</span><span class="n">bound</span><span class="p">)</span>
-<a id="__codelineno-0-1139" name="__codelineno-0-1139"></a>    <span class="n">controls_built</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">widgets</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
-<a id="__codelineno-0-1140" name="__codelineno-0-1140"></a>    <span class="k">if</span> <span class="n">reorder</span><span class="p">:</span>
-<a id="__codelineno-0-1141" name="__codelineno-0-1141"></a>        <span class="c1"># Reordering is `move_layer(layer_id, index)`, which this tier has; what no tier had was a</span>
-<a id="__codelineno-0-1142" name="__codelineno-0-1142"></a>        <span class="c1"># widget to drive it (#242). A pair of up/down buttons per offered layer is that widget: each</span>
-<a id="__codelineno-0-1143" name="__codelineno-0-1143"></a>        <span class="c1"># click moves the layer within its band and re-triggers the composed view, so the overlay</span>
-<a id="__codelineno-0-1144" name="__codelineno-0-1144"></a>        <span class="c1"># re-stacks live. The toggles keep working across the move because they carry ids, not positions.</span>
-<a id="__codelineno-0-1145" name="__codelineno-0-1145"></a>        <span class="n">controls_built</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-<a id="__codelineno-0-1146" name="__codelineno-0-1146"></a>            <span class="bp">self</span><span class="o">.</span><span class="n">_reorder_controls</span><span class="p">(</span><span class="n">pn</span><span class="p">,</span> <span class="n">offered_ids</span><span class="p">,</span> <span class="n">widgets</span><span class="p">[</span><span class="s2">&quot;visibility&quot;</span><span class="p">])</span>
-<a id="__codelineno-0-1147" name="__codelineno-0-1147"></a>        <span class="p">)</span>
-<a id="__codelineno-0-1148" name="__codelineno-0-1148"></a>    <span class="c1"># The corner, as far as a row of two cells can honour one: the side is the order of the cells, and</span>
-<a id="__codelineno-0-1149" name="__codelineno-0-1149"></a>    <span class="c1"># the top/bottom half is the column&#39;s own alignment across the row.</span>
-<a id="__codelineno-0-1150" name="__codelineno-0-1150"></a>    <span class="n">column</span> <span class="o">=</span> <span class="n">pn</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span>
-<a id="__codelineno-0-1151" name="__codelineno-0-1151"></a>        <span class="o">*</span><span class="n">controls_built</span><span class="p">,</span> <span class="n">align</span><span class="o">=</span><span class="s2">&quot;start&quot;</span> <span class="k">if</span> <span class="n">position</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;top&quot;</span><span class="p">)</span> <span class="k">else</span> <span class="s2">&quot;end&quot;</span>
-<a id="__codelineno-0-1152" name="__codelineno-0-1152"></a>    <span class="p">)</span>
-<a id="__codelineno-0-1153" name="__codelineno-0-1153"></a>    <span class="n">body</span> <span class="o">=</span> <span class="n">pn</span><span class="o">.</span><span class="n">panel</span><span class="p">(</span><span class="n">view</span><span class="p">)</span>
-<a id="__codelineno-0-1154" name="__codelineno-0-1154"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_layer_control_panel</span> <span class="o">=</span> <span class="p">(</span>
-<a id="__codelineno-0-1155" name="__codelineno-0-1155"></a>        <span class="n">pn</span><span class="o">.</span><span class="n">Row</span><span class="p">(</span><span class="n">column</span><span class="p">,</span> <span class="n">body</span><span class="p">)</span> <span class="k">if</span> <span class="n">position</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">&quot;left&quot;</span><span class="p">)</span> <span class="k">else</span> <span class="n">pn</span><span class="o">.</span><span class="n">Row</span><span class="p">(</span><span class="n">body</span><span class="p">,</span> <span class="n">column</span><span class="p">)</span>
-<a id="__codelineno-0-1156" name="__codelineno-0-1156"></a>    <span class="p">)</span>
-<a id="__codelineno-0-1157" name="__codelineno-0-1157"></a>    <span class="k">return</span> <span class="bp">self</span>
+<span class="normal"><a href="#__codelineno-0-1157">1157</a></span>
+<span class="normal"><a href="#__codelineno-0-1158">1158</a></span>
+<span class="normal"><a href="#__codelineno-0-1159">1159</a></span>
+<span class="normal"><a href="#__codelineno-0-1160">1160</a></span>
+<span class="normal"><a href="#__codelineno-0-1161">1161</a></span>
+<span class="normal"><a href="#__codelineno-0-1162">1162</a></span>
+<span class="normal"><a href="#__codelineno-0-1163">1163</a></span>
+<span class="normal"><a href="#__codelineno-0-1164">1164</a></span>
+<span class="normal"><a href="#__codelineno-0-1165">1165</a></span>
+<span class="normal"><a href="#__codelineno-0-1166">1166</a></span>
+<span class="normal"><a href="#__codelineno-0-1167">1167</a></span>
+<span class="normal"><a href="#__codelineno-0-1168">1168</a></span>
+<span class="normal"><a href="#__codelineno-0-1169">1169</a></span>
+<span class="normal"><a href="#__codelineno-0-1170">1170</a></span>
+<span class="normal"><a href="#__codelineno-0-1171">1171</a></span>
+<span class="normal"><a href="#__codelineno-0-1172">1172</a></span>
+<span class="normal"><a href="#__codelineno-0-1173">1173</a></span>
+<span class="normal"><a href="#__codelineno-0-1174">1174</a></span>
+<span class="normal"><a href="#__codelineno-0-1175">1175</a></span>
+<span class="normal"><a href="#__codelineno-0-1176">1176</a></span>
+<span class="normal"><a href="#__codelineno-0-1177">1177</a></span>
+<span class="normal"><a href="#__codelineno-0-1178">1178</a></span>
+<span class="normal"><a href="#__codelineno-0-1179">1179</a></span>
+<span class="normal"><a href="#__codelineno-0-1180">1180</a></span>
+<span class="normal"><a href="#__codelineno-0-1181">1181</a></span>
+<span class="normal"><a href="#__codelineno-0-1182">1182</a></span>
+<span class="normal"><a href="#__codelineno-0-1183">1183</a></span>
+<span class="normal"><a href="#__codelineno-0-1184">1184</a></span>
+<span class="normal"><a href="#__codelineno-0-1185">1185</a></span>
+<span class="normal"><a href="#__codelineno-0-1186">1186</a></span>
+<span class="normal"><a href="#__codelineno-0-1187">1187</a></span>
+<span class="normal"><a href="#__codelineno-0-1188">1188</a></span>
+<span class="normal"><a href="#__codelineno-0-1189">1189</a></span>
+<span class="normal"><a href="#__codelineno-0-1190">1190</a></span>
+<span class="normal"><a href="#__codelineno-0-1191">1191</a></span>
+<span class="normal"><a href="#__codelineno-0-1192">1192</a></span>
+<span class="normal"><a href="#__codelineno-0-1193">1193</a></span>
+<span class="normal"><a href="#__codelineno-0-1194">1194</a></span>
+<span class="normal"><a href="#__codelineno-0-1195">1195</a></span>
+<span class="normal"><a href="#__codelineno-0-1196">1196</a></span>
+<span class="normal"><a href="#__codelineno-0-1197">1197</a></span>
+<span class="normal"><a href="#__codelineno-0-1198">1198</a></span>
+<span class="normal"><a href="#__codelineno-0-1199">1199</a></span>
+<span class="normal"><a href="#__codelineno-0-1200">1200</a></span>
+<span class="normal"><a href="#__codelineno-0-1201">1201</a></span>
+<span class="normal"><a href="#__codelineno-0-1202">1202</a></span>
+<span class="normal"><a href="#__codelineno-0-1203">1203</a></span>
+<span class="normal"><a href="#__codelineno-0-1204">1204</a></span>
+<span class="normal"><a href="#__codelineno-0-1205">1205</a></span>
+<span class="normal"><a href="#__codelineno-0-1206">1206</a></span>
+<span class="normal"><a href="#__codelineno-0-1207">1207</a></span>
+<span class="normal"><a href="#__codelineno-0-1208">1208</a></span>
+<span class="normal"><a href="#__codelineno-0-1209">1209</a></span>
+<span class="normal"><a href="#__codelineno-0-1210">1210</a></span>
+<span class="normal"><a href="#__codelineno-0-1211">1211</a></span>
+<span class="normal"><a href="#__codelineno-0-1212">1212</a></span>
+<span class="normal"><a href="#__codelineno-0-1213">1213</a></span>
+<span class="normal"><a href="#__codelineno-0-1214">1214</a></span>
+<span class="normal"><a href="#__codelineno-0-1215">1215</a></span>
+<span class="normal"><a href="#__codelineno-0-1216">1216</a></span>
+<span class="normal"><a href="#__codelineno-0-1217">1217</a></span>
+<span class="normal"><a href="#__codelineno-0-1218">1218</a></span>
+<span class="normal"><a href="#__codelineno-0-1219">1219</a></span>
+<span class="normal"><a href="#__codelineno-0-1220">1220</a></span>
+<span class="normal"><a href="#__codelineno-0-1221">1221</a></span>
+<span class="normal"><a href="#__codelineno-0-1222">1222</a></span>
+<span class="normal"><a href="#__codelineno-0-1223">1223</a></span>
+<span class="normal"><a href="#__codelineno-0-1224">1224</a></span>
+<span class="normal"><a href="#__codelineno-0-1225">1225</a></span>
+<span class="normal"><a href="#__codelineno-0-1226">1226</a></span>
+<span class="normal"><a href="#__codelineno-0-1227">1227</a></span>
+<span class="normal"><a href="#__codelineno-0-1228">1228</a></span>
+<span class="normal"><a href="#__codelineno-0-1229">1229</a></span>
+<span class="normal"><a href="#__codelineno-0-1230">1230</a></span>
+<span class="normal"><a href="#__codelineno-0-1231">1231</a></span>
+<span class="normal"><a href="#__codelineno-0-1232">1232</a></span>
+<span class="normal"><a href="#__codelineno-0-1233">1233</a></span>
+<span class="normal"><a href="#__codelineno-0-1234">1234</a></span>
+<span class="normal"><a href="#__codelineno-0-1235">1235</a></span>
+<span class="normal"><a href="#__codelineno-0-1236">1236</a></span>
+<span class="normal"><a href="#__codelineno-0-1237">1237</a></span>
+<span class="normal"><a href="#__codelineno-0-1238">1238</a></span>
+<span class="normal"><a href="#__codelineno-0-1239">1239</a></span>
+<span class="normal"><a href="#__codelineno-0-1240">1240</a></span>
+<span class="normal"><a href="#__codelineno-0-1241">1241</a></span>
+<span class="normal"><a href="#__codelineno-0-1242">1242</a></span>
+<span class="normal"><a href="#__codelineno-0-1243">1243</a></span>
+<span class="normal"><a href="#__codelineno-0-1244">1244</a></span>
+<span class="normal"><a href="#__codelineno-0-1245">1245</a></span>
+<span class="normal"><a href="#__codelineno-0-1246">1246</a></span>
+<span class="normal"><a href="#__codelineno-0-1247">1247</a></span>
+<span class="normal"><a href="#__codelineno-0-1248">1248</a></span>
+<span class="normal"><a href="#__codelineno-0-1249">1249</a></span>
+<span class="normal"><a href="#__codelineno-0-1250">1250</a></span>
+<span class="normal"><a href="#__codelineno-0-1251">1251</a></span>
+<span class="normal"><a href="#__codelineno-0-1252">1252</a></span>
+<span class="normal"><a href="#__codelineno-0-1253">1253</a></span>
+<span class="normal"><a href="#__codelineno-0-1254">1254</a></span>
+<span class="normal"><a href="#__codelineno-0-1255">1255</a></span>
+<span class="normal"><a href="#__codelineno-0-1256">1256</a></span>
+<span class="normal"><a href="#__codelineno-0-1257">1257</a></span>
+<span class="normal"><a href="#__codelineno-0-1258">1258</a></span>
+<span class="normal"><a href="#__codelineno-0-1259">1259</a></span>
+<span class="normal"><a href="#__codelineno-0-1260">1260</a></span>
+<span class="normal"><a href="#__codelineno-0-1261">1261</a></span>
+<span class="normal"><a href="#__codelineno-0-1262">1262</a></span>
+<span class="normal"><a href="#__codelineno-0-1263">1263</a></span>
+<span class="normal"><a href="#__codelineno-0-1264">1264</a></span>
+<span class="normal"><a href="#__codelineno-0-1265">1265</a></span>
+<span class="normal"><a href="#__codelineno-0-1266">1266</a></span>
+<span class="normal"><a href="#__codelineno-0-1267">1267</a></span>
+<span class="normal"><a href="#__codelineno-0-1268">1268</a></span>
+<span class="normal"><a href="#__codelineno-0-1269">1269</a></span>
+<span class="normal"><a href="#__codelineno-0-1270">1270</a></span>
+<span class="normal"><a href="#__codelineno-0-1271">1271</a></span>
+<span class="normal"><a href="#__codelineno-0-1272">1272</a></span>
+<span class="normal"><a href="#__codelineno-0-1273">1273</a></span>
+<span class="normal"><a href="#__codelineno-0-1274">1274</a></span>
+<span class="normal"><a href="#__codelineno-0-1275">1275</a></span>
+<span class="normal"><a href="#__codelineno-0-1276">1276</a></span>
+<span class="normal"><a href="#__codelineno-0-1277">1277</a></span>
+<span class="normal"><a href="#__codelineno-0-1278">1278</a></span>
+<span class="normal"><a href="#__codelineno-0-1279">1279</a></span>
+<span class="normal"><a href="#__codelineno-0-1280">1280</a></span>
+<span class="normal"><a href="#__codelineno-0-1281">1281</a></span>
+<span class="normal"><a href="#__codelineno-0-1282">1282</a></span>
+<span class="normal"><a href="#__codelineno-0-1283">1283</a></span>
+<span class="normal"><a href="#__codelineno-0-1284">1284</a></span>
+<span class="normal"><a href="#__codelineno-0-1285">1285</a></span>
+<span class="normal"><a href="#__codelineno-0-1286">1286</a></span>
+<span class="normal"><a href="#__codelineno-0-1287">1287</a></span>
+<span class="normal"><a href="#__codelineno-0-1288">1288</a></span>
+<span class="normal"><a href="#__codelineno-0-1289">1289</a></span>
+<span class="normal"><a href="#__codelineno-0-1290">1290</a></span>
+<span class="normal"><a href="#__codelineno-0-1291">1291</a></span>
+<span class="normal"><a href="#__codelineno-0-1292">1292</a></span>
+<span class="normal"><a href="#__codelineno-0-1293">1293</a></span>
+<span class="normal"><a href="#__codelineno-0-1294">1294</a></span>
+<span class="normal"><a href="#__codelineno-0-1295">1295</a></span>
+<span class="normal"><a href="#__codelineno-0-1296">1296</a></span>
+<span class="normal"><a href="#__codelineno-0-1297">1297</a></span>
+<span class="normal"><a href="#__codelineno-0-1298">1298</a></span>
+<span class="normal"><a href="#__codelineno-0-1299">1299</a></span>
+<span class="normal"><a href="#__codelineno-0-1300">1300</a></span>
+<span class="normal"><a href="#__codelineno-0-1301">1301</a></span>
+<span class="normal"><a href="#__codelineno-0-1302">1302</a></span>
+<span class="normal"><a href="#__codelineno-0-1303">1303</a></span>
+<span class="normal"><a href="#__codelineno-0-1304">1304</a></span>
+<span class="normal"><a href="#__codelineno-0-1305">1305</a></span>
+<span class="normal"><a href="#__codelineno-0-1306">1306</a></span>
+<span class="normal"><a href="#__codelineno-0-1307">1307</a></span>
+<span class="normal"><a href="#__codelineno-0-1308">1308</a></span>
+<span class="normal"><a href="#__codelineno-0-1309">1309</a></span>
+<span class="normal"><a href="#__codelineno-0-1310">1310</a></span>
+<span class="normal"><a href="#__codelineno-0-1311">1311</a></span>
+<span class="normal"><a href="#__codelineno-0-1312">1312</a></span>
+<span class="normal"><a href="#__codelineno-0-1313">1313</a></span>
+<span class="normal"><a href="#__codelineno-0-1314">1314</a></span>
+<span class="normal"><a href="#__codelineno-0-1315">1315</a></span>
+<span class="normal"><a href="#__codelineno-0-1316">1316</a></span>
+<span class="normal"><a href="#__codelineno-0-1317">1317</a></span>
+<span class="normal"><a href="#__codelineno-0-1318">1318</a></span>
+<span class="normal"><a href="#__codelineno-0-1319">1319</a></span>
+<span class="normal"><a href="#__codelineno-0-1320">1320</a></span>
+<span class="normal"><a href="#__codelineno-0-1321">1321</a></span>
+<span class="normal"><a href="#__codelineno-0-1322">1322</a></span>
+<span class="normal"><a href="#__codelineno-0-1323">1323</a></span>
+<span class="normal"><a href="#__codelineno-0-1324">1324</a></span>
+<span class="normal"><a href="#__codelineno-0-1325">1325</a></span>
+<span class="normal"><a href="#__codelineno-0-1326">1326</a></span>
+<span class="normal"><a href="#__codelineno-0-1327">1327</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-1155" name="__codelineno-0-1155"></a><span class="k">def</span><span class="w"> </span><span class="nf">layer_control</span><span class="p">(</span>
+<a id="__codelineno-0-1156" name="__codelineno-0-1156"></a>    <span class="bp">self</span><span class="p">,</span>
+<a id="__codelineno-0-1157" name="__codelineno-0-1157"></a>    <span class="o">*</span><span class="p">,</span>
+<a id="__codelineno-0-1158" name="__codelineno-0-1158"></a>    <span class="n">layers</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-1159" name="__codelineno-0-1159"></a>    <span class="n">position</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;top-right&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-1160" name="__codelineno-0-1160"></a>    <span class="n">controls</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-1161" name="__codelineno-0-1161"></a>    <span class="n">reorder</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<a id="__codelineno-0-1162" name="__codelineno-0-1162"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+<a id="__codelineno-0-1163" name="__codelineno-0-1163"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Build a layer manager — per-layer visibility, an opacity slider, a basemap switch (DI.13).</span>
+<a id="__codelineno-0-1164" name="__codelineno-0-1164"></a>
+<a id="__codelineno-0-1165" name="__codelineno-0-1165"></a><span class="sd">    The three keywords are the ones the Tier-2 contract declares and the web tier answers to as well —</span>
+<a id="__codelineno-0-1166" name="__codelineno-0-1166"></a><span class="sd">    the layers to include, the position, the controls to expose — and **the map comes back**, so one call</span>
+<a id="__codelineno-0-1167" name="__codelineno-0-1167"></a><span class="sd">    adds a layer control on either tier (#264). The panel itself is held on the map and read back through</span>
+<a id="__codelineno-0-1168" name="__codelineno-0-1168"></a><span class="sd">    :attr:`layer_control_panel`; before, this method returned it, and so ended any chain it appeared in.</span>
+<a id="__codelineno-0-1169" name="__codelineno-0-1169"></a>
+<a id="__codelineno-0-1170" name="__codelineno-0-1170"></a><span class="sd">    The toggle order follows **draw** order — the order `layers` is in, which is the band each layer&#39;s</span>
+<a id="__codelineno-0-1171" name="__codelineno-0-1171"></a><span class="sd">    kind declares and then the order they were built in within that band, so a basemap added last is</span>
+<a id="__codelineno-0-1172" name="__codelineno-0-1172"></a><span class="sd">    still the first toggle. ``reorder=True`` adds a ``▲``/``▼`` button per offered layer that moves it</span>
+<a id="__codelineno-0-1173" name="__codelineno-0-1173"></a><span class="sd">    within its band (``move_layer(layer_id, index)``) and re-stacks the overlay live (IN-1); it is **off</span>
+<a id="__codelineno-0-1174" name="__codelineno-0-1174"></a><span class="sd">    by default** because the buttons are furniture most maps do not need. It is still not one of the</span>
+<a id="__codelineno-0-1175" name="__codelineno-0-1175"></a><span class="sd">    ``controls``: those are the vocabulary the two tiers share, and only this tier builds the reorder</span>
+<a id="__codelineno-0-1176" name="__codelineno-0-1176"></a><span class="sd">    buttons, so advertising it there would make the web tier refuse a name this one honours.</span>
+<a id="__codelineno-0-1177" name="__codelineno-0-1177"></a>
+<a id="__codelineno-0-1178" name="__codelineno-0-1178"></a><span class="sd">    The control is keyed by layer **id**, not by the position a layer held when it was built: toggling,</span>
+<a id="__codelineno-0-1179" name="__codelineno-0-1179"></a><span class="sd">    reordering and removing all address the layer, so the switch keeps working after the overlay is</span>
+<a id="__codelineno-0-1180" name="__codelineno-0-1180"></a><span class="sd">    re-stacked or a layer is taken off the map.</span>
+<a id="__codelineno-0-1181" name="__codelineno-0-1181"></a>
+<a id="__codelineno-0-1182" name="__codelineno-0-1182"></a><span class="sd">    Bokeh renders tiles in EPSG:3857 only, so the basemap switch is Web-Mercator-only — and which</span>
+<a id="__codelineno-0-1183" name="__codelineno-0-1183"></a><span class="sd">    way that lands depends on whether it was *asked for*. Left at the default ``controls`` the switch</span>
+<a id="__codelineno-0-1184" name="__codelineno-0-1184"></a><span class="sd">    is furniture this method offers unprompted, so a non-Mercator map drops it and logs why; named in</span>
+<a id="__codelineno-0-1185" name="__codelineno-0-1185"></a><span class="sd">    ``controls`` it is an explicit request, and a non-Mercator map is refused with its CRS named. That</span>
+<a id="__codelineno-0-1186" name="__codelineno-0-1186"></a><span class="sd">    is the one policy this module applies to an explicit basemap request — the same answer</span>
+<a id="__codelineno-0-1187" name="__codelineno-0-1187"></a><span class="sd">    ``dashboard(widgets=(&quot;basemap&quot;,))`` gives.</span>
+<a id="__codelineno-0-1188" name="__codelineno-0-1188"></a>
+<a id="__codelineno-0-1189" name="__codelineno-0-1189"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-1190" name="__codelineno-0-1190"></a><span class="sd">        layers: The layers to offer, by id from</span>
+<a id="__codelineno-0-1191" name="__codelineno-0-1191"></a><span class="sd">            :attr:`~digitalearth.interactive.core.base.InteractiveMapBase.layer_ids`; ``None`` (default)</span>
+<a id="__codelineno-0-1192" name="__codelineno-0-1192"></a><span class="sd">            offers every layer on the map. A layer left out is hidden from the switch, **not** from the</span>
+<a id="__codelineno-0-1193" name="__codelineno-0-1193"></a><span class="sd">            map — it stays in the composed overlay whatever the toggles say, which is what the web</span>
+<a id="__codelineno-0-1194" name="__codelineno-0-1194"></a><span class="sd">            tier&#39;s ``layers=`` means too.</span>
+<a id="__codelineno-0-1195" name="__codelineno-0-1195"></a><span class="sd">        position: Which of :data:`~digitalearth.base.controls.CONTROL_POSITIONS` the widget column sits</span>
+<a id="__codelineno-0-1196" name="__codelineno-0-1196"></a><span class="sd">            in. The corner is honoured as far as a two-cell row can: ``*-left`` puts the widgets before</span>
+<a id="__codelineno-0-1197" name="__codelineno-0-1197"></a><span class="sd">            the map and ``*-right`` after it, while ``top-*``/``bottom-*`` align the column to the top or</span>
+<a id="__codelineno-0-1198" name="__codelineno-0-1198"></a><span class="sd">            the bottom of the row. Note ``&quot;top-right&quot;`` is the default both tiers share, so the widgets</span>
+<a id="__codelineno-0-1199" name="__codelineno-0-1199"></a><span class="sd">            sit to the **right** of the map rather than the left.</span>
+<a id="__codelineno-0-1200" name="__codelineno-0-1200"></a><span class="sd">        controls: Which controls to expose, from</span>
+<a id="__codelineno-0-1201" name="__codelineno-0-1201"></a><span class="sd">            :data:`~digitalearth.base.controls.LAYER_CONTROLS`; ``None`` (default) offers all three, and</span>
+<a id="__codelineno-0-1202" name="__codelineno-0-1202"></a><span class="sd">            ``&quot;visibility&quot;`` cannot be dropped. Naming a control is an explicit request — see the</span>
+<a id="__codelineno-0-1203" name="__codelineno-0-1203"></a><span class="sd">            basemap policy above.</span>
+<a id="__codelineno-0-1204" name="__codelineno-0-1204"></a><span class="sd">        reorder: Add a ``▲``/``▼`` reorder button per offered layer (IN-1). ``False`` (default) builds</span>
+<a id="__codelineno-0-1205" name="__codelineno-0-1205"></a><span class="sd">            visibility/opacity/basemap only.</span>
+<a id="__codelineno-0-1206" name="__codelineno-0-1206"></a>
+<a id="__codelineno-0-1207" name="__codelineno-0-1207"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-1208" name="__codelineno-0-1208"></a><span class="sd">        The same map instance, so builder calls chain. The panel is :attr:`layer_control_panel`.</span>
+<a id="__codelineno-0-1209" name="__codelineno-0-1209"></a>
+<a id="__codelineno-0-1210" name="__codelineno-0-1210"></a><span class="sd">    Raises:</span>
+<a id="__codelineno-0-1211" name="__codelineno-0-1211"></a><span class="sd">        ValueError: when ``position`` is not one of the four corners; when ``controls`` names something</span>
+<a id="__codelineno-0-1212" name="__codelineno-0-1212"></a><span class="sd">            outside the shared vocabulary, drops ``&quot;visibility&quot;``, or names a control this tier cannot</span>
+<a id="__codelineno-0-1213" name="__codelineno-0-1213"></a><span class="sd">            build; when there are no layers to control; when a ``layers`` id is not on this map; or when</span>
+<a id="__codelineno-0-1214" name="__codelineno-0-1214"></a><span class="sd">            ``&quot;basemap&quot;`` is named on a map whose display CRS is not EPSG:3857 (Bokeh renders tiles in</span>
+<a id="__codelineno-0-1215" name="__codelineno-0-1215"></a><span class="sd">            Web Mercator only).</span>
+<a id="__codelineno-0-1216" name="__codelineno-0-1216"></a>
+<a id="__codelineno-0-1217" name="__codelineno-0-1217"></a><span class="sd">    Examples:</span>
+<a id="__codelineno-0-1218" name="__codelineno-0-1218"></a><span class="sd">        - One toggle per registered layer, labelled by index and element type, in draw order, carrying</span>
+<a id="__codelineno-0-1219" name="__codelineno-0-1219"></a><span class="sd">          each layer&#39;s id as its value — and the map comes back, so the control is part of the chain</span>
+<a id="__codelineno-0-1220" name="__codelineno-0-1220"></a><span class="sd">          rather than the end of it:</span>
+<a id="__codelineno-0-1221" name="__codelineno-0-1221"></a><span class="sd">            ```python</span>
+<a id="__codelineno-0-1222" name="__codelineno-0-1222"></a><span class="sd">            &gt;&gt;&gt; from pyramids.dataset import Dataset                       # doctest: +SKIP</span>
+<a id="__codelineno-0-1223" name="__codelineno-0-1223"></a><span class="sd">            &gt;&gt;&gt; from pyramids.feature import FeatureCollection             # doctest: +SKIP</span>
+<a id="__codelineno-0-1224" name="__codelineno-0-1224"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
+<a id="__codelineno-0-1225" name="__codelineno-0-1225"></a><span class="sd">            &gt;&gt;&gt; dem = Dataset.read_file(&quot;examples/data/acc4000.tif&quot;)       # doctest: +SKIP</span>
+<a id="__codelineno-0-1226" name="__codelineno-0-1226"></a><span class="sd">            &gt;&gt;&gt; fc = FeatureCollection.read_file(&quot;tests/data/points.geojson&quot;)  # doctest: +SKIP</span>
+<a id="__codelineno-0-1227" name="__codelineno-0-1227"></a><span class="sd">            &gt;&gt;&gt; m = InteractiveMap().field(dem).points(fc).layer_control()  # doctest: +SKIP</span>
+<a id="__codelineno-0-1228" name="__codelineno-0-1228"></a><span class="sd">            &gt;&gt;&gt; list(m.layer_control_panel[1][0].options)                  # doctest: +SKIP</span>
+<a id="__codelineno-0-1229" name="__codelineno-0-1229"></a><span class="sd">            [&#39;0: Image&#39;, &#39;1: Points&#39;]</span>
+<a id="__codelineno-0-1230" name="__codelineno-0-1230"></a>
+<a id="__codelineno-0-1231" name="__codelineno-0-1231"></a><span class="sd">            ```</span>
+<a id="__codelineno-0-1232" name="__codelineno-0-1232"></a><span class="sd">        - ``reorder=True`` adds the move buttons, so the overlay can be re-stacked from the control:</span>
+<a id="__codelineno-0-1233" name="__codelineno-0-1233"></a><span class="sd">            ```python</span>
+<a id="__codelineno-0-1234" name="__codelineno-0-1234"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
+<a id="__codelineno-0-1235" name="__codelineno-0-1235"></a><span class="sd">            &gt;&gt;&gt; m = InteractiveMap().field(dem).points(fc).layer_control(reorder=True)  # doctest: +SKIP</span>
+<a id="__codelineno-0-1236" name="__codelineno-0-1236"></a><span class="sd">            &gt;&gt;&gt; bool(m.layer_control_panel.select(type(m.layer_control_panel[1][-1][0])))  # doctest: +SKIP</span>
+<a id="__codelineno-0-1237" name="__codelineno-0-1237"></a><span class="sd">            True</span>
+<a id="__codelineno-0-1238" name="__codelineno-0-1238"></a>
+<a id="__codelineno-0-1239" name="__codelineno-0-1239"></a><span class="sd">            ```</span>
+<a id="__codelineno-0-1240" name="__codelineno-0-1240"></a><span class="sd">        - Unprompted, the switch is furniture: on a Web-Mercator map the controls are toggles +</span>
+<a id="__codelineno-0-1241" name="__codelineno-0-1241"></a><span class="sd">          opacity + basemap; on any other display CRS it is dropped (and logged) rather than</span>
+<a id="__codelineno-0-1242" name="__codelineno-0-1242"></a><span class="sd">          drawn misaligned:</span>
+<a id="__codelineno-0-1243" name="__codelineno-0-1243"></a><span class="sd">            ```python</span>
+<a id="__codelineno-0-1244" name="__codelineno-0-1244"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
+<a id="__codelineno-0-1245" name="__codelineno-0-1245"></a><span class="sd">            &gt;&gt;&gt; mercator = InteractiveMap().field(dem).layer_control()     # doctest: +SKIP</span>
+<a id="__codelineno-0-1246" name="__codelineno-0-1246"></a><span class="sd">            &gt;&gt;&gt; len(mercator.layer_control_panel[1])                       # doctest: +SKIP</span>
+<a id="__codelineno-0-1247" name="__codelineno-0-1247"></a><span class="sd">            3</span>
+<a id="__codelineno-0-1248" name="__codelineno-0-1248"></a><span class="sd">            &gt;&gt;&gt; other = InteractiveMap(crs=4326).field(dem).layer_control()  # doctest: +SKIP</span>
+<a id="__codelineno-0-1249" name="__codelineno-0-1249"></a><span class="sd">            &gt;&gt;&gt; len(other.layer_control_panel[1])                          # doctest: +SKIP</span>
+<a id="__codelineno-0-1250" name="__codelineno-0-1250"></a><span class="sd">            2</span>
+<a id="__codelineno-0-1251" name="__codelineno-0-1251"></a>
+<a id="__codelineno-0-1252" name="__codelineno-0-1252"></a><span class="sd">            ```</span>
+<a id="__codelineno-0-1253" name="__codelineno-0-1253"></a><span class="sd">        - Named outright, the same condition is refused instead, with the display CRS named:</span>
+<a id="__codelineno-0-1254" name="__codelineno-0-1254"></a><span class="sd">            ```python</span>
+<a id="__codelineno-0-1255" name="__codelineno-0-1255"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
+<a id="__codelineno-0-1256" name="__codelineno-0-1256"></a><span class="sd">            &gt;&gt;&gt; try:                                                       # doctest: +SKIP</span>
+<a id="__codelineno-0-1257" name="__codelineno-0-1257"></a><span class="sd">            ...     other.layer_control(controls=(&quot;visibility&quot;, &quot;basemap&quot;))</span>
+<a id="__codelineno-0-1258" name="__codelineno-0-1258"></a><span class="sd">            ... except ValueError as error:</span>
+<a id="__codelineno-0-1259" name="__codelineno-0-1259"></a><span class="sd">            ...     print(str(error).split(&quot; — &quot;)[0])</span>
+<a id="__codelineno-0-1260" name="__codelineno-0-1260"></a><span class="sd">            layer_control basemap() needs the Web-Mercator display CRS (crs=3857)</span>
+<a id="__codelineno-0-1261" name="__codelineno-0-1261"></a>
+<a id="__codelineno-0-1262" name="__codelineno-0-1262"></a><span class="sd">            ```</span>
+<a id="__codelineno-0-1263" name="__codelineno-0-1263"></a>
+<a id="__codelineno-0-1264" name="__codelineno-0-1264"></a><span class="sd">    See Also:</span>
+<a id="__codelineno-0-1265" name="__codelineno-0-1265"></a><span class="sd">        layer_control_panel: the panel this builds, held on the map.</span>
+<a id="__codelineno-0-1266" name="__codelineno-0-1266"></a><span class="sd">        digitalearth.base.controls.resolved_controls: the shared control vocabulary.</span>
+<a id="__codelineno-0-1267" name="__codelineno-0-1267"></a><span class="sd">    &quot;&quot;&quot;</span>
+<a id="__codelineno-0-1268" name="__codelineno-0-1268"></a>    <span class="n">pn</span> <span class="o">=</span> <span class="n">_require_panel</span><span class="p">()</span>
+<a id="__codelineno-0-1269" name="__codelineno-0-1269"></a>    <span class="c1"># Before the labels are built. A map built with `tiles=` defers its basemap until something renders,</span>
+<a id="__codelineno-0-1270" name="__codelineno-0-1270"></a>    <span class="c1"># and the flush inserts it at index 0 — so labels frozen beforehand named the layer one place to</span>
+<a id="__codelineno-0-1271" name="__codelineno-0-1271"></a>    <span class="c1"># their left, and the control drew the basemap where the data should be (review H10).</span>
+<a id="__codelineno-0-1272" name="__codelineno-0-1272"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_flush_deferred_tiles</span><span class="p">()</span>
+<a id="__codelineno-0-1273" name="__codelineno-0-1273"></a>    <span class="n">check_control_position</span><span class="p">(</span><span class="n">position</span><span class="p">)</span>
+<a id="__codelineno-0-1274" name="__codelineno-0-1274"></a>    <span class="n">wanted</span><span class="p">,</span> <span class="n">requested</span> <span class="o">=</span> <span class="n">_controls_named</span><span class="p">(</span>
+<a id="__codelineno-0-1275" name="__codelineno-0-1275"></a>        <span class="n">controls</span><span class="p">,</span> <span class="n">caller</span><span class="o">=</span><span class="s2">&quot;InteractiveMap.layer_control()&quot;</span>
+<a id="__codelineno-0-1276" name="__codelineno-0-1276"></a>    <span class="p">)</span>
+<a id="__codelineno-0-1277" name="__codelineno-0-1277"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">layers</span><span class="p">:</span>
+<a id="__codelineno-0-1278" name="__codelineno-0-1278"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+<a id="__codelineno-0-1279" name="__codelineno-0-1279"></a>            <span class="s2">&quot;layer_control() needs at least one layer — add a builder call first&quot;</span>
+<a id="__codelineno-0-1280" name="__codelineno-0-1280"></a>        <span class="p">)</span>
+<a id="__codelineno-0-1281" name="__codelineno-0-1281"></a>    <span class="n">offered</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_control_layer_indices</span><span class="p">(</span><span class="n">layers</span><span class="p">)</span>
+<a id="__codelineno-0-1282" name="__codelineno-0-1282"></a>    <span class="c1"># Label → id, in draw order. The label still shows the build-time position for a human to read, but</span>
+<a id="__codelineno-0-1283" name="__codelineno-0-1283"></a>    <span class="c1"># the control carries the **id**: a toggle, a reorder or a removal addresses the layer, not the</span>
+<a id="__codelineno-0-1284" name="__codelineno-0-1284"></a>    <span class="c1"># position it happened to hold when the control was built (IN-1).</span>
+<a id="__codelineno-0-1285" name="__codelineno-0-1285"></a>    <span class="n">offered_ids</span> <span class="o">=</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">layer_ids</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">offered</span><span class="p">]</span>
+<a id="__codelineno-0-1286" name="__codelineno-0-1286"></a>    <span class="n">label_to_id</span> <span class="o">=</span> <span class="p">{</span>
+<a id="__codelineno-0-1287" name="__codelineno-0-1287"></a>        <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">index</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">layers</span><span class="p">[</span><span class="n">index</span><span class="p">])</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">:</span> <span class="n">layer_id</span>
+<a id="__codelineno-0-1288" name="__codelineno-0-1288"></a>        <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">layer_id</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">offered</span><span class="p">,</span> <span class="n">offered_ids</span><span class="p">)</span>
+<a id="__codelineno-0-1289" name="__codelineno-0-1289"></a>    <span class="p">}</span>
+<a id="__codelineno-0-1290" name="__codelineno-0-1290"></a>    <span class="n">widgets</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_layer_control_widgets</span><span class="p">(</span>
+<a id="__codelineno-0-1291" name="__codelineno-0-1291"></a>        <span class="n">pn</span><span class="p">,</span> <span class="n">wanted</span><span class="p">,</span> <span class="n">label_to_id</span><span class="o">=</span><span class="n">label_to_id</span><span class="p">,</span> <span class="n">requested</span><span class="o">=</span><span class="n">requested</span>
+<a id="__codelineno-0-1292" name="__codelineno-0-1292"></a>    <span class="p">)</span>
+<a id="__codelineno-0-1293" name="__codelineno-0-1293"></a>    <span class="c1"># A layer nobody offered is not a layer the viewer chose to hide, so it is composed in whatever the</span>
+<a id="__codelineno-0-1294" name="__codelineno-0-1294"></a>    <span class="c1"># toggles say — the same thing `layers=` means on the web tier, where the switch lists a subset of a</span>
+<a id="__codelineno-0-1295" name="__codelineno-0-1295"></a>    <span class="c1"># map that still draws all of it. Named by id, so a reorder cannot turn &quot;always on&quot; into a different</span>
+<a id="__codelineno-0-1296" name="__codelineno-0-1296"></a>    <span class="c1"># layer than the one the caller left off the switch.</span>
+<a id="__codelineno-0-1297" name="__codelineno-0-1297"></a>    <span class="n">offered_set</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">offered_ids</span><span class="p">)</span>
+<a id="__codelineno-0-1298" name="__codelineno-0-1298"></a>    <span class="n">bound</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{</span>
+<a id="__codelineno-0-1299" name="__codelineno-0-1299"></a>        <span class="s2">&quot;shown&quot;</span><span class="p">:</span> <span class="n">widgets</span><span class="p">[</span><span class="s2">&quot;visibility&quot;</span><span class="p">],</span>
+<a id="__codelineno-0-1300" name="__codelineno-0-1300"></a>        <span class="s2">&quot;always&quot;</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span>
+<a id="__codelineno-0-1301" name="__codelineno-0-1301"></a>            <span class="n">layer_id</span> <span class="k">for</span> <span class="n">layer_id</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">layer_ids</span> <span class="k">if</span> <span class="n">layer_id</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">offered_set</span>
+<a id="__codelineno-0-1302" name="__codelineno-0-1302"></a>        <span class="p">),</span>
+<a id="__codelineno-0-1303" name="__codelineno-0-1303"></a>    <span class="p">}</span>
+<a id="__codelineno-0-1304" name="__codelineno-0-1304"></a>    <span class="k">if</span> <span class="s2">&quot;opacity&quot;</span> <span class="ow">in</span> <span class="n">widgets</span><span class="p">:</span>
+<a id="__codelineno-0-1305" name="__codelineno-0-1305"></a>        <span class="n">bound</span><span class="p">[</span><span class="s2">&quot;op&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">widgets</span><span class="p">[</span><span class="s2">&quot;opacity&quot;</span><span class="p">]</span>
+<a id="__codelineno-0-1306" name="__codelineno-0-1306"></a>    <span class="k">if</span> <span class="s2">&quot;basemap&quot;</span> <span class="ow">in</span> <span class="n">widgets</span><span class="p">:</span>
+<a id="__codelineno-0-1307" name="__codelineno-0-1307"></a>        <span class="n">bound</span><span class="p">[</span><span class="s2">&quot;basemap&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">widgets</span><span class="p">[</span><span class="s2">&quot;basemap&quot;</span><span class="p">]</span>
+<a id="__codelineno-0-1308" name="__codelineno-0-1308"></a>    <span class="n">view</span> <span class="o">=</span> <span class="n">pn</span><span class="o">.</span><span class="n">bind</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_compose_visible_layers</span><span class="p">,</span> <span class="o">**</span><span class="n">bound</span><span class="p">)</span>
+<a id="__codelineno-0-1309" name="__codelineno-0-1309"></a>    <span class="n">controls_built</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">widgets</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
+<a id="__codelineno-0-1310" name="__codelineno-0-1310"></a>    <span class="k">if</span> <span class="n">reorder</span><span class="p">:</span>
+<a id="__codelineno-0-1311" name="__codelineno-0-1311"></a>        <span class="c1"># Reordering is `move_layer(layer_id, index)`, which this tier has; what no tier had was a</span>
+<a id="__codelineno-0-1312" name="__codelineno-0-1312"></a>        <span class="c1"># widget to drive it (#242). A pair of up/down buttons per offered layer is that widget: each</span>
+<a id="__codelineno-0-1313" name="__codelineno-0-1313"></a>        <span class="c1"># click moves the layer within its band and re-triggers the composed view, so the overlay</span>
+<a id="__codelineno-0-1314" name="__codelineno-0-1314"></a>        <span class="c1"># re-stacks live. The toggles keep working across the move because they carry ids, not positions.</span>
+<a id="__codelineno-0-1315" name="__codelineno-0-1315"></a>        <span class="n">controls_built</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+<a id="__codelineno-0-1316" name="__codelineno-0-1316"></a>            <span class="bp">self</span><span class="o">.</span><span class="n">_reorder_controls</span><span class="p">(</span><span class="n">pn</span><span class="p">,</span> <span class="n">offered_ids</span><span class="p">,</span> <span class="n">widgets</span><span class="p">[</span><span class="s2">&quot;visibility&quot;</span><span class="p">])</span>
+<a id="__codelineno-0-1317" name="__codelineno-0-1317"></a>        <span class="p">)</span>
+<a id="__codelineno-0-1318" name="__codelineno-0-1318"></a>    <span class="c1"># The corner, as far as a row of two cells can honour one: the side is the order of the cells, and</span>
+<a id="__codelineno-0-1319" name="__codelineno-0-1319"></a>    <span class="c1"># the top/bottom half is the column&#39;s own alignment across the row.</span>
+<a id="__codelineno-0-1320" name="__codelineno-0-1320"></a>    <span class="n">column</span> <span class="o">=</span> <span class="n">pn</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span>
+<a id="__codelineno-0-1321" name="__codelineno-0-1321"></a>        <span class="o">*</span><span class="n">controls_built</span><span class="p">,</span> <span class="n">align</span><span class="o">=</span><span class="s2">&quot;start&quot;</span> <span class="k">if</span> <span class="n">position</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;top&quot;</span><span class="p">)</span> <span class="k">else</span> <span class="s2">&quot;end&quot;</span>
+<a id="__codelineno-0-1322" name="__codelineno-0-1322"></a>    <span class="p">)</span>
+<a id="__codelineno-0-1323" name="__codelineno-0-1323"></a>    <span class="n">body</span> <span class="o">=</span> <span class="n">pn</span><span class="o">.</span><span class="n">panel</span><span class="p">(</span><span class="n">view</span><span class="p">)</span>
+<a id="__codelineno-0-1324" name="__codelineno-0-1324"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_layer_control_panel</span> <span class="o">=</span> <span class="p">(</span>
+<a id="__codelineno-0-1325" name="__codelineno-0-1325"></a>        <span class="n">pn</span><span class="o">.</span><span class="n">Row</span><span class="p">(</span><span class="n">column</span><span class="p">,</span> <span class="n">body</span><span class="p">)</span> <span class="k">if</span> <span class="n">position</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">&quot;left&quot;</span><span class="p">)</span> <span class="k">else</span> <span class="n">pn</span><span class="o">.</span><span class="n">Row</span><span class="p">(</span><span class="n">body</span><span class="p">,</span> <span class="n">column</span><span class="p">)</span>
+<a id="__codelineno-0-1326" name="__codelineno-0-1326"></a>    <span class="p">)</span>
+<a id="__codelineno-0-1327" name="__codelineno-0-1327"></a>    <span class="k">return</span> <span class="bp">self</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -21743,125 +21743,125 @@ round-trip a <em>gesture</em>, but the Python link itself is live immediately.</
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/digitalearth/interactive/app/dashboard.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1300">1300</a></span>
-<span class="normal"><a href="#__codelineno-0-1301">1301</a></span>
-<span class="normal"><a href="#__codelineno-0-1302">1302</a></span>
-<span class="normal"><a href="#__codelineno-0-1303">1303</a></span>
-<span class="normal"><a href="#__codelineno-0-1304">1304</a></span>
-<span class="normal"><a href="#__codelineno-0-1305">1305</a></span>
-<span class="normal"><a href="#__codelineno-0-1306">1306</a></span>
-<span class="normal"><a href="#__codelineno-0-1307">1307</a></span>
-<span class="normal"><a href="#__codelineno-0-1308">1308</a></span>
-<span class="normal"><a href="#__codelineno-0-1309">1309</a></span>
-<span class="normal"><a href="#__codelineno-0-1310">1310</a></span>
-<span class="normal"><a href="#__codelineno-0-1311">1311</a></span>
-<span class="normal"><a href="#__codelineno-0-1312">1312</a></span>
-<span class="normal"><a href="#__codelineno-0-1313">1313</a></span>
-<span class="normal"><a href="#__codelineno-0-1314">1314</a></span>
-<span class="normal"><a href="#__codelineno-0-1315">1315</a></span>
-<span class="normal"><a href="#__codelineno-0-1316">1316</a></span>
-<span class="normal"><a href="#__codelineno-0-1317">1317</a></span>
-<span class="normal"><a href="#__codelineno-0-1318">1318</a></span>
-<span class="normal"><a href="#__codelineno-0-1319">1319</a></span>
-<span class="normal"><a href="#__codelineno-0-1320">1320</a></span>
-<span class="normal"><a href="#__codelineno-0-1321">1321</a></span>
-<span class="normal"><a href="#__codelineno-0-1322">1322</a></span>
-<span class="normal"><a href="#__codelineno-0-1323">1323</a></span>
-<span class="normal"><a href="#__codelineno-0-1324">1324</a></span>
-<span class="normal"><a href="#__codelineno-0-1325">1325</a></span>
-<span class="normal"><a href="#__codelineno-0-1326">1326</a></span>
-<span class="normal"><a href="#__codelineno-0-1327">1327</a></span>
-<span class="normal"><a href="#__codelineno-0-1328">1328</a></span>
-<span class="normal"><a href="#__codelineno-0-1329">1329</a></span>
-<span class="normal"><a href="#__codelineno-0-1330">1330</a></span>
-<span class="normal"><a href="#__codelineno-0-1331">1331</a></span>
-<span class="normal"><a href="#__codelineno-0-1332">1332</a></span>
-<span class="normal"><a href="#__codelineno-0-1333">1333</a></span>
-<span class="normal"><a href="#__codelineno-0-1334">1334</a></span>
-<span class="normal"><a href="#__codelineno-0-1335">1335</a></span>
-<span class="normal"><a href="#__codelineno-0-1336">1336</a></span>
-<span class="normal"><a href="#__codelineno-0-1337">1337</a></span>
-<span class="normal"><a href="#__codelineno-0-1338">1338</a></span>
-<span class="normal"><a href="#__codelineno-0-1339">1339</a></span>
-<span class="normal"><a href="#__codelineno-0-1340">1340</a></span>
-<span class="normal"><a href="#__codelineno-0-1341">1341</a></span>
-<span class="normal"><a href="#__codelineno-0-1342">1342</a></span>
-<span class="normal"><a href="#__codelineno-0-1343">1343</a></span>
-<span class="normal"><a href="#__codelineno-0-1344">1344</a></span>
-<span class="normal"><a href="#__codelineno-0-1345">1345</a></span>
-<span class="normal"><a href="#__codelineno-0-1346">1346</a></span>
-<span class="normal"><a href="#__codelineno-0-1347">1347</a></span>
-<span class="normal"><a href="#__codelineno-0-1348">1348</a></span>
-<span class="normal"><a href="#__codelineno-0-1349">1349</a></span>
-<span class="normal"><a href="#__codelineno-0-1350">1350</a></span>
-<span class="normal"><a href="#__codelineno-0-1351">1351</a></span>
-<span class="normal"><a href="#__codelineno-0-1352">1352</a></span>
-<span class="normal"><a href="#__codelineno-0-1353">1353</a></span>
-<span class="normal"><a href="#__codelineno-0-1354">1354</a></span>
-<span class="normal"><a href="#__codelineno-0-1355">1355</a></span>
-<span class="normal"><a href="#__codelineno-0-1356">1356</a></span>
-<span class="normal"><a href="#__codelineno-0-1357">1357</a></span>
-<span class="normal"><a href="#__codelineno-0-1358">1358</a></span>
-<span class="normal"><a href="#__codelineno-0-1359">1359</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-1300" name="__codelineno-0-1300"></a><span class="k">def</span><span class="w"> </span><span class="nf">attribute_table</span><span class="p">(</span>
-<a id="__codelineno-0-1301" name="__codelineno-0-1301"></a>    <span class="bp">self</span><span class="p">,</span> <span class="n">features</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">linked</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="__codelineno-0-1302" name="__codelineno-0-1302"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
-<a id="__codelineno-0-1303" name="__codelineno-0-1303"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Build a ``Tabulator`` attribute table of a vector ``FeatureCollection`` (DI.13 / IN-5).</span>
-<a id="__codelineno-0-1304" name="__codelineno-0-1304"></a>
-<a id="__codelineno-0-1305" name="__codelineno-0-1305"></a><span class="sd">    With ``linked=False`` (the default) the table is a **read-only view** of the attributes. With</span>
-<a id="__codelineno-0-1306" name="__codelineno-0-1306"></a><span class="sd">    ``linked=True`` it is a **two-way selection companion** to the map: a ``Selection1D`` stream is</span>
-<a id="__codelineno-0-1307" name="__codelineno-0-1307"></a><span class="sd">    shared between the table&#39;s row selection and a map layer&#39;s element, so selecting rows highlights the</span>
-<a id="__codelineno-0-1308" name="__codelineno-0-1308"></a><span class="sd">    matching geometry and brushing the map selects the matching rows. Either way the cells are</span>
-<a id="__codelineno-0-1309" name="__codelineno-0-1309"></a><span class="sd">    ``disabled`` so the view cannot be edited into disagreeing with the data.</span>
-<a id="__codelineno-0-1310" name="__codelineno-0-1310"></a>
-<a id="__codelineno-0-1311" name="__codelineno-0-1311"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-1312" name="__codelineno-0-1312"></a><span class="sd">        features: A pyramids ``FeatureCollection`` (or GeoDataFrame) whose non-geometry columns</span>
-<a id="__codelineno-0-1313" name="__codelineno-0-1313"></a><span class="sd">            populate the table.</span>
-<a id="__codelineno-0-1314" name="__codelineno-0-1314"></a><span class="sd">        linked: When ``True`` (IN-5), wire a two-way selection link to ``source`` — the table becomes</span>
-<a id="__codelineno-0-1315" name="__codelineno-0-1315"></a><span class="sd">            row-selectable and its selection mirrors the map&#39;s, in both directions, through one shared</span>
-<a id="__codelineno-0-1316" name="__codelineno-0-1316"></a><span class="sd">            ``Selection1D`` stream (a re-entrancy guard stops the echo). Needs a live kernel to</span>
-<a id="__codelineno-0-1317" name="__codelineno-0-1317"></a><span class="sd">            round-trip a *gesture*, but the Python link itself is live immediately.</span>
-<a id="__codelineno-0-1318" name="__codelineno-0-1318"></a><span class="sd">        source: The map layer the link listens on; defaults to the layer added last. Ignored when</span>
-<a id="__codelineno-0-1319" name="__codelineno-0-1319"></a><span class="sd">            ``linked=False``.</span>
-<a id="__codelineno-0-1320" name="__codelineno-0-1320"></a>
-<a id="__codelineno-0-1321" name="__codelineno-0-1321"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-1322" name="__codelineno-0-1322"></a><span class="sd">        A ``panel.widgets.Tabulator`` of the attribute columns — paginated and ``disabled``; row-</span>
-<a id="__codelineno-0-1323" name="__codelineno-0-1323"></a><span class="sd">        selectable and selection-linked to the map when ``linked=True``.</span>
-<a id="__codelineno-0-1324" name="__codelineno-0-1324"></a>
-<a id="__codelineno-0-1325" name="__codelineno-0-1325"></a><span class="sd">    Raises:</span>
-<a id="__codelineno-0-1326" name="__codelineno-0-1326"></a><span class="sd">        ValueError: when ``linked=True`` but the map has no layer to link to.</span>
-<a id="__codelineno-0-1327" name="__codelineno-0-1327"></a>
-<a id="__codelineno-0-1328" name="__codelineno-0-1328"></a><span class="sd">    Examples:</span>
-<a id="__codelineno-0-1329" name="__codelineno-0-1329"></a><span class="sd">        - The geometry column is dropped; what is left is the attributes, unchanged:</span>
-<a id="__codelineno-0-1330" name="__codelineno-0-1330"></a><span class="sd">            ```python</span>
-<a id="__codelineno-0-1331" name="__codelineno-0-1331"></a><span class="sd">            &gt;&gt;&gt; from pyramids.feature import FeatureCollection             # doctest: +SKIP</span>
-<a id="__codelineno-0-1332" name="__codelineno-0-1332"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
-<a id="__codelineno-0-1333" name="__codelineno-0-1333"></a><span class="sd">            &gt;&gt;&gt; fc = FeatureCollection.read_file(&quot;tests/data/points.geojson&quot;)  # doctest: +SKIP</span>
-<a id="__codelineno-0-1334" name="__codelineno-0-1334"></a><span class="sd">            &gt;&gt;&gt; table = InteractiveMap().attribute_table(fc)               # doctest: +SKIP</span>
-<a id="__codelineno-0-1335" name="__codelineno-0-1335"></a><span class="sd">            &gt;&gt;&gt; list(table.value.columns)                                  # doctest: +SKIP</span>
-<a id="__codelineno-0-1336" name="__codelineno-0-1336"></a><span class="sd">            [&#39;fid&#39;]</span>
-<a id="__codelineno-0-1337" name="__codelineno-0-1337"></a><span class="sd">            &gt;&gt;&gt; len(table.value) == len(fc)                                # doctest: +SKIP</span>
-<a id="__codelineno-0-1338" name="__codelineno-0-1338"></a><span class="sd">            True</span>
-<a id="__codelineno-0-1339" name="__codelineno-0-1339"></a>
-<a id="__codelineno-0-1340" name="__codelineno-0-1340"></a><span class="sd">            ```</span>
-<a id="__codelineno-0-1341" name="__codelineno-0-1341"></a><span class="sd">        - ``linked=True`` returns a row-selectable table whose selection drives the map and back:</span>
-<a id="__codelineno-0-1342" name="__codelineno-0-1342"></a><span class="sd">            ```python</span>
-<a id="__codelineno-0-1343" name="__codelineno-0-1343"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
-<a id="__codelineno-0-1344" name="__codelineno-0-1344"></a><span class="sd">            &gt;&gt;&gt; m = InteractiveMap().points(fc)                           # doctest: +SKIP</span>
-<a id="__codelineno-0-1345" name="__codelineno-0-1345"></a><span class="sd">            &gt;&gt;&gt; table = m.attribute_table(fc, linked=True)                 # doctest: +SKIP</span>
-<a id="__codelineno-0-1346" name="__codelineno-0-1346"></a><span class="sd">            &gt;&gt;&gt; table.selection = [0, 2]        # selecting rows ...        # doctest: +SKIP</span>
-<a id="__codelineno-0-1347" name="__codelineno-0-1347"></a><span class="sd">            &gt;&gt;&gt; m._table_links[-1][1].index     # ... drives the stream     # doctest: +SKIP</span>
-<a id="__codelineno-0-1348" name="__codelineno-0-1348"></a><span class="sd">            [0, 2]</span>
-<a id="__codelineno-0-1349" name="__codelineno-0-1349"></a>
-<a id="__codelineno-0-1350" name="__codelineno-0-1350"></a><span class="sd">            ```</span>
-<a id="__codelineno-0-1351" name="__codelineno-0-1351"></a><span class="sd">    &quot;&quot;&quot;</span>
-<a id="__codelineno-0-1352" name="__codelineno-0-1352"></a>    <span class="n">pn</span> <span class="o">=</span> <span class="n">_require_panel</span><span class="p">()</span>
-<a id="__codelineno-0-1353" name="__codelineno-0-1353"></a>    <span class="n">pn</span><span class="o">.</span><span class="n">extension</span><span class="p">(</span><span class="s2">&quot;tabulator&quot;</span><span class="p">)</span>
-<a id="__codelineno-0-1354" name="__codelineno-0-1354"></a>    <span class="n">frame</span> <span class="o">=</span> <span class="n">features</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="n">features</span><span class="o">.</span><span class="n">geometry</span><span class="o">.</span><span class="n">name</span><span class="p">],</span> <span class="n">errors</span><span class="o">=</span><span class="s2">&quot;ignore&quot;</span><span class="p">)</span>
-<a id="__codelineno-0-1355" name="__codelineno-0-1355"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="n">linked</span><span class="p">:</span>
-<a id="__codelineno-0-1356" name="__codelineno-0-1356"></a>        <span class="k">return</span> <span class="n">pn</span><span class="o">.</span><span class="n">widgets</span><span class="o">.</span><span class="n">Tabulator</span><span class="p">(</span>
-<a id="__codelineno-0-1357" name="__codelineno-0-1357"></a>            <span class="n">frame</span><span class="p">,</span> <span class="n">disabled</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">pagination</span><span class="o">=</span><span class="s2">&quot;remote&quot;</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="mi">20</span>
-<a id="__codelineno-0-1358" name="__codelineno-0-1358"></a>        <span class="p">)</span>
-<a id="__codelineno-0-1359" name="__codelineno-0-1359"></a>    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_linked_attribute_table</span><span class="p">(</span><span class="n">frame</span><span class="p">,</span> <span class="n">source</span><span class="o">=</span><span class="n">source</span><span class="p">)</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1470">1470</a></span>
+<span class="normal"><a href="#__codelineno-0-1471">1471</a></span>
+<span class="normal"><a href="#__codelineno-0-1472">1472</a></span>
+<span class="normal"><a href="#__codelineno-0-1473">1473</a></span>
+<span class="normal"><a href="#__codelineno-0-1474">1474</a></span>
+<span class="normal"><a href="#__codelineno-0-1475">1475</a></span>
+<span class="normal"><a href="#__codelineno-0-1476">1476</a></span>
+<span class="normal"><a href="#__codelineno-0-1477">1477</a></span>
+<span class="normal"><a href="#__codelineno-0-1478">1478</a></span>
+<span class="normal"><a href="#__codelineno-0-1479">1479</a></span>
+<span class="normal"><a href="#__codelineno-0-1480">1480</a></span>
+<span class="normal"><a href="#__codelineno-0-1481">1481</a></span>
+<span class="normal"><a href="#__codelineno-0-1482">1482</a></span>
+<span class="normal"><a href="#__codelineno-0-1483">1483</a></span>
+<span class="normal"><a href="#__codelineno-0-1484">1484</a></span>
+<span class="normal"><a href="#__codelineno-0-1485">1485</a></span>
+<span class="normal"><a href="#__codelineno-0-1486">1486</a></span>
+<span class="normal"><a href="#__codelineno-0-1487">1487</a></span>
+<span class="normal"><a href="#__codelineno-0-1488">1488</a></span>
+<span class="normal"><a href="#__codelineno-0-1489">1489</a></span>
+<span class="normal"><a href="#__codelineno-0-1490">1490</a></span>
+<span class="normal"><a href="#__codelineno-0-1491">1491</a></span>
+<span class="normal"><a href="#__codelineno-0-1492">1492</a></span>
+<span class="normal"><a href="#__codelineno-0-1493">1493</a></span>
+<span class="normal"><a href="#__codelineno-0-1494">1494</a></span>
+<span class="normal"><a href="#__codelineno-0-1495">1495</a></span>
+<span class="normal"><a href="#__codelineno-0-1496">1496</a></span>
+<span class="normal"><a href="#__codelineno-0-1497">1497</a></span>
+<span class="normal"><a href="#__codelineno-0-1498">1498</a></span>
+<span class="normal"><a href="#__codelineno-0-1499">1499</a></span>
+<span class="normal"><a href="#__codelineno-0-1500">1500</a></span>
+<span class="normal"><a href="#__codelineno-0-1501">1501</a></span>
+<span class="normal"><a href="#__codelineno-0-1502">1502</a></span>
+<span class="normal"><a href="#__codelineno-0-1503">1503</a></span>
+<span class="normal"><a href="#__codelineno-0-1504">1504</a></span>
+<span class="normal"><a href="#__codelineno-0-1505">1505</a></span>
+<span class="normal"><a href="#__codelineno-0-1506">1506</a></span>
+<span class="normal"><a href="#__codelineno-0-1507">1507</a></span>
+<span class="normal"><a href="#__codelineno-0-1508">1508</a></span>
+<span class="normal"><a href="#__codelineno-0-1509">1509</a></span>
+<span class="normal"><a href="#__codelineno-0-1510">1510</a></span>
+<span class="normal"><a href="#__codelineno-0-1511">1511</a></span>
+<span class="normal"><a href="#__codelineno-0-1512">1512</a></span>
+<span class="normal"><a href="#__codelineno-0-1513">1513</a></span>
+<span class="normal"><a href="#__codelineno-0-1514">1514</a></span>
+<span class="normal"><a href="#__codelineno-0-1515">1515</a></span>
+<span class="normal"><a href="#__codelineno-0-1516">1516</a></span>
+<span class="normal"><a href="#__codelineno-0-1517">1517</a></span>
+<span class="normal"><a href="#__codelineno-0-1518">1518</a></span>
+<span class="normal"><a href="#__codelineno-0-1519">1519</a></span>
+<span class="normal"><a href="#__codelineno-0-1520">1520</a></span>
+<span class="normal"><a href="#__codelineno-0-1521">1521</a></span>
+<span class="normal"><a href="#__codelineno-0-1522">1522</a></span>
+<span class="normal"><a href="#__codelineno-0-1523">1523</a></span>
+<span class="normal"><a href="#__codelineno-0-1524">1524</a></span>
+<span class="normal"><a href="#__codelineno-0-1525">1525</a></span>
+<span class="normal"><a href="#__codelineno-0-1526">1526</a></span>
+<span class="normal"><a href="#__codelineno-0-1527">1527</a></span>
+<span class="normal"><a href="#__codelineno-0-1528">1528</a></span>
+<span class="normal"><a href="#__codelineno-0-1529">1529</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-1470" name="__codelineno-0-1470"></a><span class="k">def</span><span class="w"> </span><span class="nf">attribute_table</span><span class="p">(</span>
+<a id="__codelineno-0-1471" name="__codelineno-0-1471"></a>    <span class="bp">self</span><span class="p">,</span> <span class="n">features</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">linked</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="__codelineno-0-1472" name="__codelineno-0-1472"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<a id="__codelineno-0-1473" name="__codelineno-0-1473"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Build a ``Tabulator`` attribute table of a vector ``FeatureCollection`` (DI.13 / IN-5).</span>
+<a id="__codelineno-0-1474" name="__codelineno-0-1474"></a>
+<a id="__codelineno-0-1475" name="__codelineno-0-1475"></a><span class="sd">    With ``linked=False`` (the default) the table is a **read-only view** of the attributes. With</span>
+<a id="__codelineno-0-1476" name="__codelineno-0-1476"></a><span class="sd">    ``linked=True`` it is a **two-way selection companion** to the map: a ``Selection1D`` stream is</span>
+<a id="__codelineno-0-1477" name="__codelineno-0-1477"></a><span class="sd">    shared between the table&#39;s row selection and a map layer&#39;s element, so selecting rows highlights the</span>
+<a id="__codelineno-0-1478" name="__codelineno-0-1478"></a><span class="sd">    matching geometry and brushing the map selects the matching rows. Either way the cells are</span>
+<a id="__codelineno-0-1479" name="__codelineno-0-1479"></a><span class="sd">    ``disabled`` so the view cannot be edited into disagreeing with the data.</span>
+<a id="__codelineno-0-1480" name="__codelineno-0-1480"></a>
+<a id="__codelineno-0-1481" name="__codelineno-0-1481"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-1482" name="__codelineno-0-1482"></a><span class="sd">        features: A pyramids ``FeatureCollection`` (or GeoDataFrame) whose non-geometry columns</span>
+<a id="__codelineno-0-1483" name="__codelineno-0-1483"></a><span class="sd">            populate the table.</span>
+<a id="__codelineno-0-1484" name="__codelineno-0-1484"></a><span class="sd">        linked: When ``True`` (IN-5), wire a two-way selection link to ``source`` — the table becomes</span>
+<a id="__codelineno-0-1485" name="__codelineno-0-1485"></a><span class="sd">            row-selectable and its selection mirrors the map&#39;s, in both directions, through one shared</span>
+<a id="__codelineno-0-1486" name="__codelineno-0-1486"></a><span class="sd">            ``Selection1D`` stream (a re-entrancy guard stops the echo). Needs a live kernel to</span>
+<a id="__codelineno-0-1487" name="__codelineno-0-1487"></a><span class="sd">            round-trip a *gesture*, but the Python link itself is live immediately.</span>
+<a id="__codelineno-0-1488" name="__codelineno-0-1488"></a><span class="sd">        source: The map layer the link listens on; defaults to the layer added last. Ignored when</span>
+<a id="__codelineno-0-1489" name="__codelineno-0-1489"></a><span class="sd">            ``linked=False``.</span>
+<a id="__codelineno-0-1490" name="__codelineno-0-1490"></a>
+<a id="__codelineno-0-1491" name="__codelineno-0-1491"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-1492" name="__codelineno-0-1492"></a><span class="sd">        A ``panel.widgets.Tabulator`` of the attribute columns — paginated and ``disabled``; row-</span>
+<a id="__codelineno-0-1493" name="__codelineno-0-1493"></a><span class="sd">        selectable and selection-linked to the map when ``linked=True``.</span>
+<a id="__codelineno-0-1494" name="__codelineno-0-1494"></a>
+<a id="__codelineno-0-1495" name="__codelineno-0-1495"></a><span class="sd">    Raises:</span>
+<a id="__codelineno-0-1496" name="__codelineno-0-1496"></a><span class="sd">        ValueError: when ``linked=True`` but the map has no layer to link to.</span>
+<a id="__codelineno-0-1497" name="__codelineno-0-1497"></a>
+<a id="__codelineno-0-1498" name="__codelineno-0-1498"></a><span class="sd">    Examples:</span>
+<a id="__codelineno-0-1499" name="__codelineno-0-1499"></a><span class="sd">        - The geometry column is dropped; what is left is the attributes, unchanged:</span>
+<a id="__codelineno-0-1500" name="__codelineno-0-1500"></a><span class="sd">            ```python</span>
+<a id="__codelineno-0-1501" name="__codelineno-0-1501"></a><span class="sd">            &gt;&gt;&gt; from pyramids.feature import FeatureCollection             # doctest: +SKIP</span>
+<a id="__codelineno-0-1502" name="__codelineno-0-1502"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
+<a id="__codelineno-0-1503" name="__codelineno-0-1503"></a><span class="sd">            &gt;&gt;&gt; fc = FeatureCollection.read_file(&quot;tests/data/points.geojson&quot;)  # doctest: +SKIP</span>
+<a id="__codelineno-0-1504" name="__codelineno-0-1504"></a><span class="sd">            &gt;&gt;&gt; table = InteractiveMap().attribute_table(fc)               # doctest: +SKIP</span>
+<a id="__codelineno-0-1505" name="__codelineno-0-1505"></a><span class="sd">            &gt;&gt;&gt; list(table.value.columns)                                  # doctest: +SKIP</span>
+<a id="__codelineno-0-1506" name="__codelineno-0-1506"></a><span class="sd">            [&#39;fid&#39;]</span>
+<a id="__codelineno-0-1507" name="__codelineno-0-1507"></a><span class="sd">            &gt;&gt;&gt; len(table.value) == len(fc)                                # doctest: +SKIP</span>
+<a id="__codelineno-0-1508" name="__codelineno-0-1508"></a><span class="sd">            True</span>
+<a id="__codelineno-0-1509" name="__codelineno-0-1509"></a>
+<a id="__codelineno-0-1510" name="__codelineno-0-1510"></a><span class="sd">            ```</span>
+<a id="__codelineno-0-1511" name="__codelineno-0-1511"></a><span class="sd">        - ``linked=True`` returns a row-selectable table whose selection drives the map and back:</span>
+<a id="__codelineno-0-1512" name="__codelineno-0-1512"></a><span class="sd">            ```python</span>
+<a id="__codelineno-0-1513" name="__codelineno-0-1513"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
+<a id="__codelineno-0-1514" name="__codelineno-0-1514"></a><span class="sd">            &gt;&gt;&gt; m = InteractiveMap().points(fc)                           # doctest: +SKIP</span>
+<a id="__codelineno-0-1515" name="__codelineno-0-1515"></a><span class="sd">            &gt;&gt;&gt; table = m.attribute_table(fc, linked=True)                 # doctest: +SKIP</span>
+<a id="__codelineno-0-1516" name="__codelineno-0-1516"></a><span class="sd">            &gt;&gt;&gt; table.selection = [0, 2]        # selecting rows ...        # doctest: +SKIP</span>
+<a id="__codelineno-0-1517" name="__codelineno-0-1517"></a><span class="sd">            &gt;&gt;&gt; m._table_links[-1][1].index     # ... drives the stream     # doctest: +SKIP</span>
+<a id="__codelineno-0-1518" name="__codelineno-0-1518"></a><span class="sd">            [0, 2]</span>
+<a id="__codelineno-0-1519" name="__codelineno-0-1519"></a>
+<a id="__codelineno-0-1520" name="__codelineno-0-1520"></a><span class="sd">            ```</span>
+<a id="__codelineno-0-1521" name="__codelineno-0-1521"></a><span class="sd">    &quot;&quot;&quot;</span>
+<a id="__codelineno-0-1522" name="__codelineno-0-1522"></a>    <span class="n">pn</span> <span class="o">=</span> <span class="n">_require_panel</span><span class="p">()</span>
+<a id="__codelineno-0-1523" name="__codelineno-0-1523"></a>    <span class="n">pn</span><span class="o">.</span><span class="n">extension</span><span class="p">(</span><span class="s2">&quot;tabulator&quot;</span><span class="p">)</span>
+<a id="__codelineno-0-1524" name="__codelineno-0-1524"></a>    <span class="n">frame</span> <span class="o">=</span> <span class="n">features</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="n">features</span><span class="o">.</span><span class="n">geometry</span><span class="o">.</span><span class="n">name</span><span class="p">],</span> <span class="n">errors</span><span class="o">=</span><span class="s2">&quot;ignore&quot;</span><span class="p">)</span>
+<a id="__codelineno-0-1525" name="__codelineno-0-1525"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="n">linked</span><span class="p">:</span>
+<a id="__codelineno-0-1526" name="__codelineno-0-1526"></a>        <span class="k">return</span> <span class="n">pn</span><span class="o">.</span><span class="n">widgets</span><span class="o">.</span><span class="n">Tabulator</span><span class="p">(</span>
+<a id="__codelineno-0-1527" name="__codelineno-0-1527"></a>            <span class="n">frame</span><span class="p">,</span> <span class="n">disabled</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">pagination</span><span class="o">=</span><span class="s2">&quot;remote&quot;</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="mi">20</span>
+<a id="__codelineno-0-1528" name="__codelineno-0-1528"></a>        <span class="p">)</span>
+<a id="__codelineno-0-1529" name="__codelineno-0-1529"></a>    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_linked_attribute_table</span><span class="p">(</span><span class="n">frame</span><span class="p">,</span> <span class="n">source</span><span class="o">=</span><span class="n">source</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -21942,49 +21942,49 @@ call is safe everywhere. A pyramids-backed app must be <strong>served</strong>, 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/digitalearth/interactive/app/dashboard.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1444">1444</a></span>
-<span class="normal"><a href="#__codelineno-0-1445">1445</a></span>
-<span class="normal"><a href="#__codelineno-0-1446">1446</a></span>
-<span class="normal"><a href="#__codelineno-0-1447">1447</a></span>
-<span class="normal"><a href="#__codelineno-0-1448">1448</a></span>
-<span class="normal"><a href="#__codelineno-0-1449">1449</a></span>
-<span class="normal"><a href="#__codelineno-0-1450">1450</a></span>
-<span class="normal"><a href="#__codelineno-0-1451">1451</a></span>
-<span class="normal"><a href="#__codelineno-0-1452">1452</a></span>
-<span class="normal"><a href="#__codelineno-0-1453">1453</a></span>
-<span class="normal"><a href="#__codelineno-0-1454">1454</a></span>
-<span class="normal"><a href="#__codelineno-0-1455">1455</a></span>
-<span class="normal"><a href="#__codelineno-0-1456">1456</a></span>
-<span class="normal"><a href="#__codelineno-0-1457">1457</a></span>
-<span class="normal"><a href="#__codelineno-0-1458">1458</a></span>
-<span class="normal"><a href="#__codelineno-0-1459">1459</a></span>
-<span class="normal"><a href="#__codelineno-0-1460">1460</a></span>
-<span class="normal"><a href="#__codelineno-0-1461">1461</a></span>
-<span class="normal"><a href="#__codelineno-0-1462">1462</a></span>
-<span class="normal"><a href="#__codelineno-0-1463">1463</a></span>
-<span class="normal"><a href="#__codelineno-0-1464">1464</a></span>
-<span class="normal"><a href="#__codelineno-0-1465">1465</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-1444" name="__codelineno-0-1444"></a><span class="k">def</span><span class="w"> </span><span class="nf">share</span><span class="p">(</span>
-<a id="__codelineno-0-1445" name="__codelineno-0-1445"></a>    <span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">params</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;cmap&quot;</span><span class="p">,</span> <span class="s2">&quot;extent&quot;</span><span class="p">,</span> <span class="s2">&quot;time&quot;</span><span class="p">,</span> <span class="s2">&quot;basemap&quot;</span><span class="p">)</span>
-<a id="__codelineno-0-1446" name="__codelineno-0-1446"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
-<a id="__codelineno-0-1447" name="__codelineno-0-1447"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Sync the listed view parameters into the URL for a shareable, reproducible view (DI.13).</span>
-<a id="__codelineno-0-1448" name="__codelineno-0-1448"></a>
-<a id="__codelineno-0-1449" name="__codelineno-0-1449"></a><span class="sd">    Uses ``panel.state.location`` — available only under a running ``panel serve``. Off-server</span>
-<a id="__codelineno-0-1450" name="__codelineno-0-1450"></a><span class="sd">    (e.g. in a notebook or test) it returns the params it *would* sync rather than failing, so the</span>
-<a id="__codelineno-0-1451" name="__codelineno-0-1451"></a><span class="sd">    call is safe everywhere. A pyramids-backed app must be **served**, not exported to WASM/Pyodide</span>
-<a id="__codelineno-0-1452" name="__codelineno-0-1452"></a><span class="sd">    (no GDAL in the browser).</span>
-<a id="__codelineno-0-1453" name="__codelineno-0-1453"></a>
-<a id="__codelineno-0-1454" name="__codelineno-0-1454"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-1455" name="__codelineno-0-1455"></a><span class="sd">        params: The view parameters to serialise into the URL query string.</span>
-<a id="__codelineno-0-1456" name="__codelineno-0-1456"></a>
-<a id="__codelineno-0-1457" name="__codelineno-0-1457"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-1458" name="__codelineno-0-1458"></a><span class="sd">        The ``panel.io.location.Location`` it synced to, or the ``params`` tuple when off-server.</span>
-<a id="__codelineno-0-1459" name="__codelineno-0-1459"></a><span class="sd">    &quot;&quot;&quot;</span>
-<a id="__codelineno-0-1460" name="__codelineno-0-1460"></a>    <span class="n">pn</span> <span class="o">=</span> <span class="n">_require_panel</span><span class="p">()</span>
-<a id="__codelineno-0-1461" name="__codelineno-0-1461"></a>    <span class="n">location</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">pn</span><span class="o">.</span><span class="n">state</span><span class="p">,</span> <span class="s2">&quot;location&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-<a id="__codelineno-0-1462" name="__codelineno-0-1462"></a>    <span class="k">if</span> <span class="n">location</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># off-server (notebook/test) — nothing to bind to yet</span>
-<a id="__codelineno-0-1463" name="__codelineno-0-1463"></a>        <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
-<a id="__codelineno-0-1464" name="__codelineno-0-1464"></a>    <span class="n">location</span><span class="o">.</span><span class="n">sync</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">name</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">params</span><span class="p">})</span>
-<a id="__codelineno-0-1465" name="__codelineno-0-1465"></a>    <span class="k">return</span> <span class="n">location</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1637">1637</a></span>
+<span class="normal"><a href="#__codelineno-0-1638">1638</a></span>
+<span class="normal"><a href="#__codelineno-0-1639">1639</a></span>
+<span class="normal"><a href="#__codelineno-0-1640">1640</a></span>
+<span class="normal"><a href="#__codelineno-0-1641">1641</a></span>
+<span class="normal"><a href="#__codelineno-0-1642">1642</a></span>
+<span class="normal"><a href="#__codelineno-0-1643">1643</a></span>
+<span class="normal"><a href="#__codelineno-0-1644">1644</a></span>
+<span class="normal"><a href="#__codelineno-0-1645">1645</a></span>
+<span class="normal"><a href="#__codelineno-0-1646">1646</a></span>
+<span class="normal"><a href="#__codelineno-0-1647">1647</a></span>
+<span class="normal"><a href="#__codelineno-0-1648">1648</a></span>
+<span class="normal"><a href="#__codelineno-0-1649">1649</a></span>
+<span class="normal"><a href="#__codelineno-0-1650">1650</a></span>
+<span class="normal"><a href="#__codelineno-0-1651">1651</a></span>
+<span class="normal"><a href="#__codelineno-0-1652">1652</a></span>
+<span class="normal"><a href="#__codelineno-0-1653">1653</a></span>
+<span class="normal"><a href="#__codelineno-0-1654">1654</a></span>
+<span class="normal"><a href="#__codelineno-0-1655">1655</a></span>
+<span class="normal"><a href="#__codelineno-0-1656">1656</a></span>
+<span class="normal"><a href="#__codelineno-0-1657">1657</a></span>
+<span class="normal"><a href="#__codelineno-0-1658">1658</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-1637" name="__codelineno-0-1637"></a><span class="k">def</span><span class="w"> </span><span class="nf">share</span><span class="p">(</span>
+<a id="__codelineno-0-1638" name="__codelineno-0-1638"></a>    <span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">params</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;cmap&quot;</span><span class="p">,</span> <span class="s2">&quot;extent&quot;</span><span class="p">,</span> <span class="s2">&quot;time&quot;</span><span class="p">,</span> <span class="s2">&quot;basemap&quot;</span><span class="p">)</span>
+<a id="__codelineno-0-1639" name="__codelineno-0-1639"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<a id="__codelineno-0-1640" name="__codelineno-0-1640"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Sync the listed view parameters into the URL for a shareable, reproducible view (DI.13).</span>
+<a id="__codelineno-0-1641" name="__codelineno-0-1641"></a>
+<a id="__codelineno-0-1642" name="__codelineno-0-1642"></a><span class="sd">    Uses ``panel.state.location`` — available only under a running ``panel serve``. Off-server</span>
+<a id="__codelineno-0-1643" name="__codelineno-0-1643"></a><span class="sd">    (e.g. in a notebook or test) it returns the params it *would* sync rather than failing, so the</span>
+<a id="__codelineno-0-1644" name="__codelineno-0-1644"></a><span class="sd">    call is safe everywhere. A pyramids-backed app must be **served**, not exported to WASM/Pyodide</span>
+<a id="__codelineno-0-1645" name="__codelineno-0-1645"></a><span class="sd">    (no GDAL in the browser).</span>
+<a id="__codelineno-0-1646" name="__codelineno-0-1646"></a>
+<a id="__codelineno-0-1647" name="__codelineno-0-1647"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-1648" name="__codelineno-0-1648"></a><span class="sd">        params: The view parameters to serialise into the URL query string.</span>
+<a id="__codelineno-0-1649" name="__codelineno-0-1649"></a>
+<a id="__codelineno-0-1650" name="__codelineno-0-1650"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-1651" name="__codelineno-0-1651"></a><span class="sd">        The ``panel.io.location.Location`` it synced to, or the ``params`` tuple when off-server.</span>
+<a id="__codelineno-0-1652" name="__codelineno-0-1652"></a><span class="sd">    &quot;&quot;&quot;</span>
+<a id="__codelineno-0-1653" name="__codelineno-0-1653"></a>    <span class="n">pn</span> <span class="o">=</span> <span class="n">_require_panel</span><span class="p">()</span>
+<a id="__codelineno-0-1654" name="__codelineno-0-1654"></a>    <span class="n">location</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">pn</span><span class="o">.</span><span class="n">state</span><span class="p">,</span> <span class="s2">&quot;location&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+<a id="__codelineno-0-1655" name="__codelineno-0-1655"></a>    <span class="k">if</span> <span class="n">location</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># off-server (notebook/test) — nothing to bind to yet</span>
+<a id="__codelineno-0-1656" name="__codelineno-0-1656"></a>        <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+<a id="__codelineno-0-1657" name="__codelineno-0-1657"></a>    <span class="n">location</span><span class="o">.</span><span class="n">sync</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">name</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">params</span><span class="p">})</span>
+<a id="__codelineno-0-1658" name="__codelineno-0-1658"></a>    <span class="k">return</span> <span class="n">location</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -22164,11 +22164,7 @@ tiles in Web Mercator only).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/digitalearth/interactive/app/dashboard.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-334">334</a></span>
-<span class="normal"><a href="#__codelineno-0-335">335</a></span>
-<span class="normal"><a href="#__codelineno-0-336">336</a></span>
-<span class="normal"><a href="#__codelineno-0-337">337</a></span>
-<span class="normal"><a href="#__codelineno-0-338">338</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-338">338</a></span>
 <span class="normal"><a href="#__codelineno-0-339">339</a></span>
 <span class="normal"><a href="#__codelineno-0-340">340</a></span>
 <span class="normal"><a href="#__codelineno-0-341">341</a></span>
@@ -22235,78 +22231,82 @@ tiles in Web Mercator only).</p>
 <span class="normal"><a href="#__codelineno-0-402">402</a></span>
 <span class="normal"><a href="#__codelineno-0-403">403</a></span>
 <span class="normal"><a href="#__codelineno-0-404">404</a></span>
-<span class="normal"><a href="#__codelineno-0-405">405</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-334" name="__codelineno-0-334"></a><span class="k">def</span><span class="w"> </span><span class="nf">dashboard</span><span class="p">(</span>
-<a id="__codelineno-0-335" name="__codelineno-0-335"></a>    <span class="bp">self</span><span class="p">,</span>
-<a id="__codelineno-0-336" name="__codelineno-0-336"></a>    <span class="o">*</span><span class="p">,</span>
-<a id="__codelineno-0-337" name="__codelineno-0-337"></a>    <span class="n">widgets</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">_DEFAULT_DASHBOARD_WIDGETS</span><span class="p">,</span>
-<a id="__codelineno-0-338" name="__codelineno-0-338"></a>    <span class="n">sidebar</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-0-339" name="__codelineno-0-339"></a>    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-340" name="__codelineno-0-340"></a>    <span class="n">template</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-341" name="__codelineno-0-341"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
-<a id="__codelineno-0-342" name="__codelineno-0-342"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Wrap the map and reactive widgets into a Panel layout.</span>
-<a id="__codelineno-0-343" name="__codelineno-0-343"></a>
-<a id="__codelineno-0-344" name="__codelineno-0-344"></a><span class="sd">    The returned object is a ``panel.viewable.Viewable``: a sidebar (or inline row) of widgets</span>
-<a id="__codelineno-0-345" name="__codelineno-0-345"></a><span class="sd">    bound to the map&#39;s style, beside the live map. The widget set is a **declared vocabulary** (IN-9),</span>
-<a id="__codelineno-0-346" name="__codelineno-0-346"></a><span class="sd">    :data:`_DASHBOARD_WIDGETS` — ``&quot;cmap&quot;`` (colormap selector), ``&quot;alpha&quot;`` (opacity slider),</span>
-<a id="__codelineno-0-347" name="__codelineno-0-347"></a><span class="sd">    ``&quot;basemap&quot;`` (tile-provider selector, Web-Mercator-only) — so a name outside it is refused with a</span>
-<a id="__codelineno-0-348" name="__codelineno-0-348"></a><span class="sd">    did-you-mean rather than silently dropped, and a new widget is one entry, not another ``elif``.</span>
-<a id="__codelineno-0-349" name="__codelineno-0-349"></a>
-<a id="__codelineno-0-350" name="__codelineno-0-350"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-351" name="__codelineno-0-351"></a><span class="sd">        widgets: Which widgets to expose, in order.</span>
-<a id="__codelineno-0-352" name="__codelineno-0-352"></a><span class="sd">        sidebar: Lay widgets out in a left sidebar (``True``) or a top row (``False``). Ignored when</span>
-<a id="__codelineno-0-353" name="__codelineno-0-353"></a><span class="sd">            ``template`` is given — a template has its own sidebar.</span>
-<a id="__codelineno-0-354" name="__codelineno-0-354"></a><span class="sd">        title: Dashboard title (falls back to the map&#39;s ``title``).</span>
-<a id="__codelineno-0-355" name="__codelineno-0-355"></a><span class="sd">        template: A Panel template to host the app in (IN-9) — ``&quot;fast&quot;``, ``&quot;bootstrap&quot;``,</span>
-<a id="__codelineno-0-356" name="__codelineno-0-356"></a><span class="sd">            ``&quot;material&quot;`` or ``&quot;vanilla&quot;``. ``None`` (default) returns the plain row/column layout.</span>
-<a id="__codelineno-0-357" name="__codelineno-0-357"></a>
-<a id="__codelineno-0-358" name="__codelineno-0-358"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-359" name="__codelineno-0-359"></a><span class="sd">        A ``panel.viewable.Viewable`` hosting the map + widgets — a template instance when ``template``</span>
-<a id="__codelineno-0-360" name="__codelineno-0-360"></a><span class="sd">        is given, else the row/column layout.</span>
+<span class="normal"><a href="#__codelineno-0-405">405</a></span>
+<span class="normal"><a href="#__codelineno-0-406">406</a></span>
+<span class="normal"><a href="#__codelineno-0-407">407</a></span>
+<span class="normal"><a href="#__codelineno-0-408">408</a></span>
+<span class="normal"><a href="#__codelineno-0-409">409</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-338" name="__codelineno-0-338"></a><span class="k">def</span><span class="w"> </span><span class="nf">dashboard</span><span class="p">(</span>
+<a id="__codelineno-0-339" name="__codelineno-0-339"></a>    <span class="bp">self</span><span class="p">,</span>
+<a id="__codelineno-0-340" name="__codelineno-0-340"></a>    <span class="o">*</span><span class="p">,</span>
+<a id="__codelineno-0-341" name="__codelineno-0-341"></a>    <span class="n">widgets</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">_DEFAULT_DASHBOARD_WIDGETS</span><span class="p">,</span>
+<a id="__codelineno-0-342" name="__codelineno-0-342"></a>    <span class="n">sidebar</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-0-343" name="__codelineno-0-343"></a>    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-344" name="__codelineno-0-344"></a>    <span class="n">template</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-345" name="__codelineno-0-345"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<a id="__codelineno-0-346" name="__codelineno-0-346"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Wrap the map and reactive widgets into a Panel layout.</span>
+<a id="__codelineno-0-347" name="__codelineno-0-347"></a>
+<a id="__codelineno-0-348" name="__codelineno-0-348"></a><span class="sd">    The returned object is a ``panel.viewable.Viewable``: a sidebar (or inline row) of widgets</span>
+<a id="__codelineno-0-349" name="__codelineno-0-349"></a><span class="sd">    bound to the map&#39;s style, beside the live map. The widget set is a **declared vocabulary** (IN-9),</span>
+<a id="__codelineno-0-350" name="__codelineno-0-350"></a><span class="sd">    :data:`_DASHBOARD_WIDGETS` — ``&quot;cmap&quot;`` (colormap selector), ``&quot;alpha&quot;`` (opacity slider),</span>
+<a id="__codelineno-0-351" name="__codelineno-0-351"></a><span class="sd">    ``&quot;basemap&quot;`` (tile-provider selector, Web-Mercator-only) — so a name outside it is refused with a</span>
+<a id="__codelineno-0-352" name="__codelineno-0-352"></a><span class="sd">    did-you-mean rather than silently dropped, and a new widget is one entry, not another ``elif``.</span>
+<a id="__codelineno-0-353" name="__codelineno-0-353"></a>
+<a id="__codelineno-0-354" name="__codelineno-0-354"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-355" name="__codelineno-0-355"></a><span class="sd">        widgets: Which widgets to expose, in order.</span>
+<a id="__codelineno-0-356" name="__codelineno-0-356"></a><span class="sd">        sidebar: Lay widgets out in a left sidebar (``True``) or a top row (``False``). Ignored when</span>
+<a id="__codelineno-0-357" name="__codelineno-0-357"></a><span class="sd">            ``template`` is given — a template has its own sidebar.</span>
+<a id="__codelineno-0-358" name="__codelineno-0-358"></a><span class="sd">        title: Dashboard title (falls back to the map&#39;s ``title``).</span>
+<a id="__codelineno-0-359" name="__codelineno-0-359"></a><span class="sd">        template: A Panel template to host the app in (IN-9) — ``&quot;fast&quot;``, ``&quot;bootstrap&quot;``,</span>
+<a id="__codelineno-0-360" name="__codelineno-0-360"></a><span class="sd">            ``&quot;material&quot;`` or ``&quot;vanilla&quot;``. ``None`` (default) returns the plain row/column layout.</span>
 <a id="__codelineno-0-361" name="__codelineno-0-361"></a>
-<a id="__codelineno-0-362" name="__codelineno-0-362"></a><span class="sd">    Raises:</span>
-<a id="__codelineno-0-363" name="__codelineno-0-363"></a><span class="sd">        ValueError: for an unknown widget name (with a did-you-mean), an unknown ``template`` name, or</span>
-<a id="__codelineno-0-364" name="__codelineno-0-364"></a><span class="sd">            when ``&quot;basemap&quot;`` is requested on a map whose display CRS is not EPSG:3857 (Bokeh renders</span>
-<a id="__codelineno-0-365" name="__codelineno-0-365"></a><span class="sd">            tiles in Web Mercator only).</span>
-<a id="__codelineno-0-366" name="__codelineno-0-366"></a>
-<a id="__codelineno-0-367" name="__codelineno-0-367"></a><span class="sd">    Examples:</span>
-<a id="__codelineno-0-368" name="__codelineno-0-368"></a><span class="sd">        - Build a dashboard with colormap + opacity controls:</span>
-<a id="__codelineno-0-369" name="__codelineno-0-369"></a><span class="sd">            ```python</span>
-<a id="__codelineno-0-370" name="__codelineno-0-370"></a><span class="sd">            &gt;&gt;&gt; from pyramids.dataset import Dataset                       # doctest: +SKIP</span>
-<a id="__codelineno-0-371" name="__codelineno-0-371"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
-<a id="__codelineno-0-372" name="__codelineno-0-372"></a><span class="sd">            &gt;&gt;&gt; dem = Dataset.read_file(&quot;examples/data/acc4000.tif&quot;)       # doctest: +SKIP</span>
-<a id="__codelineno-0-373" name="__codelineno-0-373"></a><span class="sd">            &gt;&gt;&gt; app = InteractiveMap().field(dem).dashboard(widgets=(&quot;cmap&quot;, &quot;alpha&quot;))  # doctest: +SKIP</span>
-<a id="__codelineno-0-374" name="__codelineno-0-374"></a><span class="sd">            &gt;&gt;&gt; sorted({w.name for w in app.select()} &amp; {&quot;Colormap&quot;, &quot;Opacity&quot;})  # doctest: +SKIP</span>
-<a id="__codelineno-0-375" name="__codelineno-0-375"></a><span class="sd">            [&#39;Colormap&#39;, &#39;Opacity&#39;]</span>
-<a id="__codelineno-0-376" name="__codelineno-0-376"></a>
-<a id="__codelineno-0-377" name="__codelineno-0-377"></a><span class="sd">            ```</span>
-<a id="__codelineno-0-378" name="__codelineno-0-378"></a><span class="sd">    &quot;&quot;&quot;</span>
-<a id="__codelineno-0-379" name="__codelineno-0-379"></a>    <span class="n">pn</span> <span class="o">=</span> <span class="n">_require_panel</span><span class="p">()</span>
-<a id="__codelineno-0-380" name="__codelineno-0-380"></a>    <span class="n">controls</span><span class="p">,</span> <span class="n">bindings</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_widgets</span><span class="p">(</span><span class="n">pn</span><span class="p">,</span> <span class="n">widgets</span><span class="p">)</span>
-<a id="__codelineno-0-381" name="__codelineno-0-381"></a>
-<a id="__codelineno-0-382" name="__codelineno-0-382"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">_view</span><span class="p">(</span><span class="o">**</span><span class="n">values</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
-<a id="__codelineno-0-383" name="__codelineno-0-383"></a>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_render_with_overrides</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
-<a id="__codelineno-0-384" name="__codelineno-0-384"></a>
-<a id="__codelineno-0-385" name="__codelineno-0-385"></a>    <span class="n">view</span> <span class="o">=</span> <span class="n">pn</span><span class="o">.</span><span class="n">bind</span><span class="p">(</span><span class="n">_view</span><span class="p">,</span> <span class="o">**</span><span class="n">bindings</span><span class="p">)</span>
-<a id="__codelineno-0-386" name="__codelineno-0-386"></a>    <span class="n">panel_map</span> <span class="o">=</span> <span class="n">pn</span><span class="o">.</span><span class="n">panel</span><span class="p">(</span><span class="n">view</span><span class="p">)</span>
-<a id="__codelineno-0-387" name="__codelineno-0-387"></a>    <span class="k">if</span> <span class="n">template</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-0-388" name="__codelineno-0-388"></a>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_templated</span><span class="p">(</span><span class="n">pn</span><span class="p">,</span> <span class="n">template</span><span class="p">,</span> <span class="n">controls</span><span class="p">,</span> <span class="n">panel_map</span><span class="p">,</span> <span class="n">title</span><span class="p">)</span>
-<a id="__codelineno-0-389" name="__codelineno-0-389"></a>    <span class="n">heading</span> <span class="o">=</span> <span class="p">(</span>
-<a id="__codelineno-0-390" name="__codelineno-0-390"></a>        <span class="n">pn</span><span class="o">.</span><span class="n">pane</span><span class="o">.</span><span class="n">Markdown</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;## </span><span class="si">{</span><span class="n">title</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="bp">self</span><span class="o">.</span><span class="n">title</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
-<a id="__codelineno-0-391" name="__codelineno-0-391"></a>        <span class="k">if</span> <span class="p">(</span><span class="n">title</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">title</span><span class="p">)</span>
-<a id="__codelineno-0-392" name="__codelineno-0-392"></a>        <span class="k">else</span> <span class="kc">None</span>
-<a id="__codelineno-0-393" name="__codelineno-0-393"></a>    <span class="p">)</span>
-<a id="__codelineno-0-394" name="__codelineno-0-394"></a>    <span class="n">controls_box</span> <span class="o">=</span> <span class="n">pn</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="o">*</span><span class="n">controls</span><span class="p">)</span> <span class="k">if</span> <span class="n">controls</span> <span class="k">else</span> <span class="kc">None</span>
-<a id="__codelineno-0-395" name="__codelineno-0-395"></a>    <span class="k">if</span> <span class="n">sidebar</span><span class="p">:</span>
-<a id="__codelineno-0-396" name="__codelineno-0-396"></a>        <span class="n">body</span> <span class="o">=</span> <span class="p">(</span>
-<a id="__codelineno-0-397" name="__codelineno-0-397"></a>            <span class="n">pn</span><span class="o">.</span><span class="n">Row</span><span class="p">(</span><span class="n">controls_box</span><span class="p">,</span> <span class="n">panel_map</span><span class="p">)</span> <span class="k">if</span> <span class="n">controls_box</span> <span class="k">else</span> <span class="n">pn</span><span class="o">.</span><span class="n">Row</span><span class="p">(</span><span class="n">panel_map</span><span class="p">)</span>
-<a id="__codelineno-0-398" name="__codelineno-0-398"></a>        <span class="p">)</span>
-<a id="__codelineno-0-399" name="__codelineno-0-399"></a>    <span class="k">else</span><span class="p">:</span>
+<a id="__codelineno-0-362" name="__codelineno-0-362"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-363" name="__codelineno-0-363"></a><span class="sd">        A ``panel.viewable.Viewable`` hosting the map + widgets — a template instance when ``template``</span>
+<a id="__codelineno-0-364" name="__codelineno-0-364"></a><span class="sd">        is given, else the row/column layout.</span>
+<a id="__codelineno-0-365" name="__codelineno-0-365"></a>
+<a id="__codelineno-0-366" name="__codelineno-0-366"></a><span class="sd">    Raises:</span>
+<a id="__codelineno-0-367" name="__codelineno-0-367"></a><span class="sd">        ValueError: for an unknown widget name (with a did-you-mean), an unknown ``template`` name, or</span>
+<a id="__codelineno-0-368" name="__codelineno-0-368"></a><span class="sd">            when ``&quot;basemap&quot;`` is requested on a map whose display CRS is not EPSG:3857 (Bokeh renders</span>
+<a id="__codelineno-0-369" name="__codelineno-0-369"></a><span class="sd">            tiles in Web Mercator only).</span>
+<a id="__codelineno-0-370" name="__codelineno-0-370"></a>
+<a id="__codelineno-0-371" name="__codelineno-0-371"></a><span class="sd">    Examples:</span>
+<a id="__codelineno-0-372" name="__codelineno-0-372"></a><span class="sd">        - Build a dashboard with colormap + opacity controls:</span>
+<a id="__codelineno-0-373" name="__codelineno-0-373"></a><span class="sd">            ```python</span>
+<a id="__codelineno-0-374" name="__codelineno-0-374"></a><span class="sd">            &gt;&gt;&gt; from pyramids.dataset import Dataset                       # doctest: +SKIP</span>
+<a id="__codelineno-0-375" name="__codelineno-0-375"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
+<a id="__codelineno-0-376" name="__codelineno-0-376"></a><span class="sd">            &gt;&gt;&gt; dem = Dataset.read_file(&quot;examples/data/acc4000.tif&quot;)       # doctest: +SKIP</span>
+<a id="__codelineno-0-377" name="__codelineno-0-377"></a><span class="sd">            &gt;&gt;&gt; app = InteractiveMap().field(dem).dashboard(widgets=(&quot;cmap&quot;, &quot;alpha&quot;))  # doctest: +SKIP</span>
+<a id="__codelineno-0-378" name="__codelineno-0-378"></a><span class="sd">            &gt;&gt;&gt; sorted({w.name for w in app.select()} &amp; {&quot;Colormap&quot;, &quot;Opacity&quot;})  # doctest: +SKIP</span>
+<a id="__codelineno-0-379" name="__codelineno-0-379"></a><span class="sd">            [&#39;Colormap&#39;, &#39;Opacity&#39;]</span>
+<a id="__codelineno-0-380" name="__codelineno-0-380"></a>
+<a id="__codelineno-0-381" name="__codelineno-0-381"></a><span class="sd">            ```</span>
+<a id="__codelineno-0-382" name="__codelineno-0-382"></a><span class="sd">    &quot;&quot;&quot;</span>
+<a id="__codelineno-0-383" name="__codelineno-0-383"></a>    <span class="n">pn</span> <span class="o">=</span> <span class="n">_require_panel</span><span class="p">()</span>
+<a id="__codelineno-0-384" name="__codelineno-0-384"></a>    <span class="n">controls</span><span class="p">,</span> <span class="n">bindings</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_widgets</span><span class="p">(</span><span class="n">pn</span><span class="p">,</span> <span class="n">widgets</span><span class="p">)</span>
+<a id="__codelineno-0-385" name="__codelineno-0-385"></a>
+<a id="__codelineno-0-386" name="__codelineno-0-386"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">_view</span><span class="p">(</span><span class="o">**</span><span class="n">values</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<a id="__codelineno-0-387" name="__codelineno-0-387"></a>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_render_with_overrides</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+<a id="__codelineno-0-388" name="__codelineno-0-388"></a>
+<a id="__codelineno-0-389" name="__codelineno-0-389"></a>    <span class="n">view</span> <span class="o">=</span> <span class="n">pn</span><span class="o">.</span><span class="n">bind</span><span class="p">(</span><span class="n">_view</span><span class="p">,</span> <span class="o">**</span><span class="n">bindings</span><span class="p">)</span>
+<a id="__codelineno-0-390" name="__codelineno-0-390"></a>    <span class="n">panel_map</span> <span class="o">=</span> <span class="n">pn</span><span class="o">.</span><span class="n">panel</span><span class="p">(</span><span class="n">view</span><span class="p">)</span>
+<a id="__codelineno-0-391" name="__codelineno-0-391"></a>    <span class="k">if</span> <span class="n">template</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-0-392" name="__codelineno-0-392"></a>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_templated</span><span class="p">(</span><span class="n">pn</span><span class="p">,</span> <span class="n">template</span><span class="p">,</span> <span class="n">controls</span><span class="p">,</span> <span class="n">panel_map</span><span class="p">,</span> <span class="n">title</span><span class="p">)</span>
+<a id="__codelineno-0-393" name="__codelineno-0-393"></a>    <span class="n">heading</span> <span class="o">=</span> <span class="p">(</span>
+<a id="__codelineno-0-394" name="__codelineno-0-394"></a>        <span class="n">pn</span><span class="o">.</span><span class="n">pane</span><span class="o">.</span><span class="n">Markdown</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;## </span><span class="si">{</span><span class="n">title</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="bp">self</span><span class="o">.</span><span class="n">title</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+<a id="__codelineno-0-395" name="__codelineno-0-395"></a>        <span class="k">if</span> <span class="p">(</span><span class="n">title</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">title</span><span class="p">)</span>
+<a id="__codelineno-0-396" name="__codelineno-0-396"></a>        <span class="k">else</span> <span class="kc">None</span>
+<a id="__codelineno-0-397" name="__codelineno-0-397"></a>    <span class="p">)</span>
+<a id="__codelineno-0-398" name="__codelineno-0-398"></a>    <span class="n">controls_box</span> <span class="o">=</span> <span class="n">pn</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="o">*</span><span class="n">controls</span><span class="p">)</span> <span class="k">if</span> <span class="n">controls</span> <span class="k">else</span> <span class="kc">None</span>
+<a id="__codelineno-0-399" name="__codelineno-0-399"></a>    <span class="k">if</span> <span class="n">sidebar</span><span class="p">:</span>
 <a id="__codelineno-0-400" name="__codelineno-0-400"></a>        <span class="n">body</span> <span class="o">=</span> <span class="p">(</span>
-<a id="__codelineno-0-401" name="__codelineno-0-401"></a>            <span class="n">pn</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="n">controls_box</span><span class="p">,</span> <span class="n">panel_map</span><span class="p">)</span>
-<a id="__codelineno-0-402" name="__codelineno-0-402"></a>            <span class="k">if</span> <span class="n">controls_box</span>
-<a id="__codelineno-0-403" name="__codelineno-0-403"></a>            <span class="k">else</span> <span class="n">pn</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="n">panel_map</span><span class="p">)</span>
-<a id="__codelineno-0-404" name="__codelineno-0-404"></a>        <span class="p">)</span>
-<a id="__codelineno-0-405" name="__codelineno-0-405"></a>    <span class="k">return</span> <span class="n">pn</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="n">heading</span><span class="p">,</span> <span class="n">body</span><span class="p">)</span> <span class="k">if</span> <span class="n">heading</span> <span class="k">else</span> <span class="n">body</span>
+<a id="__codelineno-0-401" name="__codelineno-0-401"></a>            <span class="n">pn</span><span class="o">.</span><span class="n">Row</span><span class="p">(</span><span class="n">controls_box</span><span class="p">,</span> <span class="n">panel_map</span><span class="p">)</span> <span class="k">if</span> <span class="n">controls_box</span> <span class="k">else</span> <span class="n">pn</span><span class="o">.</span><span class="n">Row</span><span class="p">(</span><span class="n">panel_map</span><span class="p">)</span>
+<a id="__codelineno-0-402" name="__codelineno-0-402"></a>        <span class="p">)</span>
+<a id="__codelineno-0-403" name="__codelineno-0-403"></a>    <span class="k">else</span><span class="p">:</span>
+<a id="__codelineno-0-404" name="__codelineno-0-404"></a>        <span class="n">body</span> <span class="o">=</span> <span class="p">(</span>
+<a id="__codelineno-0-405" name="__codelineno-0-405"></a>            <span class="n">pn</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="n">controls_box</span><span class="p">,</span> <span class="n">panel_map</span><span class="p">)</span>
+<a id="__codelineno-0-406" name="__codelineno-0-406"></a>            <span class="k">if</span> <span class="n">controls_box</span>
+<a id="__codelineno-0-407" name="__codelineno-0-407"></a>            <span class="k">else</span> <span class="n">pn</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="n">panel_map</span><span class="p">)</span>
+<a id="__codelineno-0-408" name="__codelineno-0-408"></a>        <span class="p">)</span>
+<a id="__codelineno-0-409" name="__codelineno-0-409"></a>    <span class="k">return</span> <span class="n">pn</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="n">heading</span><span class="p">,</span> <span class="n">body</span><span class="p">)</span> <span class="k">if</span> <span class="n">heading</span> <span class="k">else</span> <span class="n">body</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -22499,11 +22499,7 @@ no timer spins before a viewer connects), and each session's handle is kept on t
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/digitalearth/interactive/app/dashboard.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-752">752</a></span>
-<span class="normal"><a href="#__codelineno-0-753">753</a></span>
-<span class="normal"><a href="#__codelineno-0-754">754</a></span>
-<span class="normal"><a href="#__codelineno-0-755">755</a></span>
-<span class="normal"><a href="#__codelineno-0-756">756</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-756">756</a></span>
 <span class="normal"><a href="#__codelineno-0-757">757</a></span>
 <span class="normal"><a href="#__codelineno-0-758">758</a></span>
 <span class="normal"><a href="#__codelineno-0-759">759</a></span>
@@ -22559,67 +22555,71 @@ no timer spins before a viewer connects), and each session's handle is kept on t
 <span class="normal"><a href="#__codelineno-0-809">809</a></span>
 <span class="normal"><a href="#__codelineno-0-810">810</a></span>
 <span class="normal"><a href="#__codelineno-0-811">811</a></span>
-<span class="normal"><a href="#__codelineno-0-812">812</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-752" name="__codelineno-0-752"></a><span class="k">def</span><span class="w"> </span><span class="nf">serve</span><span class="p">(</span>
-<a id="__codelineno-0-753" name="__codelineno-0-753"></a>    <span class="bp">self</span><span class="p">,</span>
-<a id="__codelineno-0-754" name="__codelineno-0-754"></a>    <span class="o">*</span><span class="p">,</span>
-<a id="__codelineno-0-755" name="__codelineno-0-755"></a>    <span class="n">start</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-<a id="__codelineno-0-756" name="__codelineno-0-756"></a>    <span class="n">onload</span><span class="p">:</span> <span class="n">Callable</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-757" name="__codelineno-0-757"></a>    <span class="n">periodic</span><span class="p">:</span> <span class="n">Callable</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-758" name="__codelineno-0-758"></a>    <span class="n">period_ms</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1000</span><span class="p">,</span>
-<a id="__codelineno-0-759" name="__codelineno-0-759"></a>    <span class="n">threaded</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-0-760" name="__codelineno-0-760"></a>    <span class="n">num_procs</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
-<a id="__codelineno-0-761" name="__codelineno-0-761"></a>    <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-<a id="__codelineno-0-762" name="__codelineno-0-762"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
-<a id="__codelineno-0-763" name="__codelineno-0-763"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Deploy the dashboard: wire its per-session state, mark it servable, optionally launch it (IN-10).</span>
-<a id="__codelineno-0-764" name="__codelineno-0-764"></a>
-<a id="__codelineno-0-765" name="__codelineno-0-765"></a><span class="sd">    Previously this only called ``app.servable()``. Now the deployment is modelled and its session state</span>
-<a id="__codelineno-0-766" name="__codelineno-0-766"></a><span class="sd">    is wired through ``pn.state``: an ``onload`` hook runs per connecting session, and a ``periodic``</span>
-<a id="__codelineno-0-767" name="__codelineno-0-767"></a><span class="sd">    callback refreshes the view on a timer — the live half of IN-10, beside :meth:`export_plan`&#39;s export</span>
-<a id="__codelineno-0-768" name="__codelineno-0-768"></a><span class="sd">    half. With ``start=True`` it actually launches a ``pn.serve`` server (threaded) and returns it;</span>
-<a id="__codelineno-0-769" name="__codelineno-0-769"></a><span class="sd">    otherwise it marks the app servable (for ``panel serve app.py``) and returns the viewable.</span>
-<a id="__codelineno-0-770" name="__codelineno-0-770"></a>
-<a id="__codelineno-0-771" name="__codelineno-0-771"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-772" name="__codelineno-0-772"></a><span class="sd">        start: When ``True``, launch a ``pn.serve`` server now and return it; when ``False`` (default),</span>
-<a id="__codelineno-0-773" name="__codelineno-0-773"></a><span class="sd">            mark the app servable and return the viewable for ``panel serve``.</span>
-<a id="__codelineno-0-774" name="__codelineno-0-774"></a><span class="sd">        onload: A no-arg callable run once per session when a viewer connects, via ``pn.state.onload`` —</span>
-<a id="__codelineno-0-775" name="__codelineno-0-775"></a><span class="sd">            where per-session data (a user&#39;s AOI, a cached read) is initialised.</span>
-<a id="__codelineno-0-776" name="__codelineno-0-776"></a><span class="sd">        periodic: A no-arg callable run every ``period_ms`` via ``pn.state.add_periodic_callback`` —</span>
-<a id="__codelineno-0-777" name="__codelineno-0-777"></a><span class="sd">            a live data refresh. It is created per session when the session loads (not at call time, so</span>
-<a id="__codelineno-0-778" name="__codelineno-0-778"></a><span class="sd">            no timer spins before a viewer connects), and each session&#39;s handle is kept on the map so</span>
-<a id="__codelineno-0-779" name="__codelineno-0-779"></a><span class="sd">            ``close()`` can stop it.</span>
-<a id="__codelineno-0-780" name="__codelineno-0-780"></a><span class="sd">        period_ms: The period for ``periodic``, in milliseconds.</span>
-<a id="__codelineno-0-781" name="__codelineno-0-781"></a><span class="sd">        threaded: Passed to ``pn.serve`` when ``start=True``; also modelled in :meth:`serve_plan`.</span>
-<a id="__codelineno-0-782" name="__codelineno-0-782"></a><span class="sd">        num_procs: Passed to ``pn.serve`` when ``start=True``; also modelled in :meth:`serve_plan`.</span>
-<a id="__codelineno-0-783" name="__codelineno-0-783"></a><span class="sd">        **kwargs: Forwarded to :meth:`dashboard`.</span>
-<a id="__codelineno-0-784" name="__codelineno-0-784"></a>
-<a id="__codelineno-0-785" name="__codelineno-0-785"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-786" name="__codelineno-0-786"></a><span class="sd">        The running ``panel.io.server.Server`` when ``start=True``, else the servable</span>
-<a id="__codelineno-0-787" name="__codelineno-0-787"></a><span class="sd">        ``panel.viewable.Viewable``.</span>
-<a id="__codelineno-0-788" name="__codelineno-0-788"></a><span class="sd">    &quot;&quot;&quot;</span>
-<a id="__codelineno-0-789" name="__codelineno-0-789"></a>    <span class="n">pn</span> <span class="o">=</span> <span class="n">_require_panel</span><span class="p">()</span>
-<a id="__codelineno-0-790" name="__codelineno-0-790"></a>    <span class="n">app</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">dashboard</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
-<a id="__codelineno-0-791" name="__codelineno-0-791"></a>    <span class="c1"># Per-session state (IN-10), installed through a single `pn.state.onload` hook so it attaches **per</span>
-<a id="__codelineno-0-792" name="__codelineno-0-792"></a>    <span class="c1"># connecting session**, not once at call time (review R2-M1). `add_periodic_callback` starts its timer</span>
-<a id="__codelineno-0-793" name="__codelineno-0-793"></a>    <span class="c1"># the instant it is created, so creating it here would spin a live timer before any viewer exists and</span>
-<a id="__codelineno-0-794" name="__codelineno-0-794"></a>    <span class="c1"># register the hooks against whatever `curdoc` happened to be current; deferring both to onload makes</span>
-<a id="__codelineno-0-795" name="__codelineno-0-795"></a>    <span class="c1"># the per-session claim true and leaves `serve(start=False)` a pure &quot;mark servable&quot; until a session</span>
-<a id="__codelineno-0-796" name="__codelineno-0-796"></a>    <span class="c1"># loads. Each session&#39;s periodic handle is kept on the map so `close()` can stop it.</span>
-<a id="__codelineno-0-797" name="__codelineno-0-797"></a>    <span class="k">if</span> <span class="n">onload</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">periodic</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-0-798" name="__codelineno-0-798"></a>
-<a id="__codelineno-0-799" name="__codelineno-0-799"></a>        <span class="k">def</span><span class="w"> </span><span class="nf">_install_session_state</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-0-800" name="__codelineno-0-800"></a><span class="w">            </span><span class="sd">&quot;&quot;&quot;Run the caller&#39;s onload and start this session&#39;s periodic refresh, once per session.&quot;&quot;&quot;</span>
-<a id="__codelineno-0-801" name="__codelineno-0-801"></a>            <span class="k">if</span> <span class="n">onload</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-0-802" name="__codelineno-0-802"></a>                <span class="n">onload</span><span class="p">()</span>
-<a id="__codelineno-0-803" name="__codelineno-0-803"></a>            <span class="k">if</span> <span class="n">periodic</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-0-804" name="__codelineno-0-804"></a>                <span class="bp">self</span><span class="o">.</span><span class="n">_session_callbacks</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-<a id="__codelineno-0-805" name="__codelineno-0-805"></a>                    <span class="n">pn</span><span class="o">.</span><span class="n">state</span><span class="o">.</span><span class="n">add_periodic_callback</span><span class="p">(</span><span class="n">periodic</span><span class="p">,</span> <span class="n">period</span><span class="o">=</span><span class="n">period_ms</span><span class="p">)</span>
-<a id="__codelineno-0-806" name="__codelineno-0-806"></a>                <span class="p">)</span>
-<a id="__codelineno-0-807" name="__codelineno-0-807"></a>
-<a id="__codelineno-0-808" name="__codelineno-0-808"></a>        <span class="n">pn</span><span class="o">.</span><span class="n">state</span><span class="o">.</span><span class="n">onload</span><span class="p">(</span><span class="n">_install_session_state</span><span class="p">)</span>
-<a id="__codelineno-0-809" name="__codelineno-0-809"></a>    <span class="n">app</span><span class="o">.</span><span class="n">servable</span><span class="p">()</span>
-<a id="__codelineno-0-810" name="__codelineno-0-810"></a>    <span class="k">if</span> <span class="n">start</span><span class="p">:</span>
-<a id="__codelineno-0-811" name="__codelineno-0-811"></a>        <span class="k">return</span> <span class="n">pn</span><span class="o">.</span><span class="n">serve</span><span class="p">(</span><span class="n">app</span><span class="p">,</span> <span class="n">threaded</span><span class="o">=</span><span class="n">threaded</span><span class="p">,</span> <span class="n">num_procs</span><span class="o">=</span><span class="n">num_procs</span><span class="p">,</span> <span class="n">show</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<a id="__codelineno-0-812" name="__codelineno-0-812"></a>    <span class="k">return</span> <span class="n">app</span>
+<span class="normal"><a href="#__codelineno-0-812">812</a></span>
+<span class="normal"><a href="#__codelineno-0-813">813</a></span>
+<span class="normal"><a href="#__codelineno-0-814">814</a></span>
+<span class="normal"><a href="#__codelineno-0-815">815</a></span>
+<span class="normal"><a href="#__codelineno-0-816">816</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-756" name="__codelineno-0-756"></a><span class="k">def</span><span class="w"> </span><span class="nf">serve</span><span class="p">(</span>
+<a id="__codelineno-0-757" name="__codelineno-0-757"></a>    <span class="bp">self</span><span class="p">,</span>
+<a id="__codelineno-0-758" name="__codelineno-0-758"></a>    <span class="o">*</span><span class="p">,</span>
+<a id="__codelineno-0-759" name="__codelineno-0-759"></a>    <span class="n">start</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<a id="__codelineno-0-760" name="__codelineno-0-760"></a>    <span class="n">onload</span><span class="p">:</span> <span class="n">Callable</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-761" name="__codelineno-0-761"></a>    <span class="n">periodic</span><span class="p">:</span> <span class="n">Callable</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-762" name="__codelineno-0-762"></a>    <span class="n">period_ms</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1000</span><span class="p">,</span>
+<a id="__codelineno-0-763" name="__codelineno-0-763"></a>    <span class="n">threaded</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-0-764" name="__codelineno-0-764"></a>    <span class="n">num_procs</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
+<a id="__codelineno-0-765" name="__codelineno-0-765"></a>    <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+<a id="__codelineno-0-766" name="__codelineno-0-766"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<a id="__codelineno-0-767" name="__codelineno-0-767"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Deploy the dashboard: wire its per-session state, mark it servable, optionally launch it (IN-10).</span>
+<a id="__codelineno-0-768" name="__codelineno-0-768"></a>
+<a id="__codelineno-0-769" name="__codelineno-0-769"></a><span class="sd">    Previously this only called ``app.servable()``. Now the deployment is modelled and its session state</span>
+<a id="__codelineno-0-770" name="__codelineno-0-770"></a><span class="sd">    is wired through ``pn.state``: an ``onload`` hook runs per connecting session, and a ``periodic``</span>
+<a id="__codelineno-0-771" name="__codelineno-0-771"></a><span class="sd">    callback refreshes the view on a timer — the live half of IN-10, beside :meth:`export_plan`&#39;s export</span>
+<a id="__codelineno-0-772" name="__codelineno-0-772"></a><span class="sd">    half. With ``start=True`` it actually launches a ``pn.serve`` server (threaded) and returns it;</span>
+<a id="__codelineno-0-773" name="__codelineno-0-773"></a><span class="sd">    otherwise it marks the app servable (for ``panel serve app.py``) and returns the viewable.</span>
+<a id="__codelineno-0-774" name="__codelineno-0-774"></a>
+<a id="__codelineno-0-775" name="__codelineno-0-775"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-776" name="__codelineno-0-776"></a><span class="sd">        start: When ``True``, launch a ``pn.serve`` server now and return it; when ``False`` (default),</span>
+<a id="__codelineno-0-777" name="__codelineno-0-777"></a><span class="sd">            mark the app servable and return the viewable for ``panel serve``.</span>
+<a id="__codelineno-0-778" name="__codelineno-0-778"></a><span class="sd">        onload: A no-arg callable run once per session when a viewer connects, via ``pn.state.onload`` —</span>
+<a id="__codelineno-0-779" name="__codelineno-0-779"></a><span class="sd">            where per-session data (a user&#39;s AOI, a cached read) is initialised.</span>
+<a id="__codelineno-0-780" name="__codelineno-0-780"></a><span class="sd">        periodic: A no-arg callable run every ``period_ms`` via ``pn.state.add_periodic_callback`` —</span>
+<a id="__codelineno-0-781" name="__codelineno-0-781"></a><span class="sd">            a live data refresh. It is created per session when the session loads (not at call time, so</span>
+<a id="__codelineno-0-782" name="__codelineno-0-782"></a><span class="sd">            no timer spins before a viewer connects), and each session&#39;s handle is kept on the map so</span>
+<a id="__codelineno-0-783" name="__codelineno-0-783"></a><span class="sd">            ``close()`` can stop it.</span>
+<a id="__codelineno-0-784" name="__codelineno-0-784"></a><span class="sd">        period_ms: The period for ``periodic``, in milliseconds.</span>
+<a id="__codelineno-0-785" name="__codelineno-0-785"></a><span class="sd">        threaded: Passed to ``pn.serve`` when ``start=True``; also modelled in :meth:`serve_plan`.</span>
+<a id="__codelineno-0-786" name="__codelineno-0-786"></a><span class="sd">        num_procs: Passed to ``pn.serve`` when ``start=True``; also modelled in :meth:`serve_plan`.</span>
+<a id="__codelineno-0-787" name="__codelineno-0-787"></a><span class="sd">        **kwargs: Forwarded to :meth:`dashboard`.</span>
+<a id="__codelineno-0-788" name="__codelineno-0-788"></a>
+<a id="__codelineno-0-789" name="__codelineno-0-789"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-790" name="__codelineno-0-790"></a><span class="sd">        The running ``panel.io.server.Server`` when ``start=True``, else the servable</span>
+<a id="__codelineno-0-791" name="__codelineno-0-791"></a><span class="sd">        ``panel.viewable.Viewable``.</span>
+<a id="__codelineno-0-792" name="__codelineno-0-792"></a><span class="sd">    &quot;&quot;&quot;</span>
+<a id="__codelineno-0-793" name="__codelineno-0-793"></a>    <span class="n">pn</span> <span class="o">=</span> <span class="n">_require_panel</span><span class="p">()</span>
+<a id="__codelineno-0-794" name="__codelineno-0-794"></a>    <span class="n">app</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">dashboard</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+<a id="__codelineno-0-795" name="__codelineno-0-795"></a>    <span class="c1"># Per-session state (IN-10), installed through a single `pn.state.onload` hook so it attaches **per</span>
+<a id="__codelineno-0-796" name="__codelineno-0-796"></a>    <span class="c1"># connecting session**, not once at call time (review R2-M1). `add_periodic_callback` starts its timer</span>
+<a id="__codelineno-0-797" name="__codelineno-0-797"></a>    <span class="c1"># the instant it is created, so creating it here would spin a live timer before any viewer exists and</span>
+<a id="__codelineno-0-798" name="__codelineno-0-798"></a>    <span class="c1"># register the hooks against whatever `curdoc` happened to be current; deferring both to onload makes</span>
+<a id="__codelineno-0-799" name="__codelineno-0-799"></a>    <span class="c1"># the per-session claim true and leaves `serve(start=False)` a pure &quot;mark servable&quot; until a session</span>
+<a id="__codelineno-0-800" name="__codelineno-0-800"></a>    <span class="c1"># loads. Each session&#39;s periodic handle is kept on the map so `close()` can stop it.</span>
+<a id="__codelineno-0-801" name="__codelineno-0-801"></a>    <span class="k">if</span> <span class="n">onload</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">periodic</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-0-802" name="__codelineno-0-802"></a>
+<a id="__codelineno-0-803" name="__codelineno-0-803"></a>        <span class="k">def</span><span class="w"> </span><span class="nf">_install_session_state</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-0-804" name="__codelineno-0-804"></a><span class="w">            </span><span class="sd">&quot;&quot;&quot;Run the caller&#39;s onload and start this session&#39;s periodic refresh, once per session.&quot;&quot;&quot;</span>
+<a id="__codelineno-0-805" name="__codelineno-0-805"></a>            <span class="k">if</span> <span class="n">onload</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-0-806" name="__codelineno-0-806"></a>                <span class="n">onload</span><span class="p">()</span>
+<a id="__codelineno-0-807" name="__codelineno-0-807"></a>            <span class="k">if</span> <span class="n">periodic</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-0-808" name="__codelineno-0-808"></a>                <span class="bp">self</span><span class="o">.</span><span class="n">_session_callbacks</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+<a id="__codelineno-0-809" name="__codelineno-0-809"></a>                    <span class="n">pn</span><span class="o">.</span><span class="n">state</span><span class="o">.</span><span class="n">add_periodic_callback</span><span class="p">(</span><span class="n">periodic</span><span class="p">,</span> <span class="n">period</span><span class="o">=</span><span class="n">period_ms</span><span class="p">)</span>
+<a id="__codelineno-0-810" name="__codelineno-0-810"></a>                <span class="p">)</span>
+<a id="__codelineno-0-811" name="__codelineno-0-811"></a>
+<a id="__codelineno-0-812" name="__codelineno-0-812"></a>        <span class="n">pn</span><span class="o">.</span><span class="n">state</span><span class="o">.</span><span class="n">onload</span><span class="p">(</span><span class="n">_install_session_state</span><span class="p">)</span>
+<a id="__codelineno-0-813" name="__codelineno-0-813"></a>    <span class="n">app</span><span class="o">.</span><span class="n">servable</span><span class="p">()</span>
+<a id="__codelineno-0-814" name="__codelineno-0-814"></a>    <span class="k">if</span> <span class="n">start</span><span class="p">:</span>
+<a id="__codelineno-0-815" name="__codelineno-0-815"></a>        <span class="k">return</span> <span class="n">pn</span><span class="o">.</span><span class="n">serve</span><span class="p">(</span><span class="n">app</span><span class="p">,</span> <span class="n">threaded</span><span class="o">=</span><span class="n">threaded</span><span class="p">,</span> <span class="n">num_procs</span><span class="o">=</span><span class="n">num_procs</span><span class="p">,</span> <span class="n">show</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<a id="__codelineno-0-816" name="__codelineno-0-816"></a>    <span class="k">return</span> <span class="n">app</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -22748,11 +22748,7 @@ snapshot (<code>False</code>).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/digitalearth/interactive/app/dashboard.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-814">814</a></span>
-<span class="normal"><a href="#__codelineno-0-815">815</a></span>
-<span class="normal"><a href="#__codelineno-0-816">816</a></span>
-<span class="normal"><a href="#__codelineno-0-817">817</a></span>
-<span class="normal"><a href="#__codelineno-0-818">818</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-818">818</a></span>
 <span class="normal"><a href="#__codelineno-0-819">819</a></span>
 <span class="normal"><a href="#__codelineno-0-820">820</a></span>
 <span class="normal"><a href="#__codelineno-0-821">821</a></span>
@@ -22789,48 +22785,52 @@ snapshot (<code>False</code>).</p>
 <span class="normal"><a href="#__codelineno-0-852">852</a></span>
 <span class="normal"><a href="#__codelineno-0-853">853</a></span>
 <span class="normal"><a href="#__codelineno-0-854">854</a></span>
-<span class="normal"><a href="#__codelineno-0-855">855</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-814" name="__codelineno-0-814"></a><span class="k">def</span><span class="w"> </span><span class="nf">save_app</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">embed</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
-<a id="__codelineno-0-815" name="__codelineno-0-815"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Export the dashboard to a standalone HTML file (no server).</span>
-<a id="__codelineno-0-816" name="__codelineno-0-816"></a>
-<a id="__codelineno-0-817" name="__codelineno-0-817"></a><span class="sd">    Panel&#39;s ``embed`` bakes the discrete widget states into the page, so the exported file is</span>
-<a id="__codelineno-0-818" name="__codelineno-0-818"></a><span class="sd">    interactive offline within Panel&#39;s combinatorial limits (a few discrete widgets; continuous</span>
-<a id="__codelineno-0-819" name="__codelineno-0-819"></a><span class="sd">    sliders are sampled). A live, unrestricted app must be served, not exported — and a</span>
-<a id="__codelineno-0-820" name="__codelineno-0-820"></a><span class="sd">    pyramids-backed app cannot run in WASM/Pyodide (no GDAL in the browser).</span>
-<a id="__codelineno-0-821" name="__codelineno-0-821"></a>
-<a id="__codelineno-0-822" name="__codelineno-0-822"></a><span class="sd">    Before writing, the export is modelled with :meth:`export_plan` (IN-10): if ``embed`` would bake more</span>
-<a id="__codelineno-0-823" name="__codelineno-0-823"></a><span class="sd">    states than the cap, the oversize is logged with the per-widget breakdown — so a truncated file is</span>
-<a id="__codelineno-0-824" name="__codelineno-0-824"></a><span class="sd">    explained rather than discovered. :meth:`export_plan` lets a caller check this before calling here.</span>
+<span class="normal"><a href="#__codelineno-0-855">855</a></span>
+<span class="normal"><a href="#__codelineno-0-856">856</a></span>
+<span class="normal"><a href="#__codelineno-0-857">857</a></span>
+<span class="normal"><a href="#__codelineno-0-858">858</a></span>
+<span class="normal"><a href="#__codelineno-0-859">859</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-818" name="__codelineno-0-818"></a><span class="k">def</span><span class="w"> </span><span class="nf">save_app</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">embed</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
+<a id="__codelineno-0-819" name="__codelineno-0-819"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Export the dashboard to a standalone HTML file (no server).</span>
+<a id="__codelineno-0-820" name="__codelineno-0-820"></a>
+<a id="__codelineno-0-821" name="__codelineno-0-821"></a><span class="sd">    Panel&#39;s ``embed`` bakes the discrete widget states into the page, so the exported file is</span>
+<a id="__codelineno-0-822" name="__codelineno-0-822"></a><span class="sd">    interactive offline within Panel&#39;s combinatorial limits (a few discrete widgets; continuous</span>
+<a id="__codelineno-0-823" name="__codelineno-0-823"></a><span class="sd">    sliders are sampled). A live, unrestricted app must be served, not exported — and a</span>
+<a id="__codelineno-0-824" name="__codelineno-0-824"></a><span class="sd">    pyramids-backed app cannot run in WASM/Pyodide (no GDAL in the browser).</span>
 <a id="__codelineno-0-825" name="__codelineno-0-825"></a>
-<a id="__codelineno-0-826" name="__codelineno-0-826"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-827" name="__codelineno-0-827"></a><span class="sd">        path: Destination ``.html`` file (``str`` or ``pathlib.Path``).</span>
-<a id="__codelineno-0-828" name="__codelineno-0-828"></a><span class="sd">        embed: Bake widget states for offline interactivity (``True``) or export a static</span>
-<a id="__codelineno-0-829" name="__codelineno-0-829"></a><span class="sd">            snapshot (``False``).</span>
-<a id="__codelineno-0-830" name="__codelineno-0-830"></a><span class="sd">        **kwargs: Forwarded to :meth:`dashboard`.</span>
-<a id="__codelineno-0-831" name="__codelineno-0-831"></a>
-<a id="__codelineno-0-832" name="__codelineno-0-832"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-833" name="__codelineno-0-833"></a><span class="sd">        pathlib.Path: the file written, matching the tier&#39;s ``save``/``save_animation`` (#248).</span>
-<a id="__codelineno-0-834" name="__codelineno-0-834"></a>
-<a id="__codelineno-0-835" name="__codelineno-0-835"></a><span class="sd">    Examples:</span>
-<a id="__codelineno-0-836" name="__codelineno-0-836"></a><span class="sd">        - Export an offline, self-contained dashboard page:</span>
-<a id="__codelineno-0-837" name="__codelineno-0-837"></a><span class="sd">            ```python</span>
-<a id="__codelineno-0-838" name="__codelineno-0-838"></a><span class="sd">            &gt;&gt;&gt; from pyramids.dataset import Dataset                       # doctest: +SKIP</span>
-<a id="__codelineno-0-839" name="__codelineno-0-839"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
-<a id="__codelineno-0-840" name="__codelineno-0-840"></a><span class="sd">            &gt;&gt;&gt; dem = Dataset.read_file(&quot;examples/data/acc4000.tif&quot;)       # doctest: +SKIP</span>
-<a id="__codelineno-0-841" name="__codelineno-0-841"></a><span class="sd">            &gt;&gt;&gt; InteractiveMap().field(dem).save_app(&quot;app.html&quot;).name     # doctest: +SKIP</span>
-<a id="__codelineno-0-842" name="__codelineno-0-842"></a><span class="sd">            &#39;app.html&#39;</span>
-<a id="__codelineno-0-843" name="__codelineno-0-843"></a>
-<a id="__codelineno-0-844" name="__codelineno-0-844"></a><span class="sd">            ```</span>
-<a id="__codelineno-0-845" name="__codelineno-0-845"></a><span class="sd">    &quot;&quot;&quot;</span>
-<a id="__codelineno-0-846" name="__codelineno-0-846"></a>    <span class="k">if</span> <span class="n">embed</span><span class="p">:</span>
-<a id="__codelineno-0-847" name="__codelineno-0-847"></a>        <span class="n">widgets</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;widgets&quot;</span><span class="p">,</span> <span class="n">_DEFAULT_DASHBOARD_WIDGETS</span><span class="p">)</span>
-<a id="__codelineno-0-848" name="__codelineno-0-848"></a>        <span class="n">plan</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">export_plan</span><span class="p">(</span><span class="n">widgets</span><span class="o">=</span><span class="n">widgets</span><span class="p">)</span>
-<a id="__codelineno-0-849" name="__codelineno-0-849"></a>        <span class="k">if</span> <span class="n">plan</span><span class="o">.</span><span class="n">warning</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-0-850" name="__codelineno-0-850"></a>            <span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span>
-<a id="__codelineno-0-851" name="__codelineno-0-851"></a>
-<a id="__codelineno-0-852" name="__codelineno-0-852"></a>            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="n">plan</span><span class="o">.</span><span class="n">warning</span><span class="p">)</span>
-<a id="__codelineno-0-853" name="__codelineno-0-853"></a>    <span class="n">app</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">dashboard</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
-<a id="__codelineno-0-854" name="__codelineno-0-854"></a>    <span class="n">app</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">embed</span><span class="o">=</span><span class="n">embed</span><span class="p">)</span>
-<a id="__codelineno-0-855" name="__codelineno-0-855"></a>    <span class="k">return</span> <span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
+<a id="__codelineno-0-826" name="__codelineno-0-826"></a><span class="sd">    Before writing, the export is modelled with :meth:`export_plan` (IN-10): if ``embed`` would bake more</span>
+<a id="__codelineno-0-827" name="__codelineno-0-827"></a><span class="sd">    states than the cap, the oversize is logged with the per-widget breakdown — so a truncated file is</span>
+<a id="__codelineno-0-828" name="__codelineno-0-828"></a><span class="sd">    explained rather than discovered. :meth:`export_plan` lets a caller check this before calling here.</span>
+<a id="__codelineno-0-829" name="__codelineno-0-829"></a>
+<a id="__codelineno-0-830" name="__codelineno-0-830"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-831" name="__codelineno-0-831"></a><span class="sd">        path: Destination ``.html`` file (``str`` or ``pathlib.Path``).</span>
+<a id="__codelineno-0-832" name="__codelineno-0-832"></a><span class="sd">        embed: Bake widget states for offline interactivity (``True``) or export a static</span>
+<a id="__codelineno-0-833" name="__codelineno-0-833"></a><span class="sd">            snapshot (``False``).</span>
+<a id="__codelineno-0-834" name="__codelineno-0-834"></a><span class="sd">        **kwargs: Forwarded to :meth:`dashboard`.</span>
+<a id="__codelineno-0-835" name="__codelineno-0-835"></a>
+<a id="__codelineno-0-836" name="__codelineno-0-836"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-837" name="__codelineno-0-837"></a><span class="sd">        pathlib.Path: the file written, matching the tier&#39;s ``save``/``save_animation`` (#248).</span>
+<a id="__codelineno-0-838" name="__codelineno-0-838"></a>
+<a id="__codelineno-0-839" name="__codelineno-0-839"></a><span class="sd">    Examples:</span>
+<a id="__codelineno-0-840" name="__codelineno-0-840"></a><span class="sd">        - Export an offline, self-contained dashboard page:</span>
+<a id="__codelineno-0-841" name="__codelineno-0-841"></a><span class="sd">            ```python</span>
+<a id="__codelineno-0-842" name="__codelineno-0-842"></a><span class="sd">            &gt;&gt;&gt; from pyramids.dataset import Dataset                       # doctest: +SKIP</span>
+<a id="__codelineno-0-843" name="__codelineno-0-843"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.interactive import InteractiveMap        # doctest: +SKIP</span>
+<a id="__codelineno-0-844" name="__codelineno-0-844"></a><span class="sd">            &gt;&gt;&gt; dem = Dataset.read_file(&quot;examples/data/acc4000.tif&quot;)       # doctest: +SKIP</span>
+<a id="__codelineno-0-845" name="__codelineno-0-845"></a><span class="sd">            &gt;&gt;&gt; InteractiveMap().field(dem).save_app(&quot;app.html&quot;).name     # doctest: +SKIP</span>
+<a id="__codelineno-0-846" name="__codelineno-0-846"></a><span class="sd">            &#39;app.html&#39;</span>
+<a id="__codelineno-0-847" name="__codelineno-0-847"></a>
+<a id="__codelineno-0-848" name="__codelineno-0-848"></a><span class="sd">            ```</span>
+<a id="__codelineno-0-849" name="__codelineno-0-849"></a><span class="sd">    &quot;&quot;&quot;</span>
+<a id="__codelineno-0-850" name="__codelineno-0-850"></a>    <span class="k">if</span> <span class="n">embed</span><span class="p">:</span>
+<a id="__codelineno-0-851" name="__codelineno-0-851"></a>        <span class="n">widgets</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;widgets&quot;</span><span class="p">,</span> <span class="n">_DEFAULT_DASHBOARD_WIDGETS</span><span class="p">)</span>
+<a id="__codelineno-0-852" name="__codelineno-0-852"></a>        <span class="n">plan</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">export_plan</span><span class="p">(</span><span class="n">widgets</span><span class="o">=</span><span class="n">widgets</span><span class="p">)</span>
+<a id="__codelineno-0-853" name="__codelineno-0-853"></a>        <span class="k">if</span> <span class="n">plan</span><span class="o">.</span><span class="n">warning</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-0-854" name="__codelineno-0-854"></a>            <span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span>
+<a id="__codelineno-0-855" name="__codelineno-0-855"></a>
+<a id="__codelineno-0-856" name="__codelineno-0-856"></a>            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="n">plan</span><span class="o">.</span><span class="n">warning</span><span class="p">)</span>
+<a id="__codelineno-0-857" name="__codelineno-0-857"></a>    <span class="n">app</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">dashboard</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+<a id="__codelineno-0-858" name="__codelineno-0-858"></a>    <span class="n">app</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">embed</span><span class="o">=</span><span class="n">embed</span><span class="p">)</span>
+<a id="__codelineno-0-859" name="__codelineno-0-859"></a>    <span class="k">return</span> <span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
