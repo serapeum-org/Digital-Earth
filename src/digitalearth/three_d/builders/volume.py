@@ -394,7 +394,8 @@ class VolumeMixin(_MixinBase):
             the slice is empty) and the scene is not ``strict``.
 
         Raises:
-            ValueError: when ``line`` is coordinates but not at least two points of ``(x, y)``.
+            ValueError: when the transect — whether coordinates or a ``FeatureCollection`` geometry — has
+                fewer than two points of ``(x, y)``.
 
         Examples:
             - Slice a Gaussian blob along a straight transect:
@@ -441,7 +442,8 @@ def _transect_coords(line: Any, line_crs: Any) -> tuple[np.ndarray, Any]:
         else a collection's own CRS, else ``None``).
 
     Raises:
-        ValueError: when coordinates are not at least two points of ``(x, y)``.
+        ValueError: when the resolved coordinates (from either input shape) are not at least two points of
+            ``(x, y)``.
     """
     if hasattr(line, "geometry") and hasattr(line, "crs"):
         # A pyramids FeatureCollection: take its first geometry's coordinates and (unless overridden) its CRS.
