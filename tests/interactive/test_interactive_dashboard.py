@@ -998,7 +998,8 @@ class TestNotificationsAndLoading:
 
     def test_notify_posts_a_notification(self, m):
         note = m.notify("done", kind="success", duration=0)
-        assert note is not None and type(note).__name__ == "Notification"
+        assert note is not None
+        assert type(note).__name__ == "Notification"
 
     def test_notify_rejects_unknown_kind(self, m):
         with pytest.raises(ValueError, match="kind"):
