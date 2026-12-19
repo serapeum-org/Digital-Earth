@@ -28,8 +28,24 @@ from digitalearth.interactive.core.base import (
 )
 
 #: Datashader reduction names accepted as ``aggregator=`` strings. ``count`` needs no column; the rest
-#: aggregate the ``column=`` argument; ``count_cat`` blends per-category counts (DI.2a).
-_AGGREGATORS = ("count", "any", "sum", "mean", "min", "max", "std", "var", "count_cat")
+#: aggregate the ``column=`` argument; ``first``/``last`` keep the first/last value landing in each cell;
+#: ``count_cat`` blends per-category counts (DI.2a). Deliberately excluded: ``mode`` (Datashader implements
+#: it only for rasters — it raises ``NotImplementedError`` for the point aggregation this path feeds), and
+#: the top-N variants (``first_n``/``last_n``/``max_n``/``min_n``, which need an ``n=`` argument and return a
+#: stacked extra dimension this thin wrapper does not render).
+_AGGREGATORS = (
+    "count",
+    "any",
+    "sum",
+    "mean",
+    "min",
+    "max",
+    "std",
+    "var",
+    "first",
+    "last",
+    "count_cat",
+)
 
 
 def _reject_invalid_span(clim: Any, cnorm: Any, color_key: Any, method: str) -> None:
