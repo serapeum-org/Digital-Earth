@@ -89,6 +89,40 @@ class TestGlobeBaseImagery:
             "base sphere has no texture coords"
         )
 
+    def test_texture_coordinates_map_sphere_geometry_to_equirectangular_uv(
+        self, scene, no_network_texture
+    ):
+        """The `u`/`v` coords track the sphere's own geometry — orientation and the antimeridian seam (GV2).
+
+        Args:
+            scene: The scene under test.
+            no_network_texture: Stub that returns a synthetic texture instead of downloading.
+
+        Test scenario:
+            Anchoring each assertion to a raw cartesian extreme (not to a re-derivation of the mapping):
+            the north-pole point (max z) carries `v≈1` and the south pole (min z) `v≈0`, so a flipped `v`
+            is caught; the prime-meridian equator point (max x) carries `u≈0.5, v≈0.5`, so a `u`/`v` swap is
+            caught; and both antimeridian edges exist (`u` spans ~0 to ~1), so a collapsed seam is caught.
+            All coords stay within the unit square.
+        """
+        scene.globe(
+            _global_field(), coastlines=False, imagery="natural_earth_1", name="f"
+        )
+        base = [i for i in scene.layer_ids if scene.get_layer(i).kind == "globe_base"]
+        mesh = scene.renderer.drawn[base[0]][0]
+        pts = np.asarray(mesh.points, dtype="float64")
+        uv = np.asarray(mesh.active_texture_coordinates, dtype="float64")
+        assert uv.min() >= -1e-6 and uv.max() <= 1.0 + 1e-6, (uv.min(), uv.max())
+        assert uv[np.argmax(pts[:, 2]), 1] > 0.98, uv[np.argmax(pts[:, 2]), 1]
+        assert uv[np.argmin(pts[:, 2]), 1] < 0.02, uv[np.argmin(pts[:, 2]), 1]
+        prime = np.argmax(pts[:, 0])
+        assert abs(uv[prime, 0] - 0.5) < 0.02, uv[prime, 0]
+        assert abs(uv[prime, 1] - 0.5) < 0.02, uv[prime, 1]
+        assert uv[:, 0].min() < 0.01 and uv[:, 0].max() > 0.99, (
+            uv[:, 0].min(),
+            uv[:, 0].max(),
+        )
+
     def test_no_imagery_adds_no_base_layer(self, scene):
         """Without `imagery` there is no `globe_base` layer (GV2).
 
