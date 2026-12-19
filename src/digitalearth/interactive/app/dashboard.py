@@ -949,9 +949,12 @@ class DashboardMixin(_MixinBase):
         other dashboard component.
 
         Args:
-            value: The value to display — a scalar for ``number``/``gauge``/``string``; the trend ``data``
-                mapping (e.g. ``{"x": [...], "y": [...]}``) for ``trend``.
-            kind: Which indicator — ``"number"`` (default), ``"gauge"``, ``"string"`` or ``"trend"``.
+            value: The value to display — a scalar for ``number``/``gauge``/``string``/``dial``/
+                ``linear_gauge`` (give ``bounds`` for the gauges' range); a ``0``–``100`` percentage for
+                ``progress``; a ``bool`` for ``boolean_status``; the trend ``data`` mapping
+                (e.g. ``{"x": [...], "y": [...]}``) for ``trend``.
+            kind: Which indicator — ``"number"`` (default), ``"gauge"``, ``"string"``, ``"trend"``,
+                ``"dial"``, ``"linear_gauge"``, ``"progress"`` or ``"boolean_status"``.
             **kwargs: Forwarded to the indicator (e.g. ``label``, ``format``, ``colors``, ``bounds``).
                 Prefer ``label`` over ``name`` — Panel deprecates ``name`` on indicators in favour of it.
 
@@ -959,7 +962,8 @@ class DashboardMixin(_MixinBase):
             The ``panel.indicators`` pane for ``kind``.
 
         Raises:
-            ValueError: when ``kind`` is not one of ``number``/``gauge``/``string``/``trend``.
+            ValueError: when ``kind`` is not one of ``number``/``gauge``/``string``/``trend``/``dial``/
+                ``linear_gauge``/``progress``/``boolean_status``.
             ImportError: when the ``interactive`` extra is not installed.
         """
         pn = _require_panel()
@@ -968,6 +972,10 @@ class DashboardMixin(_MixinBase):
             "gauge": "Gauge",
             "string": "String",
             "trend": "Trend",
+            "dial": "Dial",
+            "linear_gauge": "LinearGauge",
+            "progress": "Progress",
+            "boolean_status": "BooleanStatus",
         }
         if kind not in classes:
             raise ValueError(f"kind must be one of {sorted(classes)}, not {kind!r}")
@@ -1049,6 +1057,32 @@ class DashboardMixin(_MixinBase):
         pn.extension(notifications=True)
         area = pn.state.notifications
         return getattr(area, kind)(message, **kwargs) if area is not None else None
+
+    def alert(self, message: str, *, alert_type: str = "info", **kwargs: Any) -> Any:
+        """Build a persistent inline alert banner (``panel.pane.Alert``) — #689.
+
+        Unlike the transient toasts :meth:`notify` pushes, an alert is a standing pane you place in a layout
+        and it stays until removed — the right tool for a persistent status note on a dashboard. Returns the
+        pane directly (no running server required).
+
+        Args:
+            message: The banner text (Markdown is rendered).
+            alert_type: The Bootstrap style — one of ``primary``/``secondary``/``success``/``danger``/
+                ``warning``/``info`` (default)/``light``/``dark``.
+            **kwargs: Forwarded to ``panel.pane.Alert`` (e.g. ``width``, ``margin``, ``css_classes``).
+
+        Returns:
+            The ``panel.pane.Alert`` pane.
+
+        Raises:
+            ValueError: when ``alert_type`` is not one of Panel's alert styles.
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        pn = _require_panel()
+        valid = tuple(pn.pane.Alert.param.alert_type.objects)
+        if alert_type not in valid:
+            raise ValueError(f"alert_type must be one of {valid}, not {alert_type!r}")
+        return pn.pane.Alert(message, alert_type=alert_type, **kwargs)
 
     #: The Panel layer manager the last :meth:`layer_control` built, or ``None`` before the first one.
     #: Declared on the class rather than in ``__init__`` — which belongs to the shared base, not to this

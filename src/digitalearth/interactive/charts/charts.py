@@ -16,13 +16,13 @@ Beyond those, the module exposes the chart families the interactive deps make av
 - **relational / flow** — ``sankey``, ``chord``;
 - **chart operations** — ``step``, ``decimate``, ``adjoined_histogram``, ``categorical_aggregate2d`` (the last
   three transform an element another builder returned, e.g. ``decimate(scatter(x, y))``);
-- **other** — ``waterfall``, ``slope``, ``ohlc``, ``dendrogram``.
+- **other** — ``waterfall``, ``slope``, ``ohlc``, ``dendrogram``, ``donut``.
 
 Every builder returns a HoloViews object and forwards ``**opts``, but where ``**opts`` land differs by group:
 
 - **element builders** (the original four plus ``box``/``violin``/``distribution``/``bivariate``/``area``/
-  ``spread``/``errorbars``/``spikes``/``sankey``/``chord``/``step``/``waterfall``/``slope``) apply ``**opts`` to
-  the element via ``.opts(...)``, so styling (``color``/``width``/…) passes straight through;
+  ``spread``/``errorbars``/``spikes``/``sankey``/``chord``/``step``/``waterfall``/``slope``/``donut``) apply
+  ``**opts`` to the element via ``.opts(...)``, so styling (``color``/``width``/…) passes straight through;
 - **hvplot-backed builders** (``scatter_matrix``/``parallel_coordinates``/``andrews_curves``/``lag_plot``/
   ``ohlc``) pass ``**opts`` as keyword arguments to the underlying ``hvplot`` function;
 - **operation wrappers** (``decimate``/``adjoined_histogram``/``categorical_aggregate2d``/``dendrogram``) pass
@@ -72,6 +72,7 @@ __all__ = [
     "slope",
     "ohlc",
     "dendrogram",
+    "donut",
 ]
 
 _INSTALL_HINT = (
@@ -667,6 +668,29 @@ def waterfall(x: Any, heights: Any, **opts: Any) -> Any:
     """
     hv = _require_holoviews()
     element = hv.Waterfall((list(x), np.asarray(heights)))
+    return element.opts(**opts) if opts else element
+
+
+def donut(labels: Any, values: Any, **opts: Any) -> Any:
+    """Interactive donut (ring) chart of category shares (``hv.Donut``) — #689.
+
+    Each wedge's angle is proportional to its value; the hole in the middle makes it a donut rather than a
+    full pie. Use sparingly — a `bar` chart lets a reader compare category magnitudes far more precisely
+    than wedge angles do.
+
+    Args:
+        labels: 1-D category labels, one per wedge.
+        values: The value per category, the same length as ``labels``.
+        **opts: HoloViews options applied to the element.
+
+    Returns:
+        An ``hv.Donut`` element.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    element = hv.Donut((list(labels), np.asarray(values)))
     return element.opts(**opts) if opts else element
 
 

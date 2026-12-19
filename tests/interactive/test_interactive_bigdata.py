@@ -184,6 +184,19 @@ class TestRasterize:
             "count and mean aggregations must differ on the same data"
         )
 
+    @pytest.mark.parametrize("name", ["first", "last"])
+    def test_first_last_reductions_render(self, name, m, big_points):
+        """first/last are accepted aggregator names and rasterize points to an Image (#689)."""
+        m.rasterize(
+            big_points,
+            aggregator=name,
+            column="value",
+            dynamic=False,
+            width=60,
+            height=40,
+        )
+        assert isinstance(m.layers[0], hv.Image)
+
     def test_column_requiring_aggregator_without_column_raises(self, m, big_points):
         with pytest.raises(ValueError, match="needs a column"):
             m.rasterize(big_points, aggregator="mean", dynamic=False)
