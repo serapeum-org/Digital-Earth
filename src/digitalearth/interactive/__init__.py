@@ -17,7 +17,28 @@ builder/render method without it raises an actionable ``ImportError``
 (``pip install 'digitalearth[interactive]'``).
 """
 
-from digitalearth.interactive.app.layout import grid, linked_views, panels, swipe, tabs
+from digitalearth.interactive.app.layout import (
+    accordion,
+    card,
+    grid,
+    gridstack,
+    linked_views,
+    modal,
+    panels,
+    swipe,
+    tabs,
+)
 from digitalearth.interactive.map import InteractiveMap
 
-__all__ = ["InteractiveMap", "grid", "linked_views", "panels", "swipe", "tabs"]
+__all__ = [
+    "InteractiveMap",
+    "accordion",
+    "card",
+    "grid",
+    "gridstack",
+    "linked_views",
+    "modal",
+    "panels",
+    "swipe",
+    "tabs",
+]

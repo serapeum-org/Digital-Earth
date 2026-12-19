@@ -1,7 +1,11 @@
 """DashboardMixin — Panel dashboards for :class:`~digitalearth.interactive.map.InteractiveMap`.
 
-Owns ``dashboard`` / ``serve`` / ``save_app`` (DI.4) and a ``cross_tier_pane`` helper that embeds an M1
-``Scene3D`` beside the map (DI.4c); the layer-control / attribute-table / URL-share growth is DI.13.
+Owns ``dashboard`` / ``serve`` / ``save_app`` (DI.4) and the cross-tier / pane helpers that compose extra
+content beside the map: ``cross_tier_pane`` (a 3-D ``Scene3D``, DI.4c), ``matplotlib_pane`` (a static
+``Map``), ``plotly_pane``, and the generic ``pane``; plus the dashboard controls ``indicator`` (KPI panes),
+``perspective`` (a pivot over the attribute table), ``explorer`` (an hvPlot EDA GUI), and ``notify`` /
+``loading_indicator`` (notifications & loading state) — #683. The layer-control / attribute-table / URL-share
+growth is DI.13.
 
 Panel wraps the rendered HoloViews map plus reactive widgets into an app that serves live
 (``panel serve``) and exports to a single self-contained HTML file. The reactive wiring uses ``pn.bind``:
@@ -880,6 +884,172 @@ class DashboardMixin(_MixinBase):
         render_window = getattr(plotter, "ren_win", plotter)
         return pn.pane.VTK(render_window, **kwargs)
 
+    def matplotlib_pane(self, source: Any, **kwargs: Any) -> Any:
+        """Embed a static matplotlib ``Map`` (or a bare figure) as a Panel pane beside this map — #683 IBT-18.
+
+        The cross-tier counterpart of :meth:`cross_tier_pane` for the **static** (matplotlib) tier: a
+        ``digitalearth.Map``'s figure (its ``.fig``) is wrapped in a ``panel.pane.Matplotlib`` so a static map
+        can sit in the same interactive dashboard. A plain ``matplotlib.figure.Figure`` is accepted directly.
+
+        Args:
+            source: A static ``digitalearth.Map`` (its ``.fig`` is used) or a ``matplotlib.figure.Figure``.
+            **kwargs: Forwarded to ``panel.pane.Matplotlib``.
+
+        Returns:
+            A ``panel.pane.Matplotlib`` rendering the figure.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        pn = _require_panel()
+        figure = getattr(source, "fig", source)
+        return pn.pane.Matplotlib(figure, **kwargs)
+
+    def plotly_pane(self, figure: Any, **kwargs: Any) -> Any:
+        """Embed a Plotly figure as a Panel pane beside this map — #683 IBT-18.
+
+        Args:
+            figure: A Plotly ``Figure`` (or its dict spec) to render.
+            **kwargs: Forwarded to ``panel.pane.Plotly``.
+
+        Returns:
+            A ``panel.pane.Plotly`` rendering the figure.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        pn = _require_panel()
+        return pn.pane.Plotly(figure, **kwargs)
+
+    def pane(self, obj: Any, **kwargs: Any) -> Any:
+        """Wrap an arbitrary object as a Panel pane (``panel.panel``) for the dashboard — #683 IBT-18.
+
+        The generic escape hatch beside :meth:`matplotlib_pane` / :meth:`plotly_pane` / :meth:`cross_tier_pane`:
+        hand it anything Panel can resolve (a Markdown string, a DataFrame, a HoloViews element, …) and it
+        returns the Panel pane for it, so arbitrary content composes into the dashboard.
+
+        Args:
+            obj: Any object ``panel.panel`` can turn into a pane.
+            **kwargs: Forwarded to ``panel.panel``.
+
+        Returns:
+            The ``panel`` pane for ``obj``.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        pn = _require_panel()
+        return pn.panel(obj, **kwargs)
+
+    def indicator(self, value: Any, *, kind: str = "number", **kwargs: Any) -> Any:
+        """Build a KPI / indicator pane (``panel.indicators.*``) for a headline value — #683 IBT-15.
+
+        A dashboard KPI: a big ``number``, a ``gauge``, a ``string`` badge, or a sparkline ``trend``. The
+        pane is reactive — bound through a widget it re-renders on the shared ``_reconcile_view`` seam like any
+        other dashboard component.
+
+        Args:
+            value: The value to display — a scalar for ``number``/``gauge``/``string``; the trend ``data``
+                mapping (e.g. ``{"x": [...], "y": [...]}``) for ``trend``.
+            kind: Which indicator — ``"number"`` (default), ``"gauge"``, ``"string"`` or ``"trend"``.
+            **kwargs: Forwarded to the indicator (e.g. ``label``, ``format``, ``colors``, ``bounds``).
+                Prefer ``label`` over ``name`` — Panel deprecates ``name`` on indicators in favour of it.
+
+        Returns:
+            The ``panel.indicators`` pane for ``kind``.
+
+        Raises:
+            ValueError: when ``kind`` is not one of ``number``/``gauge``/``string``/``trend``.
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        pn = _require_panel()
+        classes = {
+            "number": "Number",
+            "gauge": "Gauge",
+            "string": "String",
+            "trend": "Trend",
+        }
+        if kind not in classes:
+            raise ValueError(f"kind must be one of {sorted(classes)}, not {kind!r}")
+        factory = getattr(pn.indicators, classes[kind])
+        payload = {"data": value} if kind == "trend" else {"value": value}
+        return factory(**payload, **kwargs)
+
+    def explorer(self, data: Any, **kwargs: Any) -> Any:
+        """Open an hvPlot ``explorer`` EDA GUI over a (Geo)DataFrame / FeatureCollection — #683 IBT-3.
+
+        A point-and-click exploration app: pick x/y/colour/kind from the frame's columns and see the chart
+        update live. A GeoDataFrame's / FeatureCollection's active geometry column is dropped first (identified
+        by ``_geometry_column_name``, so a plain frame with a data column merely *named* ``geometry`` is kept),
+        since the explorer plots tabular columns, not geometry.
+
+        Args:
+            data: A (Geo)DataFrame or pyramids ``FeatureCollection`` to explore.
+            **kwargs: Forwarded to ``hvplot.explorer`` (e.g. ``x``, ``y``, ``by``, ``kind``).
+
+        Returns:
+            An ``hvplot.ui.hvDataFrameExplorer`` app.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        _require_panel()  # hvplot ships with the same extra; reuse its actionable message
+        import hvplot
+
+        name = getattr(data, "_geometry_column_name", None)
+        frame = (
+            data.drop(columns=[name])
+            if name is not None and name in getattr(data, "columns", [])
+            else data
+        )
+        return hvplot.explorer(frame, **kwargs)
+
+    def loading_indicator(self, *, active: bool = True, **kwargs: Any) -> Any:
+        """Build a loading-state spinner pane (``panel.indicators.LoadingSpinner``) — #683 IBT-26.
+
+        Show it (``active=True``) while a long build or a ``_reconcile_view`` restyle runs, and clear it
+        after — the dashboard's visible "working…" state.
+
+        Args:
+            active: Whether the spinner starts spinning.
+            **kwargs: Forwarded to ``panel.indicators.LoadingSpinner`` (e.g. ``name``, ``size``, ``color``).
+
+        Returns:
+            A ``panel.indicators.LoadingSpinner``.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        pn = _require_panel()
+        return pn.indicators.LoadingSpinner(value=active, **kwargs)
+
+    def notify(self, message: str, *, kind: str = "info", **kwargs: Any) -> Any:
+        """Post an in-app toast notification to the dashboard's notification area — #683 IBT-26.
+
+        Enables Panel's notification area and pushes a message of the given severity. In a live app the toast
+        pops in the corner; when no notification area is active (no running server) it is a no-op returning
+        ``None``.
+
+        Args:
+            message: The notification text.
+            kind: Severity — ``"info"`` (default), ``"success"``, ``"warning"`` or ``"error"``.
+            **kwargs: Forwarded to the notification (e.g. ``duration``, ``background``, ``icon``).
+
+        Returns:
+            The ``panel`` ``Notification`` posted, or ``None`` when no notification area is active.
+
+        Raises:
+            ValueError: when ``kind`` is not one of ``info``/``success``/``warning``/``error``.
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        pn = _require_panel()
+        kinds = ("info", "success", "warning", "error")
+        if kind not in kinds:
+            raise ValueError(f"kind must be one of {kinds}, not {kind!r}")
+        pn.extension(notifications=True)
+        area = pn.state.notifications
+        return getattr(area, kind)(message, **kwargs) if area is not None else None
+
     #: The Panel layer manager the last :meth:`layer_control` built, or ``None`` before the first one.
     #: Declared on the class rather than in ``__init__`` — which belongs to the shared base, not to this
     #: capability — so a map that never asks for a layer control never carries one.
@@ -1357,6 +1527,29 @@ class DashboardMixin(_MixinBase):
                 frame, disabled=True, pagination="remote", page_size=20
             )
         return self._linked_attribute_table(frame, source=source)
+
+    def perspective(self, features: Any, **kwargs: Any) -> Any:
+        """Build a ``Perspective`` pivot pane over a vector layer's attributes — #683 IBT-17.
+
+        The interactive-pivot companion to :meth:`attribute_table`: the same attribute frame (its geometry
+        column dropped), handed to ``panel.pane.Perspective`` so the viewer can group, pivot, filter and
+        aggregate the columns in-browser — the exploratory counterpart of the read-only Tabulator.
+
+        Args:
+            features: A pyramids ``FeatureCollection`` (or GeoDataFrame) whose non-geometry columns populate
+                the pivot.
+            **kwargs: Forwarded to ``panel.pane.Perspective`` (e.g. ``plugin``, ``group_by``, ``aggregates``).
+
+        Returns:
+            A ``panel.pane.Perspective`` over the attribute columns.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        pn = _require_panel()
+        pn.extension("perspective")
+        frame = features.drop(columns=[features.geometry.name], errors="ignore")
+        return pn.pane.Perspective(frame, **kwargs)
 
     def _linked_attribute_table(self, frame: Any, *, source: Any = None) -> Any:
         """Build a row-selectable table two-way-linked to a map layer's selection (IN-5).

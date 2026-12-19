@@ -912,3 +912,95 @@ class TestOverridesMergeOverRecordedStyle:
         assert tuple(plot.get("clim", ())) == (0.0, 10.0), (
             f"the recorded clim must survive the override: {plot.get('clim')}"
         )
+
+
+class TestCrossTierAndArbitraryPanes:
+    """``matplotlib_pane``/``plotly_pane``/``pane`` — embed static/Plotly/arbitrary panes (#683 IBT-18)."""
+
+    def test_matplotlib_pane_from_static_map(self, m):
+        import digitalearth
+
+        static_map = digitalearth.Map()
+        try:
+            assert isinstance(m.matplotlib_pane(static_map), pn.pane.Matplotlib)
+        finally:
+            static_map.close()
+
+    def test_matplotlib_pane_from_bare_figure(self, m):
+        import matplotlib.pyplot as plt
+
+        figure = plt.figure()
+        try:
+            assert isinstance(m.matplotlib_pane(figure), pn.pane.Matplotlib)
+        finally:
+            plt.close(figure)
+
+    def test_plotly_pane_from_figure_spec(self, m):
+        assert isinstance(m.plotly_pane({"data": [], "layout": {}}), pn.pane.Plotly)
+
+    def test_pane_wraps_arbitrary_object(self, m):
+        assert isinstance(m.pane(pn.pane.Markdown("hi")), pn.pane.Markdown)
+
+
+class TestPerspectivePivot:
+    """``perspective`` — a Perspective pivot pane over the attribute table (#683 IBT-17)."""
+
+    def test_perspective_is_a_pane_over_the_attributes(self, m, point_fc):
+        pane = m.perspective(point_fc)
+        assert isinstance(pane, pn.pane.Perspective)
+
+    def test_perspective_drops_geometry(self, m, point_fc):
+        pane = m.perspective(point_fc)
+        assert "geometry" not in list(pane.object.columns)
+
+
+class TestIndicatorPanes:
+    """``indicator`` — KPI / indicator panes (pn.indicators.*) (#683 IBT-15)."""
+
+    def test_number_indicator(self, m):
+        assert isinstance(
+            m.indicator(42, kind="number", label="KPI"), pn.indicators.Number
+        )
+
+    def test_gauge_indicator(self, m):
+        assert isinstance(m.indicator(50, kind="gauge"), pn.indicators.Gauge)
+
+    def test_string_indicator(self, m):
+        assert isinstance(m.indicator("OK", kind="string"), pn.indicators.String)
+
+    def test_trend_indicator(self, m):
+        trend = m.indicator({"x": [1, 2, 3], "y": [1, 3, 2]}, kind="trend")
+        assert isinstance(trend, pn.indicators.Trend)
+
+    def test_indicator_rejects_unknown_kind(self, m):
+        with pytest.raises(ValueError, match="kind"):
+            m.indicator(1, kind="bogus")
+
+
+class TestExplorer:
+    """``explorer`` — an hvPlot EDA GUI over a layer's attribute frame (#683 IBT-3)."""
+
+    def test_explorer_over_featurecollection(self, m, point_fc):
+        import hvplot.ui
+
+        assert isinstance(m.explorer(point_fc), hvplot.ui.hvDataFrameExplorer)
+
+    def test_explorer_drops_geometry(self, m, point_fc):
+        explorer = m.explorer(point_fc)
+        assert "geometry" not in list(explorer._data.columns)
+
+
+class TestNotificationsAndLoading:
+    """``loading_indicator`` / ``notify`` — in-app loading state & notifications (#683 IBT-26)."""
+
+    def test_loading_indicator(self, m):
+        assert isinstance(m.loading_indicator(), pn.indicators.LoadingSpinner)
+
+    def test_notify_posts_a_notification(self, m):
+        note = m.notify("done", kind="success", duration=0)
+        assert note is not None
+        assert type(note).__name__ == "Notification"
+
+    def test_notify_rejects_unknown_kind(self, m):
+        with pytest.raises(ValueError, match="kind"):
+            m.notify("x", kind="bogus")
