@@ -949,8 +949,10 @@ class DashboardMixin(_MixinBase):
         other dashboard component.
 
         Args:
-            value: The value to display — a scalar for ``number``/``gauge``/``string``; the trend ``data``
-                mapping (e.g. ``{"x": [...], "y": [...]}``) for ``trend``.
+            value: The value to display — a scalar for ``number``/``gauge``/``string``/``dial``/
+                ``linear_gauge`` (give ``bounds`` for the gauges' range); a ``0``–``100`` percentage for
+                ``progress``; a ``bool`` for ``boolean_status``; the trend ``data`` mapping
+                (e.g. ``{"x": [...], "y": [...]}``) for ``trend``.
             kind: Which indicator — ``"number"`` (default), ``"gauge"``, ``"string"``, ``"trend"``,
                 ``"dial"``, ``"linear_gauge"``, ``"progress"`` or ``"boolean_status"``.
             **kwargs: Forwarded to the indicator (e.g. ``label``, ``format``, ``colors``, ``bounds``).

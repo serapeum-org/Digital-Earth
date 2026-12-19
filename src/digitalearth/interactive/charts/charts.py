@@ -16,13 +16,13 @@ Beyond those, the module exposes the chart families the interactive deps make av
 - **relational / flow** — ``sankey``, ``chord``;
 - **chart operations** — ``step``, ``decimate``, ``adjoined_histogram``, ``categorical_aggregate2d`` (the last
   three transform an element another builder returned, e.g. ``decimate(scatter(x, y))``);
-- **other** — ``waterfall``, ``slope``, ``ohlc``, ``dendrogram``.
+- **other** — ``waterfall``, ``slope``, ``ohlc``, ``dendrogram``, ``donut``.
 
 Every builder returns a HoloViews object and forwards ``**opts``, but where ``**opts`` land differs by group:
 
 - **element builders** (the original four plus ``box``/``violin``/``distribution``/``bivariate``/``area``/
-  ``spread``/``errorbars``/``spikes``/``sankey``/``chord``/``step``/``waterfall``/``slope``) apply ``**opts`` to
-  the element via ``.opts(...)``, so styling (``color``/``width``/…) passes straight through;
+  ``spread``/``errorbars``/``spikes``/``sankey``/``chord``/``step``/``waterfall``/``slope``/``donut``) apply
+  ``**opts`` to the element via ``.opts(...)``, so styling (``color``/``width``/…) passes straight through;
 - **hvplot-backed builders** (``scatter_matrix``/``parallel_coordinates``/``andrews_curves``/``lag_plot``/
   ``ohlc``) pass ``**opts`` as keyword arguments to the underlying ``hvplot`` function;
 - **operation wrappers** (``decimate``/``adjoined_histogram``/``categorical_aggregate2d``/``dendrogram``) pass
