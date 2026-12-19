@@ -119,6 +119,24 @@ REDUCTIONS: Mapping[str, str] = MappingProxyType(
 #: whole; nothing is silently thinned.
 UNREDUCED: Mapping[str, str] = MappingProxyType(
     {
+        "globe_mesh": (
+            "a globe mesh is draped by geovista, which owns the sphere topology (node order, wrapping, "
+            "poles); decimate_pro would break that tessellation, so it is drawn whole — thin the source "
+            "grid upstream instead"
+        ),
+        "globe_base": (
+            "the base-imagery sphere is built at a fixed, chosen lon/lat density as a textured backdrop; "
+            "its size is set at build time, not scanned, so there is nothing to simplify after the fact"
+        ),
+        "globe_points": (
+            "globe markers are an explicit, caller-sized set of points (one per lon/lat), not a scanned "
+            "cloud; there is no even-stride thinning to apply — pass fewer points instead"
+        ),
+        "geodesic_line": (
+            "a geodesic line is a densified great-circle path, not a sampled surface; its point count is set "
+            "by its vertices and the npts sampling at build time, so there is nothing to simplify after the "
+            "fact (and decimate_pro refuses a non-triangle mesh anyway)"
+        ),
         "cross_section": (
             "a cross-section is a single thin slice through a volume (one curtain along the transect), not a "
             "sampled surface or a dense cube; its size is set by the transect's resolution at build time, so "

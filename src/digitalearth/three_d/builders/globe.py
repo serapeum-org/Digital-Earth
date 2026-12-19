@@ -27,6 +27,12 @@ _GEOVISTA_DATA = "point_data"
 #: warped to this through pyramids before it is extracted.
 GEOGRAPHIC_EPSG = 4326
 
+#: geovista's base-imagery texture functions, by name. Each is fetched from geovista-data on first use and
+#: cached locally; ``globe(imagery=<name>)`` resolves one of these, or takes a ready ``pyvista.Texture`` instead.
+_GLOBE_TEXTURES = frozenset(
+    {"natural_earth_1", "natural_earth_hypsometric", "blue_marble", "checkerboard"}
+)
+
 
 def _check_geographic(lon: np.ndarray, lat: np.ndarray) -> None:
     """Last-resort guard for input carrying **no CRS**: do its coordinates at least look like lon/lat?
@@ -198,6 +204,8 @@ class GlobeMixin(_MixinBase):
         name: Any = None,
         band: int = DEFAULT_BAND,
         cmap: str | None = None,
+        region: Any = None,
+        imagery: Any = None,
         coastlines: bool = True,
         coastline_resolution: str = "110m",
         coastline_color: str = "black",
@@ -225,6 +233,17 @@ class GlobeMixin(_MixinBase):
             cmap: Colormap for the draped field. ``None`` (the default) resolves it from the variable through
                 :func:`~digitalearth.base.autostyle.auto_style` — the same lookup the other three tiers use, so
                 a field is drawn in the same colours whichever tier renders it.
+            region: Clip the draped field to a geodesic region before it is drawn. A great-circle bounding box
+                ``(lons, lats)`` (two equal-length sequences of corner lon/lat), a longitudinal wedge
+                ``("wedge", lon1, lon2)``, or a named cubed-sphere panel ``("panel", name)`` such as
+                ``("panel", "asia")`` (one of africa/americas/antarctic/arctic/asia/pacific) — via
+                :mod:`geovista.geodesic`. ``None`` (default) draws the whole
+                sphere. A spec that is none of these is refused, naming ``region``.
+            imagery: Drape base imagery on a sphere *under* the field. Either a geovista texture name —
+                ``"natural_earth_1"``, ``"natural_earth_hypsometric"``, ``"blue_marble"`` or ``"checkerboard"``
+                (downloaded from geovista-data on first use and cached) — or a ready ``pyvista.Texture`` to use
+                as-is (no download). ``None`` (default) draws no base. An unknown name is refused, naming the
+                valid set.
             coastlines: Overlay Natural-Earth coastlines on the globe.
             coastline_resolution: Coastline detail (``"110m"``, ``"50m"``, ``"10m"``).
             coastline_color: Colour of the coastline lines.
@@ -256,14 +275,26 @@ class GlobeMixin(_MixinBase):
 
                 ```
         """
+        if isinstance(imagery, str) and imagery not in _GLOBE_TEXTURES:
+            raise ValueError(
+                f"globe() imagery={imagery!r} is not a geovista texture; choose one of "
+                f"{sorted(_GLOBE_TEXTURES)}, or pass a ready pyvista.Texture"
+            )
         actor = self._add_described_layer(
             kind="raster",
             data=data,
             name=name,
             selection=Selection(band=(band,)),
             cmap=cmap,
+            region=region,
             **kwargs,
         )
+        if imagery is not None:
+            # A base-imagery underlay is its own layer, drawn just inside the field sphere so the field reads
+            # over it — the same two-layer shape `coastlines` uses. Added after the field so a field-validation
+            # failure does not leave an orphan backdrop; the 0.999-radius scaling keeps it behind regardless of
+            # draw order.
+            self._add_described_layer(kind="globe_base", imagery=imagery)
         if coastlines:
             self._add_described_layer(
                 kind="coastlines",
@@ -271,6 +302,231 @@ class GlobeMixin(_MixinBase):
                 color=coastline_color,
             )
         return actor
+
+    def geodesic_line(
+        self,
+        lons: Any,
+        lats: Any,
+        *,
+        name: Any = None,
+        close: bool = False,
+        npts: int | None = None,
+        color: Any = "black",
+        **kwargs: Any,
+    ) -> Any:
+        """Draw a great-circle (geodesic) polyline on the globe sphere and register it as a layer.
+
+        The curved counterpart of a flat reference line: :func:`geovista.geodesic.line` densifies the shortest
+        great-circle path through the given ``(lon, lat)`` vertices and returns a ``pyvista.PolyData`` added on
+        the scene's plain plotter (no ``GeoPlotter``). Draws on an EPSG:4326 sphere, adopting that as the
+        scene's display CRS when the scene has none — so it composes with a :meth:`globe`.
+
+        Args:
+            lons: Longitudes of the line's vertices (degrees), any shape matching ``lats``.
+            lats: Latitudes of the line's vertices (degrees), the same shape as ``lons``.
+            name: The layer's name; ``None`` numbers it by kind.
+            close: Join the final vertex back to the first, framing a closed region.
+            npts: How many points each great-circle segment is sampled into; ``None`` uses geovista's default.
+            color: Line colour — any PyVista colour.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
+
+        Returns:
+            The registered actor for the line.
+
+        Raises:
+            ValueError: when ``lons`` and ``lats`` are not the same shape.
+            ImportError: when the optional ``geovista`` dependency is not installed.
+
+        Examples:
+            - Draw a great circle from the equator to (40, 40) (needs the ``3d`` extra / geovista):
+                ```python
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.geodesic_line([0, 40], [0, 40], name="gc")
+                >>> scene.get_layer("gc").kind
+                'geodesic_line'
+                >>> scene.close()
+
+                ```
+        """
+        lons_a = np.asarray(lons, dtype="float64")
+        lats_a = np.asarray(lats, dtype="float64")
+        if lons_a.shape != lats_a.shape:
+            raise ValueError(
+                f"geodesic_line() needs lons and lats of the same shape, got {lons_a.shape} and "
+                f"{lats_a.shape}"
+            )
+        return self._add_described_layer(
+            kind="geodesic_line",
+            name=name,
+            lons=lons_a,
+            lats=lats_a,
+            close=bool(close),
+            npts=npts,
+            color=color,
+            **kwargs,
+        )
+
+    def globe_points(
+        self,
+        lons: Any,
+        lats: Any,
+        *,
+        name: Any = None,
+        values: Any = None,
+        cmap: str | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Drape point markers on the globe sphere and register them as a layer.
+
+        The sphere analogue of the flat point layers: :func:`geovista.Transform.from_points` places one vertex
+        per ``(lon, lat)`` on a WGS84 sphere and returns a ``pyvista.PolyData`` added on the scene's plain
+        plotter (no ``GeoPlotter``). An optional per-point ``values`` array colours the markers. Draws on an
+        EPSG:4326 sphere, adopting that as the scene's display CRS when the scene has none.
+
+        Args:
+            lons: Longitudes of the markers (degrees), any shape matching ``lats``.
+            lats: Latitudes of the markers (degrees), the same shape as ``lons``.
+            name: The layer's name; ``None`` numbers it by kind.
+            values: One value per point to colour the markers by; ``None`` draws plain markers.
+            cmap: Colormap for ``values``; ignored when ``values`` is ``None``.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh` (e.g. ``point_size``, ``color``).
+
+        Returns:
+            The registered actor for the markers.
+
+        Raises:
+            ValueError: when ``lons`` and ``lats`` are not the same shape.
+            ImportError: when the optional ``geovista`` dependency is not installed.
+
+        Examples:
+            - Drape four markers on the globe (needs the ``3d`` extra / geovista):
+                ```python
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.globe_points([-20, 0, 30, 60], [10, 40, -15, 50], name="pts")
+                >>> scene.get_layer("pts").kind
+                'globe_points'
+                >>> scene.close()
+
+                ```
+        """
+        lons_a = np.asarray(lons, dtype="float64")
+        lats_a = np.asarray(lats, dtype="float64")
+        if lons_a.shape != lats_a.shape:
+            raise ValueError(
+                f"globe_points() needs lons and lats of the same shape, got {lons_a.shape} and "
+                f"{lats_a.shape}"
+            )
+        return self._add_described_layer(
+            kind="globe_points",
+            name=name,
+            lons=lons_a,
+            lats=lats_a,
+            values=None if values is None else np.asarray(values, dtype="float64"),
+            cmap=cmap,
+            **kwargs,
+        )
+
+    def globe_mesh(
+        self,
+        mesh: Any,
+        *,
+        name: Any = None,
+        values: Any = None,
+        source_crs: Any = None,
+        cmap: str | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Drape an unstructured UGRID mesh on the globe sphere and register it as a layer.
+
+        The unstructured counterpart of :meth:`globe`: a pyramids UGRID ``Mesh2d`` (nodes + fan-triangle
+        connectivity) is wrapped onto a WGS84 sphere with :func:`geovista.Transform.from_unstructured`. The
+        node coordinates are reprojected to EPSG:4326 through pyramids when the mesh carries a projected CRS;
+        geovista consumes the resulting numpy arrays. Drawn as the ``globe_mesh`` kind on the plain plotter
+        (no ``GeoPlotter``).
+
+        Args:
+            mesh: A pyramids ``Mesh2d`` — anything exposing ``node_x`` / ``node_y`` / ``fan_triangles`` and an
+                optional ``crs``, as :meth:`~digitalearth.three_d.builders.mesh.MeshMixin.trimesh` takes.
+            name: The layer's name; ``None`` numbers it by kind.
+            values: One value per node (or per fan-triangle) to colour the surface by; ``None`` draws it flat.
+            source_crs: The CRS the mesh's nodes are in, so they reproject to EPSG:4326. A ``MeshDataset``
+                carries its CRS on the wrapper, not on the bare ``Mesh2d``, so pass it here — the same way
+                :meth:`~digitalearth.three_d.builders.mesh.MeshMixin.trimesh` takes ``source_crs``. ``None``
+                falls back to the mesh's own ``crs`` and, failing that, treats the nodes as already lon/lat.
+            cmap: Colormap for ``values``; ignored when ``values`` is ``None``.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
+
+        Returns:
+            The registered actor for the draped mesh.
+
+        Raises:
+            ImportError: when the optional ``geovista`` dependency is not installed.
+        """
+        return self._add_described_layer(
+            kind="globe_mesh",
+            data=mesh,
+            name=name,
+            construction="unstructured",
+            values=None if values is None else np.asarray(values, dtype="float64"),
+            source_crs=source_crs,
+            cmap=cmap,
+            **kwargs,
+        )
+
+    def globe_curvilinear(
+        self,
+        lon2d: Any,
+        lat2d: Any,
+        field: Any,
+        *,
+        name: Any = None,
+        cmap: str | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Drape a curvilinear (2-D coordinate) grid on the globe sphere and register it as a layer.
+
+        For model grids whose longitude and latitude are themselves 2-D arrays (rotated-pole, ORCA tripolar,
+        …): :func:`geovista.Transform.from_2d` wraps them onto a WGS84 sphere. The coordinates are passed as
+        **explicit 2-D arrays** (assumed lon/lat) because a pyramids ``Source`` carries only 1-D axes today —
+        reading 2-D curvilinear coordinates straight off a ``Dataset`` is tracked upstream at
+        serapeum-core pyramids-core#1857. Drawn as the ``globe_mesh`` kind on the plain plotter (no
+        ``GeoPlotter``).
+
+        Args:
+            lon2d: 2-D array of longitudes (degrees), one per grid cell corner.
+            lat2d: 2-D array of latitudes (degrees), the same shape as ``lon2d``.
+            field: 2-D field to drape, the same shape as ``lon2d`` / ``lat2d``.
+            name: The layer's name; ``None`` numbers it by kind.
+            cmap: Colormap for the field.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
+
+        Returns:
+            The registered actor for the draped grid.
+
+        Raises:
+            ValueError: when ``lon2d`` / ``lat2d`` / ``field`` are not 2-D arrays of one shape.
+            ImportError: when the optional ``geovista`` dependency is not installed.
+        """
+        lon_a = np.asarray(lon2d, dtype="float64")
+        lat_a = np.asarray(lat2d, dtype="float64")
+        field_a = np.asarray(field, dtype="float64")
+        if lon_a.ndim != 2 or not (lon_a.shape == lat_a.shape == field_a.shape):
+            raise ValueError(
+                "globe_curvilinear() needs 2-D lon2d, lat2d and field of one shape, got "
+                f"{lon_a.shape}, {lat_a.shape}, {field_a.shape}"
+            )
+        return self._add_described_layer(
+            kind="globe_mesh",
+            name=name,
+            construction="curvilinear",
+            lon2d=lon_a,
+            lat2d=lat_a,
+            field=field_a,
+            cmap=cmap,
+            **kwargs,
+        )
 
 
 def draw_globe(scene: Any, data: Any, layer: LayerSpec) -> Any:
@@ -299,6 +555,7 @@ def draw_globe(scene: Any, data: Any, layer: LayerSpec) -> Any:
         )
     props = drawing_props(layer.symbology.props)
     cmap = props.pop("cmap", None)
+    region = props.pop("region", None)
     band = layer.selection.band[0] if layer.selection.band else 1
     src = scene._to_geographic_source(data, band=band)
     lon = np.asarray(src.x.values, dtype="float64")
@@ -306,11 +563,49 @@ def draw_globe(scene: Any, data: Any, layer: LayerSpec) -> Any:
     field = np.asarray(src.z.values, dtype="float64")
 
     mesh = gv.Transform.from_1d(lon, lat, data=field)
+    if region is not None:
+        # Keep only the cells inside the geodesic region (great-circle bbox / wedge / cubed-sphere panel). A pure
+        # PolyData op on the existing plain plotter — no GeoPlotter — so the clipped sphere draws like any mesh.
+        mesh = _geodesic_region(region).enclosed(mesh)
     # Colour by whatever scalar geovista set active, so the binding tracks geovista rather than a hardcoded
     # array name; fall back to the documented constant only if no active scalar is present.
     scalars = mesh.active_scalars_name or _GEOVISTA_DATA
     return mesh, scene.plotter.add_mesh(
         mesh, scalars=scalars, cmap=scene._auto_cmap(src, cmap), **props
+    )
+
+
+def _geodesic_region(spec: Any) -> Any:
+    """Build a :class:`geovista.geodesic.BBox` from a region spec (GV4).
+
+    Args:
+        spec: A great-circle bounding box ``(lons, lats)`` (two equal-length corner sequences), a longitudinal
+            wedge ``("wedge", lon1, lon2)``, or a named cubed-sphere panel ``("panel", name)``.
+
+    Returns:
+        A ``geovista.geodesic.BBox`` whose ``enclosed`` method clips a globe mesh to the region.
+
+    Raises:
+        ValueError: when ``spec`` is not one of the three accepted region shapes.
+    """
+    from geovista import geodesic
+
+    bad = ValueError(
+        f"globe() region={spec!r} is not a ('wedge', lon1, lon2), ('panel', name), or (lons, lats) spec"
+    )
+    if not isinstance(spec, (tuple, list)) or len(spec) < 2:
+        raise bad
+    if isinstance(spec[0], str):
+        if spec[0] == "wedge" and len(spec) == 3:
+            return geodesic.wedge(float(spec[1]), float(spec[2]))
+        if spec[0] == "panel" and len(spec) == 2:
+            return geodesic.panel(spec[1])
+        raise bad
+    if len(spec) != 2:
+        raise bad
+    lons, lats = spec
+    return geodesic.BBox(
+        np.asarray(lons, dtype="float64"), np.asarray(lats, dtype="float64")
     )
 
 
@@ -335,3 +630,214 @@ def draw_coastlines(scene: Any, _data: Any, layer: LayerSpec) -> Any:
     props = drawing_props(layer.symbology.props)
     mesh = _load_coastlines(props.pop("resolution", "110m"))
     return mesh, scene.plotter.add_mesh(mesh, **props)
+
+
+def draw_geodesic_line(scene: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Draw the great-circle line a `geodesic_line` layer describes (GV5).
+
+    Reads the vertices off the layer's props (a geodesic line draws from no figure source — its ``lons``/``lats``
+    are recorded, like a UGRID ``trimesh``'s rings), densifies the great-circle path with
+    :func:`geovista.geodesic.line`, and adds the resulting ``pyvista.PolyData`` on the scene's plain plotter.
+    Draws on an EPSG:4326 sphere, adopting that CRS when the scene has none.
+
+    Args:
+        scene: The scene being drawn into. A geodesic line draws in EPSG:4326 and declares it when the scene has
+            no CRS yet.
+        _data: Unused — a geodesic line has no feature source; its vertices are on the layer.
+        layer: The layer's description, whose props carry ``lons`` / ``lats`` / ``close`` / ``npts`` / colour.
+
+    Returns:
+        The `(mesh, actor)` pair.
+
+    Raises:
+        ImportError: when geovista is not installed.
+        ValueError: when the scene is already drawn in a CRS other than EPSG:4326.
+    """
+    _require_geovista()
+    from geovista.geodesic import line as _geodesic_line
+
+    if scene.display_crs is None:
+        scene.display_crs = GEOGRAPHIC_EPSG
+    elif not same_crs(scene.display_crs, GEOGRAPHIC_EPSG):
+        raise ValueError(
+            f"geodesic_line() draws on an EPSG:{GEOGRAPHIC_EPSG} sphere, but this scene is drawn in "
+            f"{scene.display_crs!r}; draw it in its own Scene3D"
+        )
+    props = drawing_props(layer.symbology.props)
+    lons = np.asarray(props.pop("lons"), dtype="float64")
+    lats = np.asarray(props.pop("lats"), dtype="float64")
+    line_kwargs: dict[str, Any] = {"close": bool(props.pop("close", False))}
+    npts = props.pop("npts", None)
+    if npts is not None:
+        line_kwargs["npts"] = int(npts)
+    mesh = _geodesic_line(lons, lats, **line_kwargs)
+    return mesh, scene.plotter.add_mesh(mesh, **props)
+
+
+def draw_globe_points(scene: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Draw the point markers a `globe_points` layer describes (GV6).
+
+    Reads the marker ``lons``/``lats`` (and optional ``values``) off the layer's props, places them on a WGS84
+    sphere with :func:`geovista.Transform.from_points`, and adds the ``pyvista.PolyData`` on the scene's plain
+    plotter. Draws on an EPSG:4326 sphere, adopting that CRS when the scene has none.
+
+    Args:
+        scene: The scene being drawn into. Markers draw in EPSG:4326 and declare it when the scene has no CRS.
+        _data: Unused — markers have no feature source; their coordinates are on the layer.
+        layer: The layer's description, whose props carry ``lons`` / ``lats`` / ``values`` / colormap.
+
+    Returns:
+        The `(mesh, actor)` pair.
+
+    Raises:
+        ImportError: when geovista is not installed.
+        ValueError: when the scene is already drawn in a CRS other than EPSG:4326.
+    """
+    gv = _require_geovista()
+    if scene.display_crs is None:
+        scene.display_crs = GEOGRAPHIC_EPSG
+    elif not same_crs(scene.display_crs, GEOGRAPHIC_EPSG):
+        raise ValueError(
+            f"globe_points() draws on an EPSG:{GEOGRAPHIC_EPSG} sphere, but this scene is drawn in "
+            f"{scene.display_crs!r}; draw it in its own Scene3D"
+        )
+    props = drawing_props(layer.symbology.props)
+    lons = np.asarray(props.pop("lons"), dtype="float64")
+    lats = np.asarray(props.pop("lats"), dtype="float64")
+    values = props.pop("values", None)
+    cmap = props.pop("cmap", None)
+    data = None if values is None else np.asarray(values, dtype="float64")
+    mesh = gv.Transform.from_points(lons, lats, data=data)
+    if data is None:
+        return mesh, scene.plotter.add_mesh(mesh, **props)
+    scalars = mesh.active_scalars_name or _GEOVISTA_DATA
+    return mesh, scene.plotter.add_mesh(
+        mesh, scalars=scalars, cmap=cmap or "viridis", **props
+    )
+
+
+def draw_globe_base(scene: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Drape base imagery on a sphere under the field (GV2).
+
+    Builds a global sphere with :func:`geovista.Transform.from_1d`, gives it texture coordinates computed from
+    its own geometry (``lon``/``lat`` recovered from the cartesian points → equirectangular ``u``/``v``), drops
+    it just inside the unit field sphere so the field reads over it, and drapes the texture. The texture is a
+    geovista function resolved by name (downloaded + cached on first use) or a ready ``pyvista.Texture`` passed
+    straight through — the latter is what keeps this network-free in tests. No ``GeoPlotter`` is used.
+
+    Args:
+        scene: The scene being drawn into. Draws in EPSG:4326, adopting it when the scene has no CRS.
+        _data: Unused — the base sphere is synthetic, with no feature source.
+        layer: The layer's description, whose props carry ``imagery`` (a texture name or a ``pyvista.Texture``).
+
+    Returns:
+        The `(mesh, actor)` pair.
+
+    Raises:
+        ImportError: when geovista is not installed.
+        ValueError: when the scene is already drawn in a CRS other than EPSG:4326.
+    """
+    gv = _require_geovista()
+    if scene.display_crs is None:
+        scene.display_crs = GEOGRAPHIC_EPSG
+    elif not same_crs(scene.display_crs, GEOGRAPHIC_EPSG):
+        raise ValueError(
+            f"globe(imagery=) draws on an EPSG:{GEOGRAPHIC_EPSG} sphere, but this scene is drawn in "
+            f"{scene.display_crs!r}; draw it in its own Scene3D"
+        )
+    props = drawing_props(layer.symbology.props)
+    imagery = props.pop("imagery")
+    texture = getattr(gv, imagery)() if isinstance(imagery, str) else imagery
+    base_lon = np.linspace(-180.0, 180.0, 181)
+    base_lat = np.linspace(-90.0, 90.0, 91)
+    sphere = gv.Transform.from_1d(base_lon, base_lat)
+    # Drop the backdrop just inside the unit field sphere so the data layer composites in front of it.
+    sphere.points *= 0.999
+    pts = np.asarray(sphere.points, dtype="float64")
+    radius = np.linalg.norm(pts, axis=1)
+    lon = np.degrees(np.arctan2(pts[:, 1], pts[:, 0]))
+    lat = np.degrees(np.arcsin(np.clip(pts[:, 2] / radius, -1.0, 1.0)))
+    sphere.active_texture_coordinates = np.column_stack(
+        [(lon + 180.0) / 360.0, (lat + 90.0) / 180.0]
+    ).astype("float32")
+    return sphere, scene.plotter.add_mesh(sphere, texture=texture, **props)
+
+
+def _mesh_lonlat(mesh: Any, source_crs: Any = None) -> tuple[np.ndarray, np.ndarray]:
+    """Return a UGRID mesh's node coordinates as lon/lat, reprojecting through pyramids when projected (GV1).
+
+    Args:
+        mesh: A pyramids ``Mesh2d`` with ``node_x`` / ``node_y`` and an optional ``crs``.
+        source_crs: The CRS the nodes are in — a ``MeshDataset`` carries it on the wrapper, not the bare
+            ``Mesh2d``, so the caller passes it; ``None`` falls back to ``mesh.crs``.
+
+    Returns:
+        The ``(lon, lat)`` node coordinate arrays in EPSG:4326. A mesh whose CRS is already geographic (or
+        absent) is used as-is; a projected one is reprojected to 4326 through pyramids.
+    """
+    x = np.asarray(mesh.node_x, dtype="float64")
+    y = np.asarray(mesh.node_y, dtype="float64")
+    crs = source_crs if source_crs is not None else getattr(mesh, "crs", None)
+    if crs is not None and is_geographic(crs) is False:
+        from pyramids.base.crs import reproject_coordinates
+
+        xs, ys = reproject_coordinates(
+            list(x), list(y), from_crs=crs, to_crs=GEOGRAPHIC_EPSG
+        )
+        return np.asarray(xs, dtype="float64"), np.asarray(ys, dtype="float64")
+    return x, y
+
+
+def draw_globe_mesh(scene: Any, data: Any, layer: LayerSpec) -> Any:
+    """Drape the UGRID or curvilinear grid a `globe_mesh` layer describes onto the sphere (GV1/GV3).
+
+    Dispatches on the layer's ``construction`` prop: ``"unstructured"`` wraps a pyramids ``Mesh2d`` (reprojected
+    to EPSG:4326) with :func:`geovista.Transform.from_unstructured` using its fan-triangle connectivity;
+    ``"curvilinear"`` wraps explicit 2-D ``lon2d`` / ``lat2d`` / ``field`` arrays with
+    :func:`geovista.Transform.from_2d`. Both return a plain ``pyvista.PolyData`` added on the scene's plain
+    plotter. Draws in EPSG:4326, adopting it when the scene has no CRS.
+
+    Args:
+        scene: The scene being drawn into. Adopts EPSG:4326 when it has no CRS.
+        data: For the unstructured case, the pyramids ``Mesh2d``; unused for the curvilinear case (its arrays
+            are on the layer).
+        layer: The layer's description, whose props carry ``construction`` and the geometry/field/colormap.
+
+    Returns:
+        The `(mesh, actor)` pair.
+
+    Raises:
+        ImportError: when geovista is not installed.
+        ValueError: when the scene is already drawn in a CRS other than EPSG:4326.
+    """
+    gv = _require_geovista()
+    if scene.display_crs is None:
+        scene.display_crs = GEOGRAPHIC_EPSG
+    elif not same_crs(scene.display_crs, GEOGRAPHIC_EPSG):
+        raise ValueError(
+            f"globe_mesh draws on an EPSG:{GEOGRAPHIC_EPSG} sphere, but this scene is drawn in "
+            f"{scene.display_crs!r}; draw it in its own Scene3D"
+        )
+    props = drawing_props(layer.symbology.props)
+    construction = props.pop("construction")
+    cmap = props.pop("cmap", None)
+    if construction == "curvilinear":
+        lon2d = np.asarray(props.pop("lon2d"), dtype="float64")
+        lat2d = np.asarray(props.pop("lat2d"), dtype="float64")
+        field = np.asarray(props.pop("field"), dtype="float64")
+        mesh = gv.Transform.from_2d(lon2d, lat2d, data=field)
+    else:
+        values = props.pop("values", None)
+        lon, lat = _mesh_lonlat(data, props.pop("source_crs", None))
+        mesh = gv.Transform.from_unstructured(
+            lon,
+            lat,
+            connectivity=np.asarray(data.fan_triangles),
+            data=None if values is None else np.asarray(values, dtype="float64"),
+        )
+    scalars = mesh.active_scalars_name
+    if scalars is None:
+        return mesh, scene.plotter.add_mesh(mesh, **props)
+    return mesh, scene.plotter.add_mesh(
+        mesh, scalars=scalars, cmap=cmap or "viridis", **props
+    )

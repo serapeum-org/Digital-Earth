@@ -1330,6 +1330,30 @@ _BUILT_IN_KINDS = (
         "overlay",
     ),
     (
+        "geodesic_line",
+        "none",
+        "a great-circle polyline on the globe sphere — 3-D geodesic_line",
+        "overlay",
+    ),
+    (
+        "globe_points",
+        "none",
+        "point markers draped on the globe sphere — 3-D globe_points",
+        "data",
+    ),
+    (
+        "globe_base",
+        "none",
+        "base imagery draped on the globe sphere under the field — 3-D globe_base",
+        "overlay",
+    ),
+    (
+        "globe_mesh",
+        "mesh",
+        "an unstructured UGRID or curvilinear grid draped on the globe sphere — 3-D globe_mesh",
+        "data",
+    ),
+    (
         "borders",
         "none",
         "Natural Earth country borders — borders",

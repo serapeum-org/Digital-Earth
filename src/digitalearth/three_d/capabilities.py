@@ -62,6 +62,19 @@ CAPABILITIES = Capabilities(
             # A globe draws its own shoreline onto the sphere — `globe(data)` records one by default — so the
             # tier draws this kind even though it has no standalone coastline builder (review M6).
             "coastlines",
+            # A great-circle (geodesic) polyline on the globe sphere, drawn by `geodesic_line()` with
+            # `geovista.geodesic.line` — the curved companion to the flat reference lines, for flight paths or
+            # region frames. A no-source overlay kind like `coastlines`.
+            "geodesic_line",
+            # Point markers draped on the globe sphere, drawn by `globe_points()` with
+            # `geovista.Transform.from_points` — the sphere analogue of the flat point layers.
+            "globe_points",
+            # Base imagery (Natural-Earth / Blue-Marble textures) draped on a sphere under the globe field,
+            # added by `globe(imagery=)` — a textured backdrop built with `Transform.from_1d` + computed UVs.
+            "globe_base",
+            # An unstructured UGRID mesh or a curvilinear 2-D-coordinate grid draped on the globe sphere, by
+            # `globe_mesh()` (`Transform.from_unstructured`) and `globe_curvilinear()` (`Transform.from_2d`).
+            "globe_mesh",
             # Natural-Earth coastlines/borders drawn as reference lines in a non-globe scene (TD-5b, #205),
             # through `coastlines()`/`borders()` on the decoration mixin.
             "reference_lines",
