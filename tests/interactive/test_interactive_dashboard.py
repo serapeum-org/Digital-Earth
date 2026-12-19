@@ -952,3 +952,26 @@ class TestPerspectivePivot:
     def test_perspective_drops_geometry(self, m, point_fc):
         pane = m.perspective(point_fc)
         assert "geometry" not in list(pane.object.columns)
+
+
+class TestIndicatorPanes:
+    """``indicator`` — KPI / indicator panes (pn.indicators.*) (#683 IBT-15)."""
+
+    def test_number_indicator(self, m):
+        assert isinstance(
+            m.indicator(42, kind="number", name="KPI"), pn.indicators.Number
+        )
+
+    def test_gauge_indicator(self, m):
+        assert isinstance(m.indicator(50, kind="gauge"), pn.indicators.Gauge)
+
+    def test_string_indicator(self, m):
+        assert isinstance(m.indicator("OK", kind="string"), pn.indicators.String)
+
+    def test_trend_indicator(self, m):
+        trend = m.indicator({"x": [1, 2, 3], "y": [1, 3, 2]}, kind="trend")
+        assert isinstance(trend, pn.indicators.Trend)
+
+    def test_indicator_rejects_unknown_kind(self, m):
+        with pytest.raises(ValueError, match="kind"):
+            m.indicator(1, kind="bogus")

@@ -937,6 +937,39 @@ class DashboardMixin(_MixinBase):
         pn = _require_panel()
         return pn.panel(obj, **kwargs)
 
+    def indicator(self, value: Any, *, kind: str = "number", **kwargs: Any) -> Any:
+        """Build a KPI / indicator pane (``panel.indicators.*``) for a headline value — #683 IBT-15.
+
+        A dashboard KPI: a big ``number``, a ``gauge``, a ``string`` badge, or a sparkline ``trend``. The
+        pane is reactive — bound through a widget it re-renders on the shared ``_reconcile_view`` seam like any
+        other dashboard component.
+
+        Args:
+            value: The value to display — a scalar for ``number``/``gauge``/``string``; the trend ``data``
+                mapping (e.g. ``{"x": [...], "y": [...]}``) for ``trend``.
+            kind: Which indicator — ``"number"`` (default), ``"gauge"``, ``"string"`` or ``"trend"``.
+            **kwargs: Forwarded to the indicator (e.g. ``name``, ``format``, ``colors``, ``bounds``).
+
+        Returns:
+            The ``panel.indicators`` pane for ``kind``.
+
+        Raises:
+            ValueError: when ``kind`` is not one of ``number``/``gauge``/``string``/``trend``.
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        pn = _require_panel()
+        classes = {
+            "number": "Number",
+            "gauge": "Gauge",
+            "string": "String",
+            "trend": "Trend",
+        }
+        if kind not in classes:
+            raise ValueError(f"kind must be one of {sorted(classes)}, not {kind!r}")
+        factory = getattr(pn.indicators, classes[kind])
+        payload = {"data": value} if kind == "trend" else {"value": value}
+        return factory(**payload, **kwargs)
+
     #: The Panel layer manager the last :meth:`layer_control` built, or ``None`` before the first one.
     #: Declared on the class rather than in ``__init__`` — which belongs to the shared base, not to this
     #: capability — so a map that never asks for a layer control never carries one.
