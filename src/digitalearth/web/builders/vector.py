@@ -135,6 +135,14 @@ class VectorTileSource:
             {'type': 'vector', 'url': 'https://tiles.example.org/roads.json', 'maxzoom': 14}
 
             ```
+        - A single-file **PMTiles** archive is named by a ``pmtiles://`` ``url`` — MapLibre reads it through the
+          registered ``pmtiles`` protocol, so no tile server is needed:
+            ```python
+            >>> from digitalearth.web.builders.vector import VectorTileSource
+            >>> VectorTileSource(url="pmtiles://https://example.org/roads.pmtiles").to_source()
+            {'type': 'vector', 'url': 'pmtiles://https://example.org/roads.pmtiles'}
+
+            ```
         - Naming neither tile set is refused, at construction rather than at the builder:
             ```python
             >>> from digitalearth.web.builders.vector import VectorTileSource
