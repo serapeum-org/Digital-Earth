@@ -66,6 +66,9 @@ CAPABILITIES = Capabilities(
             # `geovista.geodesic.line` — the curved companion to the flat reference lines, for flight paths or
             # region frames. A no-source overlay kind like `coastlines`.
             "geodesic_line",
+            # Point markers draped on the globe sphere, drawn by `globe_points()` with
+            # `geovista.Transform.from_points` — the sphere analogue of the flat point layers.
+            "globe_points",
             # Natural-Earth coastlines/borders drawn as reference lines in a non-globe scene (TD-5b, #205),
             # through `coastlines()`/`borders()` on the decoration mixin.
             "reference_lines",

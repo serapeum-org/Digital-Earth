@@ -60,6 +60,7 @@ only what their extra adds:
 | `filled_contours` | ✓ | ✓ | ✓ | — |
 | `flow` | ✓ | — | ✓ | — |
 | `geodesic_line` | — | — | — | ✓ |
+| `globe_points` | — | — | — | ✓ |
 | `gltf` | — | — | — | ✓ |
 | `graticule` | ✓ | ✓ | ✓ | ✓ |
 | `heatmap` | ✓ | ✓ | ✓ | — |

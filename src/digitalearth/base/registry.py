@@ -1336,6 +1336,12 @@ _BUILT_IN_KINDS = (
         "overlay",
     ),
     (
+        "globe_points",
+        "none",
+        "point markers draped on the globe sphere — 3-D globe_points",
+        "data",
+    ),
+    (
         "borders",
         "none",
         "Natural Earth country borders — borders",

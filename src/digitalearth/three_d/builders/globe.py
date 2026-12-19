@@ -344,6 +344,67 @@ class GlobeMixin(_MixinBase):
             **kwargs,
         )
 
+    def globe_points(
+        self,
+        lons: Any,
+        lats: Any,
+        *,
+        name: Any = None,
+        values: Any = None,
+        cmap: str | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Drape point markers on the globe sphere and register them as a layer.
+
+        The sphere analogue of the flat point layers: :func:`geovista.Transform.from_points` places one vertex
+        per ``(lon, lat)`` on a WGS84 sphere and returns a ``pyvista.PolyData`` added on the scene's plain
+        plotter (no ``GeoPlotter``). An optional per-point ``values`` array colours the markers. Draws on an
+        EPSG:4326 sphere, adopting that as the scene's display CRS when the scene has none.
+
+        Args:
+            lons: Longitudes of the markers (degrees), any shape matching ``lats``.
+            lats: Latitudes of the markers (degrees), the same shape as ``lons``.
+            name: The layer's name; ``None`` numbers it by kind.
+            values: One value per point to colour the markers by; ``None`` draws plain markers.
+            cmap: Colormap for ``values``; ignored when ``values`` is ``None``.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh` (e.g. ``point_size``, ``color``).
+
+        Returns:
+            The registered actor for the markers.
+
+        Raises:
+            ValueError: when ``lons`` and ``lats`` are not the same shape.
+            ImportError: when the optional ``geovista`` dependency is not installed.
+
+        Examples:
+            - Drape four markers on the globe (needs the ``3d`` extra / geovista):
+                ```python
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.globe_points([-20, 0, 30, 60], [10, 40, -15, 50], name="pts")
+                >>> scene.get_layer("pts").kind
+                'globe_points'
+                >>> scene.close()
+
+                ```
+        """
+        lons_a = np.asarray(lons, dtype="float64")
+        lats_a = np.asarray(lats, dtype="float64")
+        if lons_a.shape != lats_a.shape:
+            raise ValueError(
+                f"globe_points() needs lons and lats of the same shape, got {lons_a.shape} and "
+                f"{lats_a.shape}"
+            )
+        return self._add_described_layer(
+            kind="globe_points",
+            name=name,
+            lons=lons_a,
+            lats=lats_a,
+            values=None if values is None else np.asarray(values, dtype="float64"),
+            cmap=cmap,
+            **kwargs,
+        )
+
 
 def draw_globe(scene: Any, data: Any, layer: LayerSpec) -> Any:
     """Drape the field a globe layer describes onto a sphere.
@@ -488,3 +549,45 @@ def draw_geodesic_line(scene: Any, _data: Any, layer: LayerSpec) -> Any:
         line_kwargs["npts"] = int(npts)
     mesh = _geodesic_line(lons, lats, **line_kwargs)
     return mesh, scene.plotter.add_mesh(mesh, **props)
+
+
+def draw_globe_points(scene: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Draw the point markers a `globe_points` layer describes (GV6).
+
+    Reads the marker ``lons``/``lats`` (and optional ``values``) off the layer's props, places them on a WGS84
+    sphere with :func:`geovista.Transform.from_points`, and adds the ``pyvista.PolyData`` on the scene's plain
+    plotter. Draws on an EPSG:4326 sphere, adopting that CRS when the scene has none.
+
+    Args:
+        scene: The scene being drawn into. Markers draw in EPSG:4326 and declare it when the scene has no CRS.
+        _data: Unused — markers have no feature source; their coordinates are on the layer.
+        layer: The layer's description, whose props carry ``lons`` / ``lats`` / ``values`` / colormap.
+
+    Returns:
+        The `(mesh, actor)` pair.
+
+    Raises:
+        ImportError: when geovista is not installed.
+        ValueError: when the scene is already drawn in a CRS other than EPSG:4326.
+    """
+    gv = _require_geovista()
+    if scene.display_crs is None:
+        scene.display_crs = GEOGRAPHIC_EPSG
+    elif not same_crs(scene.display_crs, GEOGRAPHIC_EPSG):
+        raise ValueError(
+            f"globe_points() draws on an EPSG:{GEOGRAPHIC_EPSG} sphere, but this scene is drawn in "
+            f"{scene.display_crs!r}; draw it in its own Scene3D"
+        )
+    props = drawing_props(layer.symbology.props)
+    lons = np.asarray(props.pop("lons"), dtype="float64")
+    lats = np.asarray(props.pop("lats"), dtype="float64")
+    values = props.pop("values", None)
+    cmap = props.pop("cmap", None)
+    data = None if values is None else np.asarray(values, dtype="float64")
+    mesh = gv.Transform.from_points(lons, lats, data=data)
+    if data is None:
+        return mesh, scene.plotter.add_mesh(mesh, **props)
+    scalars = mesh.active_scalars_name or _GEOVISTA_DATA
+    return mesh, scene.plotter.add_mesh(
+        mesh, scalars=scalars, cmap=cmap or "viridis", **props
+    )

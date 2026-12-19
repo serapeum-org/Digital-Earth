@@ -119,6 +119,9 @@ REDUCTIONS: Mapping[str, str] = MappingProxyType(
 #: whole; nothing is silently thinned.
 UNREDUCED: Mapping[str, str] = MappingProxyType(
     {
+        "globe_points": (
+            "globe markers are an explicit, caller-sized set of points (one per lon/lat), not a scanned cloud; there is no even-stride thinning to apply — pass fewer points instead"
+        ),
         "geodesic_line": (
             "a geodesic line is a densified great-circle path, not a sampled surface; its point count is set "
             "by its vertices and the npts sampling at build time, so there is nothing to simplify after the "

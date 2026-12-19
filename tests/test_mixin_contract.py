@@ -607,6 +607,7 @@ CONTRACT_CARVE_OUTS = {
     "digitalearth.three_d.core.base:Scene3DBase.add_volume": _THREE_D_ACTOR,
     "digitalearth.three_d.builders.globe:GlobeMixin.globe": _THREE_D_ACTOR,
     "digitalearth.three_d.builders.globe:GlobeMixin.geodesic_line": _THREE_D_ACTOR,
+    "digitalearth.three_d.builders.globe:GlobeMixin.globe_points": _THREE_D_ACTOR,
     "digitalearth.three_d.builders.point_cloud:PointCloudMixin.point_cloud": _THREE_D_ACTOR,
     "digitalearth.three_d.builders.terrain:TerrainMixin.terrain": _THREE_D_ACTOR,
     "digitalearth.three_d.builders.terrain:TerrainMixin.bivariate": _THREE_D_ACTOR,

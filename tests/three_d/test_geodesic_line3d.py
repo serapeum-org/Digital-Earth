@@ -91,6 +91,22 @@ class TestGeodesicLine:
         with pytest.raises(ValueError, match="geodesic_line"):
             scene.geodesic_line(lons, lats)
 
+    def test_a_geodesic_line_draws_on_an_already_geographic_scene(self, scene):
+        """When the scene is already EPSG:4326, the line draws without re-adopting the CRS (GV5).
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            With the scene's display CRS already pinned to EPSG:4326 (as a prior globe would leave it), the
+            great-circle line draws normally — neither adopting the CRS nor raising.
+        """
+        scene.display_crs = "EPSG:4326"
+        scene.geodesic_line([0.0, 40.0], [0.0, 40.0], name="gc")
+        assert scene.renderer.drawn["gc"][0].n_points > 2, scene.renderer.drawn["gc"][
+            0
+        ].n_points
+
     def test_a_geodesic_line_refuses_a_non_geographic_scene(self, scene):
         """A geodesic line needs an EPSG:4326 sphere, so a scene already drawn in another CRS is refused (GV5).
 

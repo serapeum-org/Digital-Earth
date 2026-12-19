@@ -49,6 +49,7 @@
         "custom:pyvista",
         "extrusion",
         "geodesic_line",
+        "globe_points",
         "gltf",
         "graticule",
         "isosurface",
