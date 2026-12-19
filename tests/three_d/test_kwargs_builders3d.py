@@ -60,9 +60,15 @@ DRAWS_WITH_KWARGS = {
     "isosurface": "`add_mesh(mesh, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
     "cross_section": "`add_mesh(section, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
     "globe": "geovista's own `add_mesh` call, reached with `scalars` already pinned",
-    "geodesic_line": "`add_mesh(line, **props)` — a great-circle line carries no array, so PyVista refuses a scalars keyword",
+    "geodesic_line": (
+        "`add_mesh(line, **props)` — a great-circle line carries no array, so PyVista refuses a scalars "
+        "keyword"
+    ),
     "globe_points": "`add_mesh(markers, **props)` — plain markers carry no array, so PyVista refuses a scalars keyword",
-    "globe_mesh": "`add_mesh(mesh, **props)` — an unshaded UGRID mesh carries no array, so PyVista refuses a scalars keyword",
+    "globe_mesh": (
+        "`add_mesh(mesh, **props)` — an unshaded UGRID mesh carries no array, so PyVista refuses a scalars "
+        "keyword"
+    ),
     "globe_curvilinear": "`add_mesh(mesh, scalars=…, **props)` — Python's duplicate-keyword TypeError",
     "text": "`add_point_labels(anchor, [label], **style, **props)` — it takes no array, so PyVista refuses one",
     "add_mesh": "the caller's own object and the caller's own array name; VTK refuses a missing array",
