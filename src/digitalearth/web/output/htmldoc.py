@@ -42,6 +42,15 @@ _DRAW_CSS = f"https://unpkg.com/@mapbox/mapbox-gl-draw@{MAPBOX_DRAW_VERSION}/dis
 DECK_VERSION = "9.0.38"
 _DECK_JS = f"https://unpkg.com/deck.gl@{DECK_VERSION}/dist.min.js"
 
+#: The ``pmtiles`` client library — loaded only when a panel reads a ``pmtiles://`` source, to register the
+#: protocol MapLibre needs for a PMTiles archive. (The live widget / single-map ``to_html`` ship their own
+#: bundle that registers it already; only this lean multi-panel runtime must add it.)
+PMTILES_VERSION = "4.3.0"
+_PMTILES_JS = f"https://unpkg.com/pmtiles@{PMTILES_VERSION}/dist/pmtiles.js"
+
+#: The scheme a PMTiles archive source names, used both to detect it in a panel and as the protocol to register.
+_PMTILES_SCHEME = "pmtiles://"
+
 _SRCJS = Path(__file__).parent / "srcjs"
 
 
@@ -288,6 +297,20 @@ class HtmlDocument:
             for call in panel.data.get("calls", [])
         )
 
+    def _uses_pmtiles(self) -> bool:
+        """Return ``True`` if any panel reads a ``pmtiles://`` source.
+
+        Unlike the live widget and single-map ``to_html`` — which embed a runtime that registers the
+        ``pmtiles`` protocol already — this multi-panel page ships the lean ``de_maplibre.js`` runtime, so it
+        must load the ``pmtiles`` library and register the protocol itself. It does so only when a panel
+        actually names a ``pmtiles://`` source, read off the serialized panel data so the library tracks the
+        content rather than loading on every page.
+
+        Returns:
+            Whether any panel's serialized data names a ``pmtiles://`` source.
+        """
+        return any(_PMTILES_SCHEME in json.dumps(panel.data) for panel in self.panels)
+
     def render(self, *, title: str = "Digital-Earth map") -> str:
         """Return the standalone HTML string.
 
@@ -314,6 +337,12 @@ class HtmlDocument:
         )
         draw_js = f'<script src="{_DRAW_JS}"></script>\n' if needs_draw else ""
         deck_js = f'<script src="{_DECK_JS}"></script>\n' if needs_deck else ""
+        pmtiles_js = (
+            f'<script src="{_PMTILES_JS}"></script>\n'
+            '<script>maplibregl.addProtocol("pmtiles", new pmtiles.Protocol().tile);</script>\n'
+            if self._uses_pmtiles()
+            else ""
+        )
         return (
             "<!DOCTYPE html>\n"
             '<html lang="en">\n<head>\n<meta charset="UTF-8">\n'
@@ -325,6 +354,7 @@ class HtmlDocument:
             "</head>\n<body>\n"
             f"{self.body_html}\n"
             f'<script src="{_MAPLIBRE_JS}"></script>\n'
+            f"{pmtiles_js}"
             f"{deck_js}"
             f"{draw_js}"
             f"{script_tags}\n"

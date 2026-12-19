@@ -9,8 +9,10 @@ registry (basemaps as an underlay; popups/tooltips/controls as post-render ``add
 actually rendered (``WebMap.last_legend``); ``WebMap.last_breaks`` remains for a caller who would rather build
 their own out of band.
 
-Out of scope here (deferred): ``pmtiles`` (needs the optional ``pmtiles`` reader, intentionally not in the
-``[web]`` extra); a **minimap** (py-maplibregl ships no such control, and it would need a custom HTML/JS one).
+PMTiles archives are reachable: ``vector_tiles(VectorTileSource(url="pmtiles://..."))`` draws one, since
+maplibre 0.3.6 bundles the reader and registers the ``pmtiles`` protocol (the multi-panel export adds the
+registration itself — see ``output/htmldoc.py``). Out of scope here: a **minimap** (py-maplibregl ships no such
+control, and it would need a custom HTML/JS one).
 The ``measure`` tool's drawn geometry comes back through ``drawn_features`` as a pyramids ``FeatureCollection``,
 for pyramids to compute geodesic distance/area (the GIS part).
 """

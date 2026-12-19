@@ -313,7 +313,8 @@ def _tile_route(tiles: Any, caller: str) -> str | None:
         ValueError: for anything else, naming what was asked for and the routes that exist. Falling back to
             inlining would answer a request to *tile* a raster by embedding it, which is the page weight the
             caller asked to avoid. ``pmtiles`` is the likely near miss and is refused with the rest: pyramids
-            writes PMTiles for vector data only, so it is not a raster route.
+            writes PMTiles for vector data only, so it is not a raster route — reach a vector PMTiles archive
+            through ``vector_tiles(VectorTileSource(url="pmtiles://..."))`` instead.
     """
     if tiles is None:
         return None
