@@ -940,3 +940,15 @@ class TestCrossTierAndArbitraryPanes:
 
     def test_pane_wraps_arbitrary_object(self, m):
         assert isinstance(m.pane(pn.pane.Markdown("hi")), pn.pane.Markdown)
+
+
+class TestPerspectivePivot:
+    """``perspective`` — a Perspective pivot pane over the attribute table (#683 IBT-17)."""
+
+    def test_perspective_is_a_pane_over_the_attributes(self, m, point_fc):
+        pane = m.perspective(point_fc)
+        assert isinstance(pane, pn.pane.Perspective)
+
+    def test_perspective_drops_geometry(self, m, point_fc):
+        pane = m.perspective(point_fc)
+        assert "geometry" not in list(pane.object.columns)

@@ -1415,6 +1415,29 @@ class DashboardMixin(_MixinBase):
             )
         return self._linked_attribute_table(frame, source=source)
 
+    def perspective(self, features: Any, **kwargs: Any) -> Any:
+        """Build a ``Perspective`` pivot pane over a vector layer's attributes — #683 IBT-17.
+
+        The interactive-pivot companion to :meth:`attribute_table`: the same attribute frame (its geometry
+        column dropped), handed to ``panel.pane.Perspective`` so the viewer can group, pivot, filter and
+        aggregate the columns in-browser — the exploratory counterpart of the read-only Tabulator.
+
+        Args:
+            features: A pyramids ``FeatureCollection`` (or GeoDataFrame) whose non-geometry columns populate
+                the pivot.
+            **kwargs: Forwarded to ``panel.pane.Perspective`` (e.g. ``plugin``, ``group_by``, ``aggregates``).
+
+        Returns:
+            A ``panel.pane.Perspective`` over the attribute columns.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+        """
+        pn = _require_panel()
+        pn.extension("perspective")
+        frame = features.drop(columns=[features.geometry.name], errors="ignore")
+        return pn.pane.Perspective(frame, **kwargs)
+
     def _linked_attribute_table(self, frame: Any, *, source: Any = None) -> Any:
         """Build a row-selectable table two-way-linked to a map layer's selection (IN-5).
 
