@@ -426,6 +426,106 @@ class GlobeMixin(_MixinBase):
             **kwargs,
         )
 
+    def globe_mesh(
+        self,
+        mesh: Any,
+        *,
+        name: Any = None,
+        values: Any = None,
+        source_crs: Any = None,
+        cmap: str | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Drape an unstructured UGRID mesh on the globe sphere and register it as a layer.
+
+        The unstructured counterpart of :meth:`globe`: a pyramids UGRID ``Mesh2d`` (nodes + fan-triangle
+        connectivity) is wrapped onto a WGS84 sphere with :func:`geovista.Transform.from_unstructured`. The
+        node coordinates are reprojected to EPSG:4326 through pyramids when the mesh carries a projected CRS;
+        geovista consumes the resulting numpy arrays. Drawn as the ``globe_mesh`` kind on the plain plotter
+        (no ``GeoPlotter``).
+
+        Args:
+            mesh: A pyramids ``Mesh2d`` — anything exposing ``node_x`` / ``node_y`` / ``fan_triangles`` and an
+                optional ``crs``, as :meth:`~digitalearth.three_d.builders.mesh.MeshMixin.trimesh` takes.
+            name: The layer's name; ``None`` numbers it by kind.
+            values: One value per node (or per fan-triangle) to colour the surface by; ``None`` draws it flat.
+            source_crs: The CRS the mesh's nodes are in, so they reproject to EPSG:4326. A ``MeshDataset``
+                carries its CRS on the wrapper, not on the bare ``Mesh2d``, so pass it here — the same way
+                :meth:`~digitalearth.three_d.builders.mesh.MeshMixin.trimesh` takes ``source_crs``. ``None``
+                falls back to the mesh's own ``crs`` and, failing that, treats the nodes as already lon/lat.
+            cmap: Colormap for ``values``; ignored when ``values`` is ``None``.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
+
+        Returns:
+            The registered actor for the draped mesh.
+
+        Raises:
+            ImportError: when the optional ``geovista`` dependency is not installed.
+        """
+        return self._add_described_layer(
+            kind="globe_mesh",
+            data=mesh,
+            name=name,
+            construction="unstructured",
+            values=None if values is None else np.asarray(values, dtype="float64"),
+            source_crs=source_crs,
+            cmap=cmap,
+            **kwargs,
+        )
+
+    def globe_curvilinear(
+        self,
+        lon2d: Any,
+        lat2d: Any,
+        field: Any,
+        *,
+        name: Any = None,
+        cmap: str | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Drape a curvilinear (2-D coordinate) grid on the globe sphere and register it as a layer.
+
+        For model grids whose longitude and latitude are themselves 2-D arrays (rotated-pole, ORCA tripolar,
+        …): :func:`geovista.Transform.from_2d` wraps them onto a WGS84 sphere. The coordinates are passed as
+        **explicit 2-D arrays** (assumed lon/lat) because a pyramids ``Source`` carries only 1-D axes today —
+        reading 2-D curvilinear coordinates straight off a ``Dataset`` is tracked upstream at
+        serapeum-core pyramids-core#1857. Drawn as the ``globe_mesh`` kind on the plain plotter (no
+        ``GeoPlotter``).
+
+        Args:
+            lon2d: 2-D array of longitudes (degrees), one per grid cell corner.
+            lat2d: 2-D array of latitudes (degrees), the same shape as ``lon2d``.
+            field: 2-D field to drape, the same shape as ``lon2d`` / ``lat2d``.
+            name: The layer's name; ``None`` numbers it by kind.
+            cmap: Colormap for the field.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
+
+        Returns:
+            The registered actor for the draped grid.
+
+        Raises:
+            ValueError: when ``lon2d`` / ``lat2d`` / ``field`` are not 2-D arrays of one shape.
+            ImportError: when the optional ``geovista`` dependency is not installed.
+        """
+        lon_a = np.asarray(lon2d, dtype="float64")
+        lat_a = np.asarray(lat2d, dtype="float64")
+        field_a = np.asarray(field, dtype="float64")
+        if lon_a.ndim != 2 or not (lon_a.shape == lat_a.shape == field_a.shape):
+            raise ValueError(
+                "globe_curvilinear() needs 2-D lon2d, lat2d and field of one shape, got "
+                f"{lon_a.shape}, {lat_a.shape}, {field_a.shape}"
+            )
+        return self._add_described_layer(
+            kind="globe_mesh",
+            name=name,
+            construction="curvilinear",
+            lon2d=lon_a,
+            lat2d=lat_a,
+            field=field_a,
+            cmap=cmap,
+            **kwargs,
+        )
+
 
 def draw_globe(scene: Any, data: Any, layer: LayerSpec) -> Any:
     """Drape the field a globe layer describes onto a sphere.
@@ -659,3 +759,83 @@ def draw_globe_base(scene: Any, _data: Any, layer: LayerSpec) -> Any:
         [(lon + 180.0) / 360.0, (lat + 90.0) / 180.0]
     ).astype("float32")
     return sphere, scene.plotter.add_mesh(sphere, texture=texture, **props)
+
+
+def _mesh_lonlat(mesh: Any, source_crs: Any = None) -> tuple[np.ndarray, np.ndarray]:
+    """Return a UGRID mesh's node coordinates as lon/lat, reprojecting through pyramids when projected (GV1).
+
+    Args:
+        mesh: A pyramids ``Mesh2d`` with ``node_x`` / ``node_y`` and an optional ``crs``.
+        source_crs: The CRS the nodes are in — a ``MeshDataset`` carries it on the wrapper, not the bare
+            ``Mesh2d``, so the caller passes it; ``None`` falls back to ``mesh.crs``.
+
+    Returns:
+        The ``(lon, lat)`` node coordinate arrays in EPSG:4326. A mesh whose CRS is already geographic (or
+        absent) is used as-is; a projected one is reprojected to 4326 through pyramids.
+    """
+    x = np.asarray(mesh.node_x, dtype="float64")
+    y = np.asarray(mesh.node_y, dtype="float64")
+    crs = source_crs if source_crs is not None else getattr(mesh, "crs", None)
+    if crs is not None and is_geographic(crs) is False:
+        from pyramids.base.crs import reproject_coordinates
+
+        xs, ys = reproject_coordinates(
+            list(x), list(y), from_crs=crs, to_crs=GEOGRAPHIC_EPSG
+        )
+        return np.asarray(xs, dtype="float64"), np.asarray(ys, dtype="float64")
+    return x, y
+
+
+def draw_globe_mesh(scene: Any, data: Any, layer: LayerSpec) -> Any:
+    """Drape the UGRID or curvilinear grid a `globe_mesh` layer describes onto the sphere (GV1/GV3).
+
+    Dispatches on the layer's ``construction`` prop: ``"unstructured"`` wraps a pyramids ``Mesh2d`` (reprojected
+    to EPSG:4326) with :func:`geovista.Transform.from_unstructured` using its fan-triangle connectivity;
+    ``"curvilinear"`` wraps explicit 2-D ``lon2d`` / ``lat2d`` / ``field`` arrays with
+    :func:`geovista.Transform.from_2d`. Both return a plain ``pyvista.PolyData`` added on the scene's plain
+    plotter. Draws in EPSG:4326, adopting it when the scene has no CRS.
+
+    Args:
+        scene: The scene being drawn into. Adopts EPSG:4326 when it has no CRS.
+        data: For the unstructured case, the pyramids ``Mesh2d``; unused for the curvilinear case (its arrays
+            are on the layer).
+        layer: The layer's description, whose props carry ``construction`` and the geometry/field/colormap.
+
+    Returns:
+        The `(mesh, actor)` pair.
+
+    Raises:
+        ImportError: when geovista is not installed.
+        ValueError: when the scene is already drawn in a CRS other than EPSG:4326.
+    """
+    gv = _require_geovista()
+    if scene.display_crs is None:
+        scene.display_crs = GEOGRAPHIC_EPSG
+    elif not same_crs(scene.display_crs, GEOGRAPHIC_EPSG):
+        raise ValueError(
+            f"globe_mesh draws on an EPSG:{GEOGRAPHIC_EPSG} sphere, but this scene is drawn in "
+            f"{scene.display_crs!r}; draw it in its own Scene3D"
+        )
+    props = drawing_props(layer.symbology.props)
+    construction = props.pop("construction")
+    cmap = props.pop("cmap", None)
+    if construction == "curvilinear":
+        lon2d = np.asarray(props.pop("lon2d"), dtype="float64")
+        lat2d = np.asarray(props.pop("lat2d"), dtype="float64")
+        field = np.asarray(props.pop("field"), dtype="float64")
+        mesh = gv.Transform.from_2d(lon2d, lat2d, data=field)
+    else:
+        values = props.pop("values", None)
+        lon, lat = _mesh_lonlat(data, props.pop("source_crs", None))
+        mesh = gv.Transform.from_unstructured(
+            lon,
+            lat,
+            connectivity=np.asarray(data.fan_triangles),
+            data=None if values is None else np.asarray(values, dtype="float64"),
+        )
+    scalars = mesh.active_scalars_name
+    if scalars is None:
+        return mesh, scene.plotter.add_mesh(mesh, **props)
+    return mesh, scene.plotter.add_mesh(
+        mesh, scalars=scalars, cmap=cmap or "viridis", **props
+    )

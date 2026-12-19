@@ -1348,6 +1348,12 @@ _BUILT_IN_KINDS = (
         "overlay",
     ),
     (
+        "globe_mesh",
+        "mesh",
+        "an unstructured UGRID or curvilinear grid draped on the globe sphere — 3-D globe_mesh",
+        "data",
+    ),
+    (
         "borders",
         "none",
         "Natural Earth country borders — borders",

@@ -229,6 +229,9 @@ BUILDERS = {
     "coastlines": lambda scene: scene.globe(_dem()),
     "geodesic_line": lambda scene: scene.geodesic_line([0.0, 40.0], [0.0, 40.0]),
     "globe_points": lambda scene: scene.globe_points([0.0, 40.0], [0.0, 40.0]),
+    "globe_mesh": lambda scene: scene.globe_curvilinear(
+        np.zeros((3, 3)), np.zeros((3, 3)), np.zeros((3, 3))
+    ),
     # A ready pv.Texture (not a name) keeps this offline — no geovista-data download in the meta-test.
     "globe_base": lambda scene: scene.globe(
         _dem(),

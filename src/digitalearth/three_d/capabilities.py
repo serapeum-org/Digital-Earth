@@ -72,6 +72,9 @@ CAPABILITIES = Capabilities(
             # Base imagery (Natural-Earth / Blue-Marble textures) draped on a sphere under the globe field,
             # added by `globe(imagery=)` — a textured backdrop built with `Transform.from_1d` + computed UVs.
             "globe_base",
+            # An unstructured UGRID mesh or a curvilinear 2-D-coordinate grid draped on the globe sphere, by
+            # `globe_mesh()` (`Transform.from_unstructured`) and `globe_curvilinear()` (`Transform.from_2d`).
+            "globe_mesh",
             # Natural-Earth coastlines/borders drawn as reference lines in a non-globe scene (TD-5b, #205),
             # through `coastlines()`/`borders()` on the decoration mixin.
             "reference_lines",

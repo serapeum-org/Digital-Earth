@@ -62,6 +62,8 @@ DRAWS_WITH_KWARGS = {
     "globe": "geovista's own `add_mesh` call, reached with `scalars` already pinned",
     "geodesic_line": "`add_mesh(line, **props)` — a great-circle line carries no array, so PyVista refuses a scalars keyword",
     "globe_points": "`add_mesh(markers, **props)` — plain markers carry no array, so PyVista refuses a scalars keyword",
+    "globe_mesh": "`add_mesh(mesh, **props)` — an unshaded UGRID mesh carries no array, so PyVista refuses a scalars keyword",
+    "globe_curvilinear": "`add_mesh(mesh, scalars=…, **props)` — Python's duplicate-keyword TypeError",
     "text": "`add_point_labels(anchor, [label], **style, **props)` — it takes no array, so PyVista refuses one",
     "add_mesh": "the caller's own object and the caller's own array name; VTK refuses a missing array",
     "add_volume": "the caller's own grid and array name; VTK refuses a missing array",
@@ -239,6 +241,10 @@ def _draw(scene, builder: str, extra: dict):
         "globe": lambda: scene.globe(_dem(), coastlines=False, **extra),
         "geodesic_line": lambda: scene.geodesic_line([0.0, 40.0], [0.0, 40.0], **extra),
         "globe_points": lambda: scene.globe_points([0.0, 40.0], [0.0, 40.0], **extra),
+        "globe_mesh": lambda: scene.globe_mesh(_mesh(), **extra),
+        "globe_curvilinear": lambda: scene.globe_curvilinear(
+            np.zeros((3, 3)), np.zeros((3, 3)), np.zeros((3, 3)), **extra
+        ),
         "text": lambda: scene.text(0.0, 0.0, "here", **extra),
         "graticule": lambda: scene.graticule(bbox=(-10.0, 35.0, 30.0, 60.0), **extra),
         "labels": lambda: scene.labels(_point_gdf(), "pop", **extra),

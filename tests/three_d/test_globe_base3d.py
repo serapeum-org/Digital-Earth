@@ -125,3 +125,15 @@ class TestGlobeBaseImagery:
         scene.display_crs = "EPSG:3857"
         with pytest.raises(ValueError, match="globe"):
             scene.globe(field, coastlines=False, imagery=texture)
+
+    def test_base_imagery_draws_on_an_already_geographic_scene(self, scene):
+        """When the scene is already EPSG:4326, the base sphere draws without re-adopting the CRS (GV2).
+
+        Args:
+            scene: The scene under test.
+        """
+        texture = pv.Texture(np.zeros((2, 2, 3), dtype=np.uint8))
+        scene.display_crs = "EPSG:4326"
+        scene.globe(_global_field(), coastlines=False, imagery=texture, name="f")
+        base = [i for i in scene.layer_ids if scene.get_layer(i).kind == "globe_base"]
+        assert base, list(scene.layer_ids)

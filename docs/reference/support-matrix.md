@@ -61,6 +61,7 @@ only what their extra adds:
 | `flow` | ✓ | — | ✓ | — |
 | `geodesic_line` | — | — | — | ✓ |
 | `globe_base` | — | — | — | ✓ |
+| `globe_mesh` | — | — | — | ✓ |
 | `globe_points` | — | — | — | ✓ |
 | `gltf` | — | — | — | ✓ |
 | `graticule` | ✓ | ✓ | ✓ | ✓ |

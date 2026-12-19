@@ -50,6 +50,7 @@
         "extrusion",
         "geodesic_line",
         "globe_base",
+        "globe_mesh",
         "globe_points",
         "gltf",
         "graticule",
