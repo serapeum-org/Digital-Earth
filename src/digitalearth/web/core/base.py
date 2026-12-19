@@ -631,8 +631,9 @@ def placed_features(web_map: Any, data: Any, layer: LayerSpec) -> Any:
 def _resolve_style(style: Any) -> Any:
     """Resolve a basemap ``style`` to a MapLibre style URL/spec.
 
-    A short alias (``"dark"``/``"light"``/``"positron"``/``"voyager"``) becomes its CartoCDN style URL; a
-    full ``http(s)`` URL, a ``*.json`` path, or a non-string MapLibre style ``dict`` passes through.
+    A short alias (``"dark"``/``"light"``/``"positron"``/``"voyager"``) becomes its CartoCDN style URL, and an
+    ``"openfreemap:<name>"`` alias (``liberty``/``bright``/``positron``) becomes the keyless OpenFreeMap style
+    URL; a full ``http(s)`` URL, a ``*.json`` path, or a non-string MapLibre style ``dict`` passes through.
 
     Args:
         style: A short alias, a style URL/path, or a MapLibre style ``dict``.
@@ -644,7 +645,10 @@ def _resolve_style(style: Any) -> Any:
         return style
     if style.startswith("http") or style.endswith(".json"):
         return style
-    slug = _STYLE_ALIASES.get(style.lower(), style)
+    lowered = style.lower()
+    if lowered.startswith("openfreemap:"):
+        return f"https://tiles.openfreemap.org/styles/{lowered.split(':', 1)[1]}"
+    slug = _STYLE_ALIASES.get(lowered, style)
     return f"https://basemaps.cartocdn.com/gl/{slug}-gl-style/style.json"
 
 
