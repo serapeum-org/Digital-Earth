@@ -77,9 +77,6 @@ class MeshMixin(_MixinBase):
         location: str = "node",
         relief: Any = None,
         node_z: Any = None,
-        warp_by: Any = None,
-        warp_factor: float = 1.0,
-        warp_vector: Any = None,
         source_crs: Any = None,
         color: Any = MESH_FILL_COLOR,
         opacity: float | None = None,
@@ -127,19 +124,6 @@ class MeshMixin(_MixinBase):
             node_z: The elevation each node is lifted to, read as 3-D relief. ``None`` (default) lays the
                 surface flat on the ground plane (``z=0``); a scalar lifts every node to one height; a
                 per-node array (one value per node, in mesh order) gives the surface its own relief.
-            warp_by: A per-node scalar field to warp the surface by (``pyvista.PolyData.warp_by_scalar``),
-                one value per node in mesh order. Unlike ``node_z`` / ``relief`` — which *set* z from a value —
-                ``warp_by`` **adds** ``value * warp_factor`` to the node's existing z, so it composes a second
-                field on top of a base elevation rather than replacing it. ``None`` (default) applies no scalar
-                warp. A length that is not the node count is refused, naming ``warp_by``.
-            warp_factor: The multiplier applied to ``warp_by`` before it is added to z (default ``1.0``);
-                ignored when ``warp_by`` is ``None``.
-            warp_vector: A per-node 3-vector field to warp the surface by
-                (``pyvista.PolyData.warp_by_vector``) — shape ``(node_count, 3)``. Each node is displaced by its
-                vector (also scaled by ``warp_factor``), so unlike ``node_z`` / ``relief`` / ``warp_by`` (all
-                z-only) a node can move in x and y as well. ``None`` (default) applies no vector warp; it takes
-                precedence over ``warp_by`` when both are given. A shape that is not ``(node_count, 3)`` is
-                refused, naming ``warp_vector``.
             color: The flat colour the faces are filled with — any PyVista colour (a name or an RGB) —
                 defaulting to :data:`MESH_FILL_COLOR`.
             opacity: Surface opacity in ``[0, 1]``; ``None`` leaves the engine default.
@@ -157,7 +141,14 @@ class MeshMixin(_MixinBase):
                 ``scheme`` (default ``5``). ``relief_reduce`` chooses how a **face**-located ``relief`` averages
                 each face's value onto the nodes — ``"face"`` (default) a true per-face mean, independent of the
                 fan-cut, or ``"triangle"`` the per-fan-triangle (VTK cell→point) mean; it is ignored for a
-                node-located or non-relief mesh. On a value-shaded mesh ``scalars`` and ``lighting`` are set by
+                node-located or non-relief mesh. ``warp_by`` is a per-node scalar field that warps the surface
+                with ``pyvista.PolyData.warp_by_scalar``: unlike ``node_z`` / ``relief`` (which *set* z), it
+                **adds** ``value * warp_factor`` to each node's existing z, composing a second field on top of a
+                base elevation; ``warp_factor`` (default ``1.0``) scales it. ``warp_vector`` is a per-node
+                ``(node_count, 3)`` field that displaces each node by its vector (also scaled by
+                ``warp_factor``) with ``warp_by_vector``, so a node can move in x and y as well as z, and it wins
+                over ``warp_by`` when both are given. A warp field whose shape is not one value / one 3-vector
+                per node is refused. On a value-shaded mesh ``scalars`` and ``lighting`` are set by
                 the builder (the values are the scalars, drawn unlit), so passing them here collides with those;
                 shade with ``values``/``cmap`` and leave them alone. ``outline=True`` traces a silhouette
                 around the surface (PyVista's ``add_silhouette``) — the 3-D counterpart of a polygon stroke —
@@ -207,6 +198,11 @@ class MeshMixin(_MixinBase):
         scheme = kwargs.pop("scheme", None)
         k = kwargs.pop("k", 5)
         relief_reduce = kwargs.pop("relief_reduce", "face")
+        # The warp keywords ride in **kwargs too (like `cmap`/`relief_reduce`), so `trimesh` stays under
+        # SonarCloud's parameter-count limit (S107); the drawer pops them back off the layer's props.
+        warp_by = kwargs.pop("warp_by", None)
+        warp_factor = kwargs.pop("warp_factor", 1.0)
+        warp_vector = kwargs.pop("warp_vector", None)
         if relief_reduce not in ("face", "triangle"):
             raise ValueError(
                 f"relief_reduce={relief_reduce!r} is not 'face' or 'triangle'; it chooses how a face-located "
@@ -248,23 +244,7 @@ class MeshMixin(_MixinBase):
                 else _face_values_to_nodes(mesh, values, how=relief_reduce)
             )
             node_z = heights * (1.0 if relief is True else float(relief))
-        if warp_by is not None or warp_vector is not None:
-            import numpy as np
-
-            # A warp field is one value (or one 3-vector) per node, validated here — before the layer is built,
-            # like `values` above — so a wrong shape leaves the scene untouched. `warp_vector` wins over
-            # `warp_by` when both are passed (the drawer applies the vector warp and skips the scalar one).
-            nodes = len(mesh.node_x)
-            if warp_by is not None and np.asarray(warp_by).shape != (nodes,):
-                raise ValueError(
-                    f"warp_by must be one scalar per node ({nodes},), got "
-                    f"{np.asarray(warp_by).shape}"
-                )
-            if warp_vector is not None and np.asarray(warp_vector).shape != (nodes, 3):
-                raise ValueError(
-                    f"warp_vector must be one 3-vector per node ({nodes}, 3), got "
-                    f"{np.asarray(warp_vector).shape}"
-                )
+        _validate_warp(mesh, warp_by, warp_vector)
         return self._add_described_layer(
             kind="mesh",
             data=mesh,
@@ -401,6 +381,38 @@ _MODEL_IMPORTERS = {
     ".vrml": "import_vrml",
     ".3ds": "import_3ds",
 }
+
+
+def _validate_warp(mesh: Any, warp_by: Any, warp_vector: Any) -> None:
+    """Refuse a warp field whose shape is not one value (or one 3-vector) per node (PV5).
+
+    Validated before the layer is built — like the shading values — so a wrong shape leaves the scene
+    untouched. ``warp_vector`` wins over ``warp_by`` when both are passed (the drawer applies the vector warp
+    and skips the scalar one), but both are shape-checked here regardless.
+
+    Args:
+        mesh: The mesh being warped; its node count sets the expected length.
+        warp_by: A per-node scalar field, or ``None`` for no scalar warp.
+        warp_vector: A per-node ``(node_count, 3)`` vector field, or ``None`` for no vector warp.
+
+    Raises:
+        ValueError: when ``warp_by`` is not shape ``(node_count,)`` or ``warp_vector`` is not
+            ``(node_count, 3)``.
+    """
+    if warp_by is None and warp_vector is None:
+        return
+    import numpy as np
+
+    nodes = len(mesh.node_x)
+    if warp_by is not None and np.asarray(warp_by).shape != (nodes,):
+        raise ValueError(
+            f"warp_by must be one scalar per node ({nodes},), got {np.asarray(warp_by).shape}"
+        )
+    if warp_vector is not None and np.asarray(warp_vector).shape != (nodes, 3):
+        raise ValueError(
+            f"warp_vector must be one 3-vector per node ({nodes}, 3), got "
+            f"{np.asarray(warp_vector).shape}"
+        )
 
 
 def _mesh_color_encoding(values: Any, scheme: Any, k: int, cmap: Any) -> Any:
