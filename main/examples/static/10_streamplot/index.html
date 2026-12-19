@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -5681,9 +5681,9 @@ v = Dataset.from_array(arr=(dy).astype('float32'), geo_ref=GeoReference(geo=coar
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_4265/280048535.py:12: DeprecationWarning: `ds.resample` is deprecated and will be removed in a future release; use `ds.spatial.resample`.
+<pre>/tmp/ipykernel_4495/280048535.py:12: DeprecationWarning: `ds.resample` is deprecated and will be removed in a future release; use `ds.spatial.resample`.
   coarse = ds.resample(ds.cell_size * 10)   # downsample for legible markers/cells
-/tmp/ipykernel_4265/280048535.py:14: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
+/tmp/ipykernel_4495/280048535.py:14: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
   z = np.nan_to_num(coarse.read_array(band=0).astype('float32'))
 </pre>
 </div>

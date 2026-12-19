@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -9623,7 +9623,7 @@ otherwise skipped with a warning.</p>
 
 
 <h3 id="digitalearth.three_d.scene3d.Scene3D.globe" class="doc doc-heading"><a href="#digitalearth.three_d.scene3d.Scene3D.globe" class="toclink">
-            <code class="highlight language-python"><span class="n">globe</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">band</span><span class="o">=</span><span class="n">DEFAULT_BAND</span><span class="p">,</span> <span class="n">cmap</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">coastlines</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">coastline_resolution</span><span class="o">=</span><span class="s1">&#39;110m&#39;</span><span class="p">,</span> <span class="n">coastline_color</span><span class="o">=</span><span class="s1">&#39;black&#39;</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">globe</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">band</span><span class="o">=</span><span class="n">DEFAULT_BAND</span><span class="p">,</span> <span class="n">cmap</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">region</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">imagery</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">coastlines</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">coastline_resolution</span><span class="o">=</span><span class="s1">&#39;110m&#39;</span><span class="p">,</span> <span class="n">coastline_color</span><span class="o">=</span><span class="s1">&#39;black&#39;</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 </a><a href="#digitalearth.three_d.scene3d.Scene3D.globe" class="headerlink" title="Permanent link">#</a></h3>
 
@@ -9703,6 +9703,47 @@ z is the field to drape.</p>
                 <p>Colormap for the draped field. <code>None</code> (the default) resolves it from the variable through
 :func:<code>~digitalearth.base.autostyle.auto_style</code> — the same lookup the other three tiers use, so
 a field is drawn in the same colours whichever tier renders it.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>region</code>
+            </td>
+            <td>
+                  <code><span title="typing.Any">Any</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Clip the draped field to a geodesic region before it is drawn. A great-circle bounding box
+<code>(lons, lats)</code> (two equal-length sequences of corner lon/lat), a longitudinal wedge
+<code>("wedge", lon1, lon2)</code>, or a named cubed-sphere panel <code>("panel", name)</code> such as
+<code>("panel", "asia")</code> (one of africa/americas/antarctic/arctic/asia/pacific) — via
+:mod:<code>geovista.geodesic</code>. <code>None</code> (default) draws the whole
+sphere. A spec that is none of these is refused, naming <code>region</code>.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>imagery</code>
+            </td>
+            <td>
+                  <code><span title="typing.Any">Any</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Drape base imagery on a sphere <em>under</em> the field. Either a geovista texture name —
+<code>"natural_earth_1"</code>, <code>"natural_earth_hypsometric"</code>, <code>"blue_marble"</code> or <code>"checkerboard"</code>
+(downloaded from geovista-data on first use and cached) — or a ready <code>pyvista.Texture</code> to use
+as-is (no download). <code>None</code> (default) draws no base. An unknown name is refused, naming the
+valid set.</p>
               </div>
             </td>
             <td>
@@ -9855,13 +9896,7 @@ a CRS other than EPSG:4326.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/digitalearth/three_d/builders/globe.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-194">194</a></span>
-<span class="normal"><a href="#__codelineno-0-195">195</a></span>
-<span class="normal"><a href="#__codelineno-0-196">196</a></span>
-<span class="normal"><a href="#__codelineno-0-197">197</a></span>
-<span class="normal"><a href="#__codelineno-0-198">198</a></span>
-<span class="normal"><a href="#__codelineno-0-199">199</a></span>
-<span class="normal"><a href="#__codelineno-0-200">200</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-200">200</a></span>
 <span class="normal"><a href="#__codelineno-0-201">201</a></span>
 <span class="normal"><a href="#__codelineno-0-202">202</a></span>
 <span class="normal"><a href="#__codelineno-0-203">203</a></span>
@@ -9934,86 +9969,142 @@ a CRS other than EPSG:4326.</p>
 <span class="normal"><a href="#__codelineno-0-270">270</a></span>
 <span class="normal"><a href="#__codelineno-0-271">271</a></span>
 <span class="normal"><a href="#__codelineno-0-272">272</a></span>
-<span class="normal"><a href="#__codelineno-0-273">273</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-194" name="__codelineno-0-194"></a><span class="k">def</span><span class="w"> </span><span class="nf">globe</span><span class="p">(</span>
-<a id="__codelineno-0-195" name="__codelineno-0-195"></a>    <span class="bp">self</span><span class="p">,</span>
-<a id="__codelineno-0-196" name="__codelineno-0-196"></a>    <span class="n">data</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-<a id="__codelineno-0-197" name="__codelineno-0-197"></a>    <span class="o">*</span><span class="p">,</span>
-<a id="__codelineno-0-198" name="__codelineno-0-198"></a>    <span class="n">name</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-199" name="__codelineno-0-199"></a>    <span class="n">band</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">DEFAULT_BAND</span><span class="p">,</span>
-<a id="__codelineno-0-200" name="__codelineno-0-200"></a>    <span class="n">cmap</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-201" name="__codelineno-0-201"></a>    <span class="n">coastlines</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-0-202" name="__codelineno-0-202"></a>    <span class="n">coastline_resolution</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;110m&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-203" name="__codelineno-0-203"></a>    <span class="n">coastline_color</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;black&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-204" name="__codelineno-0-204"></a>    <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-<a id="__codelineno-0-205" name="__codelineno-0-205"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
-<a id="__codelineno-0-206" name="__codelineno-0-206"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Drape a global field onto a 3-D sphere and register it as a layer.</span>
-<a id="__codelineno-0-207" name="__codelineno-0-207"></a>
-<a id="__codelineno-0-208" name="__codelineno-0-208"></a><span class="sd">    Projected input is **reprojected, not refused**: a pyramids ``Dataset`` in any CRS is warped to</span>
-<a id="__codelineno-0-209" name="__codelineno-0-209"></a><span class="sd">    EPSG:4326 through pyramids (``Dataset.to_crs``) on the way in, exactly as the static, interactive and</span>
-<a id="__codelineno-0-210" name="__codelineno-0-210"></a><span class="sd">    web tiers do. Only input that cannot be reprojected — a bare</span>
-<a id="__codelineno-0-211" name="__codelineno-0-211"></a><span class="sd">    :class:`~digitalearth.base.sources.Source` or raw array carrying a projected CRS or none at all — is</span>
-<a id="__codelineno-0-212" name="__codelineno-0-212"></a><span class="sd">    rejected, with an error naming what is wrong.</span>
-<a id="__codelineno-0-213" name="__codelineno-0-213"></a>
-<a id="__codelineno-0-214" name="__codelineno-0-214"></a><span class="sd">    A globe draws in EPSG:4326, and declares that as the scene&#39;s display CRS when the scene has none.</span>
+<span class="normal"><a href="#__codelineno-0-273">273</a></span>
+<span class="normal"><a href="#__codelineno-0-274">274</a></span>
+<span class="normal"><a href="#__codelineno-0-275">275</a></span>
+<span class="normal"><a href="#__codelineno-0-276">276</a></span>
+<span class="normal"><a href="#__codelineno-0-277">277</a></span>
+<span class="normal"><a href="#__codelineno-0-278">278</a></span>
+<span class="normal"><a href="#__codelineno-0-279">279</a></span>
+<span class="normal"><a href="#__codelineno-0-280">280</a></span>
+<span class="normal"><a href="#__codelineno-0-281">281</a></span>
+<span class="normal"><a href="#__codelineno-0-282">282</a></span>
+<span class="normal"><a href="#__codelineno-0-283">283</a></span>
+<span class="normal"><a href="#__codelineno-0-284">284</a></span>
+<span class="normal"><a href="#__codelineno-0-285">285</a></span>
+<span class="normal"><a href="#__codelineno-0-286">286</a></span>
+<span class="normal"><a href="#__codelineno-0-287">287</a></span>
+<span class="normal"><a href="#__codelineno-0-288">288</a></span>
+<span class="normal"><a href="#__codelineno-0-289">289</a></span>
+<span class="normal"><a href="#__codelineno-0-290">290</a></span>
+<span class="normal"><a href="#__codelineno-0-291">291</a></span>
+<span class="normal"><a href="#__codelineno-0-292">292</a></span>
+<span class="normal"><a href="#__codelineno-0-293">293</a></span>
+<span class="normal"><a href="#__codelineno-0-294">294</a></span>
+<span class="normal"><a href="#__codelineno-0-295">295</a></span>
+<span class="normal"><a href="#__codelineno-0-296">296</a></span>
+<span class="normal"><a href="#__codelineno-0-297">297</a></span>
+<span class="normal"><a href="#__codelineno-0-298">298</a></span>
+<span class="normal"><a href="#__codelineno-0-299">299</a></span>
+<span class="normal"><a href="#__codelineno-0-300">300</a></span>
+<span class="normal"><a href="#__codelineno-0-301">301</a></span>
+<span class="normal"><a href="#__codelineno-0-302">302</a></span>
+<span class="normal"><a href="#__codelineno-0-303">303</a></span>
+<span class="normal"><a href="#__codelineno-0-304">304</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-200" name="__codelineno-0-200"></a><span class="k">def</span><span class="w"> </span><span class="nf">globe</span><span class="p">(</span>
+<a id="__codelineno-0-201" name="__codelineno-0-201"></a>    <span class="bp">self</span><span class="p">,</span>
+<a id="__codelineno-0-202" name="__codelineno-0-202"></a>    <span class="n">data</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+<a id="__codelineno-0-203" name="__codelineno-0-203"></a>    <span class="o">*</span><span class="p">,</span>
+<a id="__codelineno-0-204" name="__codelineno-0-204"></a>    <span class="n">name</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-205" name="__codelineno-0-205"></a>    <span class="n">band</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">DEFAULT_BAND</span><span class="p">,</span>
+<a id="__codelineno-0-206" name="__codelineno-0-206"></a>    <span class="n">cmap</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-207" name="__codelineno-0-207"></a>    <span class="n">region</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-208" name="__codelineno-0-208"></a>    <span class="n">imagery</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-209" name="__codelineno-0-209"></a>    <span class="n">coastlines</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-0-210" name="__codelineno-0-210"></a>    <span class="n">coastline_resolution</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;110m&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-211" name="__codelineno-0-211"></a>    <span class="n">coastline_color</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;black&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-212" name="__codelineno-0-212"></a>    <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+<a id="__codelineno-0-213" name="__codelineno-0-213"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<a id="__codelineno-0-214" name="__codelineno-0-214"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Drape a global field onto a 3-D sphere and register it as a layer.</span>
 <a id="__codelineno-0-215" name="__codelineno-0-215"></a>
-<a id="__codelineno-0-216" name="__codelineno-0-216"></a><span class="sd">    **The sphere spans the cell centres, not the cell edges**, as `terrain` does: geovista places one</span>
-<a id="__codelineno-0-217" name="__codelineno-0-217"></a><span class="sd">    vertex per lon/lat pair, so a global field is drawn half a cell inside its own extent at each pole and</span>
-<a id="__codelineno-0-218" name="__codelineno-0-218"></a><span class="sd">    meridian (#301).</span>
-<a id="__codelineno-0-219" name="__codelineno-0-219"></a>
-<a id="__codelineno-0-220" name="__codelineno-0-220"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-221" name="__codelineno-0-221"></a><span class="sd">        data: A pyramids ``Dataset`` (or anything :func:`~digitalearth.base.sources.get_source` accepts), or an</span>
-<a id="__codelineno-0-222" name="__codelineno-0-222"></a><span class="sd">            already-built :class:`~digitalearth.base.sources.Source` whose x/y are longitude/latitude and whose</span>
-<a id="__codelineno-0-223" name="__codelineno-0-223"></a><span class="sd">            z is the field to drape.</span>
-<a id="__codelineno-0-224" name="__codelineno-0-224"></a><span class="sd">        band: 1-based band index to read.</span>
-<a id="__codelineno-0-225" name="__codelineno-0-225"></a><span class="sd">        cmap: Colormap for the draped field. ``None`` (the default) resolves it from the variable through</span>
-<a id="__codelineno-0-226" name="__codelineno-0-226"></a><span class="sd">            :func:`~digitalearth.base.autostyle.auto_style` — the same lookup the other three tiers use, so</span>
-<a id="__codelineno-0-227" name="__codelineno-0-227"></a><span class="sd">            a field is drawn in the same colours whichever tier renders it.</span>
-<a id="__codelineno-0-228" name="__codelineno-0-228"></a><span class="sd">        coastlines: Overlay Natural-Earth coastlines on the globe.</span>
-<a id="__codelineno-0-229" name="__codelineno-0-229"></a><span class="sd">        coastline_resolution: Coastline detail (``&quot;110m&quot;``, ``&quot;50m&quot;``, ``&quot;10m&quot;``).</span>
-<a id="__codelineno-0-230" name="__codelineno-0-230"></a><span class="sd">        coastline_color: Colour of the coastline lines.</span>
-<a id="__codelineno-0-231" name="__codelineno-0-231"></a><span class="sd">        **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh` for the field sphere.</span>
-<a id="__codelineno-0-232" name="__codelineno-0-232"></a>
-<a id="__codelineno-0-233" name="__codelineno-0-233"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-234" name="__codelineno-0-234"></a><span class="sd">        The registered :class:`pyvista.Actor` for the field sphere.</span>
-<a id="__codelineno-0-235" name="__codelineno-0-235"></a>
-<a id="__codelineno-0-236" name="__codelineno-0-236"></a><span class="sd">    Raises:</span>
-<a id="__codelineno-0-237" name="__codelineno-0-237"></a><span class="sd">        ImportError: if the optional ``geovista`` dependency is not installed.</span>
-<a id="__codelineno-0-238" name="__codelineno-0-238"></a><span class="sd">        ValueError: if ``data`` cannot be reprojected and is not geographic — a ``Source`` in a projected</span>
-<a id="__codelineno-0-239" name="__codelineno-0-239"></a><span class="sd">            CRS, or one with no CRS whose coordinates are not lon/lat — or if the scene is already drawn in</span>
-<a id="__codelineno-0-240" name="__codelineno-0-240"></a><span class="sd">            a CRS other than EPSG:4326.</span>
-<a id="__codelineno-0-241" name="__codelineno-0-241"></a>
-<a id="__codelineno-0-242" name="__codelineno-0-242"></a><span class="sd">    Examples:</span>
-<a id="__codelineno-0-243" name="__codelineno-0-243"></a><span class="sd">        - Drape a cosine-of-latitude field on a globe with coastlines (needs the ``3d`` extra / geovista):</span>
-<a id="__codelineno-0-244" name="__codelineno-0-244"></a><span class="sd">            ```python</span>
-<a id="__codelineno-0-245" name="__codelineno-0-245"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
-<a id="__codelineno-0-246" name="__codelineno-0-246"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.three_d import Scene3D</span>
-<a id="__codelineno-0-247" name="__codelineno-0-247"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.base.sources import get_source</span>
-<a id="__codelineno-0-248" name="__codelineno-0-248"></a><span class="sd">            &gt;&gt;&gt; lon = np.linspace(-180, 180, 37)</span>
-<a id="__codelineno-0-249" name="__codelineno-0-249"></a><span class="sd">            &gt;&gt;&gt; lat = np.linspace(-90, 90, 19)</span>
-<a id="__codelineno-0-250" name="__codelineno-0-250"></a><span class="sd">            &gt;&gt;&gt; field = np.add.outer(np.cos(np.deg2rad(lat)), np.zeros(len(lon)))</span>
-<a id="__codelineno-0-251" name="__codelineno-0-251"></a><span class="sd">            &gt;&gt;&gt; scene = Scene3D(off_screen=True)</span>
-<a id="__codelineno-0-252" name="__codelineno-0-252"></a><span class="sd">            &gt;&gt;&gt; actor = scene.globe(get_source(field, x=lon, y=lat), coastlines=False)</span>
-<a id="__codelineno-0-253" name="__codelineno-0-253"></a><span class="sd">            &gt;&gt;&gt; len(scene.layers)</span>
-<a id="__codelineno-0-254" name="__codelineno-0-254"></a><span class="sd">            1</span>
-<a id="__codelineno-0-255" name="__codelineno-0-255"></a><span class="sd">            &gt;&gt;&gt; scene.close()</span>
-<a id="__codelineno-0-256" name="__codelineno-0-256"></a>
-<a id="__codelineno-0-257" name="__codelineno-0-257"></a><span class="sd">            ```</span>
-<a id="__codelineno-0-258" name="__codelineno-0-258"></a><span class="sd">    &quot;&quot;&quot;</span>
-<a id="__codelineno-0-259" name="__codelineno-0-259"></a>    <span class="n">actor</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_add_described_layer</span><span class="p">(</span>
-<a id="__codelineno-0-260" name="__codelineno-0-260"></a>        <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;raster&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-261" name="__codelineno-0-261"></a>        <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">,</span>
-<a id="__codelineno-0-262" name="__codelineno-0-262"></a>        <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
-<a id="__codelineno-0-263" name="__codelineno-0-263"></a>        <span class="n">selection</span><span class="o">=</span><span class="n">Selection</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="p">(</span><span class="n">band</span><span class="p">,)),</span>
-<a id="__codelineno-0-264" name="__codelineno-0-264"></a>        <span class="n">cmap</span><span class="o">=</span><span class="n">cmap</span><span class="p">,</span>
-<a id="__codelineno-0-265" name="__codelineno-0-265"></a>        <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
-<a id="__codelineno-0-266" name="__codelineno-0-266"></a>    <span class="p">)</span>
-<a id="__codelineno-0-267" name="__codelineno-0-267"></a>    <span class="k">if</span> <span class="n">coastlines</span><span class="p">:</span>
-<a id="__codelineno-0-268" name="__codelineno-0-268"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_add_described_layer</span><span class="p">(</span>
-<a id="__codelineno-0-269" name="__codelineno-0-269"></a>            <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;coastlines&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-270" name="__codelineno-0-270"></a>            <span class="n">resolution</span><span class="o">=</span><span class="n">coastline_resolution</span><span class="p">,</span>
-<a id="__codelineno-0-271" name="__codelineno-0-271"></a>            <span class="n">color</span><span class="o">=</span><span class="n">coastline_color</span><span class="p">,</span>
-<a id="__codelineno-0-272" name="__codelineno-0-272"></a>        <span class="p">)</span>
-<a id="__codelineno-0-273" name="__codelineno-0-273"></a>    <span class="k">return</span> <span class="n">actor</span>
+<a id="__codelineno-0-216" name="__codelineno-0-216"></a><span class="sd">    Projected input is **reprojected, not refused**: a pyramids ``Dataset`` in any CRS is warped to</span>
+<a id="__codelineno-0-217" name="__codelineno-0-217"></a><span class="sd">    EPSG:4326 through pyramids (``Dataset.to_crs``) on the way in, exactly as the static, interactive and</span>
+<a id="__codelineno-0-218" name="__codelineno-0-218"></a><span class="sd">    web tiers do. Only input that cannot be reprojected — a bare</span>
+<a id="__codelineno-0-219" name="__codelineno-0-219"></a><span class="sd">    :class:`~digitalearth.base.sources.Source` or raw array carrying a projected CRS or none at all — is</span>
+<a id="__codelineno-0-220" name="__codelineno-0-220"></a><span class="sd">    rejected, with an error naming what is wrong.</span>
+<a id="__codelineno-0-221" name="__codelineno-0-221"></a>
+<a id="__codelineno-0-222" name="__codelineno-0-222"></a><span class="sd">    A globe draws in EPSG:4326, and declares that as the scene&#39;s display CRS when the scene has none.</span>
+<a id="__codelineno-0-223" name="__codelineno-0-223"></a>
+<a id="__codelineno-0-224" name="__codelineno-0-224"></a><span class="sd">    **The sphere spans the cell centres, not the cell edges**, as `terrain` does: geovista places one</span>
+<a id="__codelineno-0-225" name="__codelineno-0-225"></a><span class="sd">    vertex per lon/lat pair, so a global field is drawn half a cell inside its own extent at each pole and</span>
+<a id="__codelineno-0-226" name="__codelineno-0-226"></a><span class="sd">    meridian (#301).</span>
+<a id="__codelineno-0-227" name="__codelineno-0-227"></a>
+<a id="__codelineno-0-228" name="__codelineno-0-228"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-229" name="__codelineno-0-229"></a><span class="sd">        data: A pyramids ``Dataset`` (or anything :func:`~digitalearth.base.sources.get_source` accepts), or an</span>
+<a id="__codelineno-0-230" name="__codelineno-0-230"></a><span class="sd">            already-built :class:`~digitalearth.base.sources.Source` whose x/y are longitude/latitude and whose</span>
+<a id="__codelineno-0-231" name="__codelineno-0-231"></a><span class="sd">            z is the field to drape.</span>
+<a id="__codelineno-0-232" name="__codelineno-0-232"></a><span class="sd">        band: 1-based band index to read.</span>
+<a id="__codelineno-0-233" name="__codelineno-0-233"></a><span class="sd">        cmap: Colormap for the draped field. ``None`` (the default) resolves it from the variable through</span>
+<a id="__codelineno-0-234" name="__codelineno-0-234"></a><span class="sd">            :func:`~digitalearth.base.autostyle.auto_style` — the same lookup the other three tiers use, so</span>
+<a id="__codelineno-0-235" name="__codelineno-0-235"></a><span class="sd">            a field is drawn in the same colours whichever tier renders it.</span>
+<a id="__codelineno-0-236" name="__codelineno-0-236"></a><span class="sd">        region: Clip the draped field to a geodesic region before it is drawn. A great-circle bounding box</span>
+<a id="__codelineno-0-237" name="__codelineno-0-237"></a><span class="sd">            ``(lons, lats)`` (two equal-length sequences of corner lon/lat), a longitudinal wedge</span>
+<a id="__codelineno-0-238" name="__codelineno-0-238"></a><span class="sd">            ``(&quot;wedge&quot;, lon1, lon2)``, or a named cubed-sphere panel ``(&quot;panel&quot;, name)`` such as</span>
+<a id="__codelineno-0-239" name="__codelineno-0-239"></a><span class="sd">            ``(&quot;panel&quot;, &quot;asia&quot;)`` (one of africa/americas/antarctic/arctic/asia/pacific) — via</span>
+<a id="__codelineno-0-240" name="__codelineno-0-240"></a><span class="sd">            :mod:`geovista.geodesic`. ``None`` (default) draws the whole</span>
+<a id="__codelineno-0-241" name="__codelineno-0-241"></a><span class="sd">            sphere. A spec that is none of these is refused, naming ``region``.</span>
+<a id="__codelineno-0-242" name="__codelineno-0-242"></a><span class="sd">        imagery: Drape base imagery on a sphere *under* the field. Either a geovista texture name —</span>
+<a id="__codelineno-0-243" name="__codelineno-0-243"></a><span class="sd">            ``&quot;natural_earth_1&quot;``, ``&quot;natural_earth_hypsometric&quot;``, ``&quot;blue_marble&quot;`` or ``&quot;checkerboard&quot;``</span>
+<a id="__codelineno-0-244" name="__codelineno-0-244"></a><span class="sd">            (downloaded from geovista-data on first use and cached) — or a ready ``pyvista.Texture`` to use</span>
+<a id="__codelineno-0-245" name="__codelineno-0-245"></a><span class="sd">            as-is (no download). ``None`` (default) draws no base. An unknown name is refused, naming the</span>
+<a id="__codelineno-0-246" name="__codelineno-0-246"></a><span class="sd">            valid set.</span>
+<a id="__codelineno-0-247" name="__codelineno-0-247"></a><span class="sd">        coastlines: Overlay Natural-Earth coastlines on the globe.</span>
+<a id="__codelineno-0-248" name="__codelineno-0-248"></a><span class="sd">        coastline_resolution: Coastline detail (``&quot;110m&quot;``, ``&quot;50m&quot;``, ``&quot;10m&quot;``).</span>
+<a id="__codelineno-0-249" name="__codelineno-0-249"></a><span class="sd">        coastline_color: Colour of the coastline lines.</span>
+<a id="__codelineno-0-250" name="__codelineno-0-250"></a><span class="sd">        **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh` for the field sphere.</span>
+<a id="__codelineno-0-251" name="__codelineno-0-251"></a>
+<a id="__codelineno-0-252" name="__codelineno-0-252"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-253" name="__codelineno-0-253"></a><span class="sd">        The registered :class:`pyvista.Actor` for the field sphere.</span>
+<a id="__codelineno-0-254" name="__codelineno-0-254"></a>
+<a id="__codelineno-0-255" name="__codelineno-0-255"></a><span class="sd">    Raises:</span>
+<a id="__codelineno-0-256" name="__codelineno-0-256"></a><span class="sd">        ImportError: if the optional ``geovista`` dependency is not installed.</span>
+<a id="__codelineno-0-257" name="__codelineno-0-257"></a><span class="sd">        ValueError: if ``data`` cannot be reprojected and is not geographic — a ``Source`` in a projected</span>
+<a id="__codelineno-0-258" name="__codelineno-0-258"></a><span class="sd">            CRS, or one with no CRS whose coordinates are not lon/lat — or if the scene is already drawn in</span>
+<a id="__codelineno-0-259" name="__codelineno-0-259"></a><span class="sd">            a CRS other than EPSG:4326.</span>
+<a id="__codelineno-0-260" name="__codelineno-0-260"></a>
+<a id="__codelineno-0-261" name="__codelineno-0-261"></a><span class="sd">    Examples:</span>
+<a id="__codelineno-0-262" name="__codelineno-0-262"></a><span class="sd">        - Drape a cosine-of-latitude field on a globe with coastlines (needs the ``3d`` extra / geovista):</span>
+<a id="__codelineno-0-263" name="__codelineno-0-263"></a><span class="sd">            ```python</span>
+<a id="__codelineno-0-264" name="__codelineno-0-264"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
+<a id="__codelineno-0-265" name="__codelineno-0-265"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.three_d import Scene3D</span>
+<a id="__codelineno-0-266" name="__codelineno-0-266"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.base.sources import get_source</span>
+<a id="__codelineno-0-267" name="__codelineno-0-267"></a><span class="sd">            &gt;&gt;&gt; lon = np.linspace(-180, 180, 37)</span>
+<a id="__codelineno-0-268" name="__codelineno-0-268"></a><span class="sd">            &gt;&gt;&gt; lat = np.linspace(-90, 90, 19)</span>
+<a id="__codelineno-0-269" name="__codelineno-0-269"></a><span class="sd">            &gt;&gt;&gt; field = np.add.outer(np.cos(np.deg2rad(lat)), np.zeros(len(lon)))</span>
+<a id="__codelineno-0-270" name="__codelineno-0-270"></a><span class="sd">            &gt;&gt;&gt; scene = Scene3D(off_screen=True)</span>
+<a id="__codelineno-0-271" name="__codelineno-0-271"></a><span class="sd">            &gt;&gt;&gt; actor = scene.globe(get_source(field, x=lon, y=lat), coastlines=False)</span>
+<a id="__codelineno-0-272" name="__codelineno-0-272"></a><span class="sd">            &gt;&gt;&gt; len(scene.layers)</span>
+<a id="__codelineno-0-273" name="__codelineno-0-273"></a><span class="sd">            1</span>
+<a id="__codelineno-0-274" name="__codelineno-0-274"></a><span class="sd">            &gt;&gt;&gt; scene.close()</span>
+<a id="__codelineno-0-275" name="__codelineno-0-275"></a>
+<a id="__codelineno-0-276" name="__codelineno-0-276"></a><span class="sd">            ```</span>
+<a id="__codelineno-0-277" name="__codelineno-0-277"></a><span class="sd">    &quot;&quot;&quot;</span>
+<a id="__codelineno-0-278" name="__codelineno-0-278"></a>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">imagery</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">imagery</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_GLOBE_TEXTURES</span><span class="p">:</span>
+<a id="__codelineno-0-279" name="__codelineno-0-279"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+<a id="__codelineno-0-280" name="__codelineno-0-280"></a>            <span class="sa">f</span><span class="s2">&quot;globe() imagery=</span><span class="si">{</span><span class="n">imagery</span><span class="si">!r}</span><span class="s2"> is not a geovista texture; choose one of &quot;</span>
+<a id="__codelineno-0-281" name="__codelineno-0-281"></a>            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">_GLOBE_TEXTURES</span><span class="p">)</span><span class="si">}</span><span class="s2">, or pass a ready pyvista.Texture&quot;</span>
+<a id="__codelineno-0-282" name="__codelineno-0-282"></a>        <span class="p">)</span>
+<a id="__codelineno-0-283" name="__codelineno-0-283"></a>    <span class="n">actor</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_add_described_layer</span><span class="p">(</span>
+<a id="__codelineno-0-284" name="__codelineno-0-284"></a>        <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;raster&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-285" name="__codelineno-0-285"></a>        <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">,</span>
+<a id="__codelineno-0-286" name="__codelineno-0-286"></a>        <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
+<a id="__codelineno-0-287" name="__codelineno-0-287"></a>        <span class="n">selection</span><span class="o">=</span><span class="n">Selection</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="p">(</span><span class="n">band</span><span class="p">,)),</span>
+<a id="__codelineno-0-288" name="__codelineno-0-288"></a>        <span class="n">cmap</span><span class="o">=</span><span class="n">cmap</span><span class="p">,</span>
+<a id="__codelineno-0-289" name="__codelineno-0-289"></a>        <span class="n">region</span><span class="o">=</span><span class="n">region</span><span class="p">,</span>
+<a id="__codelineno-0-290" name="__codelineno-0-290"></a>        <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
+<a id="__codelineno-0-291" name="__codelineno-0-291"></a>    <span class="p">)</span>
+<a id="__codelineno-0-292" name="__codelineno-0-292"></a>    <span class="k">if</span> <span class="n">imagery</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-0-293" name="__codelineno-0-293"></a>        <span class="c1"># A base-imagery underlay is its own layer, drawn just inside the field sphere so the field reads</span>
+<a id="__codelineno-0-294" name="__codelineno-0-294"></a>        <span class="c1"># over it — the same two-layer shape `coastlines` uses. Added after the field so a field-validation</span>
+<a id="__codelineno-0-295" name="__codelineno-0-295"></a>        <span class="c1"># failure does not leave an orphan backdrop; the 0.999-radius scaling keeps it behind regardless of</span>
+<a id="__codelineno-0-296" name="__codelineno-0-296"></a>        <span class="c1"># draw order.</span>
+<a id="__codelineno-0-297" name="__codelineno-0-297"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_add_described_layer</span><span class="p">(</span><span class="n">kind</span><span class="o">=</span><span class="s2">&quot;globe_base&quot;</span><span class="p">,</span> <span class="n">imagery</span><span class="o">=</span><span class="n">imagery</span><span class="p">)</span>
+<a id="__codelineno-0-298" name="__codelineno-0-298"></a>    <span class="k">if</span> <span class="n">coastlines</span><span class="p">:</span>
+<a id="__codelineno-0-299" name="__codelineno-0-299"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_add_described_layer</span><span class="p">(</span>
+<a id="__codelineno-0-300" name="__codelineno-0-300"></a>            <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;coastlines&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-301" name="__codelineno-0-301"></a>            <span class="n">resolution</span><span class="o">=</span><span class="n">coastline_resolution</span><span class="p">,</span>
+<a id="__codelineno-0-302" name="__codelineno-0-302"></a>            <span class="n">color</span><span class="o">=</span><span class="n">coastline_color</span><span class="p">,</span>
+<a id="__codelineno-0-303" name="__codelineno-0-303"></a>        <span class="p">)</span>
+<a id="__codelineno-0-304" name="__codelineno-0-304"></a>    <span class="k">return</span> <span class="n">actor</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
