@@ -314,9 +314,10 @@ class HtmlDocument:
     def render(self, *, title: str = "Digital-Earth map") -> str:
         """Return the standalone HTML string.
 
-        Loads maplibre-gl from the CDN always, and deck.gl / mapbox-gl-draw only when the maps need
-        them — deck.gl when a map records a deck.gl overlay, mapbox-gl-draw when a map has a draw
-        control or the page is a measure page.
+        Loads maplibre-gl from the CDN always, and deck.gl / mapbox-gl-draw / pmtiles only when the maps
+        need them — deck.gl when a map records a deck.gl overlay, mapbox-gl-draw when a map has a draw
+        control or the page is a measure page, and the ``pmtiles`` library (with its protocol
+        registration) when a panel reads a ``pmtiles://`` source.
 
         Args:
             title: The document ``<title>``.
