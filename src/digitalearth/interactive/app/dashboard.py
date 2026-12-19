@@ -1,7 +1,11 @@
 """DashboardMixin — Panel dashboards for :class:`~digitalearth.interactive.map.InteractiveMap`.
 
-Owns ``dashboard`` / ``serve`` / ``save_app`` (DI.4) and a ``cross_tier_pane`` helper that embeds an M1
-``Scene3D`` beside the map (DI.4c); the layer-control / attribute-table / URL-share growth is DI.13.
+Owns ``dashboard`` / ``serve`` / ``save_app`` (DI.4) and the cross-tier / pane helpers that compose extra
+content beside the map: ``cross_tier_pane`` (a 3-D ``Scene3D``, DI.4c), ``matplotlib_pane`` (a static
+``Map``), ``plotly_pane``, and the generic ``pane``; plus the dashboard controls ``indicator`` (KPI panes),
+``perspective`` (a pivot over the attribute table), ``explorer`` (an hvPlot EDA GUI), and ``notify`` /
+``loading_indicator`` (notifications & loading state) — #683. The layer-control / attribute-table / URL-share
+growth is DI.13.
 
 Panel wraps the rendered HoloViews map plus reactive widgets into an app that serves live
 (``panel serve``) and exports to a single self-contained HTML file. The reactive wiring uses ``pn.bind``:

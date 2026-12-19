@@ -10,6 +10,9 @@ function).
 Each function takes either an ``InteractiveMap`` (its ``render()`` is called) or an already-rendered
 HoloViews/Panel object, so a caller can mix built maps with hand-made panels. Panels in the same display CRS
 share their axes under Bokeh, so panning one pans the others — the linked-view half of the gap.
+
+Alongside the fixed ``panels`` / ``tabs`` / ``swipe`` / ``grid`` / ``linked_views`` compositions, the free-form
+``gridstack`` / ``accordion`` / ``card`` / ``modal`` functions give runtime-rearrangeable Panel layouts (#683).
 """
 
 from typing import Any
