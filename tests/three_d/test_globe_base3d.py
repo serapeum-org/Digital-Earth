@@ -194,3 +194,30 @@ class TestGlobeBaseImagery:
         scene.globe(_global_field(), coastlines=False, imagery=texture, name="f")
         base = [i for i in scene.layer_ids if scene.get_layer(i).kind == "globe_base"]
         assert base, list(scene.layer_ids)
+
+    def test_a_base_layer_drawn_first_adopts_the_geographic_crs(self, scene):
+        """Drawn on its own (no field first), the base sphere adopts EPSG:4326 on a scene with no CRS (GV2).
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            `globe()` draws the field first, so the base drawer's own CRS handling is only reached when a
+            `globe_base` layer is drawn without a preceding field — e.g. re-rendering a stored figure. On a
+            scene with no CRS it adopts EPSG:4326, like every other globe drawer.
+        """
+        texture = pv.Texture(np.zeros((2, 2, 3), dtype=np.uint8))
+        assert scene.display_crs is None, scene.display_crs
+        scene._add_described_layer(kind="globe_base", imagery=texture)
+        assert scene.display_crs == 4326, scene.display_crs
+
+    def test_a_base_layer_drawn_first_refuses_a_non_geographic_scene(self, scene):
+        """Drawn on its own, the base sphere refuses a scene already in another CRS (GV2).
+
+        Args:
+            scene: The scene under test.
+        """
+        texture = pv.Texture(np.zeros((2, 2, 3), dtype=np.uint8))
+        scene.display_crs = "EPSG:3857"
+        with pytest.raises(ValueError, match="imagery="):
+            scene._add_described_layer(kind="globe_base", imagery=texture)
