@@ -1017,3 +1017,11 @@ class TestNotificationsAndLoading:
     def test_notify_rejects_unknown_kind(self, m):
         with pytest.raises(ValueError, match="kind"):
             m.notify("x", kind="bogus")
+
+    def test_alert_returns_a_persistent_alert_pane(self, m):
+        """alert() returns a standing pn.pane.Alert (not a transient toast) (#689)."""
+        assert isinstance(m.alert("heads up", alert_type="warning"), pn.pane.Alert)
+
+    def test_alert_rejects_unknown_type(self, m):
+        with pytest.raises(ValueError, match="alert_type"):
+            m.alert("x", alert_type="bogus")
