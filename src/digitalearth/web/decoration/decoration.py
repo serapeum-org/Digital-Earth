@@ -29,7 +29,13 @@ from digitalearth.base.basemaps import (
 )
 from digitalearth.base.controls import check_control_position, resolved_controls
 from digitalearth.base.spec import Guide, LayerSpec, Symbology
-from digitalearth.web.core.base import _require_layer_api, _require_maplibre, as_finite
+from digitalearth.base.spec.bounds import same_crs
+from digitalearth.web.core.base import (
+    DISPLAY_CRS,
+    _require_layer_api,
+    _require_maplibre,
+    as_finite,
+)
 
 # #268: `tiles()` takes a URL while `basemap()` takes a provider name — the split that settles the overloaded
 # `provider=` collision, now applied on every tier (the interactive tier was the last to carry it).
@@ -1484,8 +1490,8 @@ class DecorationMixin(_MixinBase):
             values rather than the frame.
         """
         crs = getattr(points, "crs", None)
-        if crs is not None and str(crs).upper() not in {"EPSG:4326", "4326"}:
-            points = points.to_crs(4326)
+        if crs is not None and not same_crs(crs, DISPLAY_CRS):
+            points = points.to_crs(DISPLAY_CRS)
         rows: list[tuple[float, float, str | None]] = []
         for _, row in points.iterrows():
             geometry = row.geometry

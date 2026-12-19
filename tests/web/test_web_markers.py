@@ -79,6 +79,15 @@ class TestMarkers:
         assert first["options"]["draggable"] is True
         assert first["popup"]["text"] == "Amsterdam"
 
+    def test_a_non_4326_frame_is_reprojected_to_lnglat(self, points):
+        """Points in another CRS are reprojected to EPSG:4326 before the marker is placed."""
+        web_mercator = points.to_crs(3857)
+        drawn = WebMap().basemap().markers(web_mercator)
+        drawn.render()
+        lng, lat = _marker_calls(drawn._widget)[0]["lngLat"]
+        assert lng == pytest.approx(4.9, abs=1e-6)
+        assert lat == pytest.approx(52.4, abs=1e-6)
+
     def test_without_markers_none_are_added(self, points):
         """A map with no markers issues no `addMarker` call."""
         drawn = WebMap().basemap()
