@@ -15,6 +15,7 @@ import pytest
 pytest.importorskip("geovista")
 
 from digitalearth.three_d import Scene3D
+from digitalearth.three_d.builders.globe import _mesh_lonlat
 
 
 @pytest.fixture
@@ -79,6 +80,23 @@ class TestGlobeUnstructured:
         assert scene.renderer.drawn["ug"][0].n_cells == 3, scene.renderer.drawn["ug"][
             0
         ].n_cells
+
+    def test_source_crs_reprojects_web_mercator_metres_to_degrees(self, ugrid_mesh):
+        """`source_crs` makes `_mesh_lonlat` return the nodes' true lon/lat, not the raw metres (GV1).
+
+        Args:
+            ugrid_mesh: The two-face UGRID mesh factory (``node_x`` overrides the node x coordinates).
+
+        Test scenario:
+            A node at EPSG:3857 x≈1 113 194.9 m is lon=10° at the equator. `_mesh_lonlat(mesh,
+            source_crs="EPSG:3857")` must hand back ~10°, proving the reprojection ran — unlike the drawn
+            cell count, which is unchanged whether the nodes were reprojected, left as metres, or swapped.
+        """
+        x10 = 1113194.9079327357
+        mesh = ugrid_mesh("node", node_x=[0.0, x10, x10, 0.0, 2.0 * x10]).mesh
+        lon, lat = _mesh_lonlat(mesh, source_crs="EPSG:3857")
+        assert lon[1] == pytest.approx(10.0, abs=0.01), lon[1]
+        assert lat[0] == pytest.approx(0.0, abs=0.01), lat[0]
 
     def test_globe_mesh_draws_on_an_already_geographic_scene(self, scene, ugrid_mesh):
         """When the scene is already EPSG:4326, the mesh draws without re-adopting the CRS (GV1).
