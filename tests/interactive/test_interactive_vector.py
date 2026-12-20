@@ -372,6 +372,20 @@ class TestResampleDeclutter:
         with pytest.raises(ValueError, match="resample=False"):
             m.polygons(polygon_fc, resample_options={"tolerance_factor": 0.01})
 
+    def test_resample_with_rasterize_warns_and_forces_raw_glyphs(self, m, polygon_fc):
+        """resample=True + rasterize=True warns and forces the raw-glyph resampled path (#709)."""
+        from holoviews.streams import RangeXY
+
+        with pytest.warns(UserWarning, match="cannot also datashade"):
+            layer = m.polygons(polygon_fc, resample=True, rasterize=True).layers[0]
+        assert isinstance(layer, hv.DynamicMap)
+        assert any(isinstance(s, RangeXY) for s in layer.streams)
+
+    def test_resample_with_big_data_threshold_warns(self, m, polygon_fc):
+        """resample=True + an explicit big_data_threshold warns that datashade is dropped (#709)."""
+        with pytest.warns(UserWarning, match="cannot also datashade"):
+            m.polygons(polygon_fc, resample=True, big_data_threshold=1)
+
     def test_a_default_polygons_layer_is_not_a_dynamicmap(self, m, polygon_fc):
         assert not isinstance(m.polygons(polygon_fc).layers[0], hv.DynamicMap)
 
