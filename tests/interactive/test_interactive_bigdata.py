@@ -121,6 +121,25 @@ class TestRasterize:
         props = m.figure_spec.layers.get(m.layer_ids[0]).symbology.props
         assert props["spread"] == {"px": 1}, props
 
+    def test_where_looks_up_the_argmax_id(self, m, big_points):
+        """where= paints each pixel with the lookup column at the selecting reduction's argmax (#706 DG-10)."""
+        gdf = big_points.assign(idx=np.arange(len(big_points), dtype="float64"))
+        m.rasterize(
+            gdf, aggregator="max", column="value", where="idx", dynamic=False, width=60, height=40
+        )
+        assert isinstance(m.layers[0], hv.Image)
+        grid = m.layers[0].dimension_values(2, flat=False)
+        present = grid[~np.isnan(grid)]
+        assert present.min() >= 0 and present.max() < len(big_points), "pixels hold looked-up ids"
+        assert m.figure_spec.layers.get(m.layer_ids[0]).symbology.props["where"] == "idx"
+
+    def test_where_needs_a_selecting_reduction(self, m, big_points):
+        """where= with a non-selecting aggregator (count) is refused up front (#706 DG-10)."""
+        with pytest.raises(ValueError, match="does not select"):
+            m.rasterize(
+                big_points, aggregator="count", where="value", dynamic=False, width=40, height=30
+            )
+
     def test_static_rasterize_is_image_not_glyphs(self, m, big_points):
         m.rasterize(big_points, dynamic=False, width=120, height=80)
         layer = m.layers[0]

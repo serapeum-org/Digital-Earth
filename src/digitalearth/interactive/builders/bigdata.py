@@ -84,37 +84,53 @@ def _reject_invalid_span(clim: Any, cnorm: Any, color_key: Any, method: str) -> 
         )
 
 
-def _resolve_aggregator(aggregator: Any, column: str | None) -> Any:
-    """Turn an ``aggregator`` name (+ optional ``column``) into a Datashader reduction.
+#: Reductions that select a single row per pixel (an argmax/argmin), so ``where=`` can look a value up at it.
+_SELECTING_AGGREGATORS = ("max", "min", "first", "last")
+
+
+def _resolve_aggregator(aggregator: Any, column: str | None, where: str | None = None) -> Any:
+    """Turn an ``aggregator`` name (+ optional ``column``/``where``) into a Datashader reduction.
 
     Args:
         aggregator: A name from :data:`_AGGREGATORS`, or an already-built Datashader reduction
             (passed through untouched).
         column: The value column the reduction aggregates; required for everything but ``count``.
+        where: A column to look up at the per-pixel argmax/argmin of a selecting reduction (DG-10), wrapping
+            the reduction in ``datashader.where``; ``None`` (default) returns the bare reduction.
 
     Returns:
-        A Datashader reduction object.
+        A Datashader reduction object (a ``where`` reduction when ``where`` is given).
 
     Raises:
-        ValueError: for an unknown aggregator name, or a column-requiring name without ``column``.
+        ValueError: for an unknown aggregator name, a column-requiring name without ``column``, or ``where``
+            with a non-selecting aggregator.
     """
     import datashader as ds
 
     if aggregator is None:
         # A reduction object has no JSON form, so a figure read back without the held object describes
         # none. Counting is what this tier's builders default to, and what such a figure draws.
-        return ds.count()
-    if not isinstance(aggregator, str):
-        return aggregator
-    if aggregator not in _AGGREGATORS:
+        reduction: Any = ds.count()
+    elif not isinstance(aggregator, str):
+        reduction = aggregator
+    elif aggregator not in _AGGREGATORS:
         raise ValueError(
             f"unknown aggregator {aggregator!r}; choose from {_AGGREGATORS}"
         )
-    if aggregator == "count":
-        return ds.count()
-    if column is None:
+    elif aggregator == "count":
+        reduction = ds.count()
+    elif column is None:
         raise ValueError(f"aggregator {aggregator!r} needs a column= to aggregate")
-    return getattr(ds, aggregator)(column)
+    else:
+        reduction = getattr(ds, aggregator)(column)
+    if where is None:
+        return reduction
+    if isinstance(aggregator, str) and aggregator not in _SELECTING_AGGREGATORS:
+        raise ValueError(
+            f"where= looks up a value at the argmax/argmin of a selecting reduction; aggregator "
+            f"{aggregator!r} does not select — use one of {_SELECTING_AGGREGATORS}."
+        )
+    return ds.where(reduction, where)
 
 
 def _spread_props(spread: Any, dynspread: Any) -> dict:
@@ -249,14 +265,18 @@ def draw_rasterize(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     _require_holoviz()
     props = held_props(interactive_map, layer)
     column = props.get("column")
-    element = interactive_map._as_element(
-        data, method="rasterize", vdims=[column] if column else None
-    )
+    where = props.get("where")
+    # Carry both the selector column and the where= lookup column as vdims so a where reduction can read it.
+    vdims = [c for c in (column, where) if c] or None
+    element = interactive_map._as_element(data, method="rasterize", vdims=vdims)
+    rasterize_kwargs = dict(props.get("canvas") or {})
+    if props.get("interpolation") is not None:
+        rasterize_kwargs["interpolation"] = props["interpolation"]
     rasterized = _rasterize(
         element,
-        aggregator=_resolve_aggregator(props.get("aggregator"), column),
+        aggregator=_resolve_aggregator(props.get("aggregator"), column, where),
         dynamic=props.get("dynamic", True),
-        **dict(props.get("canvas") or {}),
+        **rasterize_kwargs,
     )
     # The builder's own style, then the caller's keywords over it. Both halves are read off the
     # description here; what the map holds beside the layer is merged in earlier, by `held_props`.
@@ -440,6 +460,8 @@ class BigDataMixin(_MixinBase):
         cnorm: str | None = None,
         spread: int | Mapping[str, Any] | None = None,
         dynspread: bool | Mapping[str, Any] | None = None,
+        where: str | None = None,
+        interpolation: str | None = None,
         name: str | None = None,
         visible: bool = True,
         **opts: Any,
@@ -472,6 +494,13 @@ class BigDataMixin(_MixinBase):
                 Applies only to the rasterized image; ``None`` (default) leaves it ungrown. ``px=0`` is a no-op.
             dynspread: Grow each pixel by a **zoom-adaptive** radius instead — ``True`` for Datashader's
                 defaults, or a ``{max_px, threshold, shape, how}`` mapping. ``None``/``False`` (default) off.
+            where: Look up a column's value at the per-pixel argmax/argmin of a **selecting** aggregator
+                (DG-10) — e.g. ``aggregator="max", column="value", where="id"`` paints each pixel with the id
+                of the row whose ``value`` is highest there. Needs a selecting ``aggregator``
+                (``max``/``min``/``first``/``last``); ``None`` (default) returns the plain aggregate.
+            interpolation: Regridding method Datashader's ``rasterize`` uses when resampling the aggregated
+                grid (``"linear"``/``"nearest"``); ``None`` (default) leaves Datashader's own default. Mostly
+                affects image regridding, not point aggregation.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from the kind, and a name already on the map is suffixed
                 ``-2``, ``-3``, … (#321).
@@ -511,6 +540,8 @@ class BigDataMixin(_MixinBase):
                     # nothing, which is the `"count"` every reader without it aggregates by.
                     "aggregator": describe(held, "aggregator", aggregator),
                     "column": column,
+                    "where": where,
+                    "interpolation": interpolation,
                     "dynamic": dynamic,
                     "canvas": canvas,
                     "common": common,
