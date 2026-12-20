@@ -867,6 +867,45 @@ class ThreeDMixin(_MixinBase):
 
         return self._queue(apply)
 
+    def view(self, *, pitch: float | None = None, bearing: float | None = None) -> Self:
+        """Tilt and/or rotate the camera, so a 3-D scene reads as 3-D.
+
+        A flat-down camera (the default) hides the relief of `terrain_tiles`, the height of `extrusion` and
+        `buildings`, and the sky set by :meth:`sky`. `pitch` tilts the camera away from straight down;
+        `bearing` rotates it away from north. Both are recorded on the map **and** queued, so they apply in
+        the live widget and in a saved page alike — the stored values also reach `MapOptions`, so a page opens
+        already tilted rather than snapping after load. Pass either alone to change just that one.
+
+        Args:
+            pitch: Camera tilt in degrees, `0` (straight down) to `60` (MapLibre's default maximum); `None`
+                leaves the current tilt.
+            bearing: Camera rotation in degrees clockwise from north; `None` leaves the current rotation.
+
+        Returns:
+            This map (chainable).
+
+        Examples:
+            - A tilt is recorded on the view and chains:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap().view(pitch=45).pitch
+                45.0
+
+                ```
+        """
+        if pitch is not None:
+            self.pitch = float(pitch)
+        if bearing is not None:
+            self.bearing = float(bearing)
+
+        def apply(widget: Any) -> None:
+            if pitch is not None:
+                widget.add_call("setPitch", float(pitch))
+            if bearing is not None:
+                widget.add_call("setBearing", float(bearing))
+
+        return self._queue(apply)
+
     def set_light(
         self,
         *,

@@ -737,6 +737,8 @@ class WebMapBase:
         height: int | None = _DEFAULT_HEIGHT,
         strict: bool = False,
         inline: str | None = None,
+        pitch: float | None = None,
+        bearing: float | None = None,
     ):
         """Record the display configuration and open the empty layer / decoration registries.
 
@@ -761,6 +763,11 @@ class WebMapBase:
         self._view_chosen = center is not None or not isinstance(zoom, Unset)
         self.zoom = _DEFAULT_ZOOM if isinstance(zoom, Unset) else zoom
         self.style = style
+        #: Initial camera tilt (degrees from straight down) and rotation (degrees from north). ``None`` leaves
+        #: MapLibre's default (0 / 0, straight down and north-up). What makes a 3-D scene read as 3-D in a saved
+        #: page: carried into ``MapOptions`` so the live widget and ``to_html`` both open tilted.
+        self.pitch = pitch
+        self.bearing = bearing
         self.crs = self._validate_display_crs(crs)
         self.height = height
         #: Whether an unplaceable layer raises (``True``) or is skipped with a warning (``False``).
@@ -3428,6 +3435,10 @@ class WebMapBase:
         options: dict = {"zoom": self.zoom, "style": _resolve_style(self.style)}
         if self.center is not None:
             options["center"] = self.center
+        if self.pitch is not None:
+            options["pitch"] = float(self.pitch)
+        if self.bearing is not None:
+            options["bearing"] = float(self.bearing)
         return options
 
     def _apply_layer(
