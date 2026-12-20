@@ -1341,14 +1341,11 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
         "disable_hidden_line_removal",
         bool(held.get("hidden_line")),
     )
-    # lightkit has no disable_* method; its off state is "remove the kit's lights", which remove_all_lights does.
-    _toggle_pass(
-        plotter,
-        "_de_lightkit",
-        "enable_lightkit",
-        "remove_all_lights",
-        bool(held.get("lightkit")),
-    )
+    # lightkit is a one-way restore of PyVista's default five-light studio kit (idempotent: re-applying it does
+    # not stack lights). Applied after the sun above so that, with both set, the kit is what shows — there is no
+    # "off" that would leave the scene unlit.
+    if held.get("lightkit") and hasattr(plotter, "enable_lightkit"):
+        plotter.enable_lightkit()
     _apply_environment(plotter, held.get("environment"))
 
 
@@ -2232,37 +2229,34 @@ class DecorationMixin(_MixinBase):
         redraw_decoration(self)
         return self
 
-    def lightkit(self, on: bool = True) -> Self:
-        """Add or remove PyVista's five-light "light kit" (a soft studio-style key/fill/back lighting rig).
+    def lightkit(self) -> Self:
+        """(Re)apply PyVista's five-light studio kit — the scene's default lighting.
 
-        The light kit replaces the single head light with a balanced five-light rig that reads shape better on
-        a matte surface. It is drawn view state re-applied on each plotter; ``on=False`` removes the scene's
-        lights (the kit has no dedicated disable), so a later ``sun``/``shadows`` re-lights it.
-
-        Args:
-            on: Whether the light kit is added.
+        A balanced five-light key/fill/back rig that reads shape well on a matte surface. It **is** PyVista's
+        default lighting (a fresh scene already carries it), so this method's use is to *restore* it after
+        :meth:`sun` or another change has replaced the lighting — it is one-way, never an "off" that leaves the
+        scene unlit. It is drawn view state re-applied on each plotter, and is applied **after** :meth:`sun` in
+        a redraw, so when both are set the studio kit is what shows (they are alternative lighting choices).
 
         Returns:
             This scene, so decoration chains.
 
         Examples:
-            - Light-kit lighting over relief:
+            - Restore the studio kit after a single sun light:
                 ```python
                 >>> import numpy as np
                 >>> from digitalearth.base.sources import get_source
                 >>> from digitalearth.three_d import Scene3D
                 >>> scene = Scene3D(off_screen=True)
                 >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.sun(azimuth=315.0, elevation=60.0)
                 >>> _ = scene.lightkit()
                 >>> _ = scene.screenshot()
                 >>> scene.close()
 
                 ```
         """
-        if on:
-            self._decoration["lightkit"] = True
-        else:
-            self._decoration.pop("lightkit", None)
+        self._decoration["lightkit"] = True
         redraw_decoration(self)
         return self
 
@@ -2314,7 +2308,9 @@ class DecorationMixin(_MixinBase):
         """
         return self.plotter.get_image_depth(fill_value=fill_value)
 
-    def _overlay_filtered(self, layer: Any, apply: Any, add_kwargs: dict[str, Any]) -> Self:
+    def _overlay_filtered(
+        self, layer: Any, apply: Any, add_kwargs: dict[str, Any]
+    ) -> Self:
         """Apply a PyVista mesh filter to a drawn layer's mesh and overlay the result as a loose actor.
 
         The one engine behind :meth:`feature_edges`, :meth:`slab_clip`, :meth:`threshold_percent`,
@@ -2361,7 +2357,12 @@ class DecorationMixin(_MixinBase):
         return self
 
     def feature_edges(
-        self, layer: Any = None, *, color: Any = "black", feature_angle: float = 30.0, **kwargs: Any
+        self,
+        layer: Any = None,
+        *,
+        color: Any = "black",
+        feature_angle: float = 30.0,
+        **kwargs: Any,
     ) -> Self:
         """Overlay a drawn layer's crease and boundary edges as a sibling actor (PyVista's edge extraction).
 
@@ -2383,12 +2384,20 @@ class DecorationMixin(_MixinBase):
         """
         return self._overlay_filtered(
             layer,
-            lambda mesh: mesh.extract_feature_edges(feature_angle=feature_angle, **kwargs),
+            lambda mesh: mesh.extract_feature_edges(
+                feature_angle=feature_angle, **kwargs
+            ),
             {"color": color},
         )
 
     def slab_clip(
-        self, layer: Any = None, *, thickness: float, normal: Any = "z", origin: Any = None, **kwargs: Any
+        self,
+        layer: Any = None,
+        *,
+        thickness: float,
+        normal: Any = "z",
+        origin: Any = None,
+        **kwargs: Any,
     ) -> Self:
         """Overlay a depth slab of a drawn layer — the band of ``thickness`` about a plane (PyVista's slab clip).
 
@@ -2414,7 +2423,9 @@ class DecorationMixin(_MixinBase):
             {},
         )
 
-    def threshold_percent(self, layer: Any = None, *, percent: float = 0.5, **kwargs: Any) -> Self:
+    def threshold_percent(
+        self, layer: Any = None, *, percent: float = 0.5, **kwargs: Any
+    ) -> Self:
         """Overlay the cells of a drawn layer whose scalar is in the top ``percent`` (PyVista's percent threshold).
 
         Keeps the cells whose active scalar falls in the requested percentile band — a quick way to isolate the

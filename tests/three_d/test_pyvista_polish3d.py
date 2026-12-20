@@ -56,16 +56,36 @@ class TestPolishToggles:
         scene.hidden_line_removal(False)
         assert "hidden_line" not in scene._decoration, scene._decoration
 
-    def test_lightkit_is_a_chainable_toggle(self, scene):
-        """`lightkit()` returns the scene and records the kit; off clears it (PX4).
+    def test_lightkit_restores_the_studio_kit_and_is_never_unlit(self, scene):
+        """`lightkit()` (re)applies the five-light studio kit, leaving the scene lit, and chains (PX4).
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            `sun()` drops the scene to a single light; `lightkit()` restores the five-light default and returns
+            the scene. It is a one-way restore — there is no off path that leaves the scene unlit.
+        """
+        scene.sun(azimuth=315.0, elevation=60.0)
+        scene.screenshot()
+        assert len(scene.plotter.renderer.lights) == 1, len(
+            scene.plotter.renderer.lights
+        )
+        assert scene.lightkit() is scene
+        assert scene._decoration.get("lightkit") is True, scene._decoration
+        scene.screenshot()
+        assert len(scene.plotter.renderer.lights) == 5, len(
+            scene.plotter.renderer.lights
+        )
+
+    def test_lightkit_has_no_unlit_off_path(self, scene):
+        """`lightkit` takes no on/off argument — it only restores the kit, never darkens the scene (PX4).
 
         Args:
             scene: The scene under test.
         """
-        assert scene.lightkit() is scene
-        assert scene._decoration.get("lightkit") is True, scene._decoration
-        scene.lightkit(False)
-        assert "lightkit" not in scene._decoration, scene._decoration
+        with pytest.raises(TypeError):
+            scene.lightkit(False)
 
     def test_backdrop_and_logo_draw_and_chain(self, scene, tmp_path):
         """`backdrop` and `logo` overlay an image and return the scene for chaining (PX4).
