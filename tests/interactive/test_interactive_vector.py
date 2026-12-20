@@ -389,6 +389,32 @@ class TestResampleDeclutter:
     def test_a_default_polygons_layer_is_not_a_dynamicmap(self, m, polygon_fc):
         assert not isinstance(m.polygons(polygon_fc).layers[0], hv.DynamicMap)
 
+    def test_classified_resample_builds_a_rangexy_dynamicmap(self, m):
+        """scheme= + resample= threads through the classified path to a resampled DynamicMap (#709, R2-M1)."""
+        from holoviews.streams import RangeXY
+
+        layer = m.polygons(
+            _flow_polygons((1.0, 2.0, 1.0)),
+            column="flow",
+            scheme="categorical",
+            resample=True,
+        ).layers[0]
+        assert isinstance(layer, hv.DynamicMap)
+        assert any(isinstance(s, RangeXY) for s in layer.streams)
+
+    def test_classified_resample_warns_once_not_twice(self, m):
+        """scheme= + resample= + big_data_threshold= drops datashade with ONE warning, not two (R2-L1)."""
+        with pytest.warns(UserWarning) as records:
+            m.polygons(
+                _flow_polygons((1.0, 2.0, 1.0)),
+                column="flow",
+                scheme="categorical",
+                resample=True,
+                big_data_threshold=1,
+            )
+        rasterize_warnings = [r for r in records if "rasterize" in str(r.message).lower()]
+        assert len(rasterize_warnings) == 1, [str(r.message) for r in records]
+
 
 class TestPolygonsAndChoropleth:
     """``polygons`` / ``choropleth`` — polygon layers and colour-by-attribute fills."""

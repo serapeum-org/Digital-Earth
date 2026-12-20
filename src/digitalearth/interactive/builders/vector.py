@@ -1315,6 +1315,9 @@ class VectorMixin(_MixinBase):
                     stacklevel=2,
                 )
             rasterize = False
+            # resample already dropped the datashade request; clear the threshold too so the classified
+            # (scheme=) path below does not re-warn about the same dropped keyword (review R2-L1).
+            big_data_threshold = None
         # A classified polygon layer is a choropleth, cut by the very classifier `choropleth` uses (#331).
         # The whole scheme path lives in its own method so this builder stays a thin dispatch.
         if scheme is not None:
