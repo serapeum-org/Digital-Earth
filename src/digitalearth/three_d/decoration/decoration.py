@@ -1334,6 +1334,21 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
         "disable_stereo_render",
         bool(held.get("stereo")),
     )
+    _toggle_pass(
+        plotter,
+        "_de_hidden_line",
+        "enable_hidden_line_removal",
+        "disable_hidden_line_removal",
+        bool(held.get("hidden_line")),
+    )
+    # lightkit has no disable_* method; its off state is "remove the kit's lights", which remove_all_lights does.
+    _toggle_pass(
+        plotter,
+        "_de_lightkit",
+        "enable_lightkit",
+        "remove_all_lights",
+        bool(held.get("lightkit")),
+    )
     _apply_environment(plotter, held.get("environment"))
 
 
@@ -2182,6 +2197,122 @@ class DecorationMixin(_MixinBase):
             self._decoration.pop("depth_peeling", None)
         redraw_decoration(self)
         return self
+
+    def hidden_line_removal(self, on: bool = True) -> Self:
+        """Turn hidden-line removal on or off (VTK's painter pass for wireframe/edge draws).
+
+        With edges or a wireframe style, hidden-line removal hides the lines a nearer surface occludes, so the
+        drawing reads as a solid body rather than a see-through cage. It is drawn view state like
+        :meth:`shadows`, re-applied on each plotter; ``on=False`` turns it off and keeps it off.
+
+        Args:
+            on: Whether hidden-line removal is enabled.
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - Hidden-line removal over relief:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.hidden_line_removal()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+        """
+        if on:
+            self._decoration["hidden_line"] = True
+        else:
+            self._decoration.pop("hidden_line", None)
+        redraw_decoration(self)
+        return self
+
+    def lightkit(self, on: bool = True) -> Self:
+        """Add or remove PyVista's five-light "light kit" (a soft studio-style key/fill/back lighting rig).
+
+        The light kit replaces the single head light with a balanced five-light rig that reads shape better on
+        a matte surface. It is drawn view state re-applied on each plotter; ``on=False`` removes the scene's
+        lights (the kit has no dedicated disable), so a later ``sun``/``shadows`` re-lights it.
+
+        Args:
+            on: Whether the light kit is added.
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - Light-kit lighting over relief:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.lightkit()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+        """
+        if on:
+            self._decoration["lightkit"] = True
+        else:
+            self._decoration.pop("lightkit", None)
+        redraw_decoration(self)
+        return self
+
+    def backdrop(self, image_path: Any, **kwargs: Any) -> Self:
+        """Draw a 2-D background image behind the scene (PyVista's ``add_background_image``).
+
+        A backdrop sits behind every actor — a sky, a gradient, a branded canvas — read through PyVista's own
+        image loader. It is drawn immediately on the current plotter.
+
+        Args:
+            image_path: Path to the background image.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_background_image` (``scale``, ``auto_resize``,
+                ``as_global``).
+
+        Returns:
+            This scene, so decoration chains.
+        """
+        self.plotter.add_background_image(image_path, **kwargs)
+        return self
+
+    def logo(self, image_path: Any = None, **kwargs: Any) -> Self:
+        """Overlay a logo image on the scene (PyVista's ``add_logo_widget``).
+
+        Places a logo as a screen-space overlay widget, pinned to a corner regardless of the camera.
+
+        Args:
+            image_path: Path to the logo image, or ``None`` for PyVista's default logo.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_logo_widget` (``position``, ``size``,
+                ``opacity``).
+
+        Returns:
+            This scene, so decoration chains.
+        """
+        self.plotter.add_logo_widget(image_path, **kwargs)
+        return self
+
+    def depth_image(self, *, fill_value: float = float("nan")) -> Any:
+        """Return the scene's per-pixel depth buffer as a numpy array (PyVista's ``get_image_depth``).
+
+        The depth image is the camera-space distance at each pixel — useful for compositing, masking, or a
+        depth-of-field pass computed outside the renderer. Unlike the decoration toggles this is a **query**,
+        so it returns the array rather than the scene.
+
+        Args:
+            fill_value: The value written where nothing was drawn (the background); ``nan`` by default.
+
+        Returns:
+            A 2-D numpy array of per-pixel depth.
+        """
+        return self.plotter.get_image_depth(fill_value=fill_value)
 
     def depth_of_field(self, on: bool = True) -> Self:
         """Turn depth of field on or off (VTK's depth-of-field pass).
