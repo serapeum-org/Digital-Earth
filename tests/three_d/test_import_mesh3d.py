@@ -40,6 +40,23 @@ def test_import_model_reads_a_single_mesh_file(scene, tmp_path, suffix):
     assert scene.renderer.drawn["m"][0].n_points > 0, scene.renderer.drawn["m"][0].n_points
 
 
+def test_an_empty_single_mesh_is_skipped(scene, tmp_path, monkeypatch):
+    """A single-mesh file that reads to zero points is skipped (returns None) on a non-strict scene (PX3).
+
+    Args:
+        scene: The scene under test (default non-strict).
+        tmp_path: pytest temp dir for the .ply path.
+        monkeypatch: Replaces `pyvista.read` with one returning an empty mesh (VTK cannot write an empty PLY).
+    """
+    import pyvista
+
+    path = tmp_path / "empty.ply"
+    path.write_text("")
+    monkeypatch.setattr(pyvista, "read", lambda _p: pyvista.PolyData())
+    assert scene.import_model(str(path), name="m") is None
+    assert "m" not in scene.renderer.drawn, list(scene.renderer.drawn)
+
+
 def test_an_unsupported_suffix_is_still_refused(scene, tmp_path):
     """A suffix neither a scene importer nor a single-mesh reader handles is refused (PX3).
 
