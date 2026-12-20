@@ -127,10 +127,14 @@ def _resolve_aggregator(
         reduction = getattr(ds, aggregator)(column)
     if where is None:
         return reduction
-    if isinstance(aggregator, str) and aggregator not in _SELECTING_AGGREGATORS:
+    # ``None`` resolves to ``count()`` (non-selecting); treat it as ``"count"`` so ``where=`` is refused
+    # cleanly rather than crashing inside datashader. A pre-built reduction object is trusted, as the rest of
+    # this resolver trusts one (review R2-L3).
+    name = "count" if aggregator is None else aggregator
+    if isinstance(name, str) and name not in _SELECTING_AGGREGATORS:
         raise ValueError(
             f"where= looks up a value at the argmax/argmin of a selecting reduction; aggregator "
-            f"{aggregator!r} does not select — use one of {_SELECTING_AGGREGATORS}."
+            f"{name!r} does not select — use one of {_SELECTING_AGGREGATORS}."
         )
     return ds.where(reduction, where)
 

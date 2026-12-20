@@ -157,6 +157,18 @@ class TestRasterize:
                 height=30,
             )
 
+    def test_where_with_none_aggregator_is_refused(self, m, big_points):
+        """where= with aggregator=None (resolves to non-selecting count) is refused cleanly (#706 R2-L3)."""
+        with pytest.raises(ValueError, match="does not select"):
+            m.rasterize(
+                big_points,
+                aggregator=None,
+                where="value",
+                dynamic=False,
+                width=40,
+                height=30,
+            )
+
     def test_static_rasterize_is_image_not_glyphs(self, m, big_points):
         m.rasterize(big_points, dynamic=False, width=120, height=80)
         layer = m.layers[0]
