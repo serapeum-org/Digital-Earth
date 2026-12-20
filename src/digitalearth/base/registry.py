@@ -1396,6 +1396,12 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "hillshade",
+        "raster",
+        "shaded relief from a raster-DEM tile pyramid — web hillshade",
+        "data",
+    ),
+    (
         "nightshade",
         "none",
         "the night side of the day/night terminator at one instant — static/interactive nightshade",

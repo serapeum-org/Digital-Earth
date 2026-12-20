@@ -150,6 +150,7 @@ DRAWN_KINDS: tuple[str, ...] = (
     "text",
     "raster",
     "rgb",
+    "hillshade",
     "points",
     "lines",
     "polygons",
@@ -666,6 +667,9 @@ def drawer_for(kind: str) -> Any:
         "text": decoration.draw_text,
         "raster": raster.draw_field,
         "rgb": raster.draw_rgb_composite,
+        # Shaded relief: a `raster-dem` source and a native `hillshade` style layer, flat (no camera tilt),
+        # unlike `terrain`'s drape.
+        "hillshade": raster.draw_hillshade,
         "points": vector.draw_vector,
         "lines": vector.draw_vector,
         "polygons": vector.draw_vector,
