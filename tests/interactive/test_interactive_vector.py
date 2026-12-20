@@ -337,6 +337,41 @@ class TestPathClassify:
         )
 
 
+class TestResampleDeclutter:
+    """``resample=`` — viewport-aware vector decluttering via geoviews' resample_geometry (#709 DG-3)."""
+
+    def test_resampled_polygons_build_a_rangexy_dynamicmap(self, m, polygon_fc):
+        from holoviews.streams import RangeXY
+
+        layer = m.polygons(polygon_fc, resample=True).layers[0]
+        assert isinstance(layer, hv.DynamicMap)
+        assert any(isinstance(s, RangeXY) for s in layer.streams)
+
+    def test_resampled_lines_build_a_rangexy_dynamicmap(self, m):
+        from holoviews.streams import RangeXY
+
+        layer = m.lines(_flow_lines((1.0, 9.0)), resample=True).layers[0]
+        assert isinstance(layer, hv.DynamicMap)
+        assert any(isinstance(s, RangeXY) for s in layer.streams)
+
+    def test_resample_options_round_trip_through_the_figure_spec(self, m, polygon_fc):
+        m.polygons(polygon_fc, resample=True, resample_options={"tolerance_factor": 0.01})
+        props = m.figure_spec.layers.get(m.layer_ids[0]).symbology.props
+        assert props["resample"] is True
+        assert dict(props["resample_options"]) == {"tolerance_factor": 0.01}
+
+    def test_unknown_resample_option_is_refused(self, m, polygon_fc):
+        with pytest.raises(ValueError, match="unknown resample option"):
+            m.polygons(polygon_fc, resample=True, resample_options={"toleranceFactor": 0.01})
+
+    def test_resample_options_without_resample_is_refused(self, m, polygon_fc):
+        with pytest.raises(ValueError, match="resample=False"):
+            m.polygons(polygon_fc, resample_options={"tolerance_factor": 0.01})
+
+    def test_a_default_polygons_layer_is_not_a_dynamicmap(self, m, polygon_fc):
+        assert not isinstance(m.polygons(polygon_fc).layers[0], hv.DynamicMap)
+
+
 class TestPolygonsAndChoropleth:
     """``polygons`` / ``choropleth`` — polygon layers and colour-by-attribute fills."""
 
