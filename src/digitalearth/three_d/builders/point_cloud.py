@@ -147,8 +147,47 @@ def _las_colour(cloud: Any, value_column: str) -> np.ndarray:
     return np.asarray(getattr(cloud, key), dtype="float64")
 
 
+#: ``read_options`` keys passed to ``pointclouds.PointCloud.read_file`` — the windowed/level-of-detail read
+#: (``bbox``/``resolution``/``level`` select an area or a COPC octree level without decoding the whole tile).
+_READ_WINDOW_KEYS = ("bbox", "resolution", "level")
+#: ``read_options`` keys applied as ``PointCloud`` ops after the read, each a ``{kwarg: value}`` mapping, in
+#: this fixed order (narrow, then thin, then clip to the final AOI).
+_READ_OP_KEYS = ("filter", "decimate", "clip")
+
+
+def _apply_read_options(cloud_cls: Any, path: str | Path, read_options: Mapping[str, Any] | None) -> Any:
+    """Read a cloud through `pointclouds`, applying the windowed read and the filter/decimate/clip pipeline.
+
+    Args:
+        cloud_cls: The ``pointclouds.PointCloud`` class whose ``read_file`` opens the tile.
+        path: The LAS/LAZ/COPC path to read.
+        read_options: ``bbox``/``resolution``/``level`` forwarded to ``read_file`` (a windowed COPC read), and
+            ``filter``/``decimate``/``clip`` applied as ops in that order, each a mapping of keyword arguments.
+            ``None`` reads the whole tile.
+
+    Returns:
+        The ``pointclouds.PointCloud`` after the window and the ops.
+
+    Raises:
+        ValueError: when ``read_options`` carries a key that is neither a window key nor an op.
+    """
+    options = dict(read_options or {})
+    unknown = sorted(set(options) - set(_READ_WINDOW_KEYS) - set(_READ_OP_KEYS))
+    if unknown:
+        accepted = ", ".join(_READ_WINDOW_KEYS + _READ_OP_KEYS)
+        raise ValueError(
+            f"point_cloud() read_options got unknown key(s) {unknown}; accepted keys are {accepted}"
+        )
+    window = {key: options[key] for key in _READ_WINDOW_KEYS if key in options}
+    cloud = cloud_cls.read_file(str(path), **window)
+    for op in _READ_OP_KEYS:
+        if op in options:
+            cloud = getattr(cloud, op)(**options[op])
+    return cloud
+
+
 def _read_las_path(
-    path: str | Path, value_column: str | None
+    path: str | Path, value_column: str | None, read_options: Mapping[str, Any] | None = None
 ) -> tuple[PointArrays, np.ndarray | None]:
     """Read a LAS/LAZ file into CRS-carrying coordinates and an optional colour field, through `pointclouds`.
 
@@ -177,7 +216,7 @@ def _read_las_path(
             "decode other formats to an (N, 3) array first"
         )
     pointclouds = _require_pointclouds()
-    cloud = pointclouds.PointCloud.read_file(str(path))
+    cloud = _apply_read_options(pointclouds.PointCloud, path, read_options)
     # `cloud.crs` is a pyproj.CRS; carry it as its EPSG code when it has one, so the scene's display CRS and any
     # reproject-refusal message read as `28992` rather than the multi-line pyproj repr. A CRS with no authority
     # code (rare for LAS) is carried verbatim — still correct, just verbose.
@@ -224,6 +263,7 @@ class PointCloudMixin(_MixinBase):
         name: Any = None,
         values: np.ndarray | None = None,
         value_column: str | None = None,
+        read_options: Mapping[str, Any] | None = None,
         size: float = 5.0,
         scheme: Any | None = None,
         k: int = 5,
@@ -248,6 +288,13 @@ class PointCloudMixin(_MixinBase):
             value_column: Column name to colour by when ``data`` is a GeoDataFrame; for a LAS/LAZ path, a
                 per-point field — one of ``classification``, ``intensity``, ``return_number`` (or ``x``/``y``/
                 ``z``). ``None`` for no colour.
+            read_options: A `pointclouds` read pipeline applied **only when `data` is a file path**, ignored
+                (refused) for an in-memory table. ``bbox``/``resolution``/``level`` go to
+                ``PointCloud.read_file`` for a windowed, level-of-detail COPC read; then ``filter``,
+                ``decimate`` and ``clip`` — each a ``{keyword: value}`` mapping — apply the matching
+                ``PointCloud`` ops in that order (e.g. ``{"filter": {"classification": [2]}, "decimate":
+                {"fraction": 0.5, "method": "random", "seed": 0}, "clip": {"bbox": (xmin, ymin, xmax, ymax)}}``).
+                ``None`` reads the whole file.
             size: Marker size in pixels (default ``5.0``). Named ``size`` on every tier, so one number means
                 one visual marker size whichever backend drew it.
             scheme: How the colour values are classified, when the cloud is coloured at all. ``None`` (the
@@ -329,6 +376,11 @@ class PointCloudMixin(_MixinBase):
 
                 ```
         """
+        if read_options is not None and not isinstance(data, (str, Path)):
+            raise ValueError(
+                "point_cloud() read_options applies only to a LAS/LAZ/COPC file path, not an in-memory "
+                "table or GeoDataFrame; drop read_options"
+            )
         if isinstance(data, (str, Path)):
             # A LAS/LAZ path is decoded by pointclouds into CRS-carrying coordinates plus the chosen field.
             # The field becomes an explicit `values` array (so the drawer never re-reads the file), while
@@ -337,7 +389,7 @@ class PointCloudMixin(_MixinBase):
                 # An explicit values= array colours the cloud and overrides any file field, so drop
                 # value_column — otherwise the colour key is titled after a field that was never read (L3).
                 value_column = None
-            data, las_values = _read_las_path(data, value_column)
+            data, las_values = _read_las_path(data, value_column, read_options)
             if values is None:
                 values = las_values
                 # Title the key by the field's canonical lower-case name, matching the field actually read,
