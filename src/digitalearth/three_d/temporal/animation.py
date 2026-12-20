@@ -16,7 +16,7 @@ the ``3d`` extra). No GIS is touched here: animation is pure rendering of alread
 from pyramids upstream.
 """
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -37,7 +37,9 @@ UpVector = Sequence[float] | np.ndarray
 _MOVIE_SUFFIXES = (".mp4", ".mov", ".avi", ".m4v")
 
 
-def _open_writer(plotter: Any, path: str, fps: float) -> None:
+def _open_writer(
+    plotter: Any, path: str, fps: float, *, export_options: Mapping[str, Any] | None = None
+) -> None:
     """Open the right PyVista frame writer for ``path`` (movie for video suffixes, else GIF).
 
     Args:
@@ -45,15 +47,20 @@ def _open_writer(plotter: Any, path: str, fps: float) -> None:
         path: Destination file. A suffix in :data:`_MOVIE_SUFFIXES` opens a movie writer, anything else a GIF.
         fps: Frames per second. PyVista spells it ``framerate`` on ``open_movie`` and ``fps`` on ``open_gif``;
             this is where the one public name is translated into each.
+        export_options: Extra keywords forwarded verbatim to the active writer — ``open_movie`` for a video
+            suffix (e.g. ``quality``), ``open_gif`` otherwise (e.g. ``loop``/``palettesize``/``subrectangles``).
+            The caller matches the keys to the chosen format; ``None`` opens the writer with only its frame-rate
+            keyword.
 
     Raises:
         AttributeError: if PyVista did not attach its frame writer (``mwriter``) after opening — a fail-fast
             guard against a future PyVista renaming the attribute :func:`_finalize_frames` relies on.
     """
+    options = dict(export_options or {})
     if str(path).lower().endswith(_MOVIE_SUFFIXES):
-        plotter.open_movie(path, framerate=fps)
+        plotter.open_movie(path, framerate=fps, **options)
     else:
-        plotter.open_gif(path, fps=fps)
+        plotter.open_gif(path, fps=fps, **options)
     if not hasattr(
         plotter, "mwriter"
     ):  # pragma: no cover - defensive against an upstream API change
@@ -280,6 +287,7 @@ class AnimationMixin(_MixinBase):
         factor: float = 3.0,
         shift: float = 0.0,
         viewup: UpVector | None = None,
+        export_options: Mapping[str, Any] | None = None,
         **orbit_kwargs: Any,
     ) -> str:
         """Sweep the camera around the scene and write the fly-through to a GIF/MP4.
@@ -314,6 +322,10 @@ class AnimationMixin(_MixinBase):
                 view of a sheet.
             viewup: Up vector for the path and the camera alike, as three floats. ``None`` leaves pyvista's
                 default.
+            export_options: Encoder keywords forwarded to the writer that ``path``'s suffix selects — a video
+                suffix passes them to ``open_movie`` (e.g. ``{"quality": 9}``), anything else to ``open_gif``
+                (e.g. ``{"loop": 1, "palettesize": 64, "subrectangles": True}``). Separate from ``orbit_kwargs``,
+                which tune the camera path, not the encoder. ``None`` opens the writer with only its frame rate.
             **orbit_kwargs: Forwarded to :meth:`pyvista.Plotter.orbit_on_path`, whose signature names what it
                 accepts — ``step`` and ``focus`` are the useful ones here. It takes no ``**kwargs``, so a
                 keyword it does not name raises :class:`TypeError`; ``factor`` and ``shift`` are not among
@@ -389,7 +401,7 @@ class AnimationMixin(_MixinBase):
                 "would finish after the file was closed and produce nothing. Drive plotter.orbit_on_path "
                 "directly if you need a background render."
             )
-        _open_writer(self.plotter, path, fps)
+        _open_writer(self.plotter, path, fps, export_options=export_options)
         try:
             orbital_path = self.plotter.generate_orbital_path(
                 factor=factor, n_points=n_frames, viewup=viewup, shift=shift
@@ -413,6 +425,7 @@ class AnimationMixin(_MixinBase):
         *,
         fps: float = DEFAULT_FPS,
         clim: tuple[float, float] | None = None,
+        export_options: Mapping[str, Any] | None = None,
     ) -> str:
         """Render a frame-by-frame animation driven by ``update`` and write it to a GIF/MP4.
 
@@ -443,6 +456,10 @@ class AnimationMixin(_MixinBase):
             clim: ``(low, high)`` colour range held fixed across every frame, applied to **every** colour-mapped
                 layer in the scene (a ray-cast volume is excepted — its range stays ``volume(clim=)``'s).
                 ``None`` lets each frame keep the range its own data drives (the pre-#210 behaviour).
+            export_options: Encoder keywords forwarded to the writer that ``path``'s suffix selects — a video
+                suffix passes them to ``open_movie`` (e.g. ``{"quality": 9}``), anything else to ``open_gif``
+                (e.g. ``{"loop": 1, "palettesize": 64, "subrectangles": True}``). ``None`` opens the writer with
+                only its frame rate.
 
         Returns:
             The ``path`` written.
@@ -494,7 +511,7 @@ class AnimationMixin(_MixinBase):
                 ```
         """
         frozen = _checked_clim(clim)
-        _open_writer(self.plotter, path, fps)
+        _open_writer(self.plotter, path, fps, export_options=export_options)
         try:
             for frame in frames:
                 update(self, frame)
