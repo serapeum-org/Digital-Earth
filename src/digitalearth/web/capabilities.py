@@ -33,6 +33,7 @@ CAPABILITIES = Capabilities(
             "raster",
             "rgb",
             "hillshade",
+            "image_overlay",
             "contours",
             "filled_contours",
             "points",

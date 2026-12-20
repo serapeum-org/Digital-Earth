@@ -1402,6 +1402,12 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "image_overlay",
+        "raster",
+        "a georeferenced image draped on four lon/lat corners — web image_overlay",
+        "data",
+    ),
+    (
         "nightshade",
         "none",
         "the night side of the day/night terminator at one instant — static/interactive nightshade",

@@ -1383,6 +1383,29 @@ def draw_hillshade(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     )
 
 
+def draw_image_overlay(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Build a MapLibre ``image`` source + raster layer for an external georeferenced image.
+
+    The tier already draws its own field/composite rasters as a ``data:`` image on four corners
+    (:func:`_image_layer`); this reuses that half for an image the caller supplies by URL — a scanned map, a
+    plan, a legend graphic — draped on the four lon/lat corners they give. The URL and corners are the
+    recorded description, so the overlay round-trips through the figure, and there is no figure data
+    (``_data``) — the image is the data.
+
+    Args:
+        web_map: The map (passed through to :func:`_image_layer`).
+        _data: Unused — the image is named by URL, not read from a figure source.
+        layer: The layer's description, carrying the image ``url`` and its four ``coordinates``.
+
+    Returns:
+        A :class:`~digitalearth.web.render.renderer.DrawnLayer` — the ``image`` source and its raster layer.
+    """
+    from digitalearth.web.render.renderer import required_props
+
+    props = required_props(layer, "url", "coordinates")
+    return _image_layer(web_map, layer, str(props["url"]), props["coordinates"])
+
+
 def draw_field(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Encode one band as a coloured image and place it on the map.
 
@@ -2129,6 +2152,68 @@ class RasterMixin(_MixinBase):
                         exaggeration, "exaggeration", "WebMap.hillshade()"
                     ),
                     "illumination_direction": int(illumination_direction),
+                }
+            ),
+        )
+        return self
+
+    def image_overlay(
+        self,
+        url: str,
+        corners: Any,
+        *,
+        opacity: float = 1.0,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Drape an external georeferenced image on four lon/lat corners.
+
+        Use it for an image the caller already has a URL for — a scanned map, a site plan, a legend graphic —
+        placed on the map at four corners. It is the external-URL counterpart of the tier's own
+        field/composite rasters, which draw a generated ``data:`` image the same way.
+
+        Args:
+            url: The image URL (``http(s)`` or a ``data:`` URI).
+            corners: Four ``[lon, lat]`` pairs, clockwise from the north-west (top-left, top-right,
+                bottom-right, bottom-left) — the order MapLibre's image source expects.
+            opacity: Raster opacity, ``0``–``1``.
+            name: The layer id; ``None`` numbers it ``image-overlay-1``, …
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            ValueError: when `corners` is not four ``[lon, lat]`` pairs.
+
+        Examples:
+            - The overlay is registered under its kind and addressable by name:
+                ```python
+                >>> from digitalearth.web import WebMap                           # doctest: +SKIP
+                >>> corners = [[0, 1], [1, 1], [1, 0], [0, 0]]                     # doctest: +SKIP
+                >>> WebMap().image_overlay("https://a/scan.png", corners).layer_ids  # doctest: +SKIP
+                ['image-overlay-1']
+
+                ```
+        """
+        _require_layer_api()
+        box = [[float(lon), float(lat)] for lon, lat in corners]
+        if len(box) != 4:
+            raise ValueError(
+                "image_overlay(corners=...) takes four [lon, lat] corners clockwise from the north-west; "
+                f"got {len(box)}"
+            )
+        layer_id = self._layer_id("image-overlay", name)
+        self._index_layer(
+            layer_id,
+            name,
+            kind="image_overlay",
+            visible=visible,
+            symbology=Symbology(
+                props={
+                    "url": str(url),
+                    "coordinates": box,
+                    "opacity": as_finite(opacity, "opacity", "WebMap.image_overlay()"),
                 }
             ),
         )

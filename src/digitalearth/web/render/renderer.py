@@ -151,6 +151,7 @@ DRAWN_KINDS: tuple[str, ...] = (
     "raster",
     "rgb",
     "hillshade",
+    "image_overlay",
     "points",
     "lines",
     "polygons",
@@ -670,6 +671,9 @@ def drawer_for(kind: str) -> Any:
         # Shaded relief: a `raster-dem` source and a native `hillshade` style layer, flat (no camera tilt),
         # unlike `terrain`'s drape.
         "hillshade": raster.draw_hillshade,
+        # An external georeferenced image draped on four corners — the `image` source the field/composite
+        # rasters use, for a URL the caller supplies.
+        "image_overlay": raster.draw_image_overlay,
         "points": vector.draw_vector,
         "lines": vector.draw_vector,
         "polygons": vector.draw_vector,
