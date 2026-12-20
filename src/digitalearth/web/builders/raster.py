@@ -2197,12 +2197,13 @@ class RasterMixin(_MixinBase):
                 ```
         """
         _require_layer_api()
-        box = [[float(lon), float(lat)] for lon, lat in corners]
-        if len(box) != 4:
+        pairs = list(corners)
+        if len(pairs) != 4 or any(len(list(corner)) != 2 for corner in pairs):
             raise ValueError(
                 "image_overlay(corners=...) takes four [lon, lat] corners clockwise from the north-west; "
-                f"got {len(box)}"
+                f"got {corners!r}"
             )
+        box = [[float(corner[0]), float(corner[1])] for corner in pairs]
         layer_id = self._layer_id("image-overlay", name)
         self._index_layer(
             layer_id,

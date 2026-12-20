@@ -79,3 +79,11 @@ class TestBadCornersAreRefused:
         web_map = WebMap()
         with pytest.raises(ValueError, match="four"):
             web_map.image_overlay(IMAGE, [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0]])
+
+    def test_a_misshaped_corner_raises_the_same_clear_error(self):
+        """Four corners where one is not a [lon, lat] pair get the same friendly error, not an unpack error."""
+        web_map = WebMap()
+        with pytest.raises(ValueError, match="four"):
+            web_map.image_overlay(
+                IMAGE, [[0.0, 1.0, 2.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]
+            )
