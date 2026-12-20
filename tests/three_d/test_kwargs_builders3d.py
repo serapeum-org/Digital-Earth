@@ -102,6 +102,17 @@ NOT_A_DRAWING_CALL = {
     "pick_surfaces": "turns on cell picking that reports a surface's attributes; its keywords reach enable_picking",
     "serve": "opens a live trame view of the already-described scene; its keywords reach show_trame",
     "open_bundle": "a constructor: the keywords configure the new scene opened from the bundle, deriving no style from data",
+    "point_cloud_surface": (
+        "grids a cloud and forwards to terrain(); it derives no style itself, so the duplicate-keyword clash "
+        "is terrain's and is tested there"
+    ),
+    "backdrop": "decoration: its keywords reach add_background_image, a backdrop that derives nothing from data",
+    "logo": "decoration: its keywords reach add_logo_widget, an overlay that derives nothing from data",
+    "feature_edges": "overlays a drawn layer's edges; its keywords reach add_mesh, not a derived style",
+    "slab_clip": "overlays a depth slab of a drawn layer; its keywords reach clip_slab/add_mesh, not a derived style",
+    "threshold_percent": "overlays a drawn layer's top cells; its keywords reach threshold_percent, not a derived style",
+    "slice_orthogonal": "overlays orthogonal slices of a drawn layer; its keywords reach slice_orthogonal, not a derived style",
+    "smooth": "overlays a smoothed copy of a drawn layer; its keywords reach PolyData.smooth, not a derived style",
 }
 
 
