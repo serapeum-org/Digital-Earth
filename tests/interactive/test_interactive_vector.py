@@ -412,7 +412,9 @@ class TestResampleDeclutter:
                 resample=True,
                 big_data_threshold=1,
             )
-        rasterize_warnings = [r for r in records if "rasterize" in str(r.message).lower()]
+        rasterize_warnings = [
+            r for r in records if "rasterize" in str(r.message).lower()
+        ]
         assert len(rasterize_warnings) == 1, [str(r.message) for r in records]
 
 
