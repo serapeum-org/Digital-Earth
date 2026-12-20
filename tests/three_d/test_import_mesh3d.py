@@ -37,7 +37,9 @@ def test_import_model_reads_a_single_mesh_file(scene, tmp_path, suffix):
     pv.Sphere(theta_resolution=8, phi_resolution=8).save(str(path))
     actor = scene.import_model(str(path), name="m")
     assert actor is not None, "import_model returned None for a non-empty mesh"
-    assert scene.renderer.drawn["m"][0].n_points > 0, scene.renderer.drawn["m"][0].n_points
+    assert scene.renderer.drawn["m"][0].n_points > 0, scene.renderer.drawn["m"][
+        0
+    ].n_points
 
 
 def test_an_empty_single_mesh_is_skipped(scene, tmp_path, monkeypatch):

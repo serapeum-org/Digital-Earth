@@ -41,7 +41,9 @@ class TestPointCloudSurface:
             scene: The scene under test.
         """
         scene.point_cloud_surface(str(_LAS), cell_size=1.0, name="dsm")
-        assert scene.renderer.drawn["dsm"][0].n_points > 0, scene.renderer.drawn["dsm"][0].n_points
+        assert scene.renderer.drawn["dsm"][0].n_points > 0, scene.renderer.drawn["dsm"][
+            0
+        ].n_points
         assert scene.display_crs == 28992, scene.display_crs
 
     def test_read_options_narrow_the_cloud_before_gridding(self, scene):
@@ -51,9 +53,14 @@ class TestPointCloudSurface:
             scene: The scene under test.
         """
         scene.point_cloud_surface(
-            str(_LAS), cell_size=1.0, read_options={"filter": {"classification": [2]}}, name="dsm"
+            str(_LAS),
+            cell_size=1.0,
+            read_options={"filter": {"classification": [2]}},
+            name="dsm",
         )
-        assert scene.renderer.drawn["dsm"][0].n_points > 0, scene.renderer.drawn["dsm"][0].n_points
+        assert scene.renderer.drawn["dsm"][0].n_points > 0, scene.renderer.drawn["dsm"][
+            0
+        ].n_points
 
     def test_surface_refuses_a_non_path(self, scene):
         """`point_cloud_surface` rasterizes a file, so an in-memory array is refused (PC3).

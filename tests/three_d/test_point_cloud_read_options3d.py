@@ -55,7 +55,9 @@ class TestReadPipeline:
         Args:
             scene: The scene under test.
         """
-        scene.point_cloud(str(_LAS), read_options={"filter": {"classification": [2]}}, name="c")
+        scene.point_cloud(
+            str(_LAS), read_options={"filter": {"classification": [2]}}, name="c"
+        )
         assert _n(scene, "c") == 4, _n(scene, "c")
 
     def test_decimate_reduces_points_reproducibly(self, scene):
@@ -110,7 +112,11 @@ class TestReadPipeline:
             read_options={"bbox": (0.0, 0.0, 1.0, 1.0), "resolution": 2.0, "level": 1},
             name="c",
         )
-        assert captured == {"bbox": (0.0, 0.0, 1.0, 1.0), "resolution": 2.0, "level": 1}, captured
+        assert captured == {
+            "bbox": (0.0, 0.0, 1.0, 1.0),
+            "resolution": 2.0,
+            "level": 1,
+        }, captured
 
     def test_unknown_read_option_is_refused(self, scene):
         """An unknown `read_options` key is refused, naming the accepted set (PC1â€“PC5).

@@ -38,18 +38,25 @@ def test_movie_export_options_reach_open_movie():
     """A video suffix forwards `export_options` (e.g. `quality`) to `open_movie` beside `framerate`."""
     plotter = _FakePlotter()
     _open_writer(plotter, "scene.mp4", 12.0, export_options={"quality": 9})
-    assert plotter.movie_kwargs == {"framerate": 12.0, "quality": 9}, plotter.movie_kwargs
+    assert plotter.movie_kwargs == {"framerate": 12.0, "quality": 9}, (
+        plotter.movie_kwargs
+    )
 
 
 def test_gif_export_options_reach_open_gif():
     """A GIF path forwards `export_options` (loop/palettesize/subrectangles) to `open_gif` beside `fps`."""
     plotter = _FakePlotter()
     _open_writer(
-        plotter, "scene.gif", 8.0,
+        plotter,
+        "scene.gif",
+        8.0,
         export_options={"loop": 1, "palettesize": 64, "subrectangles": True},
     )
     assert plotter.gif_kwargs == {
-        "fps": 8.0, "loop": 1, "palettesize": 64, "subrectangles": True,
+        "fps": 8.0,
+        "loop": 1,
+        "palettesize": 64,
+        "subrectangles": True,
     }, plotter.gif_kwargs
 
 

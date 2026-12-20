@@ -155,7 +155,9 @@ _READ_WINDOW_KEYS = ("bbox", "resolution", "level")
 _READ_OP_KEYS = ("filter", "decimate", "clip")
 
 
-def _apply_read_options(cloud_cls: Any, path: str | Path, read_options: Mapping[str, Any] | None) -> Any:
+def _apply_read_options(
+    cloud_cls: Any, path: str | Path, read_options: Mapping[str, Any] | None
+) -> Any:
     """Read a cloud through `pointclouds`, applying the windowed read and the filter/decimate/clip pipeline.
 
     Args:
@@ -187,7 +189,9 @@ def _apply_read_options(cloud_cls: Any, path: str | Path, read_options: Mapping[
 
 
 def _read_las_path(
-    path: str | Path, value_column: str | None, read_options: Mapping[str, Any] | None = None
+    path: str | Path,
+    value_column: str | None,
+    read_options: Mapping[str, Any] | None = None,
 ) -> tuple[PointArrays, np.ndarray | None]:
     """Read a LAS/LAZ file into CRS-carrying coordinates and an optional colour field, through `pointclouds`.
 
@@ -471,7 +475,9 @@ class PointCloudMixin(_MixinBase):
         )
         epsg = crs.to_epsg() if crs is not None else None
         dataset = Dataset.from_array(
-            array, geo_ref=GeoReference(geo=geotransform, epsg=epsg), no_data_value=nodata
+            array,
+            geo_ref=GeoReference(geo=geotransform, epsg=epsg),
+            no_data_value=nodata,
         )
         # terrain() is a sibling capability mixin's method, present only on the composed Scene3D (as legend()
         # is reached from decoration): resolved at runtime through self, invisible to the per-mixin type view.

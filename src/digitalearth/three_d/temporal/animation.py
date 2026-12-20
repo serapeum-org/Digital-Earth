@@ -38,7 +38,11 @@ _MOVIE_SUFFIXES = (".mp4", ".mov", ".avi", ".m4v")
 
 
 def _open_writer(
-    plotter: Any, path: str, fps: float, *, export_options: Mapping[str, Any] | None = None
+    plotter: Any,
+    path: str,
+    fps: float,
+    *,
+    export_options: Mapping[str, Any] | None = None,
 ) -> None:
     """Open the right PyVista frame writer for ``path`` (movie for video suffixes, else GIF).
 
