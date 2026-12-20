@@ -217,6 +217,80 @@ def draw_deck_geojson(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     )
 
 
+def draw_deck_arc(web_map: Any, data: Any, layer: LayerSpec) -> Any:
+    """Build the deck.gl ``ArcLayer`` an `arcs` layer describes.
+
+    Each line's endpoints become one arc's source and target. The template the builder recorded carries the
+    colours and width and the ``@@=`` accessors (``source``/``target``); this fills the ``data`` with one
+    ``{"source": [lon, lat], "target": [lon, lat]}`` row per line, read off the placed geometry.
+
+    Args:
+        web_map: The map being drawn, whose display CRS the geometry is placed in.
+        data: The layer's source — the placed frame, or what the figure's reference opened to.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.web.render.renderer.DrawnLayer` on the deck route.
+    """
+    from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
+
+    _require_layer_api()
+    template = required_props(layer, "deck")["deck"]
+    placed = placed_features(web_map, data, layer)
+    rows = []
+    for geom in placed.geometry:
+        coords = list(geom.coords)
+        rows.append(
+            {
+                "source": [float(coords[0][0]), float(coords[0][1])],
+                "target": [float(coords[-1][0]), float(coords[-1][1])],
+            }
+        )
+    return DrawnLayer(
+        source_id=None,
+        source_spec=None,
+        layer={**template, "id": layer.id, "data": rows},
+        route=DECK_ROUTE,
+    )
+
+
+def draw_deck_aggregate(web_map: Any, data: Any, layer: LayerSpec) -> Any:
+    """Build the deck.gl ``HexagonLayer`` a `hexbin` layer describes.
+
+    The template carries the radius, the aggregation and the ``@@=position`` (and, when a weight column was
+    named, ``@@=<weight>``) accessors; this fills the ``data`` with one ``{"position": [lon, lat]}`` row per
+    point — plus the weight value under its column name when one was named — read off the placed points.
+
+    Args:
+        web_map: The map being drawn, whose display CRS the points are placed in.
+        data: The layer's source — the placed frame, or what the figure's reference opened to.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.web.render.renderer.DrawnLayer` on the deck route.
+    """
+    from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
+
+    _require_layer_api()
+    props = required_props(layer, "deck", "weight")
+    template = props["deck"]
+    weight = props["weight"]
+    placed = placed_features(web_map, data, layer)
+    rows = []
+    for _, row in placed.iterrows():
+        geom = row.geometry
+        record: dict[str, Any] = {"position": [float(geom.x), float(geom.y)]}
+        if weight is not None:
+            record[weight] = float(row[weight])
+        rows.append(record)
+    return DrawnLayer(
+        source_id=None,
+        source_spec=None,
+        layer={**template, "id": layer.id, "data": rows},
+        route=DECK_ROUTE,
+    )
+
+
 class BigDataMixin(_MixinBase):
     """Heatmap / cluster / deck.gl builders for :class:`~digitalearth.web.map.WebMap`.
 
@@ -685,6 +759,112 @@ class BigDataMixin(_MixinBase):
             symbology=Symbology(props={"deck": template}),
         )
         # Not a MapLibre style layer, so it does not claim the default popup()/tooltip() binding (review L2).
+        return self
+
+    def arcs(
+        self,
+        features: Any,
+        *,
+        source_color: Sequence[int] = (0, 128, 200, 180),
+        target_color: Sequence[int] = (200, 0, 80, 180),
+        width: float = 2.0,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Draw origin→destination arcs on the GPU as a deck.gl ``ArcLayer``.
+
+        Each line feature becomes one arc rising between its endpoints — the first coordinate is the origin,
+        the last the destination — so a set of routes, flows or connections (migration, trade, traffic) draws
+        as arcs rather than flat lines. Like the other deck builders it owns a description and a queue slot, so
+        it is addressable by id and round-trips through the figure; :func:`draw_deck_arc` rebuilds the layer.
+
+        Args:
+            features: A line ``FeatureCollection`` / GeoDataFrame (or a path/URL to one), each geometry an
+                origin→destination ``LineString``.
+            source_color: RGBA colour at the origin end (0-255 per channel).
+            target_color: RGBA colour at the destination end.
+            width: Arc stroke width in pixels.
+            name: The layer id; ``None`` numbers it ``arcs-1``, ``arcs-2``, …
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+        """
+        _require_layer_api()
+        gdf = self._display_gdf(features, method="arcs")
+        template = {
+            DECK_TYPE_KEY: "ArcLayer",
+            "getSourcePosition": "@@=source",
+            "getTargetPosition": "@@=target",
+            "getSourceColor": list(source_color),
+            "getTargetColor": list(target_color),
+            "getWidth": float(width),
+            "widthUnits": "pixels",
+        }
+        layer_id = self._layer_id("arcs", name)
+        self._index_layer(
+            layer_id,
+            name,
+            kind="deck_arc",
+            visible=visible,
+            source=features,
+            placed=gdf,
+            symbology=Symbology(props={"deck": template}),
+        )
+        return self
+
+    def hexbin(
+        self,
+        features: Any,
+        *,
+        radius: float = 1000.0,
+        aggregate: str = "count",
+        weight: str | None = None,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Bin points into hexagons on the GPU as a deck.gl ``HexagonLayer``.
+
+        The aggregation between point clustering (:meth:`cluster`, count bubbles) and a density raster
+        (:meth:`heatmap`): points are binned into hexagons of a ground `radius`, each coloured by an aggregate
+        — the bin count, or the sum/mean of a named `weight` column. Owns a description and a queue slot;
+        :func:`draw_deck_aggregate` rebuilds the layer.
+
+        Args:
+            features: A point ``FeatureCollection`` / GeoDataFrame (or a path/URL to one).
+            radius: Hexagon radius in metres.
+            aggregate: How to combine a bin's weights — ``"count"`` / ``"sum"`` / ``"mean"`` / ``"max"`` /
+                ``"min"``.
+            weight: The column whose values are aggregated; ``None`` aggregates the bin count.
+            name: The layer id; ``None`` numbers it ``hexbin-1``, ``hexbin-2``, …
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+        """
+        _require_layer_api()
+        gdf = self._display_gdf(features, method="hexbin")
+        self._require_points(gdf, "hexbin")
+        template: dict[str, Any] = {
+            DECK_TYPE_KEY: "HexagonLayer",
+            "getPosition": "@@=position",
+            "radius": float(radius),
+            "colorAggregation": aggregate.upper(),
+            "extruded": False,
+            "pickable": True,
+        }
+        if weight is not None:
+            template["getColorWeight"] = f"@@={weight}"
+        layer_id = self._layer_id("hexbin", name)
+        self._index_layer(
+            layer_id,
+            name,
+            kind="deck_hexbin",
+            visible=visible,
+            source=features,
+            placed=gdf,
+            symbology=Symbology(props={"deck": template, "weight": weight}),
+        )
         return self
 
     def _threshold(
