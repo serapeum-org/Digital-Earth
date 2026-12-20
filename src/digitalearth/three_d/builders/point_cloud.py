@@ -178,7 +178,7 @@ def _apply_read_options(
     if unknown:
         accepted = ", ".join(_READ_WINDOW_KEYS + _READ_OP_KEYS)
         raise ValueError(
-            f"point_cloud() read_options got unknown key(s) {unknown}; accepted keys are {accepted}"
+            f"read_options got unknown key(s) {unknown}; accepted keys are {accepted}"
         )
     window = {key: options[key] for key in _READ_WINDOW_KEYS if key in options}
     cloud = cloud_cls.read_file(str(path), **window)
@@ -292,8 +292,8 @@ class PointCloudMixin(_MixinBase):
             value_column: Column name to colour by when ``data`` is a GeoDataFrame; for a LAS/LAZ path, a
                 per-point field — one of ``classification``, ``intensity``, ``return_number`` (or ``x``/``y``/
                 ``z``). ``None`` for no colour.
-            read_options: A `pointclouds` read pipeline applied **only when `data` is a file path**, ignored
-                (refused) for an in-memory table. ``bbox``/``resolution``/``level`` go to
+            read_options: A `pointclouds` read pipeline applied **only when `data` is a file path**; passing it
+                with an in-memory table is refused. ``bbox``/``resolution``/``level`` go to
                 ``PointCloud.read_file`` for a windowed, level-of-detail COPC read; then ``filter``,
                 ``decimate`` and ``clip`` — each a ``{keyword: value}`` mapping — apply the matching
                 ``PointCloud`` ops in that order (e.g. ``{"filter": {"classification": [2]}, "decimate":
