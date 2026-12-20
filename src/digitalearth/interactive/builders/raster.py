@@ -39,6 +39,7 @@ from digitalearth.base.spec import (
     Encoding,
     LayerSpec,
     RenderTarget,
+    Scale,
     Selection,
     Symbology,
     Viewport,
@@ -388,6 +389,43 @@ def draw_rgb(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     return DrawnLayer(
         element=interactive_map._styled(element, common=common or None), style=common
     )
+
+
+def draw_class_raster(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
+    """Composite a described class raster's bands into a coloured ``hv.ImageStack`` (DG-13).
+
+    Each recorded band is a per-class membership layer; they stack into one RGBA image, each class in its own
+    colour from the layer's categorical colour scale — so a land-cover / class raster reads with a categorical
+    key. A plain :class:`holoviews.ImageStack` (not a GeoViews element) is built, because the coordinates are
+    already in the display CRS, as every other raster drawer here does.
+
+    Args:
+        interactive_map: The map being drawn.
+        data: The multiband class raster the layer draws.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
+    """
+    from digitalearth.base.sources import get_stack
+    from digitalearth.interactive.render.renderer import DrawnLayer
+
+    _, hv = _require_holoviz()
+    props = held_props(interactive_map, layer)
+    bands = list(props["bands"])
+    # Reproject once, then feed both the coordinate read and the band stack from it (H1, as draw_rgb does).
+    if hasattr(data, "to_crs") and interactive_map._needs_reproject(data):
+        data = reproject(data, interactive_map.crs)
+    src = interactive_map._to_display_source(data, band=bands[0])
+    stack = get_stack(data, bands)
+    names = list(props["class_names"])
+    levels = [_masked_to_nan(stack[:, :, index]) for index in range(len(bands))]
+    element = hv.ImageStack(
+        (src.x.values, src.y.values, *levels), kdims=["x", "y"], vdims=names
+    )
+    common = {"cmap": list(props["colors"]), **dict(props.get("opts") or {})}
+    element = interactive_map._styled(element, common=common, bokeh={"tools": ["hover"]})
+    return DrawnLayer(element=element, style=common)
 
 
 def draw_quadmesh(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -882,6 +920,93 @@ class RasterMixin(_MixinBase):
         finally:
             # Released once drawn, as trimesh releases its mesh: a later draw from the description re-reads.
             self._built_quadmesh = None
+
+    @_skips_off_limb
+    def class_raster(
+        self,
+        data: Any,
+        bands: Sequence[int],
+        *,
+        class_names: Sequence[str] | None = None,
+        colors: Sequence[str] | None = None,
+        cmap: str | None = None,
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Composite a multiband *class* raster — one band per class layer — as a coloured ``ImageStack``.
+
+        Each band in ``bands`` is a per-class membership layer (one-hot, or a fuzzy 0..1 probability); the
+        classes blend per pixel into one RGBA image, each class in its own colour, with a categorical legend.
+        For a **single** band of integer class codes use ``field(scheme="categorical")`` instead — that one is
+        the single-band classifier, this is the N-layer composite.
+
+        Args:
+            data: A pyramids multiband ``Dataset`` whose bands are the class layers; reprojected through
+                pyramids.
+            bands: The 1-based band indices to composite, one per class — at least two (one band is the
+                ``field(scheme="categorical")`` case).
+            class_names: A label per band for the legend/vdims; ``None`` (default) names them from the bands.
+            colors: One colour per band; ``None`` (default) samples ``cmap`` (or ``"tab10"``) at
+                ``len(bands)`` stops.
+            cmap: The categorical palette sampled for the default ``colors``; ``None`` uses ``"tab10"``.
+            name: The caller's own name for the layer; ``None`` (default) generates one from the kind.
+            visible: Whether the layer is drawn.
+            **opts: Extra HoloViews style options applied to the ``ImageStack``.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            ValueError: when fewer than two ``bands`` are given, or ``class_names`` / ``colors`` lengths do not
+                match the band count.
+        """
+        from digitalearth.base.symbology import sample_cmap
+
+        _require_holoviz()
+        bands = list(bands)
+        if len(bands) < 2:
+            raise ValueError(
+                "class_raster() composites one band per class and needs at least two bands; for a single "
+                "band of class codes use field(scheme='categorical')"
+            )
+        names = list(class_names) if class_names is not None else [coloured_by(data, b) for b in bands]
+        if len(names) != len(bands):
+            raise ValueError(
+                f"class_names must have one label per band; got {len(names)} names for {len(bands)} bands"
+            )
+        resolved_colors = list(colors) if colors is not None else sample_cmap(cmap or "tab10", len(bands))
+        if len(resolved_colors) != len(bands):
+            raise ValueError(
+                f"colors must have one colour per band; got {len(resolved_colors)} for {len(bands)} bands"
+            )
+        held: dict[str, Any] = {}
+        described_opts = describe_opts(held, opts)
+        return self.add_layer(
+            None,
+            name=name,
+            visible=visible,
+            kind="raster",
+            source=data,
+            held=held,
+            symbology=Symbology(
+                # A categorical Scale over the class names + their colours: the legend machinery
+                # (fold_guide / _draw_recorded_guide) draws one swatch per class off this, exactly as
+                # field(scheme="categorical") does for a single band.
+                encodings={
+                    "color": Encoding.by_field(
+                        "color", "class", scale=Scale.categorical(names, resolved_colors)
+                    )
+                },
+                props={
+                    "via": "class_stack",
+                    "bands": list(bands),
+                    "class_names": names,
+                    "colors": resolved_colors,
+                    "opts": described_opts,
+                },
+            ),
+        )
 
     @_skips_off_limb
     def contours(

@@ -370,6 +370,7 @@ def _recipes() -> dict[str, dict[str, Any]]:
             "large_image": raster.draw_large_image,
             "rasterize": bigdata.draw_rasterize,
             "timecube": temporal.draw_timecube,
+            "class_stack": raster.draw_class_raster,
         },
         "rgb": {"rgb": raster.draw_rgb},
         "mesh": {"quadmesh": raster.draw_quadmesh},
