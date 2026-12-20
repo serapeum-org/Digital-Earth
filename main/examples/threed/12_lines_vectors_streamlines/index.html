@@ -5883,7 +5883,7 @@ scene.close()</div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_6610/1903248590.py:2: DeprecationWarning: `ds.contour` is deprecated and will be removed in a future release; use `ds.vector.contour`.
+<pre>/tmp/ipykernel_7370/1903248590.py:2: DeprecationWarning: `ds.contour` is deprecated and will be removed in a future release; use `ds.vector.contour`.
   contours = dem.contour(interval=150)       # a FeatureCollection of elevation LineStrings (an 'elev' column)
 </pre>
 </div>
@@ -5986,13 +5986,13 @@ scene.close()</div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_6610/2166804545.py:1: DeprecationWarning: `ds.resample` is deprecated and will be removed in a future release; use `ds.spatial.resample`.
+<pre>/tmp/ipykernel_7370/2166804545.py:1: DeprecationWarning: `ds.resample` is deprecated and will be removed in a future release; use `ds.spatial.resample`.
   dem_c = Dataset.read_file(str(DATA / 'real_dem_grand_canyon.tif')).resample(0.01, method='bilinear')
-/tmp/ipykernel_6610/2166804545.py:2: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
+/tmp/ipykernel_7370/2166804545.py:2: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
   elev = np.asarray(dem_c.read_array(), dtype=float)
-/tmp/ipykernel_6610/2166804545.py:4: DeprecationWarning: `ds.slope` is deprecated and will be removed in a future release; use `ds.terrain.slope`.
+/tmp/ipykernel_7370/2166804545.py:4: DeprecationWarning: `ds.slope` is deprecated and will be removed in a future release; use `ds.terrain.slope`.
   slope = np.asarray(dem_c.slope(units='degrees'), dtype=float)
-/tmp/ipykernel_6610/2166804545.py:5: DeprecationWarning: `ds.aspect` is deprecated and will be removed in a future release; use `ds.terrain.aspect`.
+/tmp/ipykernel_7370/2166804545.py:5: DeprecationWarning: `ds.aspect` is deprecated and will be removed in a future release; use `ds.terrain.aspect`.
   aspect = np.asarray(dem_c.aspect(), dtype=float)
 </pre>
 </div>
@@ -6070,7 +6070,7 @@ scene.close()</div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_6610/1583804747.py:2: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
+<pre>/tmp/ipykernel_7370/1583804747.py:2: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
   cube = np.asarray(Dataset.read_file(str(DATA / 'soilgrids_soc.tif')).read_array(), dtype=float)  # (6 depths, ny, nx)
 </pre>
 </div>
