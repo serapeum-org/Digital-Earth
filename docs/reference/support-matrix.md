@@ -54,6 +54,8 @@ only what their extra adds:
 | `custom:maplibre` | — | ✓ | — | — |
 | `custom:matplotlib` | ✓ | — | — | — |
 | `custom:pyvista` | — | — | — | ✓ |
+| `deck_arc` | — | ✓ | — | — |
+| `deck_hexbin` | — | ✓ | — | — |
 | `deck_polygons` | — | ✓ | — | — |
 | `deck_scatter` | — | ✓ | — | — |
 | `extrusion` | — | ✓ | — | ✓ |
@@ -62,6 +64,8 @@ only what their extra adds:
 | `gltf` | — | — | — | ✓ |
 | `graticule` | ✓ | ✓ | ✓ | ✓ |
 | `heatmap` | ✓ | ✓ | ✓ | — |
+| `hillshade` | — | ✓ | — | — |
+| `image_overlay` | — | ✓ | — | — |
 | `isosurface` | — | — | — | ✓ |
 | `labels` | ✓ | ✓ | ✓ | ✓ |
 | `lakes` | ✓ | — | ✓ | — |
