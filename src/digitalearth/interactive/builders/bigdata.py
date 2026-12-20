@@ -155,6 +155,22 @@ def _spread_props(spread: Any, dynspread: Any) -> dict:
     return out
 
 
+#: Datashade shade-control knobs (DG-12) passed straight to the shade op when recorded; all plain scalars.
+_SHADE_KNOBS = ("alpha", "min_alpha", "rescale_discrete_levels")
+
+
+def _shade_knobs(props: Mapping) -> dict:
+    """Return the recorded datashade shade controls (``alpha``/``min_alpha``/``rescale_discrete_levels``).
+
+    Args:
+        props: The layer's resolved props.
+
+    Returns:
+        A dict of the recorded shade knobs (only those that are not ``None``), for splatting into the shade op.
+    """
+    return {key: props[key] for key in _SHADE_KNOBS if props.get(key) is not None}
+
+
 def _apply_spread(element: Any, props: Mapping) -> Any:
     """Apply a layer's recorded ``spread``/``dynspread`` to its rasterized/shaded element (DG-1).
 
@@ -335,6 +351,7 @@ def draw_datashade(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         op_kwargs["cnorm"] = cnorm or "linear"
     elif cnorm is not None:
         op_kwargs["cnorm"] = cnorm
+    op_kwargs.update(_shade_knobs(props))
     shaded = _datashade(
         element,
         aggregator=_resolve_aggregator(props.get("aggregator"), column),
@@ -397,6 +414,9 @@ def draw_trajectory(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         op_kwargs["cnorm"] = traj_cnorm or "linear"
     elif traj_cnorm is not None:
         op_kwargs["cnorm"] = traj_cnorm
+    if props.get("line_width"):
+        op_kwargs["line_width"] = props["line_width"]
+    op_kwargs.update(_shade_knobs(props))
     shaded = _datashade(path, dynamic=props.get("dynamic", True), **op_kwargs)
     if props.get("dynspread"):
         shaded = _dynspread(shaded)
@@ -564,6 +584,9 @@ class BigDataMixin(_MixinBase):
         cnorm: str | None = None,
         spread: int | Mapping[str, Any] | None = None,
         dynspread: bool | Mapping[str, Any] | None = None,
+        alpha: int | None = None,
+        min_alpha: int | None = None,
+        rescale_discrete_levels: bool | None = None,
         inspect: bool = False,
         name: str | None = None,
         visible: bool = True,
@@ -594,6 +617,13 @@ class BigDataMixin(_MixinBase):
                 radius, or a ``{px, shape, how}`` mapping forwarded to Datashader's ``spread``. ``None`` off.
             dynspread: Grow each pixel by a **zoom-adaptive** radius — ``True`` for Datashader's defaults, or a
                 ``{max_px, threshold, shape, how}`` mapping. ``None``/``False`` (default) off.
+            alpha: Datashader's **maximum** shade alpha, ``0``–``255`` (DG-12). NOTE this is the shade op's
+                opacity ceiling, **not** the element ``opacity`` other builders take. ``None`` leaves the
+                default (255).
+            min_alpha: The **minimum** shade alpha, ``0``–``255`` — raise it so faint low-count pixels read
+                more strongly. ``None`` leaves the default (40).
+            rescale_discrete_levels: Whether to rescale the alpha ramp for discrete levels (meaningful under
+                ``cnorm="eq_hist"``). ``None`` leaves the default.
             inspect: Overlay a hover layer (HoloViews' ``inspect_points``) so hovering the shaded RGB
                 reads the **aggregate under the cursor** rather than the bare image pixel (D9). The drawn
                 layer becomes an overlay of the RGB and the inspect points; it needs a live server to
@@ -644,6 +674,9 @@ class BigDataMixin(_MixinBase):
                     "clim": describe(held, "clim", _travelling_pair(clim)),
                     "cnorm": cnorm,
                     "inspect": inspect,
+                    "alpha": alpha,
+                    "min_alpha": min_alpha,
+                    "rescale_discrete_levels": rescale_discrete_levels,
                     "common": {},
                     "opts": described_opts,
                     **_spread_props(spread, dynspread),
@@ -663,6 +696,11 @@ class BigDataMixin(_MixinBase):
         dynamic: bool = True,
         clim: tuple[float, float] | None = None,
         cnorm: str | None = None,
+        line_width: float = 0.0,
+        antialias: bool = False,
+        alpha: int | None = None,
+        min_alpha: int | None = None,
+        rescale_discrete_levels: bool | None = None,
         name: str | None = None,
         visible: bool = True,
         **opts: Any,
@@ -681,9 +719,18 @@ class BigDataMixin(_MixinBase):
             dynspread: Grow isolated pixels so sparse tracks stay visible.
             clim: Frozen ``(vmin, vmax)`` colour span (IN-4). ``None`` (default) re-autoranges per frame;
                 a pair pins the shade's domain (passed to the shade operation as ``clims``).
-            cnorm: Shade normalisation — ``"linear"`` / ``"log"`` / ``"eq_hist"``. ``None`` leaves
+            cnorm: Shade normalisation — ``"linear"`` / ``"log"`` / ``"cbrt"`` / ``"eq_hist"``. ``None`` leaves
                 HoloViews' default, but **defaults to ``"linear"`` when ``clim`` is set**, because
                 Datashader refuses a span under ``eq_hist`` (the X-4 trap).
+            line_width: Width in pixels of the aggregated track lines (DG-6); ``> 0`` also antialiases them
+                (Datashader antialiases whenever a width is set). ``0.0`` (default) is the hairline,
+                aggregation-only line — the prior behaviour.
+            antialias: Convenience: ``True`` sets ``line_width`` to ``1.0`` when it is left at ``0.0`` (there
+                is no separate antialias flag — a non-zero width is what antialiases).
+            alpha: Datashader's **maximum** shade alpha, ``0``–``255`` (DG-12) — the shade op's opacity
+                ceiling, **not** the element ``opacity``. ``None`` leaves the default (255).
+            min_alpha: The **minimum** shade alpha, ``0``–``255``; raise it so faint tracks read more strongly.
+            rescale_discrete_levels: Rescale the discrete-level alpha ramp (meaningful under ``eq_hist``).
             cmap: Colormap for continuous shading (ignored when ``color_key`` is given).
             color_key: ``{category: colour}`` mapping used with ``by``, or a list of colours in category
                 order — the two forms HoloViews takes.
@@ -721,6 +768,10 @@ class BigDataMixin(_MixinBase):
                     "track_column": track_column,
                     "by": by,
                     "dynspread": dynspread,
+                    "line_width": line_width or (1.0 if antialias else 0.0),
+                    "alpha": alpha,
+                    "min_alpha": min_alpha,
+                    "rescale_discrete_levels": rescale_discrete_levels,
                     "cmap": describe(held, "cmap", cmap, cmap_name(cmap)),
                     "color_key": describe(held, "color_key", color_key),
                     "dynamic": dynamic,
