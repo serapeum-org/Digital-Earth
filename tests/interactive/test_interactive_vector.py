@@ -377,7 +377,8 @@ class TestResampleDeclutter:
         from holoviews.streams import RangeXY
 
         with pytest.warns(UserWarning, match="cannot also datashade"):
-            layer = m.polygons(polygon_fc, resample=True, rasterize=True).layers[0]
+            result = m.polygons(polygon_fc, resample=True, rasterize=True)
+        layer = result.layers[0]
         assert isinstance(layer, hv.DynamicMap)
         assert any(isinstance(s, RangeXY) for s in layer.streams)
 
