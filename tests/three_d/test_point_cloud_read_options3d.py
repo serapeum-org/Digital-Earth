@@ -118,8 +118,9 @@ class TestReadPipeline:
         Args:
             scene: The scene under test.
         """
+        las_path = str(_LAS)
         with pytest.raises(ValueError, match="read_options"):
-            scene.point_cloud(str(_LAS), read_options={"nope": 1})
+            scene.point_cloud(las_path, read_options={"nope": 1})
 
     def test_read_options_on_a_non_path_is_refused(self, scene):
         """`read_options` only applies to a file path, so passing it with an array is refused (PC1â€“PC5).

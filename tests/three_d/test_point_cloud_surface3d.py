@@ -61,5 +61,6 @@ class TestPointCloudSurface:
         Args:
             scene: The scene under test.
         """
+        table = np.zeros((5, 3))
         with pytest.raises(ValueError, match="point_cloud_surface"):
-            scene.point_cloud_surface(np.zeros((5, 3)), cell_size=1.0)
+            scene.point_cloud_surface(table, cell_size=1.0)

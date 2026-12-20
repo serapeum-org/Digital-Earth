@@ -49,5 +49,6 @@ def test_an_unsupported_suffix_is_still_refused(scene, tmp_path):
     """
     bad = tmp_path / "model.xyz"
     bad.write_text("not a model")
+    bad_path = str(bad)
     with pytest.raises(ValueError, match="import_model"):
-        scene.import_model(str(bad))
+        scene.import_model(bad_path)
