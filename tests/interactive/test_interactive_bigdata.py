@@ -138,8 +138,9 @@ class TestRasterize:
         assert isinstance(m.layers[0], hv.Image)
         grid = m.layers[0].dimension_values(2, flat=False)
         present = grid[~np.isnan(grid)]
-        assert present.min() >= 0 and present.max() < len(big_points), (
-            "pixels hold looked-up ids"
+        assert present.min() >= 0, "looked-up ids are non-negative"
+        assert present.max() < len(big_points), (
+            "looked-up ids stay within the feature count"
         )
         assert (
             m.figure_spec.layers.get(m.layer_ids[0]).symbology.props["where"] == "idx"

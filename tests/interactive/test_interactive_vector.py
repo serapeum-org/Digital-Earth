@@ -404,9 +404,10 @@ class TestResampleDeclutter:
 
     def test_classified_resample_warns_once_not_twice(self, m):
         """scheme= + resample= + big_data_threshold= drops datashade with ONE warning, not two (R2-L1)."""
+        polys = _flow_polygons((1.0, 2.0, 1.0))
         with pytest.warns(UserWarning) as records:
             m.polygons(
-                _flow_polygons((1.0, 2.0, 1.0)),
+                polys,
                 column="flow",
                 scheme="categorical",
                 resample=True,

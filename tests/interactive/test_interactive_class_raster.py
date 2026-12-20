@@ -52,18 +52,19 @@ class TestClassRaster:
     def test_default_colors_sample_a_categorical_palette(self, class_ds):
         m = InteractiveMap(crs=4326).class_raster(class_ds, bands=[1, 2, 3])
         colors = m.figure_spec.layers.get(m.layer_ids[0]).symbology.props["colors"]
-        assert len(colors) == 3 and all(c.startswith("#") for c in colors)
+        assert len(colors) == 3
+        assert all(c.startswith("#") for c in colors)
 
     def test_draws_an_imagestack(self, class_ds):
         m = InteractiveMap(crs=4326).class_raster(class_ds, bands=[1, 2, 3])
         assert isinstance(m.layers[0], hv.ImageStack)
 
     def test_single_band_is_redirected_to_field(self, class_ds):
+        m = InteractiveMap(crs=4326)
         with pytest.raises(ValueError, match="field"):
-            InteractiveMap(crs=4326).class_raster(class_ds, bands=[1])
+            m.class_raster(class_ds, bands=[1])
 
     def test_color_count_mismatch_raises(self, class_ds):
+        m = InteractiveMap(crs=4326)
         with pytest.raises(ValueError, match="one colour per band"):
-            InteractiveMap(crs=4326).class_raster(
-                class_ds, bands=[1, 2, 3], colors=["#0000ff"]
-            )
+            m.class_raster(class_ds, bands=[1, 2, 3], colors=["#0000ff"])
