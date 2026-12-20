@@ -104,6 +104,23 @@ class TestRasterizeFrozenScale:
 class TestRasterize:
     """``rasterize`` — numeric density images with stable canvases."""
 
+    def test_spread_covers_more_pixels(self, m, big_points):
+        """spread= grows each rasterized pixel, lighting more cells than the bare aggregate (#706 DG-1).
+
+        A large canvas keeps the points sparse so empty neighbours exist for the spread to fill.
+        """
+        m.rasterize(big_points, dynamic=False, width=300, height=300)
+        m.rasterize(big_points, dynamic=False, width=300, height=300, spread={"px": 3})
+        plain = np.count_nonzero(~np.isnan(m.layers[0].dimension_values(2, flat=False)))
+        spread = np.count_nonzero(~np.isnan(m.layers[1].dimension_values(2, flat=False)))
+        assert spread > plain, "spread must cover more pixels than the bare aggregate"
+
+    def test_spread_travels_in_the_figure(self, m, big_points):
+        """An int spread= is recorded as a {px} dict that round-trips in the figure spec (#706 DG-1)."""
+        m.rasterize(big_points, dynamic=False, width=40, height=30, spread=1)
+        props = m.figure_spec.layers.get(m.layer_ids[0]).symbology.props
+        assert props["spread"] == {"px": 1}, props
+
     def test_static_rasterize_is_image_not_glyphs(self, m, big_points):
         m.rasterize(big_points, dynamic=False, width=120, height=80)
         layer = m.layers[0]
@@ -390,6 +407,11 @@ class TestDatashadeFrozenScale:
 
 class TestDatashade:
     """``datashade`` — shaded RGB, categorical color_key (DI.2a)."""
+
+    def test_datashade_dynspread_renders(self, m, big_points):
+        """dynspread=True post-grows the shaded RGB and still yields an RGB (#706 DG-1)."""
+        m.datashade(big_points, dynamic=False, width=60, height=40, dynspread=True)
+        assert isinstance(m.layers[0], hv.RGB)
 
     def test_static_datashade_is_rgb(self, m, big_points):
         m.datashade(big_points, dynamic=False, width=60, height=40)

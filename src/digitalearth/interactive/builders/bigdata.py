@@ -117,6 +117,56 @@ def _resolve_aggregator(aggregator: Any, column: str | None) -> Any:
     return getattr(ds, aggregator)(column)
 
 
+def _spread_props(spread: Any, dynspread: Any) -> dict:
+    """Normalise ``spread=``/``dynspread=`` builder arguments into persistable prop entries (DG-1).
+
+    Args:
+        spread: A pixel-radius ``int``, a ``{px, shape, how}`` mapping, or ``None``.
+        dynspread: ``True`` / a ``{max_px, threshold, shape, how}`` mapping to grow adaptively, or
+            ``False`` / ``None``.
+
+    Returns:
+        A dict carrying a ``"spread"`` and/or ``"dynspread"`` scalar-dict entry (empty when neither is
+        active); ``px=0`` is an identity spread and is treated as off.
+    """
+    out: dict = {}
+    if spread is not None:
+        cfg = {"px": spread} if isinstance(spread, int) else dict(spread)
+        if cfg.get("px", 1):
+            out["spread"] = cfg
+    if dynspread:
+        out["dynspread"] = {} if dynspread is True else dict(dynspread)
+    return out
+
+
+def _apply_spread(element: Any, props: Mapping) -> Any:
+    """Apply a layer's recorded ``spread``/``dynspread`` to its rasterized/shaded element (DG-1).
+
+    Both grow the footprint of each lit pixel so a sparse layer (scattered gauges, occurrence points) stays
+    visible — ``spread`` by a fixed radius, ``dynspread`` by a zoom-adaptive one. Recorded as scalar dicts so
+    they travel in the figure and re-apply on every redraw, the same post-op :meth:`trajectory` runs for its
+    own ``dynspread``.
+
+    Args:
+        element: The rasterized/shaded element (or its ``DynamicMap``) to grow.
+        props: The layer's resolved props, read for ``spread``/``dynspread`` configs.
+
+    Returns:
+        The element with the spread ops applied, or unchanged when neither is recorded.
+    """
+    spread_cfg = props.get("spread")
+    if spread_cfg:
+        from holoviews.operation.datashader import spread as _spread
+
+        element = _spread(element, **dict(spread_cfg))
+    dyn_cfg = props.get("dynspread")
+    if dyn_cfg is not None:
+        from holoviews.operation.datashader import dynspread as _dynspread
+
+        element = _dynspread(element, **dict(dyn_cfg))
+    return element
+
+
 def _color_key(recorded: Any) -> Any:
     """Return a recorded `color_key` in the shape Datashader reads it.
 
@@ -217,6 +267,7 @@ def draw_rasterize(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # `(low, high)` tuple HoloViews declares `clim` with, exactly as `field`/`timecube` do.
     if "clim" in common:
         common["clim"] = _engine_pair(common["clim"])
+    rasterized = _apply_spread(rasterized, props)
     rasterized = interactive_map._styled(
         rasterized, common=common, bokeh={"tools": ["hover"]}, element_name="Image"
     )
@@ -270,6 +321,7 @@ def draw_datashade(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         dynamic=props.get("dynamic", True),
         **op_kwargs,
     )
+    shaded = _apply_spread(shaded, props)
     common = {**dict(props.get("common") or {}), **dict(props.get("opts") or {})}
     styled = interactive_map._styled(shaded, common=common or None, element_name="RGB")
     if props.get("inspect"):
@@ -386,6 +438,8 @@ class BigDataMixin(_MixinBase):
         cmap: str = "viridis",
         clim: tuple[float, float] | None = None,
         cnorm: str | None = None,
+        spread: int | Mapping[str, Any] | None = None,
+        dynspread: bool | Mapping[str, Any] | None = None,
         name: str | None = None,
         visible: bool = True,
         **opts: Any,
@@ -411,7 +465,13 @@ class BigDataMixin(_MixinBase):
             cnorm: Colour normalisation Bokeh applies — ``"linear"`` (the default when limits are pinned),
                 ``"log"`` or ``"eq_hist"``. ``None`` leaves Bokeh's default. With ``clim`` and
                 ``cnorm="eq_hist"`` the equalisation is Bokeh's ``EqHistColorMapper``, which takes explicit
-                limits.
+                limits. (``"cbrt"`` is **not** valid here — ``rasterize`` normalises in Bokeh's colour mapper,
+                which takes ``linear``/``log``/``eq_hist`` only; ``cbrt`` applies to ``datashade``/``trajectory``.)
+            spread: Grow each rasterized pixel by a fixed radius so a sparse layer stays visible (DG-1) — an
+                ``int`` radius in pixels, or a ``{px, shape, how}`` mapping forwarded to Datashader's ``spread``.
+                Applies only to the rasterized image; ``None`` (default) leaves it ungrown. ``px=0`` is a no-op.
+            dynspread: Grow each pixel by a **zoom-adaptive** radius instead — ``True`` for Datashader's
+                defaults, or a ``{max_px, threshold, shape, how}`` mapping. ``None``/``False`` (default) off.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from the kind, and a name already on the map is suffixed
                 ``-2``, ``-3``, … (#321).
@@ -455,6 +515,7 @@ class BigDataMixin(_MixinBase):
                     "canvas": canvas,
                     "common": common,
                     "opts": described_opts,
+                    **_spread_props(spread, dynspread),
                 }
             ),
         )
@@ -470,6 +531,8 @@ class BigDataMixin(_MixinBase):
         dynamic: bool = True,
         clim: tuple[float, float] | None = None,
         cnorm: str | None = None,
+        spread: int | Mapping[str, Any] | None = None,
+        dynspread: bool | Mapping[str, Any] | None = None,
         inspect: bool = False,
         name: str | None = None,
         visible: bool = True,
@@ -493,9 +556,13 @@ class BigDataMixin(_MixinBase):
             dynamic: Re-shade on every viewport change; ``False`` bakes a static RGB.
             clim: Frozen ``(vmin, vmax)`` colour span (IN-4). ``None`` (default) re-autoranges per frame;
                 a pair pins the shade's domain (passed to the shade operation as ``clims``).
-            cnorm: Shade normalisation — ``"linear"`` / ``"log"`` / ``"eq_hist"``. ``None`` leaves
+            cnorm: Shade normalisation — ``"linear"`` / ``"log"`` / ``"cbrt"`` / ``"eq_hist"``. ``None`` leaves
                 HoloViews' default, but **defaults to ``"linear"`` when ``clim`` is set**, because
                 Datashader refuses a span under ``eq_hist`` (the X-4 trap).
+            spread: Grow each shaded pixel by a fixed radius so a sparse layer stays visible (DG-1) — an ``int``
+                radius, or a ``{px, shape, how}`` mapping forwarded to Datashader's ``spread``. ``None`` off.
+            dynspread: Grow each pixel by a **zoom-adaptive** radius — ``True`` for Datashader's defaults, or a
+                ``{max_px, threshold, shape, how}`` mapping. ``None``/``False`` (default) off.
             inspect: Overlay a hover layer (HoloViews' ``inspect_points``) so hovering the shaded RGB
                 reads the **aggregate under the cursor** rather than the bare image pixel (D9). The drawn
                 layer becomes an overlay of the RGB and the inspect points; it needs a live server to
@@ -548,6 +615,7 @@ class BigDataMixin(_MixinBase):
                     "inspect": inspect,
                     "common": {},
                     "opts": described_opts,
+                    **_spread_props(spread, dynspread),
                 }
             ),
         )
