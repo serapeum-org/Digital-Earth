@@ -87,3 +87,72 @@ class TestPolishToggles:
         scene.screenshot()
         depth = scene.depth_image()
         assert np.asarray(depth).ndim == 2, np.asarray(depth).shape
+
+
+class TestMeshFilterOverlays:
+    """feature_edges / slab_clip / threshold_percent / slice_orthogonal / smooth overlay a filtered mesh."""
+
+    def test_feature_edges_overlays_and_chains(self, scene):
+        """`feature_edges()` overlays the layer's edges and returns the scene (PX1).
+
+        Args:
+            scene: The scene under test (a terrain layer).
+        """
+        assert scene.feature_edges() is scene
+
+    def test_slab_clip_overlays_a_depth_band(self, scene):
+        """`slab_clip(thickness=)` overlays a slab of the layer and returns the scene (PX2).
+
+        Args:
+            scene: The scene under test.
+        """
+        assert scene.slab_clip(thickness=2.0) is scene
+
+    def test_threshold_percent_overlays_top_cells(self, scene):
+        """`threshold_percent()` overlays the layer's high-scalar cells and returns the scene (PX4).
+
+        Args:
+            scene: The scene under test (terrain carries elevation scalars).
+        """
+        assert scene.threshold_percent(percent=0.5) is scene
+
+    def test_slice_orthogonal_overlays_three_planes(self, scene):
+        """`slice_orthogonal()` overlays three cut planes through the layer and returns the scene (PX4).
+
+        Args:
+            scene: The scene under test.
+        """
+        assert scene.slice_orthogonal() is scene
+
+    def test_smooth_overlays_a_relaxed_surface(self, tmp_path):
+        """`smooth()` overlays a Laplacian-smoothed copy of a PolyData layer and returns the scene (PX4).
+
+        Args:
+            tmp_path: pytest temp dir for the STL sphere.
+        """
+        path = tmp_path / "s.stl"
+        pv.Sphere(theta_resolution=8, phi_resolution=8).save(str(path))
+        built = Scene3D(off_screen=True)
+        built.import_model(str(path), name="m")
+        try:
+            assert built.smooth("m") is built
+        finally:
+            built.close()
+
+    def test_no_layer_to_filter_is_refused(self):
+        """Filtering with no drawn layer is refused (PX1â€“PX4)."""
+        built = Scene3D(off_screen=True)
+        try:
+            with pytest.raises(ValueError, match="no layer"):
+                built.feature_edges()
+        finally:
+            built.close()
+
+    def test_an_unknown_layer_is_refused(self, scene):
+        """Naming a layer that was not drawn is refused (PX1â€“PX4).
+
+        Args:
+            scene: The scene under test.
+        """
+        with pytest.raises(ValueError, match="not a drawn layer"):
+            scene.feature_edges("not-a-layer")
