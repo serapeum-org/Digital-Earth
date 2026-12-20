@@ -405,7 +405,11 @@ def draw_quadmesh(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     _, hv = _require_holoviz()
     props = held_props(interactive_map, layer)
-    src = interactive_map._to_display_source(data, band=props["band"])
+    handed = getattr(interactive_map, "_built_quadmesh", None)
+    if handed is not None and handed[0] is data and handed[1] == props["band"]:
+        src = handed[2]
+    else:
+        src = interactive_map._to_display_source(data, band=props["band"])
     arr = _masked_to_nan(src.z.values)
     element = hv.QuadMesh(
         (src.x.values, src.y.values, arr),
@@ -765,6 +769,8 @@ class RasterMixin(_MixinBase):
         data: Any,
         *,
         band: int = DEFAULT_BAND,
+        rasterize: Any = "auto",
+        big_data_threshold: int | None = None,
         cmap: str | None = None,
         clabel: str | None = None,
         name: str | None = None,
@@ -776,9 +782,18 @@ class RasterMixin(_MixinBase):
         Unlike :meth:`field` (regular grid), a ``QuadMesh`` draws each cell from its coordinate
         arrays, so irregularly spaced or 2-D (curvilinear) coordinates render without resampling.
 
+        A ``QuadMesh`` emits one Bokeh glyph per cell, so a large curvilinear/UGRID grid ships every cell to
+        the browser. Above ``big_data_threshold`` cells the mesh auto-``rasterize``s to an aggregated density
+        image (mean of the band per pixel), the same scaling route :meth:`trimesh` takes (DG-5).
+
         Args:
             data: A pyramids ``Dataset`` / ``NetCDF`` / ``Source``; reprojected through pyramids.
             band: 1-based band to render.
+            rasterize: ``"auto"`` (default) rasterizes above ``big_data_threshold`` cells; ``True``/``False``
+                force it on/off. A rasterized quadmesh aggregates the band value per pixel (``mean``), so the
+                picture is the field, not cell density.
+            big_data_threshold: Cell count above which ``"auto"`` rasterizes; ``None`` (default) uses the
+                map's ``big_data_threshold`` attribute (#250).
             cmap: Colormap name; ``None`` (default) resolves it from the variable via
                 ``autostyle.auto_style`` (DI.12) — consistent with :meth:`field`.
             clabel: Colorbar label; ``None`` (default) takes the variable's ``units`` from
@@ -805,31 +820,68 @@ class RasterMixin(_MixinBase):
         Returns:
             This map (chainable).
         """
-        _require_holoviz()
-        held: dict[str, Any] = {}
-        described_opts = describe_opts(held, opts)
-        return self.add_layer(
-            None,
-            name=name,
-            visible=visible,
-            kind="mesh",
-            source=data,
-            held=held,
-            symbology=Symbology(
-                # Coloured by its band, exactly as `field` is; it takes no `clim=`, so the domain is the
-                # engine's to measure and the encoding carries no scale rather than a guessed one.
-                encodings={
-                    "color": Encoding.by_field("color", coloured_by(data, band))
-                },
-                props={
-                    "via": "quadmesh",
-                    "band": band,
-                    "cmap": describe(held, "cmap", cmap, cmap_name(cmap)),
-                    "clabel": clabel,
-                    "opts": described_opts,
-                },
-            ),
+        _, hv = _require_holoviz()
+        threshold = self._resolve_big_data_threshold(
+            big_data_threshold, caller="InteractiveMap.quadmesh()"
         )
+        # A QuadMesh is a cell-per-glyph element, so the routing decision is the cell count — which only a
+        # read in the display CRS knows. Read once here; the drawer reuses this source rather than warping
+        # again (the same build-once-hand-to-drawer idiom trimesh uses for its mesh).
+        src = self._to_display_source(data, band=band)
+        arr = _masked_to_nan(src.z.values)
+        if rasterize is True or (rasterize == "auto" and int(arr.size) > threshold):
+            if rasterize == "auto":
+                from loguru import logger
+
+                logger.info(
+                    f"quadmesh: {arr.size:,} cells exceed big_data_threshold={threshold:,}"
+                    " — rasterizing the mesh to an aggregated image"
+                )
+            vdim = self._vdim_name(src)
+            element = hv.QuadMesh(
+                (src.x.values, src.y.values, arr), kdims=["x", "y"], vdims=[vdim]
+            )
+            # A raster cell carries a value, so aggregate the band (mean) per pixel — not cell density,
+            # trimesh's default for a valued-less scattered mesh.
+            return self.rasterize(
+                element,
+                aggregator="mean",
+                column=vdim,
+                dynamic=True,
+                cmap=cmap or "viridis",
+                name=name,
+                visible=visible,
+                **opts,
+            )
+        self._built_quadmesh = (data, band, src)
+        try:
+            held: dict[str, Any] = {}
+            described_opts = describe_opts(held, opts)
+            return self.add_layer(
+                None,
+                name=name,
+                visible=visible,
+                kind="mesh",
+                source=data,
+                held=held,
+                symbology=Symbology(
+                    # Coloured by its band, exactly as `field` is; it takes no `clim=`, so the domain is the
+                    # engine's to measure and the encoding carries no scale rather than a guessed one.
+                    encodings={
+                        "color": Encoding.by_field("color", coloured_by(data, band))
+                    },
+                    props={
+                        "via": "quadmesh",
+                        "band": band,
+                        "cmap": describe(held, "cmap", cmap, cmap_name(cmap)),
+                        "clabel": clabel,
+                        "opts": described_opts,
+                    },
+                ),
+            )
+        finally:
+            # Released once drawn, as trimesh releases its mesh: a later draw from the description re-reads.
+            self._built_quadmesh = None
 
     @_skips_off_limb
     def contours(
