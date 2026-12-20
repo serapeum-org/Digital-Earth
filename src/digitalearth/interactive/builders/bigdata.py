@@ -88,7 +88,9 @@ def _reject_invalid_span(clim: Any, cnorm: Any, color_key: Any, method: str) -> 
 _SELECTING_AGGREGATORS = ("max", "min", "first", "last")
 
 
-def _resolve_aggregator(aggregator: Any, column: str | None, where: str | None = None) -> Any:
+def _resolve_aggregator(
+    aggregator: Any, column: str | None, where: str | None = None
+) -> Any:
     """Turn an ``aggregator`` name (+ optional ``column``/``where``) into a Datashader reduction.
 
     Args:

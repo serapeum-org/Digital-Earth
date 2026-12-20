@@ -327,8 +327,12 @@ class TestInteractiveCharts:
         import holoviews as hv
 
         y = np.zeros(60)
-        y[30] = 5.0  # against a flat baseline this sits >2 rolling std devs from its window mean
-        out = icharts.rolling_outlier_std(hv.Curve((np.arange(60.0), y)), window=10, sigma=2.0)
+        y[30] = (
+            5.0  # against a flat baseline this sits >2 rolling std devs from its window mean
+        )
+        out = icharts.rolling_outlier_std(
+            hv.Curve((np.arange(60.0), y)), window=10, sigma=2.0
+        )
         assert isinstance(out, hv.Scatter)
         assert len(out) >= 1
 
@@ -337,7 +341,9 @@ class TestInteractiveCharts:
         import holoviews as hv
 
         pd = pytest.importorskip("pandas")
-        df = pd.DataFrame({"x": ["a", "a", "b"], "y": ["p", "p", "q"], "v": [1.0, 3.0, 5.0]})
+        df = pd.DataFrame(
+            {"x": ["a", "a", "b"], "y": ["p", "p", "q"], "v": [1.0, 3.0, 5.0]}
+        )
         hm = icharts.heatmap(df, "x", "y", "v", agg="mean")
         assert isinstance(hm, hv.HeatMap)
         frame = hm.dframe().set_index(["x", "y"])["v"]

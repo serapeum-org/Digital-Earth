@@ -810,7 +810,9 @@ def resample(element: Any, *, rule: str = "D", **opts: Any) -> Any:
     return _resample(element, rule=rule, **opts)
 
 
-def rolling_outlier_std(element: Any, *, window: int = 10, sigma: float = 2.0, **opts: Any) -> Any:
+def rolling_outlier_std(
+    element: Any, *, window: int = 10, sigma: float = 2.0, **opts: Any
+) -> Any:
     """Flag rolling-window outliers beyond ``sigma`` std devs (``...timeseries.rolling_outlier_std``) — #707.
 
     Returns the subset of ``element``'s points lying more than ``sigma`` rolling standard deviations from the
@@ -829,7 +831,9 @@ def rolling_outlier_std(element: Any, *, window: int = 10, sigma: float = 2.0, *
         ImportError: when the ``interactive`` extra is not installed.
     """
     _require_holoviews()
-    from holoviews.operation.timeseries import rolling_outlier_std as _rolling_outlier_std
+    from holoviews.operation.timeseries import (
+        rolling_outlier_std as _rolling_outlier_std,
+    )
 
     return _rolling_outlier_std(element, rolling_window=window, sigma=sigma, **opts)
 
@@ -846,7 +850,9 @@ _HEATMAP_REDUCERS = {
 }
 
 
-def heatmap(data: Any, x: str, y: str, C: str, *, agg: str = "mean", **opts: Any) -> Any:
+def heatmap(
+    data: Any, x: str, y: str, C: str, *, agg: str = "mean", **opts: Any
+) -> Any:
     """Categorical heatmap of a value aggregated over two category columns (``hv.HeatMap``) — #707.
 
     Builds the regular category-by-category grid that :func:`categorical_aggregate2d` and :func:`dendrogram`
@@ -875,7 +881,9 @@ def heatmap(data: Any, x: str, y: str, C: str, *, agg: str = "mean", **opts: Any
     hv = _require_holoviews()
     if agg not in _HEATMAP_REDUCERS:
         raise ValueError(f"agg must be one of {sorted(_HEATMAP_REDUCERS)}, not {agg!r}")
-    missing = [column for column in (x, y, C) if column not in getattr(data, "columns", [])]
+    missing = [
+        column for column in (x, y, C) if column not in getattr(data, "columns", [])
+    ]
     if missing:
         raise KeyError(f"column(s) {missing} not found in the data columns")
     grid = hv.Dataset(data, kdims=[x, y], vdims=[C]).aggregate(

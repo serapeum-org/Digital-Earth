@@ -424,7 +424,9 @@ def draw_class_raster(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         (src.x.values, src.y.values, *levels), kdims=["x", "y"], vdims=names
     )
     common = {"cmap": list(props["colors"]), **dict(props.get("opts") or {})}
-    element = interactive_map._styled(element, common=common, bokeh={"tools": ["hover"]})
+    element = interactive_map._styled(
+        element, common=common, bokeh={"tools": ["hover"]}
+    )
     return DrawnLayer(element=element, style=common)
 
 
@@ -970,12 +972,20 @@ class RasterMixin(_MixinBase):
                 "class_raster() composites one band per class and needs at least two bands; for a single "
                 "band of class codes use field(scheme='categorical')"
             )
-        names = list(class_names) if class_names is not None else [coloured_by(data, b) for b in bands]
+        names = (
+            list(class_names)
+            if class_names is not None
+            else [coloured_by(data, b) for b in bands]
+        )
         if len(names) != len(bands):
             raise ValueError(
                 f"class_names must have one label per band; got {len(names)} names for {len(bands)} bands"
             )
-        resolved_colors = list(colors) if colors is not None else sample_cmap(cmap or "tab10", len(bands))
+        resolved_colors = (
+            list(colors)
+            if colors is not None
+            else sample_cmap(cmap or "tab10", len(bands))
+        )
         if len(resolved_colors) != len(bands):
             raise ValueError(
                 f"colors must have one colour per band; got {len(resolved_colors)} for {len(bands)} bands"
@@ -995,7 +1005,9 @@ class RasterMixin(_MixinBase):
                 # field(scheme="categorical") does for a single band.
                 encodings={
                     "color": Encoding.by_field(
-                        "color", "class", scale=Scale.categorical(names, resolved_colors)
+                        "color",
+                        "class",
+                        scale=Scale.categorical(names, resolved_colors),
                     )
                 },
                 props={

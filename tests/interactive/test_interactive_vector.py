@@ -355,14 +355,18 @@ class TestResampleDeclutter:
         assert any(isinstance(s, RangeXY) for s in layer.streams)
 
     def test_resample_options_round_trip_through_the_figure_spec(self, m, polygon_fc):
-        m.polygons(polygon_fc, resample=True, resample_options={"tolerance_factor": 0.01})
+        m.polygons(
+            polygon_fc, resample=True, resample_options={"tolerance_factor": 0.01}
+        )
         props = m.figure_spec.layers.get(m.layer_ids[0]).symbology.props
         assert props["resample"] is True
         assert dict(props["resample_options"]) == {"tolerance_factor": 0.01}
 
     def test_unknown_resample_option_is_refused(self, m, polygon_fc):
         with pytest.raises(ValueError, match="unknown resample option"):
-            m.polygons(polygon_fc, resample=True, resample_options={"toleranceFactor": 0.01})
+            m.polygons(
+                polygon_fc, resample=True, resample_options={"toleranceFactor": 0.01}
+            )
 
     def test_resample_options_without_resample_is_refused(self, m, polygon_fc):
         with pytest.raises(ValueError, match="resample=False"):

@@ -36,7 +36,11 @@ class TestClassRaster:
         )
         symbology = m.figure_spec.layers.get(m.layer_ids[0]).symbology
         assert symbology.props["via"] == "class_stack"
-        assert symbology.encoding("color").scale.categories == ("water", "urban", "forest")
+        assert symbology.encoding("color").scale.categories == (
+            "water",
+            "urban",
+            "forest",
+        )
 
     def test_colors_are_recorded(self, class_ds):
         m = InteractiveMap(crs=4326).class_raster(

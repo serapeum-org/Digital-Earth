@@ -237,18 +237,27 @@ class TestQuadmeshAndContours:
         """A cell count above big_data_threshold routes quadmesh through rasterize (#708 DG-5)."""
         m.quadmesh(dataset, big_data_threshold=1)
         assert isinstance(m.layers[0], hv.DynamicMap)
-        assert m.figure_spec.layers.get(m.layer_ids[0]).symbology.props["via"] == "rasterize"
+        assert (
+            m.figure_spec.layers.get(m.layer_ids[0]).symbology.props["via"]
+            == "rasterize"
+        )
 
     def test_quadmesh_rasterize_false_stays_a_quadmesh(self, m, dataset):
         """rasterize=False keeps the cell-per-glyph QuadMesh even above the threshold (#708 DG-5)."""
         m.quadmesh(dataset, rasterize=False, big_data_threshold=1)
         assert isinstance(m.layers[0], hv.QuadMesh)
-        assert m.figure_spec.layers.get(m.layer_ids[0]).symbology.props["via"] == "quadmesh"
+        assert (
+            m.figure_spec.layers.get(m.layer_ids[0]).symbology.props["via"]
+            == "quadmesh"
+        )
 
     def test_small_quadmesh_stays_a_quadmesh(self, m, dataset):
         """A small grid (182 cells < default threshold) is not rasterized (#708 DG-5)."""
         m.quadmesh(dataset)
-        assert m.figure_spec.layers.get(m.layer_ids[0]).symbology.props["via"] == "quadmesh"
+        assert (
+            m.figure_spec.layers.get(m.layer_ids[0]).symbology.props["via"]
+            == "quadmesh"
+        )
 
     def test_contours_type_and_levels(self, m, dataset):
         m.contours(dataset, levels=5)

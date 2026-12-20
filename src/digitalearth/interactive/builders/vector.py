@@ -338,7 +338,9 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     if props.get("resample"):
         from geoviews.operation import resample_geometry
 
-        element = resample_geometry(element, **dict(props.get("resample_options") or {}))
+        element = resample_geometry(
+            element, **dict(props.get("resample_options") or {})
+        )
     element = interactive_map._styled(
         element, common=common or None, bokeh={"tools": ["hover"]}
     )
@@ -1428,7 +1430,13 @@ class VectorMixin(_MixinBase):
             )
         if isinstance(scheme, str) and scheme.lower() == "categorical":
             return self._categorical_polygons(
-                features, column, cmap=cmap, resample=resample, name=name, visible=visible, **opts
+                features,
+                column,
+                cmap=cmap,
+                resample=resample,
+                name=name,
+                visible=visible,
+                **opts,
             )
         return self._graduated_polygons(
             features,

@@ -112,7 +112,9 @@ class TestRasterize:
         m.rasterize(big_points, dynamic=False, width=300, height=300)
         m.rasterize(big_points, dynamic=False, width=300, height=300, spread={"px": 3})
         plain = np.count_nonzero(~np.isnan(m.layers[0].dimension_values(2, flat=False)))
-        spread = np.count_nonzero(~np.isnan(m.layers[1].dimension_values(2, flat=False)))
+        spread = np.count_nonzero(
+            ~np.isnan(m.layers[1].dimension_values(2, flat=False))
+        )
         assert spread > plain, "spread must cover more pixels than the bare aggregate"
 
     def test_spread_travels_in_the_figure(self, m, big_points):
@@ -125,19 +127,34 @@ class TestRasterize:
         """where= paints each pixel with the lookup column at the selecting reduction's argmax (#706 DG-10)."""
         gdf = big_points.assign(idx=np.arange(len(big_points), dtype="float64"))
         m.rasterize(
-            gdf, aggregator="max", column="value", where="idx", dynamic=False, width=60, height=40
+            gdf,
+            aggregator="max",
+            column="value",
+            where="idx",
+            dynamic=False,
+            width=60,
+            height=40,
         )
         assert isinstance(m.layers[0], hv.Image)
         grid = m.layers[0].dimension_values(2, flat=False)
         present = grid[~np.isnan(grid)]
-        assert present.min() >= 0 and present.max() < len(big_points), "pixels hold looked-up ids"
-        assert m.figure_spec.layers.get(m.layer_ids[0]).symbology.props["where"] == "idx"
+        assert present.min() >= 0 and present.max() < len(big_points), (
+            "pixels hold looked-up ids"
+        )
+        assert (
+            m.figure_spec.layers.get(m.layer_ids[0]).symbology.props["where"] == "idx"
+        )
 
     def test_where_needs_a_selecting_reduction(self, m, big_points):
         """where= with a non-selecting aggregator (count) is refused up front (#706 DG-10)."""
         with pytest.raises(ValueError, match="does not select"):
             m.rasterize(
-                big_points, aggregator="count", where="value", dynamic=False, width=40, height=30
+                big_points,
+                aggregator="count",
+                where="value",
+                dynamic=False,
+                width=40,
+                height=30,
             )
 
     def test_static_rasterize_is_image_not_glyphs(self, m, big_points):
@@ -435,12 +452,21 @@ class TestDatashade:
     def test_shade_knobs_record_and_render(self, m, big_points):
         """alpha/min_alpha/rescale_discrete_levels record and the shade still renders RGB (#706 DG-12)."""
         m.datashade(
-            big_points, alpha=200, min_alpha=100, rescale_discrete_levels=False,
-            dynamic=False, width=40, height=30,
+            big_points,
+            alpha=200,
+            min_alpha=100,
+            rescale_discrete_levels=False,
+            dynamic=False,
+            width=40,
+            height=30,
         )
         assert isinstance(m.layers[0], hv.RGB)
         props = m.figure_spec.layers.get(m.layer_ids[0]).symbology.props
-        assert (props["alpha"], props["min_alpha"], props["rescale_discrete_levels"]) == (200, 100, False)
+        assert (
+            props["alpha"],
+            props["min_alpha"],
+            props["rescale_discrete_levels"],
+        ) == (200, 100, False)
 
     def test_static_datashade_is_rgb(self, m, big_points):
         m.datashade(big_points, dynamic=False, width=60, height=40)
@@ -617,14 +643,34 @@ class TestTrajectory:
 
     def test_trajectory_line_width_renders_and_travels(self, m, tracks):
         """line_width= thickens the datashaded tracks, renders RGB, and records in the spec (#706 DG-6)."""
-        m.trajectory(tracks, track_column="track", line_width=2.0, dynamic=False, width=80, height=60)
+        m.trajectory(
+            tracks,
+            track_column="track",
+            line_width=2.0,
+            dynamic=False,
+            width=80,
+            height=60,
+        )
         assert isinstance(m.layers[0], hv.RGB)
-        assert m.figure_spec.layers.get(m.layer_ids[0]).symbology.props["line_width"] == 2.0
+        assert (
+            m.figure_spec.layers.get(m.layer_ids[0]).symbology.props["line_width"]
+            == 2.0
+        )
 
     def test_trajectory_antialias_sets_unit_line_width(self, m, tracks):
         """antialias=True sets line_width to 1.0 when it was left at the 0.0 default (#706 DG-6)."""
-        m.trajectory(tracks, track_column="track", antialias=True, dynamic=False, width=80, height=60)
-        assert m.figure_spec.layers.get(m.layer_ids[0]).symbology.props["line_width"] == 1.0
+        m.trajectory(
+            tracks,
+            track_column="track",
+            antialias=True,
+            dynamic=False,
+            width=80,
+            height=60,
+        )
+        assert (
+            m.figure_spec.layers.get(m.layer_ids[0]).symbology.props["line_width"]
+            == 1.0
+        )
 
     def test_trajectory_by_class(self, m, tracks):
         m.trajectory(
