@@ -164,6 +164,14 @@ DESCRIBED_AND_DRAWN = {
     # The big-data GPU routes: described since #396, each a deck.gl GeoJsonLayer with its own tree slot.
     "deck_scatter": lambda m: m.deck_scatter(_points()),
     "deck_polygons": lambda m: m.deck_polygons(_polygons()),
+    # Origin→destination arcs and hexagon binning on the GPU, composed into the page's one deck overlay.
+    "deck_arc": lambda m: m.arcs(_lines()),
+    "deck_hexbin": lambda m: m.hexbin(_points()),
+    # Shaded relief from a raster-DEM tile set, and an external image draped on four corners.
+    "hillshade": lambda m: m.hillshade("https://tiles.example.org/dem/{z}/{x}/{y}.png"),
+    "image_overlay": lambda m: m.image_overlay(
+        "https://example.org/scan.png", [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]
+    ),
     "extrusion": lambda m: m.extrusion(_polygons(), height=30.0),
     # Semantic 3-D city-model surfaces (Polygon Z) as a deck.gl SimpleMeshLayer, coloured by surface_type (CM-6).
     "buildings": lambda m: m.buildings(_building_surfaces()),

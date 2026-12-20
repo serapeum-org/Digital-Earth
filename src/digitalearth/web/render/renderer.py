@@ -150,6 +150,8 @@ DRAWN_KINDS: tuple[str, ...] = (
     "text",
     "raster",
     "rgb",
+    "hillshade",
+    "image_overlay",
     "points",
     "lines",
     "polygons",
@@ -162,6 +164,8 @@ DRAWN_KINDS: tuple[str, ...] = (
     "clusters",
     "deck_scatter",
     "deck_polygons",
+    "deck_arc",
+    "deck_hexbin",
     "extrusion",
     # Semantic 3-D city-model surfaces as a deck.gl SimpleMeshLayer built from the mesh its builder recorded
     # (CM-6) — the web sibling of the 3-D tier's `buildings`.
@@ -666,6 +670,12 @@ def drawer_for(kind: str) -> Any:
         "text": decoration.draw_text,
         "raster": raster.draw_field,
         "rgb": raster.draw_rgb_composite,
+        # Shaded relief: a `raster-dem` source and a native `hillshade` style layer, flat (no camera tilt),
+        # unlike `terrain`'s drape.
+        "hillshade": raster.draw_hillshade,
+        # An external georeferenced image draped on four corners — the `image` source the field/composite
+        # rasters use, for a URL the caller supplies.
+        "image_overlay": raster.draw_image_overlay,
         "points": vector.draw_vector,
         "lines": vector.draw_vector,
         "polygons": vector.draw_vector,
@@ -685,6 +695,10 @@ def drawer_for(kind: str) -> Any:
         # vector kinds).
         "deck_scatter": bigdata.draw_deck_geojson,
         "deck_polygons": bigdata.draw_deck_geojson,
+        # Origin→destination arcs and hexagon binning — deck.gl ArcLayer / HexagonLayer rebuilt from a row
+        # array their builder's template addresses with `@@=` accessors (not GeoJSON like the pair above).
+        "deck_arc": bigdata.draw_deck_arc,
+        "deck_hexbin": bigdata.draw_deck_aggregate,
         "extrusion": threed.draw_extruded_polygons,
         "buildings": threed.draw_buildings,
         # The four that used to queue their own closure and record nothing. Each draws through a route of

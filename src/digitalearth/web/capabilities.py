@@ -32,6 +32,8 @@ CAPABILITIES = Capabilities(
         {
             "raster",
             "rgb",
+            "hillshade",
+            "image_overlay",
             "contours",
             "filled_contours",
             "points",
@@ -44,6 +46,8 @@ CAPABILITIES = Capabilities(
             "clusters",
             "deck_scatter",
             "deck_polygons",
+            "deck_arc",
+            "deck_hexbin",
             "point_cloud",
             "extrusion",
             # Semantic 3-D city-model surfaces (Polygon Z, from pyramids-citymodels) as a deck.gl

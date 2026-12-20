@@ -631,8 +631,9 @@ def placed_features(web_map: Any, data: Any, layer: LayerSpec) -> Any:
 def _resolve_style(style: Any) -> Any:
     """Resolve a basemap ``style`` to a MapLibre style URL/spec.
 
-    A short alias (``"dark"``/``"light"``/``"positron"``/``"voyager"``) becomes its CartoCDN style URL; a
-    full ``http(s)`` URL, a ``*.json`` path, or a non-string MapLibre style ``dict`` passes through.
+    A short alias (``"dark"``/``"light"``/``"positron"``/``"voyager"``) becomes its CartoCDN style URL, and an
+    ``"openfreemap:<name>"`` alias (``liberty``/``bright``/``positron``) becomes the keyless OpenFreeMap style
+    URL; a full ``http(s)`` URL, a ``*.json`` path, or a non-string MapLibre style ``dict`` passes through.
 
     Args:
         style: A short alias, a style URL/path, or a MapLibre style ``dict``.
@@ -644,7 +645,10 @@ def _resolve_style(style: Any) -> Any:
         return style
     if style.startswith("http") or style.endswith(".json"):
         return style
-    slug = _STYLE_ALIASES.get(style.lower(), style)
+    lowered = style.lower()
+    if lowered.startswith("openfreemap:"):
+        return f"https://tiles.openfreemap.org/styles/{lowered.split(':', 1)[1]}"
+    slug = _STYLE_ALIASES.get(lowered, style)
     return f"https://basemaps.cartocdn.com/gl/{slug}-gl-style/style.json"
 
 
@@ -733,6 +737,8 @@ class WebMapBase:
         height: int | None = _DEFAULT_HEIGHT,
         strict: bool = False,
         inline: str | None = None,
+        pitch: float | None = None,
+        bearing: float | None = None,
     ):
         """Record the display configuration and open the empty layer / decoration registries.
 
@@ -757,6 +763,11 @@ class WebMapBase:
         self._view_chosen = center is not None or not isinstance(zoom, Unset)
         self.zoom = _DEFAULT_ZOOM if isinstance(zoom, Unset) else zoom
         self.style = style
+        #: Initial camera tilt (degrees from straight down) and rotation (degrees from north). ``None`` leaves
+        #: MapLibre's default (0 / 0, straight down and north-up). What makes a 3-D scene read as 3-D in a saved
+        #: page: carried into ``MapOptions`` so the live widget and ``to_html`` both open tilted.
+        self.pitch = pitch
+        self.bearing = bearing
         self.crs = self._validate_display_crs(crs)
         self.height = height
         #: Whether an unplaceable layer raises (``True``) or is skipped with a warning (``False``).
@@ -3424,6 +3435,10 @@ class WebMapBase:
         options: dict = {"zoom": self.zoom, "style": _resolve_style(self.style)}
         if self.center is not None:
             options["center"] = self.center
+        if self.pitch is not None:
+            options["pitch"] = float(self.pitch)
+        if self.bearing is not None:
+            options["bearing"] = float(self.bearing)
         return options
 
     def _apply_layer(

@@ -1336,6 +1336,76 @@ def _tiled_layer(web_map: Any, layer: LayerSpec, props: dict) -> Any:
     return _raster_layer(layer, spec)
 
 
+def draw_hillshade(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Build a MapLibre ``hillshade`` layer over a raster-DEM source.
+
+    Shaded relief is a native MapLibre layer: it reads heights from a ``raster-dem`` tile pyramid and shades
+    them client-side, flat (no camera tilt), unlike ``terrain_tiles`` which drapes the map over 3-D terrain.
+    The DEM tiles/encoding and the shading are the recorded description, so the layer round-trips through the
+    figure like any other, and the data in the figure is unused (``_data``) — the heights live in the tiles.
+
+    Args:
+        _web_map: Unused — taken so this reads with the same first argument as the sibling drawers.
+        _data: Unused — a hillshade reads its heights from the tile pyramid, not from a figure source.
+        layer: The layer's description, carrying the DEM ``tiles`` template, their ``encoding``, the
+            ``exaggeration`` and the ``illumination_direction``.
+
+    Returns:
+        A :class:`~digitalearth.web.render.renderer.DrawnLayer` — a ``raster-dem`` source and the
+        ``hillshade`` style layer that reads it.
+    """
+    from maplibre.sources import RasterDEMSource
+
+    from digitalearth.web.render.renderer import DrawnLayer, required_props
+
+    _require_layer_api()
+    props = required_props(
+        layer, "tiles", "encoding", "exaggeration", "illumination_direction"
+    )
+    source_id = f"{layer.id}-src"
+    return DrawnLayer(
+        source_id=source_id,
+        source_spec=RasterDEMSource(
+            tiles=[props["tiles"]], encoding=props["encoding"], tile_size=_TILE_SIZE
+        ),
+        layer={
+            "id": layer.id,
+            "source": source_id,
+            "type": "hillshade",
+            "paint": {
+                "hillshade-exaggeration": float(props["exaggeration"]),
+                "hillshade-illumination-direction": int(
+                    props["illumination_direction"]
+                ),
+            },
+            "layout": {"visibility": "visible" if layer.visible else "none"},
+        },
+    )
+
+
+def draw_image_overlay(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Build a MapLibre ``image`` source + raster layer for an external georeferenced image.
+
+    The tier already draws its own field/composite rasters as a ``data:`` image on four corners
+    (:func:`_image_layer`); this reuses that half for an image the caller supplies by URL — a scanned map, a
+    plan, a legend graphic — draped on the four lon/lat corners they give. The URL and corners are the
+    recorded description, so the overlay round-trips through the figure, and there is no figure data
+    (``_data``) — the image is the data.
+
+    Args:
+        web_map: The map (passed through to :func:`_image_layer`).
+        _data: Unused — the image is named by URL, not read from a figure source.
+        layer: The layer's description, carrying the image ``url`` and its four ``coordinates``.
+
+    Returns:
+        A :class:`~digitalearth.web.render.renderer.DrawnLayer` — the ``image`` source and its raster layer.
+    """
+    from digitalearth.web.render.renderer import required_props
+
+    props = required_props(layer, "url", "coordinates")
+    return _image_layer(web_map, layer, str(props["url"]), props["coordinates"])
+
+
 def draw_field(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Encode one band as a coloured image and place it on the map.
 
@@ -2026,6 +2096,128 @@ class RasterMixin(_MixinBase):
             ),
         ):
             self._last_layer_id = layer_id
+        return self
+
+    def hillshade(
+        self,
+        dem_tiles: str,
+        *,
+        encoding: str = "terrarium",
+        exaggeration: float = 0.5,
+        illumination_direction: int = 335,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Draw shaded relief from a raster-DEM tile pyramid (native MapLibre ``hillshade``).
+
+        Hillshade reads heights from a ``raster-dem`` tile set and shades them client-side, flat — the
+        always-legible relief most maps want. It is distinct from :meth:`terrain_tiles`, which drapes the map
+        over 3-D terrain and only reads when the camera is tilted (:meth:`view`). The tiles are consumed as
+        they are; encode a DEM to a pyramid with ``terrain_tiles(dem=…)`` (or pyramids) first if you have a
+        raster rather than a served DEM tile set.
+
+        Args:
+            dem_tiles: A ``{z}/{x}/{y}`` raster-DEM tile-URL template (e.g. a terrarium or Mapbox-encoded set).
+            encoding: How the tiles encode height — ``"terrarium"`` or ``"mapbox"``.
+            exaggeration: Strength of the shading, ``0``–``1``.
+            illumination_direction: Direction of the light, degrees clockwise from north.
+            name: The layer id; ``None`` numbers it ``hillshade-1``, ``hillshade-2``, …
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+
+        Examples:
+            - The layer is registered under its kind and addressable by name:
+                ```python
+                >>> from digitalearth.web import WebMap                           # doctest: +SKIP
+                >>> m = WebMap().hillshade("https://a/{z}/{x}/{y}.png", name="relief")  # doctest: +SKIP
+                >>> m.layer_ids                                                   # doctest: +SKIP
+                ['relief']
+
+                ```
+        """
+        _require_layer_api()
+        layer_id = self._layer_id("hillshade", name)
+        self._index_layer(
+            layer_id,
+            name,
+            kind="hillshade",
+            visible=visible,
+            symbology=Symbology(
+                props={
+                    "tiles": str(dem_tiles),
+                    "encoding": encoding,
+                    "exaggeration": as_finite(
+                        exaggeration, "exaggeration", "WebMap.hillshade()"
+                    ),
+                    "illumination_direction": int(illumination_direction),
+                }
+            ),
+        )
+        return self
+
+    def image_overlay(
+        self,
+        url: str,
+        corners: Any,
+        *,
+        opacity: float = 1.0,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Drape an external georeferenced image on four lon/lat corners.
+
+        Use it for an image the caller already has a URL for — a scanned map, a site plan, a legend graphic —
+        placed on the map at four corners. It is the external-URL counterpart of the tier's own
+        field/composite rasters, which draw a generated ``data:`` image the same way.
+
+        Args:
+            url: The image URL (``http(s)`` or a ``data:`` URI).
+            corners: Four ``[lon, lat]`` pairs, clockwise from the north-west (top-left, top-right,
+                bottom-right, bottom-left) — the order MapLibre's image source expects.
+            opacity: Raster opacity, ``0``–``1``.
+            name: The layer id; ``None`` numbers it ``image-overlay-1``, …
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            ValueError: when `corners` is not four ``[lon, lat]`` pairs.
+
+        Examples:
+            - The overlay is registered under its kind and addressable by name:
+                ```python
+                >>> from digitalearth.web import WebMap                           # doctest: +SKIP
+                >>> corners = [[0, 1], [1, 1], [1, 0], [0, 0]]                     # doctest: +SKIP
+                >>> WebMap().image_overlay("https://a/scan.png", corners).layer_ids  # doctest: +SKIP
+                ['image-overlay-1']
+
+                ```
+        """
+        _require_layer_api()
+        pairs = list(corners)
+        if len(pairs) != 4 or any(len(list(corner)) != 2 for corner in pairs):
+            raise ValueError(
+                "image_overlay(corners=...) takes four [lon, lat] corners clockwise from the north-west; "
+                f"got {corners!r}"
+            )
+        box = [[float(corner[0]), float(corner[1])] for corner in pairs]
+        layer_id = self._layer_id("image-overlay", name)
+        self._index_layer(
+            layer_id,
+            name,
+            kind="image_overlay",
+            visible=visible,
+            symbology=Symbology(
+                props={
+                    "url": str(url),
+                    "coordinates": box,
+                    "opacity": as_finite(opacity, "opacity", "WebMap.image_overlay()"),
+                }
+            ),
+        )
         return self
 
     def rgb_composite(
