@@ -849,10 +849,13 @@ class BigDataMixin(_MixinBase):
             DECK_TYPE_KEY: "HexagonLayer",
             "getPosition": "@@=position",
             "radius": float(radius),
-            "colorAggregation": aggregate.upper(),
             "extruded": False,
             "pickable": True,
         }
+        # deck.gl's colorAggregation enum is SUM / MEAN / MIN / MAX; a plain count is its default (unit weights
+        # summed), so "count" sets no aggregation rather than an invalid "COUNT".
+        if aggregate.lower() != "count":
+            template["colorAggregation"] = aggregate.upper()
         if weight is not None:
             template["getColorWeight"] = f"@@={weight}"
         layer_id = self._layer_id("hexbin", name)

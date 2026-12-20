@@ -118,3 +118,10 @@ class TestHexbin:
     def test_no_weight_omits_the_accessor(self, points):
         """With no weight, the template carries no getColorWeight (deck's count default)."""
         assert "getColorWeight" not in _drawn_layer(WebMap().hexbin(points))
+
+    def test_count_uses_decks_default_not_an_invalid_enum(self, points):
+        """The default `count` aggregation omits colorAggregation (deck counts by default) — not "COUNT",
+        which is not in deck.gl's SUM/MEAN/MIN/MAX enum."""
+        layer = _drawn_layer(WebMap().hexbin(points))
+        assert layer.get("colorAggregation") != "COUNT"
+        assert "colorAggregation" not in layer
