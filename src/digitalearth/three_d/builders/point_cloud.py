@@ -415,6 +415,68 @@ class PointCloudMixin(_MixinBase):
             **kwargs,
         )
 
+    def point_cloud_surface(
+        self,
+        data: Any,
+        *,
+        cell_size: float,
+        aggregate: str = "mean",
+        read_options: Mapping[str, Any] | None = None,
+        nodata: float = float("nan"),
+        name: Any = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Rasterize a LAS/LAZ/COPC cloud to a DSM/DTM and drape it as a relief surface.
+
+        Reads the file through ``pointclouds`` (optionally narrowing it with ``read_options``, exactly as
+        :meth:`point_cloud` does), grids it with ``PointCloud.to_grid``, builds a pyramids ``Dataset`` from the
+        returned ``(array, geotransform, crs)``, and draws it through :meth:`terrain` — so the surface is a
+        ``terrain`` layer, no new kind, and the gridding/CRS stay in ``pointclouds``/pyramids. The surface is
+        placed in the file's CRS, setting the scene's when it has none.
+
+        Args:
+            data: A path to a ``.las``/``.laz``/COPC file. An in-memory table is refused — gridding is a
+                ``pointclouds`` operation on a read cloud.
+            cell_size: The DSM/DTM cell size, in the cloud's own units, passed to ``PointCloud.to_grid``.
+            aggregate: How points in a cell combine into its value (``"mean"``, ``"min"``, ``"max"``, …),
+                passed to ``to_grid``. ``"min"`` gives a bare-earth-leaning DTM, ``"max"`` a canopy/roof DSM.
+            read_options: The same read pipeline :meth:`point_cloud` accepts, applied to the cloud **before**
+                it is gridded (a windowed read, then ``filter``/``decimate``/``clip``). ``None`` grids the
+                whole file.
+            nodata: The value empty cells carry, passed to ``to_grid`` and set as the ``Dataset`` no-data value;
+                ``nan`` by default.
+            name: The layer's name; ``None`` numbers it by kind.
+            **kwargs: Forwarded to :meth:`terrain` (e.g. ``z_exaggeration``, ``cmap``, ``texture``).
+
+        Returns:
+            The registered surface actor, as :meth:`terrain` returns it.
+
+        Raises:
+            ImportError: when the optional ``pointclouds`` dependency is not installed.
+            ValueError: when ``data`` is not a file path, or ``read_options`` carries an unknown key.
+        """
+        if not isinstance(data, (str, Path)):
+            raise ValueError(
+                "point_cloud_surface() rasterizes a LAS/LAZ/COPC file, so data must be a file path, not an "
+                "in-memory table; grid it with pointclouds.PointCloud.to_grid yourself and pass the Dataset "
+                "to terrain() instead"
+            )
+        from pyramids.base.georeference import GeoReference
+        from pyramids.dataset import Dataset
+
+        pointclouds = _require_pointclouds()
+        cloud = _apply_read_options(pointclouds.PointCloud, data, read_options)
+        array, geotransform, crs = cloud.to_grid(
+            cell_size=cell_size, aggregate=aggregate, nodata=nodata
+        )
+        epsg = crs.to_epsg() if crs is not None else None
+        dataset = Dataset.from_array(
+            array, geo_ref=GeoReference(geo=geotransform, epsg=epsg), no_data_value=nodata
+        )
+        # terrain() is a sibling capability mixin's method, present only on the composed Scene3D (as legend()
+        # is reached from decoration): resolved at runtime through self, invisible to the per-mixin type view.
+        return self.terrain(dataset, name=name, **kwargs)  # type: ignore[attr-defined]
+
 
 def _color_encoding(
     data: Any,
