@@ -319,13 +319,15 @@ class MeshMixin(_MixinBase):
 
         The general form of :meth:`import_gltf`: ``.gltf`` / ``.glb`` keep their PBR materials and textures
         (VTK's glTF importer), while ``.obj``, ``.wrl`` / ``.vrml`` and ``.3ds`` import geometry through VTK's
-        OBJ / VRML / 3DS importers. Like :meth:`import_gltf` the model is a path-sourced layer — hideable,
-        removable by id, and bundle-round-tripping, since the path string serialises cleanly. The imported
-        surfaces are grouped under one assembly, so the layer toggles and removes as a unit.
+        OBJ / VRML / 3DS importers. ``.stl`` and ``.ply`` are single-mesh formats with no scene graph, so they
+        are read with :func:`pyvista.read` and added as one mesh rather than a grouped assembly. Like
+        :meth:`import_gltf` the model is a path-sourced layer — hideable, removable by id, and
+        bundle-round-tripping, since the path string serialises cleanly. The scene-importer formats group their
+        surfaces under one assembly, so the layer toggles and removes as a unit.
 
         Args:
-            path: A filesystem path whose suffix is one of ``.gltf``, ``.glb``, ``.obj``, ``.wrl``, ``.vrml``
-                or ``.3ds``.
+            path: A filesystem path whose suffix is one of ``.gltf``, ``.glb``, ``.obj``, ``.wrl``, ``.vrml``,
+                ``.3ds`` (scene importers) or ``.stl`` / ``.ply`` (single-mesh reads).
             name: The layer's name; ``None`` numbers it by kind.
             visible: Whether the layer is drawn when it is added.
 
@@ -358,10 +360,10 @@ class MeshMixin(_MixinBase):
         import os
 
         suffix = os.path.splitext(os.fspath(path))[1].lower()
-        if suffix not in _MODEL_IMPORTERS:
+        if suffix not in _MODEL_IMPORTERS and suffix not in _MESH_READERS:
             raise ValueError(
                 f"import_model() cannot import a {suffix!r} file; supported suffixes are "
-                f"{sorted(_MODEL_IMPORTERS)}"
+                f"{sorted(set(_MODEL_IMPORTERS) | _MESH_READERS)}"
             )
         return self._add_described_layer(
             kind="gltf",
@@ -381,6 +383,11 @@ _MODEL_IMPORTERS = {
     ".vrml": "import_vrml",
     ".3ds": "import_3ds",
 }
+
+#: Single-mesh file suffixes :meth:`MeshMixin.import_model` reads with :func:`pyvista.read` → ``add_mesh``
+#: rather than a VTK scene importer: STL and PLY carry one mesh and no scene graph, so there is nothing to
+#: group into an assembly — the read mesh is the layer's one actor (PX3).
+_MESH_READERS = {".stl", ".ply"}
 
 
 def _validate_warp(mesh: Any, warp_by: Any, warp_vector: Any) -> None:
@@ -859,6 +866,19 @@ def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
 
     path = drawing_props(layer.symbology.props)["path"]
     plotter = scene.plotter
+    if os.path.splitext(path)[1].lower() in _MESH_READERS:
+        # STL/PLY carry one mesh and no scene graph, so there is nothing to group: read the mesh with
+        # pyvista.read and add it as the layer's single actor (PX3).
+        import pyvista as pv
+
+        mesh = pv.read(path)
+        if mesh.n_points == 0:
+            scene._skip_empty(
+                "gltf",
+                f"the mesh at {path!r} has no points, so there is nothing to draw",
+            )
+            return None
+        return mesh, plotter.add_mesh(mesh)
     renderer = plotter.renderer
     before = {id(actor) for actor in renderer.actors.values()}
     # Dispatch on suffix: glTF/GLB through import_gltf (keeping PBR materials, set_camera off), OBJ/VRML/3DS
