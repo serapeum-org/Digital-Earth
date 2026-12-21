@@ -109,7 +109,7 @@ class TestGeographicSource:
             "y must be latitudes after the warp"
         )
 
-    def test_an_already_geographic_dataset_is_not_warped(self):
+    def test_an_already_geographic_dataset_is_not_warped(self, monkeypatch):
         """Geographic input passes through untouched — no needless resampling.
 
         Test scenario:
@@ -121,13 +121,15 @@ class TestGeographicSource:
             geo_ref=GeoReference(geo=(0.0, 1.0, 0.0, 0.0, 0.0, -1.0), epsg=4326),
         )
         calls = []
-        original = dataset.to_crs
+        # pyramids 0.90 removed the flat Dataset.to_crs, and `dataset.spatial` builds a fresh accessor on
+        # every access, so the spy goes on the accessor's class rather than on either instance.
+        original = type(dataset.spatial).to_crs
 
-        def spy(*args, **kwargs):
+        def spy(self, *args, **kwargs):
             calls.append(args)
-            return original(*args, **kwargs)
+            return original(self, *args, **kwargs)
 
-        dataset.to_crs = spy
+        monkeypatch.setattr(type(dataset.spatial), "to_crs", spy)
         scene = Scene3D(off_screen=True)
         try:
             source = scene._to_geographic_source(dataset)
