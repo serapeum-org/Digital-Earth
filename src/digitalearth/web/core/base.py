@@ -768,6 +768,10 @@ class WebMapBase:
         #: page: carried into ``MapOptions`` so the live widget and ``to_html`` both open tilted.
         self.pitch = pitch
         self.bearing = bearing
+        #: A scripted camera fly-through recorded by :meth:`ProjectionMixin.tour`, or ``None``. A side channel
+        #: of the figure (not the view) because a tour is a sequence, not one camera: the export embeds it so the
+        #: saved page plays it, and the live driver reads it to pump the widget. ``{"keyframes": [...], "loop": …}``.
+        self._camera_tour: dict | None = None
         self.crs = self._validate_display_crs(crs)
         self.height = height
         #: Whether an unplaceable layer raises (``True``) or is skipped with a warning (``False``).
