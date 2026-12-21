@@ -203,6 +203,24 @@ class TestProjectionWithTiles:
             "get_tile_rgb was called with a 4-tuple bbox"
         )
 
+    def test_projected_basemap_via_widget_path_is_static_rgb(
+        self, m, dataset, monkeypatch
+    ):
+        """The dashboard/layer-control basemap path (_with_basemap) also fetches a static RGB under a
+        projection, not a live WMTS (review R1-M1)."""
+        import geoviews as gv
+
+        self._stub_rgb(monkeypatch)
+        m.projection("Robinson").field(dataset)
+        overlay = m._with_basemap(m.render(), "CartoLight")
+        tiles = [e for e in overlay if type(e).__name__ in ("WMTS", "Tiles")]
+        assert not tiles, (
+            "the widget basemap must not build a live WMTS under a projection"
+        )
+        assert any(isinstance(e, gv.RGB) for e in overlay), (
+            "the widget basemap must build a static gv.RGB under a projection"
+        )
+
     def test_projected_basemap_without_a_frame_refuses(self, m, monkeypatch):
         self._stub_rgb(monkeypatch)
         m.projection(

@@ -138,9 +138,10 @@ _DASHBOARD_BASEMAP_CONTEXT = "dashboard basemap"
 #: reader (DG-9). pyramids owns the actual decode.
 _VECTOR_UPLOAD_SUFFIXES = (".geojson", ".json", ".shp", ".gpkg", ".fgb", ".kml", ".gml")
 
-#: Max memoised compositions held per map in ``pn.state.cache`` (DG-2). The finite-keyspace widgets dominate
-#: the hit rate (cmap has a handful of choices, basemap a handful, visibility a bounded set), so a small LRU
-#: bound covers a session without growing unboundedly while a continuous ``alpha`` slider is dragged.
+#: Max memoised compositions in the one process-global ``pn.state.cache`` store every map shares (DG-2). Entries
+#: are keyed by ``id(self)`` so maps never collide, but this bound caps that single shared dict, not each map.
+#: The finite-keyspace widgets dominate the hit rate (cmap/basemap a handful of choices, visibility a bounded
+#: set), so a small LRU bound covers a session without growing unboundedly while a continuous ``alpha`` drags.
 _RENDER_CACHE_MAX = 64
 
 #: The Panel templates `dashboard(template=...)` can host the app in (IN-9): the short name → the class on
@@ -619,7 +620,15 @@ class DashboardMixin(_MixinBase):
         self._require_web_mercator(context)
         # A sibling-mixin call: _build_tiles lives on DecorationMixin, which the composed InteractiveMap
         # supplies. The TYPE_CHECKING base above carries the shared state only, not the sibling mixins.
-        tile = self._build_tiles(provider, None).opts(level="underlay")  # type: ignore[attr-defined]
+        tile_source = self._build_tiles(provider, None)  # type: ignore[attr-defined]
+        if getattr(self, "_projection", None) is not None:
+            # Under a non-Mercator projection Bokeh's live WMTS cannot reproject, so fetch the same static
+            # reprojectable RGB the builder path (draw_tiles) uses — the widget/layer-control basemap must not
+            # reintroduce the WMTS the projection path forbids (review R1-M1). ``level`` is a Bokeh tile-only
+            # option, invalid on a gv.RGB; the static basemap sits under the data by composition order below.
+            tile = self._static_tile_rgb(tile_source)
+        else:
+            tile = tile_source.opts(level="underlay")
         elements = list(obj) if isinstance(obj, hv.Overlay) else [obj]
         data = [
             element for element in elements if type(element).__name__ not in _TILE_TYPES
