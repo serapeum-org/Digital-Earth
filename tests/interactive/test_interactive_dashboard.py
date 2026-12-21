@@ -156,6 +156,17 @@ class TestServeAndExport:
         _stop_session_handle(handle, registry)
         assert registry == []
 
+    def test_stop_session_handle_tolerates_a_handle_without_stop(self):
+        """A handle that has no stop() and is absent from the registry is a safe no-op — both guard branches
+        (SonarCloud S3776 extraction)."""
+        from digitalearth.interactive.app.dashboard import _stop_session_handle
+
+        registry: list = []
+        _stop_session_handle(
+            object(), registry
+        )  # no stop attr, and not in the registry
+        assert registry == []
+
     def test_serve_plan_models_the_deployment(self, m):
         """`serve_plan` models the session hooks and scaling without launching a server (IN-10 #435).
 
@@ -1251,11 +1262,15 @@ class TestUpload:
         assert routed == [("one.geojson", b"payload-bytes")]
 
     def test_widget_ignores_an_empty_value(self, m, monkeypatch):
-        """An upload event with no payload is a no-op (the early return in _ingest)."""
+        """An upload event whose payload is empty is a no-op (the early return in _ingest)."""
         routed = []
         monkeypatch.setattr(m, "_add_uploaded_layer", lambda *a: routed.append(a))
         widget = m.upload(dropper=True)
-        widget.value = {}
+        widget.value = {
+            "first.geojson": b"x"
+        }  # a real change, so the watcher fires and routes one
+        routed.clear()
+        widget.value = {}  # a second change to an empty payload: _ingest returns early, routing nothing
         assert routed == []
 
     def test_explicit_kind_overrides_suffix_routing(self, m):
