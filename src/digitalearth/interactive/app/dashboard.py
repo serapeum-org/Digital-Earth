@@ -1895,6 +1895,40 @@ class DashboardMixin(_MixinBase):
             )
         return self._linked_attribute_table(frame, source=source)
 
+    def data_link(self, source: Any, target: Any) -> Any:
+        """Declaratively link two equal-length HoloViews elements so a selection co-highlights (DG-19).
+
+        A ``holoviews.plotting.links.DataLink`` ties ``source`` and ``target`` (e.g. an ``hv.Table`` and a
+        glyph built from the same rows) at the Bokeh level, so selecting in one highlights the matching
+        rows in the other **without a kernel** — unlike :meth:`attribute_table` (``linked=True``), whose
+        Tabulator↔map link round-trips a ``Selection1D`` stream to Python. It links HoloViews elements, not a
+        Panel ``Tabulator``. HoloViews' ``Link.registry`` owns the returned link, so it is not retained here.
+
+        Args:
+            source: The first HoloViews element (e.g. an ``hv.Table``).
+            target: The second HoloViews element, same length and row order as ``source``.
+
+        Returns:
+            The ``DataLink`` instance (kept alive by HoloViews' registry).
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+            ValueError: when ``source`` and ``target`` have different lengths (``DataLink`` itself would only
+                error at render time).
+        """
+        _require_panel()
+        from holoviews.plotting.links import DataLink
+
+        if (
+            hasattr(source, "__len__")
+            and hasattr(target, "__len__")
+            and len(source) != len(target)
+        ):
+            raise ValueError(
+                f"data_link() needs equal-length objects; got {len(source)} and {len(target)}"
+            )
+        return DataLink(source=source, target=target)
+
     def perspective(self, features: Any, **kwargs: Any) -> Any:
         """Build a ``Perspective`` pivot pane over a vector layer's attributes — #683 IBT-17.
 

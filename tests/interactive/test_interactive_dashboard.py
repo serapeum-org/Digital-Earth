@@ -1206,3 +1206,38 @@ class TestSessionTeardown:
         captured["destroy"](None)  # the viewer disconnects
         assert handle.stopped
         assert m._session_callbacks == []
+
+
+class TestDataLink:
+    """DG-19 — ``data_link`` declaratively links two equal-length HoloViews elements (#713)."""
+
+    @staticmethod
+    def _table_and_points():
+        """Return an ``hv.Table`` and an equal-length ``hv.Points`` over the same rows."""
+        import holoviews as hv
+
+        table = hv.Table({"x": [1.0, 2.0], "y": [3.0, 4.0]}, ["x"], ["y"])
+        points = hv.Points([(1.0, 3.0), (2.0, 4.0)])
+        return table, points
+
+    def test_returns_a_datalink_over_the_source(self, m):
+        """The returned ``DataLink`` carries the source element."""
+        table, points = self._table_and_points()
+        link = m.data_link(table, points)
+        assert link.source is table
+
+    def test_length_mismatch_refuses(self, m):
+        """Unequal-length elements are refused before HoloViews would fail at render."""
+        import holoviews as hv
+
+        table, _ = self._table_and_points()
+        short = hv.Points([(1.0, 3.0)])
+        with pytest.raises(ValueError, match="equal-length"):
+            m.data_link(table, short)
+
+    def test_the_link_is_not_retained_on_the_map(self, m):
+        """``data_link`` leaves ``_table_links`` untouched (HoloViews' registry owns the link)."""
+        table, points = self._table_and_points()
+        before = len(m._table_links)
+        m.data_link(table, points)
+        assert len(m._table_links) == before

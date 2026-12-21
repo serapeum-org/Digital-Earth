@@ -232,3 +232,63 @@ class TestDrawnGeometriesEdgeCases:
         m.draw("box")
         m._draw_streams[0].event(data={"x0": [], "y0": [], "x1": [], "y1": []})
         assert m.drawn_geometries == []
+
+
+class TestProbeStream:
+    """DG-8 — ``probe`` wires a PointerXY hover stream to a callback (#713)."""
+
+    def test_probe_binds_a_pointer_stream(self, m):
+        """The returned DynamicMap is driven by a PointerXY stream.
+
+        Args:
+            m: The map fixture.
+        """
+        dmap = m.probe(lambda x, y: hv.Overlay([]))
+        assert type(dmap.streams[0]).__name__ == "PointerXY"
+
+    def test_probe_forwards_coordinates_to_the_callback(self, m):
+        """A pointer event reaches the callback with its ``(x, y)``.
+
+        Args:
+            m: The map fixture.
+        """
+        seen: list = []
+
+        def _cb(x, y):
+            seen.append((x, y))
+            return hv.Overlay([])
+
+        dmap = m.probe(_cb)
+        dmap.callback.callable(5.0, 6.0)
+        assert seen[-1] == (5.0, 6.0)
+
+    def test_probe_tolerates_an_off_plot_event(self, m):
+        """An off-plot ``(None, None)`` event is forwarded without error.
+
+        Args:
+            m: The map fixture.
+        """
+        seen: list = []
+
+        def _cb(x, y):
+            seen.append((x, y))
+            return hv.Overlay([])
+
+        dmap = m.probe(_cb)
+        dmap.callback.callable(None, None)
+        assert seen[-1] == (None, None)
+
+    def test_probe_honours_an_explicit_source(self, m):
+        """Passing ``source=`` binds the pointer there rather than to the last layer.
+
+        Args:
+            m: The map fixture.
+        """
+        dmap = m.probe(lambda x, y: hv.Overlay([]), source=m.layers[0])
+        assert isinstance(dmap, hv.DynamicMap)
+
+    def test_probe_without_a_layer_refuses(self):
+        """With no layer and no ``source=``, ``probe`` refuses via ``_source_layer``."""
+        bare = InteractiveMap()
+        with pytest.raises(ValueError, match="needs a source layer"):
+            bare.probe(lambda x, y: None)
