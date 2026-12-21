@@ -60,6 +60,30 @@ class TestAnimatedExport:
         html = WebMap().basemap().to_html()
         assert "DE.startAnimation" not in html
 
+    def test_export_fallback_honours_the_map_height(self, trajectories):
+        """The inline-export fallback sizes an animated map to its configured height, not a fixed default."""
+        html = (
+            WebMap(height=400)
+            .basemap()
+            .trips(trajectories, name="j")
+            ._export_fallback_html()
+        )
+        assert "height:400px" in html
+
+    def test_two_animated_fallbacks_get_distinct_containers(self, trajectories):
+        """Two animated maps exported on one page get unique container ids (no #642-style collision)."""
+        import re
+
+        first = WebMap().basemap().trips(trajectories, name="j")._export_fallback_html()
+        second = (
+            WebMap().basemap().trips(trajectories, name="j")._export_fallback_html()
+        )
+        ids_first = set(re.findall(r'id="(digitalearth-map-[0-9a-f]+)"', first))
+        ids_second = set(re.findall(r'id="(digitalearth-map-[0-9a-f]+)"', second))
+        assert ids_first and ids_second
+        assert not (ids_first & ids_second)
+        assert "de-map-animated" not in first  # the fixed id is replaced, not emitted
+
     def test_save_writes_an_animated_page(self, trajectories, tmp_path):
         """`save()` writes the animated runtime page to disk, not the plain widget export."""
         out = tmp_path / "trips.html"

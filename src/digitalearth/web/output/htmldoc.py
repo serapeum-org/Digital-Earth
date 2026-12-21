@@ -284,6 +284,7 @@ class HtmlDocument:
         spec: dict,
         *,
         height: int = 600,
+        container_id: str = "de-map-animated",
     ) -> HtmlDocument:
         """Build the document for an animated single map — trips playback and/or a scripted camera tour.
 
@@ -300,11 +301,15 @@ class HtmlDocument:
                 :meth:`~digitalearth.web.core.base.WebMapBase._animation_spec` —
                 ``{"trips": [...], "camera": {...} | None}``.
             height: The map height in CSS pixels.
+            container_id: The id of the map's own ``<div>`` (and the stem of its wrapper's id). Defaults to a
+                fixed id, which is fine for a standalone one-map page; the inline-export fallback passes a
+                per-map unique id so several animated maps on one exported page do not collide (#642).
 
         Returns:
             The :class:`HtmlDocument` for the animated page.
         """
-        wrap, main_id = "de-animated-wrap", "de-map-animated"
+        main_id = container_id
+        wrap = f"{container_id}-wrap"
         body = (
             f'<div id="{wrap}" class="de-animated-wrap" style="height:{int(height)}px">'
             f'<div id="{main_id}" style="width:100%;height:100%"></div>'

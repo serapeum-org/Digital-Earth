@@ -3486,7 +3486,15 @@ class WebMapBase:
             return None
         return {"trips": trips, "camera": camera}
 
-    def _animated_html(self, widget: Any, spec: dict, *, title: str) -> str:
+    def _animated_html(
+        self,
+        widget: Any,
+        spec: dict,
+        *,
+        title: str,
+        height: int = 600,
+        container_id: str = "de-map-animated",
+    ) -> str:
         """Render the standalone animated page for ``widget`` carrying this map's animation ``spec``.
 
         Routes a saved single map through the tier's own ``de_maplibre.js`` runtime (via
@@ -3499,13 +3507,18 @@ class WebMapBase:
             widget: The built map widget, whose ``to_dict()`` state the page replays.
             spec: The animation spec from :meth:`_animation_spec` (never ``None`` on this path).
             title: The document ``<title>``.
+            height: The map height in CSS pixels.
+            container_id: The id for the map's ``<div>``; the inline-export fallback passes a per-map unique id
+                so several animated maps on one exported page do not collide (#642).
 
         Returns:
             The standalone HTML document as a string.
         """
         from digitalearth.web.output.htmldoc import HtmlDocument
 
-        return HtmlDocument.animated(widget.to_dict(), spec).render(title=title)
+        return HtmlDocument.animated(
+            widget.to_dict(), spec, height=height, container_id=container_id
+        ).render(title=title)
 
     def _apply_layer(
         self,
@@ -4285,7 +4298,15 @@ class WebMapBase:
             ImportError: when the ``web`` extra is not installed (propagated from ``to_html``).
         """
         height = int(self.height) if self.height is not None else _DEFAULT_HEIGHT
+        unique = f"digitalearth-map-{uuid.uuid4().hex[:12]}"
+        # An animated map is a different page (the tier's own runtime, not pymaplibregl's), so it carries the
+        # height and the unique container id directly rather than through pymaplibregl's `style=` kwarg and the
+        # `pymaplibregl`-id rewrite — which a plain map still uses below.
+        spec = self._animation_spec()
+        if spec is not None:
+            widget = self._build_map_widget(base_dir=".")
+            return self._animated_html(
+                widget, spec, title=DEFAULT_TITLE, height=height, container_id=unique
+            )
         document = self.to_html(style=f"height:{height}px;")
-        return _with_unique_container(
-            document, f"digitalearth-map-{uuid.uuid4().hex[:12]}"
-        )
+        return _with_unique_container(document, unique)
