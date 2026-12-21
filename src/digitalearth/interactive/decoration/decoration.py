@@ -601,8 +601,9 @@ class DecorationMixin(_MixinBase):
                 ```
 
         Raises:
-            ValueError: when the display CRS is not Web Mercator (Bokeh tiles are 3857-only), when a
-                non-Mercator projection is active, or when a provider name is unknown.
+            ValueError: when the display CRS is not Web Mercator (Bokeh tiles are 3857-only), or when a
+                provider name is unknown. A non-Mercator :meth:`projection` is allowed — the basemap is
+                fetched as a static reprojectable ``gv.RGB`` instead of refused (DG-18).
             ImportError: when a keyed provider is requested without an ``api_key``.
         """
         if isinstance(provider, str) and "://" in provider:
@@ -648,7 +649,8 @@ class DecorationMixin(_MixinBase):
 
         Raises:
             ValueError: when ``url`` is not a URL template (use :meth:`basemap` for a named provider or keyed
-                preset), when the display CRS is not Web Mercator, or when a non-Mercator projection is active.
+                preset), or when the display CRS is not Web Mercator. A non-Mercator :meth:`projection` is
+                allowed — the tiles are fetched as a static reprojectable ``gv.RGB`` instead of refused (DG-18).
 
         Examples:
             - Draw a custom XYZ URL template:
