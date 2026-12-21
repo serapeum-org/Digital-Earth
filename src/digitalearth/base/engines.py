@@ -26,6 +26,7 @@ ENGINE_OF: dict[str, str] = {
     "read_array": "io",
     "read_part": "cog",
     "preview": "cog",
+    "to_terrain_rgb": "io",
 }
 
 

@@ -24,6 +24,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe
+from digitalearth.base.engines import supports
 from digitalearth.base.spec import Encoding, LayerSpec, Symbology
 from digitalearth.base.triangulation import triangulate_surface
 from digitalearth.web.builders.bigdata import DECK_TYPE_KEY
@@ -805,7 +806,7 @@ class ThreeDMixin(_MixinBase):
                 "the saved page. Pass its URL template instead"
             )
         opened = self._opened(dem)
-        if not hasattr(opened, "to_terrain_rgb"):
+        if not supports(opened, "to_terrain_rgb"):
             raise TypeError(
                 f"{caller} dem must be a tile-URL template (a string holding "
                 f"'{_TILE_TEMPLATE_MARK}'), a pyramids Dataset, or a path to one; got a "
