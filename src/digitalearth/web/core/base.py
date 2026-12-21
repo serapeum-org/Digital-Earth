@@ -3445,6 +3445,47 @@ class WebMapBase:
             options["bearing"] = float(self.bearing)
         return options
 
+    def _animation_spec(self) -> dict | None:
+        """Assemble the figure's animation: its `deck_trips` layers and its camera tour, or ``None``.
+
+        The one spec both playback paths read — the saved page embeds it and drives it with a
+        ``requestAnimationFrame`` clock, and the live widget's Python frame driver pumps it through the widget.
+        Each `deck_trips` layer contributes its id, loop/duration/fps and trail length (the page resolves a
+        ``None`` duration from the trajectories' own time span); the camera tour, when one was recorded by
+        :meth:`~digitalearth.web.builders.threed.ThreeDMixin.tour`, contributes its keyframes and loop flag.
+
+        Returns:
+            ``{"trips": [ {layerId, loop, duration, fps, trailLength}, … ], "camera": {keyframes, loop} | None}``,
+            or ``None`` when the map has neither an animated-trajectory layer nor a camera tour — the signal to
+            embed no animation at all.
+        """
+        trips: list[dict] = []
+        for layer_id in self.layer_ids:
+            layer = self.get_layer(layer_id)
+            if layer.kind != "deck_trips":
+                continue
+            props = dict(layer.symbology.props)
+            animation = dict(props.get("animation") or {})
+            template = dict(props.get("deck") or {})
+            trips.append(
+                {
+                    "layerId": layer_id,
+                    "loop": bool(animation.get("loop", True)),
+                    "duration": animation.get("duration"),
+                    "fps": animation.get("fps"),
+                    "trailLength": float(template.get("trailLength", 0.0)),
+                }
+            )
+        camera = None
+        if self._camera_tour is not None:
+            camera = {
+                "keyframes": [dict(frame) for frame in self._camera_tour["keyframes"]],
+                "loop": bool(self._camera_tour["loop"]),
+            }
+        if not trips and camera is None:
+            return None
+        return {"trips": trips, "camera": camera}
+
     def _apply_layer(
         self,
         widget: Any,
