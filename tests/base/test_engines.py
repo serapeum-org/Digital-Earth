@@ -67,6 +67,32 @@ class TestEngineHolder:
             "a vector must resolve to_crs to itself, not to an engine accessor"
         )
 
+    def test_an_object_with_both_shapes_prefers_the_accessor(self):
+        """When the flat name and the accessor both carry the method, the accessor is the holder.
+
+        Test scenario:
+            `NetCDF`, `Variable` and `DatasetCollection` keep a live flat `to_crs` on 0.90 *and* expose a
+            `spatial` accessor. Resolving flat-first would change which receiver `reproject()` calls relative
+            to main, which preferred the accessor, so the accessor must win.
+        """
+
+        class Spatial:
+            def to_crs(self, crs):
+                return "accessor"
+
+        class Both:
+            spatial = Spatial()
+
+            def to_crs(self, crs):
+                return "flat"
+
+        both = Both()
+        holder = engine_holder(both, "to_crs")
+        assert holder is both.spatial, (
+            f"the accessor must win when an object carries both shapes, got {holder!r}"
+        )
+        assert holder.to_crs(4326) == "accessor", "the accessor implementation should be the one reached"
+
     def test_an_object_with_neither_resolves_to_none(self):
         """An object carrying neither the flat name nor the accessor resolves to `None`.
 

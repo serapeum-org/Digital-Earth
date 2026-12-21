@@ -33,9 +33,10 @@ ENGINE_OF: dict[str, str] = {
 def engine_holder(data: Any, method: str) -> Any | None:
     """Return whichever object exposes `method` for `data`, or `None` if nothing does.
 
-    Checks the object itself first, so anything that still carries the flat name -- a `GeoDataFrame`, a
-    `FeatureCollection`, an older pyramids `Dataset` -- is returned unchanged, and only a pyramids >=0.90
-    `Dataset` is redirected to its engine accessor.
+    Checks the engine accessor first. `NetCDF`, `Variable` and `DatasetCollection` keep a live flat `to_crs`
+    *beside* their accessor, and preferring the accessor is what this package did before the 0.90 move, so the
+    receiver stays the same for them. Anything carrying only the flat name -- a `GeoDataFrame`, a
+    `FeatureCollection` -- has no accessor to find and is returned unchanged.
 
     Args:
         data: The object to resolve the method on. Any type; duck-typed throughout.
@@ -76,13 +77,12 @@ def engine_holder(data: Any, method: str) -> Any | None:
 
             ```
     """
-    if hasattr(data, method):
-        return data
     accessor = ENGINE_OF.get(method)
-    if accessor is None:
-        return None
-    holder = getattr(data, accessor, None)
-    return holder if holder is not None and hasattr(holder, method) else None
+    if accessor is not None:
+        holder = getattr(data, accessor, None)
+        if holder is not None and hasattr(holder, method):
+            return holder
+    return data if hasattr(data, method) else None
 
 
 def supports(data: Any, method: str) -> bool:
