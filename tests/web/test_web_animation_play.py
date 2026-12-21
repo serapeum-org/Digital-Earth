@@ -116,6 +116,24 @@ class TestPlay:
         web_map.play(seconds=0.5, fps=4.0)
         assert web_map._widget is not None
 
+    def test_it_drives_the_bare_widget_when_render_returns_a_wrapper(
+        self, monkeypatch, trajectories
+    ):
+        """With a basemap picker, render() returns a VBox wrapper; play() must drive the bare MapWidget."""
+        monkeypatch.setattr(time, "sleep", lambda _s: None)
+        web_map = (
+            WebMap()
+            .basemap()
+            .basemap_picker(["positron", "dark"])
+            .trips(trajectories, name="j")
+        )
+        web_map.play(
+            seconds=0.5, fps=2.0
+        )  # must not hit the VBox (which has no to_dict/add_deck_layers)
+        assert any(
+            call[0] == "addDeckOverlay" for call in web_map._widget._message_queue
+        )
+
     def test_it_pushes_a_camera_easeto(self, monkeypatch):
         """A tour map's play eases the camera, pushing at least one easeTo call."""
         monkeypatch.setattr(time, "sleep", lambda _s: None)

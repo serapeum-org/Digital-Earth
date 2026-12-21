@@ -337,7 +337,12 @@ class ExportMixin(_MixinBase):
             raise ValueError(
                 "play(): the map has no animation to play — add a trips() layer or a tour() first"
             )
-        widget = self._widget if self._widget is not None else self.render()
+        # Drive the bare MapWidget, never render()'s return value: with a time-slider or basemap picker that
+        # return is an ipywidgets wrapper (a VBox) that has no to_dict/add_deck_layers. render() stores the bare
+        # widget on self._widget regardless, so build one if needed and read it back from there.
+        if self._widget is None:
+            self.render()
+        widget = self._widget
         layers = self._deck_layers_of(widget)
         trips = spec["trips"]
         ranges = {t["layerId"]: _trip_time_range(layers, t["layerId"]) for t in trips}
