@@ -1236,6 +1236,20 @@ class TestUpload:
         widget.value = {"a.geojson": b"x", "b.tif": b"y"}
         assert routed == ["a.geojson", "b.tif"]
 
+    def test_widget_single_value_uses_the_filename(self, m, monkeypatch):
+        """A FileInput delivers one payload beside ``widget.filename``; _ingest routes that single value (the
+        non-dict branch)."""
+        routed = []
+        monkeypatch.setattr(
+            m,
+            "_add_uploaded_layer",
+            lambda name, data, kind: routed.append((name, data)),
+        )
+        widget = m.upload()  # FileInput: a single value, filename beside it
+        widget.filename = "one.geojson"
+        widget.value = b"payload-bytes"
+        assert routed == [("one.geojson", b"payload-bytes")]
+
     def test_widget_ignores_an_empty_value(self, m, monkeypatch):
         """An upload event with no payload is a no-op (the early return in _ingest)."""
         routed = []
