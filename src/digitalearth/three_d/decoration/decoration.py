@@ -1334,6 +1334,18 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
         "disable_stereo_render",
         bool(held.get("stereo")),
     )
+    _toggle_pass(
+        plotter,
+        "_de_hidden_line",
+        "enable_hidden_line_removal",
+        "disable_hidden_line_removal",
+        bool(held.get("hidden_line")),
+    )
+    # lightkit is a one-way restore of PyVista's default five-light studio kit (idempotent: re-applying it does
+    # not stack lights). Applied after the sun above so that, with both set, the kit is what shows — there is no
+    # "off" that would leave the scene unlit.
+    if held.get("lightkit") and hasattr(plotter, "enable_lightkit"):
+        plotter.enable_lightkit()
     _apply_environment(plotter, held.get("environment"))
 
 
@@ -2182,6 +2194,297 @@ class DecorationMixin(_MixinBase):
             self._decoration.pop("depth_peeling", None)
         redraw_decoration(self)
         return self
+
+    def hidden_line_removal(self, on: bool = True) -> Self:
+        """Turn hidden-line removal on or off (VTK's painter pass for wireframe/edge draws).
+
+        With edges or a wireframe style, hidden-line removal hides the lines a nearer surface occludes, so the
+        drawing reads as a solid body rather than a see-through cage. It is drawn view state like
+        :meth:`shadows`, re-applied on each plotter; ``on=False`` turns it off and keeps it off.
+
+        Args:
+            on: Whether hidden-line removal is enabled.
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - Hidden-line removal over relief:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.hidden_line_removal()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+        """
+        if on:
+            self._decoration["hidden_line"] = True
+        else:
+            self._decoration.pop("hidden_line", None)
+        redraw_decoration(self)
+        return self
+
+    def lightkit(self) -> Self:
+        """(Re)apply PyVista's five-light studio kit — the scene's default lighting.
+
+        A balanced five-light key/fill/back rig that reads shape well on a matte surface. It **is** PyVista's
+        default lighting (a fresh scene already carries it), so this method's use is to *restore* it after
+        :meth:`sun` or another change has replaced the lighting — it is one-way, never an "off" that leaves the
+        scene unlit. It is drawn view state re-applied on each plotter, and is applied **after** :meth:`sun` in
+        a redraw, so when both are set the studio kit is what shows (they are alternative lighting choices).
+
+        Returns:
+            This scene, so decoration chains.
+
+        Examples:
+            - Restore the studio kit after a single sun light:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> _ = scene.sun(azimuth=315.0, elevation=60.0)
+                >>> _ = scene.lightkit()
+                >>> _ = scene.screenshot()
+                >>> scene.close()
+
+                ```
+        """
+        self._decoration["lightkit"] = True
+        redraw_decoration(self)
+        return self
+
+    def backdrop(self, image_path: Any, **kwargs: Any) -> Self:
+        """Draw a 2-D background image behind the scene (PyVista's ``add_background_image``).
+
+        A backdrop sits behind every actor — a sky, a gradient, a branded canvas — read through PyVista's own
+        image loader. It is drawn immediately on the current plotter.
+
+        Args:
+            image_path: Path to the background image.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_background_image` (``scale``, ``auto_resize``,
+                ``as_global``).
+
+        Returns:
+            This scene, so decoration chains.
+        """
+        self.plotter.add_background_image(image_path, **kwargs)
+        return self
+
+    def logo(self, image_path: Any = None, **kwargs: Any) -> Self:
+        """Overlay a logo image on the scene (PyVista's ``add_logo_widget``).
+
+        Places a logo as a screen-space overlay widget, pinned to a corner regardless of the camera.
+
+        Args:
+            image_path: Path to the logo image, or ``None`` for PyVista's default logo.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_logo_widget` (``position``, ``size``,
+                ``opacity``).
+
+        Returns:
+            This scene, so decoration chains.
+        """
+        self.plotter.add_logo_widget(image_path, **kwargs)
+        return self
+
+    def depth_image(self, *, fill_value: float = float("nan")) -> Any:
+        """Return the scene's per-pixel depth buffer as a numpy array (PyVista's ``get_image_depth``).
+
+        The depth image is the camera-space distance at each pixel — useful for compositing, masking, or a
+        depth-of-field pass computed outside the renderer. Unlike the decoration toggles this is a **query**,
+        so it returns the array rather than the scene.
+
+        Args:
+            fill_value: The value written where nothing was drawn (the background); ``nan`` by default.
+
+        Returns:
+            A 2-D numpy array of per-pixel depth.
+        """
+        return self.plotter.get_image_depth(fill_value=fill_value)
+
+    def _overlay_filtered(
+        self, layer: Any, apply: Any, add_kwargs: dict[str, Any]
+    ) -> Self:
+        """Apply a PyVista mesh filter to a drawn layer's mesh and overlay the result as a loose actor.
+
+        The one engine behind :meth:`feature_edges`, :meth:`slab_clip`, :meth:`threshold_percent`,
+        :meth:`slice_orthogonal` and :meth:`smooth`: it resolves the drawn mesh for ``layer`` (or the most
+        recent layer when ``None``), runs ``apply(mesh)``, and adds the filtered result to the plotter. The
+        overlay is a loose actor, not a tracked layer, so it is not in :attr:`layer_ids` and does not survive a
+        replot — a deliberately thin convenience over the layer model.
+
+        Args:
+            layer: The drawn layer's id, or ``None`` for the most recently drawn layer.
+            apply: A callable ``mesh -> filtered_mesh`` (the PyVista filter).
+            add_kwargs: Keyword arguments forwarded to :meth:`pyvista.Plotter.add_mesh` for the overlay.
+
+        Returns:
+            This scene, so the call chains.
+
+        Raises:
+            ValueError: when there is no drawn layer, or ``layer`` names one that was not drawn.
+        """
+        drawn = self.renderer.drawn
+        if layer is None:
+            if not self.layer_ids:
+                raise ValueError(
+                    "no layer to filter — draw something first, or pass an explicit layer id"
+                )
+            layer = self.layer_ids[-1]
+        if layer not in drawn:
+            raise ValueError(
+                f"layer {layer!r} is not a drawn layer; drawn layers are {sorted(drawn)}"
+            )
+        return self._add_overlay_actor(apply(drawn[layer][0]), add_kwargs)
+
+    def _add_overlay_actor(self, mesh: Any, add_kwargs: dict[str, Any]) -> Self:
+        """Add a filtered overlay mesh to the plotter and return the scene (split out to keep callers simple).
+
+        Args:
+            mesh: The filtered mesh to overlay.
+            add_kwargs: Keyword arguments for :meth:`pyvista.Plotter.add_mesh`.
+
+        Returns:
+            This scene, so the call chains.
+        """
+        self.plotter.add_mesh(mesh, **add_kwargs)
+        return self
+
+    def feature_edges(
+        self,
+        layer: Any = None,
+        *,
+        color: Any = "black",
+        feature_angle: float = 30.0,
+        **kwargs: Any,
+    ) -> Self:
+        """Overlay a drawn layer's crease and boundary edges as a sibling actor (PyVista's edge extraction).
+
+        The feature edges are the sharp creases and open boundaries of a mesh — distinct from the outer
+        ``outline`` silhouette, which traces only the body's projected rim. Drawn as a loose overlay on the
+        current plotter.
+
+        Args:
+            layer: The drawn layer's id, or ``None`` for the most recent layer.
+            color: The edge colour.
+            feature_angle: The crease angle (degrees) above which an edge counts as a feature.
+            **kwargs: Forwarded to :meth:`pyvista.DataSet.extract_feature_edges`.
+
+        Returns:
+            This scene, so decoration chains.
+
+        Raises:
+            ValueError: when there is no drawn layer, or ``layer`` names one that was not drawn.
+        """
+        return self._overlay_filtered(
+            layer,
+            lambda mesh: mesh.extract_feature_edges(
+                feature_angle=feature_angle, **kwargs
+            ),
+            {"color": color},
+        )
+
+    def slab_clip(
+        self,
+        layer: Any = None,
+        *,
+        thickness: float,
+        normal: Any = "z",
+        origin: Any = None,
+        **kwargs: Any,
+    ) -> Self:
+        """Overlay a depth slab of a drawn layer — the band of ``thickness`` about a plane (PyVista's slab clip).
+
+        Keeps only the part of the mesh within ``thickness`` of the plane through ``origin`` with the given
+        ``normal`` — a cross-sectional slab through a volume or surface. Drawn as a loose overlay.
+
+        Args:
+            layer: The drawn layer's id, or ``None`` for the most recent layer.
+            thickness: The slab's thickness, in the mesh's own units.
+            normal: The slab plane's normal (``"x"``/``"y"``/``"z"`` or a vector).
+            origin: A point the plane passes through; ``None`` uses the mesh centre.
+            **kwargs: Forwarded to :meth:`pyvista.DataSet.clip_slab`.
+
+        Returns:
+            This scene, so decoration chains.
+
+        Raises:
+            ValueError: when there is no drawn layer, or ``layer`` names one that was not drawn.
+        """
+        return self._overlay_filtered(
+            layer,
+            lambda mesh: mesh.clip_slab(thickness, normal, origin=origin, **kwargs),
+            {},
+        )
+
+    def threshold_percent(
+        self, layer: Any = None, *, percent: float = 0.5, **kwargs: Any
+    ) -> Self:
+        """Overlay the cells of a drawn layer whose scalar is in the top ``percent`` (PyVista's percent threshold).
+
+        Keeps the cells whose active scalar falls in the requested percentile band — a quick way to isolate the
+        high (or low) values of a coloured surface. Drawn as a loose overlay.
+
+        Args:
+            layer: The drawn layer's id, or ``None`` for the most recent layer.
+            percent: The percentile cut, between 0 and 1.
+            **kwargs: Forwarded to :meth:`pyvista.DataSet.threshold_percent` (``scalars``, ``invert``,
+                ``method``, …).
+
+        Returns:
+            This scene, so decoration chains.
+
+        Raises:
+            ValueError: when there is no drawn layer, or ``layer`` names one that was not drawn.
+        """
+        return self._overlay_filtered(
+            layer, lambda mesh: mesh.threshold_percent(percent, **kwargs), {}
+        )
+
+    def slice_orthogonal(self, layer: Any = None, **kwargs: Any) -> Self:
+        """Overlay three orthogonal slices (x/y/z planes) through a drawn layer (PyVista's orthogonal slices).
+
+        A quick interior read of a volume or surface — three cut planes through the mesh centre by default.
+        Drawn as a loose overlay.
+
+        Args:
+            layer: The drawn layer's id, or ``None`` for the most recent layer.
+            **kwargs: Forwarded to :meth:`pyvista.DataSet.slice_orthogonal` (``x``/``y``/``z`` plane
+                positions, …).
+
+        Returns:
+            This scene, so decoration chains.
+
+        Raises:
+            ValueError: when there is no drawn layer, or ``layer`` names one that was not drawn.
+        """
+        return self._overlay_filtered(
+            layer, lambda mesh: mesh.slice_orthogonal(**kwargs), {}
+        )
+
+    def smooth(self, layer: Any = None, **kwargs: Any) -> Self:
+        """Overlay a smoothed copy of a drawn layer's surface (PyVista's Laplacian smoothing).
+
+        Relaxes the mesh toward its neighbours, softening a noisy or faceted surface. A ``PolyData`` filter, so
+        the layer's mesh must be surface geometry. Drawn as a loose overlay.
+
+        Args:
+            layer: The drawn layer's id, or ``None`` for the most recent layer.
+            **kwargs: Forwarded to :meth:`pyvista.PolyData.smooth` (``n_iter``, ``relaxation_factor``, …).
+
+        Returns:
+            This scene, so decoration chains.
+
+        Raises:
+            ValueError: when there is no drawn layer, or ``layer`` names one that was not drawn.
+        """
+        return self._overlay_filtered(layer, lambda mesh: mesh.smooth(**kwargs), {})
 
     def depth_of_field(self, on: bool = True) -> Self:
         """Turn depth of field on or off (VTK's depth-of-field pass).

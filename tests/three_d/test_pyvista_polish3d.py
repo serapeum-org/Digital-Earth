@@ -1,0 +1,178 @@
+"""PyVista polish toggles and queries on a 3-D scene (PX4 plotter items).
+
+Decoration-style additions: hidden-line removal and the light kit are drawn view state re-applied on each
+plotter (like shadows); backdrop and logo are screen-space overlays; depth_image is a query returning the
+per-pixel depth buffer. All headless (`off_screen=True`); needs the `3d` extra.
+"""
+
+import numpy as np
+import pytest
+
+pv = pytest.importorskip("pyvista")
+imageio = pytest.importorskip("imageio")
+
+from digitalearth.base.sources import get_source
+from digitalearth.three_d import Scene3D
+
+
+@pytest.fixture
+def scene():
+    """Yield an off-screen scene holding a small relief surface, closed on the way out.
+
+    Yields:
+        A scene with one terrain layer to decorate.
+    """
+    built = Scene3D(off_screen=True)
+    built.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+    yield built
+    built.close()
+
+
+def _png(tmp_path):
+    """Write a tiny 2x2 RGB PNG and return its path.
+
+    Args:
+        tmp_path: pytest temp dir.
+
+    Returns:
+        The written PNG path as a string.
+    """
+    path = tmp_path / "img.png"
+    imageio.imwrite(str(path), np.zeros((2, 2, 3), dtype=np.uint8))
+    return str(path)
+
+
+class TestPolishToggles:
+    """hidden_line_removal / lightkit are chainable view-state toggles; backdrop/logo/depth_image round out PX4."""
+
+    def test_hidden_line_removal_is_a_chainable_toggle(self, scene):
+        """`hidden_line_removal()` returns the scene and records the pass; off clears it (PX4).
+
+        Args:
+            scene: The scene under test.
+        """
+        assert scene.hidden_line_removal() is scene
+        assert scene._decoration.get("hidden_line") is True, scene._decoration
+        scene.hidden_line_removal(False)
+        assert "hidden_line" not in scene._decoration, scene._decoration
+
+    def test_lightkit_restores_the_studio_kit_and_is_never_unlit(self, scene):
+        """`lightkit()` (re)applies the five-light studio kit, leaving the scene lit, and chains (PX4).
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            `sun()` drops the scene to a single light; `lightkit()` restores the five-light default and returns
+            the scene. It is a one-way restore — there is no off path that leaves the scene unlit.
+        """
+        scene.sun(azimuth=315.0, elevation=60.0)
+        scene.screenshot()
+        assert len(scene.plotter.renderer.lights) == 1, len(
+            scene.plotter.renderer.lights
+        )
+        assert scene.lightkit() is scene
+        assert scene._decoration.get("lightkit") is True, scene._decoration
+        scene.screenshot()
+        assert len(scene.plotter.renderer.lights) == 5, len(
+            scene.plotter.renderer.lights
+        )
+
+    def test_lightkit_has_no_unlit_off_path(self, scene):
+        """`lightkit` takes no on/off argument — it only restores the kit, never darkens the scene (PX4).
+
+        Args:
+            scene: The scene under test.
+        """
+        with pytest.raises(TypeError):
+            scene.lightkit(False)
+
+    def test_backdrop_and_logo_draw_and_chain(self, scene, tmp_path):
+        """`backdrop` and `logo` overlay an image and return the scene for chaining (PX4).
+
+        Args:
+            scene: The scene under test.
+            tmp_path: pytest temp dir for the overlay images.
+        """
+        png = _png(tmp_path)
+        assert scene.backdrop(png) is scene
+        assert scene.logo(png) is scene
+
+    def test_depth_image_returns_a_2d_depth_array(self, scene):
+        """`depth_image()` returns the per-pixel depth buffer as a 2-D array (PX4).
+
+        Args:
+            scene: The scene under test.
+        """
+        scene.screenshot()
+        depth = scene.depth_image()
+        assert np.asarray(depth).ndim == 2, np.asarray(depth).shape
+
+
+class TestMeshFilterOverlays:
+    """feature_edges / slab_clip / threshold_percent / slice_orthogonal / smooth overlay a filtered mesh."""
+
+    def test_feature_edges_overlays_and_chains(self, scene):
+        """`feature_edges()` overlays the layer's edges and returns the scene (PX1).
+
+        Args:
+            scene: The scene under test (a terrain layer).
+        """
+        assert scene.feature_edges() is scene
+
+    def test_slab_clip_overlays_a_depth_band(self, scene):
+        """`slab_clip(thickness=)` overlays a slab of the layer and returns the scene (PX2).
+
+        Args:
+            scene: The scene under test.
+        """
+        assert scene.slab_clip(thickness=2.0) is scene
+
+    def test_threshold_percent_overlays_top_cells(self, scene):
+        """`threshold_percent()` overlays the layer's high-scalar cells and returns the scene (PX4).
+
+        Args:
+            scene: The scene under test (terrain carries elevation scalars).
+        """
+        assert scene.threshold_percent(percent=0.5) is scene
+
+    def test_slice_orthogonal_overlays_three_planes(self, scene):
+        """`slice_orthogonal()` overlays three cut planes through the layer and returns the scene (PX4).
+
+        Args:
+            scene: The scene under test.
+        """
+        assert scene.slice_orthogonal() is scene
+
+    def test_smooth_overlays_a_relaxed_surface(self, tmp_path):
+        """`smooth()` overlays a Laplacian-smoothed copy of a PolyData layer and returns the scene (PX4).
+
+        Args:
+            tmp_path: pytest temp dir for the STL sphere.
+        """
+        path = tmp_path / "s.stl"
+        pv.Sphere(theta_resolution=8, phi_resolution=8).save(str(path))
+        built = Scene3D(off_screen=True)
+        built.import_model(str(path), name="m")
+        try:
+            assert built.smooth("m") is built
+        finally:
+            built.close()
+
+    def test_no_layer_to_filter_is_refused(self):
+        """Filtering with no drawn layer is refused (PX1â€“PX4)."""
+        built = Scene3D(off_screen=True)
+        try:
+            with pytest.raises(ValueError, match="no layer"):
+                built.feature_edges()
+        finally:
+            built.close()
+
+    def test_an_unknown_layer_is_refused(self, scene):
+        """Naming a layer that was not drawn is refused (PX1â€“PX4).
+
+        Args:
+            scene: The scene under test.
+        """
+        with pytest.raises(ValueError, match="not a drawn layer"):
+            scene.feature_edges("not-a-layer")
