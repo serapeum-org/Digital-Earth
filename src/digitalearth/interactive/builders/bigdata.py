@@ -161,20 +161,31 @@ def _spread_props(spread: Any, dynspread: Any) -> dict:
     return out
 
 
-#: Datashade shade-control knobs (DG-12) passed straight to the shade op when recorded; all plain scalars.
-_SHADE_KNOBS = ("alpha", "min_alpha", "rescale_discrete_levels")
+#: Datashade shade-control knobs (DG-12): the builder's prop name -> the shade op's kwarg name. ``max_alpha``
+#: avoids colliding with the tier-wide ``alpha`` element-opacity keyword (a float 0..1 passed through
+#: ``**opts`` to ``element.opts``); it feeds the shade op's own ``alpha`` (the 0..255 maximum). The rest map 1:1.
+_SHADE_KNOBS = {
+    "max_alpha": "alpha",
+    "min_alpha": "min_alpha",
+    "rescale_discrete_levels": "rescale_discrete_levels",
+}
 
 
 def _shade_knobs(props: Mapping) -> dict:
-    """Return the recorded datashade shade controls (``alpha``/``min_alpha``/``rescale_discrete_levels``).
+    """Return the recorded datashade shade controls as shade-op kwargs (DG-12).
 
     Args:
         props: The layer's resolved props.
 
     Returns:
-        A dict of the recorded shade knobs (only those that are not ``None``), for splatting into the shade op.
+        A dict keyed by the shade op's own kwarg names (``alpha``/``min_alpha``/``rescale_discrete_levels``),
+        holding only the knobs that were recorded (not ``None``), for splatting into the shade op.
     """
-    return {key: props[key] for key in _SHADE_KNOBS if props.get(key) is not None}
+    return {
+        op_kw: props[prop]
+        for prop, op_kw in _SHADE_KNOBS.items()
+        if props.get(prop) is not None
+    }
 
 
 def _apply_spread(element: Any, props: Mapping) -> Any:
@@ -590,7 +601,7 @@ class BigDataMixin(_MixinBase):
         cnorm: str | None = None,
         spread: int | Mapping[str, Any] | None = None,
         dynspread: bool | Mapping[str, Any] | None = None,
-        alpha: int | None = None,
+        max_alpha: int | None = None,
         min_alpha: int | None = None,
         rescale_discrete_levels: bool | None = None,
         inspect: bool = False,
@@ -623,9 +634,10 @@ class BigDataMixin(_MixinBase):
                 radius, or a ``{px, shape, how}`` mapping forwarded to Datashader's ``spread``. ``None`` off.
             dynspread: Grow each pixel by a **zoom-adaptive** radius — ``True`` for Datashader's defaults, or a
                 ``{max_px, threshold, shape, how}`` mapping. ``None``/``False`` (default) off.
-            alpha: Datashader's **maximum** shade alpha, ``0``–``255`` (DG-12). NOTE this is the shade op's
-                opacity ceiling, **not** the element ``opacity`` other builders take. ``None`` leaves the
-                default (255).
+            max_alpha: Datashader's **maximum** shade alpha, ``0``–``255`` (DG-12). Named ``max_alpha`` so it
+                does not collide with the tier-wide ``alpha`` element-opacity keyword (a float ``0``–``1``
+                that still passes through to ``element.opts``); this feeds the shade op's own ``alpha``.
+                ``None`` leaves the default (255).
             min_alpha: The **minimum** shade alpha, ``0``–``255`` — raise it so faint low-count pixels read
                 more strongly. ``None`` leaves the default (40).
             rescale_discrete_levels: Whether to rescale the alpha ramp for discrete levels (meaningful under
@@ -680,7 +692,7 @@ class BigDataMixin(_MixinBase):
                     "clim": describe(held, "clim", _travelling_pair(clim)),
                     "cnorm": cnorm,
                     "inspect": inspect,
-                    "alpha": alpha,
+                    "max_alpha": max_alpha,
                     "min_alpha": min_alpha,
                     "rescale_discrete_levels": rescale_discrete_levels,
                     "common": {},
@@ -704,7 +716,7 @@ class BigDataMixin(_MixinBase):
         cnorm: str | None = None,
         line_width: float = 0.0,
         antialias: bool = False,
-        alpha: int | None = None,
+        max_alpha: int | None = None,
         min_alpha: int | None = None,
         rescale_discrete_levels: bool | None = None,
         name: str | None = None,
@@ -733,8 +745,9 @@ class BigDataMixin(_MixinBase):
                 aggregation-only line — the prior behaviour.
             antialias: Convenience: ``True`` sets ``line_width`` to ``1.0`` when it is left at ``0.0`` (there
                 is no separate antialias flag — a non-zero width is what antialiases).
-            alpha: Datashader's **maximum** shade alpha, ``0``–``255`` (DG-12) — the shade op's opacity
-                ceiling, **not** the element ``opacity``. ``None`` leaves the default (255).
+            max_alpha: Datashader's **maximum** shade alpha, ``0``–``255`` (DG-12) — the shade op's opacity
+                ceiling. Named ``max_alpha`` so it does not collide with the tier-wide ``alpha`` element-opacity
+                keyword. ``None`` leaves the default (255).
             min_alpha: The **minimum** shade alpha, ``0``–``255``; raise it so faint tracks read more strongly.
             rescale_discrete_levels: Rescale the discrete-level alpha ramp (meaningful under ``eq_hist``).
             cmap: Colormap for continuous shading (ignored when ``color_key`` is given).
@@ -775,7 +788,7 @@ class BigDataMixin(_MixinBase):
                     "by": by,
                     "dynspread": dynspread,
                     "line_width": line_width or (1.0 if antialias else 0.0),
-                    "alpha": alpha,
+                    "max_alpha": max_alpha,
                     "min_alpha": min_alpha,
                     "rescale_discrete_levels": rescale_discrete_levels,
                     "cmap": describe(held, "cmap", cmap, cmap_name(cmap)),

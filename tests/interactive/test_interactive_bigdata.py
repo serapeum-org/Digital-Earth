@@ -463,10 +463,10 @@ class TestDatashade:
         assert isinstance(m.layers[0], hv.RGB)
 
     def test_shade_knobs_record_and_render(self, m, big_points):
-        """alpha/min_alpha/rescale_discrete_levels record and the shade still renders RGB (#706 DG-12)."""
+        """max_alpha/min_alpha/rescale_discrete_levels record and the shade still renders RGB (#706 DG-12)."""
         m.datashade(
             big_points,
-            alpha=200,
+            max_alpha=200,
             min_alpha=100,
             rescale_discrete_levels=False,
             dynamic=False,
@@ -476,10 +476,15 @@ class TestDatashade:
         assert isinstance(m.layers[0], hv.RGB)
         props = m.figure_spec.layers.get(m.layer_ids[0]).symbology.props
         assert (
-            props["alpha"],
+            props["max_alpha"],
             props["min_alpha"],
             props["rescale_discrete_levels"],
         ) == (200, 100, False)
+
+    def test_opacity_alpha_still_flows_through_to_the_element(self, m, big_points):
+        """The tier-wide float ``alpha`` opacity keyword is untouched by max_alpha — it still renders (#706)."""
+        m.datashade(big_points, alpha=0.3, dynamic=False, width=40, height=30)
+        assert isinstance(m.layers[0], hv.RGB)
 
     def test_static_datashade_is_rgb(self, m, big_points):
         m.datashade(big_points, dynamic=False, width=60, height=40)
