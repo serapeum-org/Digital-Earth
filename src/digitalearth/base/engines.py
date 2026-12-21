@@ -10,9 +10,14 @@ the capability kept importing and kept running -- it simply stopped detecting it
 skipped and the raster reached the renderer unwarped, in the wrong coordinates, with no error. The same gate
 on ``read_part`` turned a windowed read into a full decode.
 
-Keeping the mapping here means the detection and the call always agree, and the next time pyramids moves a
-method it is one line in this file rather than a hunt through every tier. It is engine-neutral: no renderer
-and no GIS engine is imported.
+Keeping the mapping here means a capability gate and the call it guards cannot drift apart: every raster gate
+asks ``supports()``, so none of them can go on testing a name that has moved. It does **not** centralise the
+calls themselves -- ``engine_holder`` dispatches in one place (``base/crs.py``), while the reads and warps name
+their accessor directly (``base/arrays.py``, ``base/sources/extractors.py``, ``base/sources/view.py``,
+``interactive/app/interaction.py``, ``static/globe/textured_globe.py``, ``three_d/decoration/decoration.py``,
+``web/builders/threed.py``), so a future move still edits those too.
+
+It is engine-neutral: no renderer and no GIS engine is imported.
 """
 
 from typing import Any
