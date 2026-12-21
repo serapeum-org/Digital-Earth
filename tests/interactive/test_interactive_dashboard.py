@@ -1062,3 +1062,147 @@ class TestReconcileMemoisation:
             m._render_with_overrides({"alpha": value / 1000.0})
         store = pn.state.cache.get("digitalearth.reconcile", {})
         assert len(store) <= _RENDER_CACHE_MAX
+
+
+class TestDashboardTemplateSlots:
+    """DG-16 — the template gains header/modal/theme slots and the FastGrid template (#712)."""
+
+    def test_fastgrid_template_resolves(self, m):
+        """``template='fastgrid'`` instantiates Panel's grid template."""
+        app = m.dashboard(template="fastgrid")
+        assert type(app).__name__ == "FastGridTemplate"
+
+    def test_header_and_modal_slots_are_filled(self, m):
+        """``header=``/``modal=`` objects reach the template's slots."""
+        import panel as pn
+
+        app = m.dashboard(
+            template="fast",
+            header=[pn.pane.Markdown("hdr")],
+            modal=[pn.pane.Markdown("mdl")],
+        )
+        assert len(app.header) == 1 and len(app.modal) == 1
+
+    def test_default_template_leaves_slots_empty(self, m):
+        """A plain template call fills neither slot (the default call is unchanged)."""
+        app = m.dashboard(template="fast")
+        assert len(app.header) == 0 and len(app.modal) == 0
+
+
+class TestDownloadButton:
+    """DG-15 — a FileDownload button exports the view or a vector layer (#712)."""
+
+    def test_view_defaults_to_html(self, m):
+        """``what='view'`` defaults to an HTML download."""
+        assert m.download_button().filename == "map.html"
+
+    def test_view_png(self, m):
+        """``fmt='png'`` names a PNG download."""
+        assert m.download_button(fmt="png").filename == "map.png"
+
+    def test_data_requires_a_vector_layer(self, m):
+        """``what='data'`` with no layer refuses with an actionable message."""
+        with pytest.raises(ValueError, match="needs a vector layer"):
+            m.download_button(what="data")
+
+    def test_data_geojson_names_the_file(self, m, point_fc):
+        """``what='data'`` with a FeatureCollection defaults to a GeoJSON download."""
+        assert m.download_button(what="data", layer=point_fc).filename == "data.geojson"
+
+    def test_rejects_unknown_what(self, m):
+        """An unknown ``what`` is refused."""
+        with pytest.raises(ValueError, match="'view' or 'data'"):
+            m.download_button(what="bogus")
+
+    def test_rejects_unknown_view_fmt(self, m):
+        """An unknown view ``fmt`` is refused."""
+        with pytest.raises(ValueError, match="html"):
+            m.download_button(fmt="pdf")
+
+    def test_data_callback_serialises_geojson(self, m, point_fc):
+        """The data callback returns non-empty GeoJSON bytes."""
+        payload = m._download_data_callback(point_fc, "geojson")().getvalue()
+        assert payload
+
+    def test_data_callback_csv_drops_geometry(self, m, point_fc):
+        """The CSV callback omits the geometry column from the header row."""
+        header = (
+            m._download_data_callback(point_fc, "csv")()
+            .getvalue()
+            .decode()
+            .splitlines()[0]
+        )
+        assert "geometry" not in header
+
+    def test_view_callback_writes_a_file(self, m):
+        """The view callback renders the live map to a readable file."""
+        handle = m._download_view_callback("map.html")()
+        payload = handle.read()
+        handle.close()
+        assert payload
+
+
+class TestUpload:
+    """DG-9 — an upload widget reads dropped files into layers through pyramids (#712)."""
+
+    def test_returns_a_file_input(self, m):
+        """The default widget is a Panel FileInput."""
+        assert type(m.upload()).__name__ == "FileInput"
+
+    def test_dropper_returns_a_file_dropper(self, m):
+        """``dropper=True`` returns a FileDropper."""
+        assert type(m.upload(dropper=True)).__name__ == "FileDropper"
+
+    def test_rejects_unknown_kind(self, m):
+        """An unknown ``kind`` is refused."""
+        with pytest.raises(ValueError, match="'auto', 'raster' or 'vector'"):
+            m.upload(kind="bogus")
+
+    def test_ingest_routes_a_raster_through_pyramids(self, m):
+        """A dropped ``.tif`` is decoded by pyramids and added as a raster layer."""
+        before = len(m.layer_ids)
+        with open("examples/data/acc4000.tif", "rb") as handle:
+            m._add_uploaded_layer("up.tif", handle.read(), "auto")
+        assert len(m.layer_ids) == before + 1
+
+    def test_ingest_routes_a_vector_through_pyramids(self, m):
+        """A dropped ``.geojson`` is decoded by pyramids and added as a vector layer."""
+        before = len(m.layer_ids)
+        with open("tests/data/points.geojson", "rb") as handle:
+            m._add_uploaded_layer("up.geojson", handle.read(), "auto")
+        assert len(m.layer_ids) == before + 1
+
+
+class TestSessionTeardown:
+    """DG-14 — a served session's periodic callbacks are stopped when its document is destroyed (#712)."""
+
+    def test_serve_arms_on_session_destroyed(self, m, monkeypatch):
+        """onload starts the periodic handle; on_session_destroyed stops and forgets it."""
+        import panel as pn
+
+        class _Handle:
+            def __init__(self) -> None:
+                self.stopped = False
+
+            def stop(self) -> None:
+                self.stopped = True
+
+        captured: dict = {}
+        monkeypatch.setattr(
+            pn.state, "add_periodic_callback", lambda cb, period: _Handle()
+        )
+        monkeypatch.setattr(
+            pn.state, "onload", lambda fn: captured.__setitem__("onload", fn)
+        )
+        monkeypatch.setattr(
+            pn.state,
+            "on_session_destroyed",
+            lambda fn: captured.__setitem__("destroy", fn),
+        )
+        m.serve(periodic=lambda: None, start=False)
+        captured["onload"]()  # a viewer connects
+        assert len(m._session_callbacks) == 1
+        handle = m._session_callbacks[0]
+        captured["destroy"](None)  # the viewer disconnects
+        assert handle.stopped
+        assert m._session_callbacks == []

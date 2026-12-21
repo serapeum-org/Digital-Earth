@@ -134,6 +134,10 @@ _DEFAULT_DASHBOARD_WIDGETS: tuple[str, ...] = ("cmap", "alpha")
 #: shared by the widget builder, `_with_basemap` and `_reconcile_view` so the message cannot drift.
 _DASHBOARD_BASEMAP_CONTEXT = "dashboard basemap"
 
+#: Extensions :meth:`DashboardMixin.upload` routes to the vector reader; everything else goes to the raster
+#: reader (DG-9). pyramids owns the actual decode.
+_VECTOR_UPLOAD_SUFFIXES = (".geojson", ".json", ".shp", ".gpkg", ".fgb", ".kml", ".gml")
+
 #: Max memoised compositions held per map in ``pn.state.cache`` (DG-2). The finite-keyspace widgets dominate
 #: the hit rate (cmap has a handful of choices, basemap a handful, visibility a bounded set), so a small LRU
 #: bound covers a session without growing unboundedly while a continuous ``alpha`` slider is dragged.
@@ -143,6 +147,7 @@ _RENDER_CACHE_MAX = 64
 #: `panel.template`. Held as data for the same reason the widgets are.
 _DASHBOARD_TEMPLATES: dict[str, str] = {
     "fast": "FastListTemplate",
+    "fastgrid": "FastGridTemplate",
     "bootstrap": "BootstrapTemplate",
     "material": "MaterialTemplate",
     "vanilla": "VanillaTemplate",
@@ -347,6 +352,9 @@ class DashboardMixin(_MixinBase):
         sidebar: bool = True,
         title: str = "",
         template: str | None = None,
+        header: Sequence[Any] | None = None,
+        modal: Sequence[Any] | None = None,
+        theme: Any = None,
     ) -> Any:
         """Wrap the map and reactive widgets into a Panel layout.
 
@@ -361,8 +369,14 @@ class DashboardMixin(_MixinBase):
             sidebar: Lay widgets out in a left sidebar (``True``) or a top row (``False``). Ignored when
                 ``template`` is given — a template has its own sidebar.
             title: Dashboard title (falls back to the map's ``title``).
-            template: A Panel template to host the app in (IN-9) — ``"fast"``, ``"bootstrap"``,
-                ``"material"`` or ``"vanilla"``. ``None`` (default) returns the plain row/column layout.
+            template: A Panel template to host the app in (IN-9) — ``"fast"``, ``"fastgrid"``,
+                ``"bootstrap"``, ``"material"`` or ``"vanilla"``. ``None`` (default) returns the plain
+                row/column layout.
+            header: Objects for the template's header bar (DG-16); ``None`` leaves it empty. Honoured only
+                when ``template`` is given — the plain layout has no header slot.
+            modal: Objects for the template's modal overlay (DG-16); ``None`` leaves it empty. Template-only.
+            theme: The Panel *template* theme (DG-16), e.g. ``"dark"`` or ``"default"`` (distinct from the
+                Bokeh plot :meth:`theme`); ``None`` leaves Panel's default. Template-only.
 
         Returns:
             A ``panel.viewable.Viewable`` hosting the map + widgets — a template instance when ``template``
@@ -394,7 +408,16 @@ class DashboardMixin(_MixinBase):
         view = pn.bind(_view, **bindings)
         panel_map = pn.panel(view)
         if template is not None:
-            return self._templated(pn, template, controls, panel_map, title)
+            return self._templated(
+                pn,
+                template,
+                controls,
+                panel_map,
+                title,
+                header=header,
+                modal=modal,
+                theme=theme,
+            )
         heading = (
             pn.pane.Markdown(f"## {title or self.title}")
             if (title or self.title)
@@ -414,16 +437,28 @@ class DashboardMixin(_MixinBase):
         return pn.Column(heading, body) if heading else body
 
     def _templated(
-        self, pn: Any, template: str, controls: list, panel_map: Any, title: str
+        self,
+        pn: Any,
+        template: str,
+        controls: list,
+        panel_map: Any,
+        title: str,
+        *,
+        header: Sequence[Any] | None = None,
+        modal: Sequence[Any] | None = None,
+        theme: Any = None,
     ) -> Any:
-        """Host the map and widgets in a named Panel template (IN-9).
+        """Host the map and widgets in a named Panel template (IN-9), with optional header/modal/theme (DG-16).
 
         Args:
             pn: The imported panel module.
-            template: A key of :data:`_DASHBOARD_TEMPLATES`.
+            template: A key of :data:`_DASHBOARD_TEMPLATES` (incl. ``"fastgrid"`` → ``FastGridTemplate``).
             controls: The widget objects for the sidebar.
             panel_map: The reactive map pane for the main area.
             title: The template title (falls back to the map's ``title``).
+            header: Objects for the template's header bar, or ``None`` to leave it empty.
+            modal: Objects for the template's modal overlay, or ``None``.
+            theme: The template theme (``"dark"``/``"default"`` or a ``panel.theme`` class), or ``None``.
 
         Returns:
             The instantiated Panel template.
@@ -439,11 +474,19 @@ class DashboardMixin(_MixinBase):
                 )
             )
         template_class = getattr(pn.template, class_name)
-        return template_class(
-            title=title or self.title or "Digital-Earth",
-            sidebar=list(controls),
-            main=[panel_map],
-        )
+        params: dict[str, Any] = {
+            "title": title or self.title or "Digital-Earth",
+            "sidebar": list(controls),
+            "main": [panel_map],
+        }
+        # Only fill a slot the caller asked for, so the default call is byte-for-byte what it was (DG-16).
+        if header is not None:
+            params["header"] = list(header)
+        if modal is not None:
+            params["modal"] = list(modal)
+        if theme is not None:
+            params["theme"] = theme
+        return template_class(**params)
 
     def _build_widgets(self, pn: Any, widgets: Sequence[str]) -> tuple:
         """Construct the requested widgets and the ``pn.bind`` keyword map from the declared vocabulary.
@@ -866,13 +909,37 @@ class DashboardMixin(_MixinBase):
         if onload is not None or periodic is not None:
 
             def _install_session_state() -> None:
-                """Run the caller's onload and start this session's periodic refresh, once per session."""
+                """Run the caller's onload, start this session's periodic refresh, and arm its teardown."""
                 if onload is not None:
                     onload()
+                session_handles: list[Any] = []
                 if periodic is not None:
-                    self._session_callbacks.append(
-                        pn.state.add_periodic_callback(periodic, period=period_ms)
-                    )
+                    handle = pn.state.add_periodic_callback(periodic, period=period_ms)
+                    session_handles.append(handle)
+                    self._session_callbacks.append(handle)
+
+                def _teardown(session_context: Any) -> None:
+                    """Stop this session's periodic callbacks when its document is destroyed (DG-14).
+
+                    Args:
+                        session_context: The Panel/Bokeh session context (unused — the handles are captured).
+                    """
+                    for handle in session_handles:
+                        stop = getattr(handle, "stop", None)
+                        if callable(stop):
+                            try:
+                                stop()
+                            except (
+                                ValueError,
+                                RuntimeError,
+                            ):  # already stopped / no running loop
+                                pass
+                        if handle in self._session_callbacks:
+                            self._session_callbacks.remove(handle)
+
+                # Without this a disconnecting session leaves its timer running — one leak per session, and
+                # close() is never called on a server. close() stays the belt-and-braces catch-all (IN-10).
+                pn.state.on_session_destroyed(_teardown)
 
             pn.state.onload(_install_session_state)
         app.servable()
@@ -1005,6 +1072,207 @@ class DashboardMixin(_MixinBase):
         """
         pn = _require_panel()
         return pn.panel(obj, **kwargs)
+
+    def download_button(
+        self,
+        *,
+        what: str = "view",
+        fmt: str | None = None,
+        layer: Any = None,
+        filename: str | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Build a ``FileDownload`` button that exports the view or a vector layer on click (DG-15).
+
+        A dashboard footer control: ``what="view"`` writes the live map (``self.save``) to a temp file and
+        serves it (``"html"`` default, or ``"png"``); ``what="data"`` serialises a vector ``layer`` — a
+        pyramids ``FeatureCollection`` or a GeoDataFrame — to GeoJSON (default) or CSV (geometry dropped).
+        Panel re-runs the callback on each click, so the bytes always reflect the map's current state.
+
+        Args:
+            what: ``"view"`` (the rendered map) or ``"data"`` (a vector layer's features).
+            fmt: Output format — ``"html"``/``"png"`` for a view, ``"geojson"``/``"csv"`` for data; defaults
+                to ``"html"`` / ``"geojson"``.
+            layer: For ``what="data"``, the ``FeatureCollection`` or GeoDataFrame to export (required there).
+            filename: Download filename; defaults to ``map.<ext>`` / ``data.<ext>``.
+            **kwargs: Forwarded to ``panel.widgets.FileDownload`` (e.g. ``label``, ``button_type``).
+
+        Returns:
+            A ``panel.widgets.FileDownload`` widget.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+            ValueError: for an unknown ``what``/``fmt``, or ``what="data"`` without a usable ``layer``.
+        """
+        pn = _require_panel()
+        if what == "view":
+            ext = (fmt or "html").lower()
+            if ext not in ("html", "png"):
+                raise ValueError(
+                    f"download_button(what='view') fmt must be 'html' or 'png', not {ext!r}"
+                )
+            name = filename or f"map.{ext}"
+            return pn.widgets.FileDownload(
+                callback=self._download_view_callback(name), filename=name, **kwargs
+            )
+        if what != "data":
+            raise ValueError(
+                f"download_button what must be 'view' or 'data', not {what!r}"
+            )
+        ext = (fmt or "geojson").lower()
+        if ext not in ("geojson", "csv"):
+            raise ValueError(
+                f"download_button(what='data') fmt must be 'geojson' or 'csv', not {ext!r}"
+            )
+        features = self._resolve_download_features(layer)
+        name = filename or f"data.{ext}"
+        return pn.widgets.FileDownload(
+            callback=self._download_data_callback(features, ext),
+            filename=name,
+            **kwargs,
+        )
+
+    def _resolve_download_features(self, layer: Any) -> Any:
+        """Return the ``FeatureCollection``/GeoDataFrame to export, or refuse (DG-15).
+
+        Args:
+            layer: The caller's ``layer=`` argument.
+
+        Returns:
+            A vector object exposing ``to_geodataframe`` or a ``geometry`` column.
+
+        Raises:
+            ValueError: when ``layer`` is missing or not a vector object.
+        """
+        if layer is None:
+            raise ValueError(
+                "download_button(what='data') needs a vector layer — pass layer=<FeatureCollection/GeoDataFrame>"
+            )
+        if hasattr(layer, "to_geodataframe") or hasattr(layer, "geometry"):
+            return layer
+        raise ValueError(
+            "download_button(what='data') layer= must be a FeatureCollection or GeoDataFrame"
+        )
+
+    def _download_view_callback(self, name: str) -> Any:
+        """Return a no-arg callback that renders the live map to a temp file for download (DG-15).
+
+        Args:
+            name: The download filename (its extension drives the save format).
+
+        Returns:
+            A callable returning an open binary file handle Panel streams to the client.
+        """
+
+        def _callback() -> Any:
+            """Save the map and open it for streaming."""
+            import os
+            import tempfile
+
+            return open(self.save(os.path.join(tempfile.mkdtemp(), name)), "rb")
+
+        return _callback
+
+    def _download_data_callback(self, features: Any, ext: str) -> Any:
+        """Return a no-arg callback serialising ``features`` to ``ext`` bytes for download (DG-15).
+
+        Args:
+            features: The vector object to serialise.
+            ext: ``"geojson"`` or ``"csv"``.
+
+        Returns:
+            A callable returning a ``BytesIO`` Panel streams to the client.
+        """
+
+        def _callback() -> Any:
+            """Serialise the chosen layer to the requested format."""
+            import io
+
+            gdf = (
+                features.to_geodataframe()
+                if hasattr(features, "to_geodataframe")
+                else features
+            )
+            if ext == "csv":
+                frame = gdf.drop(columns=[gdf.geometry.name], errors="ignore")
+                return io.BytesIO(frame.to_csv(index=False).encode())
+            return io.BytesIO(gdf.to_json().encode())
+
+        return _callback
+
+    def upload(
+        self, *, kind: str = "auto", dropper: bool = False, **kwargs: Any
+    ) -> Any:
+        """Build an upload widget that reads dropped raster/vector files into new layers via pyramids (DG-9).
+
+        A served-app control: each uploaded file is decoded **through pyramids** (``Dataset.read_file`` /
+        ``FeatureCollection.read_file``) and added as a layer (``field`` / ``points``). ``kind="auto"`` routes
+        by extension (:data:`_VECTOR_UPLOAD_SUFFIXES` → vector, else raster); ``"raster"``/``"vector"`` force
+        one reader. pyramids owns the decode — this tier never parses a geospatial format itself.
+
+        Args:
+            kind: ``"auto"`` (route by extension), ``"raster"`` or ``"vector"``.
+            dropper: Use a ``FileDropper`` (drag-and-drop) rather than a ``FileInput`` button.
+            **kwargs: Forwarded to the Panel widget (e.g. ``accept``, ``multiple``).
+
+        Returns:
+            The ``panel.widgets.FileInput`` (or ``FileDropper``) wired to ingest on change.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+            ValueError: for an unknown ``kind``.
+        """
+        if kind not in ("auto", "raster", "vector"):
+            raise ValueError(
+                f"upload kind must be 'auto', 'raster' or 'vector', not {kind!r}"
+            )
+        pn = _require_panel()
+        widget = (pn.widgets.FileDropper if dropper else pn.widgets.FileInput)(**kwargs)
+
+        def _ingest(event: Any) -> None:
+            """Read each uploaded payload through pyramids and add it as a layer."""
+            payload = event.new
+            if not payload:
+                return
+            if isinstance(payload, dict):  # FileDropper: {filename: bytes}
+                items = list(payload.items())
+            else:  # FileInput: a single value beside widget.filename
+                items = [(getattr(widget, "filename", None), payload)]
+            for name, data in items:
+                self._add_uploaded_layer(name, data, kind)
+
+        widget.param.watch(_ingest, "value")
+        return widget
+
+    def _add_uploaded_layer(self, filename: str | None, data: Any, kind: str) -> None:
+        """Decode one uploaded file through pyramids and register it as a layer (DG-9).
+
+        Args:
+            filename: The uploaded file's name (its extension routes ``kind="auto"``).
+            data: The uploaded bytes (or a base64/str payload Panel may hand over).
+            kind: ``"auto"`` / ``"raster"`` / ``"vector"``.
+        """
+        import tempfile
+        from pathlib import Path as _Path
+
+        suffix = _Path(filename or "").suffix.lower()
+        route = (
+            kind
+            if kind != "auto"
+            else ("vector" if suffix in _VECTOR_UPLOAD_SUFFIXES else "raster")
+        )
+        raw = data.encode() if isinstance(data, str) else bytes(data)
+        with tempfile.NamedTemporaryFile(suffix=suffix or None, delete=False) as handle:
+            handle.write(raw)
+            tmp = handle.name
+        if route == "vector":
+            from pyramids.feature import FeatureCollection
+
+            self.points(FeatureCollection.read_file(tmp))
+        else:
+            from pyramids.dataset import Dataset
+
+            self.field(Dataset.read_file(tmp))
 
     def indicator(self, value: Any, *, kind: str = "number", **kwargs: Any) -> Any:
         """Build a KPI / indicator pane (``panel.indicators.*``) for a headline value — #683 IBT-15.
