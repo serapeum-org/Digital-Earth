@@ -91,7 +91,9 @@ class TestEngineHolder:
         assert holder is both.spatial, (
             f"the accessor must win when an object carries both shapes, got {holder!r}"
         )
-        assert holder.to_crs(4326) == "accessor", "the accessor implementation should be the one reached"
+        assert holder.to_crs(4326) == "accessor", (
+            "the accessor implementation should be the one reached"
+        )
 
     def test_an_object_with_neither_resolves_to_none(self):
         """An object carrying neither the flat name nor the accessor resolves to `None`.
