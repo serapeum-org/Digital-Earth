@@ -626,7 +626,7 @@ class DashboardMixin(_MixinBase):
             # reprojectable RGB the builder path (draw_tiles) uses — the widget/layer-control basemap must not
             # reintroduce the WMTS the projection path forbids (review R1-M1). ``level`` is a Bokeh tile-only
             # option, invalid on a gv.RGB; the static basemap sits under the data by composition order below.
-            tile = self._static_tile_rgb(tile_source)
+            tile = self._static_tile_rgb(tile_source)  # type: ignore[attr-defined]
         else:
             tile = tile_source.opts(level="underlay")
         elements = list(obj) if isinstance(obj, hv.Overlay) else [obj]
