@@ -1387,8 +1387,8 @@ class RasterMixin(_MixinBase):
             raise ValueError(f"band is 1-based; got {band!r}")
         if not supports(dataset, "read_part") or not supports(dataset, "preview"):
             raise AttributeError(
-                "large_image needs pyramids' COG/overview read surface (Dataset.read_part / "
-                ".preview); upgrade pyramids or use field() for a small raster"
+                "large_image needs pyramids' COG/overview read surface (Dataset.cog.read_part / "
+                "Dataset.cog.preview); upgrade pyramids or use field() for a small raster"
             )
         held: dict[str, Any] = {}
         described_opts = describe_opts(held, opts)

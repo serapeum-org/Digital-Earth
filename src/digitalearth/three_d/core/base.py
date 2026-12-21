@@ -628,7 +628,7 @@ class Scene3DBase:
     **The scene has one display CRS, and every layer is placed in it.** Given as `crs=`, or — when omitted —
     taken from the first layer that declares a CRS, so a scene whose layers share one CRS reprojects nothing
     and renders exactly as its data is. A later layer in another CRS is reprojected through pyramids
-    (`Dataset.to_crs` / `FeatureCollection.to_crs`) before it becomes geometry; data that declares no CRS — a
+    (`Dataset.spatial.to_crs` / `FeatureCollection.to_crs`) before it becomes geometry; data that declares no CRS — a
     bare array, a hand-built mesh — is placed as given. `globe()` draws in EPSG:4326 and declares it. Unlike a
     2-D map, the camera, not a projection, then decides what the viewer sees.
 
@@ -907,7 +907,7 @@ class Scene3DBase:
             raise ValueError(
                 f"{layer}() got data in {own!r}, but this scene is drawn in {self.display_crs!r}, and a "
                 f"{type(data).__name__} cannot be reprojected; reproject it in pyramids first "
-                "(Dataset.to_crs / FeatureCollection.to_crs)"
+                "(Dataset.spatial.to_crs / FeatureCollection.to_crs)"
             )
         return reproject(data, self.display_crs)
 

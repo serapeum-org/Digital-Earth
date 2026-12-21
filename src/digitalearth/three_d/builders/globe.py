@@ -4,7 +4,7 @@ Wraps a lon/lat field around an ellipsoidal Earth using **geovista** (the cartog
 optional Natural-Earth coastlines. geovista is **optional and isolated**: it is imported *lazily inside*
 :meth:`globe` (never at module import), so the rest of the 3-D tier works without it, and a missing install yields
 a clear, actionable error rather than an import-time crash. CRS/reprojection stays in pyramids — projected input is
-warped to EPSG:4326 via ``Dataset.to_crs`` before extraction, the same way every other tier reaches its display
+warped to EPSG:4326 via ``Dataset.spatial.to_crs`` before extraction, the same way every other tier reaches its display
 CRS — and geovista is used only to drape the already-prepared lon/lat numpy field onto a sphere.
 
 geovista pulls cartopy transitively — that is *its* dependency, never imported here (the HARD RULE /
@@ -54,7 +54,7 @@ def _check_geographic(lon: np.ndarray, lat: np.ndarray) -> None:
     if np.nanmax(np.abs(lon)) > 360.0 or np.nanmax(np.abs(lat)) > 90.0:
         raise ValueError(
             "globe() got data with no CRS whose coordinates look projected rather than lon/lat. Without a CRS "
-            "there is nothing to reproject from, so reproject in pyramids first, e.g. dataset.to_crs(4326), "
+            "there is nothing to reproject from, so reproject in pyramids first, e.g. dataset.spatial.to_crs(4326), "
             "then call globe()."
         )
 
@@ -98,7 +98,7 @@ def _require_geographic(src: Source) -> None:
         raise ValueError(
             f"globe() expects geographic lon/lat data, but this source is in {_name_crs(src)}, a projected "
             "CRS. A pyramids Dataset is reprojected for you; a bare Source cannot be, so reproject it in "
-            "pyramids first, e.g. dataset.to_crs(4326), then call globe()."
+            "pyramids first, e.g. dataset.spatial.to_crs(4326), then call globe()."
         )
     _check_geographic(
         np.asarray(src.x.values, dtype="float64"),
@@ -159,7 +159,7 @@ class GlobeMixin(_MixinBase):
         The globe's display-CRS choke point, mirroring the interactive tier's ``_to_display_source``: anything
         that exposes pyramids' ``to_crs`` and whose declared CRS
         (:func:`~digitalearth.base.crs.declared_crs`) is not already geographic is warped by
-        :func:`digitalearth.base.crs.reproject` (i.e. ``Dataset.to_crs(4326)``, plus the shared
+        :func:`digitalearth.base.crs.reproject` (i.e. ``Dataset.spatial.to_crs(4326)``, plus the shared
         :class:`~digitalearth.base.crs.OffLimbError` translation). **No reprojection is implemented here** — a
         CRS pyramids cannot read is left alone rather than guessed at, and validated by
         :func:`_require_geographic` instead.
@@ -215,7 +215,7 @@ class GlobeMixin(_MixinBase):
         """Drape a global field onto a 3-D sphere and register it as a layer.
 
         Projected input is **reprojected, not refused**: a pyramids ``Dataset`` in any CRS is warped to
-        EPSG:4326 through pyramids (``Dataset.to_crs``) on the way in, exactly as the static, interactive and
+        EPSG:4326 through pyramids (``Dataset.spatial.to_crs``) on the way in, exactly as the static, interactive and
         web tiers do. Only input that cannot be reprojected — a bare
         :class:`~digitalearth.base.sources.Source` or raw array carrying a projected CRS or none at all — is
         rejected, with an error naming what is wrong.
