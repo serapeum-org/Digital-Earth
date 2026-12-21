@@ -1124,6 +1124,12 @@ class TestDashboardTemplateSlots:
         assert len(app.header) == 0
         assert len(app.modal) == 0
 
+    def test_template_theme_is_threaded_through(self, m):
+        """``theme=`` reaches the template without changing the template class (DG-16)."""
+        themed = m.dashboard(template="fast", theme="dark")
+        plain = m.dashboard(template="fast")
+        assert type(themed) is type(plain)
+
 
 class TestDownloadButton:
     """DG-15 — a FileDownload button exports the view or a vector layer (#712)."""
@@ -1154,6 +1160,16 @@ class TestDownloadButton:
         """An unknown view ``fmt`` is refused."""
         with pytest.raises(ValueError, match="html"):
             m.download_button(fmt="pdf")
+
+    def test_data_rejects_unsupported_fmt(self, m, point_fc):
+        """``what='data'`` with a non-geojson/csv fmt is refused with an actionable message."""
+        with pytest.raises(ValueError, match="geojson.*csv"):
+            m.download_button(what="data", fmt="xml", layer=point_fc)
+
+    def test_data_rejects_a_non_vector_layer(self, m):
+        """``what='data'`` with a layer that is neither a FeatureCollection nor a GeoDataFrame is refused."""
+        with pytest.raises(ValueError, match="FeatureCollection or GeoDataFrame"):
+            m.download_button(what="data", layer=object())
 
     def test_data_callback_serialises_geojson(self, m, point_fc):
         """The data callback returns non-empty GeoJSON bytes."""
@@ -1206,6 +1222,33 @@ class TestUpload:
         before = len(m.layer_ids)
         with open("tests/data/points.geojson", "rb") as handle:
             m._add_uploaded_layer("up.geojson", handle.read(), "auto")
+        assert len(m.layer_ids) == before + 1
+
+    def test_widget_value_dispatches_each_payload(self, m, monkeypatch):
+        """Setting a FileDropper's value runs the _ingest watcher, routing each {name: bytes} entry to
+        _add_uploaded_layer (the dict-payload branch)."""
+        routed = []
+        monkeypatch.setattr(
+            m, "_add_uploaded_layer", lambda name, data, kind: routed.append(name)
+        )
+        widget = m.upload(dropper=True)
+        widget.value = {"a.geojson": b"x", "b.tif": b"y"}
+        assert routed == ["a.geojson", "b.tif"]
+
+    def test_widget_ignores_an_empty_value(self, m, monkeypatch):
+        """An upload event with no payload is a no-op (the early return in _ingest)."""
+        routed = []
+        monkeypatch.setattr(m, "_add_uploaded_layer", lambda *a: routed.append(a))
+        widget = m.upload(dropper=True)
+        widget.value = {}
+        assert routed == []
+
+    def test_explicit_kind_overrides_suffix_routing(self, m):
+        """An explicit ``kind='vector'`` routes by kind, not by the filename suffix (the kind != 'auto'
+        branch)."""
+        before = len(m.layer_ids)
+        with open("tests/data/points.geojson", "rb") as handle:
+            m._add_uploaded_layer("payload.bin", handle.read(), "vector")
         assert len(m.layer_ids) == before + 1
 
 

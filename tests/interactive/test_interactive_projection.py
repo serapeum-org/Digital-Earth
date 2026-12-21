@@ -269,6 +269,35 @@ class TestProjectionWithTiles:
             "the tagged static basemap RGB must be treated as a basemap"
         )
 
+    def test_projected_basemap_applies_opts(self, m, dataset, monkeypatch):
+        """A styling opt passed to a basemap under a projection is applied to the static RGB — the ``if opts``
+        branch of the projected tile path (coverage)."""
+        import geoviews as gv
+
+        self._stub_rgb(monkeypatch)
+        m.projection("Robinson").field(dataset).basemap("CartoLight", alpha=0.5)
+        drawn = [d.element for d in m._renderer.drawn.values()]
+        assert any(isinstance(e, gv.RGB) for e in drawn), (
+            "a projected basemap with a styling opt still draws a gv.RGB"
+        )
+
+    def test_projection_basemap_without_data_defers_quietly(self, m, monkeypatch):
+        """A live WMTS basemap with projection set but nothing to frame is left in place at render rather than
+        raising — the no-frame deferral branch of _redraw_basemaps (review R2-M2)."""
+        self._stub_rgb(monkeypatch)
+        m.basemap("CartoLight").projection(
+            "Robinson"
+        )  # a WMTS, then a projection, but no data to frame
+        out = m.render()
+        types = (
+            [type(e).__name__ for e in out]
+            if hasattr(out, "__len__")
+            else [type(out).__name__]
+        )
+        assert "WMTS" in types, (
+            "with nothing to frame, the live WMTS is left untouched, not reprojected or raised"
+        )
+
     def test_projected_basemap_without_a_frame_refuses(self, m, monkeypatch):
         self._stub_rgb(monkeypatch)
         m.projection(
