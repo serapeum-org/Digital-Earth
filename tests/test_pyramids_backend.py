@@ -158,7 +158,7 @@ class TestContractShape:
 
         Test scenario:
             The kit is the contract's executable form, so running it is stronger than mirroring its
-            checks. It ships in pyramids-core from 0.73.0, which is this package's floor; the skip
+            checks. It ships in pyramids-core from 0.73.0, well under this package's 0.90.0 floor; the skip
             remains so an older pyramids in a developer's environment reports a skip rather than a
             collection error.
         """

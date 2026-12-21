@@ -3,7 +3,7 @@
 Turns a point table into a PyVista ``PolyData`` and renders it with optional per-point colour, sphere markers,
 and **eye-dome lighting** (the depth-cueing shading that makes dense point clouds legible). Inputs come from
 pyramids — a numpy ``(N, 3)``/``(N, 2)`` table (e.g. ``Dataset.to_xyz()`` / LiDAR), or a GeoDataFrame of points
-(e.g. ``Dataset.to_geodataframe(geometry="point")`` or a pyramids ``FeatureCollection``, which *is* a
+(e.g. ``Dataset.vector.to_geodataframe(geometry="point")`` or a pyramids ``FeatureCollection``, which *is* a
 GeoDataFrame) — or a **LAS/LAZ file path**, read through the optional ``pointclouds`` dependency (#206).
 
 The GeoDataFrame is **duck-typed** (``hasattr(data, "geometry")``) and only its coordinates are read — so this
@@ -284,7 +284,7 @@ class PointCloudMixin(_MixinBase):
 
         Args:
             data: A numpy ``(N, 3)``/``(N, 2)`` point table (e.g. ``Dataset.to_xyz()`` or LiDAR xyz), a
-                GeoDataFrame of ``Point`` geometries (e.g. ``Dataset.to_geodataframe(geometry="point")``), or a
+                GeoDataFrame of ``Point`` geometries (e.g. ``Dataset.vector.to_geodataframe(geometry="point")``), or a
                 path to a **LAS/LAZ file** (``str``/``Path``), read through the optional ``pointclouds``
                 dependency: coordinates come back scaled (its LAS scale/offset applied) and the file's CRS sets
                 or reprojects the scene exactly as a GeoDataFrame's does.
