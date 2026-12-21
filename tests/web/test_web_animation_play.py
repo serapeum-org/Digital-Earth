@@ -87,8 +87,9 @@ class TestPlay:
 
     def test_without_animation_it_raises(self):
         """A map with nothing to animate refuses to play."""
+        web_map = WebMap().basemap()
         with pytest.raises(ValueError, match="animation"):
-            WebMap().basemap().play()
+            web_map.play()
 
     def test_it_advances_currenttime_over_frames(self, monkeypatch, trajectories):
         """Each pushed frame moves the trips layer's `currentTime` forward from the baseline."""
