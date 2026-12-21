@@ -134,6 +134,11 @@ _DEFAULT_DASHBOARD_WIDGETS: tuple[str, ...] = ("cmap", "alpha")
 #: shared by the widget builder, `_with_basemap` and `_reconcile_view` so the message cannot drift.
 _DASHBOARD_BASEMAP_CONTEXT = "dashboard basemap"
 
+#: Max memoised compositions held per map in ``pn.state.cache`` (DG-2). The finite-keyspace widgets dominate
+#: the hit rate (cmap has a handful of choices, basemap a handful, visibility a bounded set), so a small LRU
+#: bound covers a session without growing unboundedly while a continuous ``alpha`` slider is dragged.
+_RENDER_CACHE_MAX = 64
+
 #: The Panel templates `dashboard(template=...)` can host the app in (IN-9): the short name → the class on
 #: `panel.template`. Held as data for the same reason the widgets are.
 _DASHBOARD_TEMPLATES: dict[str, str] = {
@@ -617,9 +622,69 @@ class DashboardMixin(_MixinBase):
         """
         # Before the layers are read: a deferred basemap is one of them, so composing without flushing drew a
         # map that never had one (review H9). The theme is set on the renderer here too, so a dashboard draws
-        # under the same theme a bare render would (IN-18).
+        # under the same theme a bare render would (IN-18). Both run on every call — a cache hit still flushes
+        # and themes; only the expensive restyle/compose/project is memoised (DG-2).
         self._flush_deferred_tiles()
         self._apply_theme()
+        layers = list(layers)
+        pn = _require_panel()
+        store = pn.state.cache.setdefault("digitalearth.reconcile", {})
+        key = (id(self), self._reconcile_key(layers, overrides, basemap))
+        hit = store.get(key)
+        if hit is not None:
+            return hit
+        obj = self._reconcile_view_uncached(layers, overrides, basemap, basemap_context)
+        if (
+            len(store) >= _RENDER_CACHE_MAX
+        ):  # bounded LRU-ish: drop the oldest insertion
+            store.pop(next(iter(store)))
+        store[key] = obj
+        return obj
+
+    def _reconcile_key(
+        self, layers: Sequence[Any], overrides: dict, basemap: Any
+    ) -> tuple:
+        """Return the hashable signature a composition is memoised under (DG-2).
+
+        Keyed on the figure generation (so any structural mutation re-keys rather than serving a stale
+        overlay — see :meth:`_change`), the identity and drawn-type of each layer in draw order, the override
+        items with a continuous ``alpha`` rounded to bound the keyspace, the basemap provider, and the theme.
+
+        Args:
+            layers: The elements being composed, in draw order.
+            overrides: The widget values applied over each layer's recorded style.
+            basemap: The basemap provider name, or ``None``.
+
+        Returns:
+            A tuple usable as a ``pn.state.cache`` key.
+        """
+        rounded = tuple(
+            sorted(
+                (k, round(v, 3) if isinstance(v, float) else v)
+                for k, v in overrides.items()
+            )
+        )
+        layer_sig = tuple((id(layer), _drawn_type(layer)) for layer in layers)
+        return (self._figure_generation, layer_sig, rounded, basemap, self._theme)
+
+    def _reconcile_view_uncached(
+        self,
+        layers: Sequence[Any],
+        overrides: dict,
+        basemap: Any,
+        basemap_context: str,
+    ) -> Any:
+        """Do the restyle / compose / project / basemap work :meth:`_reconcile_view` memoises (DG-2).
+
+        Args:
+            layers: The elements to compose, bottom first.
+            overrides: The widget values to apply over each layer's recorded style.
+            basemap: Provider name from a basemap ``Select``, or ``None``.
+            basemap_context: The entry point quoted in the Web-Mercator refusal.
+
+        Returns:
+            The composed, projected HoloViews object, over the chosen basemap when one is selected.
+        """
         # Restyle only when a widget value is in play; otherwise the elements pass through untouched, which is
         # what makes a basemap-only change a reconcile rather than a rebuild. `.opts()` on an overlay applies
         # per element *type*, so the restyle happens per layer before the compose, not after it (#300).

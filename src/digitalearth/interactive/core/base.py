@@ -614,6 +614,9 @@ class InteractiveMapBase:
         # Periodic session callbacks registered by `serve(periodic=...)` (IN-10): kept here so the handle
         # `pn.state.add_periodic_callback` returns is not garbage-collected while the served map lives.
         self._session_callbacks: list[Any] = []
+        # Bumped by every structural mutation (add/remove/reorder/visibility/replace) so the dashboard
+        # render memo keys off it (DG-2): a changed figure re-keys rather than serving a stale composition.
+        self._figure_generation: int = 0
         # `(data, value_column, mesh)` while a `trimesh()` call is drawing: the builder builds the mesh to
         # count its faces and hands it to the drawer rather than have it built twice. None outside that call.
         self._built_mesh: tuple | None = None
@@ -950,6 +953,10 @@ class InteractiveMapBase:
         candidate = self._figure_with(figure.layers)
         self._renderer.apply(self.figure_spec, candidate)
         self._layer_tree = candidate.layers
+        # Every structural mutation (add/remove/reorder/visibility/replace) funnels through here, so this is
+        # the one place the dashboard render memo's generation key is bumped — a changed figure re-keys the
+        # memo rather than serving a stale composition (DG-2). Bumped only after `apply` succeeds.
+        self._figure_generation += 1
         # The reference goes out of this map's figure and the object stays registered: a `figure_spec`
         # captured before the change still names it, and `close()` is where a map lets its data go — the
         # policy the static and web tiers settled on for the same reason.

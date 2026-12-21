@@ -1025,3 +1025,40 @@ class TestNotificationsAndLoading:
     def test_alert_rejects_unknown_type(self, m):
         with pytest.raises(ValueError, match="alert_type"):
             m.alert("x", alert_type="bogus")
+
+
+class TestReconcileMemoisation:
+    """DG-2 — the widget→restyle seam memoises its composition over ``pn.state.cache`` (#711)."""
+
+    @pytest.fixture(autouse=True)
+    def _clear_cache(self):
+        """Clear the render memo around each test so process-global cache state does not bleed across them."""
+        import panel as pn
+
+        pn.state.cache.pop("digitalearth.reconcile", None)
+        yield
+        pn.state.cache.pop("digitalearth.reconcile", None)
+
+    def test_identical_overrides_hit_the_cache(self, m):
+        """An identical (layers, overrides, basemap, theme) tick returns the memoised object."""
+        first = m._render_with_overrides({"cmap": "magma", "alpha": 0.3})
+        second = m._render_with_overrides({"cmap": "magma", "alpha": 0.3})
+        assert first is second
+
+    def test_a_layer_change_re_keys_the_cache(self, m, point_fc):
+        """Adding a layer bumps the figure generation, so the same override re-keys instead of serving stale."""
+        before = m._render_with_overrides({"alpha": 0.3})
+        m.points(point_fc)
+        after = m._render_with_overrides({"alpha": 0.3})
+        assert after is not before
+
+    def test_the_memo_is_bounded(self, m):
+        """A continuous slider does not grow the memo past its LRU bound."""
+        import panel as pn
+
+        from digitalearth.interactive.app.dashboard import _RENDER_CACHE_MAX
+
+        for value in range(_RENDER_CACHE_MAX + 20):
+            m._render_with_overrides({"alpha": value / 1000.0})
+        store = pn.state.cache.get("digitalearth.reconcile", {})
+        assert len(store) <= _RENDER_CACHE_MAX
