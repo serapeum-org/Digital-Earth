@@ -1198,7 +1198,7 @@ class TexturedGlobe(WatermarkMixin):
             shape: ``(rows, columns)`` of the global canvas. Larger is sharper and slower to build.
             resampling: How pyramids resamples the raster onto that grid — ``"nearest"`` (the default, which
                 preserves categorical values), ``"bilinear"``, ``"cubic"``, ``"average"``, ``"mode"``, and
-                the rest of ``Dataset.align``'s methods.
+                the rest of ``Dataset.spatial.align``'s methods.
             **kwargs: Forwarded to :class:`TexturedGlobe` (and on to the glyph).
 
         Returns:
