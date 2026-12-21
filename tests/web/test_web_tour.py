@@ -70,3 +70,15 @@ class TestTour:
         web_map = WebMap()
         with pytest.raises(ValueError, match="camera"):
             web_map.tour([{"duration": 1000}])
+
+    def test_a_non_mapping_keyframe_raises(self):
+        """A keyframe that is not a mapping of camera fields raises ValueError."""
+        web_map = WebMap()
+        with pytest.raises(ValueError, match="mapping"):
+            web_map.tour([(4.9, 52.4)])
+
+    def test_a_center_that_is_not_a_pair_raises(self):
+        """A keyframe `center` that is not a [lon, lat] pair raises ValueError."""
+        web_map = WebMap()
+        with pytest.raises(ValueError, match="lon, lat"):
+            web_map.tour([{"center": (1.0, 2.0, 3.0)}])

@@ -106,6 +106,16 @@ class TestPlay:
         assert len(pushed) >= 5
         assert pushed[-1] > pushed[0]
 
+    def test_it_renders_the_widget_when_none_exists_yet(
+        self, monkeypatch, trajectories
+    ):
+        """Called before the map is displayed, `play()` builds the widget itself rather than failing."""
+        monkeypatch.setattr(time, "sleep", lambda _s: None)
+        web_map = WebMap().trips(trajectories, name="j")
+        assert web_map._widget is None
+        web_map.play(seconds=0.5, fps=4.0)
+        assert web_map._widget is not None
+
     def test_it_pushes_a_camera_easeto(self, monkeypatch):
         """A tour map's play eases the camera, pushing at least one easeTo call."""
         monkeypatch.setattr(time, "sleep", lambda _s: None)
