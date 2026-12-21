@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from digitalearth.base.crs import declared_crs, is_geographic, reproject
+from digitalearth.base.engines import supports
 from digitalearth.base.sources import Source, get_source
 from digitalearth.base.spec.bounds import same_crs
 
@@ -182,7 +183,7 @@ class GlobeMixin(_MixinBase):
         warped = False
         if (
             not isinstance(data, Source)
-            and hasattr(data, "to_crs")
+            and supports(data, "to_crs")
             and is_geographic(declared_crs(data)) is False
         ):
             data = reproject(data, GEOGRAPHIC_EPSG)

@@ -44,6 +44,7 @@ from digitalearth.base.display import (
     needs_reproject,
     to_display_source,
 )
+from digitalearth.base.engines import supports
 from digitalearth.base.guards import reject_raster, require_vector
 from digitalearth.base.registry import (
     KIND_BANDS,
@@ -2918,7 +2919,7 @@ class WebMapBase:
             OffLimbError: when the dataset cannot be warped into the display CRS.
         """
         dataset = self._opened(dataset)
-        if hasattr(dataset, "to_crs") and self._needs_reproject(dataset):
+        if supports(dataset, "to_crs") and self._needs_reproject(dataset):
             # Through the tier's own helper, so a dataset that cannot be warped into the display CRS
             # raises the OffLimbError every other builder raises rather than GDAL's raw RuntimeError.
             return reproject(dataset, self.crs)

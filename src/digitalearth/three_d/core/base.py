@@ -28,6 +28,7 @@ from digitalearth.base.bigdata import validate_big_data_threshold
 from digitalearth.base.crs import OffLimbError, declared_crs, reproject
 from digitalearth.base.custom import custom_kind
 from digitalearth.base.display import auto_cmap, needs_reproject
+from digitalearth.base.engines import supports
 from digitalearth.base.options import get_option
 from digitalearth.base.registry import (
     forget_namespace,
@@ -902,7 +903,7 @@ class Scene3DBase:
             return data
         if not needs_reproject(data, self.display_crs):
             return data
-        if not hasattr(data, "to_crs"):
+        if not supports(data, "to_crs"):
             raise ValueError(
                 f"{layer}() got data in {own!r}, but this scene is drawn in {self.display_crs!r}, and a "
                 f"{type(data).__name__} cannot be reprojected; reproject it in pyramids first "

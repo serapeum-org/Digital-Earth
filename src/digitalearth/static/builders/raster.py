@@ -34,6 +34,7 @@ from matplotlib.colors import (
 
 from digitalearth.base.autostyle import auto_style
 from digitalearth.base.display import auto_cmap
+from digitalearth.base.engines import supports
 from digitalearth.base.levels import levels_every
 from digitalearth.base.raster_classes import (
     BandClasses,
@@ -215,7 +216,7 @@ def _worth_decimating(data: Any, target: RenderTarget) -> bool:
     rows, columns = getattr(data, "rows", None), getattr(data, "columns", None)
     if not isinstance(rows, int) or not isinstance(columns, int):
         return False
-    if not hasattr(data, "read_part"):
+    if not supports(data, "read_part"):
         return False
     canvas = (target.width or 0) * (target.height or 0)
     return rows * columns > canvas * _DECIMATE_ABOVE**2

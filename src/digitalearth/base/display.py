@@ -29,6 +29,7 @@ from collections.abc import Callable
 from typing import Any
 
 from digitalearth.base.crs import reproject
+from digitalearth.base.engines import supports
 from digitalearth.base.sources import Source, get_source
 from digitalearth.base.spec import DEFAULT_BAND
 from digitalearth.base.spec.bounds import same_crs
@@ -126,7 +127,11 @@ def to_display_source(data: Any, crs: Any, *, band: int = DEFAULT_BAND) -> Sourc
     """
     if isinstance(data, Source):
         return data
-    if hasattr(data, "epsg") and hasattr(data, "to_crs") and needs_reproject(data, crs):
+    if (
+        hasattr(data, "epsg")
+        and supports(data, "to_crs")
+        and needs_reproject(data, crs)
+    ):
         data = reproject(data, crs)
     return get_source(data, band=band)
 

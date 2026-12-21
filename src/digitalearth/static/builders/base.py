@@ -13,6 +13,7 @@ from matplotlib.animation import FuncAnimation
 
 from digitalearth.base.crs import OffLimbError, reproject
 from digitalearth.base.display import needs_reproject
+from digitalearth.base.engines import supports
 from digitalearth.base.sources import get_source
 from digitalearth.base.sources.source import Source
 from digitalearth.base.spec import DEFAULT_BAND, Viewport
@@ -313,6 +314,6 @@ class GeoLayerBase(Scene):
                 data is outside the projection's visible area. Any *other* ``RuntimeError`` is re-raised as
                 it came — a real projection failure must not be mistaken for an empty view.
         """
-        if not hasattr(dataset, "to_crs") or not self._needs_reproject(dataset):
+        if not supports(dataset, "to_crs") or not self._needs_reproject(dataset):
             return dataset
         return reproject(dataset, self.crs)
