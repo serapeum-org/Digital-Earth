@@ -1268,11 +1268,11 @@ class DashboardMixin(_MixinBase):
         if route == "vector":
             from pyramids.feature import FeatureCollection
 
-            self.points(FeatureCollection.read_file(tmp))
+            self.points(FeatureCollection.read_file(tmp))  # type: ignore[attr-defined]
         else:
             from pyramids.dataset import Dataset
 
-            self.field(Dataset.read_file(tmp))
+            self.field(Dataset.read_file(tmp))  # type: ignore[attr-defined]
 
     def indicator(self, value: Any, *, kind: str = "number", **kwargs: Any) -> Any:
         """Build a KPI / indicator pane (``panel.indicators.*``) for a headline value — #683 IBT-15.
