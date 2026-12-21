@@ -851,7 +851,7 @@ _HEATMAP_REDUCERS = {
 
 
 def heatmap(
-    data: Any, x: str, y: str, C: str, *, agg: str = "mean", **opts: Any
+    data: Any, x: str, y: str, value: str, *, agg: str = "mean", **opts: Any
 ) -> Any:
     """Categorical heatmap of a value aggregated over two category columns (``hv.HeatMap``) — #707.
 
@@ -865,28 +865,28 @@ def heatmap(
         data: A (Geo)DataFrame carrying the three columns.
         x: Column of the first (horizontal) category.
         y: Column of the second (vertical) category.
-        C: Value column reduced per ``(x, y)`` cell.
+        value: Value column reduced per ``(x, y)`` cell.
         agg: Reduction over the rows in each cell — one of ``"mean"`` (default), ``"sum"``, ``"count"``,
             ``"min"``, ``"max"``, ``"std"``.
         **opts: HoloViews options applied to the element (e.g. ``cmap``, ``colorbar``, ``tools``).
 
     Returns:
-        An ``hv.HeatMap`` with kdims ``[x, y]`` and vdim ``C``, one aggregated value per cell.
+        An ``hv.HeatMap`` with kdims ``[x, y]`` and vdim ``value``, one aggregated value per cell.
 
     Raises:
         ValueError: when ``agg`` is not one of the recognised reductions.
-        KeyError: when ``x``, ``y`` or ``C`` is not a column of ``data``.
+        KeyError: when ``x``, ``y`` or ``value`` is not a column of ``data``.
         ImportError: when the ``interactive`` extra is not installed.
     """
     hv = _require_holoviews()
     if agg not in _HEATMAP_REDUCERS:
         raise ValueError(f"agg must be one of {sorted(_HEATMAP_REDUCERS)}, not {agg!r}")
     missing = [
-        column for column in (x, y, C) if column not in getattr(data, "columns", [])
+        column for column in (x, y, value) if column not in getattr(data, "columns", [])
     ]
     if missing:
         raise KeyError(f"column(s) {missing} not found in the data columns")
-    grid = hv.Dataset(data, kdims=[x, y], vdims=[C]).aggregate(
+    grid = hv.Dataset(data, kdims=[x, y], vdims=[value]).aggregate(
         [x, y], function=_HEATMAP_REDUCERS[agg]
     )
     element = hv.HeatMap(grid)

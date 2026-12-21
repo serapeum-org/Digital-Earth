@@ -110,7 +110,13 @@ class TestRasterize:
         A large canvas keeps the points sparse so empty neighbours exist for the spread to fill.
         """
         m.rasterize(big_points, dynamic=False, width=300, height=300)
-        m.rasterize(big_points, dynamic=False, width=300, height=300, spread={"px": 3})
+        m.rasterize(
+            big_points,
+            dynamic=False,
+            width=300,
+            height=300,
+            render={"spread": {"px": 3}},
+        )
         plain = np.count_nonzero(~np.isnan(m.layers[0].dimension_values(2, flat=False)))
         spread = np.count_nonzero(
             ~np.isnan(m.layers[1].dimension_values(2, flat=False))
@@ -119,7 +125,9 @@ class TestRasterize:
 
     def test_spread_travels_in_the_figure(self, m, big_points):
         """An int spread= is recorded as a {px} dict that round-trips in the figure spec (#706 DG-1)."""
-        m.rasterize(big_points, dynamic=False, width=40, height=30, spread=1)
+        m.rasterize(
+            big_points, dynamic=False, width=40, height=30, render={"spread": 1}
+        )
         props = m.figure_spec.layers.get(m.layer_ids[0]).symbology.props
         assert props["spread"] == {"px": 1}, props
 
@@ -459,16 +467,20 @@ class TestDatashade:
 
     def test_datashade_dynspread_renders(self, m, big_points):
         """dynspread=True post-grows the shaded RGB and still yields an RGB (#706 DG-1)."""
-        m.datashade(big_points, dynamic=False, width=60, height=40, dynspread=True)
+        m.datashade(
+            big_points, dynamic=False, width=60, height=40, render={"dynspread": True}
+        )
         assert isinstance(m.layers[0], hv.RGB)
 
     def test_shade_knobs_record_and_render(self, m, big_points):
         """max_alpha/min_alpha/rescale_discrete_levels record and the shade still renders RGB (#706 DG-12)."""
         m.datashade(
             big_points,
-            max_alpha=200,
-            min_alpha=100,
-            rescale_discrete_levels=False,
+            render={
+                "max_alpha": 200,
+                "min_alpha": 100,
+                "rescale_discrete_levels": False,
+            },
             dynamic=False,
             width=40,
             height=30,
@@ -664,7 +676,7 @@ class TestTrajectory:
         m.trajectory(
             tracks,
             track_column="track",
-            line_width=2.0,
+            render={"line_width": 2.0},
             dynamic=False,
             width=80,
             height=60,
@@ -680,7 +692,7 @@ class TestTrajectory:
         m.trajectory(
             tracks,
             track_column="track",
-            antialias=True,
+            render={"antialias": True},
             dynamic=False,
             width=80,
             height=60,
