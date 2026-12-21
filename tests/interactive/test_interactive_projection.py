@@ -159,23 +159,90 @@ class TestProjection:
         assert isinstance(m.layers[-1], gv.element.Feature)
 
 
-class TestProjectionTileGuards:
-    """tiles and a non-Mercator projection are mutually exclusive (both directions)."""
+class TestProjectionWithTiles:
+    """DG-18 — tiles compose with a non-Mercator projection as a static reprojected RGB (both orders)."""
 
-    def test_projection_after_tiles_raises(self, m, dataset):
+    def test_projection_after_tiles_composes(self, m, dataset):
         m.field(dataset).basemap("CartoLight")
-        with pytest.raises(ValueError, match="Web-Mercator only"):
-            m.projection("Robinson")
+        assert m.projection("Robinson") is m
 
-    def test_tiles_after_projection_raises(self, m, dataset):
+    def test_tiles_after_projection_composes(self, m, dataset):
         m.projection("Robinson").field(dataset)
-        with pytest.raises(ValueError, match="Web-Mercator only"):
+        assert m.basemap("CartoLight") is m
+
+    def test_constructor_tiles_compose_with_projection(self):
+        mp = InteractiveMap(tiles="CartoLight")
+        assert mp.projection("Robinson") is mp
+
+    @staticmethod
+    def _stub_rgb(monkeypatch):
+        """Replace get_tile_rgb with an offline stub that records its bbox/zoom and returns a gv.RGB."""
+        import geoviews as gv
+        import numpy as np
+
+        calls: dict = {}
+
+        def _stub(tile_source, bbox, zoom, bbox_crs=None):
+            calls["bbox"], calls["zoom"] = bbox, zoom
+            return gv.RGB(np.zeros((2, 2, 3)), bounds=(-1.0, -1.0, 1.0, 1.0))
+
+        monkeypatch.setattr(gv.util, "get_tile_rgb", _stub)
+        return calls
+
+    def test_projected_basemap_draws_a_static_rgb(self, m, dataset, monkeypatch):
+        import geoviews as gv
+
+        calls = self._stub_rgb(monkeypatch)
+        m.projection("Robinson").field(dataset).basemap("CartoLight")
+        m.render()
+        drawn = [d.element for d in m._renderer.drawn.values()]
+        assert any(isinstance(e, gv.RGB) for e in drawn), (
+            "projected basemap must draw a gv.RGB"
+        )
+        assert len(calls.get("bbox", ())) == 4, (
+            "get_tile_rgb was called with a 4-tuple bbox"
+        )
+
+    def test_projected_basemap_without_a_frame_refuses(self, m, monkeypatch):
+        self._stub_rgb(monkeypatch)
+        m.projection(
+            "Robinson"
+        )  # no data layer, so the basemap has nothing to frame on
+        with pytest.raises(ValueError, match="nothing to frame"):
             m.basemap("CartoLight")
 
-    def test_constructor_tiles_block_projection(self):
-        m = InteractiveMap(tiles="CartoLight")
-        with pytest.raises(ValueError, match="Web-Mercator only"):
-            m.projection("Robinson")
+    def test_default_tiles_stay_wmts(self, m, dataset):
+        m.field(dataset).basemap("CartoLight")
+        m.render()
+        names = {type(d.element).__name__ for d in m._renderer.drawn.values()}
+        assert "WMTS" in names or "Tiles" in names, (
+            f"default basemap must stay a WMTS tile: {names}"
+        )
+
+
+class TestTileZoom:
+    """DG-18 — the XYZ zoom picked from a framed Web-Mercator span."""
+
+    def test_world_span_is_zoom_zero(self):
+        from digitalearth.interactive.view.projection import (
+            _WEB_MERCATOR_WORLD_M,
+            _tile_zoom_for,
+        )
+
+        assert _tile_zoom_for(_WEB_MERCATOR_WORLD_M) == 0
+
+    def test_a_smaller_span_picks_a_higher_zoom(self):
+        from digitalearth.interactive.view.projection import (
+            _WEB_MERCATOR_WORLD_M,
+            _tile_zoom_for,
+        )
+
+        assert _tile_zoom_for(_WEB_MERCATOR_WORLD_M / 1024) == 10
+
+    def test_a_degenerate_span_falls_back(self):
+        from digitalearth.interactive.view.projection import _tile_zoom_for
+
+        assert _tile_zoom_for(0.0) == 2
 
 
 class TestGraticule:

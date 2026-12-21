@@ -277,6 +277,14 @@ def draw_tiles(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
         **dict(props.get("preset") or {}),
     )
     opts = dict(props.get("opts") or {})
+    if getattr(interactive_map, "_projection", None) is not None:
+        # Under a non-Mercator projection the live Bokeh WMTS cannot reproject, so fetch one static RGB
+        # mosaic for the framed extent; cartopy reprojects it with the rest of the matplotlib figure (DG-18).
+        # ``level`` is a Bokeh tile option with no matplotlib meaning, so it is not applied here.
+        element = interactive_map._static_tile_rgb(element)
+        if opts:
+            element = element.opts(**opts)
+        return DrawnLayer(element=element, style=opts)
     if opts:
         element = element.opts(**opts)
     element = element.opts(level=props["level"])
@@ -697,16 +705,12 @@ class DecorationMixin(_MixinBase):
             The same map instance (chainable).
 
         Raises:
-            ValueError: when the display CRS is not Web Mercator, or a non-Mercator projection is active.
+            ValueError: when the display CRS is not Web Mercator.
         """
         _require_holoviz()
-        # Both refusals stay with the builder: each answers the call the caller made.
+        # The display-CRS ceiling stays: tiles need a Web-Mercator display CRS. A non-Mercator *projection*
+        # is now allowed — the drawer fetches a static reprojected RGB for it (DG-18).
         self._require_web_mercator(caller)
-        if getattr(self, "_projection", None) is not None:
-            raise ValueError(
-                f"{caller}() cannot compose with a non-Mercator projection() — Bokeh tiles render in "
-                "Web-Mercator only. Drop the projection to use a tile basemap."
-            )
         # An explicit basemap()/tiles() call supersedes any provider passed to the constructor, so render()'s
         # one-shot hook does not also prepend a second basemap (L2).
         self._tiles_provider = None
