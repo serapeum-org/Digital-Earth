@@ -10,9 +10,7 @@ Lives under ``tests/web/``; needs the web extra.
 
 import time
 
-import geopandas as gpd
 import pytest
-from shapely.geometry import LineString
 
 from digitalearth.web import WebMap
 from digitalearth.web.output.export import (
@@ -27,16 +25,6 @@ from digitalearth.web.output.export import (
 def _need_engine():
     """Skip the module when the web extra is absent."""
     pytest.importorskip("maplibre")
-
-
-@pytest.fixture
-def trajectories():
-    """One trajectory in EPSG:4326 with a per-vertex timestamp array spanning 0..2."""
-    return gpd.GeoDataFrame(
-        {"timestamps": [[0.0, 1.0, 2.0]]},
-        geometry=[LineString([(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)])],
-        crs=4326,
-    )
 
 
 class TestFrameHelpers:

@@ -8,9 +8,7 @@ that assembly; the clock and the driver are exercised elsewhere.
 Lives under ``tests/web/``; needs the web extra.
 """
 
-import geopandas as gpd
 import pytest
-from shapely.geometry import LineString
 
 from digitalearth.web import WebMap
 
@@ -19,16 +17,6 @@ from digitalearth.web import WebMap
 def _need_engine():
     """Skip the module when the web extra is absent."""
     pytest.importorskip("maplibre")
-
-
-@pytest.fixture
-def trajectories():
-    """One trajectory in EPSG:4326 with a per-vertex timestamp array."""
-    return gpd.GeoDataFrame(
-        {"timestamps": [[0.0, 1.0, 2.0]]},
-        geometry=[LineString([(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)])],
-        crs=4326,
-    )
 
 
 KEYFRAMES = [

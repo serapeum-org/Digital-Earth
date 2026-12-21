@@ -8,9 +8,7 @@ embedded animation spec — without a browser (the end-to-end render is the gate
 Lives under ``tests/web/``; needs the web extra.
 """
 
-import geopandas as gpd
 import pytest
-from shapely.geometry import LineString
 
 from digitalearth.web import WebMap
 
@@ -19,16 +17,6 @@ from digitalearth.web import WebMap
 def _need_engine():
     """Skip the module when the web extra is absent."""
     pytest.importorskip("maplibre")
-
-
-@pytest.fixture
-def trajectories():
-    """One trajectory in EPSG:4326 with a per-vertex timestamp array."""
-    return gpd.GeoDataFrame(
-        {"timestamps": [[0.0, 1.0, 2.0]]},
-        geometry=[LineString([(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)])],
-        crs=4326,
-    )
 
 
 KEYFRAMES = [
@@ -80,7 +68,8 @@ class TestAnimatedExport:
         )
         ids_first = set(re.findall(r'id="(digitalearth-map-[0-9a-f]+)"', first))
         ids_second = set(re.findall(r'id="(digitalearth-map-[0-9a-f]+)"', second))
-        assert ids_first and ids_second
+        assert ids_first
+        assert ids_second
         assert not (ids_first & ids_second)
         assert "de-map-animated" not in first  # the fixed id is replaced, not emitted
 

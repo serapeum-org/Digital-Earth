@@ -21,23 +21,6 @@ def _need_engine():
     pytest.importorskip("maplibre")
 
 
-@pytest.fixture
-def trajectories():
-    """Two trajectories in EPSG:4326, each with a per-vertex timestamp array.
-
-    Returns:
-        The GeoDataFrame — two three-vertex paths and a `timestamps` column.
-    """
-    return gpd.GeoDataFrame(
-        {"timestamps": [[0.0, 1.0, 2.0], [0.0, 3.0, 6.0]]},
-        geometry=[
-            LineString([(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)]),
-            LineString([(3.0, 3.0), (4.0, 4.0), (5.0, 5.0)]),
-        ],
-        crs=4326,
-    )
-
-
 def _drawn_layer(web_map):
     """Replay the build queue and return the single deck layer dict the map drew.
 
