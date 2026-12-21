@@ -1168,8 +1168,9 @@ class TestDownloadButton:
 
     def test_data_rejects_a_non_vector_layer(self, m):
         """``what='data'`` with a layer that is neither a FeatureCollection nor a GeoDataFrame is refused."""
+        not_a_layer = object()
         with pytest.raises(ValueError, match="FeatureCollection or GeoDataFrame"):
-            m.download_button(what="data", layer=object())
+            m.download_button(what="data", layer=not_a_layer)
 
     def test_data_callback_serialises_geojson(self, m, point_fc):
         """The data callback returns non-empty GeoJSON bytes."""
