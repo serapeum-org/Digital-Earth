@@ -2306,7 +2306,7 @@ class InteractiveMapBase:
         projected = self._projection is not None
         tree = self._layer_tree
         layers = self.figure_spec.layers
-        for layer_id in list(tree.ids):
+        for layer_id in tree.ids:
             spec = layers.get(layer_id)
             if spec is None or getattr(spec, "kind", None) != "basemap":
                 continue

@@ -14,6 +14,19 @@ gv = pytest.importorskip("geoviews")
 pn = pytest.importorskip("panel")
 
 
+class _StoppableHandle:
+    """A periodic-callback stand-in that records stop() and can be told to raise, as a stopped timer does."""
+
+    def __init__(self, raises: Exception | None = None):
+        self.stopped = False
+        self._raises = raises
+
+    def stop(self) -> None:
+        if self._raises is not None:
+            raise self._raises
+        self.stopped = True
+
+
 def _resolved_style(element) -> dict:
     """Read back the options HoloViews resolved for ``element`` (plot options under style options).
 
@@ -121,6 +134,27 @@ class TestServeAndExport:
     def test_serve_returns_servable(self, m):
         app = m.serve(widgets=("cmap",))
         assert isinstance(app, pn.viewable.Viewable)
+
+    def test_stop_session_handle_stops_and_deregisters(self):
+        """The session-teardown helper stops a periodic handle and drops it from the registry (SonarCloud
+        S3776 extraction)."""
+        from digitalearth.interactive.app.dashboard import _stop_session_handle
+
+        handle = _StoppableHandle()
+        registry = [handle]
+        _stop_session_handle(handle, registry)
+        assert handle.stopped is True
+        assert registry == []
+
+    def test_stop_session_handle_swallows_an_already_stopped_timer(self):
+        """A handle that raises on stop (already stopped / no running loop) is still deregistered, not
+        propagated (SonarCloud S3776 extraction)."""
+        from digitalearth.interactive.app.dashboard import _stop_session_handle
+
+        handle = _StoppableHandle(raises=RuntimeError("no running event loop"))
+        registry = [handle]
+        _stop_session_handle(handle, registry)
+        assert registry == []
 
     def test_serve_plan_models_the_deployment(self, m):
         """`serve_plan` models the session hooks and scaling without launching a server (IN-10 #435).
@@ -1081,12 +1115,14 @@ class TestDashboardTemplateSlots:
             header=[pn.pane.Markdown("hdr")],
             modal=[pn.pane.Markdown("mdl")],
         )
-        assert len(app.header) == 1 and len(app.modal) == 1
+        assert len(app.header) == 1
+        assert len(app.modal) == 1
 
     def test_default_template_leaves_slots_empty(self, m):
         """A plain template call fills neither slot (the default call is unchanged)."""
         app = m.dashboard(template="fast")
-        assert len(app.header) == 0 and len(app.modal) == 0
+        assert len(app.header) == 0
+        assert len(app.modal) == 0
 
 
 class TestDownloadButton:

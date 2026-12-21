@@ -79,6 +79,23 @@ def _controls_named(
 _TILE_TYPES = ("WMTS", "Tiles")
 
 
+def _stop_session_handle(handle: Any, registry: list[Any]) -> None:
+    """Stop one periodic-callback handle and drop it from ``registry``, tolerating an already-stopped timer.
+
+    Pulled out of :meth:`DashboardMixin.serve`'s per-session teardown so the stop/except/deregister steps are
+    not a third level of nesting inside two closures (SonarCloud ``python:S3776``). A handle with no running
+    loop or already stopped raises, which is expected on teardown and swallowed.
+    """
+    stop = getattr(handle, "stop", None)
+    if callable(stop):
+        try:
+            stop()
+        except (ValueError, RuntimeError):  # already stopped / no running loop
+            pass
+    if handle in registry:
+        registry.remove(handle)
+
+
 def _is_existing_basemap(element: Any) -> bool:
     """True for a tile basemap already in an overlay, so the switcher drops it instead of stacking a second.
 
@@ -946,17 +963,7 @@ class DashboardMixin(_MixinBase):
                         session_context: The Panel/Bokeh session context (unused — the handles are captured).
                     """
                     for handle in session_handles:
-                        stop = getattr(handle, "stop", None)
-                        if callable(stop):
-                            try:
-                                stop()
-                            except (
-                                ValueError,
-                                RuntimeError,
-                            ):  # already stopped / no running loop
-                                pass
-                        if handle in self._session_callbacks:
-                            self._session_callbacks.remove(handle)
+                        _stop_session_handle(handle, self._session_callbacks)
 
                 # Without this a disconnecting session leaves its timer running — one leak per session, and
                 # close() is never called on a server. close() stays the belt-and-braces catch-all (IN-10).
@@ -1277,11 +1284,12 @@ class DashboardMixin(_MixinBase):
         from pathlib import Path as _Path
 
         suffix = _Path(filename or "").suffix.lower()
-        route = (
-            kind
-            if kind != "auto"
-            else ("vector" if suffix in _VECTOR_UPLOAD_SUFFIXES else "raster")
-        )
+        if kind != "auto":
+            route = kind
+        elif suffix in _VECTOR_UPLOAD_SUFFIXES:
+            route = "vector"
+        else:
+            route = "raster"
         raw = data.encode() if isinstance(data, str) else bytes(data)
         with tempfile.NamedTemporaryFile(suffix=suffix or None, delete=False) as handle:
             handle.write(raw)
