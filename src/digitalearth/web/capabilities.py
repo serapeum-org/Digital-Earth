@@ -48,6 +48,7 @@ CAPABILITIES = Capabilities(
             "deck_polygons",
             "deck_arc",
             "deck_hexbin",
+            "deck_trips",
             "point_cloud",
             "extrusion",
             # Semantic 3-D city-model surfaces (Polygon Z, from pyramids-citymodels) as a deck.gl

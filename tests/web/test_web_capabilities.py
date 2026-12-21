@@ -74,6 +74,22 @@ def _lines() -> gpd.GeoDataFrame:
     )
 
 
+def _trajectories() -> gpd.GeoDataFrame:
+    """Return two trajectories in EPSG:4326, each with a per-vertex timestamp array.
+
+    Returns:
+        The collection `trips()` is given — two two-vertex paths and a `timestamps` column.
+    """
+    return gpd.GeoDataFrame(
+        {"timestamps": [[0.0, 1.0], [0.0, 2.0]]},
+        geometry=[
+            LineString([(4.0, 52.0), (5.0, 53.0)]),
+            LineString([(5.0, 52.0), (6.0, 53.0)]),
+        ],
+        crs=4326,
+    )
+
+
 def _polygons() -> gpd.GeoDataFrame:
     """Return two polygons in EPSG:4326 with a numeric and a height column.
 
@@ -167,6 +183,8 @@ DESCRIBED_AND_DRAWN = {
     # Origin→destination arcs and hexagon binning on the GPU, composed into the page's one deck overlay.
     "deck_arc": lambda m: m.arcs(_lines()),
     "deck_hexbin": lambda m: m.hexbin(_points()),
+    # Time-stamped trajectories animated on the GPU, composed into the page's one deck overlay.
+    "deck_trips": lambda m: m.trips(_trajectories()),
     # Shaded relief from a raster-DEM tile set, and an external image draped on four corners.
     "hillshade": lambda m: m.hillshade("https://tiles.example.org/dem/{z}/{x}/{y}.png"),
     "image_overlay": lambda m: m.image_overlay(

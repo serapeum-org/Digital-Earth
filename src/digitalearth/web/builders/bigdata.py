@@ -291,6 +291,51 @@ def draw_deck_aggregate(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     )
 
 
+def draw_deck_trips(web_map: Any, data: Any, layer: LayerSpec) -> Any:
+    """Build the deck.gl ``TripsLayer`` a `trips` layer describes.
+
+    Each line's vertices become one trajectory's ``path``, paired with the per-vertex times read off the named
+    timestamp column. The template the builder recorded carries the colour, width, ``trailLength`` and the
+    ``currentTime`` baseline, plus the ``@@=`` accessors (``path``/``timestamps``); this fills the ``data`` with
+    one ``{"path": [[lon, lat], ...], "timestamps": [t, ...]}`` row per line, read off the placed geometry.
+
+    Args:
+        web_map: The map being drawn, whose display CRS the geometry is placed in.
+        data: The layer's source — the placed frame, or what the figure's reference opened to.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.web.render.renderer.DrawnLayer` on the deck route.
+
+    Raises:
+        ValueError: when a trajectory's timestamp array does not match its vertex count — naming the layer,
+            so a mis-built figure fails loudly rather than drawing a trail deck.gl cannot animate.
+    """
+    from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
+
+    _require_layer_api()
+    props = required_props(layer, "deck", "timestamps")
+    template = props["deck"]
+    ts_col = props["timestamps"]
+    placed = placed_features(web_map, data, layer)
+    rows = []
+    for _, row in placed.iterrows():
+        path = [[float(coord[0]), float(coord[1])] for coord in row.geometry.coords]
+        times = [float(t) for t in row[ts_col]]
+        if len(times) != len(path):
+            raise ValueError(
+                f"trips layer {layer.id!r}: a trajectory has {len(path)} vertices but "
+                f"{len(times)} timestamp(s); each vertex needs exactly one timestamp"
+            )
+        rows.append({"path": path, "timestamps": times})
+    return DrawnLayer(
+        source_id=None,
+        source_spec=None,
+        layer={**template, "id": layer.id, "data": rows},
+        route=DECK_ROUTE,
+    )
+
+
 class BigDataMixin(_MixinBase):
     """Heatmap / cluster / deck.gl builders for :class:`~digitalearth.web.map.WebMap`.
 
@@ -867,6 +912,92 @@ class BigDataMixin(_MixinBase):
             source=features,
             placed=gdf,
             symbology=Symbology(props={"deck": template, "weight": weight}),
+        )
+        return self
+
+    def trips(
+        self,
+        features: Any,
+        *,
+        timestamps: str = "timestamps",
+        trail_length: float = 180.0,
+        width: float = 2.0,
+        color: Sequence[int] = (253, 128, 93),
+        loop: bool = True,
+        duration: float | None = None,
+        fps: float | None = None,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Draw time-stamped trajectories on the GPU as an animated deck.gl ``TripsLayer``.
+
+        Each line feature becomes one trajectory whose head sweeps along its vertices over time, leaving a
+        fading trail of length `trail_length` — the standard view for movement (vehicles, vessels, migration,
+        storm tracks). Every vertex needs a timestamp: the `timestamps` column holds, per row, a sequence of
+        times (one per vertex, in the same order as the line's coordinates). The animation — a `currentTime`
+        clock that loops over the trajectories' time span — plays in a saved page (the export runtime drives it)
+        and in the live widget (a Python frame driver pushes it); the layer renders statically at the start of
+        the span until the clock runs. Like the other deck builders it owns a description and a queue slot, so
+        it is addressable by id and round-trips through the figure; :func:`draw_deck_trips` rebuilds the layer.
+
+        Args:
+            features: A line ``FeatureCollection`` / GeoDataFrame (or a path/URL to one), each geometry a
+                trajectory ``LineString``, plus the `timestamps` column.
+            timestamps: The column holding each trajectory's per-vertex time sequence (one value per vertex).
+            trail_length: How long (in the timestamps' own units) the fading trail behind the head lasts.
+            width: Trail stroke width in pixels.
+            color: RGB trail colour (0-255 per channel).
+            loop: Whether the `currentTime` clock restarts at the span's start after reaching its end.
+            duration: The animation loop length in the timestamps' units; ``None`` uses the trajectories' own
+                time span (its latest timestamp).
+            fps: Frames per second for the **live** widget's Python-driven playback; ``None`` uses the tier's
+                default animation rate. The saved page animates per browser frame and ignores this.
+            name: The layer id; ``None`` numbers it ``trips-1``, ``trips-2``, …
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            ValueError: when the `timestamps` column is not present in `features`.
+        """
+        _require_layer_api()
+        gdf = self._display_gdf(features, method="trips")
+        if timestamps not in gdf.columns:
+            raise ValueError(
+                f"trips() needs a {timestamps!r} column holding each trajectory's per-vertex timestamps; "
+                f"the data has columns {sorted(map(str, gdf.columns))}"
+            )
+        template = {
+            DECK_TYPE_KEY: "TripsLayer",
+            "getPath": "@@=path",
+            "getTimestamps": "@@=timestamps",
+            "getColor": list(color),
+            "getWidth": float(width),
+            "widthUnits": "pixels",
+            "trailLength": float(trail_length),
+            "currentTime": 0.0,
+        }
+        animation = {
+            "loop": bool(loop),
+            "duration": None if duration is None else float(duration),
+            "fps": None if fps is None else float(fps),
+        }
+        layer_id = self._layer_id("trips", name)
+        self._index_layer(
+            layer_id,
+            name,
+            kind="deck_trips",
+            visible=visible,
+            source=features,
+            placed=gdf,
+            symbology=Symbology(
+                props={
+                    "deck": template,
+                    "timestamps": timestamps,
+                    "animation": animation,
+                }
+            ),
         )
         return self
 
