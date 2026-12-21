@@ -513,7 +513,7 @@ class TestOffLimbDraw:
                 "Too many points (438 out of 441) failed to transform, unable to compute output bounds."
             )
 
-        monkeypatch.setattr(type(regional), "to_crs", _partial)
+        monkeypatch.setattr(type(regional.spatial), "to_crs", _partial)
         m = Map(
             crs=projections.orthographic(lon=-175, lat=15), globe=True, figsize=(4, 4)
         )

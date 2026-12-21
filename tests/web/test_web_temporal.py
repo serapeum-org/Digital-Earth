@@ -346,7 +346,7 @@ class TestTimeSliderRejectsUnsupportedInput:
         )
         warps = []
         monkeypatch.setattr(
-            type(dataset), "to_crs", lambda self, *a, **k: warps.append(a)
+            type(dataset.spatial), "to_crs", lambda self, *a, **k: warps.append(a)
         )
         webMap = WebMap()
         with pytest.raises(TypeError):

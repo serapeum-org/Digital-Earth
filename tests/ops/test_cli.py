@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from pyramids.feature import FeatureCollection
 
+from digitalearth.base.engines import supports
 from digitalearth.ops.batch import load_input
 from digitalearth.ops.cli import (
     _load,
@@ -76,7 +77,7 @@ class TestLoad:
         src = tmp_path / "r.tif"
         dataset.io.to_file(str(src))
         loaded = _load(str(src))
-        assert hasattr(loaded, "read_array"), (
+        assert supports(loaded, "read_array"), (
             "a raster should load as a Dataset-like object"
         )
 

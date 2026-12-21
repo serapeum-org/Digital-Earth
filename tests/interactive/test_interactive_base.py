@@ -139,7 +139,7 @@ class TestDisplaySource:
                 "to_crs must not be called when data is already in the display CRS"
             )
 
-        monkeypatch.setattr(type(dataset), "to_crs", _boom)
+        monkeypatch.setattr(type(dataset.spatial), "to_crs", _boom)
         src = m._to_display_source(dataset)
         assert src.crs == dataset.epsg
 
