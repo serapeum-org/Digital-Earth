@@ -59,6 +59,47 @@ _TILE_TEMPLATE_MARK = "{z}"
 #: `easeTo`/`flyTo` default, so an unspecified leg moves at the library's native pace.
 _DEFAULT_TOUR_DURATION_MS = 2000.0
 
+
+def _normalise_tour_keyframe(index: int, keyframe: Any) -> dict[str, Any]:
+    """Validate and normalise one `tour()` keyframe (see :meth:`ThreeDMixin._normalise_tour`).
+
+    Args:
+        index: The keyframe's position, named in any error so a mis-built tour points at the offending leg.
+        keyframe: The caller's keyframe — a mapping of camera fields plus an optional ``duration`` (ms).
+
+    Returns:
+        The normalised keyframe: camera fields as floats (``center`` as a two-float list) and a ``duration``
+        float defaulting to :data:`_DEFAULT_TOUR_DURATION_MS`.
+
+    Raises:
+        ValueError: when the keyframe is not a mapping, its ``center`` is not a ``[lon, lat]`` pair, or it sets
+            no camera field.
+    """
+    if not isinstance(keyframe, Mapping):
+        raise ValueError(
+            f"tour() keyframe {index} must be a mapping of camera fields; got {type(keyframe).__name__}"
+        )
+    frame: dict[str, Any] = {}
+    center = keyframe.get("center")
+    if center is not None:
+        pair = list(center)
+        if len(pair) != 2:
+            raise ValueError(
+                f"tour() keyframe {index} center must be a [lon, lat] pair; got {center!r}"
+            )
+        frame["center"] = [float(pair[0]), float(pair[1])]
+    for key in ("zoom", "pitch", "bearing"):
+        if keyframe.get(key) is not None:
+            frame[key] = float(keyframe[key])
+    if not frame:
+        raise ValueError(
+            f"tour() keyframe {index} sets no camera field — give at least one of "
+            "center / zoom / pitch / bearing"
+        )
+    frame["duration"] = float(keyframe.get("duration", _DEFAULT_TOUR_DURATION_MS))
+    return frame
+
+
 #: deck.gl RGBA (0-255) a building surface takes when the caller names no colour and the model carries no
 #: `surface_type` — a warm neutral, the web counterpart of the 3-D tier's untextured fill.
 BUILDINGS_COLOR = (200, 180, 150, 255)
@@ -934,34 +975,9 @@ class ThreeDMixin(_MixinBase):
             raise ValueError(
                 "tour() needs at least one keyframe; got an empty sequence"
             )
-        out: list[dict[str, Any]] = []
-        for i, keyframe in enumerate(frames):
-            if not isinstance(keyframe, Mapping):
-                raise ValueError(
-                    f"tour() keyframe {i} must be a mapping of camera fields; got {type(keyframe).__name__}"
-                )
-            frame: dict[str, Any] = {}
-            center = keyframe.get("center")
-            if center is not None:
-                pair = list(center)
-                if len(pair) != 2:
-                    raise ValueError(
-                        f"tour() keyframe {i} center must be a [lon, lat] pair; got {center!r}"
-                    )
-                frame["center"] = [float(pair[0]), float(pair[1])]
-            for key in ("zoom", "pitch", "bearing"):
-                if keyframe.get(key) is not None:
-                    frame[key] = float(keyframe[key])
-            if not frame:
-                raise ValueError(
-                    f"tour() keyframe {i} sets no camera field — give at least one of "
-                    "center / zoom / pitch / bearing"
-                )
-            frame["duration"] = float(
-                keyframe.get("duration", _DEFAULT_TOUR_DURATION_MS)
-            )
-            out.append(frame)
-        return out
+        return [
+            _normalise_tour_keyframe(i, keyframe) for i, keyframe in enumerate(frames)
+        ]
 
     def tour(self, keyframes: Any, *, loop: bool = False) -> Self:
         """Record a scripted camera fly-through the saved page and live widget play as a guided tour.

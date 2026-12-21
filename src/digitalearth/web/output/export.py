@@ -206,6 +206,33 @@ def _set_layer_current_time(layers: list[dict], layer_id: str, current: float) -
             layer["currentTime"] = current
 
 
+def _advance_trips_frame(
+    layers: list[dict], trips: list[dict], ranges: dict, frame: int, fps: float
+) -> None:
+    """Set each trips layer's ``currentTime`` for frame ``frame`` (mutating ``layers`` in place).
+
+    Each layer's time is its span start plus the frame's phase across its span (the per-call `duration`, or the
+    timestamps' own span). A layer whose span is unknown (no timestamps) is skipped.
+
+    Args:
+        layers: The deck.gl layer specs (mutated in place).
+        trips: The trips entries from the animation spec (``layerId`` / ``duration`` / ``loop``).
+        ranges: Each trips `layerId` mapped to its ``(min, max)`` timestamp span (or ``None``).
+        frame: The zero-based frame index.
+        fps: Frames per second being pushed.
+    """
+    for cfg in trips:
+        span_range = ranges.get(cfg["layerId"])
+        if span_range is None:
+            continue
+        start, end = span_range
+        span = cfg["duration"] if cfg["duration"] is not None else end - start
+        if span <= 0:
+            span = 1.0
+        current = start + _trip_phase(frame, fps, cfg["loop"]) * span
+        _set_layer_current_time(layers, cfg["layerId"], current)
+
+
 def _camera_easeto_calls(camera: dict, fps: float) -> dict[int, list[dict]]:
     """Schedule the camera tour's ``easeTo`` options by the frame index they should be pushed at.
 
@@ -352,18 +379,7 @@ class ExportMixin(_MixinBase):
         frames = max(1, int(round(seconds * fps)))
         for i in range(frames):
             if trips and layers:
-                for cfg in trips:
-                    span_range = ranges.get(cfg["layerId"])
-                    if span_range is None:
-                        continue
-                    start, end = span_range
-                    span = (
-                        cfg["duration"] if cfg["duration"] is not None else end - start
-                    )
-                    if span <= 0:
-                        span = 1.0
-                    current = start + _trip_phase(i, fps, cfg["loop"]) * span
-                    _set_layer_current_time(layers, cfg["layerId"], current)
+                _advance_trips_frame(layers, trips, ranges, i, fps)
                 widget.add_deck_layers(layers)
             for options in camera_calls.get(i, []):
                 widget.add_call("easeTo", options)
