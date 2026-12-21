@@ -268,41 +268,62 @@
     addMarker: "markers",
   };
 
-  // Refuse any deck.gl `@@` accessor, at any depth — a string value beginning with `@@` (e.g.
-  // `"@@=properties.v"`) or an object key beginning with `@@` (e.g. `{"@@function": …}`). Because the
-  // layers are built directly (not through deck's JSONConverter), such an accessor would be copied
-  // through and silently mis-render, so it is refused loudly instead. The GeoJSON `data` is not
-  // scanned — it is feature data, not deck config, and a property value that happens to start with
-  // `@@` is not an accessor.
-  function refuseDeckAccessors(value) {
+  // Turn a deck.gl `@@=<path>` accessor string into the per-row function deck expects. The tier emits only
+  // the simple field-path form — `@@=source`, `@@=position`, `@@=properties.v` — never a deck *expression*
+  // (operators, calls). So `@@=<path>` becomes `row => row.<path>` (walking dotted segments), and anything
+  // after `@@=` that is not a plain field path is refused loudly rather than mis-evaluated. This is what lets
+  // the row-array layers (ArcLayer, HexagonLayer, TripsLayer) render in a saved page — the live widget gets
+  // the same accessors resolved by py-maplibregl's own deck JSON converter, which this lean runtime lacks.
+  const _ACCESSOR_PATH = /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/;
+
+  function makeAccessor(expr) {
+    if (!_ACCESSOR_PATH.test(expr)) {
+      throw new Error("de_maplibre: deck.gl accessor expression not supported: @@=" + expr);
+    }
+    const parts = expr.split(".");
+    return function (row) {
+      let value = row;
+      for (let i = 0; i < parts.length; i++) {
+        if (value == null) return undefined;
+        value = value[parts[i]];
+      }
+      return value;
+    };
+  }
+
+  // Resolve a deck.gl prop value: a `@@=<path>` string becomes an accessor function; a string beginning with
+  // `@@` in any *other* form (e.g. `"@@#1"`), or an object *key* beginning with `@@` (e.g. `{"@@function": …}`),
+  // is refused — those are deck closures/references this runtime does not evaluate. Plain values (numbers,
+  // colour arrays, nested option objects) pass through, resolved recursively. The GeoJSON/row `data` is never
+  // passed here — it is feature data, not deck config.
+  function resolveDeckAccessors(value) {
     if (typeof value === "string") {
+      if (value.indexOf("@@=") === 0) return makeAccessor(value.slice(3));
       if (value.indexOf("@@") === 0) {
         throw new Error("de_maplibre: deck.gl accessor expression not supported: " + value);
       }
-      return;
+      return value;
     }
-    if (Array.isArray(value)) {
-      for (const item of value) refuseDeckAccessors(item);
-      return;
-    }
+    if (Array.isArray(value)) return value.map(resolveDeckAccessors);
     if (value && typeof value === "object") {
+      const out = {};
       for (const key in value) {
         if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
         if (key.indexOf("@@") === 0) {
           throw new Error("de_maplibre: deck.gl accessor key not supported: " + key);
         }
-        refuseDeckAccessors(value[key]);
+        out[key] = resolveDeckAccessors(value[key]);
       }
+      return out;
     }
+    return value;
   }
 
-  // deck.gl layers are serialized in deck's `@@type` JSON. The tier's specs use only plain values —
-  // the accessors (getFillColor, getPointRadius, …) are constants, never `@@function`/`@@=` closures —
-  // so each layer is built directly from its class in the deck.gl standalone bundle (which ships the
-  // layers and `MapboxOverlay` but not the separate `@deck.gl/json` converter). A `MapboxOverlay`
-  // draws the layers over the map; the overlay is kept on the map so a later `setDeckLayers` can swap
-  // them. Any `@@` accessor (at any depth, outside the GeoJSON data) is refused rather than passed
-  // through — see `refuseDeckAccessors`.
+  // deck.gl layers are serialized in deck's `@@type` JSON. Each layer is built directly from its class in the
+  // deck.gl standalone bundle (which ships the layers and `MapboxOverlay` but not the separate `@deck.gl/json`
+  // converter), with every `@@=<path>` prop resolved to an accessor function (see `resolveDeckAccessors`). A
+  // `MapboxOverlay` draws the layers over the map; the overlay is kept on the map so a later `setDeckLayers`
+  // (and the animation clock) can swap them.
   function deckLayersFrom(specs) {
     const deck = global.deck;
     return (specs || []).map(function (spec) {
@@ -316,8 +337,9 @@
         // trigger the prototype setter (pollution) rather than set a plain key. Not reachable from
         // the tier's own serialization, but a cheap guard against a hand-crafted spec.
         if (key === "@@type" || key === "__proto__") continue;
-        if (key !== "data") refuseDeckAccessors(spec[key]);
-        props[key] = spec[key];
+        // `data` is the row/feature array — feature data, not deck config — so it is never scanned for
+        // accessors; every other prop is resolved (a `@@=` becomes a function, a bad `@@` is refused).
+        props[key] = key === "data" ? spec[key] : resolveDeckAccessors(spec[key]);
       }
       return new Layer(props);
     });
@@ -353,9 +375,12 @@
       return;
     }
     if (name === "addDeckOverlay") {
+      // Keep the raw layer specs on the map: the animation clock mutates a trips layer's `currentTime` on
+      // each spec and rebuilds the overlay from them (see `DE.startAnimation`).
+      map._deckSpecs = args[0] || [];
       const overlay = new global.deck.MapboxOverlay({
         interleaved: false,
-        layers: deckLayersFrom(args[0]),
+        layers: deckLayersFrom(map._deckSpecs),
       });
       map.addControl(overlay);
       map._deOverlay = overlay;
@@ -367,7 +392,8 @@
           "de_maplibre: setDeckLayers with no deck overlay on the map (addDeckOverlay must come first)"
         );
       }
-      map._deOverlay.setProps({ layers: deckLayersFrom(args[0]) });
+      map._deckSpecs = args[0] || [];
+      map._deOverlay.setProps({ layers: deckLayersFrom(map._deckSpecs) });
       return;
     }
     if (name === "addMapboxDraw") {
@@ -401,6 +427,100 @@
   function replay(map, calls) {
     for (const call of calls || []) applyCall(map, call);
   }
+
+  /* ----------------------------------------------------------------- animation */
+
+  // One full trips loop plays over this many real milliseconds, whatever the trajectories' own time units —
+  // so a saved page animates at a predictable, legible pace regardless of whether timestamps are seconds,
+  // minutes or epoch values. (The live widget's Python driver paces itself from the builder's `fps` instead.)
+  const TRIPS_LOOP_WALL_MS = 10000;
+
+  // The [min, max] of every timestamp across a trips layer's rows, or null when the layer/its times are absent.
+  // The loop needs the span to sweep `currentTime` across it; a null span means there is nothing to animate.
+  function tripsTimeRange(specs, layerId) {
+    let min = Infinity;
+    let max = -Infinity;
+    (specs || []).forEach(function (spec) {
+      if (spec.id !== layerId) return;
+      (spec.data || []).forEach(function (row) {
+        (row.timestamps || []).forEach(function (t) {
+          if (t < min) min = t;
+          if (t > max) max = t;
+        });
+      });
+    });
+    return isFinite(min) && isFinite(max) ? [min, max] : null;
+  }
+
+  function setSpecCurrentTime(specs, layerId, current) {
+    (specs || []).forEach(function (spec) {
+      if (spec.id === layerId) spec.currentTime = current;
+    });
+  }
+
+  // Advance each trips layer's `currentTime` every frame and rebuild the overlay from the mutated specs. A
+  // looping layer sweeps its span forever; a non-looping one sweeps once and holds at the end.
+  function startTripsClock(map, trips) {
+    const clocks = [];
+    trips.forEach(function (t) {
+      const range = tripsTimeRange(map._deckSpecs, t.layerId);
+      if (!range) return;
+      let span = t.duration != null ? t.duration : range[1] - range[0];
+      if (!(span > 0)) span = 1;
+      clocks.push({ layerId: t.layerId, start: range[0], span: span, loop: t.loop !== false });
+    });
+    if (!clocks.length || !map._deOverlay) return;
+    let t0 = null;
+    function frame(now) {
+      if (t0 === null) t0 = now;
+      const elapsed = now - t0;
+      clocks.forEach(function (c) {
+        let phase = (elapsed % TRIPS_LOOP_WALL_MS) / TRIPS_LOOP_WALL_MS;
+        if (!c.loop) phase = Math.min(elapsed / TRIPS_LOOP_WALL_MS, 1);
+        setSpecCurrentTime(map._deckSpecs, c.layerId, c.start + phase * c.span);
+      });
+      map._deOverlay.setProps({ layers: deckLayersFrom(map._deckSpecs) });
+      map._deTripsRAF = global.requestAnimationFrame(frame);
+    }
+    map._deTripsRAF = global.requestAnimationFrame(frame);
+  }
+
+  // Ease the camera through the tour's keyframes in order, each over its own `duration`. The map already
+  // opened at keyframe 0 (a queued `jumpTo`), so the tour eases from there to keyframe 1, 2, … — and, when
+  // the tour loops, back to 0 and on again. Each leg is chained on `moveend`, so one finishes before the next.
+  function startCameraTour(map, tour) {
+    const frames = (tour && tour.keyframes) || [];
+    if (frames.length < 2 && !(tour && tour.loop && frames.length)) return;
+    let i = 1 % frames.length;
+    function leg() {
+      const kf = frames[i];
+      const opts = { duration: kf.duration != null ? kf.duration : 2000 };
+      if (kf.center != null) opts.center = kf.center;
+      if (kf.zoom != null) opts.zoom = kf.zoom;
+      if (kf.pitch != null) opts.pitch = kf.pitch;
+      if (kf.bearing != null) opts.bearing = kf.bearing;
+      map.once("moveend", function () {
+        const next = i + 1;
+        if (next < frames.length) {
+          i = next;
+          leg();
+        } else if (tour.loop) {
+          i = 0;
+          leg();
+        }
+      });
+      map.easeTo(opts);
+    }
+    leg();
+  }
+
+  // Start a page's animation from the spec the export embedded: `{trips: [...], camera: {...}}`. Both are
+  // optional — a page may animate only a camera tour, only trips, or both. Safe to call with a null spec.
+  DE.startAnimation = function (map, spec) {
+    if (!spec) return;
+    if (spec.camera) startCameraTour(map, spec.camera);
+    if (spec.trips && spec.trips.length) startTripsClock(map, spec.trips);
+  };
 
   /* --------------------------------------------------------------- map building */
 

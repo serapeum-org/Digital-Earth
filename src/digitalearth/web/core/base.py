@@ -3486,6 +3486,27 @@ class WebMapBase:
             return None
         return {"trips": trips, "camera": camera}
 
+    def _animated_html(self, widget: Any, spec: dict, *, title: str) -> str:
+        """Render the standalone animated page for ``widget`` carrying this map's animation ``spec``.
+
+        Routes a saved single map through the tier's own ``de_maplibre.js`` runtime (via
+        :meth:`~digitalearth.web.output.htmldoc.HtmlDocument.animated`) rather than py-maplibregl's sealed
+        ``to_html``, because only our runtime hosts the ``requestAnimationFrame`` clock the trips/camera
+        animation needs. Used by both :meth:`save` and
+        :meth:`~digitalearth.web.output.export.ExportMixin.to_html` when :meth:`_animation_spec` is not ``None``.
+
+        Args:
+            widget: The built map widget, whose ``to_dict()`` state the page replays.
+            spec: The animation spec from :meth:`_animation_spec` (never ``None`` on this path).
+            title: The document ``<title>``.
+
+        Returns:
+            The standalone HTML document as a string.
+        """
+        from digitalearth.web.output.htmldoc import HtmlDocument
+
+        return HtmlDocument.animated(widget.to_dict(), spec).render(title=title)
+
     def _apply_layer(
         self,
         widget: Any,
@@ -3962,7 +3983,13 @@ class WebMapBase:
         # A tiled raster addresses its tiles relative to the page, so the build is told where the page lands —
         # a page saved into another directory than the one the pyramid was written in still points at it (#628).
         widget = self._build_map_widget(base_dir=str(out.parent))
-        html = widget.to_html(title=title, **kwargs)
+        # An animated map (a trips layer or a camera tour) is written through the tier's own runtime, which
+        # hosts the animation clock; a plain map keeps py-maplibregl's own to_html.
+        spec = self._animation_spec()
+        if spec is not None:
+            html = self._animated_html(widget, spec, title=title)
+        else:
+            html = widget.to_html(title=title, **kwargs)
         if offline:
             html = self._inline_offline_assets(html)
         out.write_text(html, encoding="utf-8")

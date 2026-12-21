@@ -277,6 +277,50 @@ class HtmlDocument:
             needs_draw=True,
         )
 
+    @classmethod
+    def animated(
+        cls,
+        main: dict,
+        spec: dict,
+        *,
+        height: int = 600,
+    ) -> HtmlDocument:
+        """Build the document for an animated single map — trips playback and/or a scripted camera tour.
+
+        The map is built into one container; once the style has loaded and the calls have replayed, the
+        runtime's ``DE.startAnimation`` drives the embedded ``spec``: the ``requestAnimationFrame`` trips clock
+        (sweeping each ``deck_trips`` layer's ``currentTime``) and/or the camera tour (easing through its
+        keyframes). Unlike the cross-map features (swipe / minimap / measure) the animation lives entirely in
+        ``de_maplibre.js``, so this page needs no ``de_features.js``; deck.gl is loaded on demand when the map
+        records a deck overlay, as for any page.
+
+        Args:
+            main: The map's ``to_dict()`` state (``{mapOptions, calls}``).
+            spec: The animation spec from
+                :meth:`~digitalearth.web.core.base.WebMapBase._animation_spec` —
+                ``{"trips": [...], "camera": {...} | None}``.
+            height: The map height in CSS pixels.
+
+        Returns:
+            The :class:`HtmlDocument` for the animated page.
+        """
+        wrap, main_id = "de-animated-wrap", "de-map-animated"
+        body = (
+            f'<div id="{wrap}" class="de-animated-wrap" style="height:{int(height)}px">'
+            f'<div id="{main_id}" style="width:100%;height:100%"></div>'
+            f"</div>"
+        )
+        bootstrap = (
+            f'window.DE.buildMap("{main_id}",{_embed_json(main)},function(m){{'
+            f"window.DE.startAnimation(m,{_embed_json(spec)});}});"
+        )
+        return cls(
+            panels=(MapPanel(main_id, main),),
+            body_html=body,
+            bootstrap_js=bootstrap,
+            feature_js=False,
+        )
+
     def _panels_record(self, *names: str) -> bool:
         """Return ``True`` if any panel's serialized ``calls`` records one of ``names``.
 

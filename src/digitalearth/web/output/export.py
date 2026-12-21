@@ -196,7 +196,14 @@ class ExportMixin(_MixinBase):
         """
         # to_html has no page location on disk, so it assumes the page opens from the working directory and
         # expresses a tiled reference relative to it — never an absolute machine path (#628, review M1).
-        html = self._build_map_widget(base_dir=".").to_html(title=title, **kwargs)
+        widget = self._build_map_widget(base_dir=".")
+        # An animated map goes through the tier's own runtime (which hosts the animation clock); a plain map
+        # keeps py-maplibregl's own to_html so the non-animated path is unchanged.
+        spec = self._animation_spec()
+        if spec is not None:
+            html = self._animated_html(widget, spec, title=title)
+        else:
+            html = widget.to_html(title=title, **kwargs)
         return self._inline_offline_assets(html) if offline else html
 
     @staticmethod
