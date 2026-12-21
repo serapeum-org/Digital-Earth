@@ -184,6 +184,45 @@ def _graduated_scale(classified: dict, scheme: Any) -> Scale:
     return Scale(domain.vmin, domain.vmax, scheme=scheme, breaks=tuple(edges))
 
 
+#: The ``geoviews.operation.resample_geometry`` parameters DG-3 exposes, keyed exactly as geoviews names them.
+_RESAMPLE_OPTIONS = (
+    "tolerance_factor",
+    "display_threshold",
+    "preserve_topology",
+    "zoom_levels",
+)
+
+
+def _resample_props(resample: bool, options: dict | None) -> dict:
+    """Return the spec props a viewport-resampled vector layer records, or ``{}`` when off (DG-3).
+
+    Args:
+        resample: Whether the layer re-simplifies its geometry to the viewport on pan/zoom.
+        options: Overrides for :data:`_RESAMPLE_OPTIONS`; ``None`` keeps geoviews' own defaults.
+
+    Returns:
+        ``{}`` when ``resample`` is false, else ``{"resample": True, "resample_options": {...}}`` holding only
+        recognised keys — all JSON scalars, so the layer round-trips through ``Symbology.to_dict``.
+
+    Raises:
+        ValueError: when ``options`` names a key outside :data:`_RESAMPLE_OPTIONS`, or ``options`` is given
+            while ``resample`` is false (a dropped request, refused rather than silently ignored).
+    """
+    if not resample:
+        if options:
+            raise ValueError(
+                "resample_options= was given but resample=False; set resample=True or drop the options"
+            )
+        return {}
+    options = dict(options or {})
+    unknown = sorted(set(options) - set(_RESAMPLE_OPTIONS))
+    if unknown:
+        raise ValueError(
+            f"unknown resample option(s) {unknown}; choose from {list(_RESAMPLE_OPTIONS)}"
+        )
+    return {"resample": True, "resample_options": options}
+
+
 def _vector_symbology(
     hv_type: str,
     vdims: Any,
@@ -192,6 +231,7 @@ def _vector_symbology(
     opts: dict | None = None,
     asked: tuple[str, ...] = (),
     color: Encoding | None = None,
+    resample: dict | None = None,
 ) -> Symbology:
     """Return the description a vector layer is drawn from.
 
@@ -232,6 +272,7 @@ def _vector_symbology(
             "labels": dict(labels) if labels else None,
             "opts": dict(opts or {}),
             **asked_record(asked),
+            **(resample or {}),
         },
     )
 
@@ -289,6 +330,17 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # builder applied before the two were split (the description carries the first, the map the second).
     common = dict(props.get("common") or {})
     common.update(dict(props.get("opts") or {}))
+    # Viewport-aware decluttering (DG-3): re-simplify the geometry to the current RangeXY on pan/zoom, keeping
+    # it as vector geometry so hover/selection survive — unlike datashade, which rasterizes to pixels.
+    # geoviews' operation builds the DynamicMap + RangeXY itself (dynamic=True, its default); _styled then
+    # applies to that DynamicMap. Only ever dynamic=True — resample_geometry(dynamic=False) is broken at
+    # geoviews 1.15.1 / shapely 2.1.2, so this is a live-server feature (documented on the builders).
+    if props.get("resample"):
+        from geoviews.operation import resample_geometry
+
+        element = resample_geometry(
+            element, **dict(props.get("resample_options") or {})
+        )
     element = interactive_map._styled(
         element, common=common or None, bokeh={"tools": ["hover"]}
     )
@@ -913,6 +965,8 @@ class VectorMixin(_MixinBase):
         cmap: str = "viridis",
         width: float | None = None,
         opacity: float | None = None,
+        resample: bool = False,
+        resample_options: dict | None = None,
         name: str | None = None,
         visible: bool = True,
         **opts: Any,
@@ -939,6 +993,12 @@ class VectorMixin(_MixinBase):
                 :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use (#332);
                 HoloViews reads it as ``alpha`` through :func:`apply_opacity`. ``None`` (default) hands the
                 engine no opacity at all.
+            resample: Re-simplify the geometry to the current viewport on pan/zoom (DG-3), via geoviews'
+                ``resample_geometry`` — it stays **vector** geometry, so hover/selection survive (unlike
+                datashade, which rasterizes to pixels). ``False`` (default) draws the full geometry. This is a
+                **live-server** feature: the re-simplification runs under a Bokeh server, not in static HTML.
+            resample_options: Overrides for the resampler — ``tolerance_factor``, ``display_threshold``,
+                ``preserve_topology``, ``zoom_levels``; ignored (and refused) unless ``resample=True``.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from the kind, and a name already on the map is suffixed
                 ``-2``, ``-3``, … (#321).
@@ -1028,6 +1088,7 @@ class VectorMixin(_MixinBase):
                 described_opts,
                 (),
                 colour,
+                resample=_resample_props(resample, resample_options),
             ),
         )
 
@@ -1141,6 +1202,8 @@ class VectorMixin(_MixinBase):
         opacity: float | None = None,
         rasterize: Any = "auto",
         big_data_threshold: int | None = None,
+        resample: bool = False,
+        resample_options: dict | None = None,
         name: str | None = None,
         visible: bool = True,
         **opts: Any,
@@ -1181,6 +1244,12 @@ class VectorMixin(_MixinBase):
             big_data_threshold: Row count above which ``"auto"`` switches to Datashader; ``None``
                 (default) uses the map's ``big_data_threshold`` attribute (#250). Counted off ``features``
                 as given, so a path is measured as a string rather than as rows — see the note below.
+            resample: Re-simplify the polygons to the viewport on pan/zoom (DG-3), via geoviews'
+                ``resample_geometry`` — keeping **vector** geometry so hover/selection survive (unlike
+                datashade). ``resample=True`` forces the raw-glyph path and drops a datashade request with a
+                warning. A **live-server** feature (the simplification runs under a Bokeh server).
+            resample_options: Overrides for the resampler — ``tolerance_factor``, ``display_threshold``,
+                ``preserve_topology``, ``zoom_levels``; refused unless ``resample=True``.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from the kind, and a name already on the map is suffixed
                 ``-2``, ``-3``, … (#321).
@@ -1233,6 +1302,22 @@ class VectorMixin(_MixinBase):
         """
         self._require_vector(features, "polygons")
         apply_opacity(opacity, opts)
+        resample_props = _resample_props(resample, resample_options)
+        # resample keeps the geometry (for viewport decluttering with live hover); datashade rasterizes it to
+        # pixels. They are alternatives — a resampled layer forces the raw-glyph path, dropping a datashade
+        # request with a warning rather than silently (DG-3).
+        if resample_props and rasterize is not False:
+            if rasterize is True or big_data_threshold is not None:
+                warnings.warn(
+                    "InteractiveMap.polygons(): resample= keeps vector geometry and cannot also datashade; "
+                    f"rasterize={rasterize!r} is ignored. Drop resample= to datashade instead.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            rasterize = False
+            # resample already dropped the datashade request; clear the threshold too so the classified
+            # (scheme=) path below does not re-warn about the same dropped keyword (review R2-L1).
+            big_data_threshold = None
         # A classified polygon layer is a choropleth, cut by the very classifier `choropleth` uses (#331).
         # The whole scheme path lives in its own method so this builder stays a thin dispatch.
         if scheme is not None:
@@ -1244,6 +1329,7 @@ class VectorMixin(_MixinBase):
                 cmap=cmap,
                 rasterize=rasterize,
                 big_data_threshold=big_data_threshold,
+                resample=resample_props,
                 name=name,
                 visible=visible,
                 **opts,
@@ -1258,6 +1344,7 @@ class VectorMixin(_MixinBase):
             cmap=cmap,
             rasterize=rasterize,
             threshold=threshold,
+            resample=resample_props,
             name=name,
             visible=visible,
             **opts,
@@ -1273,6 +1360,7 @@ class VectorMixin(_MixinBase):
         cmap: str,
         rasterize: Any,
         big_data_threshold: int | None,
+        resample: dict | None = None,
         name: str | None,
         visible: bool,
         **opts: Any,
@@ -1345,7 +1433,13 @@ class VectorMixin(_MixinBase):
             )
         if isinstance(scheme, str) and scheme.lower() == "categorical":
             return self._categorical_polygons(
-                features, column, cmap=cmap, name=name, visible=visible, **opts
+                features,
+                column,
+                cmap=cmap,
+                resample=resample,
+                name=name,
+                visible=visible,
+                **opts,
             )
         return self._graduated_polygons(
             features,
@@ -1353,6 +1447,7 @@ class VectorMixin(_MixinBase):
             scheme=scheme,
             k=k,
             cmap=cmap,
+            resample=resample,
             name=name,
             visible=visible,
             **opts,
@@ -1367,6 +1462,7 @@ class VectorMixin(_MixinBase):
         cmap: str,
         rasterize: Any,
         threshold: int,
+        resample: dict | None = None,
         name: str | None = None,
         visible: bool = True,
         **opts: Any,
@@ -1474,6 +1570,7 @@ class VectorMixin(_MixinBase):
                 else Encoding.by_field(
                     "color", column, scale=limits_scale(opts.get("clim"))
                 ),
+                resample=resample,
             ),
         )
 
@@ -1483,6 +1580,7 @@ class VectorMixin(_MixinBase):
         column: str,
         *,
         cmap: str = "viridis",
+        resample: dict | None = None,
         name: str | None = None,
         visible: bool = True,
         **opts: Any,
@@ -1548,6 +1646,7 @@ class VectorMixin(_MixinBase):
                     column,
                     scale=_categorical_scale(styling, categories, labels),
                 ),
+                resample=resample,
             ),
         )
 
@@ -1672,6 +1771,7 @@ class VectorMixin(_MixinBase):
         scheme: Any,
         k: int,
         cmap: str,
+        resample: dict | None = None,
         name: str | None = None,
         visible: bool = True,
         **opts: Any,
@@ -1729,6 +1829,7 @@ class VectorMixin(_MixinBase):
                 Encoding.by_field(
                     "color", column, scale=_graduated_scale(classified, scheme)
                 ),
+                resample=resample,
             ),
         )
 

@@ -84,37 +84,165 @@ def _reject_invalid_span(clim: Any, cnorm: Any, color_key: Any, method: str) -> 
         )
 
 
-def _resolve_aggregator(aggregator: Any, column: str | None) -> Any:
-    """Turn an ``aggregator`` name (+ optional ``column``) into a Datashader reduction.
+#: Reductions that select a single row per pixel (an argmax/argmin), so ``where=`` can look a value up at it.
+_SELECTING_AGGREGATORS = ("max", "min", "first", "last")
+
+
+def _resolve_aggregator(
+    aggregator: Any, column: str | None, where: str | None = None
+) -> Any:
+    """Turn an ``aggregator`` name (+ optional ``column``/``where``) into a Datashader reduction.
 
     Args:
         aggregator: A name from :data:`_AGGREGATORS`, or an already-built Datashader reduction
             (passed through untouched).
         column: The value column the reduction aggregates; required for everything but ``count``.
+        where: A column to look up at the per-pixel argmax/argmin of a selecting reduction (DG-10), wrapping
+            the reduction in ``datashader.where``; ``None`` (default) returns the bare reduction.
 
     Returns:
-        A Datashader reduction object.
+        A Datashader reduction object (a ``where`` reduction when ``where`` is given).
 
     Raises:
-        ValueError: for an unknown aggregator name, or a column-requiring name without ``column``.
+        ValueError: for an unknown aggregator name, a column-requiring name without ``column``, or ``where``
+            with a non-selecting aggregator.
     """
     import datashader as ds
 
     if aggregator is None:
         # A reduction object has no JSON form, so a figure read back without the held object describes
         # none. Counting is what this tier's builders default to, and what such a figure draws.
-        return ds.count()
-    if not isinstance(aggregator, str):
-        return aggregator
-    if aggregator not in _AGGREGATORS:
+        reduction: Any = ds.count()
+    elif not isinstance(aggregator, str):
+        reduction = aggregator
+    elif aggregator not in _AGGREGATORS:
         raise ValueError(
             f"unknown aggregator {aggregator!r}; choose from {_AGGREGATORS}"
         )
-    if aggregator == "count":
-        return ds.count()
-    if column is None:
+    elif aggregator == "count":
+        reduction = ds.count()
+    elif column is None:
         raise ValueError(f"aggregator {aggregator!r} needs a column= to aggregate")
-    return getattr(ds, aggregator)(column)
+    else:
+        reduction = getattr(ds, aggregator)(column)
+    if where is None:
+        return reduction
+    # ``None`` resolves to ``count()`` (non-selecting); treat it as ``"count"`` so ``where=`` is refused
+    # cleanly rather than crashing inside datashader. A pre-built reduction object is trusted, as the rest of
+    # this resolver trusts one (review R2-L3).
+    name = "count" if aggregator is None else aggregator
+    if isinstance(name, str) and name not in _SELECTING_AGGREGATORS:
+        raise ValueError(
+            f"where= looks up a value at the argmax/argmin of a selecting reduction; aggregator "
+            f"{name!r} does not select — use one of {_SELECTING_AGGREGATORS}."
+        )
+    return ds.where(reduction, where)
+
+
+def _spread_props(spread: Any, dynspread: Any) -> dict:
+    """Normalise ``spread=``/``dynspread=`` builder arguments into persistable prop entries (DG-1).
+
+    Args:
+        spread: A pixel-radius ``int``, a ``{px, shape, how}`` mapping, or ``None``.
+        dynspread: ``True`` / a ``{max_px, threshold, shape, how}`` mapping to grow adaptively, or
+            ``False`` / ``None``.
+
+    Returns:
+        A dict carrying a ``"spread"`` and/or ``"dynspread"`` scalar-dict entry (empty when neither is
+        active); ``px=0`` is an identity spread and is treated as off.
+    """
+    out: dict = {}
+    if spread is not None:
+        cfg = {"px": spread} if isinstance(spread, int) else dict(spread)
+        if cfg.get("px", 1):
+            out["spread"] = cfg
+    if dynspread:
+        out["dynspread"] = {} if dynspread is True else dict(dynspread)
+    return out
+
+
+def _render_options(render: Any, allowed: tuple[str, ...], caller: str) -> dict:
+    """Validate a ``render=`` datashade-appearance options mapping against a builder's accepted keys.
+
+    The datashade appearance knobs (``spread``/``dynspread`` pixel growing, the shade ``max_alpha``/
+    ``min_alpha``/``rescale_discrete_levels``, the trajectory ``line_width``/``antialias``) are grouped under
+    one ``render=`` mapping per builder rather than a dozen individual keyword arguments.
+
+    Args:
+        render: The caller's ``render=`` mapping, or ``None``.
+        allowed: The option names this builder recognises.
+        caller: The builder name, for the error message.
+
+    Returns:
+        A plain dict of the given options (empty when ``render`` is falsy).
+
+    Raises:
+        ValueError: when ``render`` names an option outside ``allowed``.
+    """
+    if not render:
+        return {}
+    options = dict(render)
+    unknown = sorted(set(options) - set(allowed))
+    if unknown:
+        raise ValueError(
+            f"{caller}(): unknown render option(s) {unknown}; choose from {list(allowed)}"
+        )
+    return options
+
+
+#: Datashade shade-control knobs (DG-12): the builder's prop name -> the shade op's kwarg name. ``max_alpha``
+#: avoids colliding with the tier-wide ``alpha`` element-opacity keyword (a float 0..1 passed through
+#: ``**opts`` to ``element.opts``); it feeds the shade op's own ``alpha`` (the 0..255 maximum). The rest map 1:1.
+_SHADE_KNOBS = {
+    "max_alpha": "alpha",
+    "min_alpha": "min_alpha",
+    "rescale_discrete_levels": "rescale_discrete_levels",
+}
+
+
+def _shade_knobs(props: Mapping) -> dict:
+    """Return the recorded datashade shade controls as shade-op kwargs (DG-12).
+
+    Args:
+        props: The layer's resolved props.
+
+    Returns:
+        A dict keyed by the shade op's own kwarg names (``alpha``/``min_alpha``/``rescale_discrete_levels``),
+        holding only the knobs that were recorded (not ``None``), for splatting into the shade op.
+    """
+    return {
+        op_kw: props[prop]
+        for prop, op_kw in _SHADE_KNOBS.items()
+        if props.get(prop) is not None
+    }
+
+
+def _apply_spread(element: Any, props: Mapping) -> Any:
+    """Apply a layer's recorded ``spread``/``dynspread`` to its rasterized/shaded element (DG-1).
+
+    Both grow the footprint of each lit pixel so a sparse layer (scattered gauges, occurrence points) stays
+    visible — ``spread`` by a fixed radius, ``dynspread`` by a zoom-adaptive one. Recorded as scalar dicts so
+    they travel in the figure and re-apply on every redraw, the same post-op :meth:`trajectory` runs for its
+    own ``dynspread``.
+
+    Args:
+        element: The rasterized/shaded element (or its ``DynamicMap``) to grow.
+        props: The layer's resolved props, read for ``spread``/``dynspread`` configs.
+
+    Returns:
+        The element with the spread ops applied, or unchanged when neither is recorded.
+    """
+    spread_cfg = props.get("spread")
+    if spread_cfg:
+        from holoviews.operation.datashader import spread as _spread
+
+        element = _spread(element, **dict(spread_cfg))
+    dyn_cfg = props.get("dynspread")
+    if dyn_cfg is not None:
+        from holoviews.operation.datashader import dynspread as _dynspread
+
+        element = _dynspread(element, **dict(dyn_cfg))
+    return element
 
 
 def _color_key(recorded: Any) -> Any:
@@ -199,14 +327,16 @@ def draw_rasterize(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     _require_holoviz()
     props = held_props(interactive_map, layer)
     column = props.get("column")
-    element = interactive_map._as_element(
-        data, method="rasterize", vdims=[column] if column else None
-    )
+    where = props.get("where")
+    # Carry both the selector column and the where= lookup column as vdims so a where reduction can read it.
+    vdims = [c for c in (column, where) if c] or None
+    element = interactive_map._as_element(data, method="rasterize", vdims=vdims)
+    rasterize_kwargs = dict(props.get("canvas") or {})
     rasterized = _rasterize(
         element,
-        aggregator=_resolve_aggregator(props.get("aggregator"), column),
+        aggregator=_resolve_aggregator(props.get("aggregator"), column, where),
         dynamic=props.get("dynamic", True),
-        **dict(props.get("canvas") or {}),
+        **rasterize_kwargs,
     )
     # The builder's own style, then the caller's keywords over it. Both halves are read off the
     # description here; what the map holds beside the layer is merged in earlier, by `held_props`.
@@ -217,6 +347,7 @@ def draw_rasterize(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # `(low, high)` tuple HoloViews declares `clim` with, exactly as `field`/`timecube` do.
     if "clim" in common:
         common["clim"] = _engine_pair(common["clim"])
+    rasterized = _apply_spread(rasterized, props)
     rasterized = interactive_map._styled(
         rasterized, common=common, bokeh={"tools": ["hover"]}, element_name="Image"
     )
@@ -264,12 +395,14 @@ def draw_datashade(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         op_kwargs["cnorm"] = cnorm or "linear"
     elif cnorm is not None:
         op_kwargs["cnorm"] = cnorm
+    op_kwargs.update(_shade_knobs(props))
     shaded = _datashade(
         element,
         aggregator=_resolve_aggregator(props.get("aggregator"), column),
         dynamic=props.get("dynamic", True),
         **op_kwargs,
     )
+    shaded = _apply_spread(shaded, props)
     common = {**dict(props.get("common") or {}), **dict(props.get("opts") or {})}
     styled = interactive_map._styled(shaded, common=common or None, element_name="RGB")
     if props.get("inspect"):
@@ -325,6 +458,9 @@ def draw_trajectory(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         op_kwargs["cnorm"] = traj_cnorm or "linear"
     elif traj_cnorm is not None:
         op_kwargs["cnorm"] = traj_cnorm
+    if props.get("line_width"):
+        op_kwargs["line_width"] = props["line_width"]
+    op_kwargs.update(_shade_knobs(props))
     shaded = _datashade(path, dynamic=props.get("dynamic", True), **op_kwargs)
     if props.get("dynspread"):
         shaded = _dynspread(shaded)
@@ -386,6 +522,8 @@ class BigDataMixin(_MixinBase):
         cmap: str = "viridis",
         clim: tuple[float, float] | None = None,
         cnorm: str | None = None,
+        where: str | None = None,
+        render: Mapping[str, Any] | None = None,
         name: str | None = None,
         visible: bool = True,
         **opts: Any,
@@ -411,7 +549,17 @@ class BigDataMixin(_MixinBase):
             cnorm: Colour normalisation Bokeh applies — ``"linear"`` (the default when limits are pinned),
                 ``"log"`` or ``"eq_hist"``. ``None`` leaves Bokeh's default. With ``clim`` and
                 ``cnorm="eq_hist"`` the equalisation is Bokeh's ``EqHistColorMapper``, which takes explicit
-                limits.
+                limits. (``"cbrt"`` is **not** valid here — ``rasterize`` normalises in Bokeh's colour mapper,
+                which takes ``linear``/``log``/``eq_hist`` only; ``cbrt`` applies to ``datashade``/``trajectory``.)
+            where: Look up a column's value at the per-pixel argmax/argmin of a **selecting** aggregator
+                (DG-10) — e.g. ``aggregator="max", column="value", where="id"`` paints each pixel with the id
+                of the row whose ``value`` is highest there. Needs a selecting ``aggregator``
+                (``max``/``min``/``first``/``last``); ``None`` (default) returns the plain aggregate.
+            render: Datashade appearance options (DG-1), a mapping with any of: ``spread`` (grow each pixel by
+                a fixed radius — an ``int`` or a ``{px, shape, how}`` mapping — so a sparse layer stays visible;
+                ``px=0`` is a no-op) and ``dynspread`` (grow by a **zoom-adaptive** radius — ``True`` for
+                Datashader's defaults, or a ``{max_px, threshold, shape, how}`` mapping). ``None`` (default)
+                leaves the image ungrown.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from the kind, and a name already on the map is suffixed
                 ``-2``, ``-3``, … (#321).
@@ -424,6 +572,7 @@ class BigDataMixin(_MixinBase):
             The same map instance, so builder calls chain.
         """
         _require_holoviz()
+        render_opts = _render_options(render, ("spread", "dynspread"), "rasterize")
         canvas = {key: opts.pop(key) for key in ("width", "height") if key in opts}
         held: dict = {}
         described_opts = describe_opts(held, opts)
@@ -451,10 +600,14 @@ class BigDataMixin(_MixinBase):
                     # nothing, which is the `"count"` every reader without it aggregates by.
                     "aggregator": describe(held, "aggregator", aggregator),
                     "column": column,
+                    "where": where,
                     "dynamic": dynamic,
                     "canvas": canvas,
                     "common": common,
                     "opts": described_opts,
+                    **_spread_props(
+                        render_opts.get("spread"), render_opts.get("dynspread")
+                    ),
                 }
             ),
         )
@@ -470,6 +623,7 @@ class BigDataMixin(_MixinBase):
         dynamic: bool = True,
         clim: tuple[float, float] | None = None,
         cnorm: str | None = None,
+        render: Mapping[str, Any] | None = None,
         inspect: bool = False,
         name: str | None = None,
         visible: bool = True,
@@ -493,9 +647,17 @@ class BigDataMixin(_MixinBase):
             dynamic: Re-shade on every viewport change; ``False`` bakes a static RGB.
             clim: Frozen ``(vmin, vmax)`` colour span (IN-4). ``None`` (default) re-autoranges per frame;
                 a pair pins the shade's domain (passed to the shade operation as ``clims``).
-            cnorm: Shade normalisation — ``"linear"`` / ``"log"`` / ``"eq_hist"``. ``None`` leaves
+            cnorm: Shade normalisation — ``"linear"`` / ``"log"`` / ``"cbrt"`` / ``"eq_hist"``. ``None`` leaves
                 HoloViews' default, but **defaults to ``"linear"`` when ``clim`` is set**, because
                 Datashader refuses a span under ``eq_hist`` (the X-4 trap).
+            render: Datashade appearance options (DG-1/DG-12), a mapping with any of: ``spread`` (fixed-radius
+                pixel grow — an ``int`` or ``{px, shape, how}``) and ``dynspread`` (zoom-adaptive grow —
+                ``True`` or ``{max_px, threshold, shape, how}``) so a sparse layer stays visible; ``max_alpha``
+                (the shade op's **maximum** alpha ``0``–``255`` — named so it does not collide with the
+                tier-wide ``alpha`` element-opacity keyword, which still passes through ``**opts`` to
+                ``element.opts``); ``min_alpha`` (the **minimum** alpha ``0``–``255``, raised so faint pixels
+                read more strongly); and ``rescale_discrete_levels`` (rescale the alpha ramp for discrete
+                levels, meaningful under ``cnorm="eq_hist"``). ``None`` (default) leaves every shade default.
             inspect: Overlay a hover layer (HoloViews' ``inspect_points``) so hovering the shaded RGB
                 reads the **aggregate under the cursor** rather than the bare image pixel (D9). The drawn
                 layer becomes an overlay of the RGB and the inspect points; it needs a live server to
@@ -515,6 +677,17 @@ class BigDataMixin(_MixinBase):
             The same map instance, so builder calls chain.
         """
         _require_holoviz()
+        render_opts = _render_options(
+            render,
+            (
+                "spread",
+                "dynspread",
+                "max_alpha",
+                "min_alpha",
+                "rescale_discrete_levels",
+            ),
+            "datashade",
+        )
         _reject_invalid_span(clim, cnorm, color_key, "datashade")
         if color_key is not None and aggregator == "count":
             aggregator = "count_cat"
@@ -546,8 +719,16 @@ class BigDataMixin(_MixinBase):
                     "clim": describe(held, "clim", _travelling_pair(clim)),
                     "cnorm": cnorm,
                     "inspect": inspect,
+                    "max_alpha": render_opts.get("max_alpha"),
+                    "min_alpha": render_opts.get("min_alpha"),
+                    "rescale_discrete_levels": render_opts.get(
+                        "rescale_discrete_levels"
+                    ),
                     "common": {},
                     "opts": described_opts,
+                    **_spread_props(
+                        render_opts.get("spread"), render_opts.get("dynspread")
+                    ),
                 }
             ),
         )
@@ -564,6 +745,7 @@ class BigDataMixin(_MixinBase):
         dynamic: bool = True,
         clim: tuple[float, float] | None = None,
         cnorm: str | None = None,
+        render: Mapping[str, Any] | None = None,
         name: str | None = None,
         visible: bool = True,
         **opts: Any,
@@ -582,9 +764,17 @@ class BigDataMixin(_MixinBase):
             dynspread: Grow isolated pixels so sparse tracks stay visible.
             clim: Frozen ``(vmin, vmax)`` colour span (IN-4). ``None`` (default) re-autoranges per frame;
                 a pair pins the shade's domain (passed to the shade operation as ``clims``).
-            cnorm: Shade normalisation — ``"linear"`` / ``"log"`` / ``"eq_hist"``. ``None`` leaves
+            cnorm: Shade normalisation — ``"linear"`` / ``"log"`` / ``"cbrt"`` / ``"eq_hist"``. ``None`` leaves
                 HoloViews' default, but **defaults to ``"linear"`` when ``clim`` is set**, because
                 Datashader refuses a span under ``eq_hist`` (the X-4 trap).
+            render: Datashade appearance options (DG-6/DG-12), a mapping with any of: ``line_width`` (width in
+                pixels of the aggregated track lines; ``> 0`` also antialiases them — Datashader antialiases
+                whenever a width is set — ``0.0`` is the hairline aggregation-only line); ``antialias``
+                (``True`` sets ``line_width`` to ``1.0`` when it is left at ``0.0``); ``max_alpha`` (the shade
+                op's **maximum** alpha ``0``–``255``, named so it does not collide with the tier-wide ``alpha``
+                element-opacity keyword); ``min_alpha`` (the **minimum** alpha, raised so faint tracks read
+                more strongly); and ``rescale_discrete_levels`` (meaningful under ``eq_hist``). ``None``
+                (default) leaves every default.
             cmap: Colormap for continuous shading (ignored when ``color_key`` is given).
             color_key: ``{category: colour}`` mapping used with ``by``, or a list of colours in category
                 order — the two forms HoloViews takes.
@@ -601,6 +791,17 @@ class BigDataMixin(_MixinBase):
             The same map instance, so builder calls chain.
         """
         _require_holoviz()
+        render_opts = _render_options(
+            render,
+            (
+                "line_width",
+                "antialias",
+                "max_alpha",
+                "min_alpha",
+                "rescale_discrete_levels",
+            ),
+            "trajectory",
+        )
         _reject_invalid_span(clim, cnorm, color_key, "trajectory")
         canvas: dict = {
             key: opts.pop(key) for key in ("width", "height") if key in opts
@@ -622,6 +823,13 @@ class BigDataMixin(_MixinBase):
                     "track_column": track_column,
                     "by": by,
                     "dynspread": dynspread,
+                    "line_width": (render_opts.get("line_width") or 0.0)
+                    or (1.0 if render_opts.get("antialias") else 0.0),
+                    "max_alpha": render_opts.get("max_alpha"),
+                    "min_alpha": render_opts.get("min_alpha"),
+                    "rescale_discrete_levels": render_opts.get(
+                        "rescale_discrete_levels"
+                    ),
                     "cmap": describe(held, "cmap", cmap, cmap_name(cmap)),
                     "color_key": describe(held, "color_key", color_key),
                     "dynamic": dynamic,

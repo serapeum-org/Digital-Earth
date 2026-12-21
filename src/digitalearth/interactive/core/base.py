@@ -617,6 +617,10 @@ class InteractiveMapBase:
         # `(data, value_column, mesh)` while a `trimesh()` call is drawing: the builder builds the mesh to
         # count its faces and hands it to the drawer rather than have it built twice. None outside that call.
         self._built_mesh: tuple | None = None
+        # `(data, band, source)` while a `quadmesh()` call is drawing: the builder reads the display source to
+        # count its cells for the auto-rasterize decision and hands it to the drawer rather than warp twice
+        # (DG-5). None outside that call.
+        self._built_quadmesh: tuple | None = None
         # Class breaks / categories from the most recent choropleth, for building a legend out-of-band
         # (web-tier parity). None until a categorical choropleth runs; the continuous ramp resets it to None.
         self.last_breaks: list[Any] | None = None

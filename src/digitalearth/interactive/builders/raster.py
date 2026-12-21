@@ -39,6 +39,7 @@ from digitalearth.base.spec import (
     Encoding,
     LayerSpec,
     RenderTarget,
+    Scale,
     Selection,
     Symbology,
     Viewport,
@@ -390,6 +391,45 @@ def draw_rgb(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     )
 
 
+def draw_class_raster(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
+    """Composite a described class raster's bands into a coloured ``hv.ImageStack`` (DG-13).
+
+    Each recorded band is a per-class membership layer; they stack into one RGBA image, each class in its own
+    colour from the layer's categorical colour scale — so a land-cover / class raster reads with a categorical
+    key. A plain :class:`holoviews.ImageStack` (not a GeoViews element) is built, because the coordinates are
+    already in the display CRS, as every other raster drawer here does.
+
+    Args:
+        interactive_map: The map being drawn.
+        data: The multiband class raster the layer draws.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
+    """
+    from digitalearth.base.sources import get_stack
+    from digitalearth.interactive.render.renderer import DrawnLayer
+
+    _, hv = _require_holoviz()
+    props = held_props(interactive_map, layer)
+    bands = list(props["bands"])
+    # Reproject once, then feed both the coordinate read and the band stack from it (H1, as draw_rgb does).
+    if hasattr(data, "to_crs") and interactive_map._needs_reproject(data):
+        data = reproject(data, interactive_map.crs)
+    src = interactive_map._to_display_source(data, band=bands[0])
+    stack = get_stack(data, bands)
+    names = list(props["class_names"])
+    levels = [_masked_to_nan(stack[:, :, index]) for index in range(len(bands))]
+    element = hv.ImageStack(
+        (src.x.values, src.y.values, *levels), kdims=["x", "y"], vdims=names
+    )
+    common = {"cmap": list(props["colors"]), **dict(props.get("opts") or {})}
+    element = interactive_map._styled(
+        element, common=common, bokeh={"tools": ["hover"]}
+    )
+    return DrawnLayer(element=element, style=common)
+
+
 def draw_quadmesh(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Build the quadrilateral mesh a described mesh layer asks for.
 
@@ -405,7 +445,11 @@ def draw_quadmesh(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     _, hv = _require_holoviz()
     props = held_props(interactive_map, layer)
-    src = interactive_map._to_display_source(data, band=props["band"])
+    handed = getattr(interactive_map, "_built_quadmesh", None)
+    if handed is not None and handed[0] is data and handed[1] == props["band"]:
+        src = handed[2]
+    else:
+        src = interactive_map._to_display_source(data, band=props["band"])
     arr = _masked_to_nan(src.z.values)
     element = hv.QuadMesh(
         (src.x.values, src.y.values, arr),
@@ -765,6 +809,8 @@ class RasterMixin(_MixinBase):
         data: Any,
         *,
         band: int = DEFAULT_BAND,
+        rasterize: Any = "auto",
+        big_data_threshold: int | None = None,
         cmap: str | None = None,
         clabel: str | None = None,
         name: str | None = None,
@@ -776,9 +822,18 @@ class RasterMixin(_MixinBase):
         Unlike :meth:`field` (regular grid), a ``QuadMesh`` draws each cell from its coordinate
         arrays, so irregularly spaced or 2-D (curvilinear) coordinates render without resampling.
 
+        A ``QuadMesh`` emits one Bokeh glyph per cell, so a large curvilinear/UGRID grid ships every cell to
+        the browser. Above ``big_data_threshold`` cells the mesh auto-``rasterize``s to an aggregated density
+        image (mean of the band per pixel), the same scaling route :meth:`trimesh` takes (DG-5).
+
         Args:
             data: A pyramids ``Dataset`` / ``NetCDF`` / ``Source``; reprojected through pyramids.
             band: 1-based band to render.
+            rasterize: ``"auto"`` (default) rasterizes above ``big_data_threshold`` cells; ``True``/``False``
+                force it on/off. A rasterized quadmesh aggregates the band value per pixel (``mean``), so the
+                picture is the field, not cell density.
+            big_data_threshold: Cell count above which ``"auto"`` rasterizes; ``None`` (default) uses the
+                map's ``big_data_threshold`` attribute (#250).
             cmap: Colormap name; ``None`` (default) resolves it from the variable via
                 ``autostyle.auto_style`` (DI.12) — consistent with :meth:`field`.
             clabel: Colorbar label; ``None`` (default) takes the variable's ``units`` from
@@ -805,27 +860,161 @@ class RasterMixin(_MixinBase):
         Returns:
             This map (chainable).
         """
+        _, hv = _require_holoviz()
+        threshold = self._resolve_big_data_threshold(
+            big_data_threshold, caller="InteractiveMap.quadmesh()"
+        )
+        # A QuadMesh is a cell-per-glyph element, so the routing decision is the cell count — which only a
+        # read in the display CRS knows. Read once here; the drawer reuses this source rather than warping
+        # again (the same build-once-hand-to-drawer idiom trimesh uses for its mesh).
+        src = self._to_display_source(data, band=band)
+        arr = _masked_to_nan(src.z.values)
+        if rasterize is True or (rasterize == "auto" and int(arr.size) > threshold):
+            if rasterize == "auto":
+                from loguru import logger
+
+                logger.info(
+                    f"quadmesh: {arr.size:,} cells exceed big_data_threshold={threshold:,}"
+                    " — rasterizing the mesh to an aggregated image"
+                )
+            vdim = self._vdim_name(src)
+            element = hv.QuadMesh(
+                (src.x.values, src.y.values, arr), kdims=["x", "y"], vdims=[vdim]
+            )
+            # A raster cell carries a value, so aggregate the band (mean) per pixel — not cell density,
+            # trimesh's default for a valued-less scattered mesh.
+            return self.rasterize(
+                element,
+                aggregator="mean",
+                column=vdim,
+                dynamic=True,
+                cmap=cmap or "viridis",
+                name=name,
+                visible=visible,
+                **opts,
+            )
+        self._built_quadmesh = (data, band, src)
+        try:
+            held: dict[str, Any] = {}
+            described_opts = describe_opts(held, opts)
+            return self.add_layer(
+                None,
+                name=name,
+                visible=visible,
+                kind="mesh",
+                source=data,
+                held=held,
+                symbology=Symbology(
+                    # Coloured by its band, exactly as `field` is; it takes no `clim=`, so the domain is the
+                    # engine's to measure and the encoding carries no scale rather than a guessed one.
+                    encodings={
+                        "color": Encoding.by_field("color", coloured_by(data, band))
+                    },
+                    props={
+                        "via": "quadmesh",
+                        "band": band,
+                        "cmap": describe(held, "cmap", cmap, cmap_name(cmap)),
+                        "clabel": clabel,
+                        "opts": described_opts,
+                    },
+                ),
+            )
+        finally:
+            # Released once drawn, as trimesh releases its mesh: a later draw from the description re-reads.
+            self._built_quadmesh = None
+
+    @_skips_off_limb
+    def class_raster(
+        self,
+        data: Any,
+        bands: Sequence[int],
+        *,
+        class_names: Sequence[str] | None = None,
+        colors: Sequence[str] | None = None,
+        cmap: str | None = None,
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Composite a multiband *class* raster — one band per class layer — as a coloured ``ImageStack``.
+
+        Each band in ``bands`` is a per-class membership layer (one-hot, or a fuzzy 0..1 probability); the
+        classes blend per pixel into one RGBA image, each class in its own colour, with a categorical legend.
+        For a **single** band of integer class codes use ``field(scheme="categorical")`` instead — that one is
+        the single-band classifier, this is the N-layer composite.
+
+        Args:
+            data: A pyramids multiband ``Dataset`` whose bands are the class layers; reprojected through
+                pyramids.
+            bands: The 1-based band indices to composite, one per class — at least two (one band is the
+                ``field(scheme="categorical")`` case).
+            class_names: A label per band for the legend/vdims; ``None`` (default) names them from the bands.
+            colors: One colour per band; ``None`` (default) samples ``cmap`` (or ``"tab10"``) at
+                ``len(bands)`` stops.
+            cmap: The categorical palette sampled for the default ``colors``; ``None`` uses ``"tab10"``.
+            name: The caller's own name for the layer; ``None`` (default) generates one from the kind.
+            visible: Whether the layer is drawn.
+            **opts: Extra HoloViews style options applied to the ``ImageStack``.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            ValueError: when fewer than two ``bands`` are given, or ``class_names`` / ``colors`` lengths do not
+                match the band count.
+        """
+        from digitalearth.base.symbology import sample_cmap
+
         _require_holoviz()
+        bands = list(bands)
+        if len(bands) < 2:
+            raise ValueError(
+                "class_raster() composites one band per class and needs at least two bands; for a single "
+                "band of class codes use field(scheme='categorical')"
+            )
+        names = (
+            list(class_names)
+            if class_names is not None
+            else [coloured_by(data, b) for b in bands]
+        )
+        if len(names) != len(bands):
+            raise ValueError(
+                f"class_names must have one label per band; got {len(names)} names for {len(bands)} bands"
+            )
+        resolved_colors = (
+            list(colors)
+            if colors is not None
+            else sample_cmap(cmap or "tab10", len(bands))
+        )
+        if len(resolved_colors) != len(bands):
+            raise ValueError(
+                f"colors must have one colour per band; got {len(resolved_colors)} for {len(bands)} bands"
+            )
         held: dict[str, Any] = {}
         described_opts = describe_opts(held, opts)
         return self.add_layer(
             None,
             name=name,
             visible=visible,
-            kind="mesh",
+            kind="raster",
             source=data,
             held=held,
             symbology=Symbology(
-                # Coloured by its band, exactly as `field` is; it takes no `clim=`, so the domain is the
-                # engine's to measure and the encoding carries no scale rather than a guessed one.
+                # A categorical Scale over the class names + their colours: the legend machinery
+                # (fold_guide / _draw_recorded_guide) draws one swatch per class off this, exactly as
+                # field(scheme="categorical") does for a single band.
                 encodings={
-                    "color": Encoding.by_field("color", coloured_by(data, band))
+                    "color": Encoding.by_field(
+                        "color",
+                        "class",
+                        scale=Scale.categorical(names, resolved_colors),
+                    )
                 },
                 props={
-                    "via": "quadmesh",
-                    "band": band,
-                    "cmap": describe(held, "cmap", cmap, cmap_name(cmap)),
-                    "clabel": clabel,
+                    "via": "class_stack",
+                    "bands": list(bands),
+                    "class_names": names,
+                    "colors": resolved_colors,
                     "opts": described_opts,
                 },
             ),

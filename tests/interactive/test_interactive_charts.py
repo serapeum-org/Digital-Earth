@@ -45,6 +45,10 @@ class TestLazyImport:
             "slope",
             "ohlc",
             "dendrogram",
+            "rolling",
+            "resample",
+            "rolling_outlier_std",
+            "heatmap",
         ):
             assert hasattr(icharts, name), f"interactive.charts.{name} should exist"
 
@@ -298,6 +302,74 @@ class TestInteractiveCharts:
         import holoviews as hv
 
         assert isinstance(icharts.donut(["a", "b", "c"], [3.0, 5.0, 2.0]), hv.Donut)
+
+    def test_rolling_returns_a_smoothed_curve(self):
+        """rolling() smooths a curve to a shorter/equal Curve via the timeseries op (#707 DG-4)."""
+        import holoviews as hv
+
+        curve = icharts.line(list(range(20)), list(range(20)))
+        out = icharts.rolling(curve, window=5)
+        assert isinstance(out, hv.Curve)
+        assert len(out) <= len(curve)
+
+    def test_resample_bins_a_time_curve(self):
+        """resample(rule="W") bins a daily curve into fewer weekly samples (#707 DG-4)."""
+        import holoviews as hv
+
+        pd = pytest.importorskip("pandas")
+        idx = pd.date_range("2020-01-01", periods=30, freq="D")
+        out = icharts.resample(hv.Curve((idx, np.arange(30.0))), rule="W")
+        assert isinstance(out, hv.Curve)
+        assert len(out) < 30
+
+    def test_rolling_outlier_std_flags_a_spike(self):
+        """rolling_outlier_std returns a Scatter of the points beyond sigma std devs (#707 DG-4)."""
+        import holoviews as hv
+
+        y = np.zeros(60)
+        y[30] = (
+            5.0  # against a flat baseline this sits >2 rolling std devs from its window mean
+        )
+        out = icharts.rolling_outlier_std(
+            hv.Curve((np.arange(60.0), y)), window=10, sigma=2.0
+        )
+        assert isinstance(out, hv.Scatter)
+        assert len(out) >= 1
+
+    def test_heatmap_aggregates_duplicate_cells(self):
+        """heatmap() collapses duplicate (x, y) rows to one aggregated cell value (#707 DG-7)."""
+        import holoviews as hv
+
+        pd = pytest.importorskip("pandas")
+        df = pd.DataFrame(
+            {"x": ["a", "a", "b"], "y": ["p", "p", "q"], "v": [1.0, 3.0, 5.0]}
+        )
+        hm = icharts.heatmap(df, "x", "y", "v", agg="mean")
+        assert isinstance(hm, hv.HeatMap)
+        frame = hm.dframe().set_index(["x", "y"])["v"]
+        assert frame[("a", "p")] == 2.0
+        assert frame[("b", "q")] == 5.0
+
+    def test_heatmap_feeds_categorical_aggregate2d(self):
+        """A heatmap() is the hv.HeatMap categorical_aggregate2d consumes (#707 DG-7)."""
+        import holoviews as hv
+
+        pd = pytest.importorskip("pandas")
+        df = pd.DataFrame({"x": ["a", "b"], "y": ["p", "q"], "v": [1.0, 2.0]})
+        out = icharts.categorical_aggregate2d(icharts.heatmap(df, "x", "y", "v"))
+        assert isinstance(out, hv.Dataset)
+
+    def test_heatmap_rejects_unknown_agg(self):
+        pd = pytest.importorskip("pandas")
+        df = pd.DataFrame({"x": ["a"], "y": ["p"], "v": [1.0]})
+        with pytest.raises(ValueError, match="agg must be one of"):
+            icharts.heatmap(df, "x", "y", "v", agg="median")
+
+    def test_heatmap_rejects_missing_column(self):
+        pd = pytest.importorskip("pandas")
+        df = pd.DataFrame({"x": ["a"], "y": ["p"], "v": [1.0]})
+        with pytest.raises(KeyError, match="not found"):
+            icharts.heatmap(df, "x", "y", "flow")
 
     def test_slope(self):
         import holoviews as hv

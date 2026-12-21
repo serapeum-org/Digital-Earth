@@ -14,9 +14,12 @@ Beyond those, the module exposes the chart families the interactive deps make av
 - **multivariate** (``hvplot``-backed) — ``scatter_matrix``, ``parallel_coordinates``, ``andrews_curves``,
   ``lag_plot``;
 - **relational / flow** — ``sankey``, ``chord``;
-- **chart operations** — ``step``, ``decimate``, ``adjoined_histogram``, ``categorical_aggregate2d`` (the last
-  three transform an element another builder returned, e.g. ``decimate(scatter(x, y))``);
-- **other** — ``waterfall``, ``slope``, ``ohlc``, ``dendrogram``, ``donut``.
+- **chart operations** — ``step``, ``decimate``, ``adjoined_histogram``, ``categorical_aggregate2d``,
+  ``rolling``, ``resample``, ``rolling_outlier_std`` (all but ``step`` transform an element another builder
+  returned, e.g. ``decimate(scatter(x, y))`` or ``rolling(line(t, y))``);
+- **other** — ``waterfall``, ``slope``, ``ohlc``, ``dendrogram``, ``donut``, ``heatmap`` (the categorical-grid
+  ``hv.HeatMap`` that ``categorical_aggregate2d`` / ``dendrogram`` consume — distinct from the spatial
+  ``heatmap`` *map kind*).
 
 Every builder returns a HoloViews object and forwards ``**opts``, but where ``**opts`` land differs by group:
 
@@ -25,8 +28,9 @@ Every builder returns a HoloViews object and forwards ``**opts``, but where ``**
   ``**opts`` to the element via ``.opts(...)``, so styling (``color``/``width``/…) passes straight through;
 - **hvplot-backed builders** (``scatter_matrix``/``parallel_coordinates``/``andrews_curves``/``lag_plot``/
   ``ohlc``) pass ``**opts`` as keyword arguments to the underlying ``hvplot`` function;
-- **operation wrappers** (``decimate``/``adjoined_histogram``/``categorical_aggregate2d``/``dendrogram``) pass
-  ``**opts`` as the wrapped operation's parameters, not element styling.
+- **operation wrappers** (``decimate``/``adjoined_histogram``/``categorical_aggregate2d``/``dendrogram``/
+  ``rolling``/``resample``/``rolling_outlier_std``) pass ``**opts`` as the wrapped operation's parameters, not
+  element styling.
 
 holoviews is imported lazily (the optional ``interactive`` extra): importing this module needs no engine; only
 calling a chart builder does, and a missing extra raises an actionable :class:`ImportError`. The ``hvplot``-backed
@@ -73,6 +77,10 @@ __all__ = [
     "ohlc",
     "dendrogram",
     "donut",
+    "rolling",
+    "resample",
+    "rolling_outlier_std",
+    "heatmap",
 ]
 
 _INSTALL_HINT = (
@@ -754,3 +762,132 @@ def dendrogram(element: Any, **opts: Any) -> Any:
     from holoviews.operation import dendrogram as _dendrogram
 
     return _dendrogram(element, **opts)
+
+
+def rolling(element: Any, *, window: int = 10, center: bool = True, **opts: Any) -> Any:
+    """Smooth a curve with a centred rolling-mean window (``hv.operation.timeseries.rolling``) — #707.
+
+    Transforms an ``hv.Curve`` another builder returned, e.g. ``rolling(line(t, y), window=7)`` — the
+    operation-wrapper shape :func:`decimate` uses.
+
+    Args:
+        element: A HoloViews curve-like element (e.g. from :func:`line`).
+        window: Number of samples in the rolling window (the operation's ``rolling_window``).
+        center: Whether the window is centred on each sample rather than trailing.
+        **opts: Further ``rolling`` parameters (``min_periods``, ``window_type``, ``function``).
+
+    Returns:
+        A smoothed ``hv.Curve``.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    _require_holoviews()
+    from holoviews.operation.timeseries import rolling as _rolling
+
+    return _rolling(element, rolling_window=window, center=center, **opts)
+
+
+def resample(element: Any, *, rule: str = "D", **opts: Any) -> Any:
+    """Down/up-sample a time-indexed curve to a fixed frequency (``hv.operation.timeseries.resample``) — #707.
+
+    Transforms a datetime-indexed ``hv.Curve`` another builder returned, e.g. ``resample(line(t, y), rule="W")``.
+
+    Args:
+        element: A HoloViews curve-like element with a datetime key dimension.
+        rule: A pandas offset alias (``"D"``, ``"W"``, ``"ME"``, ``"h"``, …) the samples are binned to.
+        **opts: Further ``resample`` parameters (``function``, ``closed``, ``label``).
+
+    Returns:
+        The resampled ``hv.Curve``.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    _require_holoviews()
+    from holoviews.operation.timeseries import resample as _resample
+
+    return _resample(element, rule=rule, **opts)
+
+
+def rolling_outlier_std(
+    element: Any, *, window: int = 10, sigma: float = 2.0, **opts: Any
+) -> Any:
+    """Flag rolling-window outliers beyond ``sigma`` std devs (``...timeseries.rolling_outlier_std``) — #707.
+
+    Returns the subset of ``element``'s points lying more than ``sigma`` rolling standard deviations from the
+    rolling mean — overlay it on the curve, e.g. ``line(t, y) * rolling_outlier_std(line(t, y))``.
+
+    Args:
+        element: A HoloViews curve-like element (e.g. from :func:`line`).
+        window: Number of samples in the rolling window (the operation's ``rolling_window``).
+        sigma: How many rolling standard deviations a point must exceed to be flagged.
+        **opts: Further ``rolling_outlier_std`` parameters (``center``, ``min_periods``).
+
+    Returns:
+        An ``hv.Scatter`` of the flagged outlier points.
+
+    Raises:
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    _require_holoviews()
+    from holoviews.operation.timeseries import (
+        rolling_outlier_std as _rolling_outlier_std,
+    )
+
+    return _rolling_outlier_std(element, rolling_window=window, sigma=sigma, **opts)
+
+
+#: agg-name -> numpy reducer, the same map ``draw_hexbin`` uses (``builders/vector.py``) so a chart and a
+#: hexbin layer answer ``"mean"``/``"sum"``/``"count"``/… identically.
+_HEATMAP_REDUCERS = {
+    "count": np.size,
+    "mean": np.mean,
+    "sum": np.sum,
+    "min": np.min,
+    "max": np.max,
+    "std": np.std,
+}
+
+
+def heatmap(
+    data: Any, x: str, y: str, value: str, *, agg: str = "mean", **opts: Any
+) -> Any:
+    """Categorical heatmap of a value aggregated over two category columns (``hv.HeatMap``) — #707.
+
+    Builds the regular category-by-category grid that :func:`categorical_aggregate2d` and :func:`dendrogram`
+    consume: each ``(x, y)`` cell holds ``C`` reduced by ``agg`` over the rows that share that pair, so
+    ``categorical_aggregate2d(heatmap(df, "month", "station", "flow"))`` fills the gaps and
+    ``dendrogram(heatmap(...))`` clusters the rows. This is the tabular/categorical heatmap — distinct from the
+    spatial density ``heatmap`` *map layer*, which lives on the map, not in this module.
+
+    Args:
+        data: A (Geo)DataFrame carrying the three columns.
+        x: Column of the first (horizontal) category.
+        y: Column of the second (vertical) category.
+        value: Value column reduced per ``(x, y)`` cell.
+        agg: Reduction over the rows in each cell — one of ``"mean"`` (default), ``"sum"``, ``"count"``,
+            ``"min"``, ``"max"``, ``"std"``.
+        **opts: HoloViews options applied to the element (e.g. ``cmap``, ``colorbar``, ``tools``).
+
+    Returns:
+        An ``hv.HeatMap`` with kdims ``[x, y]`` and vdim ``value``, one aggregated value per cell.
+
+    Raises:
+        ValueError: when ``agg`` is not one of the recognised reductions.
+        KeyError: when ``x``, ``y`` or ``value`` is not a column of ``data``.
+        ImportError: when the ``interactive`` extra is not installed.
+    """
+    hv = _require_holoviews()
+    if agg not in _HEATMAP_REDUCERS:
+        raise ValueError(f"agg must be one of {sorted(_HEATMAP_REDUCERS)}, not {agg!r}")
+    missing = [
+        column for column in (x, y, value) if column not in getattr(data, "columns", [])
+    ]
+    if missing:
+        raise KeyError(f"column(s) {missing} not found in the data columns")
+    grid = hv.Dataset(data, kdims=[x, y], vdims=[value]).aggregate(
+        [x, y], function=_HEATMAP_REDUCERS[agg]
+    )
+    element = hv.HeatMap(grid)
+    return element.opts(**opts) if opts else element
