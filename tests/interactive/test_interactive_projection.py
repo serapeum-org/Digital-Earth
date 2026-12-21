@@ -221,6 +221,54 @@ class TestProjectionWithTiles:
             "the widget basemap must build a static gv.RGB under a projection"
         )
 
+    def test_projection_after_basemap_reprojects_the_frozen_tiles(
+        self, m, dataset, monkeypatch
+    ):
+        """A basemap drawn *before* projection() is re-materialized as a static RGB at render, not left a
+        frozen live WMTS cartopy cannot reproject (review R2-M2)."""
+        import geoviews as gv
+
+        self._stub_rgb(monkeypatch)
+        m.basemap("CartoLight").projection("Robinson").field(dataset)
+        types = [type(e).__name__ for e in m.render()]
+        assert "WMTS" not in types, (
+            "a basemap built before projection() must not stay a live WMTS at render"
+        )
+        assert any(isinstance(e, gv.RGB) for e in m.render()), (
+            "it must re-materialize as a static gv.RGB once projection() is set"
+        )
+
+    def test_projected_basemap_switch_replaces_not_stacks(
+        self, m, dataset, monkeypatch
+    ):
+        """Switching basemaps on a projected map drops the old static-RGB basemap instead of stacking a second
+        one under the new (review R2-M1)."""
+        self._stub_rgb(monkeypatch)
+        m.projection("Robinson").field(dataset)
+        first = m._with_basemap(m.render(), "CartoLight")
+        second = m._with_basemap(first, "OSM")
+        rgb = [e for e in second if type(e).__name__ == "RGB"]
+        assert len(rgb) == 1, (
+            "switching basemaps must replace the old RGB basemap, not stack a second"
+        )
+
+    def test_basemap_filter_keeps_a_data_rgb(self):
+        """The switcher filter drops a tagged basemap RGB but keeps a data ``rgb()`` layer — an RGB with no
+        basemap group — so a data layer is never mistaken for a basemap (review R2-M1)."""
+        import geoviews as gv
+        import numpy as np
+
+        from digitalearth.interactive.app.dashboard import _is_existing_basemap
+        from digitalearth.interactive.view.projection import _BASEMAP_RGB_GROUP
+
+        data_rgb = gv.RGB(np.zeros((2, 2, 3)), bounds=(-1.0, -1.0, 1.0, 1.0))
+        assert not _is_existing_basemap(data_rgb), (
+            "a data rgb() layer must not be treated as a basemap"
+        )
+        assert _is_existing_basemap(data_rgb.relabel(group=_BASEMAP_RGB_GROUP)), (
+            "the tagged static basemap RGB must be treated as a basemap"
+        )
+
     def test_projected_basemap_without_a_frame_refuses(self, m, monkeypatch):
         self._stub_rgb(monkeypatch)
         m.projection(

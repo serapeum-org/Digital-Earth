@@ -953,9 +953,11 @@ class InteractiveMapBase:
         candidate = self._figure_with(figure.layers)
         self._renderer.apply(self.figure_spec, candidate)
         self._layer_tree = candidate.layers
-        # Every structural mutation (add/remove/reorder/visibility/replace) funnels through here, so this is
-        # the one place the dashboard render memo's generation key is bumped — a changed figure re-keys the
-        # memo rather than serving a stale composition (DG-2). Bumped only after `apply` succeeds.
+        # remove/reorder/visibility/replace funnel through here, so this is the one place the dashboard render
+        # memo's generation key is bumped — a changed figure re-keys the memo rather than serving a stale
+        # composition (DG-2). Bumped only after `apply` succeeds. An *add* does not reach here (the builder path
+        # inserts into `layers` directly), but the memo key also carries each layer's id, so a new layer
+        # re-keys the memo regardless (review R2-L2).
         self._figure_generation += 1
         # The reference goes out of this map's figure and the object stays registered: a `figure_spec`
         # captured before the change still names it, and `close()` is where a map lets its data go — the
@@ -2265,6 +2267,7 @@ class InteractiveMapBase:
                 ```
         """
         self._flush_deferred_tiles()
+        self._redraw_basemaps()
         self._apply_theme()
         return self._projected(self._compose(self.layers))
 
@@ -2288,6 +2291,35 @@ class InteractiveMapBase:
                 self.tiles(provider)
             else:
                 self.basemap(provider)
+
+    def _redraw_basemaps(self) -> None:
+        """Re-materialize a tile basemap whose drawn form no longer matches the projection (review R2-M2).
+
+        Builders draw eagerly, so a basemap added before :meth:`projection` froze a live Bokeh ``WMTS`` that
+        cartopy cannot reproject (and clearing a projection must restore the ``WMTS``). This re-runs the
+        basemap's drawer — which re-picks the static ``gv.RGB`` vs ``WMTS`` branch on ``_projection`` — but only
+        for a basemap whose current element disagrees with ``_projection``, so an already-correct basemap is
+        never re-fetched on a repeat render. A basemap with nothing to frame on yet is left untouched; the next
+        render re-tries once a data layer gives it a frame. Runs from :meth:`render`, where the full layer set
+        and the frame both exist, so it fixes every builder order, not just projection-first.
+        """
+        projected = self._projection is not None
+        tree = self._layer_tree
+        layers = self.figure_spec.layers
+        for layer_id in list(tree.ids):
+            spec = layers.get(layer_id)
+            if spec is None or getattr(spec, "kind", None) != "basemap":
+                continue
+            idx = tree.ids.index(layer_id)
+            is_static = type(self.layers[idx]).__name__ == "RGB"
+            if is_static == projected:  # already matches the projection state
+                continue
+            try:
+                drawn = self._renderer.draw_layer(self.figure_spec, layer_id)
+            except ValueError:
+                continue  # nothing to frame on yet — a later render re-tries once data gives a frame
+            if drawn is not None:
+                self.layers[idx] = drawn.element
 
     def _projected(self, obj: Any) -> Any:
         """Return `obj` drawn in the map's projection, when one was asked for.

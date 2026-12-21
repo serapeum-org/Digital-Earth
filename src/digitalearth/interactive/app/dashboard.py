@@ -34,6 +34,7 @@ from digitalearth.base.controls import (
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.interactive.core.base import _require_holoviz
 from digitalearth.interactive.decoration.decoration import DEFAULT_BASEMAP_PROVIDER
+from digitalearth.interactive.view.projection import _BASEMAP_RGB_GROUP
 
 #: Basemap providers offered by the basemap switchers — the **one** list behind both the dashboard's
 #: ``"basemap"`` widget and the layer-control switch, so the two cannot offer different providers.
@@ -76,6 +77,19 @@ def _controls_named(
 #: Element type names that are a tile basemap — replaced (not stacked under) when a basemap widget picks
 #: a provider, so a map that already carries tiles still responds to the switcher.
 _TILE_TYPES = ("WMTS", "Tiles")
+
+
+def _is_existing_basemap(element: Any) -> bool:
+    """True for a tile basemap already in an overlay, so the switcher drops it instead of stacking a second.
+
+    Covers both a live ``WMTS``/``Tiles`` and the static projection ``gv.RGB`` that :meth:`_static_tile_rgb`
+    stamps with :data:`_BASEMAP_RGB_GROUP`. A data ``rgb()`` layer is an ``RGB`` too but carries no basemap
+    group, so it is kept — only the old basemap is replaced (review R2-M1).
+    """
+    name = type(element).__name__
+    return name in _TILE_TYPES or (
+        name == "RGB" and getattr(element, "group", "") == _BASEMAP_RGB_GROUP
+    )
 
 
 def _drawn_type(layer: Any) -> str:
@@ -630,9 +644,7 @@ class DashboardMixin(_MixinBase):
         else:
             tile = tile_source.opts(level="underlay")
         elements = list(obj) if isinstance(obj, hv.Overlay) else [obj]
-        data = [
-            element for element in elements if type(element).__name__ not in _TILE_TYPES
-        ]
+        data = [element for element in elements if not _is_existing_basemap(element)]
         return reduce(_mul, [tile, *data])
 
     def _reconcile_view(

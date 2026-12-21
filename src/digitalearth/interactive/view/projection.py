@@ -33,6 +33,11 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
 #: silently rounded to the nearest shipped layer.
 _GRATICULE_STEPS = (1, 5, 10, 15, 20, 30)
 
+#: The ``group`` stamped on the static projection basemap (:meth:`_static_tile_rgb`), so the dashboard basemap
+#: switcher can tell this ``gv.RGB`` basemap apart from a data ``rgb()`` layer (also an ``RGB``) and drop only
+#: the former when a new basemap is picked, the same way it drops a live ``WMTS`` (review R2-M1).
+_BASEMAP_RGB_GROUP = "DigitalEarthBasemap"
+
 #: The spacing :meth:`ProjectionMixin.graticule` draws when the caller names no step — the same default the
 #: static tier's :data:`~digitalearth.static.builders.projection.DEFAULT_GRATICULE_STEP` takes. It is a named
 #: constant rather than a literal in the signature so the two tiers' defaults cannot drift apart unnoticed
@@ -394,7 +399,9 @@ class ProjectionMixin(_MixinBase):
             gxmax,
             gymax,
         )  # get_tile_rgb wants (left, bottom, right, top)
-        return gv.util.get_tile_rgb(tile_source, bbox, zoom, bbox_crs=None)
+        return gv.util.get_tile_rgb(tile_source, bbox, zoom, bbox_crs=None).relabel(
+            group=_BASEMAP_RGB_GROUP
+        )
 
     @staticmethod
     def _resolve_projection(name: Any) -> Any:
