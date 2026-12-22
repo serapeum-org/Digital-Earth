@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -13544,6 +13544,8 @@ plotter until something changes it back.</p>
 <p>Unlike :meth:<code>~digitalearth.three_d.core.base.Scene3DBase.export_html</code>, which bakes the whole scene into one
 self-contained page, a served view streams on demand — so a huge cloud or DEM that makes a frozen page
 hundreds of megabytes serves without that floor.</p>
+<p>The page opens on the scene as it was built, camera and projection included, and each of PyVista's menu
+buttons changes only what it names.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -13651,16 +13653,7 @@ runtime).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/digitalearth/three_d/app/serve.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-331">331</a></span>
-<span class="normal"><a href="#__codelineno-0-332">332</a></span>
-<span class="normal"><a href="#__codelineno-0-333">333</a></span>
-<span class="normal"><a href="#__codelineno-0-334">334</a></span>
-<span class="normal"><a href="#__codelineno-0-335">335</a></span>
-<span class="normal"><a href="#__codelineno-0-336">336</a></span>
-<span class="normal"><a href="#__codelineno-0-337">337</a></span>
-<span class="normal"><a href="#__codelineno-0-338">338</a></span>
-<span class="normal"><a href="#__codelineno-0-339">339</a></span>
-<span class="normal"><a href="#__codelineno-0-340">340</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-340">340</a></span>
 <span class="normal"><a href="#__codelineno-0-341">341</a></span>
 <span class="normal"><a href="#__codelineno-0-342">342</a></span>
 <span class="normal"><a href="#__codelineno-0-343">343</a></span>
@@ -13697,53 +13690,78 @@ runtime).</p>
 <span class="normal"><a href="#__codelineno-0-374">374</a></span>
 <span class="normal"><a href="#__codelineno-0-375">375</a></span>
 <span class="normal"><a href="#__codelineno-0-376">376</a></span>
-<span class="normal"><a href="#__codelineno-0-377">377</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-331" name="__codelineno-0-331"></a><span class="k">def</span><span class="w"> </span><span class="nf">serve</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;client&quot;</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
-<a id="__codelineno-0-332" name="__codelineno-0-332"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Open the scene as a live, interactive trame view and return its handle.</span>
-<a id="__codelineno-0-333" name="__codelineno-0-333"></a>
-<a id="__codelineno-0-334" name="__codelineno-0-334"></a><span class="sd">    Unlike :meth:`~digitalearth.three_d.core.base.Scene3DBase.export_html`, which bakes the whole scene into one</span>
-<a id="__codelineno-0-335" name="__codelineno-0-335"></a><span class="sd">    self-contained page, a served view streams on demand — so a huge cloud or DEM that makes a frozen page</span>
-<a id="__codelineno-0-336" name="__codelineno-0-336"></a><span class="sd">    hundreds of megabytes serves without that floor.</span>
-<a id="__codelineno-0-337" name="__codelineno-0-337"></a>
-<a id="__codelineno-0-338" name="__codelineno-0-338"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-339" name="__codelineno-0-339"></a><span class="sd">        mode: Where rendering happens — ``&quot;client&quot;`` (geometry streams to the browser, no server GPU</span>
-<a id="__codelineno-0-340" name="__codelineno-0-340"></a><span class="sd">            needed), ``&quot;server&quot;`` (the server renders and streams images) or ``&quot;trame&quot;`` (switchable at</span>
-<a id="__codelineno-0-341" name="__codelineno-0-341"></a><span class="sd">            runtime).</span>
-<a id="__codelineno-0-342" name="__codelineno-0-342"></a><span class="sd">        **kwargs: Forwarded to :func:`pyvista.trame.jupyter.show_trame` (``name``, ``server``,</span>
-<a id="__codelineno-0-343" name="__codelineno-0-343"></a><span class="sd">            ``collapse_menu`` …).</span>
-<a id="__codelineno-0-344" name="__codelineno-0-344"></a>
-<a id="__codelineno-0-345" name="__codelineno-0-345"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-346" name="__codelineno-0-346"></a><span class="sd">        The trame view handle PyVista returns — a widget to display in a notebook, or a handle whose</span>
-<a id="__codelineno-0-347" name="__codelineno-0-347"></a><span class="sd">        server a standalone script runs.</span>
-<a id="__codelineno-0-348" name="__codelineno-0-348"></a>
-<a id="__codelineno-0-349" name="__codelineno-0-349"></a><span class="sd">    Examples:</span>
-<a id="__codelineno-0-350" name="__codelineno-0-350"></a><span class="sd">        - Build a scene and hand back a live view (shown here through a stand-in for the trame launcher,</span>
-<a id="__codelineno-0-351" name="__codelineno-0-351"></a><span class="sd">          so the doctest does not open a browser):</span>
-<a id="__codelineno-0-352" name="__codelineno-0-352"></a><span class="sd">            ```python</span>
-<a id="__codelineno-0-353" name="__codelineno-0-353"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
-<a id="__codelineno-0-354" name="__codelineno-0-354"></a><span class="sd">            &gt;&gt;&gt; import pyvista.trame.jupyter as trame_jupyter</span>
-<a id="__codelineno-0-355" name="__codelineno-0-355"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.base.sources import get_source</span>
-<a id="__codelineno-0-356" name="__codelineno-0-356"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.three_d import Scene3D</span>
-<a id="__codelineno-0-357" name="__codelineno-0-357"></a><span class="sd">            &gt;&gt;&gt; original = trame_jupyter.show_trame</span>
-<a id="__codelineno-0-358" name="__codelineno-0-358"></a><span class="sd">            &gt;&gt;&gt; trame_jupyter.show_trame = lambda plotter, **kw: (&quot;view&quot;, kw.get(&quot;mode&quot;))</span>
-<a id="__codelineno-0-359" name="__codelineno-0-359"></a><span class="sd">            &gt;&gt;&gt; scene = Scene3D(off_screen=True)</span>
-<a id="__codelineno-0-360" name="__codelineno-0-360"></a><span class="sd">            &gt;&gt;&gt; _ = scene.terrain(get_source(np.add.outer(np.arange(4.0), np.arange(5.0))))</span>
-<a id="__codelineno-0-361" name="__codelineno-0-361"></a><span class="sd">            &gt;&gt;&gt; scene.serve(mode=&quot;client&quot;)</span>
-<a id="__codelineno-0-362" name="__codelineno-0-362"></a><span class="sd">            (&#39;view&#39;, &#39;client&#39;)</span>
-<a id="__codelineno-0-363" name="__codelineno-0-363"></a><span class="sd">            &gt;&gt;&gt; trame_jupyter.show_trame = original</span>
-<a id="__codelineno-0-364" name="__codelineno-0-364"></a><span class="sd">            &gt;&gt;&gt; scene.close()</span>
-<a id="__codelineno-0-365" name="__codelineno-0-365"></a>
-<a id="__codelineno-0-366" name="__codelineno-0-366"></a><span class="sd">            ```</span>
-<a id="__codelineno-0-367" name="__codelineno-0-367"></a><span class="sd">    &quot;&quot;&quot;</span>
-<a id="__codelineno-0-368" name="__codelineno-0-368"></a>    <span class="c1"># A process must use one VTK build for trame and PyVista; the base&#39;s guard raises a clear RuntimeError</span>
-<a id="__codelineno-0-369" name="__codelineno-0-369"></a>    <span class="c1"># naming the fix rather than failing deep inside trame on a wrapped-type mismatch (see base.py).</span>
-<a id="__codelineno-0-370" name="__codelineno-0-370"></a>    <span class="kn">from</span><span class="w"> </span><span class="nn">digitalearth.three_d.core.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">_require_one_vtk_build</span>
-<a id="__codelineno-0-371" name="__codelineno-0-371"></a>
-<a id="__codelineno-0-372" name="__codelineno-0-372"></a>    <span class="n">_require_one_vtk_build</span><span class="p">()</span>
-<a id="__codelineno-0-373" name="__codelineno-0-373"></a>    <span class="c1"># Imported at call time, not module load: the trame launcher is only needed when a scene is actually</span>
-<a id="__codelineno-0-374" name="__codelineno-0-374"></a>    <span class="c1"># served, and importing it eagerly would load the trame stack for every scene that only renders a frame.</span>
-<a id="__codelineno-0-375" name="__codelineno-0-375"></a>    <span class="kn">from</span><span class="w"> </span><span class="nn">pyvista.trame.jupyter</span><span class="w"> </span><span class="kn">import</span> <span class="n">show_trame</span>
-<a id="__codelineno-0-376" name="__codelineno-0-376"></a>
-<a id="__codelineno-0-377" name="__codelineno-0-377"></a>    <span class="k">return</span> <span class="n">show_trame</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">plotter</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="n">mode</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+<span class="normal"><a href="#__codelineno-0-377">377</a></span>
+<span class="normal"><a href="#__codelineno-0-378">378</a></span>
+<span class="normal"><a href="#__codelineno-0-379">379</a></span>
+<span class="normal"><a href="#__codelineno-0-380">380</a></span>
+<span class="normal"><a href="#__codelineno-0-381">381</a></span>
+<span class="normal"><a href="#__codelineno-0-382">382</a></span>
+<span class="normal"><a href="#__codelineno-0-383">383</a></span>
+<span class="normal"><a href="#__codelineno-0-384">384</a></span>
+<span class="normal"><a href="#__codelineno-0-385">385</a></span>
+<span class="normal"><a href="#__codelineno-0-386">386</a></span>
+<span class="normal"><a href="#__codelineno-0-387">387</a></span>
+<span class="normal"><a href="#__codelineno-0-388">388</a></span>
+<span class="normal"><a href="#__codelineno-0-389">389</a></span>
+<span class="normal"><a href="#__codelineno-0-390">390</a></span>
+<span class="normal"><a href="#__codelineno-0-391">391</a></span>
+<span class="normal"><a href="#__codelineno-0-392">392</a></span>
+<span class="normal"><a href="#__codelineno-0-393">393</a></span>
+<span class="normal"><a href="#__codelineno-0-394">394</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-340" name="__codelineno-0-340"></a><span class="k">def</span><span class="w"> </span><span class="nf">serve</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;client&quot;</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<a id="__codelineno-0-341" name="__codelineno-0-341"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Open the scene as a live, interactive trame view and return its handle.</span>
+<a id="__codelineno-0-342" name="__codelineno-0-342"></a>
+<a id="__codelineno-0-343" name="__codelineno-0-343"></a><span class="sd">    Unlike :meth:`~digitalearth.three_d.core.base.Scene3DBase.export_html`, which bakes the whole scene into one</span>
+<a id="__codelineno-0-344" name="__codelineno-0-344"></a><span class="sd">    self-contained page, a served view streams on demand — so a huge cloud or DEM that makes a frozen page</span>
+<a id="__codelineno-0-345" name="__codelineno-0-345"></a><span class="sd">    hundreds of megabytes serves without that floor.</span>
+<a id="__codelineno-0-346" name="__codelineno-0-346"></a>
+<a id="__codelineno-0-347" name="__codelineno-0-347"></a><span class="sd">    The page opens on the scene as it was built, camera and projection included, and each of PyVista&#39;s menu</span>
+<a id="__codelineno-0-348" name="__codelineno-0-348"></a><span class="sd">    buttons changes only what it names.</span>
+<a id="__codelineno-0-349" name="__codelineno-0-349"></a>
+<a id="__codelineno-0-350" name="__codelineno-0-350"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-351" name="__codelineno-0-351"></a><span class="sd">        mode: Where rendering happens — ``&quot;client&quot;`` (geometry streams to the browser, no server GPU</span>
+<a id="__codelineno-0-352" name="__codelineno-0-352"></a><span class="sd">            needed), ``&quot;server&quot;`` (the server renders and streams images) or ``&quot;trame&quot;`` (switchable at</span>
+<a id="__codelineno-0-353" name="__codelineno-0-353"></a><span class="sd">            runtime).</span>
+<a id="__codelineno-0-354" name="__codelineno-0-354"></a><span class="sd">        **kwargs: Forwarded to :func:`pyvista.trame.jupyter.show_trame` (``name``, ``server``,</span>
+<a id="__codelineno-0-355" name="__codelineno-0-355"></a><span class="sd">            ``collapse_menu`` …).</span>
+<a id="__codelineno-0-356" name="__codelineno-0-356"></a>
+<a id="__codelineno-0-357" name="__codelineno-0-357"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-358" name="__codelineno-0-358"></a><span class="sd">        The trame view handle PyVista returns — a widget to display in a notebook, or a handle whose</span>
+<a id="__codelineno-0-359" name="__codelineno-0-359"></a><span class="sd">        server a standalone script runs.</span>
+<a id="__codelineno-0-360" name="__codelineno-0-360"></a>
+<a id="__codelineno-0-361" name="__codelineno-0-361"></a><span class="sd">    Examples:</span>
+<a id="__codelineno-0-362" name="__codelineno-0-362"></a><span class="sd">        - Build a scene and hand back a live view (shown here through a stand-in for the trame launcher,</span>
+<a id="__codelineno-0-363" name="__codelineno-0-363"></a><span class="sd">          so the doctest does not open a browser):</span>
+<a id="__codelineno-0-364" name="__codelineno-0-364"></a><span class="sd">            ```python</span>
+<a id="__codelineno-0-365" name="__codelineno-0-365"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
+<a id="__codelineno-0-366" name="__codelineno-0-366"></a><span class="sd">            &gt;&gt;&gt; import pyvista.trame.jupyter as trame_jupyter</span>
+<a id="__codelineno-0-367" name="__codelineno-0-367"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.base.sources import get_source</span>
+<a id="__codelineno-0-368" name="__codelineno-0-368"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.three_d import Scene3D</span>
+<a id="__codelineno-0-369" name="__codelineno-0-369"></a><span class="sd">            &gt;&gt;&gt; original = trame_jupyter.show_trame</span>
+<a id="__codelineno-0-370" name="__codelineno-0-370"></a><span class="sd">            &gt;&gt;&gt; trame_jupyter.show_trame = lambda plotter, **kw: (&quot;view&quot;, kw.get(&quot;mode&quot;))</span>
+<a id="__codelineno-0-371" name="__codelineno-0-371"></a><span class="sd">            &gt;&gt;&gt; scene = Scene3D(off_screen=True)</span>
+<a id="__codelineno-0-372" name="__codelineno-0-372"></a><span class="sd">            &gt;&gt;&gt; _ = scene.terrain(get_source(np.add.outer(np.arange(4.0), np.arange(5.0))))</span>
+<a id="__codelineno-0-373" name="__codelineno-0-373"></a><span class="sd">            &gt;&gt;&gt; scene.serve(mode=&quot;client&quot;)</span>
+<a id="__codelineno-0-374" name="__codelineno-0-374"></a><span class="sd">            (&#39;view&#39;, &#39;client&#39;)</span>
+<a id="__codelineno-0-375" name="__codelineno-0-375"></a><span class="sd">            &gt;&gt;&gt; trame_jupyter.show_trame = original</span>
+<a id="__codelineno-0-376" name="__codelineno-0-376"></a><span class="sd">            &gt;&gt;&gt; scene.close()</span>
+<a id="__codelineno-0-377" name="__codelineno-0-377"></a>
+<a id="__codelineno-0-378" name="__codelineno-0-378"></a><span class="sd">            ```</span>
+<a id="__codelineno-0-379" name="__codelineno-0-379"></a><span class="sd">    &quot;&quot;&quot;</span>
+<a id="__codelineno-0-380" name="__codelineno-0-380"></a>    <span class="c1"># A process must use one VTK build for trame and PyVista; the base&#39;s guard raises a clear RuntimeError</span>
+<a id="__codelineno-0-381" name="__codelineno-0-381"></a>    <span class="c1"># naming the fix rather than failing deep inside trame on a wrapped-type mismatch (see base.py).</span>
+<a id="__codelineno-0-382" name="__codelineno-0-382"></a>    <span class="kn">from</span><span class="w"> </span><span class="nn">digitalearth.three_d.core.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">_require_one_vtk_build</span>
+<a id="__codelineno-0-383" name="__codelineno-0-383"></a>
+<a id="__codelineno-0-384" name="__codelineno-0-384"></a>    <span class="n">_require_one_vtk_build</span><span class="p">()</span>
+<a id="__codelineno-0-385" name="__codelineno-0-385"></a>    <span class="c1"># Imported at call time, not module load: the trame launcher is only needed when a scene is actually</span>
+<a id="__codelineno-0-386" name="__codelineno-0-386"></a>    <span class="c1"># served, and importing it eagerly would load the trame stack for every scene that only renders a frame.</span>
+<a id="__codelineno-0-387" name="__codelineno-0-387"></a>    <span class="kn">from</span><span class="w"> </span><span class="nn">pyvista.trame.jupyter</span><span class="w"> </span><span class="kn">import</span> <span class="n">show_trame</span>
+<a id="__codelineno-0-388" name="__codelineno-0-388"></a>
+<a id="__codelineno-0-389" name="__codelineno-0-389"></a>    <span class="n">view</span> <span class="o">=</span> <span class="n">show_trame</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">plotter</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="n">mode</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+<a id="__codelineno-0-390" name="__codelineno-0-390"></a>    <span class="c1"># A frozen `mode=&quot;html&quot;` page has no viewer, because nothing on it reports back.</span>
+<a id="__codelineno-0-391" name="__codelineno-0-391"></a>    <span class="n">viewer</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">view</span><span class="p">,</span> <span class="s2">&quot;viewer&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+<a id="__codelineno-0-392" name="__codelineno-0-392"></a>    <span class="k">if</span> <span class="n">viewer</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-0-393" name="__codelineno-0-393"></a>        <span class="n">_settle</span><span class="p">(</span><span class="n">viewer</span><span class="p">)</span>
+<a id="__codelineno-0-394" name="__codelineno-0-394"></a>    <span class="k">return</span> <span class="n">view</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -13967,24 +13985,7 @@ digitalearth.three_d.temporal.animation.AnimationMixin.record: Writes the same f
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/digitalearth/three_d/app/serve.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-379">379</a></span>
-<span class="normal"><a href="#__codelineno-0-380">380</a></span>
-<span class="normal"><a href="#__codelineno-0-381">381</a></span>
-<span class="normal"><a href="#__codelineno-0-382">382</a></span>
-<span class="normal"><a href="#__codelineno-0-383">383</a></span>
-<span class="normal"><a href="#__codelineno-0-384">384</a></span>
-<span class="normal"><a href="#__codelineno-0-385">385</a></span>
-<span class="normal"><a href="#__codelineno-0-386">386</a></span>
-<span class="normal"><a href="#__codelineno-0-387">387</a></span>
-<span class="normal"><a href="#__codelineno-0-388">388</a></span>
-<span class="normal"><a href="#__codelineno-0-389">389</a></span>
-<span class="normal"><a href="#__codelineno-0-390">390</a></span>
-<span class="normal"><a href="#__codelineno-0-391">391</a></span>
-<span class="normal"><a href="#__codelineno-0-392">392</a></span>
-<span class="normal"><a href="#__codelineno-0-393">393</a></span>
-<span class="normal"><a href="#__codelineno-0-394">394</a></span>
-<span class="normal"><a href="#__codelineno-0-395">395</a></span>
-<span class="normal"><a href="#__codelineno-0-396">396</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-396">396</a></span>
 <span class="normal"><a href="#__codelineno-0-397">397</a></span>
 <span class="normal"><a href="#__codelineno-0-398">398</a></span>
 <span class="normal"><a href="#__codelineno-0-399">399</a></span>
@@ -14059,99 +14060,112 @@ digitalearth.three_d.temporal.animation.AnimationMixin.record: Writes the same f
 <span class="normal"><a href="#__codelineno-0-468">468</a></span>
 <span class="normal"><a href="#__codelineno-0-469">469</a></span>
 <span class="normal"><a href="#__codelineno-0-470">470</a></span>
-<span class="normal"><a href="#__codelineno-0-471">471</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-379" name="__codelineno-0-379"></a><span class="k">def</span><span class="w"> </span><span class="nf">dashboard</span><span class="p">(</span>
-<a id="__codelineno-0-380" name="__codelineno-0-380"></a>    <span class="bp">self</span><span class="p">,</span>
-<a id="__codelineno-0-381" name="__codelineno-0-381"></a>    <span class="o">*</span><span class="p">,</span>
-<a id="__codelineno-0-382" name="__codelineno-0-382"></a>    <span class="n">controls</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;layers&quot;</span><span class="p">,</span> <span class="s2">&quot;exaggeration&quot;</span><span class="p">),</span>
-<a id="__codelineno-0-383" name="__codelineno-0-383"></a>    <span class="n">frames</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-384" name="__codelineno-0-384"></a>    <span class="n">update</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-385" name="__codelineno-0-385"></a>    <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;trame&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-386" name="__codelineno-0-386"></a>    <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-<a id="__codelineno-0-387" name="__codelineno-0-387"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
-<a id="__codelineno-0-388" name="__codelineno-0-388"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Open the scene as a live view with controls for its layers, exaggeration and time (#730).</span>
-<a id="__codelineno-0-389" name="__codelineno-0-389"></a>
-<a id="__codelineno-0-390" name="__codelineno-0-390"></a><span class="sd">    :meth:`serve` opens the view alone; this puts a panel beside it, so whoever looks at the page can change</span>
-<a id="__codelineno-0-391" name="__codelineno-0-391"></a><span class="sd">    the scene without writing Python. The controls act on this scene, so what a viewer switches off is</span>
-<a id="__codelineno-0-392" name="__codelineno-0-392"></a><span class="sd">    off in the scene too. The panel hides and shows with PyVista&#39;s own menu.</span>
-<a id="__codelineno-0-393" name="__codelineno-0-393"></a>
-<a id="__codelineno-0-394" name="__codelineno-0-394"></a><span class="sd">    The controls follow the scene as well: when a frame hides a layer or changes the exaggeration, the</span>
-<a id="__codelineno-0-395" name="__codelineno-0-395"></a><span class="sd">    checkbox or slider moves with it. A layer the viewer hid stays hidden whatever a later frame draws.</span>
-<a id="__codelineno-0-396" name="__codelineno-0-396"></a>
-<a id="__codelineno-0-397" name="__codelineno-0-397"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-398" name="__codelineno-0-398"></a><span class="sd">        controls: What to put on the panel, in order:</span>
-<a id="__codelineno-0-399" name="__codelineno-0-399"></a>
-<a id="__codelineno-0-400" name="__codelineno-0-400"></a><span class="sd">            - ``&quot;layers&quot;`` — a checkbox per layer the scene holds when the page opens.</span>
-<a id="__codelineno-0-401" name="__codelineno-0-401"></a><span class="sd">            - ``&quot;exaggeration&quot;`` — a slider for</span>
-<a id="__codelineno-0-402" name="__codelineno-0-402"></a><span class="sd">              :attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`, from a tenth of its</span>
-<a id="__codelineno-0-403" name="__codelineno-0-403"></a><span class="sd">              value when the page opens to ten times it. The viewer keeps their zoom, and the view rises with</span>
-<a id="__codelineno-0-404" name="__codelineno-0-404"></a><span class="sd">              the ground they are looking at, except where the browser renders (``&quot;client&quot;``): it owns the</span>
-<a id="__codelineno-0-405" name="__codelineno-0-405"></a><span class="sd">              camera there, so the ground moves in the view instead.</span>
-<a id="__codelineno-0-406" name="__codelineno-0-406"></a><span class="sd">            - ``&quot;time&quot;`` — a slider over `frames`.</span>
-<a id="__codelineno-0-407" name="__codelineno-0-407"></a><span class="sd">        frames: The states the time slider steps through, usually the slices of a time stack. The first is</span>
-<a id="__codelineno-0-408" name="__codelineno-0-408"></a><span class="sd">            drawn when the page opens.</span>
-<a id="__codelineno-0-409" name="__codelineno-0-409"></a><span class="sd">        update: Draws one frame, as ``update(scene, frame)`` — the callback</span>
-<a id="__codelineno-0-410" name="__codelineno-0-410"></a><span class="sd">            :meth:`~digitalearth.three_d.temporal.animation.AnimationMixin.record` takes.</span>
-<a id="__codelineno-0-411" name="__codelineno-0-411"></a><span class="sd">        mode: Where rendering happens — ``&quot;trame&quot;`` (switchable at runtime), ``&quot;client&quot;`` or ``&quot;server&quot;``, as</span>
-<a id="__codelineno-0-412" name="__codelineno-0-412"></a><span class="sd">            for :meth:`serve`.</span>
-<a id="__codelineno-0-413" name="__codelineno-0-413"></a><span class="sd">        **kwargs: Forwarded to :func:`pyvista.trame.jupyter.show_trame` (``name``, ``collapse_menu`` …).</span>
-<a id="__codelineno-0-414" name="__codelineno-0-414"></a>
-<a id="__codelineno-0-415" name="__codelineno-0-415"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-416" name="__codelineno-0-416"></a><span class="sd">        The trame view handle PyVista returns, as :meth:`serve` does.</span>
-<a id="__codelineno-0-417" name="__codelineno-0-417"></a>
-<a id="__codelineno-0-418" name="__codelineno-0-418"></a><span class="sd">    Raises:</span>
-<a id="__codelineno-0-419" name="__codelineno-0-419"></a><span class="sd">        ValueError: for no controls or an unknown one, an unknown `mode`, ``&quot;time&quot;`` without `frames` and</span>
-<a id="__codelineno-0-420" name="__codelineno-0-420"></a><span class="sd">            `update` (or either of them without ``&quot;time&quot;``), no frames, or ``add_menu`` /</span>
-<a id="__codelineno-0-421" name="__codelineno-0-421"></a><span class="sd">            ``add_menu_items``, because the panel is built in that menu.</span>
-<a id="__codelineno-0-422" name="__codelineno-0-422"></a>
-<a id="__codelineno-0-423" name="__codelineno-0-423"></a><span class="sd">    Examples:</span>
-<a id="__codelineno-0-424" name="__codelineno-0-424"></a><span class="sd">        - A misspelled control is refused before anything is served:</span>
-<a id="__codelineno-0-425" name="__codelineno-0-425"></a><span class="sd">            ```python</span>
-<a id="__codelineno-0-426" name="__codelineno-0-426"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.three_d import Scene3D</span>
-<a id="__codelineno-0-427" name="__codelineno-0-427"></a><span class="sd">            &gt;&gt;&gt; scene = Scene3D(off_screen=True)</span>
-<a id="__codelineno-0-428" name="__codelineno-0-428"></a><span class="sd">            &gt;&gt;&gt; try:</span>
-<a id="__codelineno-0-429" name="__codelineno-0-429"></a><span class="sd">            ...     scene.dashboard(controls=[&quot;layer&quot;])</span>
-<a id="__codelineno-0-430" name="__codelineno-0-430"></a><span class="sd">            ... except ValueError as error:</span>
-<a id="__codelineno-0-431" name="__codelineno-0-431"></a><span class="sd">            ...     print(str(error).split(&quot;;&quot;)[0])</span>
-<a id="__codelineno-0-432" name="__codelineno-0-432"></a><span class="sd">            unknown dashboard control &#39;layer&#39; (did you mean &#39;layers&#39;?)</span>
-<a id="__codelineno-0-433" name="__codelineno-0-433"></a><span class="sd">            &gt;&gt;&gt; scene.close()</span>
+<span class="normal"><a href="#__codelineno-0-471">471</a></span>
+<span class="normal"><a href="#__codelineno-0-472">472</a></span>
+<span class="normal"><a href="#__codelineno-0-473">473</a></span>
+<span class="normal"><a href="#__codelineno-0-474">474</a></span>
+<span class="normal"><a href="#__codelineno-0-475">475</a></span>
+<span class="normal"><a href="#__codelineno-0-476">476</a></span>
+<span class="normal"><a href="#__codelineno-0-477">477</a></span>
+<span class="normal"><a href="#__codelineno-0-478">478</a></span>
+<span class="normal"><a href="#__codelineno-0-479">479</a></span>
+<span class="normal"><a href="#__codelineno-0-480">480</a></span>
+<span class="normal"><a href="#__codelineno-0-481">481</a></span>
+<span class="normal"><a href="#__codelineno-0-482">482</a></span>
+<span class="normal"><a href="#__codelineno-0-483">483</a></span>
+<span class="normal"><a href="#__codelineno-0-484">484</a></span>
+<span class="normal"><a href="#__codelineno-0-485">485</a></span>
+<span class="normal"><a href="#__codelineno-0-486">486</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-396" name="__codelineno-0-396"></a><span class="k">def</span><span class="w"> </span><span class="nf">dashboard</span><span class="p">(</span>
+<a id="__codelineno-0-397" name="__codelineno-0-397"></a>    <span class="bp">self</span><span class="p">,</span>
+<a id="__codelineno-0-398" name="__codelineno-0-398"></a>    <span class="o">*</span><span class="p">,</span>
+<a id="__codelineno-0-399" name="__codelineno-0-399"></a>    <span class="n">controls</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;layers&quot;</span><span class="p">,</span> <span class="s2">&quot;exaggeration&quot;</span><span class="p">),</span>
+<a id="__codelineno-0-400" name="__codelineno-0-400"></a>    <span class="n">frames</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-401" name="__codelineno-0-401"></a>    <span class="n">update</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-402" name="__codelineno-0-402"></a>    <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;trame&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-403" name="__codelineno-0-403"></a>    <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+<a id="__codelineno-0-404" name="__codelineno-0-404"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<a id="__codelineno-0-405" name="__codelineno-0-405"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Open the scene as a live view with controls for its layers, exaggeration and time (#730).</span>
+<a id="__codelineno-0-406" name="__codelineno-0-406"></a>
+<a id="__codelineno-0-407" name="__codelineno-0-407"></a><span class="sd">    :meth:`serve` opens the view alone; this puts a panel beside it, so whoever looks at the page can change</span>
+<a id="__codelineno-0-408" name="__codelineno-0-408"></a><span class="sd">    the scene without writing Python. The controls act on this scene, so what a viewer switches off is</span>
+<a id="__codelineno-0-409" name="__codelineno-0-409"></a><span class="sd">    off in the scene too. The panel hides and shows with PyVista&#39;s own menu.</span>
+<a id="__codelineno-0-410" name="__codelineno-0-410"></a>
+<a id="__codelineno-0-411" name="__codelineno-0-411"></a><span class="sd">    The controls follow the scene as well: when a frame hides a layer or changes the exaggeration, the</span>
+<a id="__codelineno-0-412" name="__codelineno-0-412"></a><span class="sd">    checkbox or slider moves with it. A layer the viewer hid stays hidden whatever a later frame draws.</span>
+<a id="__codelineno-0-413" name="__codelineno-0-413"></a>
+<a id="__codelineno-0-414" name="__codelineno-0-414"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-415" name="__codelineno-0-415"></a><span class="sd">        controls: What to put on the panel, in order:</span>
+<a id="__codelineno-0-416" name="__codelineno-0-416"></a>
+<a id="__codelineno-0-417" name="__codelineno-0-417"></a><span class="sd">            - ``&quot;layers&quot;`` — a checkbox per layer the scene holds when the page opens.</span>
+<a id="__codelineno-0-418" name="__codelineno-0-418"></a><span class="sd">            - ``&quot;exaggeration&quot;`` — a slider for</span>
+<a id="__codelineno-0-419" name="__codelineno-0-419"></a><span class="sd">              :attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`, from a tenth of its</span>
+<a id="__codelineno-0-420" name="__codelineno-0-420"></a><span class="sd">              value when the page opens to ten times it. The viewer keeps their zoom, and the view rises with</span>
+<a id="__codelineno-0-421" name="__codelineno-0-421"></a><span class="sd">              the ground they are looking at, except where the browser renders (``&quot;client&quot;``): it owns the</span>
+<a id="__codelineno-0-422" name="__codelineno-0-422"></a><span class="sd">              camera there, so the ground moves in the view instead.</span>
+<a id="__codelineno-0-423" name="__codelineno-0-423"></a><span class="sd">            - ``&quot;time&quot;`` — a slider over `frames`.</span>
+<a id="__codelineno-0-424" name="__codelineno-0-424"></a><span class="sd">        frames: The states the time slider steps through, usually the slices of a time stack. The first is</span>
+<a id="__codelineno-0-425" name="__codelineno-0-425"></a><span class="sd">            drawn when the page opens.</span>
+<a id="__codelineno-0-426" name="__codelineno-0-426"></a><span class="sd">        update: Draws one frame, as ``update(scene, frame)`` — the callback</span>
+<a id="__codelineno-0-427" name="__codelineno-0-427"></a><span class="sd">            :meth:`~digitalearth.three_d.temporal.animation.AnimationMixin.record` takes.</span>
+<a id="__codelineno-0-428" name="__codelineno-0-428"></a><span class="sd">        mode: Where rendering happens — ``&quot;trame&quot;`` (switchable at runtime), ``&quot;client&quot;`` or ``&quot;server&quot;``, as</span>
+<a id="__codelineno-0-429" name="__codelineno-0-429"></a><span class="sd">            for :meth:`serve`.</span>
+<a id="__codelineno-0-430" name="__codelineno-0-430"></a><span class="sd">        **kwargs: Forwarded to :func:`pyvista.trame.jupyter.show_trame` (``name``, ``collapse_menu`` …).</span>
+<a id="__codelineno-0-431" name="__codelineno-0-431"></a>
+<a id="__codelineno-0-432" name="__codelineno-0-432"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-433" name="__codelineno-0-433"></a><span class="sd">        The trame view handle PyVista returns, as :meth:`serve` does.</span>
 <a id="__codelineno-0-434" name="__codelineno-0-434"></a>
-<a id="__codelineno-0-435" name="__codelineno-0-435"></a><span class="sd">            ```</span>
-<a id="__codelineno-0-436" name="__codelineno-0-436"></a><span class="sd">        - Step a time stack beside the layer list (shown through a stand-in for the trame launcher, so</span>
-<a id="__codelineno-0-437" name="__codelineno-0-437"></a><span class="sd">          the doctest does not start a server); the first frame is drawn on opening:</span>
-<a id="__codelineno-0-438" name="__codelineno-0-438"></a><span class="sd">            ```python</span>
-<a id="__codelineno-0-439" name="__codelineno-0-439"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
-<a id="__codelineno-0-440" name="__codelineno-0-440"></a><span class="sd">            &gt;&gt;&gt; import pyvista.trame.jupyter as trame_jupyter</span>
-<a id="__codelineno-0-441" name="__codelineno-0-441"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.base.sources import get_source</span>
-<a id="__codelineno-0-442" name="__codelineno-0-442"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.three_d import Scene3D</span>
-<a id="__codelineno-0-443" name="__codelineno-0-443"></a><span class="sd">            &gt;&gt;&gt; def draw(scene, scale):</span>
-<a id="__codelineno-0-444" name="__codelineno-0-444"></a><span class="sd">            ...     if &quot;relief&quot; in scene.layer_ids:</span>
-<a id="__codelineno-0-445" name="__codelineno-0-445"></a><span class="sd">            ...         scene.remove_layer(&quot;relief&quot;)</span>
-<a id="__codelineno-0-446" name="__codelineno-0-446"></a><span class="sd">            ...     scene.terrain(get_source(np.ones((4, 5)) * scale), name=&quot;relief&quot;)</span>
-<a id="__codelineno-0-447" name="__codelineno-0-447"></a><span class="sd">            &gt;&gt;&gt; original = trame_jupyter.show_trame</span>
-<a id="__codelineno-0-448" name="__codelineno-0-448"></a><span class="sd">            &gt;&gt;&gt; trame_jupyter.show_trame = lambda plotter, **kw: (&quot;view&quot;, kw.get(&quot;mode&quot;))</span>
-<a id="__codelineno-0-449" name="__codelineno-0-449"></a><span class="sd">            &gt;&gt;&gt; scene = Scene3D(off_screen=True)</span>
-<a id="__codelineno-0-450" name="__codelineno-0-450"></a><span class="sd">            &gt;&gt;&gt; scene.dashboard(controls=[&quot;layers&quot;, &quot;time&quot;], frames=[1.0, 2.0], update=draw)</span>
-<a id="__codelineno-0-451" name="__codelineno-0-451"></a><span class="sd">            (&#39;view&#39;, &#39;trame&#39;)</span>
-<a id="__codelineno-0-452" name="__codelineno-0-452"></a><span class="sd">            &gt;&gt;&gt; scene.layer_ids</span>
-<a id="__codelineno-0-453" name="__codelineno-0-453"></a><span class="sd">            [&#39;relief&#39;]</span>
-<a id="__codelineno-0-454" name="__codelineno-0-454"></a><span class="sd">            &gt;&gt;&gt; trame_jupyter.show_trame = original</span>
-<a id="__codelineno-0-455" name="__codelineno-0-455"></a><span class="sd">            &gt;&gt;&gt; scene.close()</span>
-<a id="__codelineno-0-456" name="__codelineno-0-456"></a>
-<a id="__codelineno-0-457" name="__codelineno-0-457"></a><span class="sd">            ```</span>
-<a id="__codelineno-0-458" name="__codelineno-0-458"></a>
-<a id="__codelineno-0-459" name="__codelineno-0-459"></a><span class="sd">    See Also:</span>
-<a id="__codelineno-0-460" name="__codelineno-0-460"></a><span class="sd">        serve: The same live view without the panel.</span>
-<a id="__codelineno-0-461" name="__codelineno-0-461"></a><span class="sd">        digitalearth.three_d.temporal.animation.AnimationMixin.record: Writes the same frames to a file.</span>
-<a id="__codelineno-0-462" name="__codelineno-0-462"></a><span class="sd">    &quot;&quot;&quot;</span>
-<a id="__codelineno-0-463" name="__codelineno-0-463"></a>    <span class="n">names</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">controls</span><span class="p">))</span>
-<a id="__codelineno-0-464" name="__codelineno-0-464"></a>    <span class="n">steps</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">frames</span><span class="p">)</span> <span class="k">if</span> <span class="n">frames</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
-<a id="__codelineno-0-465" name="__codelineno-0-465"></a>    <span class="n">_check_dashboard</span><span class="p">(</span><span class="n">names</span><span class="p">,</span> <span class="n">steps</span><span class="p">,</span> <span class="n">update</span><span class="p">,</span> <span class="n">mode</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">)</span>
-<a id="__codelineno-0-466" name="__codelineno-0-466"></a>    <span class="n">panel</span> <span class="o">=</span> <span class="n">_DashboardPanel</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">names</span><span class="p">,</span> <span class="n">steps</span> <span class="ow">or</span> <span class="p">(),</span> <span class="n">update</span><span class="p">)</span>
-<a id="__codelineno-0-467" name="__codelineno-0-467"></a>    <span class="k">if</span> <span class="n">steps</span><span class="p">:</span>
-<a id="__codelineno-0-468" name="__codelineno-0-468"></a>        <span class="n">panel</span><span class="o">.</span><span class="n">draw</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
-<a id="__codelineno-0-469" name="__codelineno-0-469"></a>    <span class="n">view</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">serve</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="n">mode</span><span class="p">,</span> <span class="n">add_menu_items</span><span class="o">=</span><span class="n">panel</span><span class="o">.</span><span class="n">build</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
-<a id="__codelineno-0-470" name="__codelineno-0-470"></a>    <span class="n">panel</span><span class="o">.</span><span class="n">settle</span><span class="p">()</span>
-<a id="__codelineno-0-471" name="__codelineno-0-471"></a>    <span class="k">return</span> <span class="n">view</span>
+<a id="__codelineno-0-435" name="__codelineno-0-435"></a><span class="sd">    Raises:</span>
+<a id="__codelineno-0-436" name="__codelineno-0-436"></a><span class="sd">        ValueError: for no controls or an unknown one, an unknown `mode`, ``&quot;time&quot;`` without `frames` and</span>
+<a id="__codelineno-0-437" name="__codelineno-0-437"></a><span class="sd">            `update` (or either of them without ``&quot;time&quot;``), no frames, or ``add_menu`` /</span>
+<a id="__codelineno-0-438" name="__codelineno-0-438"></a><span class="sd">            ``add_menu_items``, because the panel is built in that menu.</span>
+<a id="__codelineno-0-439" name="__codelineno-0-439"></a>
+<a id="__codelineno-0-440" name="__codelineno-0-440"></a><span class="sd">    Examples:</span>
+<a id="__codelineno-0-441" name="__codelineno-0-441"></a><span class="sd">        - A misspelled control is refused before anything is served:</span>
+<a id="__codelineno-0-442" name="__codelineno-0-442"></a><span class="sd">            ```python</span>
+<a id="__codelineno-0-443" name="__codelineno-0-443"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.three_d import Scene3D</span>
+<a id="__codelineno-0-444" name="__codelineno-0-444"></a><span class="sd">            &gt;&gt;&gt; scene = Scene3D(off_screen=True)</span>
+<a id="__codelineno-0-445" name="__codelineno-0-445"></a><span class="sd">            &gt;&gt;&gt; try:</span>
+<a id="__codelineno-0-446" name="__codelineno-0-446"></a><span class="sd">            ...     scene.dashboard(controls=[&quot;layer&quot;])</span>
+<a id="__codelineno-0-447" name="__codelineno-0-447"></a><span class="sd">            ... except ValueError as error:</span>
+<a id="__codelineno-0-448" name="__codelineno-0-448"></a><span class="sd">            ...     print(str(error).split(&quot;;&quot;)[0])</span>
+<a id="__codelineno-0-449" name="__codelineno-0-449"></a><span class="sd">            unknown dashboard control &#39;layer&#39; (did you mean &#39;layers&#39;?)</span>
+<a id="__codelineno-0-450" name="__codelineno-0-450"></a><span class="sd">            &gt;&gt;&gt; scene.close()</span>
+<a id="__codelineno-0-451" name="__codelineno-0-451"></a>
+<a id="__codelineno-0-452" name="__codelineno-0-452"></a><span class="sd">            ```</span>
+<a id="__codelineno-0-453" name="__codelineno-0-453"></a><span class="sd">        - Step a time stack beside the layer list (shown through a stand-in for the trame launcher, so</span>
+<a id="__codelineno-0-454" name="__codelineno-0-454"></a><span class="sd">          the doctest does not start a server); the first frame is drawn on opening:</span>
+<a id="__codelineno-0-455" name="__codelineno-0-455"></a><span class="sd">            ```python</span>
+<a id="__codelineno-0-456" name="__codelineno-0-456"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
+<a id="__codelineno-0-457" name="__codelineno-0-457"></a><span class="sd">            &gt;&gt;&gt; import pyvista.trame.jupyter as trame_jupyter</span>
+<a id="__codelineno-0-458" name="__codelineno-0-458"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.base.sources import get_source</span>
+<a id="__codelineno-0-459" name="__codelineno-0-459"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.three_d import Scene3D</span>
+<a id="__codelineno-0-460" name="__codelineno-0-460"></a><span class="sd">            &gt;&gt;&gt; def draw(scene, scale):</span>
+<a id="__codelineno-0-461" name="__codelineno-0-461"></a><span class="sd">            ...     if &quot;relief&quot; in scene.layer_ids:</span>
+<a id="__codelineno-0-462" name="__codelineno-0-462"></a><span class="sd">            ...         scene.remove_layer(&quot;relief&quot;)</span>
+<a id="__codelineno-0-463" name="__codelineno-0-463"></a><span class="sd">            ...     scene.terrain(get_source(np.ones((4, 5)) * scale), name=&quot;relief&quot;)</span>
+<a id="__codelineno-0-464" name="__codelineno-0-464"></a><span class="sd">            &gt;&gt;&gt; original = trame_jupyter.show_trame</span>
+<a id="__codelineno-0-465" name="__codelineno-0-465"></a><span class="sd">            &gt;&gt;&gt; trame_jupyter.show_trame = lambda plotter, **kw: (&quot;view&quot;, kw.get(&quot;mode&quot;))</span>
+<a id="__codelineno-0-466" name="__codelineno-0-466"></a><span class="sd">            &gt;&gt;&gt; scene = Scene3D(off_screen=True)</span>
+<a id="__codelineno-0-467" name="__codelineno-0-467"></a><span class="sd">            &gt;&gt;&gt; scene.dashboard(controls=[&quot;layers&quot;, &quot;time&quot;], frames=[1.0, 2.0], update=draw)</span>
+<a id="__codelineno-0-468" name="__codelineno-0-468"></a><span class="sd">            (&#39;view&#39;, &#39;trame&#39;)</span>
+<a id="__codelineno-0-469" name="__codelineno-0-469"></a><span class="sd">            &gt;&gt;&gt; scene.layer_ids</span>
+<a id="__codelineno-0-470" name="__codelineno-0-470"></a><span class="sd">            [&#39;relief&#39;]</span>
+<a id="__codelineno-0-471" name="__codelineno-0-471"></a><span class="sd">            &gt;&gt;&gt; trame_jupyter.show_trame = original</span>
+<a id="__codelineno-0-472" name="__codelineno-0-472"></a><span class="sd">            &gt;&gt;&gt; scene.close()</span>
+<a id="__codelineno-0-473" name="__codelineno-0-473"></a>
+<a id="__codelineno-0-474" name="__codelineno-0-474"></a><span class="sd">            ```</span>
+<a id="__codelineno-0-475" name="__codelineno-0-475"></a>
+<a id="__codelineno-0-476" name="__codelineno-0-476"></a><span class="sd">    See Also:</span>
+<a id="__codelineno-0-477" name="__codelineno-0-477"></a><span class="sd">        serve: The same live view without the panel.</span>
+<a id="__codelineno-0-478" name="__codelineno-0-478"></a><span class="sd">        digitalearth.three_d.temporal.animation.AnimationMixin.record: Writes the same frames to a file.</span>
+<a id="__codelineno-0-479" name="__codelineno-0-479"></a><span class="sd">    &quot;&quot;&quot;</span>
+<a id="__codelineno-0-480" name="__codelineno-0-480"></a>    <span class="n">names</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">controls</span><span class="p">))</span>
+<a id="__codelineno-0-481" name="__codelineno-0-481"></a>    <span class="n">steps</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">frames</span><span class="p">)</span> <span class="k">if</span> <span class="n">frames</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
+<a id="__codelineno-0-482" name="__codelineno-0-482"></a>    <span class="n">_check_dashboard</span><span class="p">(</span><span class="n">names</span><span class="p">,</span> <span class="n">steps</span><span class="p">,</span> <span class="n">update</span><span class="p">,</span> <span class="n">mode</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">)</span>
+<a id="__codelineno-0-483" name="__codelineno-0-483"></a>    <span class="n">panel</span> <span class="o">=</span> <span class="n">_DashboardPanel</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">names</span><span class="p">,</span> <span class="n">steps</span> <span class="ow">or</span> <span class="p">(),</span> <span class="n">update</span><span class="p">)</span>
+<a id="__codelineno-0-484" name="__codelineno-0-484"></a>    <span class="k">if</span> <span class="n">steps</span><span class="p">:</span>
+<a id="__codelineno-0-485" name="__codelineno-0-485"></a>        <span class="n">panel</span><span class="o">.</span><span class="n">draw</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<a id="__codelineno-0-486" name="__codelineno-0-486"></a>    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">serve</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="n">mode</span><span class="p">,</span> <span class="n">add_menu_items</span><span class="o">=</span><span class="n">panel</span><span class="o">.</span><span class="n">build</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
