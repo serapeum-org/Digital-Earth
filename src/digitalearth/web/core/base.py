@@ -3946,12 +3946,13 @@ class WebMapBase:
         Only deck.gl layers travel. MapLibre draws the others (points, fills, rasters, terrain, markers,
         coastlines, …) and a deck.gl spec has nowhere to put them, so each visible one is named in a logged
         warning, and a map made only of those gives an empty ``layers`` list. Controls, panels, popups, sky and
-        light, a globe projection and animations stay behind too, without a warning: a ``trips`` layer is held at time 0, before its trails show.
+        light, a globe projection and animations stay behind too, without a warning: a ``trips`` layer is held at
+        time 0, before its trails show.
 
         Returns:
             A dict with three keys. ``initialViewState`` is the centre and zoom the map was given, or else a view
-            framing its data in 600 by 400 pixels, so a smaller host may crop the edges. ``layers`` holds the deck.gl layers, bottom first; the layer dicts are copies, while
-            their ``data`` is shared with the map. ``mapStyle`` is the basemap style, a URL or a style ``dict``.
+            framing its data in 600 by 400 pixels, so a smaller host may crop the edges. ``layers`` holds the
+            deck.gl layers, bottom first; the layer dicts are copies, while their ``data`` is shared with the map. ``mapStyle`` is the basemap style, a URL or a style ``dict``.
 
         Examples:
             - The view and style of a map with no deck.gl layers yet:
