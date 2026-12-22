@@ -96,6 +96,16 @@ class _DashboardPanel:
             for name in self.controls:
                 builders[name]()
 
+    def settle(self) -> None:
+        """Let the page's controls report their opening values before a viewer can touch them.
+
+        A running server holds those reports back until the state next changes, which would be the viewer's
+        first click. PyVista's own buttons report too, and the one for parallel projection sets the camera's
+        distance, so that click would throw away the viewer's zoom.
+        """
+        if self._viewer is not None:
+            self._viewer.server.state.flush()
+
     def _watch(self, key: str, value: Any, moved: Callable[[Any], Any]) -> None:
         """Call `moved` when a control changes, then refresh the live view.
 
@@ -186,12 +196,26 @@ class _DashboardPanel:
         )
 
     def _exaggerate(self, factor: float) -> None:
-        """Set the scene's vertical exaggeration.
+        """Set the scene's vertical exaggeration, keeping the viewer's zoom and direction.
+
+        Setting it re-fits the camera to the whole scene, which a viewer dragging a slider would pay for on
+        every step. The camera is put back instead, moved up or down with the point it looks at: the scale
+        stretches heights from zero, so high ground would otherwise leave the picture.
 
         Args:
             factor: The slider's value, a multiple of the scale the page opened with.
         """
+        camera = self.scene.plotter.camera
+        position, focal_point = tuple(camera.position), tuple(camera.focal_point)
+        up, parallel_scale = tuple(camera.up), camera.parallel_scale
+        before = self.scene.vertical_exaggeration
         self.scene.vertical_exaggeration = float(factor) * self._scale
+        rise = focal_point[2] * (self.scene.vertical_exaggeration / before - 1)
+        camera.position = (*position[:2], position[2] + rise)
+        camera.focal_point = (*focal_point[:2], focal_point[2] + rise)
+        camera.up = up
+        camera.parallel_scale = parallel_scale
+        self.scene.plotter.renderer.ResetCameraClippingRange()
 
     def _time(self) -> None:
         """Add the slider that steps through `frames`, which opens on the first."""
@@ -343,7 +367,9 @@ class ServeMixin(_MixinBase):
                 - ``"layers"`` — a checkbox per layer the scene holds when the page opens.
                 - ``"exaggeration"`` — a slider for
                   :attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`, from a tenth of its
-                  value when the page opens to ten times it.
+                  value when the page opens to ten times it. The viewer keeps their zoom, and the view rises with
+                  the ground they are looking at, except where the browser renders (``"client"``): it owns the
+                  camera there, so the ground moves in the view instead.
                 - ``"time"`` — a slider over `frames`.
             frames: The states the time slider steps through, usually the slices of a time stack. The first is
                 drawn when the page opens.
@@ -407,7 +433,9 @@ class ServeMixin(_MixinBase):
         panel = _DashboardPanel(self, names, steps or (), update)
         if steps:
             panel.draw(0)
-        return self.serve(mode=mode, add_menu_items=panel.build, **kwargs)
+        view = self.serve(mode=mode, add_menu_items=panel.build, **kwargs)
+        panel.settle()
+        return view
 
 
 def _check_dashboard(

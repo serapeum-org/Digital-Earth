@@ -42,8 +42,6 @@ class _Page:
         self.viewer = viewer
         self.state = viewer.server.state
         self.html = viewer.layout.html
-        # PyVista's own toggles each report their first value here, refreshing the view; those are not counted.
-        self.state.ready()
         self.refreshes = 0
         viewer.update = self._count
 
@@ -68,12 +66,13 @@ class _Page:
         return [key for key in found if f"_{kind}" in key]
 
     def move(self, key, value):
-        """Set a control to a value, as the browser would.
+        """Set a control to a value, as the browser would, counting the refreshes that causes.
 
         Args:
             key: The state variable.
             value: Its new value.
         """
+        self.refreshes = 0
         self.state[key] = value
         self.state.flush()
 
@@ -105,6 +104,8 @@ def launched(monkeypatch):
     def _build(plotter, mode=None, **kwargs):
         calls.append({"mode": mode, **kwargs})
         server = get_server(f"test-{uuid4().hex}", client_type="vue3")
+        # A server that is already running, as `show_trame` leaves it, reports state changes when it is flushed.
+        server.state.ready()
         return _Page(trame_jupyter.initialize(server, plotter, mode=mode, **kwargs))
 
     monkeypatch.setattr(trame_jupyter, "show_trame", _build)
@@ -179,6 +180,25 @@ class TestExaggeration:
         page.move(page.keys("exaggeration")[0], 3)
         assert bounds == [0.1, 10.0, 0.1]
         assert scene.vertical_exaggeration == pytest.approx(start * 3)
+
+    def test_the_viewer_keeps_their_zoom(self, scene, launched):
+        """The camera keeps its distance and direction, and rises with the point it looks at."""
+        page = scene.dashboard(controls=["exaggeration"])
+        camera = scene.plotter.camera
+        camera.focal_point = (2.0, 1.5, 4.0)
+        camera.position = (4.0, 4.5, 10.0)
+        page.move(page.keys("exaggeration")[0], 3)
+        assert tuple(camera.focal_point) == pytest.approx((2.0, 1.5, 12.0))
+        assert tuple(camera.position) == pytest.approx((4.0, 4.5, 18.0))
+
+    def test_a_parallel_view_keeps_its_zoom(self, scene, launched):
+        """Under parallel projection the zoom is a scale rather than a distance, and that is kept too."""
+        page = scene.dashboard(controls=["exaggeration"])
+        camera = scene.plotter.camera
+        camera.enable_parallel_projection()
+        camera.parallel_scale = 0.5
+        page.move(page.keys("exaggeration")[0], 3)
+        assert camera.parallel_scale == pytest.approx(0.5)
 
 
 class TestTime:
@@ -287,6 +307,17 @@ class TestTime:
 class TestPage:
     """What reaches the launcher, and how two pages behave together."""
 
+    def test_the_first_click_keeps_the_zoom(self, scene, launched):
+        """Moving any control for the first time leaves the camera where the viewer put it.
+
+        PyVista's handler for its parallel-projection button sets the camera's distance, and a running server
+        holds that handler back until something flushes the state: without help, the viewer's first click.
+        """
+        page = scene.dashboard()
+        scene.plotter.camera.position = (4.0, 4.5, 10.0)
+        page.move(page.keys("layer")[0], False)
+        assert tuple(scene.plotter.camera.position) == pytest.approx((4.0, 4.5, 10.0))
+
     def test_defaults_and_keywords_reach_the_launcher(self, scene, launched):
         """The default page has layers and exaggeration, in `trame` mode, and forwards extra keywords."""
         page = scene.dashboard(collapse_menu=True)
@@ -294,6 +325,15 @@ class TestPage:
         assert launched[0]["collapse_menu"] is True
         assert len(page.keys("layer")) == 1
         assert len(page.keys("exaggeration")) == 1
+
+    def test_a_launcher_that_builds_no_page(self, scene, monkeypatch):
+        """Whatever the launcher returns comes back, even when it never lays the controls out."""
+        import pyvista.trame.jupyter as trame_jupyter
+
+        monkeypatch.setattr(
+            trame_jupyter, "show_trame", lambda plotter, **keywords: keywords["mode"]
+        )
+        assert scene.dashboard(mode="client") == "client"
 
     def test_two_scenes_do_not_share_controls(self, scene, launched):
         """Two dashboards use different state variables, since a notebook serves both from one server."""
