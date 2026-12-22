@@ -950,9 +950,9 @@ class BigDataMixin(_MixinBase):
             loop: Whether the `currentTime` clock restarts at the span's start after reaching its end.
             duration: The animation loop length in the timestamps' units; ``None`` uses the trajectories' own
                 time span (its latest timestamp).
-            fps: Frames per second for the **live** widget's Python-driven playback; ``None`` uses
-                `play()`'s default of 12. A rate given to `play()` itself wins, and the saved page animates per
-                browser frame and ignores this.
+            fps: Frames per second for the **live** widget's Python-driven playback; ``None`` names no rate, so
+                `play()` uses the highest one another trips layer names, or 12. A rate given to `play()` itself
+                wins, and the saved page animates per browser frame and ignores this.
             name: The layer id; ``None`` numbers it ``trips-1``, ``trips-2``, …
             visible: Whether the layer starts drawn.
 
