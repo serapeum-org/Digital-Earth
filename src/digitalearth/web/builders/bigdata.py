@@ -242,9 +242,9 @@ def draw_deck_arc(web_map: Any, data: Any, layer: LayerSpec) -> Any:
 
 
 def draw_deck_aggregate(web_map: Any, data: Any, layer: LayerSpec) -> Any:
-    """Build the deck.gl ``HexagonLayer`` a `hexbin` layer describes.
+    """Build the deck.gl layer a `hexbin` or `gridbin` layer describes.
 
-    The template carries the radius, the aggregation and the ``@@=position`` (and, when a weight column was
+    The template carries the cell's size, the aggregation and the ``@@=position`` (and, when a weight column was
     named, ``@@=<weight>``) accessors; this fills the ``data`` with one ``{"position": [lon, lat]}`` row per
     point — plus the weight value under its column name when one was named — read off the placed points.
 
@@ -790,6 +790,7 @@ class BigDataMixin(_MixinBase):
         source_color: Sequence[int] = (0, 128, 200, 180),
         target_color: Sequence[int] = (200, 0, 80, 180),
         width: float = 2.0,
+        great_circle: bool = False,
         name: str | None = None,
         visible: bool = True,
     ) -> Self:
@@ -806,6 +807,8 @@ class BigDataMixin(_MixinBase):
             source_color: RGBA colour at the origin end (0-255 per channel).
             target_color: RGBA colour at the destination end.
             width: Arc stroke width in pixels.
+            great_circle: Lay each arc on the ground along the shortest path over the globe, in place of raising it
+                between its ends.
             name: The layer id; ``None`` numbers it ``arcs-1``, ``arcs-2``, …
             visible: Whether the layer starts drawn.
 
@@ -814,7 +817,7 @@ class BigDataMixin(_MixinBase):
         """
         _require_layer_api()
         gdf = self._display_gdf(features, method="arcs")
-        template = {
+        template: dict[str, Any] = {
             DECK_TYPE_KEY: "ArcLayer",
             "getSourcePosition": "@@=source",
             "getTargetPosition": "@@=target",
@@ -823,6 +826,9 @@ class BigDataMixin(_MixinBase):
             "getWidth": float(width),
             "widthUnits": "pixels",
         }
+        if great_circle:
+            # Without a height of its own the arc would still rise, which hides that it is a path on the ground.
+            template.update({"greatCircle": True, "getHeight": 0})
         layer_id = self._layer_id("arcs", name)
         self._index_layer(
             layer_id,
@@ -864,13 +870,92 @@ class BigDataMixin(_MixinBase):
         Returns:
             This map (chainable).
         """
+        return self._binned(
+            features,
+            "hexbin",
+            "deck_hexbin",
+            {DECK_TYPE_KEY: "HexagonLayer", "radius": float(radius)},
+            aggregate=aggregate,
+            weight=weight,
+            name=name,
+            visible=visible,
+        )
+
+    def gridbin(
+        self,
+        features: Any,
+        *,
+        cell_size: float = 1000.0,
+        aggregate: str = "count",
+        weight: str | None = None,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Bin points into squares on the GPU as a deck.gl ``GridLayer``.
+
+        :meth:`hexbin` with square cells, which line up with a raster or another gridded product.
+
+        Args:
+            features: A point ``FeatureCollection`` / GeoDataFrame (or a path/URL to one).
+            cell_size: The side of a cell, in metres.
+            aggregate: How to combine a cell's weights — ``"count"`` / ``"sum"`` / ``"mean"`` / ``"max"`` /
+                ``"min"``.
+            weight: The column whose values are aggregated; ``None`` counts the points.
+            name: The layer id; ``None`` numbers it ``gridbin-1``, ``gridbin-2``, …
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+        """
+        return self._binned(
+            features,
+            "gridbin",
+            "deck_grid",
+            # Binned on the CPU, as hexagons are, because only then does a hovered cell report the points it holds.
+            {
+                DECK_TYPE_KEY: "GridLayer",
+                "cellSize": float(cell_size),
+                "gpuAggregation": False,
+            },
+            aggregate=aggregate,
+            weight=weight,
+            name=name,
+            visible=visible,
+        )
+
+    def _binned(
+        self,
+        features: Any,
+        method: str,
+        kind: str,
+        cell: dict[str, Any],
+        *,
+        aggregate: str,
+        weight: str | None,
+        name: str | None,
+        visible: bool,
+    ) -> Self:
+        """Record a layer that bins points in the browser, whatever the shape of its cells.
+
+        Args:
+            features: The points.
+            method: The public method, which is also the layer id's prefix.
+            kind: The registered kind.
+            cell: The deck.gl class and the size of its cells.
+            aggregate: How to combine a cell's weights.
+            weight: The column aggregated, or ``None`` to count.
+            name: The caller's name for the layer.
+            visible: Whether it starts drawn.
+
+        Returns:
+            This map (chainable).
+        """
         _require_layer_api()
-        gdf = self._display_gdf(features, method="hexbin")
-        self._require_points(gdf, "hexbin")
+        gdf = self._display_gdf(features, method=method)
+        self._require_points(gdf, method)
         template: dict[str, Any] = {
-            DECK_TYPE_KEY: "HexagonLayer",
+            **cell,
             "getPosition": "@@=position",
-            "radius": float(radius),
             "extruded": False,
             "pickable": True,
         }
@@ -880,11 +965,10 @@ class BigDataMixin(_MixinBase):
             template["colorAggregation"] = aggregate.upper()
         if weight is not None:
             template["getColorWeight"] = f"@@={weight}"
-        layer_id = self._layer_id("hexbin", name)
         self._index_layer(
-            layer_id,
+            self._layer_id(method, name),
             name,
-            kind="deck_hexbin",
+            kind=kind,
             visible=visible,
             source=features,
             placed=gdf,

@@ -2700,10 +2700,11 @@ class DecorationMixin(_MixinBase):
             source_id = self._layer_tree.get(owner).source_id
             reference = None if source_id is None else self._sources.get(source_id)
             source = None if reference is None else reference.open()
-            if not hasattr(source, "geometry"):
+            if not hasattr(source, "columns"):
                 return []
-        if hasattr(source, "geometry") and hasattr(source, "columns"):
-            names = [str(c) for c in source.columns if c != source.geometry.name]
+        if hasattr(source, "columns"):
+            shape = getattr(getattr(source, "geometry", None), "name", None)
+            names = [str(c) for c in source.columns if c != shape]
         else:
             data = (
                 source.get("data")
@@ -2763,15 +2764,18 @@ class DecorationMixin(_MixinBase):
                 a format is asked for on values this map does not hold.
             KeyError: when a column this layer would have to serve is not one of its attributes.
         """
-        from digitalearth.web.builders.deckrows import FEATURE_DECK_KINDS
+        from digitalearth.web.builders.deckrows import (
+            BINNED_DECK_KINDS,
+            FEATURE_DECK_KINDS,
+        )
 
         deck = self._drawn_by_deck(layer_id)
         if deck:
             kind = self._layer_tree.get(layer_id).kind
-            if kind == "deck_hexbin":
+            if kind in BINNED_DECK_KINDS:
                 if fields or title is not None:
                     raise ValueError(
-                        f"{caller} on layer {layer_id!r} takes no fields: each hexagon stands for many points, "
+                        f"{caller} on layer {layer_id!r} takes no fields: each cell stands for many points, "
                         f"so it shows its own count and value"
                     )
                 return None

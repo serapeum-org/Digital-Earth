@@ -55,6 +55,9 @@ only what their extra adds:
 | `custom:matplotlib` | ✓ | — | — | — |
 | `custom:pyvista` | — | — | — | ✓ |
 | `deck_arc` | — | ✓ | — | — |
+| `deck_cells` | — | ✓ | — | — |
+| `deck_columns` | — | ✓ | — | — |
+| `deck_grid` | — | ✓ | — | — |
 | `deck_hexbin` | — | ✓ | — | — |
 | `deck_polygons` | — | ✓ | — | — |
 | `deck_scatter` | — | ✓ | — | — |

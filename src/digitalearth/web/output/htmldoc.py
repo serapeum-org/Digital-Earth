@@ -46,6 +46,9 @@ _DECK_JS = f"https://unpkg.com/deck.gl@{DECK_VERSION}/dist.min.js"
 #: protocol MapLibre needs for a PMTiles archive. (The live widget / single-map ``to_html`` ship their own
 #: bundle that registers it already; only this lean multi-panel runtime must add it.)
 PMTILES_VERSION = "4.3.0"
+#: deck.gl asks this library for the shape of an H3 cell, and does not bundle it.
+H3_VERSION = "4.1.0"
+_H3_JS = f"https://unpkg.com/h3-js@{H3_VERSION}/dist/h3-js.umd.js"
 _PMTILES_JS = f"https://unpkg.com/pmtiles@{PMTILES_VERSION}/dist/pmtiles.js"
 
 #: The scheme a PMTiles archive source names, used both to detect it in a panel and as the protocol to register.
@@ -387,6 +390,10 @@ class HtmlDocument:
         )
         draw_js = f'<script src="{_DRAW_JS}"></script>\n' if needs_draw else ""
         deck_js = f'<script src="{_DECK_JS}"></script>\n' if needs_deck else ""
+        if needs_deck and '"H3HexagonLayer"' in json.dumps(
+            [panel.data for panel in self.panels]
+        ):
+            deck_js = f'<script src="{_H3_JS}"></script>\n{deck_js}'
         pmtiles_js = (
             f'<script src="{_PMTILES_JS}"></script>\n'
             '<script>maplibregl.addProtocol("pmtiles", new pmtiles.Protocol().tile);</script>\n'

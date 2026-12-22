@@ -1444,6 +1444,24 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "deck_grid",
+        "points",
+        "point density binned into squares on the GPU as a deck.gl GridLayer — web gridbin",
+        "data",
+    ),
+    (
+        "deck_cells",
+        "polygons",
+        "cells of a discrete global grid drawn from their ids by deck.gl — web cells",
+        "data",
+    ),
+    (
+        "deck_columns",
+        "points",
+        "a column standing on each point as a deck.gl ColumnLayer — web columns",
+        "data",
+    ),
+    (
         "deck_trips",
         "lines",
         "time-stamped trajectories animated on the GPU as a deck.gl TripsLayer — web trips",

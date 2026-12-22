@@ -184,6 +184,11 @@ DESCRIBED_AND_DRAWN = {
     # Origin→destination arcs and hexagon binning on the GPU, composed into the page's one deck overlay.
     "deck_arc": lambda m: m.arcs(_lines()),
     "deck_hexbin": lambda m: m.hexbin(_points()),
+    "deck_grid": lambda m: m.gridbin(_points()),
+    "deck_cells": lambda m: m.cells(
+        _points().assign(h3="8928308280fffff"), value="value"
+    ),
+    "deck_columns": lambda m: m.columns(_points(), "storeys"),
     # Time-stamped trajectories animated on the GPU, composed into the page's one deck overlay.
     "deck_trips": lambda m: m.trips(_trajectories()),
     # Shaded relief from a raster-DEM tile set, and an external image draped on four corners.

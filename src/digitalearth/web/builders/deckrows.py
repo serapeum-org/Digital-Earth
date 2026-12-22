@@ -6,18 +6,92 @@ route onto the page's one overlay, and the attributes a tooltip shows.
 """
 
 import html
+from collections.abc import Mapping
 from typing import Any
 
+import numpy as np
+
 from digitalearth.base.spec import LayerSpec
-from digitalearth.base.symbology import is_null
+from digitalearth.base.symbology import MISSING_COLOR, is_null
 from digitalearth.web.decoration.details import recorded_details
 
-__all__ = ["FEATURE_DECK_KINDS", "deck_drawn", "deck_tooltip", "with_hover_rows"]
+__all__ = [
+    "BINNED_DECK_KINDS",
+    "FEATURE_DECK_KINDS",
+    "deck_drawn",
+    "deck_tooltip",
+    "row_colors",
+    "row_numbers",
+    "with_hover_rows",
+]
 
 #: The deck.gl kinds drawn from one row per feature, so a tooltip has attributes to show.
 FEATURE_DECK_KINDS: frozenset[str] = frozenset(
-    {"deck_scatter", "deck_polygons", "deck_arc", "deck_trips", "point_cloud"}
+    {
+        "deck_scatter",
+        "deck_polygons",
+        "deck_arc",
+        "deck_trips",
+        "deck_cells",
+        "deck_columns",
+        "point_cloud",
+    }
 )
+
+
+#: The deck.gl kinds that bin points themselves, so a row on the map is a bin and not one of the caller's features.
+BINNED_DECK_KINDS: frozenset[str] = frozenset({"deck_hexbin", "deck_grid"})
+
+
+def row_colors(fill: Mapping[str, Any], values: Any) -> list[list[int]]:
+    """Return each row's colour, read off the same classification the legend shows.
+
+    Args:
+        fill: The classification: its ``kind``, its ``values`` — categories, class edges or ramp stops — and their
+            ``colors``.
+        values: The column's values, one per row.
+
+    Returns:
+        One ``[red, green, blue, alpha]`` per row, 0 to 255. A row without a value, or with a category the
+        classification does not hold, takes the colour every tier draws missing data in.
+    """
+    from matplotlib.colors import to_rgba_array
+
+    palette = np.round(to_rgba_array([*fill["colors"], MISSING_COLOR]) * 255)
+    missing = len(palette) - 1
+    stops = list(fill["values"])
+    items = list(values)
+    if fill["kind"] == "categorical":
+        place = {stop: index for index, stop in enumerate(stops)}
+        chosen = palette[
+            [missing if is_null(item) else place.get(item, missing) for item in items]
+        ]
+    else:
+        numbers = np.array(row_numbers(items), dtype=float)
+        if fill["kind"] == "graduated":
+            # A value on an inner edge opens the class above it, as MapLibre's `step` has it.
+            classes = np.searchsorted(stops[1:-1], numbers, side="right")
+            chosen = palette[classes]
+        else:
+            chosen = np.stack(
+                [np.interp(numbers, stops, palette[:-1, part]) for part in range(4)],
+                axis=1,
+            )
+        chosen = np.where(np.isfinite(numbers)[:, None], chosen, palette[missing])
+    rounded: list[list[int]] = np.round(chosen).astype(int).tolist()
+    return rounded
+
+
+def row_numbers(values: Any) -> list[float | None]:
+    """Return a column as plain numbers, for a page to carry.
+
+    Args:
+        values: The column's values.
+
+    Returns:
+        One number per row, and ``None`` where there is none.
+    """
+    return [None if is_null(value) else float(value) for value in values]
 
 
 def with_hover_rows(deck_layer: dict, layer: LayerSpec, placed: Any) -> dict:
@@ -64,8 +138,8 @@ def deck_tooltip(layer: LayerSpec) -> str | None:
         The template, or ``None`` when the layer has no tooltip.
     """
     props = layer.symbology.props
-    if layer.kind == "deck_hexbin" and "hover" in (props.get("interactions") or {}):
-        # A hexagon is not one of the caller's rows: deck.gl reports the points it holds and the value it is
+    if layer.kind in BINNED_DECK_KINDS and "hover" in (props.get("interactions") or {}):
+        # A bin is not one of the caller's rows: deck.gl reports the points it holds and the value it is
         # coloured by.
         lines = "<b>count</b>: {{ points.length }}<br>"
         if props.get("weight") is not None:

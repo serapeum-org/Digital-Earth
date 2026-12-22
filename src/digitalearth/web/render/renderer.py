@@ -175,6 +175,9 @@ DRAWN_KINDS: tuple[str, ...] = (
     "deck_polygons",
     "deck_arc",
     "deck_hexbin",
+    "deck_grid",
+    "deck_cells",
+    "deck_columns",
     "deck_trips",
     "extrusion",
     # Semantic 3-D city-model surfaces as a deck.gl SimpleMeshLayer built from the mesh its builder recorded
@@ -689,7 +692,7 @@ def drawer_for(kind: str) -> Any:
         )
     # Imported here rather than at module level: every builder module imports the map, so a module-level
     # import would close a cycle, and a map that draws nothing should not pay for loading all of them.
-    from digitalearth.web.builders import bigdata, mesh, raster, threed, vector
+    from digitalearth.web.builders import bigdata, cells, mesh, raster, threed, vector
     from digitalearth.web.decoration import decoration
 
     drawers = {
@@ -726,6 +729,9 @@ def drawer_for(kind: str) -> Any:
         # array their builder's template addresses with `@@=` accessors (not GeoJSON like the pair above).
         "deck_arc": bigdata.draw_deck_arc,
         "deck_hexbin": bigdata.draw_deck_aggregate,
+        "deck_grid": bigdata.draw_deck_aggregate,
+        "deck_cells": cells.draw_deck_cells,
+        "deck_columns": cells.draw_deck_columns,
         # Time-stamped trajectories as a deck.gl TripsLayer, rebuilt from a row array (one path + timestamps per
         # line) the builder's template addresses with `@@=` accessors — animated by the page's currentTime clock.
         "deck_trips": bigdata.draw_deck_trips,
