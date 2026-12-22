@@ -10,7 +10,7 @@ big-data, temporal, decoration, interaction, projection, animation, dashboard) l
 
 HoloViz is a **renderer, not a GIS engine**: elements are built from pyramids-sourced numpy / GeoDataFrames
 (never xarray/rasterio/cartopy — see the tier's HARD RULE, enforced by ``tests/test_no_competitor_imports.py``).
-All CRS/reproject work happens upstream in pyramids (``Dataset.to_crs``) *before* an element is built, so the
+All CRS/reproject work happens upstream in pyramids (``Dataset.spatial.to_crs``) *before* an element is built, so the
 elements are already in the display CRS (default EPSG:3857 — the only CRS Bokeh tiles render).
 
 Unlike the 3-D tier, the engine import is **lazy**: ``import digitalearth.interactive`` works without the

@@ -6,7 +6,7 @@ The GeoLibre 3-D surface without VTK, all on the GPU:
 * ``point_cloud`` / ``tiles_3d`` / ``gltf`` — deck.gl ``PointCloudLayer`` / ``Tile3DLayer`` / ``ScenegraphLayer``
   driven through the maplibre widget's ``add_deck_layers`` (deck.gl JSON);
 * ``terrain_tiles`` — draped 3-D terrain from a ``raster-dem`` tile source: **a pyramids DEM, which is encoded
-  here** (:meth:`~pyramids.dataset.Dataset.to_terrain_rgb`), a tile-URL template for a pyramid already served,
+  here** (``Dataset.io.to_terrain_rgb``), a tile-URL template for a pyramid already served,
   or nothing at all for the public AWS *terrarium* tiles (DE-28);
 * ``projection`` — switch the map to the spherical (globe) projection, and back to Web Mercator.
 
@@ -24,6 +24,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe
+from digitalearth.base.engines import supports
 from digitalearth.base.spec import Encoding, LayerSpec, Symbology
 from digitalearth.base.triangulation import triangulate_surface
 from digitalearth.web.builders.bigdata import DECK_TYPE_KEY
@@ -696,7 +697,7 @@ class ThreeDMixin(_MixinBase):
 
         This took a tile-URL template and nothing else, and its documentation told the caller to encode their
         DEM to terrain-RGB tiles and serve them — work pyramids does in one call
-        (:meth:`~pyramids.dataset.Dataset.to_terrain_rgb`), so the advice was pointing at a route the tier
+        (``Dataset.io.to_terrain_rgb``), so the advice was pointing at a route the tier
         could have wired itself (DE-28). It now takes the DEM, exactly as the raster builders take a dataset.
 
         Args:
@@ -805,7 +806,7 @@ class ThreeDMixin(_MixinBase):
                 "the saved page. Pass its URL template instead"
             )
         opened = self._opened(dem)
-        if not hasattr(opened, "to_terrain_rgb"):
+        if not supports(opened, "to_terrain_rgb"):
             raise TypeError(
                 f"{caller} dem must be a tile-URL template (a string holding "
                 f"'{_TILE_TEMPLATE_MARK}'), a pyramids Dataset, or a path to one; got a "

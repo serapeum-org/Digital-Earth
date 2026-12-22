@@ -441,7 +441,7 @@ class InteractionMixin(_MixinBase):
         """The geometry drawn via :meth:`draw`, as a display-CRS bbox/dict (or ``None``).
 
         For a box this is ``(xmin, ymin, xmax, ymax)`` in the display CRS — ready to feed
-        ``Dataset.crop`` (pyramids). Returns ``None`` before anything is drawn. Needs a live kernel
+        ``Dataset.spatial.crop`` (pyramids). Returns ``None`` before anything is drawn. Needs a live kernel
         for the stream to have captured anything.
 
         Returns:
@@ -555,7 +555,7 @@ class InteractionMixin(_MixinBase):
     def aoi_crop(self, dataset: Any) -> Any:
         """Crop ``dataset`` (in pyramids) to the drawn box and return the clipped raster (DI.8).
 
-        Reads the drawn bbox (display CRS) and calls ``Dataset.crop`` — the crop itself is pyramids',
+        Reads the drawn bbox (display CRS) and calls ``Dataset.spatial.crop`` — the crop itself is pyramids',
         this method only reads the drawn coordinates.
 
         Args:

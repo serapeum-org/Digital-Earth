@@ -9,7 +9,7 @@ Two vector visualizations:
   carved all the way through (#199), so a ring courtyard or a lake in a landmass is a shaft, not a filled column.
 
 Polygons come from the GeoDataFrame pyramids returns (a ``FeatureCollection``, which *is* a GeoDataFrame, or
-``Dataset.to_geodataframe(geometry="polygon")``); only their coordinates are read (``geom.exterior.coords``,
+``Dataset.vector.to_geodataframe(geometry="polygon")``); only their coordinates are read (``geom.exterior.coords``,
 ``geom.interiors``, ``geom.geoms``), so this module imports neither shapely nor geopandas (the HARD RULE /
 ``test_no_competitor_imports`` guard). CRS work stays in pyramids.
 """

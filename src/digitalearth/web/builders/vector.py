@@ -300,7 +300,7 @@ class _ContourLevels:
         return f"interval={self.asked!r}"
 
     def trace(self, dataset: Any, *, band: int, polygonize: bool) -> Any:
-        """Trace these levels out of one band of `dataset` (pyramids' `Dataset.contour`).
+        """Trace these levels out of one band of `dataset` (pyramids' `Dataset.vector.contour`).
 
         Args:
             dataset: The pyramids `Dataset` to contour.
@@ -977,7 +977,7 @@ class VectorMixin(_MixinBase):
     ) -> Self:
         """Trace iso-value contours from a raster band and draw them as vectors.
 
-        The GIS is pyramids' (``Dataset.contour``, the ``gdal_contour`` equivalent); this only draws what
+        The GIS is pyramids' (``Dataset.vector.contour``, the ``gdal_contour`` equivalent); this only draws what
         it returns. Contours are the one field type that maps cleanly onto MapLibre — the result is a
         ``FeatureCollection``, which the tier already knows how to render — so it is the field renderer
         this tier can honestly offer. Vector fields and meshes have no native primitive here; see the

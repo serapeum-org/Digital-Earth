@@ -11,7 +11,7 @@ mixins (raster, vector, big-data, 3-D, temporal, decoration, export) live in sib
 MapLibre + deck.gl are a **renderer, not a GIS engine**: every layer is built from pyramids-sourced numpy /
 GeoDataFrames (never xarray/rasterio/cartopy — see the tier's HARD RULE, enforced by
 ``tests/test_no_competitor_imports.py``). All CRS/reproject work happens upstream in pyramids
-(``Dataset.to_crs``), and MapLibre and tile basemaps render in EPSG:3857 / lon-lat (EPSG:4326) only. A
+(``Dataset.spatial.to_crs``), and MapLibre and tile basemaps render in EPSG:3857 / lon-lat (EPSG:4326) only. A
 builder places its data before it describes the layer, so the first draw is handed a frame already in the
 display CRS; a layer drawn *back* from a description has nothing placed for it, so its drawer places it
 then (:func:`placed_features`). Either way the warp happens once, and in pyramids.
@@ -44,6 +44,7 @@ from digitalearth.base.display import (
     needs_reproject,
     to_display_source,
 )
+from digitalearth.base.engines import supports
 from digitalearth.base.guards import reject_raster, require_vector
 from digitalearth.base.registry import (
     KIND_BANDS,
@@ -2918,7 +2919,7 @@ class WebMapBase:
             OffLimbError: when the dataset cannot be warped into the display CRS.
         """
         dataset = self._opened(dataset)
-        if hasattr(dataset, "to_crs") and self._needs_reproject(dataset):
+        if supports(dataset, "to_crs") and self._needs_reproject(dataset):
             # Through the tier's own helper, so a dataset that cannot be warped into the display CRS
             # raises the OffLimbError every other builder raises rather than GDAL's raw RuntimeError.
             return reproject(dataset, self.crs)

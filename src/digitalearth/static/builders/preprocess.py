@@ -3,7 +3,7 @@
 Two small operations from earthkit-plots' pipeline that prepare global gridded data for plotting:
 
 - :func:`wrap_longitude` rolls a 0-360 dataset to -180..180 (delegated to **pyramids**
-  ``Dataset.wrap_longitude`` — the CRS-aware operation belongs there, not here).
+  ``Dataset.spatial.wrap_longitude`` — the CRS-aware operation belongs there, not here).
 - :func:`add_cyclic_column` appends the first data column so a global contour/pcolormesh has no seam at the
   antimeridian. This is pure array bookkeeping (numpy), so it lives in the digitalearth wiring.
 

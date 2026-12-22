@@ -1,6 +1,6 @@
 """Map — a Scene with a display CRS, pyramids reprojection, and basemap/coastline decoration (no Cartopy).
 
-``Map`` reprojects each input to a chosen display CRS via **pyramids** (``Dataset.to_crs``), renders on a plain
+``Map`` reprojects each input to a chosen display CRS via **pyramids** (``Dataset.spatial.to_crs``), renders on a plain
 matplotlib axes in that projected space, and decorates it with an XYZ-tile basemap (``cleopatra.basemap.tiles``) and
 Natural-Earth vector features (``cleopatra.basemap.reference``). There is deliberately **no Cartopy**: the
 projection is applied to the *data* upstream, not to the axes.
@@ -56,7 +56,7 @@ class Map(
     — never through the renderer's private record.
 
     Args:
-        crs: Display CRS as an EPSG int / string / CRS (anything ``Dataset.to_crs`` accepts). Default 3857.
+        crs: Display CRS as an EPSG int / string / CRS (anything ``Dataset.spatial.to_crs`` accepts). Default 3857.
         domain: A registered region name (`"europe"`, `"africa"`, …) or an explicit
             `(west, south, east, north)` bbox in EPSG:4326. **Stored, not applied**: constructing with one
             does not frame the axes, and it is not validated either — it becomes the fallback a bare

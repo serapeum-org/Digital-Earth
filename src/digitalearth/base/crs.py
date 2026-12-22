@@ -17,6 +17,8 @@ from typing import Any
 import numpy as np
 from pyramids.base.crs import crs_from_user_input
 
+from digitalearth.base.engines import engine_holder
+
 __all__ = [
     "OffLimbError",
     "authority_code",
@@ -454,9 +456,9 @@ def reproject(dataset: Any, crs: Any) -> Any:
             ```
     """
     try:
-        warped = (dataset.spatial if hasattr(dataset, "spatial") else dataset).to_crs(
-            crs
-        )
+        # Not `holder or dataset`: a FeatureCollection/GeoDataFrame raises ValueError on truthiness.
+        holder = engine_holder(dataset, "to_crs")
+        warped = (dataset if holder is None else holder).to_crs(crs)
     except RuntimeError as error:
         if _POINTS_FAILED.search(str(error)):
             raise OffLimbError(

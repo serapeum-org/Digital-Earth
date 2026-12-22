@@ -68,3 +68,30 @@ class TestClassRaster:
         m = InteractiveMap(crs=4326)
         with pytest.raises(ValueError, match="one colour per band"):
             m.class_raster(class_ds, bands=[1, 2, 3], colors=["#0000ff"])
+
+    def test_off_crs_stack_is_read_from_the_warped_raster(self, class_ds, monkeypatch):
+        """An off-CRS class raster feeds its band stack from the warped raster, not the original.
+
+        Args:
+            class_ds: The EPSG:4326 class-membership fixture.
+            monkeypatch: pytest's patcher, recording the CRS each band stack is read in.
+
+        Test scenario:
+            Counting warps cannot catch a skipped gate: `_to_display_source` would still warp once for the
+            coordinates, leaving 4326 class bands drawn on 3857 axes. The raster handed to `get_stack` can.
+        """
+        import digitalearth.base.sources as sources_mod
+
+        read_in = []
+        real_get_stack = sources_mod.get_stack
+
+        def _recording_get_stack(data, bands):
+            read_in.append(data.epsg)
+            return real_get_stack(data, bands)
+
+        monkeypatch.setattr(sources_mod, "get_stack", _recording_get_stack)
+        m = InteractiveMap(crs=3857).class_raster(class_ds, bands=[1, 2, 3])
+        assert isinstance(m.layers[0], hv.ImageStack), "the layer must draw"
+        assert set(read_in) == {3857}, (
+            f"the class bands must be read in the display CRS, got {read_in}"
+        )

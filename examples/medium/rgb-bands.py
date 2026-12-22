@@ -17,7 +17,7 @@ img = gdal.Open(paths[0]).ReadAsArray()
 dataset = Dataset.read_file(paths[0])
 img.shape #(12,256,256)
 dataset.shape
-dataset.read_array()
+dataset.io.read_array()
 #
 #Get RGB image
 # RGB 3, 2, 1

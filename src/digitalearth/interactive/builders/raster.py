@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe
 from digitalearth.base.crs import reproject
+from digitalearth.base.engines import supports
 from digitalearth.base.levels import levels_every
 from digitalearth.base.raster_classes import (
     BandClasses,
@@ -372,7 +373,7 @@ def draw_rgb(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # Reproject once into a local handle, then feed both the coordinate extraction (get_source, via
     # _to_display_source) and the band stack (get_stack) from it — get_stack needs the same
     # already-reprojected dataset, so a single warp here keeps them consistent (H1).
-    if hasattr(data, "to_crs") and interactive_map._needs_reproject(data):
+    if supports(data, "to_crs") and interactive_map._needs_reproject(data):
         data = reproject(data, interactive_map.crs)
     src = interactive_map._to_display_source(data, band=bands[0])
     # One shared stretch for every backend (base/stretch.py). A recorded `limits` holds it fixed across a
@@ -414,7 +415,7 @@ def draw_class_raster(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     props = held_props(interactive_map, layer)
     bands = list(props["bands"])
     # Reproject once, then feed both the coordinate read and the band stack from it (H1, as draw_rgb does).
-    if hasattr(data, "to_crs") and interactive_map._needs_reproject(data):
+    if supports(data, "to_crs") and interactive_map._needs_reproject(data):
         data = reproject(data, interactive_map.crs)
     src = interactive_map._to_display_source(data, band=bands[0])
     stack = get_stack(data, bands)
@@ -1384,10 +1385,10 @@ class RasterMixin(_MixinBase):
         # Both refusals stay with the builder, because each names an argument the caller wrote.
         if band < 1:
             raise ValueError(f"band is 1-based; got {band!r}")
-        if not hasattr(dataset, "read_part") or not hasattr(dataset, "preview"):
+        if not supports(dataset, "read_part") or not supports(dataset, "preview"):
             raise AttributeError(
-                "large_image needs pyramids' COG/overview read surface (Dataset.read_part / "
-                ".preview); upgrade pyramids or use field() for a small raster"
+                "large_image needs pyramids' COG/overview read surface (Dataset.cog.read_part / "
+                "Dataset.cog.preview); upgrade pyramids or use field() for a small raster"
             )
         held: dict[str, Any] = {}
         described_opts = describe_opts(held, opts)
