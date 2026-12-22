@@ -295,13 +295,16 @@ class VolumeMixin(_MixinBase):
         )
 
 
-def _transect_coords(line: Any, line_crs: Any) -> tuple[np.ndarray, Any]:
+def _transect_coords(
+    line: Any, line_crs: Any, caller: str = "cross_section"
+) -> tuple[np.ndarray, Any]:
     """Resolve a transect's coordinates and CRS from coordinates or a ``FeatureCollection`` (PV7).
 
     Args:
         line: An ``(N, 2)``/``(N, 3)`` coordinate sequence, or a pyramids ``FeatureCollection`` whose first line
             geometry gives the path.
         line_crs: The caller's CRS override, or ``None``.
+        caller: The verb the line was given to, named in the refusal.
 
     Returns:
         A ``(coords, crs)`` pair: an ``(N, >=2)`` float array and the CRS to reproject it from (``line_crs``,
@@ -323,7 +326,7 @@ def _transect_coords(line: Any, line_crs: Any) -> tuple[np.ndarray, Any]:
     # geometry — are held to the same rule (a one-point Point / degenerate line is refused either way).
     if coords.ndim != 2 or coords.shape[1] < 2 or len(coords) < 2:
         raise ValueError(
-            f"cross_section line must be at least two points of (x, y); got shape {coords.shape}"
+            f"{caller} line must be at least two points of (x, y); got shape {coords.shape}"
         )
     return coords, crs
 
@@ -381,6 +384,36 @@ def draw_isosurface(scene: Any, data: Any, layer: LayerSpec) -> Any:
     return mesh, scene.plotter.add_mesh(mesh, scalars=FIELD, **props)
 
 
+def reprojected_path(scene: Any, coords: np.ndarray, crs: Any) -> np.ndarray:
+    """Return a path's `(N, 2)` corners in the scene's CRS, reprojected through pyramids when they are in another.
+
+    Args:
+        scene: The scene being drawn into.
+        coords: The path's `(N, >=2)` coordinates.
+        crs: What they are in, or `None` to take them as already in the scene's CRS.
+
+    Returns:
+        The `(N, 2)` corners.
+    """
+    from digitalearth.base.spec.bounds import same_crs
+
+    xy = coords[:, :2]
+    if (
+        crs is not None
+        and scene.display_crs is not None
+        and not same_crs(crs, scene.display_crs)
+    ):
+        from pyramids.base.crs import reproject_coordinates
+
+        xs, ys = reproject_coordinates(
+            list(xy[:, 0]), list(xy[:, 1]), from_crs=crs, to_crs=scene.display_crs
+        )
+        xy = np.column_stack(
+            [np.asarray(xs, dtype="float64"), np.asarray(ys, dtype="float64")]
+        )
+    return xy
+
+
 def _transect_polyline(
     scene: Any, grid: Any, coords: np.ndarray, line_crs: Any, resolution: int
 ) -> Any:
@@ -402,22 +435,7 @@ def _transect_polyline(
     """
     import pyvista as pv
 
-    from digitalearth.base.spec.bounds import same_crs
-
-    xy = coords[:, :2]
-    if (
-        line_crs is not None
-        and scene.display_crs is not None
-        and not same_crs(line_crs, scene.display_crs)
-    ):
-        from pyramids.base.crs import reproject_coordinates
-
-        xs, ys = reproject_coordinates(
-            list(xy[:, 0]), list(xy[:, 1]), from_crs=line_crs, to_crs=scene.display_crs
-        )
-        xy = np.column_stack(
-            [np.asarray(xs, dtype="float64"), np.asarray(ys, dtype="float64")]
-        )
+    xy = reprojected_path(scene, coords, line_crs)
     z_mid = 0.5 * (grid.bounds[4] + grid.bounds[5])
     points = np.column_stack([xy[:, 0], xy[:, 1], np.full(len(xy), z_mid)])
     return pv.Spline(points, resolution)

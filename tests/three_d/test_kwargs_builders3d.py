@@ -59,6 +59,10 @@ DRAWS_WITH_KWARGS = {
     "volume": "the caller's array name is honoured; VTK refuses one the grid does not carry",
     "isosurface": "`add_mesh(mesh, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
     "cross_section": "`add_mesh(section, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
+    "contours": "`add_mesh(lines, scalars=ELEVATION, **props)` — Python's duplicate-keyword TypeError",
+    "blocks": "`add_mesh(blocks, scalars=FIELD, **style, **props)` — Python's duplicate-keyword TypeError",
+    "slices": "`add_mesh(merged, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
+    "curtain": "`add_mesh(curtain, scalars=SECTION, **props)` — Python's duplicate-keyword TypeError",
     "globe": "geovista's own `add_mesh` call, reached with `scalars` already pinned",
     "geodesic_line": (
         "`add_mesh(line, **props)` — a great-circle line carries no array, so PyVista refuses a scalars "
@@ -256,6 +260,10 @@ def _draw(scene, builder: str, extra: dict):
         "cross_section": lambda: scene.cross_section(
             _cube(), [[0.0, 5.0], [11.0, 5.0]], **extra
         ),
+        "contours": lambda: scene.contours(_dem(), cmap="viridis", **extra),
+        "blocks": lambda: scene.blocks(_cube(), scheme=None, **extra),
+        "slices": lambda: scene.slices(_cube(), **extra),
+        "curtain": lambda: scene.curtain([(0, 0), (9, 0)], _cube()[0], top=5, **extra),
         "globe": lambda: scene.globe(_dem(), coastlines=False, **extra),
         "geodesic_line": lambda: scene.geodesic_line([0.0, 40.0], [0.0, 40.0], **extra),
         "globe_points": lambda: scene.globe_points([0.0, 40.0], [0.0, 40.0], **extra),

@@ -1198,6 +1198,24 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "blocks",
+        "volume",
+        "a cube drawn as solid cells coloured by class — 3-D blocks",
+        "data",
+    ),
+    (
+        "slices",
+        "volume",
+        "parallel sheets cut through a cube — 3-D slices",
+        "data",
+    ),
+    (
+        "curtain",
+        "none",
+        "a section hung along a path — 3-D curtain",
+        "data",
+    ),
+    (
         "points",
         "points",
         "point features — static points/grid_points, interactive/web points",

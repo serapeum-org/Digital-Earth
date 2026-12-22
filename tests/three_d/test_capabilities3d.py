@@ -219,6 +219,10 @@ BUILDERS = {
     "cross_section": lambda scene: scene.cross_section(
         _cube(), [[0.0, 5.0], [11.0, 5.0]]
     ),
+    "contours": lambda scene: scene.contours(_dem()),
+    "blocks": lambda scene: scene.blocks(np.arange(8).reshape(2, 2, 2)),
+    "slices": lambda scene: scene.slices(_cube()),
+    "curtain": lambda scene: scene.curtain([(0, 0), (9, 0)], _cube()[0], top=5),
     "vectors": lambda scene: scene.vectors(np.zeros((2, 3)), np.ones((2, 3))),
     "extrusion": lambda scene: scene.extruded_polygons(_polygons(), height=10.0),
     "buildings": lambda scene: scene.buildings(_building_surfaces()),

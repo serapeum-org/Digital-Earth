@@ -43,13 +43,15 @@ only what their extra adds:
 | --- | --- | --- | --- | --- |
 | `basemap` | ✓ | ✓ | ✓ | ✓ |
 | `bivariate` | — | — | — | ✓ |
+| `blocks` | — | — | — | ✓ |
 | `borders` | ✓ | — | ✓ | — |
 | `buildings` | — | ✓ | — | ✓ |
 | `choropleth` | ✓ | ✓ | ✓ | ✓ |
 | `clusters` | — | ✓ | — | — |
 | `coastlines` | ✓ | — | ✓ | ✓ |
-| `contours` | ✓ | ✓ | ✓ | — |
+| `contours` | ✓ | ✓ | ✓ | ✓ |
 | `cross_section` | — | — | — | ✓ |
+| `curtain` | — | — | — | ✓ |
 | `custom:holoviews` | — | — | ✓ | — |
 | `custom:maplibre` | — | ✓ | — | — |
 | `custom:matplotlib` | ✓ | — | — | — |
@@ -91,6 +93,7 @@ only what their extra adds:
 | `rgb` | ✓ | ✓ | ✓ | — |
 | `rivers` | ✓ | — | ✓ | — |
 | `segments` | — | — | ✓ | — |
+| `slices` | — | — | — | ✓ |
 | `states` | — | — | ✓ | — |
 | `streamlines` | ✓ | — | ✓ | ✓ |
 | `terrain` | — | ✓ | — | ✓ |

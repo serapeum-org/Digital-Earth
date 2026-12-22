@@ -142,6 +142,41 @@ _DECLARED: tuple[LayerKind3D, ...] = (
         ),
     ),
     LayerKind3D(
+        "contours",
+        "digitalearth.three_d.builders.sections:draw_contours",
+        Ground.EITHER,
+        unreduced=(
+            "contour lines are traced at the levels the caller chose; fewer lines come from fewer levels"
+        ),
+    ),
+    LayerKind3D(
+        "blocks",
+        "digitalearth.three_d.builders.sections:draw_blocks",
+        Ground.FLAT,
+        unreduced=(
+            "only the outside of the shown cells is drawn, and simplifying it would round off the blocks the "
+            "layer exists to show; a coarser model comes from resampling the cube upstream"
+        ),
+    ),
+    LayerKind3D(
+        "slices",
+        "digitalearth.three_d.builders.sections:draw_slices",
+        Ground.FLAT,
+        unreduced=(
+            "a few thin sheets cut from a cube, whose number the caller chose, are not a dense surface to "
+            "simplify"
+        ),
+    ),
+    LayerKind3D(
+        "curtain",
+        "digitalearth.three_d.builders.sections:draw_curtain",
+        Ground.FLAT,
+        unreduced=(
+            "a curtain has one column per column of its section, so a smaller one comes from a smaller "
+            "section"
+        ),
+    ),
+    LayerKind3D(
         "vectors",
         "digitalearth.three_d.builders.vector:draw_vectors",
         Ground.FLAT,

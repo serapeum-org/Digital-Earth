@@ -26,6 +26,7 @@ method below is listed on `Scene3D` itself whichever class defines it:
 | Relief                  | `terrain`                                       | `TerrainMixin`    |
 | Points                  | `point_cloud`                                   | `PointCloudMixin` |
 | 3-D fields              | `volume`, `isosurface`                          | `VolumeMixin`     |
+| Lines, blocks, sections | `contours`, `blocks`, `slices`, `curtain`          | `SectionMixin`    |
 | Vectors and extrusions  | `vectors`, `extruded_polygons`                  | `VectorMixin`     |
 | Data on a sphere        | `globe`                                         | `GlobeMixin`      |
 | Decoration              | `set_title`, `text`, `axes`, `orientation_axes` | `DecorationMixin` |
@@ -33,6 +34,26 @@ method below is listed on `Scene3D` itself whichever class defines it:
 | Camera motion           | `orbit`, `record`, `jupyter`                    | `AnimationMixin`  |
 | Live view               | `serve`, `dashboard`                            | `ServeMixin`      |
 | Layers, view and output | everything else                                 | `Scene3DBase`     |
+
+## Flat layers on a terrain or a globe
+
+`points`, `lines`, `polygons`, `choropleth`, `labels` and `text` are flat map layers. Where they are drawn depends on the
+scene:
+
+- **On their own**, at height 0.
+- **With a terrain**, still at height 0, where the relief usually hides them; the scene logs a warning when it does. Pass
+  `drape=True` to lay them on the terrain, or the terrain's name when there are several.
+- **With a globe**, on the sphere.
+
+`offset=` lifts a layer off its ground: metres, or radii on a globe. `labels(pole=True)` joins each raised label to its spot.
+
+```python
+with Scene3D() as scene:
+    scene.terrain(dem)
+    scene.contours(dem, interval=100, labels=True)
+    scene.lines(roads, drape=True, color="red")
+    scene.labels(towns, "name", drape=True, offset=500, pole=True)
+```
 
 ## The plotter is built on first use
 
@@ -50,6 +71,10 @@ its `figure_spec` taken — without a renderer, and `Scene3D.from_figure` draws 
         - point_cloud
         - volume
         - isosurface
+        - contours
+        - blocks
+        - slices
+        - curtain
         - vectors
         - extruded_polygons
         - globe
