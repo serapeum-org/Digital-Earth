@@ -1048,6 +1048,41 @@ class TestExplorer:
         assert "geometry" not in list(explorer._data.columns)
 
 
+class TestReactiveFrame:
+    """``reactive_frame`` — an hvPlot ``.interactive()`` pipeline over a layer's attribute frame."""
+
+    def test_a_widget_filters_the_embedded_chart(self, m):
+        """Moving a widget used in the pipeline changes the rows drawn in the pane ``pane()`` built."""
+        import pandas as pd
+
+        frame = pd.DataFrame({"x": [1, 2, 3], "y": [4, 5, 6], "pop": [10, 500, 900]})
+        cutoff = pn.widgets.IntSlider(start=0, end=1000, value=0)
+        reactive = m.reactive_frame(frame)
+        chart = reactive[reactive["pop"] > cutoff].hvplot.scatter("x", "y")
+        pane = m.pane(chart.layout())
+
+        def drawn():
+            element = pane.select(pn.pane.HoloViews)[0].object
+            return len(element[()] if isinstance(element, hv.DynamicMap) else element)
+
+        assert drawn() == 3
+        cutoff.value = 400
+        assert drawn() == 2
+
+    def test_drops_the_active_geometry(self, m, point_fc):
+        """A FeatureCollection arrives as its attribute columns only, and the caller's data keeps its geometry."""
+        columns = list(m.reactive_frame(point_fc).eval().columns)
+        assert columns == [c for c in point_fc.columns if c != "geometry"]
+        assert "geometry" in point_fc.columns
+
+    def test_keeps_a_plain_column_named_geometry(self, m):
+        """Only an *active* geometry column is dropped, not data that happens to share the name."""
+        import pandas as pd
+
+        frame = pd.DataFrame({"geometry": ["a"], "v": [1]})
+        assert list(m.reactive_frame(frame).eval().columns) == ["geometry", "v"]
+
+
 class TestNotificationsAndLoading:
     """``loading_indicator`` / ``notify`` — in-app loading state & notifications (#683 IBT-26)."""
 

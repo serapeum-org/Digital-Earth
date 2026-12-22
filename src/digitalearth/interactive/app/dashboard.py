@@ -3,7 +3,8 @@
 Owns ``dashboard`` / ``serve`` / ``save_app`` (DI.4) and the cross-tier / pane helpers that compose extra
 content beside the map: ``cross_tier_pane`` (a 3-D ``Scene3D``, DI.4c), ``matplotlib_pane`` (a static
 ``Map``), ``plotly_pane``, and the generic ``pane``; plus the dashboard controls ``indicator`` (KPI panes),
-``perspective`` (a pivot over the attribute table), ``explorer`` (an hvPlot EDA GUI), and ``notify`` /
+``perspective`` (a pivot over the attribute table), ``explorer`` (an hvPlot EDA GUI),
+``reactive_frame`` (a widget-driven pandas pipeline), and ``notify`` /
 ``loading_indicator`` (notifications & loading state) — #683. The layer-control / attribute-table / URL-share
 growth is DI.13.
 
@@ -43,6 +44,24 @@ _BASEMAP_CHOICES = list(
         [DEFAULT_BASEMAP_PROVIDER, "CartoLight", "CartoDark", "OSM", "EsriImagery"]
     )
 )
+
+
+def _attribute_frame(data: Any) -> Any:
+    """Return ``data`` without its active geometry column, or unchanged when it has none.
+
+    The column is identified by ``_geometry_column_name``, so a plain frame whose data column is merely
+    *named* ``geometry`` keeps it.
+
+    Args:
+        data: A (Geo)DataFrame or pyramids ``FeatureCollection``.
+
+    Returns:
+        The tabular columns, as a new frame when a geometry column was dropped.
+    """
+    name = getattr(data, "_geometry_column_name", None)
+    if name is None or name not in getattr(data, "columns", []):
+        return data
+    return data.drop(columns=[name])
 
 
 def _controls_named(
@@ -1366,13 +1385,47 @@ class DashboardMixin(_MixinBase):
         _require_panel()  # hvplot ships with the same extra; reuse its actionable message
         import hvplot
 
-        name = getattr(data, "_geometry_column_name", None)
-        frame = (
-            data.drop(columns=[name])
-            if name is not None and name in getattr(data, "columns", [])
-            else data
-        )
-        return hvplot.explorer(frame, **kwargs)
+        return hvplot.explorer(_attribute_frame(data), **kwargs)
+
+    def reactive_frame(self, data: Any, **kwargs: Any) -> Any:
+        """Start an hvPlot ``.interactive()`` pipeline over a (Geo)DataFrame / FeatureCollection.
+
+        The scripted counterpart of :meth:`explorer`: use Panel widgets directly in pandas expressions on the
+        result, finish with ``.hvplot`` for a chart, and embed it with :meth:`pane`. The chart and its widgets
+        update together. The active geometry column is dropped first, as :meth:`explorer` does, so this drives
+        charts and tables, not map layers.
+
+        Args:
+            data: A (Geo)DataFrame or pyramids ``FeatureCollection`` to build the pipeline on.
+            **kwargs: Forwarded to ``DataFrame.interactive`` (e.g. ``width``, ``height``, ``loc``).
+
+        Returns:
+            An ``hvplot.interactive.Interactive`` wrapping the attribute columns.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+
+        Examples:
+            - Filter a chart with a slider and read the rows it keeps:
+                ```python
+                >>> import pandas as pd
+                >>> import panel as pn
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> cities = pd.DataFrame({"x": [1, 2, 3], "y": [4, 5, 6], "pop": [10, 500, 900]})
+                >>> cutoff = pn.widgets.IntSlider(start=0, end=1000, value=400)
+                >>> m = InteractiveMap()
+                >>> frame = m.reactive_frame(cities)
+                >>> kept = frame[frame["pop"] > cutoff]
+                >>> len(kept.eval())
+                2
+                >>> pane = m.pane(kept.hvplot.scatter("x", "y"))
+
+                ```
+        """
+        _require_panel()  # hvplot ships with the same extra; reuse its actionable message
+        import hvplot.pandas  # noqa: F401 — registers the DataFrame.interactive accessor
+
+        return _attribute_frame(data).interactive(**kwargs)
 
     def loading_indicator(self, *, active: bool = True, **kwargs: Any) -> Any:
         """Build a loading-state spinner pane (``panel.indicators.LoadingSpinner``) — #683 IBT-26.
