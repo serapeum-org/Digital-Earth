@@ -9,7 +9,7 @@ The whole file ``importorskip``s maplibre, so it SKIPs under ``-e dev`` and RUNs
 
 import geopandas as gpd
 import pytest
-from shapely.geometry import Point
+from shapely.geometry import LineString, Point
 
 pytest.importorskip("maplibre", reason="the web tier needs the web environment")
 
@@ -125,3 +125,34 @@ class TestMarkerPopups:
             "&lt;img src=x onerror=run()&gt;",
             "plain",
         ]
+
+
+class TestDeckLayers:
+    """deck.gl draws outside MapLibre's layer stack, so MapLibre's click handler never reaches it."""
+
+    @pytest.fixture
+    def tracks(self):
+        """Return one two-vertex line with a time per vertex."""
+        return gpd.GeoDataFrame(
+            {"t": [[0.0, 1.0]], "z": [1.0]},
+            geometry=[LineString([(0, 0), (1, 1)])],
+            crs=4326,
+        )
+
+    @pytest.mark.parametrize("bind", ["popup", "tooltip"])
+    @pytest.mark.parametrize(
+        "draw",
+        [
+            lambda m, tracks, wells: m.arcs(tracks, name="deck"),
+            lambda m, tracks, wells: m.trips(tracks, timestamps="t", name="deck"),
+            lambda m, tracks, wells: m.hexbin(wells, name="deck"),
+            lambda m, tracks, wells: m.point_cloud(wells, z_column="depth", name="deck"),
+            lambda m, tracks, wells: m.deck_scatter(wells, name="deck"),
+        ],
+        ids=["arcs", "trips", "hexbin", "point_cloud", "deck_scatter"],
+    )
+    def test_every_deck_layer_is_refused(self, tracks, wells, draw, bind):
+        """Four kinds were accepted, and then nothing was ever shown."""
+        web_map = draw(WebMap(), tracks, wells)
+        with pytest.raises(ValueError, match="deck.gl overlay"):
+            getattr(web_map, bind)(["depth"], layer="deck")

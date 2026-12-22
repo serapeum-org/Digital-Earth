@@ -2849,7 +2849,7 @@ class DecorationMixin(_MixinBase):
             deck = [
                 layer_id
                 for layer_id in targets
-                if self.get_layer(layer_id).kind in {"deck_scatter", "deck_polygons"}
+                if self._drawn_by_deck(layer_id)
             ]
             if deck:
                 raise ValueError(
@@ -2872,6 +2872,23 @@ class DecorationMixin(_MixinBase):
             self._record_tooltip(layer_id, named, trigger=trigger, explicit=explicit)
             self._queue(self._attribute_closure(layer_id, add, templates[layer_id]))
         return self
+
+    def _drawn_by_deck(self, layer_id: str) -> bool:
+        """Whether deck.gl draws this layer, rather than MapLibre's own layer stack.
+
+        Asked of the drawing and not of the layer's kind, so a kind added later is answered without being
+        listed here.
+
+        Args:
+            layer_id: The layer to ask about.
+
+        Returns:
+            ``True`` when the layer is part of the page's deck.gl overlay.
+        """
+        from digitalearth.web.render.renderer import DECK_ROUTE
+
+        drawn = self._renderer.drawn.get(layer_id)
+        return drawn is not None and drawn.route == DECK_ROUTE
 
     def _inspector_targets(self, layer: str | list[str] | None) -> list[str]:
         """Resolve a ``popup``/``tooltip`` ``layer=`` into the list of layer ids to bind.
