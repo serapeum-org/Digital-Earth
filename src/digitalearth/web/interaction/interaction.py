@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.spec import Viewport
 from digitalearth.web.core.base import _require_maplibre, as_finite
-from digitalearth.web.interaction.events import view_from_state
+from digitalearth.web.interaction.events import view_from_state, whole_turns
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.web.core.base import WebMapBase as _MixinBase
@@ -32,8 +32,9 @@ class InteractionMixin(_MixinBase):
         It is told for this map whichever cell it is displayed in, and still after the map is displayed again.
 
         Args:
-            callback: Called with the longitude and latitude that were clicked. What it prints goes to the notebook's
-                log; to show something, write to an `ipywidgets.Output`. An error in it is logged.
+            callback: Called with the longitude, from -180 to 180, and the latitude that were clicked. What it prints
+                goes to the notebook's log; to show something, write to an `ipywidgets.Output`. An error in it is
+                logged.
 
         Returns:
             The same map instance, so builder calls chain.
@@ -141,7 +142,7 @@ class InteractionMixin(_MixinBase):
         the map. Only the cell at the position is read.
 
         Args:
-            lon: Longitude, in degrees.
+            lon: Longitude, in degrees. A whole turn more or less is the same place.
             lat: Latitude, in degrees.
             layer_id: The raster layer; `None` reads the topmost visible one.
 
@@ -176,7 +177,15 @@ class InteractionMixin(_MixinBase):
         layer = self.get_layer(layer_id)
         bands = layer.symbology.props.get("bands") or layer.symbology.props["band"]
         listed = bands if isinstance(bands, tuple) else (bands,)
-        values = self._sample(self._sources[layer_id].open(), position, listed)
+        dataset = self._sources[layer_id].open()
+        # The map draws a raster in every copy of the world, and a raster may count its longitudes from 0 to 360, so the
+        # place is looked for as it was given, then between -180 and 180, then a turn to either side.
+        east, north = position
+        home = east - whole_turns(east)
+        for longitude in dict.fromkeys((east, home, home + 360, home - 360)):
+            values = self._sample(dataset, (longitude, north), listed)
+            if any(value is not None for value in values):
+                break
         return values if isinstance(bands, tuple) else values[0]
 
     def cursor_position(

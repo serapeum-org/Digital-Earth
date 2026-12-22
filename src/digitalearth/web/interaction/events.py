@@ -12,10 +12,38 @@ from loguru import logger
 
 from digitalearth.base.spec import Bounds, Viewport
 
-__all__ = ["MapEvents", "view_from_state"]
+__all__ = ["MapEvents", "view_from_state", "whole_turns"]
 
 #: The CRS the browser reports positions in.
 _BROWSER_CRS = 4326
+
+
+def whole_turns(longitude: float) -> float:
+    """Return how far a longitude is past the one world it names, in degrees.
+
+    A map that shows the world more than once counts on past the date line, so the place at 174 W is 186 in the copy to
+    the east.
+
+    Args:
+        longitude: The longitude the browser reports.
+
+    Returns:
+        A multiple of 360 to take off. Zero from -180 to 180, both ends included.
+
+    Examples:
+        - The same place, one copy to the east:
+            ```python
+            >>> from digitalearth.web.interaction.events import whole_turns
+            >>> 186.0 - whole_turns(186.0)
+            -174.0
+            >>> whole_turns(180.0)
+            0.0
+
+            ```
+    """
+    if -180 <= longitude <= 180:
+        return 0.0
+    return 360.0 * ((longitude + 180) // 360)
 
 
 def view_from_state(state: Mapping[str, Any] | None) -> Viewport | None:
@@ -31,11 +59,12 @@ def view_from_state(state: Mapping[str, Any] | None) -> Viewport | None:
     center = (state or {}).get("center")
     if not state or not center:
         return None
+    turns = whole_turns(center["lng"])
     corners = state.get("bounds") or {}
     bounds = None
     if "_sw" in corners and "_ne" in corners:
         south_west, north_east = corners["_sw"], corners["_ne"]
-        west, east = south_west["lng"], north_east["lng"]
+        west, east = south_west["lng"] - turns, north_east["lng"] - turns
         if -180 <= west < east <= 180:
             bounds = Bounds(
                 west,
@@ -47,7 +76,7 @@ def view_from_state(state: Mapping[str, Any] | None) -> Viewport | None:
     return Viewport(
         _BROWSER_CRS,
         bounds=bounds,
-        center=(center["lng"], center["lat"]),
+        center=(center["lng"] - turns, center["lat"]),
         zoom=state.get("zoom"),
     )
 
@@ -137,7 +166,8 @@ class MapEvents:
         """
         position = change["new"]
         if position:
-            self.emit("click", position["lng"], position["lat"])
+            lon = position["lng"]
+            self.emit("click", lon - whole_turns(lon), position["lat"])
 
     def _moved(self, change: Mapping[str, Any]) -> None:
         """Pass on a new view.
