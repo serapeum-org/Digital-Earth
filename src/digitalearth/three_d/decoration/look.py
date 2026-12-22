@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
-from digitalearth.base.guards import did_you_mean
+from digitalearth.base.guards import above_zero, did_you_mean
 from digitalearth.three_d.core.actors import frozen, solid_parts
 from digitalearth.three_d.core.placement import vertical_unit_scale
 
@@ -84,7 +84,7 @@ class LookMixin(_MixinBase):
                     f"a spotlight needs a target and a cone between 0 and 90 degrees, got target={target!r}, "
                     f"cone={cone!r}"
                 )
-            if not intensity > 0:
+            if not above_zero(intensity):
                 raise ValueError(f"a light's intensity is above 0, got {intensity!r}")
             lamp = {
                 "position": _place3(position, "position"),
@@ -211,11 +211,12 @@ def _place3(place: Any, name: str) -> list[float]:
     return [float(v) for v in held]
 
 
-def place_lights(scene: Any) -> None:
+def place_lights(scene: Any, globe: bool | None = None) -> None:
     """Put the scene's lamps on its plotter, in place of the ones put there before.
 
     Args:
         scene: The scene. Its lamps are given in metres and drawn at its vertical exaggeration.
+        globe: Whether the scene is a globe, when it is about to become one or to stop being one.
     """
     import pyvista as pv
 
@@ -224,9 +225,7 @@ def place_lights(scene: Any) -> None:
         return
     for lamp in getattr(plotter, "_de_lamps", ()):
         plotter.renderer.RemoveLight(lamp)
-        if lamp in plotter.renderer.lights:
-            plotter.renderer.lights.remove(lamp)
-    height = _lamp_height(scene)
+    height = _lamp_height(scene, globe)
     stretch = np.array([1.0, 1.0, height])
     lamps = []
     for held in scene._decoration.get("lights", ()):
@@ -244,26 +243,31 @@ def place_lights(scene: Any) -> None:
     plotter._de_lamps, plotter._de_lamp_height = lamps, height
 
 
-def _lamp_height(scene: Any) -> float:
+def _lamp_height(scene: Any, globe: bool | None) -> float:
     """Return what a lamp's height in metres is multiplied by to place it.
 
     Args:
         scene: The scene, whose CRS and exaggeration decide it.
+        globe: Whether it is a globe, or `None` to ask the scene.
     """
-    if scene.renderer.on_globe:
+    if scene.renderer.on_globe if globe is None else globe:
         return 1.0
     return float(scene.vertical_exaggeration * vertical_unit_scale(scene.display_crs))
 
 
-def settle_lights(scene: Any) -> None:
+def settle_lights(scene: Any, globe: bool) -> None:
     """Move the scene's lamps when the layer just drawn changed what a metre is, such as the first one with a CRS.
 
     Args:
-        scene: The scene.
+        scene: The scene, which may not hold that layer yet.
+        globe: Whether that layer makes it a globe.
     """
     placed = getattr(scene.plotter, "_de_lamp_height", None)
-    if scene._decoration.get("lights") and placed not in (None, _lamp_height(scene)):
-        place_lights(scene)
+    if scene._decoration.get("lights") and placed not in (
+        None,
+        _lamp_height(scene, globe),
+    ):
+        place_lights(scene, globe)
 
 
 def show_inset(scene: Any) -> None:

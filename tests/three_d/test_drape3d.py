@@ -6,9 +6,10 @@ import geopandas as gpd
 import numpy as np
 import pytest
 from pyramids.dataset import Dataset, GeoReference
-from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import LineString, Point, Polygon, box
 
 from digitalearth.three_d import Scene3D
+from digitalearth.three_d.core import placement
 
 pytest.importorskip("pyvista")
 
@@ -127,7 +128,8 @@ class TestDraping:
             )
             assert len(_points(scene, "p")) == 1
             across = _points(scene, "l")[:, 0]
-            assert not ((across > 380) & (across < 620)).any() and across.max() > 850
+            assert not ((across > 380) & (across < 620)).any()
+            assert across.max() > 850
             assert scene.mesh_of("l").n_cells == 2
 
     def test_an_offset_is_in_metres_on_a_geographic_map(self):
@@ -167,7 +169,8 @@ class TestHiddenUnderATerrain:
         told = [
             r.getMessage() for r in caplog.records if "drape=True" in r.getMessage()
         ]
-        assert len(told) == 1 and "'roads'" in told[0]
+        assert len(told) == 1
+        assert "'roads'" in told[0]
 
     @pytest.mark.parametrize("how", ["draped", "above", "beside"])
     def test_a_layer_that_can_be_seen_is_not_reported(self, how, caplog):
@@ -268,3 +271,73 @@ class TestGroundThatComesAndGoes:
             LAYERS["lines"](scene, drape=True, name="road")
             scene.terrain(_hill())
         assert "relief hides it" not in caplog.text
+
+    @staticmethod
+    def _beside():
+        """Return a terrain that none of the layers reach."""
+        geo = (9000.0, 50.0, 0.0, 9000.0, 0.0, -50.0)
+        return Dataset.from_array(
+            np.full((5, 5), 9.0, "float32"), geo_ref=GeoReference(geo=geo, epsg=32631)
+        )
+
+    def test_several_layers_are_each_drawn_once(self):
+        """On the terrain that reaches them, and none stays when they are removed."""
+        with Scene3D() as scene:
+            for number in range(3):
+                road = _frame(LineString([(100, 300 + number), (900, 300)]))
+                scene.lines(road, drape=True, name=f"road {number}")
+            for ground in (self._beside(), _hill(), self._beside(), _hill()):
+                if "t" in scene.layer_ids:
+                    scene.remove_layer("t")
+                scene.terrain(ground, name="t", show_scalar_bar=False)
+            assert len(scene.plotter.actors) == 4
+            for name in list(scene.layer_ids):
+                scene.remove_layer(name)
+            assert not scene.plotter.actors
+
+    def test_a_layer_beside_its_terrain_is_reported_once(self, caplog):
+        """Not again for every other layer, and by its reason."""
+        road = _frame(LineString([(100, 500), (900, 500)]))
+        with caplog.at_level(logging.WARNING), Scene3D() as scene:
+            scene.lines(road, drape=True, name="road")
+            scene.terrain(self._beside(), name="t")
+            for _ in range(3):
+                scene.point_cloud(np.eye(3) + 9000)
+        told = [r.message for r in caplog.records if "nothing drawn" in r.message]
+        assert len(told) == 1
+        assert "no line lies over the terrain" in told[0]
+
+    @pytest.mark.parametrize(
+        "how, message",
+        [
+            ("points", "no point lies over the terrain"),
+            ("polygons", "lies over the terrain"),
+            ("text", "off the terrain"),
+        ],
+    )
+    def test_what_lies_beside_the_terrain_is_skipped(self, how, message, caplog):
+        """With the reason."""
+        with caplog.at_level(logging.WARNING), Scene3D() as scene:
+            scene.terrain(self._beside(), name="t")
+            if how == "points":
+                scene.points(_frame(Point(1, 1)), drape=True)
+            elif how == "polygons":
+                scene.polygons(_frame(box(0, 0, 9, 9)), drape=True)
+            else:
+                scene.text(1, 1, "here", drape=True)
+            assert scene.layer_ids == ["t"]
+        assert message in caplog.text
+
+    def test_a_fill_half_over_the_terrain_is_cut_off_there(self, monkeypatch, caplog):
+        """And says so when it has to be coarser than the relief."""
+        monkeypatch.setattr(placement, "_DRAPE_TRIANGLES", 300)
+        with caplog.at_level(logging.WARNING), Scene3D() as scene:
+            scene.terrain(_hill(), name="t")
+            reach = scene.mesh_of("t").bounds
+            half = _frame(box(500, 100, 1500, 900))
+            scene.polygons(half, drape=True, offset=0, name="p")
+            drawn = scene.mesh_of("p").bounds
+        assert drawn[0] == pytest.approx(500)
+        assert drawn[1] <= reach[1] + 1e-6
+        assert drawn[4] > 0
+        assert "coarser than the terrain" in caplog.text

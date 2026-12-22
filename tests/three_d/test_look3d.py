@@ -39,7 +39,8 @@ class TestLight:
         floor.light((30, 20, 15), target=(30, 20, 0), cone=20)
         seen = _seen(floor).sum(axis=2)
         middle = seen[60:120]
-        assert middle[:, 140:180].max() > 300 and middle[:, 40:100].max() < 60
+        assert middle[:, 140:180].max() > 300
+        assert middle[:, 40:100].max() < 60
 
     def test_a_bulb_lights_all_round_and_can_be_taken_away(self, floor):
         """With the lamps before it."""
@@ -308,3 +309,25 @@ class TestInset:
             scene.terrain(dem)
             lamps = [q for q in scene.plotter.renderer.lights if q.positional]
             assert [round(lamp.position[2], 3) for lamp in lamps] == [0.1]
+
+    @pytest.mark.parametrize("window", ["open", "not yet"])
+    def test_a_lamp_stays_where_it_is_over_a_globe(self, window):
+        """In radii, although the lamp was there first."""
+        with Scene3D(off_screen=True) as scene:
+            if window == "open":
+                assert scene.plotter is not None
+            scene.light((0, 0, 3))
+            scene.globe_points([0, 90], [0, 0])
+            lamps = [q for q in scene.plotter.renderer.lights if q.positional]
+            assert [lamp.position for lamp in lamps] == [(0, 0, 3)]
+
+    def test_a_volume_can_be_in_the_corner_without_a_border(self):
+        """It is drawn as it is in its own scene."""
+        with Scene3D(off_screen=True) as cloud:
+            cloud.volume(np.ones((9, 9, 9)), opacity=[0, 1, 1], cmap="Reds")
+            cloud.view("isometric")
+            with Scene3D(off_screen=True, window_size=SIZE) as scene:
+                scene.terrain(np.zeros((9, 9)), show_scalar_bar=False)
+                plain = _seen(scene)
+                scene.inset(cloud, size=0.4, border=None)
+                assert (np.abs(_seen(scene) - plain) > 30).any(axis=2).sum() > 100

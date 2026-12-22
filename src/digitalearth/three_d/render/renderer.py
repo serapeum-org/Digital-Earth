@@ -48,7 +48,7 @@ _GLOBE = object()
 
 
 #: The layer kinds this tier draws.
-DRAWN_KINDS: tuple[str, ...] = tuple(KINDS)
+DRAWN_KINDS: tuple[str, ...] = (*KINDS,)
 
 
 def drawer_for(kind: str) -> Any:
@@ -178,8 +178,10 @@ class Renderer3D:
         self._lies_on: dict[str, Any] = {}
         #: The order the layers lying on something were first drawn in, which is the order they are stacked in.
         self._levels: dict[str, int] = {}
-        #: The draped layers that had nothing to lie on when they were last drawn.
+        #: The draped layers that lay wholly beside their ground when they were last drawn.
         self._missed: set[str] = set()
+        #: Whether layers are being drawn again because their ground changed.
+        self._settling = False
         #: The layers already reported as hidden under a terrain.
         self._told_buried: set[str] = set()
 
@@ -222,6 +224,7 @@ class Renderer3D:
         self._figure = figure
         _refuse_mixed_ground(figure, layer)
         drawn = drawer(self.scene, self._source_object(figure, layer), layer)
+        self._lies_on[layer_id] = self._ground_under(figure, layer)
         if drawn is None:
             if layer.symbology.props.get("drape"):
                 self._missed.add(layer_id)
@@ -235,12 +238,11 @@ class Renderer3D:
         self._draw_outline(layer, layer_id, drawn[0])
         if not figure.layers.is_visible(layer_id):
             self.set_visible(layer_id, False)
-        self._lies_on[layer_id] = self._ground_under(figure, layer)
         self._settle_ground(figure, moved=layer_id)
         self._warn_if_buried(figure, layer)
         from digitalearth.three_d.decoration.look import settle_lights
 
-        settle_lights(self.scene)
+        settle_lights(self.scene, _is_globe(figure))
         return drawn[1]
 
     @property
@@ -392,25 +394,30 @@ class Renderer3D:
         """Draw again every layer whose ground has changed.
 
         A terrain drawn after the roads draped on it, or drawn again for the next frame, moves them. The first globe
-        layer turns a flat map into a globe, and removing the last one turns it back.
+        layer turns a flat map into a globe, and removing the last one turns it back. Nothing is draped on a layer that
+        is itself draped, so drawing one of these again never moves another.
 
         Args:
             figure: The figure the plotter shows.
             moved: The layer just drawn, whose own followers have to be drawn again even if they already lay on it.
         """
         self._figure = figure
+        if self._settling:
+            return
         self._levels = {n: v for n, v in self._levels.items() if n in figure.layers.ids}
-        for name in [n for n in figure.layers.ids if n in self._drawn and n != moved]:
-            ground = self._ground_under(figure, figure.layers.get(name))
-            if self._lies_on.get(name) != ground or (
-                moved is not None and ground == moved
-            ):
-                self.remove(name)
-                self.draw_layer(figure, name)
-        # A layer that lay wholly beside the ground it had may lie on this one.
-        for name in [n for n in figure.layers.ids if n in self._missed and n != moved]:
-            self.draw_layer(figure, name)
         self._missed.intersection_update(figure.layers.ids)
+        held = self._missed.union(self._drawn)
+        self._settling = True
+        try:
+            for name in [n for n in figure.layers.ids if n in held and n != moved]:
+                ground = self._ground_under(figure, figure.layers.get(name))
+                if self._lies_on.get(name) != ground or (
+                    moved is not None and ground == moved
+                ):
+                    self.remove(name)
+                    self.draw_layer(figure, name)
+        finally:
+            self._settling = False
 
     def _warn_if_buried(self, figure: FigureSpec, layer: LayerSpec) -> None:
         """Say so when a flat layer and a terrain are drawn with the layer underneath.
