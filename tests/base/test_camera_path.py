@@ -57,5 +57,6 @@ class TestTheFlight:
     )
     def test_what_is_refused(self, count, legs, message):
         """A path that goes nowhere, or takes no time to."""
+        cameras = [_camera(i, 0) for i in range(count)]
         with pytest.raises(ValueError, match=message):
-            CameraPath.through([_camera(i, 0) for i in range(count)], legs)
+            CameraPath.through(cameras, legs)

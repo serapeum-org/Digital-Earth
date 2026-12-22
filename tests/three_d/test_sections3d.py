@@ -86,8 +86,9 @@ class TestContours:
     )
     def test_what_is_refused(self, asked, message):
         """With the way that works."""
+        rise = _raster(RISE)
         with Scene3D() as scene, pytest.raises(ValueError, match=message):
-            scene.contours(_raster(RISE), **asked)
+            scene.contours(rise, **asked)
 
 
 class TestBlocks:

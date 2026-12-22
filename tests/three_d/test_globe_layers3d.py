@@ -91,9 +91,10 @@ class TestLayersOnAGlobe:
     def test_a_flat_only_layer_is_refused(self):
         """A terrain has no place on a sphere of radius 1, and the message says what to use."""
         with Scene3D() as scene:
-            scene.globe(_world(), coastlines=False)
+            world = _world()
+            scene.globe(world, coastlines=False)
             with pytest.raises(ValueError, match="this scene is a globe"):
-                scene.terrain(_world())
+                scene.terrain(world)
             assert len(scene.layer_ids) == 1
 
     def test_the_graticule_covers_the_globe(self):

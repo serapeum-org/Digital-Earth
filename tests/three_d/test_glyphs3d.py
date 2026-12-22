@@ -117,8 +117,9 @@ class TestColumns:
     @pytest.mark.parametrize("wrong", [{"radius": 0}, {"radius": 1, "sides": 2}])
     def test_what_is_refused(self, wrong):
         """A column with no width or no sides."""
+        towns = _towns()
         with Scene3D() as scene, pytest.raises(ValueError, match="radius above 0"):
-            scene.columns(_towns(), height=1, **wrong)
+            scene.columns(towns, height=1, **wrong)
 
 
 class TestTensors:
@@ -176,5 +177,6 @@ class TestVectorGlyphs:
 
     def test_an_unknown_shape_is_refused(self):
         """With the ones there are."""
+        points = np.ones((1, 3))
         with Scene3D() as scene, pytest.raises(ValueError, match="'disc'"):
-            scene.vectors(np.zeros((1, 3)), np.ones((1, 3)), glyph="fish")
+            scene.vectors(points, points, glyph="fish")

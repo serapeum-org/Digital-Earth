@@ -10,8 +10,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
-    # The cuts of `InteractionMixin` are composed beside these, and lend them their set-up.
-    from digitalearth.three_d.app.interaction import InteractionMixin as _MixinBase
+    from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
     _MixinBase = object
 
@@ -170,8 +169,10 @@ class CuttingMixin(_MixinBase):
             layer_id: The layer to cut.
             style: The copy's keywords, changed in place.
         """
-        self._unlit_if_volume(layer_id, style)
-        return self._widget_mesh(layer_id)
+        # The set-up of the tools in `InteractionMixin`, which is composed beside this mixin.
+        scene: Any = self
+        scene._unlit_if_volume(layer_id, style)
+        return scene._widget_mesh(layer_id)
 
     def _draw_cut(self, cut: Any, mesh: Any, name: str, style: dict[str, Any]) -> None:
         """Draw a cut copy in place of the last one.

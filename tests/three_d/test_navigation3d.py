@@ -126,11 +126,12 @@ class TestTour:
     def test_what_is_refused(self, stops, message, tmp_path):
         """Before a file is opened."""
         file = tmp_path / "no.gif"
+        file_name = str(file)
         with (
             Scene3D(off_screen=True) as scene,
             pytest.raises(ValueError, match=message),
         ):
-            scene.tour(stops, str(file))
+            scene.tour(stops, file_name)
         assert not file.exists()
 
 
