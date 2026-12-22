@@ -359,6 +359,7 @@ class TestComposedClassMro:
                     "MeasureMixin",
                     "SelectionMixin",
                     "ServeMixin",
+                    "WindowMixin",
                     "AnimationMixin",
                     "NavigationMixin",
                     "PhotorealMixin",

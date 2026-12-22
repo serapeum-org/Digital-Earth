@@ -592,6 +592,24 @@ class Renderer3D:
             for actor in companions:
                 plotter.remove_actor(actor, render=False)
 
+    def draw_again(self) -> None:
+        """Draw every layer of the scene on the plotter it has now, because it was given another one."""
+        from digitalearth.three_d.legends.legend import redraw_guides
+
+        for held in (
+            self._drawn,
+            self._silhouettes,
+            self._companions,
+            self._anchors,
+            self._lies_on,
+        ):
+            held.clear()
+        figure = self.scene.figure_spec
+        for layer_id in figure.layers.ids:
+            if layer_id not in self._drawn:
+                self.draw_layer(figure, layer_id)
+        redraw_guides(self.scene, figure)
+
     def set_visible(self, layer_id: str, visible: bool) -> None:
         """Show or hide what was drawn for a layer.
 

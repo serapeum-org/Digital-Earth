@@ -36,6 +36,7 @@ verbs from mixins — exactly mirroring the 2-D ``Map(GeoLayerBase, RasterMixin,
 - :class:`~digitalearth.three_d.app.serve.ServeMixin` → :meth:`serve` (a live, streaming trame view — the
   alternative to the frozen page :meth:`export_html` writes) / :meth:`dashboard` (the same view with controls for
   the scene's layers, exaggeration and time beside it).
+- :class:`~digitalearth.three_d.app.window.WindowMixin` → :meth:`window` (a desktop window that does not block).
 - :class:`~digitalearth.three_d.temporal.animation.AnimationMixin` → :meth:`orbit` / :meth:`tour` /
   :meth:`record` / :meth:`jupyter`.
 - :class:`~digitalearth.three_d.view.navigation.NavigationMixin` → :meth:`look_at` (the camera, over a place) /
@@ -52,6 +53,7 @@ from digitalearth.three_d.app.interaction import InteractionMixin
 from digitalearth.three_d.app.measuring import MeasureMixin
 from digitalearth.three_d.app.selection import SelectionMixin
 from digitalearth.three_d.app.serve import ServeMixin
+from digitalearth.three_d.app.window import WindowMixin
 from digitalearth.three_d.builders.flat import FlatMixin
 from digitalearth.three_d.builders.globe import GlobeMixin
 from digitalearth.three_d.builders.glyphs import GlyphMixin
@@ -92,6 +94,7 @@ class Scene3D(
     MeasureMixin,
     SelectionMixin,
     ServeMixin,
+    WindowMixin,
     AnimationMixin,
     NavigationMixin,
     PhotorealMixin,

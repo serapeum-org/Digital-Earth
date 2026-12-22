@@ -35,10 +35,10 @@ method below is listed on `Scene3D` itself whichever class defines it:
 | Colour keys             | `colorbar`, `legend`                            | `GuideMixin`      |
 | Camera motion           | `orbit`, `tour`, `record`, `jupyter`            | `AnimationMixin`  |
 | Camera and mouse        | `look_at`, `navigation`, `orientation_cube`     | `NavigationMixin` |
-| Cutting                 | `clip_plane`, `clip_box`, `clip_sphere`, `clip_to`, `slice_path` | `InteractionMixin`, `CuttingMixin` |
+| Cutting                 | `clip_plane`, `clip_sphere`, `clip_to`, ...     | `InteractionMixin`, `CuttingMixin` |
 | Measuring               | `measure`, `measure_angle`, `profile`           | `MeasureMixin`    |
 | Pointing and selecting  | `enable_hover`, `features_in`, `enable_picking` | `SelectionMixin`, `InteractionMixin` |
-| Live view               | `serve`, `dashboard`                            | `ServeMixin`      |
+| Live view               | `serve`, `dashboard`, `window`                  | `ServeMixin`, `WindowMixin` |
 | Layers, view and output | everything else                                 | `Scene3DBase`     |
 
 ## Flat layers on a terrain or a globe
@@ -60,6 +60,46 @@ with Scene3D() as scene:
     scene.contours(dem, interval=100, labels=True)
     scene.lines(roads, drape=True, color="red")
     scene.labels(towns, "name", drape=True, offset=500, pole=True)
+```
+
+## Files, windows and other apps
+
+`save()` picks what to write from the file ending:
+
+| Ending                                   | What is written                                                          |
+|------------------------------------------|--------------------------------------------------------------------------|
+| `.png`, `.jpg`, `.tif`, ...              | a picture                                                                |
+| `.svg`, `.pdf`, ...                      | a vector drawing of the view                                             |
+| `.html`                                  | a web page that can be turned and zoomed                                 |
+| `.glb`, `.gltf`, `.obj`, `.wrl`          | the whole scene as a 3-D model                                           |
+| `.ply`, `.vtp`, `.stl`                   | the surface of the layer named by `layer=`                               |
+
+Of the models, `.glb` is the one most viewers and web pages open. Of the surfaces, `.ply` keeps the layer's colours,
+`.vtp` its values, and `.stl` neither.
+
+`window()` opens a desktop window without stopping Python, so a scene can be built up while it is watched. It needs the
+`qt` extra (`pip install digitalearth[qt]`).
+
+A [Streamlit](https://streamlit.io) app shows a scene through its web page, with no package in between:
+
+```python
+import tempfile
+from pathlib import Path
+
+import streamlit as st
+
+from digitalearth.three_d import Scene3D
+
+
+@st.cache_data
+def relief_page(path: str, factor: float) -> str:
+    with tempfile.TemporaryDirectory() as folder, Scene3D(off_screen=True) as scene:
+        scene.terrain(path, z_exaggeration=factor)
+        return Path(scene.export_html(Path(folder) / "scene.html")).read_text("utf-8")
+
+
+factor = st.slider("Vertical exaggeration", 1.0, 5.0, 2.0)
+st.iframe(relief_page("dem.tif", factor), height=450)
 ```
 
 ## The plotter is built on first use
@@ -151,6 +191,7 @@ its `figure_spec` taken — without a renderer, and `Scene3D.from_figure` draws 
         - render
         - screenshot
         - save
+        - window
         - export_html
         - show
         - close

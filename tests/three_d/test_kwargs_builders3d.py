@@ -110,6 +110,7 @@ NOT_A_DRAWING_CALL = {
     "slice_path": "a live widget below the seam: its keywords reach add_mesh_slice_spline, not a derived style",
     "add_button": "a live widget below the seam: its keywords reach add_checkbox_button_widget",
     "move_model": "a live widget below the seam: its keywords reach add_affine_transform_widget",
+    "window": "opens a window: its keywords reach the plotter, not a drawing call",
     "enable_hover": "a pointer gesture: its keywords reach add_text, which writes what is under the pointer",
     "enable_measuring": "a pointer gesture: its keywords reach enable_point_picking, not a derived style",
     "enable_profile": "a pointer gesture: its keywords reach enable_path_picking, not a derived style",

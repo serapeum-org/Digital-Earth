@@ -50,6 +50,7 @@ from digitalearth.base.spec import (
 from digitalearth.three_d.builders.bigdata import DEFAULT_CELL_BUDGET
 from digitalearth.three_d.capabilities import CAPABILITIES
 from digitalearth.three_d.core.layer import next_layer_id, stored_props
+from digitalearth.three_d.render.exporters import EXPORTERS, Exporter
 from digitalearth.three_d.render.renderer import Renderer3D
 from digitalearth.three_d.view.views import named_view
 
@@ -70,17 +71,10 @@ IMAGE_SUFFIXES: tuple[str, ...] = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".ti
 #: VTK build. Named once so the dispatch, the normalisation and the help text cannot drift apart.
 HTML_SUFFIX: str = ".html"
 
-#: Suffixes :meth:`Scene3DBase.save` exports the *scene* to, mapped to the :class:`pyvista.Plotter` method that
-#: writes each. ``.html`` is dispatched separately because it routes through :meth:`Scene3DBase.export_html`,
-#: which normalises the suffix and guards the VTK build. ``.glb`` is deliberately absent: VTK's glTF exporter
-#: writes the JSON flavour, so a ``.glb`` name would promise a binary container it does not produce.
-SCENE_EXPORTERS: dict[str, str] = {
-    ".gltf": "export_gltf",
-    ".obj": "export_obj",
-    ".vrml": "export_vrml",
-    ".wrl": "export_vrml",
-    ".vtksz": "export_vtksz",
-}
+#: Suffixes :meth:`Scene3DBase.save` writes geometry to, with the object that writes each
+#: (:mod:`digitalearth.three_d.render.exporters`). ``.html`` is dispatched separately because it routes through
+#: :meth:`Scene3DBase.export_html`, which normalises the suffix and guards the VTK build.
+SCENE_EXPORTERS: Mapping[str, Exporter] = EXPORTERS
 
 #: Suffixes :meth:`Scene3DBase.save` / :meth:`Scene3DBase.export_vector` write as a vector graphic, through
 #: VTK's GL2PS exporter (:meth:`pyvista.Plotter.save_graphic`). GL2PS rasterises what it cannot draw as vectors —
@@ -2580,9 +2574,10 @@ class Scene3DBase:
         - :data:`IMAGE_SUFFIXES` (``.png`` ``.jpg`` ``.jpeg`` ``.bmp`` ``.tif`` ``.tiff``) →
           :meth:`screenshot`, a rendered raster frame **in the format the suffix names** — ``.tif`` writes a
           TIFF, not a PNG.
-        - :data:`SCENE_EXPORTERS` (``.gltf`` ``.obj`` ``.vrml`` ``.wrl`` ``.vtksz``) → the matching
-          :class:`pyvista.Plotter` scene exporter, which writes the geometry itself rather than a picture of
-          it.
+        - :data:`SCENE_EXPORTERS` (``.glb`` ``.gltf`` ``.obj`` ``.vrml`` ``.wrl`` ``.vtksz``) → an exporter that
+          writes the geometry of the whole scene rather than a picture of it.
+        - ``.stl`` ``.ply`` ``.vtp`` → the surface of one layer, named with ``layer=`` when there are several.
+          ``.ply`` keeps its colours, ``.vtp`` its values, and ``.stl`` neither.
         - :data:`VECTOR_SUFFIXES` (``.svg`` ``.pdf`` ``.eps`` ``.ps`` ``.tex``) → :meth:`export_vector`, a
           vector graphic of the view (GL2PS), with textured surfaces embedded as raster insets. These take
           **no** ``**kwargs`` — passing any with a vector suffix is refused rather than dropped.
@@ -2690,19 +2685,9 @@ class Scene3DBase:
         if suffix in IMAGE_SUFFIXES:
             self.screenshot(path=path, **kwargs)
             return Path(str(path))
-        exporter_name = SCENE_EXPORTERS.get(suffix)
-        if exporter_name is not None:
-            # Guarded with getattr rather than assumed: the exporter set is a pyvista capability, and a
-            # version that lacks one must say so plainly instead of failing on a missing attribute.
-            exporter = getattr(self.plotter, exporter_name, None)
-            if exporter is None:
-                import pyvista as pv
-
-                raise ValueError(
-                    f"the installed pyvista ({pv.__version__}) has no Plotter.{exporter_name}, so {suffix!r} "
-                    f"cannot be exported; {supported_destinations()}"
-                )
-            exporter(str(path), **kwargs)
+        exporter = SCENE_EXPORTERS.get(suffix)
+        if exporter is not None:
+            exporter.write(self, Path(str(path)), **kwargs)
             return Path(str(path))
         if suffix in VECTOR_SUFFIXES:
             # A vector graphic routes through save_graphic, which takes none of save()'s **kwargs — so refuse
