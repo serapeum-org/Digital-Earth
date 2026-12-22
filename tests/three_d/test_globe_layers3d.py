@@ -8,6 +8,8 @@ from shapely.geometry import LineString, Point, Polygon
 
 from digitalearth.three_d import Scene3D
 
+pytest.importorskip("pyvista")
+
 pytest.importorskip("geovista")
 
 BOX = Polygon([(-20, -20), (40, -20), (40, 30), (-20, 30)])

@@ -8,6 +8,8 @@ from shapely.geometry import LineString, MultiLineString, Point
 
 from digitalearth.three_d import Scene3D
 
+pytest.importorskip("pyvista")
+
 HOLE = LineString([(0, 0, 0), (0, 0, -50), (0, 0, -50), (0, 0, -120)])
 
 

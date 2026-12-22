@@ -11,6 +11,8 @@ from digitalearth.base.crs import OffLimbError
 from digitalearth.base.spec import FigureSpec
 from digitalearth.three_d import Scene3D
 
+pytest.importorskip("pyvista")
+
 #: A raster rising 10 per column, 100 m cells, its first cell centre at x=50.
 RISE = np.tile(np.arange(20.0) * 10, (12, 1))
 #: Three rock layers of 4 by 5 cells, with one cell missing.

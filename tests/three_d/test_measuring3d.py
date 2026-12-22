@@ -9,6 +9,8 @@ from shapely.geometry import LineString, Point, Polygon
 from digitalearth.base.profile import Profile
 from digitalearth.three_d import Scene3D
 
+pytest.importorskip("pyvista")
+
 SIZE = (400, 300)
 
 

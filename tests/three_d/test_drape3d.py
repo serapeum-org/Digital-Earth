@@ -10,6 +10,8 @@ from shapely.geometry import LineString, Point, Polygon
 
 from digitalearth.three_d import Scene3D
 
+pytest.importorskip("pyvista")
+
 FIELD = Polygon([(120, 220), (620, 260), (560, 710), (140, 640)])
 
 

@@ -7,6 +7,8 @@ from pyramids.dataset import Dataset, GeoReference
 from digitalearth.base.spec import Camera
 from digitalearth.three_d import Scene3D
 
+pytest.importorskip("pyvista")
+
 
 def _plateau(epsg=32631, x0=500_000.0, y0=5_000_000.0, cell=100.0):
     """Return a flat raster 400 m up."""

@@ -8,6 +8,8 @@ from shapely.geometry import LineString
 
 from digitalearth.three_d import Scene3D
 
+pytest.importorskip("pyvista")
+
 
 def _trips(crs=32631, scale=1.0):
     """Return a trip east over a minute and one north that starts half way through it."""

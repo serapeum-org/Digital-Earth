@@ -8,6 +8,8 @@ from shapely.geometry import Point
 from digitalearth.base.spec import FigureSpec
 from digitalearth.three_d import Scene3D
 
+pytest.importorskip("pyvista")
+
 SIZE = (240, 180)
 
 

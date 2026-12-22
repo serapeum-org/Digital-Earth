@@ -10,6 +10,8 @@ from digitalearth.base.opacity import OpacityCurve
 from digitalearth.base.spec import FigureSpec
 from digitalearth.three_d import Scene3D
 
+pytest.importorskip("pyvista")
+
 SIZE = (200, 160)
 
 
