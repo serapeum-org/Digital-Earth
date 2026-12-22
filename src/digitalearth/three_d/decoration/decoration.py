@@ -1292,6 +1292,23 @@ def _graticule_values(
     return lons, lats
 
 
+def _graticule_paths(
+    box: tuple[float, float, float, float], lons: list[float], lats: list[float]
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Return the coordinates along each meridian of a graticule, then along each parallel.
+
+    Args:
+        box: The `(west, south, east, north)` it covers.
+        lons: The longitudes of the meridians.
+        lats: The latitudes of the parallels.
+    """
+    west, south, east, north = box
+    xs = np.linspace(west, east, _GRATICULE_DENSITY)
+    ys = np.linspace(south, north, _GRATICULE_DENSITY)
+    meridians = [(np.full(_GRATICULE_DENSITY, lon), ys) for lon in lons]
+    return meridians + [(xs, np.full(_GRATICULE_DENSITY, lat)) for lat in lats]
+
+
 def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
     """Draw the meridian/parallel grid a `graticule` layer describes (lat/lon lines + edge labels).
 
@@ -1341,7 +1358,6 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
             "the scene has drawn nothing to frame a graticule over; pass bbox=",
         )
         return None
-    west, south, east, north = box
     if bbox is None and display is None:
         _warn_if_not_degrees(box, crs)
     lon_values, lat_values = _graticule_values(box, lon_step, lat_step, globe)
@@ -1354,13 +1370,8 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
     from digitalearth.three_d.builders.vector import _polyline
 
     lines: list[Any] = []
-    for lon in lon_values:
-        ys = np.linspace(south, north, _GRATICULE_DENSITY)
-        px, py = _reproject_xy(np.full(_GRATICULE_DENSITY, lon), ys, crs, display)
-        lines += map(_polyline, placement.line(np.column_stack([px, py]), z))
-    for lat in lat_values:
-        xs = np.linspace(west, east, _GRATICULE_DENSITY)
-        px, py = _reproject_xy(xs, np.full(_GRATICULE_DENSITY, lat), crs, display)
+    for xs, ys in _graticule_paths(box, lon_values, lat_values):
+        px, py = _reproject_xy(xs, ys, crs, display)
         lines += map(_polyline, placement.line(np.column_stack([px, py]), z))
     merged = pv.MultiBlock(lines).combine()
     actor = scene.plotter.add_mesh(

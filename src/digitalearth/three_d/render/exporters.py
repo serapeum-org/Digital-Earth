@@ -178,22 +178,7 @@ class GeometryExporter(Exporter):
                     f"a {path.suffix} file holds one layer; say which with layer=, from {scene.layer_ids}"
                 )
             layer = scene.layer_ids[0]
-        mesh = scene.mesh_of(layer)
-        if mesh is None or not hasattr(mesh, "extract_surface") or not mesh.n_cells:
-            raise ValueError(f"layer {layer!r} has no surface to write")
-        surface = without_gaps(mesh).extract_surface(algorithm="dataset_surface")
-        if not surface.n_cells:
-            raise ValueError(f"layer {layer!r} has no surface to write")
-        if surface.n_faces_strict:
-            surface = surface.triangulate()
-        elif self.colours is None or (self.colours == "rgb" and surface.n_lines):
-            held, others = (
-                ("lines", ".vtp") if surface.n_lines else ("points", ".ply and .vtp")
-            )
-            raise ValueError(
-                f"layer {layer!r} has {held} and no surface, and a {path.suffix} file cannot hold {held}; "
-                f"{others} can"
-            )
+        surface = self._writable(scene.mesh_of(layer), layer, path.suffix)
         if self.colours == "data":
             surface.save(path, **kwargs)
             return
@@ -209,6 +194,33 @@ class GeometryExporter(Exporter):
             kwargs.setdefault("texture", _painted(actor, surface, coloured))
         surface.clear_data()
         surface.save(path, **kwargs)
+
+    def _writable(self, mesh: Any, layer: str, suffix: str) -> Any:
+        """Return what is written of a layer: its surface in triangles, or its lines or points where they fit.
+
+        Args:
+            mesh: What the layer drew.
+            layer: The layer, for a refusal.
+            suffix: The file's ending, for a refusal.
+
+        Raises:
+            ValueError: when there is nothing to write, or nothing the file can hold.
+        """
+        surface = None
+        if mesh is not None and hasattr(mesh, "extract_surface"):
+            surface = without_gaps(mesh).extract_surface(algorithm="dataset_surface")
+        if surface is None or not surface.n_cells:
+            raise ValueError(f"layer {layer!r} has no surface to write")
+        if surface.n_faces_strict:
+            return surface.triangulate()
+        held, others = "points", ".ply and .vtp"
+        if surface.n_lines:
+            held, others = "lines", ".vtp"
+        if suffix not in others:
+            raise ValueError(
+                f"layer {layer!r} has {held} and no surface, and a {suffix} file cannot hold {held}; {others} can"
+            )
+        return surface
 
 
 def _coloured_by(actor: Any, surface: Any) -> str | None:
