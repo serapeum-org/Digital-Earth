@@ -253,10 +253,15 @@ def draw_points(scene: Any, data: Any, layer: LayerSpec) -> Any:
     if len(points) == 0:
         scene._skip_empty("points", "the point table is empty")
         return None
-    # Flat: markers sit on the ground plane whatever z the input carried, which is what distinguishes this
-    # from point_cloud. Copy first so a caller's array is not mutated.
-    points = points.copy()
-    points[:, 2] = 0.0
+    # The input's own heights are dropped, which is what distinguishes this from point_cloud: a marker stands on
+    # whatever the scene's ground is.
+    points = scene.renderer.placement_for(layer).points(points[:, :2])
+    standing = np.isfinite(points).all(axis=1)
+    if not standing.any():
+        scene._skip_empty("points", "no point lies over the terrain it is draped on")
+        return None
+    points = points[standing]
+    values = None if values is None else np.asarray(values)[standing]
 
     import pyvista as pv
 
@@ -339,7 +344,12 @@ def draw_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
         scene._skip_empty(layer.kind, "no polygon geometries to draw")
         return None
 
-    merged = pv.MultiBlock(caps).combine()
+    merged = scene.renderer.placement_for(layer).fill(pv.MultiBlock(caps).combine())
+    if merged.n_cells == 0:
+        scene._skip_empty(
+            layer.kind, "no polygon lies over the terrain it is draped on"
+        )
+        return None
     extra = _only_when_given(opacity=opacity)
     if colours is None:
         return merged, scene.plotter.add_mesh(

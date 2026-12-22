@@ -52,6 +52,8 @@ from typing import Any
 
 import numpy as np
 
+from digitalearth.three_d.render.kinds import KINDS
+
 __all__ = [
     "DEFAULT_CELL_BUDGET",
     "REDUCTIONS",
@@ -101,134 +103,15 @@ _STRIDE: str = "extract_subset"
 #: points (:func:`reduce_points`), which keeps the spatial spread and is deterministic so the render repeats.
 _SUBSAMPLE: str = "extract_points"
 
-#: How each drawn kind is reduced above the budget, by the name of the PyVista filter that does it. Keyed by
-#: kind, not by class, so the route is a decision recorded here rather than one guessed from an object.
+#: How each drawn kind is reduced above the budget, by the name of the PyVista filter that does it.
 REDUCTIONS: Mapping[str, str] = MappingProxyType(
-    {
-        "terrain": _STRIDE,
-        "isosurface": _DECIMATE,
-        "volume": _RESAMPLE,
-        "point_cloud": _SUBSAMPLE,
-        "points": _SUBSAMPLE,
-    }
+    {name: kind.reduction for name, kind in KINDS.items() if kind.reduction}
 )
 
-#: The drawn kinds with no reduction route, and why — the same shape as
-#: :attr:`~digitalearth.base.capabilities.Capabilities.absent`: "we decided against it, because" is an answer,
-#: and one a reader can act on. Above the budget these are reported by :func:`report_unreduced` and drawn
-#: whole; nothing is silently thinned.
+#: The drawn kinds with no reduction route, and why. Above the budget these are reported by
+#: :func:`report_unreduced` and drawn whole; nothing is silently thinned.
 UNREDUCED: Mapping[str, str] = MappingProxyType(
-    {
-        "globe_mesh": (
-            "a globe mesh is draped by geovista, which owns the sphere topology (node order, wrapping, "
-            "poles); decimate_pro would break that tessellation, so it is drawn whole — thin the source "
-            "grid upstream instead"
-        ),
-        "globe_base": (
-            "the base-imagery sphere is built at a fixed, chosen lon/lat density as a textured backdrop; "
-            "its size is set at build time, not scanned, so there is nothing to simplify after the fact"
-        ),
-        "globe_points": (
-            "globe markers are an explicit, caller-sized set of points (one per lon/lat), not a scanned "
-            "cloud; there is no even-stride thinning to apply — pass fewer points instead"
-        ),
-        "geodesic_line": (
-            "a geodesic line is a densified great-circle path, not a sampled surface; its point count is set "
-            "by its vertices and the npts sampling at build time, so there is nothing to simplify after the "
-            "fact (and decimate_pro refuses a non-triangle mesh anyway)"
-        ),
-        "cross_section": (
-            "a cross-section is a single thin slice through a volume (one curtain along the transect), not a "
-            "sampled surface or a dense cube; its size is set by the transect's resolution at build time, so "
-            "there is nothing to simplify after the fact"
-        ),
-        "vectors": (
-            "arrow glyphs are one small solid per sample rather than one sampled surface, so simplifying the "
-            "block merges neighbouring arrows into shapes that are no longer arrows; the field is thinned by "
-            "passing fewer samples"
-        ),
-        "lines": (
-            "a line is a path of segments, not a sampled surface, and decimate_pro refuses a mesh that is not "
-            "all triangles; simplifying a block of polylines would weld separate features together, so lines "
-            "are thinned by dropping vertices or whole features before they are drawn, which is #207's "
-            "remaining ask"
-        ),
-        "streamlines": (
-            "a streamline is an integrated path already bounded by its seed count and integration time; "
-            "fewer or shorter lines come from seeding fewer points (n_points) or a smaller max_length, not from "
-            "simplifying the traced geometry after the fact"
-        ),
-        "extrusion": (
-            "prisms are combined into an UnstructuredGrid, which PyVista gives no decimate_pro at all, and "
-            "simplifying their outer surface would merge separate footprints into one building"
-        ),
-        "buildings": (
-            "LOD2 surfaces are triangulated per face and merged into one mesh, where decimate_pro would "
-            "weld separate façades and roofs together and collapse the real roof shape; a coarser city model "
-            "comes from a lower LOD upstream, not from simplifying the surfaces after the fact"
-        ),
-        "gltf": (
-            "a glTF/GLB model is imported whole with its own materials and textures; a coarser model comes "
-            "from a lower-LOD or decimated export upstream, not from simplifying the imported actors after "
-            "the fact (and decimate_pro would discard the materials the import exists to keep)"
-        ),
-        "polygons": (
-            "flat filled footprints are combined into an UnstructuredGrid, which PyVista gives no decimate_pro "
-            "at all, and simplifying them would weld separate footprints together; coarsen the geometry "
-            "upstream in pyramids instead"
-        ),
-        "choropleth": (
-            "a choropleth is the polygons fill coloured by a column, so it reduces — or does not — exactly as "
-            "polygons does: welding footprints would merge separate areas into one"
-        ),
-        "mesh": (
-            "a UGRID mesh is drawn as its own faces (pyramids' fan triangles), and decimate_pro would weld "
-            "neighbouring faces together and lose the connectivity the mesh exists to show; a coarser mesh "
-            "comes from the model upstream, not from simplifying the surface after the fact"
-        ),
-        "raster": (
-            "geovista builds the sphere and owns its resolution; decimating a sphere's quads flattens the "
-            "curvature the globe exists to show"
-        ),
-        "coastlines": (
-            "a coastline is lines rather than a surface, and geovista already takes the resolution to load "
-            "them at"
-        ),
-        "reference_lines": (
-            "Natural-Earth coastlines and borders are lines, not a surface, and are already loaded at the "
-            "resolution the caller chose (110m/50m/10m); pick a coarser resolution for fewer vertices"
-        ),
-        "reference_fill": (
-            "Natural-Earth land/ocean/lake fills are already loaded at the resolution the caller chose "
-            "(110m/50m/10m), and thinning a filled area polygon would distort its boundary; pick a coarser "
-            "resolution for fewer vertices"
-        ),
-        "text": (
-            "a label is one anchor point and one string, so there is never anything to reduce; a scene with "
-            "too many labels to read is a composition the caller chose rather than data to thin"
-        ),
-        "basemap": (
-            "a basemap is one four-corner plane carrying a stitched tile image, so its geometry is already "
-            "two triangles; detail comes from the tile zoom level, which the caller chooses, not from mesh "
-            "resolution there is anything to thin"
-        ),
-        "custom:pyvista": (
-            "the caller built the object and chose what it is made of, so reducing it here would overrule "
-            "that silently; reduce it before handing it over"
-        ),
-        "graticule": (
-            "a graticule is a handful of reference lines generated from the box and the step, not sampled "
-            "data; fewer lines come from a coarser step, not from thinning the geometry after the fact"
-        ),
-        "labels": (
-            "labels are one anchor point and one string each, so there is nothing to reduce; a scene with too "
-            "many labels to read is a composition the caller chose rather than data to thin"
-        ),
-        "bivariate": (
-            "a bivariate raster is one four-corner plane carrying a classified RGBA image, so its geometry is "
-            "already two triangles; detail is the raster's own resolution, chosen upstream, not mesh density"
-        ),
-    }
+    {name: kind.unreduced for name, kind in KINDS.items() if kind.unreduced}
 )
 
 

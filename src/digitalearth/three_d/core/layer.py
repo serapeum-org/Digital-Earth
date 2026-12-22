@@ -157,6 +157,10 @@ _OUTLINE_KEYS = frozenset(
 )
 
 
+#: The keywords that say where a layer lies. The renderer reads them when it picks the layer's placement.
+_PLACEMENT_KEYS = frozenset({"drape", "offset"})
+
+
 def drawing_props(props: Mapping[str, Any]) -> dict[str, Any]:
     """Return a layer's stored properties as the keywords its builder was given.
 
@@ -168,8 +172,8 @@ def drawing_props(props: Mapping[str, Any]) -> dict[str, Any]:
         props: The layer's `Symbology.props`.
 
     Returns:
-        A fresh dict with every reference resolved, every stored tuple back as a list, and the outline
-        keywords removed.
+        A fresh dict with every reference resolved, every stored tuple back as a list, and the outline and
+        placement keywords removed.
 
     Examples:
         - What a builder stored is what the renderer passes on (outline keywords excluded):
@@ -186,7 +190,7 @@ def drawing_props(props: Mapping[str, Any]) -> dict[str, Any]:
     return {
         key: resolved(value)
         for key, value in dict(props).items()
-        if key not in _OUTLINE_KEYS
+        if key not in _OUTLINE_KEYS | _PLACEMENT_KEYS
     }
 
 

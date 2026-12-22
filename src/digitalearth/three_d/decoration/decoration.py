@@ -54,6 +54,7 @@ from digitalearth.base.spec import LayerSpec
 from digitalearth.base.spec._serial import crs_to_json
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.three_d.core.layer import drawing_props
+from digitalearth.three_d.core.placement import Placement, SpherePlacement
 
 logger = logging.getLogger(__name__)
 
@@ -789,7 +790,13 @@ def draw_reference_lines(
     parts = [
         np.asarray(part, dtype="float64") for part in natural_earth(dataset, resolution)
     ]
-    lines = [_polyline(part) for part in parts if len(part) >= 2]
+    placement = scene.renderer.placement_for(layer)
+    lines = [
+        _polyline(placed)
+        for part in parts
+        if len(part) >= 2
+        for placed in placement.line(part)
+    ]
     if not lines:
         scene._skip_empty(layer.kind, f"natural_earth({dataset!r}) returned no lines")
         return None
@@ -861,10 +868,37 @@ def draw_reference_fill(
             layer.kind, f"natural_earth_polygons({dataset!r}) returned no polygons"
         )
         return None
-    merged = pv.MultiBlock(caps).combine()
+    merged = scene.renderer.placement_for(layer).fill(pv.MultiBlock(caps).combine())
     return merged, scene.plotter.add_mesh(
         merged, color=color, opacity=float(opacity), **props
     )
+
+
+def _add_labels(scene: Any, anchors: Any, texts: list[str], **style: Any) -> Any:
+    """Add labels to the plotter in a way that lets them be seen.
+
+    PyVista decides whether a label is hidden by reading the depth buffer, and under SSAA, which the house theme uses,
+    that buffer is empty and every label counts as hidden. A scene with such labels is smoothed with MSAA instead.
+
+    Args:
+        scene: The scene being drawn into.
+        anchors: One point per label.
+        texts: The labels.
+        **style: Keywords for `add_point_labels`.
+
+    Returns:
+        The labels' actor.
+    """
+    plotter = scene.plotter
+    theme = getattr(plotter, "theme", None)
+    if (
+        not style.get("always_visible", False)
+        and getattr(theme, "anti_aliasing", None) == "ssaa"
+    ):
+        # Turning one kind on leaves the other running, so SSAA is switched off first.
+        plotter.disable_anti_aliasing()
+        plotter.enable_anti_aliasing("msaa")
+    return plotter.add_point_labels(anchors, texts, **style)
 
 
 def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
@@ -895,6 +929,12 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | Non
             layer.id, "the anchor does not reproject into the scene's display CRS"
         )
         return None
+    position = scene.renderer.placement_for(layer).points(
+        np.asarray([[placed[0], placed[1]]], dtype="float64"), float(anchor_z)
+    )
+    if not np.isfinite(position).all():
+        scene._skip_empty(layer.id, "the anchor is off the terrain it is draped on")
+        return None
     # The tier's spelling on the way in, PyVista's on the way out: `text_size` is contract C3's name for how
     # big text is drawn (`size` is a marker's size and nothing else), and `color` is what every tier calls a
     # colour. Storing the contract's spellings is what lets another tier read this layer's description.
@@ -904,19 +944,20 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | Non
         style["text_color"] = colour
     import pyvista as pv
 
-    anchor = pv.PolyData(
-        np.asarray([[placed[0], placed[1], anchor_z]], dtype="float64")
-    )
+    anchor = pv.PolyData(position)
     # A default rather than a pinned value: a caller who wants the anchor itself marked says so, and a
     # `show_points=True` among the keywords would otherwise be a duplicate-keyword TypeError.
     props.setdefault("show_points", False)
-    drawn = scene.plotter.add_point_labels(anchor, [label], **style, **props)
+    drawn = _add_labels(scene, anchor, [label], **style, **props)
     return anchor, drawn
 
 
 #: How many vertices each meridian/parallel is densified to before reprojection, so a line that is straight in
 #: lon/lat is drawn as the smooth curve it becomes in a projected display CRS rather than as one chord.
 _GRATICULE_DENSITY: int = 60
+
+#: The box a graticule spans on a globe when none is given.
+_WHOLE_GLOBE = (-180.0, -90.0, 180.0, 90.0)
 
 
 def _nice_graticule_step(span: float) -> float:
@@ -1066,6 +1107,7 @@ def _draw_graticule_labels(
     box: tuple[float, float, float, float],
     crs: Any,
     display: Any,
+    placement: Placement,
     z: float,
     label_step: int,
     name: str,
@@ -1079,6 +1121,7 @@ def _draw_graticule_labels(
         box: The ``(west, south, east, north)`` box the grid spans, in `crs`.
         crs: What the grid is measured in.
         display: The scene's display CRS the labels are reprojected into.
+        placement: What turns the anchors into scene coordinates.
         z: The height the labels are drawn at.
         label_step: Label every `label_step`-th line, so a dense grid is not labelled on every line.
         name: The actor name the labels are filed under, so a redraw replaces rather than stacks them.
@@ -1091,22 +1134,20 @@ def _draw_graticule_labels(
         if index % label_step:
             continue
         px, py = _reproject_xy([lon], [south], crs, display)
-        points.append([float(px[0]), float(py[0]), z])
+        points.append([float(px[0]), float(py[0])])
         texts.append(_format_graticule_label(lon, "lon", geographic))
     for index, lat in enumerate(lat_values):
         if index % label_step:
             continue
         px, py = _reproject_xy([west], [lat], crs, display)
-        points.append([float(px[0]), float(py[0]), z])
+        points.append([float(px[0]), float(py[0])])
         texts.append(_format_graticule_label(lat, "lat", geographic))
     if not points:
         return
     import pyvista as pv
 
-    anchors = pv.PolyData(np.asarray(points, dtype="float64"))
-    scene.plotter.add_point_labels(
-        anchors, texts, show_points=False, font_size=10, name=name
-    )
+    anchors = pv.PolyData(placement.points(np.asarray(points, dtype="float64"), z))
+    _add_labels(scene, anchors, texts, show_points=False, font_size=10, name=name)
 
 
 def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
@@ -1149,7 +1190,13 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
     z = float(props.pop("z", 0.0))
     display = scene.display_crs
 
-    box = _graticule_box(scene, bbox, crs)
+    placement = scene.renderer.placement_for(layer)
+    globe = isinstance(placement, SpherePlacement)
+    if globe and bbox is None:
+        box, crs = _WHOLE_GLOBE, 4326
+        lon_step, lat_step = lon_step or 30.0, lat_step or 30.0
+    else:
+        box = _graticule_box(scene, bbox, crs)
     if box is None:
         scene._skip_empty(
             layer.kind,
@@ -1180,6 +1227,11 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
     )
     lon_values = _grid_values(west, east, lon_spacing)
     lat_values = _grid_values(south, north, lat_spacing)
+    if globe:
+        # A parallel at a pole is a single point, and 180 W is the same line as 180 E.
+        lat_values = [lat for lat in lat_values if abs(lat) < 90]
+        if west <= -180 and east >= 180:
+            lon_values = [lon for lon in lon_values if lon < 180]
     if not lon_values and not lat_values:
         scene._skip_empty(layer.kind, "the box spans less than one grid step")
         return None
@@ -1192,11 +1244,11 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
     for lon in lon_values:
         ys = np.linspace(south, north, _GRATICULE_DENSITY)
         px, py = _reproject_xy(np.full(_GRATICULE_DENSITY, lon), ys, crs, display)
-        lines.append(_polyline(np.column_stack([px, py, np.full(len(px), z)])))
+        lines += map(_polyline, placement.line(np.column_stack([px, py]), z))
     for lat in lat_values:
         xs = np.linspace(west, east, _GRATICULE_DENSITY)
         px, py = _reproject_xy(xs, np.full(_GRATICULE_DENSITY, lat), crs, display)
-        lines.append(_polyline(np.column_stack([px, py, np.full(len(px), z)])))
+        lines += map(_polyline, placement.line(np.column_stack([px, py]), z))
     merged = pv.MultiBlock(lines).combine()
     actor = scene.plotter.add_mesh(
         merged, color=color, line_width=width, opacity=opacity, **props
@@ -1206,9 +1258,11 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
             scene,
             lon_values,
             lat_values,
-            box,
+            # On a globe the south edge is a pole, so the meridians are labelled along the equator instead.
+            (0.0, 0.0, 0.0, 0.0) if box == _WHOLE_GLOBE else box,
             crs,
             display,
+            placement,
             z,
             int(label_step) if label_step else 1,
             f"{layer.id}-graticule-labels",
@@ -1374,7 +1428,7 @@ def _apply_environment(plotter: Any, spec: dict[str, Any] | None) -> None:
 
 
 def _label_anchors(
-    xs: Any, ys: Any, values: Any, z: float
+    xs: Any, ys: Any, values: Any
 ) -> tuple[list[list[float]], list[str]]:
     """Return the drawable label anchors and their texts, dropping no-data features.
 
@@ -1385,10 +1439,9 @@ def _label_anchors(
         xs: The representative x of each feature, in display-CRS coordinates.
         ys: The representative y of each feature.
         values: The column value of each feature, used as the label text.
-        z: The height the anchors are placed at.
 
     Returns:
-        The ``[x, y, z]`` anchors that are drawable and their stringified label texts, in feature order.
+        The `[x, y]` anchors that are drawable and their stringified label texts, in feature order.
     """
     points: list[list[float]] = []
     kept: list[str] = []
@@ -1397,7 +1450,7 @@ def _label_anchors(
             continue
         if value is None or (isinstance(value, float) and math.isnan(value)):
             continue
-        points.append([float(x), float(y), z])
+        points.append([float(x), float(y)])
         kept.append(str(value))
     return points, kept
 
@@ -1459,7 +1512,14 @@ def draw_labels(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | No
     ys = np.asarray(reps.y, dtype="float64")
     values = placed[column].to_numpy()
 
-    points, kept = _label_anchors(xs, ys, values, z)
+    points, kept = _label_anchors(xs, ys, values)
+    if points:
+        placed_points = scene.renderer.placement_for(layer).points(
+            np.asarray(points, dtype="float64"), z
+        )
+        standing = np.isfinite(placed_points).all(axis=1)
+        points = placed_points[standing].tolist()
+        kept = [text for text, stands in zip(kept, standing, strict=True) if stands]
     if not points:
         scene._skip_empty(
             layer.kind, f"no feature carried a geometry and a {column!r} value to label"
@@ -1491,8 +1551,8 @@ def draw_labels(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | No
             f"labels() sets {', '.join(clashing)} from its own arguments (text_size, color, halo, "
             f"halo_color, occlude); drop {clashing} from the extra keywords"
         )
-    drawn = scene.plotter.add_point_labels(
-        anchors, kept, always_visible=not occlude, **style, **props
+    drawn = _add_labels(
+        scene, anchors, kept, always_visible=not occlude, **style, **props
     )
     return anchors, drawn
 

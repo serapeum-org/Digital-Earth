@@ -1217,13 +1217,15 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> Any:
 
     import pyvista as pv
 
+    placement = scene.renderer.placement_for(layer)
     polylines: list[pv.PolyData] = []
     for i, geom in enumerate(geoms):
         for coords in _line_parts(geom):
-            line = _polyline(coords)
-            if scalars is not None:
-                line.cell_data[VALUE] = np.full(line.n_cells, scalars[i])
-            polylines.append(line)
+            for part in placement.line(coords):
+                line = _polyline(part)
+                if scalars is not None:
+                    line.cell_data[VALUE] = np.full(line.n_cells, scalars[i])
+                polylines.append(line)
 
     if not polylines:
         scene._skip_empty("lines", "no line geometries to draw")

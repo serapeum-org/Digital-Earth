@@ -232,3 +232,31 @@ class TestLabelsStrictAndRoundTrip:
             assert again.mesh_of("labels-1").n_points == 2, "both features redrawn"
         finally:
             again.close()
+
+
+class TestLabelsAreVisible:
+    """What a reader sees, since a label can be on the plotter and never reach the picture."""
+
+    @staticmethod
+    def _ink(above: bool, builder: str, **props) -> int:
+        """Return how many dark pixels a label over a pale square leaves, seen from above or from below."""
+        square = gpd.GeoDataFrame(geometry=[Point(0, 0).buffer(1)], crs=4326)
+        with Scene3D(off_screen=True) as scene:
+            scene.polygons(square, color="pink")
+            if builder == "text":
+                scene.text(0, 0, "LABEL", z=0.05, text_size=30, color="black", **props)
+            else:
+                named = gpd.GeoDataFrame(
+                    {"name": ["LABEL"]}, geometry=[Point(0, 0)], crs=4326
+                )
+                scene.labels(named, column="name", z=0.05, text_size=30, **props)
+            height = 5 if above else -5
+            scene.plotter.camera_position = [(0, 0, height), (0, 0, 0), (0, 1, 0)]
+            picture = scene.plotter.screenshot(None, return_img=True)
+        return int((picture[..., :3].sum(axis=2) < 60).sum())
+
+    @pytest.mark.parametrize("builder", ["text", "labels"])
+    def test_a_label_in_front_is_drawn_and_one_behind_is_not(self, builder):
+        """With the default settings: the house theme's anti-aliasing used to hide every label."""
+        assert self._ink(True, builder) > 100
+        assert self._ink(False, builder) == 0
