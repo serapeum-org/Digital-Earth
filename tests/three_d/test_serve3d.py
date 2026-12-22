@@ -143,6 +143,42 @@ def test_the_first_click_keeps_the_viewers_zoom(live_page):
     assert position == pytest.approx((4.0, 4.5, 10.0))
 
 
+@pytest.mark.parametrize("opener", ["serve", "dashboard"])
+def test_the_page_shows_the_scene_as_it_was_built(live_page, opener):
+    """Opening the page, and a click elsewhere on it, leave edges, axes and the bounding box as they were drawn.
+
+    Args:
+        live_page: Builds the page without a browser.
+        opener: The method that opens the page.
+    """
+    scene = Scene3D(off_screen=True)
+    scene.terrain(_dem(), name="relief", show_edges=True)
+    scene.axes()
+    scene.bounding_box(color="red", line_width=5)
+    renderer = scene.plotter.renderer
+
+    def _look():
+        box = renderer.bounding_box_actor.prop
+        titles = renderer.cube_axes_actor.GetXTitle()
+        return (
+            bool(scene.actor_of("relief").prop.show_edges),
+            titles,
+            box.line_width,
+            tuple(box.color),
+        )
+
+    built = _look()
+    page = getattr(scene, opener)(mode="server")
+    opened = _look()
+    page.viewer.server.state[page.viewer.AXIS] = True
+    page.viewer.server.state.flush()
+    clicked = _look()
+    scene.close()
+    assert built[0] is True
+    assert opened == built
+    assert clicked == built
+
+
 def test_a_frozen_page_is_returned_as_it_is():
     """`mode="html"` has no live viewer to settle, and still hands back PyVista's embedded page."""
     scene = Scene3D(off_screen=True)

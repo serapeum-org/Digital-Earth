@@ -72,21 +72,28 @@ def _camera_kept(camera: Any) -> Iterator[None]:
 
 
 def _settle(viewer: Any) -> None:
-    """Let a page's buttons and controls report their opening values before anyone can touch them.
+    """Stop PyVista's menu buttons from acting on their opening values.
 
-    A running server holds those reports back until the state next changes, which would be the first click on
-    the page. PyVista's button for parallel projection answers its own report by setting the camera's distance
-    and turning perspective on, so that click would throw away the viewer's zoom and the scene's projection
-    (#734). Here the report runs early, with the button showing what the scene uses, and the camera is put back.
+    Each button's opening value counts as a change, which a running server holds back until the state next
+    changes: the first click on the page, on any button. Every button then acts at once. Parallel projection
+    moves the camera and turns perspective on (#734), edges hides the edges the scene was drawn with, and the
+    ruler and bounding box replace the scene's own with PyVista's. The opening values are marked as already seen
+    instead, so a button acts only when someone clicks it.
 
     Args:
         viewer: PyVista's viewer for the page.
     """
-    camera = viewer.plotter.camera
-    viewer.server.state[viewer.PARALLEL] = bool(camera.parallel_projection)
-    with _camera_kept(camera):
-        viewer.server.state.flush()
-    viewer.update()
+    state = viewer.server.state
+    # PyVista opens this one as perspective whatever the scene uses.
+    state[viewer.PARALLEL] = bool(viewer.plotter.camera.parallel_projection)
+    state.clean(
+        viewer.EDGES,
+        viewer.GRID,
+        viewer.OUTLINE,
+        viewer.AXIS,
+        viewer.PARALLEL,
+        viewer.SERVER_RENDERING,
+    )
 
 
 @dataclass
@@ -336,8 +343,8 @@ class ServeMixin(_MixinBase):
         self-contained page, a served view streams on demand — so a huge cloud or DEM that makes a frozen page
         hundreds of megabytes serves without that floor.
 
-        The page opens on the scene's camera and projection, and clicking PyVista's menu buttons leaves the viewer's
-        zoom alone.
+        The page opens on the scene as it was built, camera and projection included, and each of PyVista's menu
+        buttons changes only what it names.
 
         Args:
             mode: Where rendering happens — ``"client"`` (geometry streams to the browser, no server GPU
