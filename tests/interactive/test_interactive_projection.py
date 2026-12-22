@@ -160,7 +160,7 @@ class TestProjection:
 
 
 class TestProjectionWithTiles:
-    """DG-18 — tiles compose with a non-Mercator projection as a static reprojected RGB (both orders)."""
+    """Tiles compose with a non-Mercator projection as a static reprojected RGB (both orders)."""
 
     def test_projection_after_tiles_composes(self, m, dataset):
         m.field(dataset).basemap("CartoLight")
@@ -207,7 +207,7 @@ class TestProjectionWithTiles:
         self, m, dataset, monkeypatch
     ):
         """The dashboard/layer-control basemap path (_with_basemap) also fetches a static RGB under a
-        projection, not a live WMTS (review R1-M1)."""
+        projection, not a live WMTS."""
         import geoviews as gv
 
         self._stub_rgb(monkeypatch)
@@ -225,7 +225,7 @@ class TestProjectionWithTiles:
         self, m, dataset, monkeypatch
     ):
         """A basemap drawn *before* projection() is re-materialized as a static RGB at render, not left a
-        frozen live WMTS cartopy cannot reproject (review R2-M2)."""
+        frozen live WMTS cartopy cannot reproject."""
         import geoviews as gv
 
         self._stub_rgb(monkeypatch)
@@ -242,7 +242,7 @@ class TestProjectionWithTiles:
         self, m, dataset, monkeypatch
     ):
         """Switching basemaps on a projected map drops the old static-RGB basemap instead of stacking a second
-        one under the new (review R2-M1)."""
+        one under the new."""
         self._stub_rgb(monkeypatch)
         m.projection("Robinson").field(dataset)
         first = m._with_basemap(m.render(), "CartoLight")
@@ -254,7 +254,7 @@ class TestProjectionWithTiles:
 
     def test_basemap_filter_keeps_a_data_rgb(self):
         """The switcher filter drops a tagged basemap RGB but keeps a data ``rgb()`` layer — an RGB with no
-        basemap group — so a data layer is never mistaken for a basemap (review R2-M1)."""
+        basemap group — so a data layer is never mistaken for a basemap."""
         import geoviews as gv
         import numpy as np
 
@@ -283,7 +283,7 @@ class TestProjectionWithTiles:
 
     def test_projection_basemap_without_data_defers_quietly(self, m, monkeypatch):
         """A live WMTS basemap with projection set but nothing to frame is left in place at render rather than
-        raising — the no-frame deferral branch of _redraw_basemaps (review R2-M2)."""
+        raising — the no-frame deferral branch of _redraw_basemaps."""
         self._stub_rgb(monkeypatch)
         m.basemap("CartoLight").projection(
             "Robinson"
@@ -316,7 +316,7 @@ class TestProjectionWithTiles:
 
 
 class TestTileZoom:
-    """DG-18 — the XYZ zoom picked from a framed Web-Mercator span."""
+    """The XYZ zoom picked from a framed Web-Mercator span."""
 
     def test_world_span_is_zoom_zero(self):
         from digitalearth.interactive.view.projection import (

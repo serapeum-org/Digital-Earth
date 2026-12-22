@@ -113,7 +113,7 @@ class InteractionMixin(_MixinBase):
         return hv.DynamicMap(lambda x, y: callback(x, y), streams=[tap])
 
     def probe(self, callback: Callable, *, source: Any = None) -> Any:
-        """Wire a ``PointerXY`` hover stream to ``callback`` and return the ``DynamicMap`` (DI.7).
+        """Wire a ``PointerXY`` hover stream to ``callback`` and return the ``DynamicMap``.
 
         The *hover* counterpart of :meth:`on_tap`: the callback fires continuously as the cursor moves over
         the map (not only on click), receiving ``(x, y)`` in the display CRS and returning a HoloViews

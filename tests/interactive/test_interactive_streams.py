@@ -235,7 +235,7 @@ class TestDrawnGeometriesEdgeCases:
 
 
 class TestProbeStream:
-    """DG-8 — ``probe`` wires a PointerXY hover stream to a callback (#713)."""
+    """``probe`` wires a PointerXY hover stream to a callback (#713)."""
 
     def test_probe_binds_a_pointer_stream(self, m):
         """The returned DynamicMap is driven by a PointerXY stream.

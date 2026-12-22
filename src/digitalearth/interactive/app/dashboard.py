@@ -101,7 +101,7 @@ def _is_existing_basemap(element: Any) -> bool:
 
     Covers both a live ``WMTS``/``Tiles`` and the static projection ``gv.RGB`` that :meth:`_static_tile_rgb`
     stamps with :data:`_BASEMAP_RGB_GROUP`. A data ``rgb()`` layer is an ``RGB`` too but carries no basemap
-    group, so it is kept — only the old basemap is replaced (review R2-M1).
+    group, so it is kept — only the old basemap is replaced.
     """
     name = type(element).__name__
     return name in _TILE_TYPES or (
@@ -166,10 +166,10 @@ _DEFAULT_DASHBOARD_WIDGETS: tuple[str, ...] = ("cmap", "alpha")
 _DASHBOARD_BASEMAP_CONTEXT = "dashboard basemap"
 
 #: Extensions :meth:`DashboardMixin.upload` routes to the vector reader; everything else goes to the raster
-#: reader (DG-9). pyramids owns the actual decode.
+#: reader. pyramids owns the actual decode.
 _VECTOR_UPLOAD_SUFFIXES = (".geojson", ".json", ".shp", ".gpkg", ".fgb", ".kml", ".gml")
 
-#: Max memoised compositions in the one process-global ``pn.state.cache`` store every map shares (DG-2). Entries
+#: Max memoised compositions in the one process-global ``pn.state.cache`` store every map shares. Entries
 #: are keyed by ``id(self)`` so maps never collide, but this bound caps that single shared dict, not each map.
 #: The finite-keyspace widgets dominate the hit rate (cmap/basemap a handful of choices, visibility a bounded
 #: set), so a small LRU bound covers a session without growing unboundedly while a continuous ``alpha`` drags.
@@ -404,10 +404,10 @@ class DashboardMixin(_MixinBase):
             template: A Panel template to host the app in (IN-9) — ``"fast"``, ``"fastgrid"``,
                 ``"bootstrap"``, ``"material"`` or ``"vanilla"``. ``None`` (default) returns the plain
                 row/column layout.
-            header: Objects for the template's header bar (DG-16); ``None`` leaves it empty. Honoured only
+            header: Objects for the template's header bar; ``None`` leaves it empty. Honoured only
                 when ``template`` is given — the plain layout has no header slot.
-            modal: Objects for the template's modal overlay (DG-16); ``None`` leaves it empty. Template-only.
-            theme: The Panel *template* theme (DG-16), e.g. ``"dark"`` or ``"default"`` (distinct from the
+            modal: Objects for the template's modal overlay; ``None`` leaves it empty. Template-only.
+            theme: The Panel *template* theme, e.g. ``"dark"`` or ``"default"`` (distinct from the
                 Bokeh plot :meth:`theme`); ``None`` leaves Panel's default. Template-only.
 
         Returns:
@@ -480,7 +480,7 @@ class DashboardMixin(_MixinBase):
         modal: Sequence[Any] | None = None,
         theme: Any = None,
     ) -> Any:
-        """Host the map and widgets in a named Panel template (IN-9), with optional header/modal/theme (DG-16).
+        """Host the map and widgets in a named Panel template (IN-9), with optional header/modal/theme.
 
         Args:
             pn: The imported panel module.
@@ -511,7 +511,7 @@ class DashboardMixin(_MixinBase):
             "sidebar": list(controls),
             "main": [panel_map],
         }
-        # Only fill a slot the caller asked for, so the default call is byte-for-byte what it was (DG-16).
+        # Only fill a slot the caller asked for, so the default call is byte-for-byte what it was.
         if header is not None:
             params["header"] = list(header)
         if modal is not None:
@@ -655,7 +655,7 @@ class DashboardMixin(_MixinBase):
         if getattr(self, "_projection", None) is not None:
             # Under a non-Mercator projection Bokeh's live WMTS cannot reproject, so fetch the same static
             # reprojectable RGB the builder path (draw_tiles) uses — the widget/layer-control basemap must not
-            # reintroduce the WMTS the projection path forbids (review R1-M1). ``level`` is a Bokeh tile-only
+            # reintroduce the WMTS the projection path forbids. ``level`` is a Bokeh tile-only
             # option, invalid on a gv.RGB; the static basemap sits under the data by composition order below.
             tile = self._static_tile_rgb(tile_source)  # type: ignore[attr-defined]
         else:
@@ -704,7 +704,7 @@ class DashboardMixin(_MixinBase):
         # Before the layers are read: a deferred basemap is one of them, so composing without flushing drew a
         # map that never had one (review H9). The theme is set on the renderer here too, so a dashboard draws
         # under the same theme a bare render would (IN-18). Both run on every call — a cache hit still flushes
-        # and themes; only the expensive restyle/compose/project is memoised (DG-2).
+        # and themes; only the expensive restyle/compose/project is memoised.
         self._flush_deferred_tiles()
         self._apply_theme()
         layers = list(layers)
@@ -725,7 +725,7 @@ class DashboardMixin(_MixinBase):
     def _reconcile_key(
         self, layers: Sequence[Any], overrides: dict, basemap: Any
     ) -> tuple:
-        """Return the hashable signature a composition is memoised under (DG-2).
+        """Return the hashable signature a composition is memoised under.
 
         Keyed on the figure generation (so any structural mutation re-keys rather than serving a stale
         overlay — see :meth:`_change`), the identity and drawn-type of each layer in draw order, the override
@@ -755,7 +755,7 @@ class DashboardMixin(_MixinBase):
         basemap: Any,
         basemap_context: str,
     ) -> Any:
-        """Do the restyle / compose / project / basemap work :meth:`_reconcile_view` memoises (DG-2).
+        """Do the restyle / compose / project / basemap work :meth:`_reconcile_view` memoises.
 
         Args:
             layers: The elements to compose, bottom first.
@@ -957,7 +957,7 @@ class DashboardMixin(_MixinBase):
                     self._session_callbacks.append(handle)
 
                 def _teardown(session_context: Any) -> None:
-                    """Stop this session's periodic callbacks when its document is destroyed (DG-14).
+                    """Stop this session's periodic callbacks when its document is destroyed.
 
                     Args:
                         session_context: The Panel/Bokeh session context (unused — the handles are captured).
@@ -966,7 +966,7 @@ class DashboardMixin(_MixinBase):
                         _stop_session_handle(handle, self._session_callbacks)
 
                 # Without this a disconnecting session leaves its timer running — one leak per session, and
-                # close() is never called on a server. close() stays the belt-and-braces catch-all (IN-10).
+                # close() is never called on a server. close() stays the belt-and-braces catch-all.
                 pn.state.on_session_destroyed(_teardown)
 
             pn.state.onload(_install_session_state)
@@ -1110,7 +1110,7 @@ class DashboardMixin(_MixinBase):
         filename: str | None = None,
         **kwargs: Any,
     ) -> Any:
-        """Build a ``FileDownload`` button that exports the view or a vector layer on click (DG-15).
+        """Build a ``FileDownload`` button that exports the view or a vector layer on click.
 
         A dashboard footer control: ``what="view"`` writes the live map (``self.save``) to a temp file and
         serves it (``"html"`` default, or ``"png"``); ``what="data"`` serialises a vector ``layer`` — a
@@ -1161,7 +1161,7 @@ class DashboardMixin(_MixinBase):
         )
 
     def _resolve_download_features(self, layer: Any) -> Any:
-        """Return the ``FeatureCollection``/GeoDataFrame to export, or refuse (DG-15).
+        """Return the ``FeatureCollection``/GeoDataFrame to export, or refuse.
 
         Args:
             layer: The caller's ``layer=`` argument.
@@ -1183,7 +1183,7 @@ class DashboardMixin(_MixinBase):
         )
 
     def _download_view_callback(self, name: str) -> Any:
-        """Return a no-arg callback that renders the live map to a temp file for download (DG-15).
+        """Return a no-arg callback that renders the live map to a temp file for download.
 
         Args:
             name: The download filename (its extension drives the save format).
@@ -1202,7 +1202,7 @@ class DashboardMixin(_MixinBase):
         return _callback
 
     def _download_data_callback(self, features: Any, ext: str) -> Any:
-        """Return a no-arg callback serialising ``features`` to ``ext`` bytes for download (DG-15).
+        """Return a no-arg callback serialising ``features`` to ``ext`` bytes for download.
 
         Args:
             features: The vector object to serialise.
@@ -1231,7 +1231,7 @@ class DashboardMixin(_MixinBase):
     def upload(
         self, *, kind: str = "auto", dropper: bool = False, **kwargs: Any
     ) -> Any:
-        """Build an upload widget that reads dropped raster/vector files into new layers via pyramids (DG-9).
+        """Build an upload widget that reads dropped raster/vector files into new layers via pyramids.
 
         A served-app control: each uploaded file is decoded **through pyramids** (``Dataset.read_file`` /
         ``FeatureCollection.read_file``) and added as a layer (``field`` / ``points``). ``kind="auto"`` routes
@@ -1273,7 +1273,7 @@ class DashboardMixin(_MixinBase):
         return widget
 
     def _add_uploaded_layer(self, filename: str | None, data: Any, kind: str) -> None:
-        """Decode one uploaded file through pyramids and register it as a layer (DG-9).
+        """Decode one uploaded file through pyramids and register it as a layer.
 
         Args:
             filename: The uploaded file's name (its extension routes ``kind="auto"``).
@@ -1925,7 +1925,7 @@ class DashboardMixin(_MixinBase):
         return self._linked_attribute_table(frame, source=source)
 
     def data_link(self, source: Any, target: Any) -> Any:
-        """Declaratively link two equal-length HoloViews elements so a selection co-highlights (DG-19).
+        """Declaratively link two equal-length HoloViews elements so a selection co-highlights.
 
         A ``holoviews.plotting.links.DataLink`` ties ``source`` and ``target`` (e.g. an ``hv.Table`` and a
         glyph built from the same rows) at the Bokeh level, so selecting in one highlights the matching

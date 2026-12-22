@@ -1073,7 +1073,7 @@ class TestNotificationsAndLoading:
 
 
 class TestReconcileMemoisation:
-    """DG-2 — the widget→restyle seam memoises its composition over ``pn.state.cache`` (#711)."""
+    """The widget→restyle seam memoises its composition over ``pn.state.cache`` (#711)."""
 
     @pytest.fixture(autouse=True)
     def _clear_cache(self):
@@ -1110,7 +1110,7 @@ class TestReconcileMemoisation:
 
 
 class TestDashboardTemplateSlots:
-    """DG-16 — the template gains header/modal/theme slots and the FastGrid template (#712)."""
+    """The template gains header/modal/theme slots and the FastGrid template (#712)."""
 
     def test_fastgrid_template_resolves(self, m):
         """``template='fastgrid'`` instantiates Panel's grid template."""
@@ -1136,14 +1136,14 @@ class TestDashboardTemplateSlots:
         assert len(app.modal) == 0
 
     def test_template_theme_is_threaded_through(self, m):
-        """``theme=`` reaches the template without changing the template class (DG-16)."""
+        """``theme=`` reaches the template without changing the template class."""
         themed = m.dashboard(template="fast", theme="dark")
         plain = m.dashboard(template="fast")
         assert type(themed) is type(plain)
 
 
 class TestDownloadButton:
-    """DG-15 — a FileDownload button exports the view or a vector layer (#712)."""
+    """A FileDownload button exports the view or a vector layer (#712)."""
 
     def test_view_defaults_to_html(self, m):
         """``what='view'`` defaults to an HTML download."""
@@ -1207,7 +1207,7 @@ class TestDownloadButton:
 
 
 class TestUpload:
-    """DG-9 — an upload widget reads dropped files into layers through pyramids (#712)."""
+    """An upload widget reads dropped files into layers through pyramids (#712)."""
 
     def test_returns_a_file_input(self, m):
         """The default widget is a Panel FileInput."""
@@ -1283,7 +1283,7 @@ class TestUpload:
 
 
 class TestSessionTeardown:
-    """DG-14 — a served session's periodic callbacks are stopped when its document is destroyed (#712)."""
+    """A served session's periodic callbacks are stopped when its document is destroyed (#712)."""
 
     def test_serve_arms_on_session_destroyed(self, m, monkeypatch):
         """onload starts the periodic handle; on_session_destroyed stops and forgets it."""
@@ -1318,7 +1318,7 @@ class TestSessionTeardown:
 
 
 class TestDataLink:
-    """DG-19 — ``data_link`` declaratively links two equal-length HoloViews elements (#713)."""
+    """``data_link`` declaratively links two equal-length HoloViews elements (#713)."""
 
     @staticmethod
     def _table_and_points():

@@ -35,7 +35,7 @@ _GRATICULE_STEPS = (1, 5, 10, 15, 20, 30)
 
 #: The ``group`` stamped on the static projection basemap (:meth:`_static_tile_rgb`), so the dashboard basemap
 #: switcher can tell this ``gv.RGB`` basemap apart from a data ``rgb()`` layer (also an ``RGB``) and drop only
-#: the former when a new basemap is picked, the same way it drops a live ``WMTS`` (review R2-M1).
+#: the former when a new basemap is picked, the same way it drops a live ``WMTS``.
 _BASEMAP_RGB_GROUP = "DigitalEarthBasemap"
 
 #: The spacing :meth:`ProjectionMixin.graticule` draws when the caller names no step — the same default the
@@ -92,7 +92,7 @@ def _element_extent(element: Any) -> tuple[float, float, float, float] | None:
 
 
 #: The Web-Mercator world span in metres — XYZ tiles double resolution per zoom level, so the level whose
-#: world-fraction matches the framed span is ``log2(world / span)`` (DG-18).
+#: world-fraction matches the framed span is ``log2(world / span)``.
 _WEB_MERCATOR_WORLD_M = 40_075_016.0
 
 
@@ -370,7 +370,7 @@ class ProjectionMixin(_MixinBase):
         return self
 
     def _static_tile_rgb(self, tile_source: Any) -> Any:
-        """Fetch a static, reprojectable ``gv.RGB`` basemap for the framed extent (projection path, DG-18).
+        """Fetch a static, reprojectable ``gv.RGB`` basemap for the framed extent (projection path).
 
         Bokeh's live WMTS cannot reproject, so under :meth:`projection` the basemap is fetched once as an
         ``RGB`` via ``geoviews.util.get_tile_rgb`` and cartopy reprojects it with the rest of the figure. The
