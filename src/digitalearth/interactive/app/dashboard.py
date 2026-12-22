@@ -356,15 +356,15 @@ def _panel_deck_spec(spec: dict[str, Any], *, keyed: bool) -> dict[str, Any]:
         The adapted copy.
     """
     style = spec.get("mapStyle")
-    if style is not None and not (
-        isinstance(style, str) and (keyed or "carto" in style)
-    ):
+    problem = None
+    if isinstance(style, dict):
+        problem = "Panel cannot draw a style given as a dict"
+    elif style is not None and not (keyed or "carto" in style):
+        problem = "without a Mapbox key Panel can only draw a CARTO style, such as WebMap(style='dark')"
+    if problem is not None:
         from loguru import logger
 
-        logger.warning(
-            "deckgl_pane() leaves the basemap out: without a Mapbox key Panel can only draw a CARTO style, "
-            "such as WebMap(style='dark')"
-        )
+        logger.warning(f"deckgl_pane() leaves the basemap out: {problem}")
         style = None
     layers = [
         {**layer, "data": tuple(layer["data"])}

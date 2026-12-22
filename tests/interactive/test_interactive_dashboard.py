@@ -321,17 +321,18 @@ class TestDeckglPane:
         assert spec["layers"][0]["data"] is rows, "the caller's spec must not change"
 
     @pytest.mark.parametrize(
-        ("style", "options", "kept"),
+        ("style", "options", "warning"),
         [
-            (STYLE, {}, True),
-            (None, {}, True),
-            ("mapbox://styles/mapbox/dark-v9", {"mapbox_api_key": "key"}, True),
-            ("https://tiles.openfreemap.org/styles/liberty", {}, False),
-            ({"version": 8, "sources": {}, "layers": []}, {}, False),
+            (STYLE, {}, None),
+            (None, {}, None),
+            ("mapbox://styles/mapbox/dark-v9", {"mapbox_api_key": "key"}, None),
+            ("https://tiles.openfreemap.org/styles/liberty", {}, "Mapbox key"),
+            ({"version": 8, "sources": {}}, {}, "style given as a dict"),
+            ({"version": 8}, {"mapbox_api_key": "key"}, "style given as a dict"),
         ],
     )
-    def test_only_basemaps_panel_can_draw_are_kept(self, m, style, options, kept):
-        """A style Panel cannot draw is dropped with a warning, so the layers still show."""
+    def test_only_basemaps_panel_can_draw_are_kept(self, m, style, options, warning):
+        """A style Panel cannot draw is dropped with a warning saying why, so the layers still show."""
         from loguru import logger
 
         messages = []
@@ -340,8 +341,9 @@ class TestDeckglPane:
             pane = m.deckgl_pane({"layers": [], "mapStyle": style}, **options)
         finally:
             logger.remove(sink)
-        assert pane.object["mapStyle"] == (style if kept else None)
-        assert len(messages) == (0 if kept else 1)
+        assert pane.object["mapStyle"] == (style if warning is None else None)
+        assert len(messages) == (0 if warning is None else 1)
+        assert all(warning in str(message) for message in messages)
 
     def test_a_spec_without_a_style_or_controller_gets_both(self, m):
         """Panel's front end needs a ``mapStyle`` key, and the view should pan and zoom."""
