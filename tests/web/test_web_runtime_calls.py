@@ -107,6 +107,25 @@ class TestTheHandlerTable:
         assert upstream - set(_run("done(Object.keys(DE.calls));")) == set()
 
 
+class TestTemplates:
+    """The part of mustache the runtime fills in, against the names a column can have."""
+
+    @pytest.mark.parametrize(
+        "name", ["km/h", "flow rate", "a#b", "größe", "de:click:0"]
+    )
+    def test_a_value_is_found_by_its_name(self, name):
+        """A unit in the name is common, and showed the tag instead of the value."""
+        view = json.dumps({name: "5 < 6"})
+        script = f"done(DE.renderTemplate({json.dumps(f'{{{{ {name} }}}}')}, {view}));"
+        assert _run(script) == "5 &lt; 6"
+
+    def test_a_section_around_such_a_name_is_kept_or_dropped(self):
+        """A link without an address leaves nothing behind."""
+        template = json.dumps("{{#km/h}}<a>{{ km/h }}</a>{{/km/h}}")
+        script = f"done([{{ 'km/h': 5 }}, {{}}].map((view) => DE.renderTemplate({template}, view)));"
+        assert _run(script) == ["<a>5</a>", ""]
+
+
 class TestPopups:
     """A binding shows its template, filled in and escaped."""
 

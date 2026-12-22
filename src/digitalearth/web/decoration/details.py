@@ -12,6 +12,7 @@ and the drawers serve them beside the feature's own attributes.
 
 import html
 import math
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -34,6 +35,10 @@ DETAIL_KINDS: tuple[str, ...] = ("text", "number", "date", "image", "link")
 #: The start of every property name the tier adds to a feature for its popup. The colon keeps it apart from a column a
 #: caller could name, and holds no dot, which mustache would read as a path.
 SHOWN_PREFIX = "de:"
+
+#: A column name a template can hold as it is. In mustache a dot is a path, a brace ends the tag, and a name starting
+#: with one of its marks — `{{#name}}` opens a section — is a command. A name in spaces is trimmed, and then not found.
+_TEMPLATE_NAME = re.compile(r"[^\s.{}#^/>&=!]([^.{}]*[^\s.{}])?")
 
 #: The only addresses a link or an image may open. A `javascript:` address in the data would run as script.
 _SAFE_SCHEMES = frozenset({"http", "https"})
@@ -115,14 +120,13 @@ class DetailField:
         """Whether the column can be shown as it is, with nothing worked out for it.
 
         Returns:
-            `False` when the value is formatted, checked or given a prefix — and for a name holding a dot, which
-            mustache reads as a path into nested values and would not find.
+            `False` when the value is formatted, checked or given a prefix, and for a name a template cannot hold.
         """
         return (
             self.kind == "text"
             and not self.prefix
             and not self.suffix
-            and "." not in self.name
+            and _TEMPLATE_NAME.fullmatch(self.name) is not None
         )
 
     def shown(self, value: Any) -> str:

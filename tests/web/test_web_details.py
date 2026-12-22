@@ -189,6 +189,22 @@ class TestOnAMapLibreLayer:
         web_map = WebMap().cluster(cities).popup(DetailField("pop", kind="number"))
         assert _served(web_map)[0]["de:click:0"] == "1,234,567"
 
+    @pytest.mark.parametrize("name", ["#id", "a.b", "{x}", " pad ", "&v", "!note"])
+    def test_a_name_a_template_cannot_hold_is_served_under_ours(self, cities, name):
+        """Inside `{{ }}` those characters are commands, and the box broke or showed the tag itself."""
+        web_map = WebMap().points(cities.rename(columns={"name": name}), name="c")
+        web_map.popup([name, "pop"])
+        ((_, _, template),) = _calls(web_map, "addPopup")
+        assert "{{ de:click:0 }}" in template
+        assert _served(web_map)[0]["de:click:0"] == "A&B"
+
+    @pytest.mark.parametrize("name", ["km/h", "flow rate", "größe", "area (km²)"])
+    def test_an_ordinary_name_is_read_from_the_feature(self, cities, name):
+        """Units and spaces are safe, and vector tiles have no other place to read from."""
+        web_map = WebMap().points(cities.rename(columns={"name": name}), name="c")
+        ((_, _, template),) = _calls(web_map.popup(name), "addPopup")
+        assert template == f"{{{{ {name} }}}}"
+
     @pytest.mark.parametrize("second", ["name", DetailField("name", prefix="City of ")])
     def test_a_second_popup_replaces_the_first(self, cities, second):
         """One box per click: two would lie over each other, and share the text served with the feature."""

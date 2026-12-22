@@ -237,7 +237,7 @@
       .replace(/\{\{#([^{}]+)\}\}([\s\S]*?)\{\{\/\1\}\}/g, (_section, name, body) =>
         lookUp(view, name.trim()) ? body : ""
       )
-      .replace(/\{\{\s*([^{}#/]+?)\s*\}\}/g, (_tag, name) => {
+      .replace(/\{\{\s*([^\s{}#/][^{}]*?)\s*\}\}/g, (_tag, name) => {
         const value = lookUp(view, name);
         return value == null ? "" : escapeHtml(value);
       });
@@ -284,8 +284,8 @@
   // the simple field-path form — `@@=source`, `@@=position`, `@@=properties.v` — never a deck *expression*
   // (operators, calls). So `@@=<path>` becomes `row => row.<path>` (walking dotted segments), and anything
   // after `@@=` that is not a plain field path is refused loudly rather than mis-evaluated. This is what lets
-  // the row-array layers (ArcLayer, HexagonLayer, TripsLayer) render in a saved page — the live widget gets
-  // the same accessors resolved by py-maplibregl's own deck JSON converter, which this lean runtime lacks.
+  // the row-array layers (ArcLayer, HexagonLayer, TripsLayer) render in a saved page. The notebook widget loads
+  // deck.gl's own JSON reader instead (see `deckLayersFrom`), since a caller's own layer may use the whole language.
   const _ACCESSOR_PATH = /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/;
 
   function makeAccessor(expr) {
