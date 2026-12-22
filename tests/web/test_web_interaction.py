@@ -114,6 +114,15 @@ class TestClicksAndViews:
         click(4.9, 52.4)
         assert seen == [(4.9, 52.4)]
 
+    def test_the_same_place_clicked_twice_is_two_clicks(self, shown):
+        """The browser counts them, since a trait set to what it holds is not a change."""
+        web_map, _, _ = shown
+        seen = []
+        web_map.on_click(lambda lon, lat: seen.append((lon, lat))).render()
+        for count in (1, 2):
+            web_map._widget.clicked = {"lng": 1.0, "lat": 2.0, "count": count}
+        assert seen == [(1.0, 2.0), (1.0, 2.0)]
+
     def test_a_callback_outlives_the_widget(self, shown):
         """Displaying the map again builds a new widget, and either one still reports."""
         web_map, click, _ = shown

@@ -338,6 +338,12 @@
   // (and the animation clock) can swap them.
   function deckLayersFrom(specs) {
     const deck = global.deck;
+    // Where deck.gl's own reader is loaded, as the notebook widget does, it takes everything deck's JSON can say.
+    if (deck.JSONConverter) {
+      const configuration = new deck.JSONConfiguration({ classes: deck });
+      const converter = new deck.JSONConverter({ configuration });
+      return (specs || []).map((spec) => converter.convert(spec));
+    }
     return (specs || []).map(function (spec) {
       const type = spec["@@type"];
       const Layer = deck[type];
@@ -405,7 +411,7 @@
     addDeckOverlay(map, specs, tooltip) {
       map._deckSpecs = specs || [];
       map._deOverlay = new global.deck.MapboxOverlay({
-        interleaved: false,
+        interleaved: true,
         layers: deckLayersFrom(map._deckSpecs),
         getTooltip: deckTooltip(tooltip),
       });
@@ -413,6 +419,13 @@
     },
     setDeckLayers,
     addMapboxDraw(map, options, position, shapes) {
+      // The control is written for Mapbox GL and finds its place by class names, which are MapLibre's here.
+      const classes = (global.MapboxDraw.constants || {}).classes;
+      if (classes) {
+        classes.CONTROL_BASE = "maplibregl-ctrl";
+        classes.CONTROL_PREFIX = "maplibregl-ctrl-";
+        classes.CONTROL_GROUP = "maplibregl-ctrl-group";
+      }
       map._deDraw = new global.MapboxDraw(options || {});
       map.addControl(map._deDraw, position);
       if (shapes) map._deDraw.add(shapes);

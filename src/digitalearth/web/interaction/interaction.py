@@ -38,9 +38,6 @@ class InteractionMixin(_MixinBase):
         Raises:
             TypeError: when `callback` cannot be called.
 
-        Note:
-            Clicking exactly the same position twice in a row is reported once.
-
         Examples:
             - Collect the positions, and stop listening:
                 ```python

@@ -116,3 +116,22 @@
 .de-geocoder-row:hover {
   background: #f0f0f0;
 }
+
+/* The notebook widget (de_widget.js). */
+.de-live-map {
+  position: relative;
+  width: 100%;
+}
+.de-live-problem {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  max-width: 70%;
+  padding: 4px 8px;
+  z-index: 3;
+  font: 12px/1.4 system-ui, sans-serif;
+  color: #7a1010;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #d99;
+  border-radius: 4px;
+}

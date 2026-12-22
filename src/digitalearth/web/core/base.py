@@ -77,6 +77,7 @@ from digitalearth.base.spec.layer import (
 from digitalearth.base.symbology import sample_cmap
 from digitalearth.web.capabilities import CAPABILITIES
 from digitalearth.web.client.page import PageWriter
+from digitalearth.web.client.widget import map_widget_class
 from digitalearth.web.interaction.events import MapEvents
 
 #: The document title an exported page gets when the caller names none. Shared by every export entry
@@ -227,14 +228,15 @@ def _patch_maplibre_html_encoding() -> None:
 
 
 def _require_maplibre() -> tuple:
-    """Import and return ``(MapOptions, MapWidget)``, raising an actionable error when absent.
+    """Import and return ``(MapOptions, <the widget class>)``, raising an actionable error when absent.
 
     The single lazy-import choke point every engine-touching method calls first, so that
     ``import digitalearth.web`` itself never needs the optional ``web`` extra. Also silences ``maplibre``'s
     optional-``shiny`` warning and applies the UTF-8 HTML shim (:func:`_patch_maplibre_html_encoding`).
 
     Returns:
-        tuple: ``(maplibre.MapOptions, maplibre.ipywidget.MapWidget)``.
+        tuple: ``(maplibre.MapOptions, LiveMap)`` — the widget is the tier's own subclass of py-maplibregl's
+            (:func:`~digitalearth.web.client.widget.map_widget_class`).
 
     Raises:
         ImportError: when the ``web`` extra is not installed, with the install command in the message.
@@ -245,11 +247,12 @@ def _require_maplibre() -> tuple:
         # maplibre logs a warning at import when the optional `shiny` binding is absent; quiet it.
         logging.getLogger("maplibre").setLevel(logging.ERROR)
         from maplibre import MapOptions
-        from maplibre.ipywidget import MapWidget
+
+        widget_class = map_widget_class()
     except ImportError as err:
         raise ImportError(_INSTALL_HINT) from err
     _patch_maplibre_html_encoding()
-    return MapOptions, MapWidget
+    return MapOptions, widget_class
 
 
 def _is_missing(value: Any) -> bool:

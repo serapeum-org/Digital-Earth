@@ -43,6 +43,9 @@ _DRAW_CSS = f"https://unpkg.com/@mapbox/mapbox-gl-draw@{MAPBOX_DRAW_VERSION}/dis
 #: layer directly from its class rather than through a ``JSONConverter`` (see ``de_maplibre.js``).
 DECK_VERSION = "9.0.38"
 _DECK_JS = f"https://unpkg.com/deck.gl@{DECK_VERSION}/dist.min.js"
+#: deck.gl's own reader of its JSON layers. A saved page resolves the simple accessors the tier writes and needs no
+#: more; a notebook also takes layers a caller wrote, which may use the whole language.
+_DECK_JSON_JS = f"https://unpkg.com/@deck.gl/json@{DECK_VERSION}/dist.min.js"
 
 #: The ``pmtiles`` client library — loaded only when a panel reads a ``pmtiles://`` source, to register the
 #: protocol MapLibre needs for a PMTiles archive. (The live widget / single-map ``to_html`` ship their own
