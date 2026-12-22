@@ -195,6 +195,14 @@ class TestWidthByColumn:
         with pytest.raises(ValueError, match="text.*'flow'|'flow'.*text"):
             web_map.lines(texts, width_column="flow")
 
+    @pytest.mark.parametrize("empty", [None, float("nan"), object()])
+    def test_a_column_without_a_number_is_refused(self, rivers, empty):
+        """There is no span to stretch the widths over."""
+        blank = rivers.assign(flow=[empty] * len(rivers))
+        web_map = WebMap()
+        with pytest.raises(ValueError, match="'flow' has none"):
+            web_map.lines(blank, width_column="flow")
+
     def test_a_fixed_width_beside_it_is_refused(self, rivers):
         """One of the two would be ignored."""
         web_map = WebMap()

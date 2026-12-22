@@ -224,6 +224,15 @@ class TestOnAMapLibreLayer:
         web_map.points(cities, name="c").popup("name")
         assert len(_calls(web_map, "addPopup")) == 1
 
+    def test_a_picture_is_shown_for_a_safe_address_only(self, cities):
+        """The element is there when the address is, with the label for a reader who cannot see it."""
+        web_map = WebMap().points(cities, name="c")
+        web_map.popup(DetailField("site", label='The "site"', kind="image"))
+        ((_, _, template),) = _calls(web_map, "addPopup")
+        assert '<img src="{{ de:click:0 }}" alt="The &quot;site&quot;"' in template
+        shown = [feature["de:click:0"] for feature in _served(web_map)]
+        assert shown == ["https://a.example/x?y=1&z=2", ""]
+
     def test_new_data_without_a_shown_column_is_refused(self, cities):
         """At the call that brings it, and not at the next change to the layer."""
         web_map = WebMap().points(cities, name="c")
