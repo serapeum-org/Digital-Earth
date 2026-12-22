@@ -5907,7 +5907,7 @@ def lollipops(gdf, value_col, height, radius):
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="align-the-layers-reproject-the-raster-in-pyramids">Align the layers — reproject the raster in pyramids<a class="anchor-link" href="#align-the-layers-reproject-the-raster-in-pyramids">¶</a></h2><p>The raster and vectors are in different projected CRSs. <code>Dataset.to_crs(3035)</code> brings the raster onto the vectors' grid so they overlap in world coordinates.</p>
+<h2 id="align-the-layers-reproject-the-raster-in-pyramids">Align the layers — reproject the raster in pyramids<a class="anchor-link" href="#align-the-layers-reproject-the-raster-in-pyramids">¶</a></h2><p>The raster and vectors are in different projected CRSs. <code>Dataset.spatial.to_crs(3035)</code> brings the raster onto the vectors' grid so they overlap in world coordinates.</p>
 </div>
 </div>
 </div>
@@ -5932,7 +5932,7 @@ def lollipops(gdf, value_col, height, radius):
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">acc</span> <span class="o">=</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">DATA</span> <span class="o">/</span> <span class="s1">'DEM5km_Rhine_burned_acc.tif'</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="s1">'raster CRS before:'</span><span class="p">,</span> <span class="n">acc</span><span class="o">.</span><span class="n">epsg</span><span class="p">)</span>
-<span class="n">acc</span> <span class="o">=</span> <span class="n">acc</span><span class="o">.</span><span class="n">to_crs</span><span class="p">(</span><span class="mi">3035</span><span class="p">)</span>
+<span class="n">acc</span> <span class="o">=</span> <span class="n">acc</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">to_crs</span><span class="p">(</span><span class="mi">3035</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s1">'raster CRS after :'</span><span class="p">,</span> <span class="n">acc</span><span class="o">.</span><span class="n">epsg</span><span class="p">)</span>
 <span class="n">river</span> <span class="o">=</span> <span class="n">gpd</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">DATA</span> <span class="o">/</span> <span class="s1">'rhine_river_centerline.geojson'</span><span class="p">))</span>
 <span class="n">gauges</span> <span class="o">=</span> <span class="n">gpd</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">DATA</span> <span class="o">/</span> <span class="s1">'MetricsHM_Q_Obs.geojson'</span><span class="p">))</span><span class="o">.</span><span class="n">dropna</span><span class="p">(</span><span class="n">subset</span><span class="o">=</span><span class="p">[</span><span class="s1">'MAE'</span><span class="p">])</span>
@@ -5941,7 +5941,7 @@ def lollipops(gdf, value_col, height, radius):
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-2">acc = Dataset.read_file(str(DATA / 'DEM5km_Rhine_burned_acc.tif'))
 print('raster CRS before:', acc.epsg)
-acc = acc.to_crs(3035)
+acc = acc.spatial.to_crs(3035)
 print('raster CRS after :', acc.epsg)
 river = gpd.read_file(str(DATA / 'rhine_river_centerline.geojson'))
 gauges = gpd.read_file(str(DATA / 'MetricsHM_Q_Obs.geojson')).dropna(subset=['MAE'])
@@ -5967,9 +5967,7 @@ overlap check — raster bbox x: [3982925, 4457980] | gauges x: [4072239, 438368
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_6864/3655485299.py:3: DeprecationWarning: `ds.to_crs` is deprecated and will be removed in a future release; use `ds.spatial.to_crs`.
-  acc = acc.to_crs(3035)
-/home/runner/work/Digital-Earth/Digital-Earth/.pixi/envs/docs/lib/python3.13/site-packages/pyogrio/raw.py:200: RuntimeWarning: Several features with id = 5 have been found. Altering it to be unique. This warning will not be emitted anymore for this layer
+<pre>/home/runner/work/Digital-Earth/Digital-Earth/.pixi/envs/docs/lib/python3.13/site-packages/pyogrio/raw.py:200: RuntimeWarning: Several features with id = 5 have been found. Altering it to be unique. This warning will not be emitted anymore for this layer
   return ogr_read(
 </pre>
 </div>

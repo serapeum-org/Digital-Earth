@@ -7709,7 +7709,7 @@ direction that shades a day/night terminator), <code>ambient</code>, <code>fig</
 <a id="__codelineno-0-1198" name="__codelineno-0-1198"></a><span class="sd">            shape: ``(rows, columns)`` of the global canvas. Larger is sharper and slower to build.</span>
 <a id="__codelineno-0-1199" name="__codelineno-0-1199"></a><span class="sd">            resampling: How pyramids resamples the raster onto that grid — ``&quot;nearest&quot;`` (the default, which</span>
 <a id="__codelineno-0-1200" name="__codelineno-0-1200"></a><span class="sd">                preserves categorical values), ``&quot;bilinear&quot;``, ``&quot;cubic&quot;``, ``&quot;average&quot;``, ``&quot;mode&quot;``, and</span>
-<a id="__codelineno-0-1201" name="__codelineno-0-1201"></a><span class="sd">                the rest of ``Dataset.align``&#39;s methods.</span>
+<a id="__codelineno-0-1201" name="__codelineno-0-1201"></a><span class="sd">                the rest of ``Dataset.spatial.align``&#39;s methods.</span>
 <a id="__codelineno-0-1202" name="__codelineno-0-1202"></a><span class="sd">            **kwargs: Forwarded to :class:`TexturedGlobe` (and on to the glyph).</span>
 <a id="__codelineno-0-1203" name="__codelineno-0-1203"></a>
 <a id="__codelineno-0-1204" name="__codelineno-0-1204"></a><span class="sd">        Returns:</span>
@@ -11734,7 +11734,7 @@ as a patch on the globe rather than being smeared over it.</p>
               <div class="doc-md-description">
                 <p>How pyramids resamples the raster onto that grid — <code>"nearest"</code> (the default, which
 preserves categorical values), <code>"bilinear"</code>, <code>"cubic"</code>, <code>"average"</code>, <code>"mode"</code>, and
-the rest of <code>Dataset.align</code>'s methods.</p>
+the rest of <code>Dataset.spatial.align</code>'s methods.</p>
               </div>
             </td>
             <td>
@@ -12000,7 +12000,7 @@ the sphere mesh and so would not be drawn — see :meth:<code>_warn_if_finer_tha
 <a id="__codelineno-0-1198" name="__codelineno-0-1198"></a><span class="sd">        shape: ``(rows, columns)`` of the global canvas. Larger is sharper and slower to build.</span>
 <a id="__codelineno-0-1199" name="__codelineno-0-1199"></a><span class="sd">        resampling: How pyramids resamples the raster onto that grid — ``&quot;nearest&quot;`` (the default, which</span>
 <a id="__codelineno-0-1200" name="__codelineno-0-1200"></a><span class="sd">            preserves categorical values), ``&quot;bilinear&quot;``, ``&quot;cubic&quot;``, ``&quot;average&quot;``, ``&quot;mode&quot;``, and</span>
-<a id="__codelineno-0-1201" name="__codelineno-0-1201"></a><span class="sd">            the rest of ``Dataset.align``&#39;s methods.</span>
+<a id="__codelineno-0-1201" name="__codelineno-0-1201"></a><span class="sd">            the rest of ``Dataset.spatial.align``&#39;s methods.</span>
 <a id="__codelineno-0-1202" name="__codelineno-0-1202"></a><span class="sd">        **kwargs: Forwarded to :class:`TexturedGlobe` (and on to the glyph).</span>
 <a id="__codelineno-0-1203" name="__codelineno-0-1203"></a>
 <a id="__codelineno-0-1204" name="__codelineno-0-1204"></a><span class="sd">    Returns:</span>

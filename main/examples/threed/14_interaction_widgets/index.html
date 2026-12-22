@@ -6120,7 +6120,7 @@ scene.close()</div>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">cube</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">DATA</span> <span class="o">/</span> <span class="s1">'soilgrids_soc.tif'</span><span class="p">))</span><span class="o">.</span><span class="n">read_array</span><span class="p">(),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>  <span class="c1"># (6 depths, ny, nx)</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">cube</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">DATA</span> <span class="o">/</span> <span class="s1">'soilgrids_soc.tif'</span><span class="p">))</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">read_array</span><span class="p">(),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>  <span class="c1"># (6 depths, ny, nx)</span>
 <span class="n">cube</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan_to_num</span><span class="p">(</span><span class="n">cube</span><span class="p">,</span> <span class="n">nan</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nanmin</span><span class="p">(</span><span class="n">cube</span><span class="p">)))</span>
 <span class="n">scene</span> <span class="o">=</span> <span class="n">Scene3D</span><span class="p">(</span><span class="n">off_screen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="n">scene</span><span class="o">.</span><span class="n">volume</span><span class="p">(</span><span class="n">cube</span><span class="p">,</span> <span class="n">cmap</span><span class="o">=</span><span class="s1">'YlOrBr'</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s1">'soc'</span><span class="p">)</span>
@@ -6129,7 +6129,7 @@ scene.close()</div>
 <span class="n">show</span><span class="p">(</span><span class="n">scene</span><span class="p">,</span> <span class="s1">'clip_plane() on a ray-cast volume (SoilGrids SOC)'</span><span class="p">)</span>
 <span class="n">scene</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-5">cube = np.asarray(Dataset.read_file(str(DATA / 'soilgrids_soc.tif')).read_array(), dtype=float)  # (6 depths, ny, nx)
+<div class="clipboard-copy-txt" id="cell-5">cube = np.asarray(Dataset.read_file(str(DATA / 'soilgrids_soc.tif')).io.read_array(), dtype=float)  # (6 depths, ny, nx)
 cube = np.nan_to_num(cube, nan=float(np.nanmin(cube)))
 scene = Scene3D(off_screen=True)
 scene.volume(cube, cmap='YlOrBr', name='soc')
@@ -6145,14 +6145,6 @@ scene.close()</div>
 <div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
 </div>
 <div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_7469/2690795662.py:1: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
-  cube = np.asarray(Dataset.read_file(str(DATA / 'soilgrids_soc.tif')).read_array(), dtype=float)  # (6 depths, ny, nx)
-</pre>
-</div>
-</div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedImage jp-OutputArea-output" tabindex="0">

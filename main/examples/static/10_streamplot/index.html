@@ -5616,8 +5616,8 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell">
-<div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=7cc5342f">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs">
+<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=7cc5342f">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -5646,9 +5646,9 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 <span class="kn">from</span><span class="w"> </span><span class="nn">pyramids.dataset</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dataset</span><span class="p">,</span> <span class="n">GeoReference</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">digitalearth.static</span><span class="w"> </span><span class="kn">import</span> <span class="n">Map</span>
 <span class="n">ds</span> <span class="o">=</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="n">DEM</span><span class="p">)</span>
-<span class="n">coarse</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">cell_size</span> <span class="o">*</span> <span class="mi">10</span><span class="p">)</span>   <span class="c1"># downsample for legible markers/cells</span>
+<span class="n">coarse</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">cell_size</span> <span class="o">*</span> <span class="mi">10</span><span class="p">)</span>   <span class="c1"># downsample for legible markers/cells</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<span class="n">z</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan_to_num</span><span class="p">(</span><span class="n">coarse</span><span class="o">.</span><span class="n">read_array</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s1">'float32'</span><span class="p">))</span>
+<span class="n">z</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan_to_num</span><span class="p">(</span><span class="n">coarse</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">read_array</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s1">'float32'</span><span class="p">))</span>
 <span class="n">dy</span><span class="p">,</span> <span class="n">dx</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">gradient</span><span class="p">(</span><span class="n">z</span><span class="p">)</span>
 <span class="n">u</span> <span class="o">=</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">from_array</span><span class="p">(</span><span class="n">arr</span><span class="o">=</span><span class="p">(</span><span class="o">-</span><span class="n">dx</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s1">'float32'</span><span class="p">),</span> <span class="n">geo_ref</span><span class="o">=</span><span class="n">GeoReference</span><span class="p">(</span><span class="n">geo</span><span class="o">=</span><span class="n">coarse</span><span class="o">.</span><span class="n">geotransform</span><span class="p">,</span> <span class="n">epsg</span><span class="o">=</span><span class="n">coarse</span><span class="o">.</span><span class="n">epsg</span><span class="p">))</span>
 <span class="n">v</span> <span class="o">=</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">from_array</span><span class="p">(</span><span class="n">arr</span><span class="o">=</span><span class="p">(</span><span class="n">dy</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s1">'float32'</span><span class="p">),</span> <span class="n">geo_ref</span><span class="o">=</span><span class="n">GeoReference</span><span class="p">(</span><span class="n">geo</span><span class="o">=</span><span class="n">coarse</span><span class="o">.</span><span class="n">geotransform</span><span class="p">,</span> <span class="n">epsg</span><span class="o">=</span><span class="n">coarse</span><span class="o">.</span><span class="n">epsg</span><span class="p">))</span>
@@ -5664,28 +5664,12 @@ DEM = str(ROOT / "examples" / "data" / "LisbonElevation.tif")
 from pyramids.dataset import Dataset, GeoReference
 from digitalearth.static import Map
 ds = Dataset.read_file(DEM)
-coarse = ds.resample(ds.cell_size * 10)   # downsample for legible markers/cells
+coarse = ds.spatial.resample(ds.cell_size * 10)   # downsample for legible markers/cells
 import numpy as np
-z = np.nan_to_num(coarse.read_array(band=0).astype('float32'))
+z = np.nan_to_num(coarse.io.read_array(band=0).astype('float32'))
 dy, dx = np.gradient(z)
 u = Dataset.from_array(arr=(-dx).astype('float32'), geo_ref=GeoReference(geo=coarse.geotransform, epsg=coarse.epsg))
 v = Dataset.from_array(arr=(dy).astype('float32'), geo_ref=GeoReference(geo=coarse.geotransform, epsg=coarse.epsg))</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell-outputWrapper">
-<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
-</div>
-<div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_5035/280048535.py:12: DeprecationWarning: `ds.resample` is deprecated and will be removed in a future release; use `ds.spatial.resample`.
-  coarse = ds.resample(ds.cell_size * 10)   # downsample for legible markers/cells
-/tmp/ipykernel_5035/280048535.py:14: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
-  z = np.nan_to_num(coarse.read_array(band=0).astype('float32'))
-</pre>
 </div>
 </div>
 </div>

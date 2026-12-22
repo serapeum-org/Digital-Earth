@@ -5845,10 +5845,10 @@ print("DEM:", DEM)</div>
 <span class="kn">from</span><span class="w"> </span><span class="nn">digitalearth.static</span><span class="w"> </span><span class="kn">import</span> <span class="n">Map</span>
 
 <span class="n">ds</span> <span class="o">=</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="n">DEM</span><span class="p">)</span>
-<span class="n">coarse</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">cell_size</span> <span class="o">*</span> <span class="mi">12</span><span class="p">)</span>   <span class="c1"># coarse cells -&gt; polygon features</span>
+<span class="n">coarse</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">cell_size</span> <span class="o">*</span> <span class="mi">12</span><span class="p">)</span>   <span class="c1"># coarse cells -&gt; polygon features</span>
 <span class="c1"># vectorise the cells (pyramids) and attach the per-cell elevation as the value column</span>
-<span class="n">cells</span> <span class="o">=</span> <span class="n">coarse</span><span class="o">.</span><span class="n">to_geodataframe</span><span class="p">(</span><span class="n">geometry</span><span class="o">=</span><span class="s2">"polygon"</span><span class="p">,</span> <span class="n">values</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<span class="n">cells</span><span class="p">[</span><span class="s1">'elevation'</span><span class="p">]</span> <span class="o">=</span> <span class="n">coarse</span><span class="o">.</span><span class="n">read_array</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s1">'float64'</span><span class="p">)</span><span class="o">.</span><span class="n">ravel</span><span class="p">()</span>
+<span class="n">cells</span> <span class="o">=</span> <span class="n">coarse</span><span class="o">.</span><span class="n">vector</span><span class="o">.</span><span class="n">to_geodataframe</span><span class="p">(</span><span class="n">geometry</span><span class="o">=</span><span class="s2">"polygon"</span><span class="p">,</span> <span class="n">values</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">cells</span><span class="p">[</span><span class="s1">'elevation'</span><span class="p">]</span> <span class="o">=</span> <span class="n">coarse</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">read_array</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s1">'float64'</span><span class="p">)</span><span class="o">.</span><span class="n">ravel</span><span class="p">()</span>
 <span class="nb">print</span><span class="p">(</span><span class="s1">'polygons:'</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">cells</span><span class="p">))</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-2">import numpy as np
@@ -5856,10 +5856,10 @@ from pyramids.dataset import Dataset
 from digitalearth.static import Map
 
 ds = Dataset.read_file(DEM)
-coarse = ds.resample(ds.cell_size * 12)   # coarse cells -&gt; polygon features
+coarse = ds.spatial.resample(ds.cell_size * 12)   # coarse cells -&gt; polygon features
 # vectorise the cells (pyramids) and attach the per-cell elevation as the value column
-cells = coarse.to_geodataframe(geometry="polygon", values=False)
-cells['elevation'] = coarse.read_array(band=0).astype('float64').ravel()
+cells = coarse.vector.to_geodataframe(geometry="polygon", values=False)
+cells['elevation'] = coarse.io.read_array(band=0).astype('float64').ravel()
 print('polygons:', len(cells))</div>
 </div>
 </div>
@@ -5873,18 +5873,6 @@ print('polygons:', len(cells))</div>
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
 <pre>polygons: 1610
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_3353/548562418.py:6: DeprecationWarning: `ds.resample` is deprecated and will be removed in a future release; use `ds.spatial.resample`.
-  coarse = ds.resample(ds.cell_size * 12)   # coarse cells -&gt; polygon features
-/tmp/ipykernel_3353/548562418.py:8: DeprecationWarning: `ds.to_geodataframe` is deprecated and will be removed in a future release; use `ds.vector.to_geodataframe`.
-  cells = coarse.to_geodataframe(geometry="polygon", values=False)
-/tmp/ipykernel_3353/548562418.py:9: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
-  cells['elevation'] = coarse.read_array(band=0).astype('float64').ravel()
 </pre>
 </div>
 </div>

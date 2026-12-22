@@ -5978,7 +5978,7 @@ scene.close()
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># The DEM's x/y are degrees but its elevation is metres; left as-is the cloud is a ~100,000:1 vertical</span>
 <span class="c1"># needle. Scale z into degree-equivalent units (with an x8 exaggeration) so it reads as 3-D relief — the same</span>
 <span class="c1"># convention Scene3D.terrain applies internally for geographic rasters. Colour stays the true elevation (metres).</span>
-<span class="n">arr</span> <span class="o">=</span> <span class="n">dem</span><span class="o">.</span><span class="n">read_array</span><span class="p">()[::</span><span class="mi">4</span><span class="p">,</span> <span class="p">::</span><span class="mi">4</span><span class="p">]</span>
+<span class="n">arr</span> <span class="o">=</span> <span class="n">dem</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">read_array</span><span class="p">()[::</span><span class="mi">4</span><span class="p">,</span> <span class="p">::</span><span class="mi">4</span><span class="p">]</span>
 <span class="n">xx</span><span class="p">,</span> <span class="n">yy</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">meshgrid</span><span class="p">(</span><span class="n">dem</span><span class="o">.</span><span class="n">x</span><span class="p">[::</span><span class="mi">4</span><span class="p">],</span> <span class="n">dem</span><span class="o">.</span><span class="n">y</span><span class="p">[::</span><span class="mi">4</span><span class="p">])</span>
 <span class="n">finite</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">arr</span><span class="o">.</span><span class="n">ravel</span><span class="p">())</span>
 <span class="n">elevation</span> <span class="o">=</span> <span class="n">arr</span><span class="o">.</span><span class="n">ravel</span><span class="p">()[</span><span class="n">finite</span><span class="p">]</span>
@@ -5992,7 +5992,7 @@ scene.close()
 <div class="clipboard-copy-txt" id="cell-3"># The DEM's x/y are degrees but its elevation is metres; left as-is the cloud is a ~100,000:1 vertical
 # needle. Scale z into degree-equivalent units (with an x8 exaggeration) so it reads as 3-D relief — the same
 # convention Scene3D.terrain applies internally for geographic rasters. Colour stays the true elevation (metres).
-arr = dem.read_array()[::4, ::4]
+arr = dem.io.read_array()[::4, ::4]
 xx, yy = np.meshgrid(dem.x[::4], dem.y[::4])
 finite = np.isfinite(arr.ravel())
 elevation = arr.ravel()[finite]
@@ -6011,14 +6011,6 @@ scene.close()
 <div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
 </div>
 <div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_7649/3252196696.py:4: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
-  arr = dem.read_array()[::4, ::4]
-</pre>
-</div>
-</div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedImage jp-OutputArea-output" tabindex="0">
@@ -6288,7 +6280,7 @@ scene.close()
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="globe-a-global-field-on-a-textured-sphere">Globe — a global field on a textured sphere<a class="anchor-link" href="#globe-a-global-field-on-a-textured-sphere">¶</a></h2><p><code>Scene3D.globe</code> drapes a lon/lat field onto a WGS84 sphere (via the optional geovista) with Natural-Earth coastlines. The field must be in lon/lat — reproject upstream in pyramids (<code>dataset.to_crs(4326)</code>) for projected rasters.</p>
+<h2 id="globe-a-global-field-on-a-textured-sphere">Globe — a global field on a textured sphere<a class="anchor-link" href="#globe-a-global-field-on-a-textured-sphere">¶</a></h2><p><code>Scene3D.globe</code> drapes a lon/lat field onto a WGS84 sphere (via the optional geovista) with Natural-Earth coastlines. The field must be in lon/lat — reproject upstream in pyramids (<code>dataset.spatial.to_crs(4326)</code>) for projected rasters.</p>
 </div>
 </div>
 </div>

@@ -5988,7 +5988,7 @@ temperature months: 12
 <span class="c1"># becomes nodata. That is what section 1 wants - a field with a hole where the ocean is, so the</span>
 <span class="c1"># ocean() disc shows through it - while sections 4 onward use the full relief, sea floor included.</span>
 <span class="n">_relief</span> <span class="o">=</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">RELIEF</span><span class="p">))</span>
-<span class="n">_vals</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">_relief</span><span class="o">.</span><span class="n">read_array</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="s1">'float32'</span><span class="p">)</span>
+<span class="n">_vals</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">_relief</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">read_array</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="s1">'float32'</span><span class="p">)</span>
 <span class="n">_vals</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">isclose</span><span class="p">(</span><span class="n">_vals</span><span class="p">,</span> <span class="n">_relief</span><span class="o">.</span><span class="n">no_data_value</span><span class="p">[</span><span class="mi">0</span><span class="p">]),</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">_vals</span><span class="p">)</span>
 <span class="n">elevation</span> <span class="o">=</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">from_array</span><span class="p">(</span>
     <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">_vals</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">_vals</span> <span class="o">&gt;</span> <span class="mf">0.0</span><span class="p">),</span> <span class="n">_vals</span><span class="p">,</span> <span class="n">NODATA</span><span class="p">),</span>
@@ -6021,7 +6021,7 @@ NODATA = -9999.0
 # becomes nodata. That is what section 1 wants - a field with a hole where the ocean is, so the
 # ocean() disc shows through it - while sections 4 onward use the full relief, sea floor included.
 _relief = Dataset.read_file(str(RELIEF))
-_vals = np.asarray(_relief.read_array(band=0), dtype='float32')
+_vals = np.asarray(_relief.io.read_array(band=0), dtype='float32')
 _vals = np.where(np.isclose(_vals, _relief.no_data_value[0]), np.nan, _vals)
 elevation = Dataset.from_array(
     np.where(np.isfinite(_vals) &amp; (_vals &gt; 0.0), _vals, NODATA),
@@ -6054,14 +6054,6 @@ def context(m, *, coast=True):
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
 <pre>elevation grid: 360 x 720 EPSG 4326
 temperature grid: 72 x 144 EPSG 4326
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_3535/1009801023.py:13: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
-  _vals = np.asarray(_relief.read_array(band=0), dtype='float32')
 </pre>
 </div>
 </div>
@@ -6104,7 +6096,7 @@ temperature grid: 72 x 144 EPSG 4326
 <span class="c1"># that grid resampled to 0.5 deg and written as a GeoTIFF, which reads in one call and carries its</span>
 <span class="c1"># own nodata so the ocean floor does not have to be masked by hand.</span>
 <span class="n">relief</span> <span class="o">=</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">CACHE</span> <span class="o">/</span> <span class="s1">'etopo_relief.tif'</span><span class="p">))</span>
-<span class="n">vals</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">relief</span><span class="o">.</span><span class="n">read_array</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span> <span class="nb">float</span><span class="p">)</span>
+<span class="n">vals</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">relief</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">read_array</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span> <span class="nb">float</span><span class="p">)</span>
 <span class="n">vals</span> <span class="o">=</span> <span class="n">vals</span><span class="p">[</span><span class="n">vals</span> <span class="o">!=</span> <span class="n">relief</span><span class="o">.</span><span class="n">no_data_value</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span>
 <span class="nb">print</span><span class="p">(</span><span class="s1">'relief grid:'</span><span class="p">,</span> <span class="n">relief</span><span class="o">.</span><span class="n">rows</span><span class="p">,</span> <span class="s1">'x'</span><span class="p">,</span> <span class="n">relief</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span> <span class="s1">'EPSG'</span><span class="p">,</span> <span class="n">relief</span><span class="o">.</span><span class="n">epsg</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'range: </span><span class="si">{</span><span class="n">vals</span><span class="o">.</span><span class="n">min</span><span class="p">()</span><span class="si">:</span><span class="s1">.0f</span><span class="si">}</span><span class="s1"> m (deep ocean) .. </span><span class="si">{</span><span class="n">vals</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="si">:</span><span class="s1">.0f</span><span class="si">}</span><span class="s1"> m (peaks)'</span><span class="p">)</span>
@@ -6115,7 +6107,7 @@ temperature grid: 72 x 144 EPSG 4326
 # that grid resampled to 0.5 deg and written as a GeoTIFF, which reads in one call and carries its
 # own nodata so the ocean floor does not have to be masked by hand.
 relief = Dataset.read_file(str(CACHE / 'etopo_relief.tif'))
-vals = np.asarray(relief.read_array(band=0), float)
+vals = np.asarray(relief.io.read_array(band=0), float)
 vals = vals[vals != relief.no_data_value[0]]
 print('relief grid:', relief.rows, 'x', relief.columns, 'EPSG', relief.epsg)
 print(f'range: {vals.min():.0f} m (deep ocean) .. {vals.max():.0f} m (peaks)')</div>
@@ -6132,14 +6124,6 @@ print(f'range: {vals.min():.0f} m (deep ocean) .. {vals.max():.0f} m (peaks)')</
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
 <pre>relief grid: 360 x 720 EPSG 4326
 range: -8264 m (deep ocean) .. 5627 m (peaks)
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_3535/3135850555.py:7: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
-  vals = np.asarray(relief.read_array(band=0), float)
 </pre>
 </div>
 </div>

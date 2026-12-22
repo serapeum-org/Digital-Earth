@@ -6177,8 +6177,8 @@ scene.close()</div>
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">cells</span> <span class="o">=</span> <span class="p">(</span><span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">DATA</span> <span class="o">/</span> <span class="s1">'real_population.tif'</span><span class="p">))</span>
-         <span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="mf">0.03</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest neighbor'</span><span class="p">)</span>
-         <span class="o">.</span><span class="n">to_geodataframe</span><span class="p">(</span><span class="n">geometry</span><span class="o">=</span><span class="s1">'polygon'</span><span class="p">))</span>
+         <span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="mf">0.03</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest neighbor'</span><span class="p">)</span>
+         <span class="o">.</span><span class="n">vector</span><span class="o">.</span><span class="n">to_geodataframe</span><span class="p">(</span><span class="n">geometry</span><span class="o">=</span><span class="s1">'polygon'</span><span class="p">))</span>
 <span class="n">cells</span> <span class="o">=</span> <span class="n">cells</span><span class="p">[</span><span class="n">cells</span><span class="p">[</span><span class="s1">'Band_1'</span><span class="p">]</span> <span class="o">&gt;=</span> <span class="mi">0</span><span class="p">]</span>
 <span class="n">scene</span> <span class="o">=</span> <span class="n">Scene3D</span><span class="p">(</span><span class="n">off_screen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="n">scene</span><span class="o">.</span><span class="n">choropleth</span><span class="p">(</span><span class="n">cells</span><span class="p">,</span> <span class="n">column</span><span class="o">=</span><span class="s1">'Band_1'</span><span class="p">,</span> <span class="n">scheme</span><span class="o">=</span><span class="s1">'quantiles'</span><span class="p">,</span> <span class="n">k</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">cmap</span><span class="o">=</span><span class="s1">'YlOrRd'</span><span class="p">)</span>
@@ -6188,8 +6188,8 @@ scene.close()</div>
 <span class="n">scene</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-6">cells = (Dataset.read_file(str(DATA / 'real_population.tif'))
-         .resample(0.03, method='nearest neighbor')
-         .to_geodataframe(geometry='polygon'))
+         .spatial.resample(0.03, method='nearest neighbor')
+         .vector.to_geodataframe(geometry='polygon'))
 cells = cells[cells['Band_1'] &gt;= 0]
 scene = Scene3D(off_screen=True)
 scene.choropleth(cells, column='Band_1', scheme='quantiles', k=4, cmap='YlOrRd')
@@ -6205,16 +6205,6 @@ scene.close()</div>
 <div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
 </div>
 <div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_7257/1915662901.py:2: DeprecationWarning: `ds.resample` is deprecated and will be removed in a future release; use `ds.spatial.resample`.
-  .resample(0.03, method='nearest neighbor')
-/tmp/ipykernel_7257/1915662901.py:3: DeprecationWarning: `ds.to_geodataframe` is deprecated and will be removed in a future release; use `ds.vector.to_geodataframe`.
-  .to_geodataframe(geometry='polygon'))
-</pre>
-</div>
-</div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedImage jp-OutputArea-output" tabindex="0">

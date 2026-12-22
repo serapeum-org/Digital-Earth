@@ -5920,8 +5920,8 @@ BATHYMETRY = 'real_bathymetry.tif'</div>
                       <span class="n">lat_lim</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="n">lat_lim</span><span class="p">),</span> <span class="n">lon_lim</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="n">lon_lim</span><span class="p">),</span> <span class="n">path</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">DATA</span> <span class="o">/</span> <span class="s1">'_dl'</span><span class="p">))</span><span class="o">.</span><span class="n">download</span><span class="p">()</span>
     <span class="n">merged</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">DATA</span> <span class="o">/</span> <span class="s1">'_merged.tif'</span><span class="p">)</span>
     <span class="n">merge_rasters</span><span class="p">([</span><span class="nb">str</span><span class="p">(</span><span class="n">t</span><span class="p">)</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tiles</span><span class="p">],</span> <span class="n">merged</span><span class="p">)</span>
-    <span class="n">cropped</span> <span class="o">=</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="n">merged</span><span class="p">)</span><span class="o">.</span><span class="n">crop</span><span class="p">(</span><span class="n">bbox</span><span class="o">=</span><span class="p">[</span><span class="n">lon_lim</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">lat_lim</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">lon_lim</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">lat_lim</span><span class="p">[</span><span class="mi">1</span><span class="p">]],</span> <span class="n">epsg</span><span class="o">=</span><span class="mi">4326</span><span class="p">)</span>
-    <span class="n">cropped</span><span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="mf">0.0007</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'bilinear'</span><span class="p">)</span><span class="o">.</span><span class="n">to_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">out</span><span class="p">))</span>
+    <span class="n">cropped</span> <span class="o">=</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="n">merged</span><span class="p">)</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">crop</span><span class="p">(</span><span class="n">bbox</span><span class="o">=</span><span class="p">[</span><span class="n">lon_lim</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">lat_lim</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">lon_lim</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">lat_lim</span><span class="p">[</span><span class="mi">1</span><span class="p">]],</span> <span class="n">epsg</span><span class="o">=</span><span class="mi">4326</span><span class="p">)</span>
+    <span class="n">cropped</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="mf">0.0007</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'bilinear'</span><span class="p">)</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">to_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">out</span><span class="p">))</span>
     <span class="k">return</span> <span class="n">out</span>
 
 
@@ -5933,7 +5933,7 @@ BATHYMETRY = 'real_bathymetry.tif'</div>
     <span class="kn">from</span><span class="w"> </span><span class="nn">earthlens.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">EarthLens</span>                 <span class="c1"># imported only when a fixture is regenerated</span>
     <span class="n">paths</span> <span class="o">=</span> <span class="n">EarthLens</span><span class="p">(</span><span class="n">data_source</span><span class="o">=</span><span class="s1">'bathymetry'</span><span class="p">,</span> <span class="n">dataset</span><span class="o">=</span><span class="s1">'gebco_2020'</span><span class="p">,</span>
                       <span class="n">lat_lim</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="n">lat_lim</span><span class="p">),</span> <span class="n">lon_lim</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="n">lon_lim</span><span class="p">),</span> <span class="n">path</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">DATA</span> <span class="o">/</span> <span class="s1">'_dl'</span><span class="p">))</span><span class="o">.</span><span class="n">download</span><span class="p">()</span>
-    <span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">paths</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span><span class="o">.</span><span class="n">to_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">out</span><span class="p">))</span>
+    <span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">paths</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">to_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">out</span><span class="p">))</span>
     <span class="k">return</span> <span class="n">out</span>
 
 
@@ -5956,8 +5956,8 @@ BATHYMETRY = 'real_bathymetry.tif'</div>
                       lat_lim=list(lat_lim), lon_lim=list(lon_lim), path=str(DATA / '_dl')).download()
     merged = str(DATA / '_merged.tif')
     merge_rasters([str(t) for t in tiles], merged)
-    cropped = Dataset.read_file(merged).crop(bbox=[lon_lim[0], lat_lim[0], lon_lim[1], lat_lim[1]], epsg=4326)
-    cropped.resample(0.0007, method='bilinear').to_file(str(out))
+    cropped = Dataset.read_file(merged).spatial.crop(bbox=[lon_lim[0], lat_lim[0], lon_lim[1], lat_lim[1]], epsg=4326)
+    cropped.spatial.resample(0.0007, method='bilinear').io.to_file(str(out))
     return out
 
 
@@ -5969,7 +5969,7 @@ def _fetch_bathymetry(out_name, lat_lim, lon_lim):
     from earthlens.core import EarthLens                 # imported only when a fixture is regenerated
     paths = EarthLens(data_source='bathymetry', dataset='gebco_2020',
                       lat_lim=list(lat_lim), lon_lim=list(lon_lim), path=str(DATA / '_dl')).download()
-    Dataset.read_file(str(paths[0])).to_file(str(out))
+    Dataset.read_file(str(paths[0])).io.to_file(str(out))
     return out
 
 

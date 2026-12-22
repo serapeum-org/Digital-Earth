@@ -5939,7 +5939,7 @@ population raster 934x1100 cells, EPSG:4326
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="giving-each-polygon-a-value">Giving each polygon a value<a class="anchor-link" href="#giving-each-polygon-a-value">¶</a></h2><p>A cartogram needs one number per polygon. <code>Dataset.zonal_stats</code> sums the population grid inside each state —
+<h2 id="giving-each-polygon-a-value">Giving each polygon a value<a class="anchor-link" href="#giving-each-polygon-a-value">¶</a></h2><p>A cartogram needs one number per polygon. <code>Dataset.analysis.zonal_stats</code> sums the population grid inside each state —
 real GIS, done by pyramids, which is where that work belongs.</p>
 </div>
 </div>
@@ -5963,13 +5963,13 @@ real GIS, done by pyramids, which is where that work belongs.</p>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">totals</span> <span class="o">=</span> <span class="n">pop</span><span class="o">.</span><span class="n">zonal_stats</span><span class="p">(</span><span class="n">states</span><span class="o">.</span><span class="n">to_crs</span><span class="p">(</span><span class="n">pop</span><span class="o">.</span><span class="n">epsg</span><span class="p">),</span> <span class="n">stats</span><span class="o">=</span><span class="p">[</span><span class="s2">"sum"</span><span class="p">])</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">totals</span> <span class="o">=</span> <span class="n">pop</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">zonal_stats</span><span class="p">(</span><span class="n">states</span><span class="o">.</span><span class="n">to_crs</span><span class="p">(</span><span class="n">pop</span><span class="o">.</span><span class="n">epsg</span><span class="p">),</span> <span class="n">stats</span><span class="o">=</span><span class="p">[</span><span class="s2">"sum"</span><span class="p">])</span>
 <span class="n">states</span> <span class="o">=</span> <span class="n">FeatureCollection</span><span class="p">(</span><span class="n">states</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span>
     <span class="n">population</span><span class="o">=</span><span class="p">(</span><span class="n">totals</span><span class="p">[</span><span class="s2">"sum"</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span> <span class="o">/</span> <span class="mf">1e6</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
 <span class="p">))</span>
 <span class="n">states</span><span class="p">[[</span><span class="s2">"shapeName"</span><span class="p">,</span> <span class="s2">"population"</span><span class="p">]]</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="s2">"population"</span><span class="p">,</span> <span class="n">ascending</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">8</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-3">totals = pop.zonal_stats(states.to_crs(pop.epsg), stats=["sum"])
+<div class="clipboard-copy-txt" id="cell-3">totals = pop.analysis.zonal_stats(states.to_crs(pop.epsg), stats=["sum"])
 states = FeatureCollection(states.assign(
     population=(totals["sum"].to_numpy() / 1e6).round(2)
 ))
@@ -5982,14 +5982,6 @@ states[["shapeName", "population"]].sort_values("population", ascending=False).h
 <div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
 </div>
 <div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_5625/2274508299.py:1: DeprecationWarning: `ds.zonal_stats` is deprecated and will be removed in a future release; use `ds.analysis.zonal_stats`.
-  totals = pop.zonal_stats(states.to_crs(pop.epsg), stats=["sum"])
-</pre>
-</div>
-</div>
 <div class="jp-OutputArea-child jp-OutputArea-executeResult">
 <div class="jp-OutputPrompt jp-OutputArea-prompt">Out[3]:</div>
 <div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/html" tabindex="0">
@@ -6340,7 +6332,7 @@ measurement.</p>
 <li>A cartogram makes <strong>area carry the value</strong>, fixing the choropleth's bias toward whatever is physically large.</li>
 <li><code>scale=</code> sizes, <code>column=</code> colours — the same column to reinforce one variable, different columns for two.</li>
 <li><code>limits</code> tunes how far geography bends: more distortion, more signal, less recognisability.</li>
-<li>Get the per-polygon number from real data — <code>Dataset.zonal_stats</code> is pyramids' job, not the plot's.</li>
+<li>Get the per-polygon number from real data — <code>Dataset.analysis.zonal_stats</code> is pyramids' job, not the plot's.</li>
 </ul>
 <p>Next: <a href="32_lines.ipynb"><code>32_lines</code></a> moves from polygons to line features.</p>
 </div>

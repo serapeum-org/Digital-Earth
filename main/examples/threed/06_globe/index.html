@@ -5710,7 +5710,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h1 id="globe-data-on-a-textured-sphere">Globe — data on a textured sphere<a class="anchor-link" href="#globe-data-on-a-textured-sphere">¶</a></h1><p><code>Scene3D.globe</code> drapes a lon/lat field onto a WGS84 sphere (via the optional <strong>geovista</strong>) with Natural-Earth coastlines. The field must be in lon/lat — reproject projected rasters upstream in pyramids (<code>dataset.to_crs(4326)</code>). geovista is imported lazily inside <code>globe()</code>, so the rest of the tier works without it.</p>
+<h1 id="globe-data-on-a-textured-sphere">Globe — data on a textured sphere<a class="anchor-link" href="#globe-data-on-a-textured-sphere">¶</a></h1><p><code>Scene3D.globe</code> drapes a lon/lat field onto a WGS84 sphere (via the optional <strong>geovista</strong>) with Natural-Earth coastlines. The field must be in lon/lat — reproject projected rasters upstream in pyramids (<code>dataset.spatial.to_crs(4326)</code>). geovista is imported lazily inside <code>globe()</code>, so the rest of the tier works without it.</p>
 </div>
 </div>
 </div>

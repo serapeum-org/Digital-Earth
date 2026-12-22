@@ -5856,7 +5856,7 @@ def show_image(img, title=''):
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">dem</span> <span class="o">=</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">DATA</span> <span class="o">/</span> <span class="s1">'real_dem_grand_canyon.tif'</span><span class="p">))</span>
-<span class="n">contours</span> <span class="o">=</span> <span class="n">dem</span><span class="o">.</span><span class="n">contour</span><span class="p">(</span><span class="n">interval</span><span class="o">=</span><span class="mi">150</span><span class="p">)</span>       <span class="c1"># a FeatureCollection of elevation LineStrings (an 'elev' column)</span>
+<span class="n">contours</span> <span class="o">=</span> <span class="n">dem</span><span class="o">.</span><span class="n">vector</span><span class="o">.</span><span class="n">contour</span><span class="p">(</span><span class="n">interval</span><span class="o">=</span><span class="mi">150</span><span class="p">)</span>       <span class="c1"># a FeatureCollection of elevation LineStrings (an 'elev' column)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s1">'contour columns:'</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">contours</span><span class="o">.</span><span class="n">columns</span><span class="p">))</span>
 <span class="n">scene</span> <span class="o">=</span> <span class="n">Scene3D</span><span class="p">(</span><span class="n">off_screen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="n">scene</span><span class="o">.</span><span class="n">lines</span><span class="p">(</span><span class="n">contours</span><span class="p">,</span> <span class="n">column</span><span class="o">=</span><span class="s1">'elev'</span><span class="p">,</span> <span class="n">cmap</span><span class="o">=</span><span class="s1">'terrain'</span><span class="p">,</span> <span class="n">width</span><span class="o">=</span><span class="mf">2.0</span><span class="p">)</span>
@@ -5865,7 +5865,7 @@ def show_image(img, title=''):
 <span class="n">scene</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-2">dem = Dataset.read_file(str(DATA / 'real_dem_grand_canyon.tif'))
-contours = dem.contour(interval=150)       # a FeatureCollection of elevation LineStrings (an 'elev' column)
+contours = dem.vector.contour(interval=150)       # a FeatureCollection of elevation LineStrings (an 'elev' column)
 print('contour columns:', list(contours.columns))
 scene = Scene3D(off_screen=True)
 scene.lines(contours, column='elev', cmap='terrain', width=2.0)
@@ -5880,14 +5880,6 @@ scene.close()</div>
 <div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
 </div>
 <div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_7146/1903248590.py:2: DeprecationWarning: `ds.contour` is deprecated and will be removed in a future release; use `ds.vector.contour`.
-  contours = dem.contour(interval=150)       # a FeatureCollection of elevation LineStrings (an 'elev' column)
-</pre>
-</div>
-</div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
@@ -5934,11 +5926,11 @@ scene.close()</div>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">dem_c</span> <span class="o">=</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">DATA</span> <span class="o">/</span> <span class="s1">'real_dem_grand_canyon.tif'</span><span class="p">))</span><span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'bilinear'</span><span class="p">)</span>
-<span class="n">elev</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">dem_c</span><span class="o">.</span><span class="n">read_array</span><span class="p">(),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">dem_c</span> <span class="o">=</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">DATA</span> <span class="o">/</span> <span class="s1">'real_dem_grand_canyon.tif'</span><span class="p">))</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'bilinear'</span><span class="p">)</span>
+<span class="n">elev</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">dem_c</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">read_array</span><span class="p">(),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
 <span class="n">elev</span> <span class="o">=</span> <span class="n">elev</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">if</span> <span class="n">elev</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">3</span> <span class="k">else</span> <span class="n">elev</span>
-<span class="n">slope</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">dem_c</span><span class="o">.</span><span class="n">slope</span><span class="p">(</span><span class="n">units</span><span class="o">=</span><span class="s1">'degrees'</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-<span class="n">aspect</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">dem_c</span><span class="o">.</span><span class="n">aspect</span><span class="p">(),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+<span class="n">slope</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">dem_c</span><span class="o">.</span><span class="n">terrain</span><span class="o">.</span><span class="n">slope</span><span class="p">(</span><span class="n">units</span><span class="o">=</span><span class="s1">'degrees'</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+<span class="n">aspect</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">dem_c</span><span class="o">.</span><span class="n">terrain</span><span class="o">.</span><span class="n">aspect</span><span class="p">(),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
 <span class="n">gt</span> <span class="o">=</span> <span class="n">dem_c</span><span class="o">.</span><span class="n">geotransform</span>
 <span class="n">ny</span><span class="p">,</span> <span class="n">nx</span> <span class="o">=</span> <span class="n">elev</span><span class="o">.</span><span class="n">shape</span>
 <span class="n">X</span><span class="p">,</span> <span class="n">Y</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">meshgrid</span><span class="p">(</span><span class="n">gt</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">nx</span><span class="p">)</span> <span class="o">+</span> <span class="mf">0.5</span><span class="p">)</span> <span class="o">*</span> <span class="n">gt</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">gt</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="o">+</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">ny</span><span class="p">)</span> <span class="o">+</span> <span class="mf">0.5</span><span class="p">)</span> <span class="o">*</span> <span class="n">gt</span><span class="p">[</span><span class="mi">5</span><span class="p">])</span>
@@ -5955,11 +5947,11 @@ scene.close()</div>
 <span class="n">show</span><span class="p">(</span><span class="n">scene</span><span class="p">,</span> <span class="s1">'vectors() — downslope flow over the Grand Canyon'</span><span class="p">)</span>
 <span class="n">scene</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-3">dem_c = Dataset.read_file(str(DATA / 'real_dem_grand_canyon.tif')).resample(0.01, method='bilinear')
-elev = np.asarray(dem_c.read_array(), dtype=float)
+<div class="clipboard-copy-txt" id="cell-3">dem_c = Dataset.read_file(str(DATA / 'real_dem_grand_canyon.tif')).spatial.resample(0.01, method='bilinear')
+elev = np.asarray(dem_c.io.read_array(), dtype=float)
 elev = elev[0] if elev.ndim == 3 else elev
-slope = np.asarray(dem_c.slope(units='degrees'), dtype=float)
-aspect = np.asarray(dem_c.aspect(), dtype=float)
+slope = np.asarray(dem_c.terrain.slope(units='degrees'), dtype=float)
+aspect = np.asarray(dem_c.terrain.aspect(), dtype=float)
 gt = dem_c.geotransform
 ny, nx = elev.shape
 X, Y = np.meshgrid(gt[0] + (np.arange(nx) + 0.5) * gt[1], gt[3] + (np.arange(ny) + 0.5) * gt[5])
@@ -5983,20 +5975,6 @@ scene.close()</div>
 <div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
 </div>
 <div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_7146/2166804545.py:1: DeprecationWarning: `ds.resample` is deprecated and will be removed in a future release; use `ds.spatial.resample`.
-  dem_c = Dataset.read_file(str(DATA / 'real_dem_grand_canyon.tif')).resample(0.01, method='bilinear')
-/tmp/ipykernel_7146/2166804545.py:2: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
-  elev = np.asarray(dem_c.read_array(), dtype=float)
-/tmp/ipykernel_7146/2166804545.py:4: DeprecationWarning: `ds.slope` is deprecated and will be removed in a future release; use `ds.terrain.slope`.
-  slope = np.asarray(dem_c.slope(units='degrees'), dtype=float)
-/tmp/ipykernel_7146/2166804545.py:5: DeprecationWarning: `ds.aspect` is deprecated and will be removed in a future release; use `ds.terrain.aspect`.
-  aspect = np.asarray(dem_c.aspect(), dtype=float)
-</pre>
-</div>
-</div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedImage jp-OutputArea-output" tabindex="0">
@@ -6037,7 +6015,7 @@ scene.close()</div>
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">scipy.ndimage</span><span class="w"> </span><span class="kn">import</span> <span class="n">zoom</span>
-<span class="n">cube</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">DATA</span> <span class="o">/</span> <span class="s1">'soilgrids_soc.tif'</span><span class="p">))</span><span class="o">.</span><span class="n">read_array</span><span class="p">(),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>  <span class="c1"># (6 depths, ny, nx)</span>
+<span class="n">cube</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Dataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">DATA</span> <span class="o">/</span> <span class="s1">'soilgrids_soc.tif'</span><span class="p">))</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">read_array</span><span class="p">(),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>  <span class="c1"># (6 depths, ny, nx)</span>
 <span class="n">cube</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan_to_num</span><span class="p">(</span><span class="n">cube</span><span class="p">,</span> <span class="n">nan</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nanmin</span><span class="p">(</span><span class="n">cube</span><span class="p">)))</span>
 <span class="n">cube</span> <span class="o">=</span> <span class="n">zoom</span><span class="p">(</span><span class="n">cube</span><span class="p">,</span> <span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">order</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>                               <span class="c1"># give the thin depth axis room</span>
 <span class="n">gz</span><span class="p">,</span> <span class="n">gy</span><span class="p">,</span> <span class="n">gx</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">gradient</span><span class="p">(</span><span class="n">cube</span><span class="p">)</span>
@@ -6049,7 +6027,7 @@ scene.close()</div>
 <span class="n">scene</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-4">from scipy.ndimage import zoom
-cube = np.asarray(Dataset.read_file(str(DATA / 'soilgrids_soc.tif')).read_array(), dtype=float)  # (6 depths, ny, nx)
+cube = np.asarray(Dataset.read_file(str(DATA / 'soilgrids_soc.tif')).io.read_array(), dtype=float)  # (6 depths, ny, nx)
 cube = np.nan_to_num(cube, nan=float(np.nanmin(cube)))
 cube = zoom(cube, (6, 1, 1), order=1)                               # give the thin depth axis room
 gz, gy, gx = np.gradient(cube)
@@ -6067,14 +6045,6 @@ scene.close()</div>
 <div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
 </div>
 <div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_7146/1583804747.py:2: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
-  cube = np.asarray(Dataset.read_file(str(DATA / 'soilgrids_soc.tif')).read_array(), dtype=float)  # (6 depths, ny, nx)
-</pre>
-</div>
-</div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedImage jp-OutputArea-output" tabindex="0">

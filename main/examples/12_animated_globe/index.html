@@ -6185,7 +6185,7 @@ B = third — so hue reads as <em>how the season moved</em> and brightness as ho
 <span class="sd">    """</span>
     <span class="n">bands</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">months</span><span class="p">:</span>
-        <span class="n">band</span> <span class="o">=</span> <span class="n">tavg</span><span class="p">[</span><span class="n">m</span><span class="p">]</span><span class="o">.</span><span class="n">read_array</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s1">'float32'</span><span class="p">)</span>
+        <span class="n">band</span> <span class="o">=</span> <span class="n">tavg</span><span class="p">[</span><span class="n">m</span><span class="p">]</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">read_array</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s1">'float32'</span><span class="p">)</span>
         <span class="n">bands</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">band</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">band</span> <span class="o">&gt;</span> <span class="o">-</span><span class="mf">1e30</span><span class="p">),</span> <span class="n">band</span><span class="p">,</span> <span class="n">NODATA</span><span class="p">))</span>
     <span class="k">return</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">from_array</span><span class="p">(</span>
         <span class="n">arr</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span><span class="n">bands</span><span class="p">),</span>
@@ -6223,7 +6223,7 @@ def seasonal_composite(months):
     """
     bands = []
     for m in months:
-        band = tavg[m].read_array(band=0).astype('float32')
+        band = tavg[m].io.read_array(band=0).astype('float32')
         bands.append(np.where(np.isfinite(band) &amp; (band &gt; -1e30), band, NODATA))
     return Dataset.from_array(
         arr=np.stack(bands),
@@ -6251,14 +6251,6 @@ gif
 <div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
 </div>
 <div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_3567/3417289336.py:19: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
-  band = tavg[m].read_array(band=0).astype('float32')
-</pre>
-</div>
-</div>
 <div class="jp-OutputArea-child jp-OutputArea-executeResult">
 <div class="jp-OutputPrompt jp-OutputArea-prompt">Out[4]:</div>
 <div class="jp-RenderedText jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/plain" tabindex="0">
@@ -6291,7 +6283,7 @@ flat colour while only the title changes.</p>
 <tr>
 <td>the grid is on a <strong>0–360</strong> longitude frame</td>
 <td>data sits off the visible hemisphere; you see only the <code>ocean</code> fill</td>
-<td><code>Dataset.wrap_longitude()</code></td>
+<td><code>Dataset.spatial.wrap_longitude()</code></td>
 </tr>
 <tr>
 <td>the array's sentinel <strong>does not match</strong> the declared nodata</td>
@@ -6376,7 +6368,7 @@ bounds: (-1.0, -89.0, 359.0, 89.0)
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p><code>Dataset.wrap_longitude()</code> rolls the columns into the −180/180 frame and moves the geotransform's origin with
+<p><code>Dataset.spatial.wrap_longitude()</code> rolls the columns into the −180/180 frame and moves the geotransform's origin with
 them. It is a pure column roll — no resampling, so no pixel values change — and for a file-backed source it is
 lazy, costing nothing until the data is read.</p>
 </div>
@@ -6401,10 +6393,10 @@ lazy, costing nothing until the data is read.</p>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">sst</span> <span class="o">=</span> <span class="n">raw</span><span class="o">.</span><span class="n">wrap_longitude</span><span class="p">()</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">sst</span> <span class="o">=</span> <span class="n">raw</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">wrap_longitude</span><span class="p">()</span>
 <span class="nb">print</span><span class="p">(</span><span class="s1">'bounds after wrap_longitude:'</span><span class="p">,</span> <span class="n">sst</span><span class="o">.</span><span class="n">bounds</span><span class="o">.</span><span class="n">geometry</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">bounds</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-6">sst = raw.wrap_longitude()
+<div class="clipboard-copy-txt" id="cell-6">sst = raw.spatial.wrap_longitude()
 print('bounds after wrap_longitude:', sst.bounds.geometry.iloc[0].bounds)</div>
 </div>
 </div>
@@ -6414,14 +6406,6 @@ print('bounds after wrap_longitude:', sst.bounds.geometry.iloc[0].bounds)</div>
 <div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
 </div>
 <div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_3567/212269912.py:1: DeprecationWarning: `ds.wrap_longitude` is deprecated and will be removed in a future release; use `ds.spatial.wrap_longitude`.
-  sst = raw.wrap_longitude()
-</pre>
-</div>
-</div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
@@ -6468,7 +6452,7 @@ values (−2 … 35 °C) collapse into the top sliver of the ramp. The result is
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">NODATA_SST</span> <span class="o">=</span> <span class="o">-</span><span class="mf">9999.0</span>
 <span class="n">ref</span> <span class="o">=</span> <span class="n">GeoReference</span><span class="p">(</span><span class="n">geo</span><span class="o">=</span><span class="n">sst</span><span class="o">.</span><span class="n">geotransform</span><span class="p">,</span> <span class="n">epsg</span><span class="o">=</span><span class="n">sst</span><span class="o">.</span><span class="n">epsg</span><span class="p">)</span>
 
-<span class="n">arrays</span> <span class="o">=</span> <span class="p">[</span><span class="n">sst</span><span class="o">.</span><span class="n">read_array</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="n">i</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s1">'float32'</span><span class="p">)</span>
+<span class="n">arrays</span> <span class="o">=</span> <span class="p">[</span><span class="n">sst</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">read_array</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="n">i</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s1">'float32'</span><span class="p">)</span>
           <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">sst</span><span class="o">.</span><span class="n">band_count</span> <span class="o">-</span> <span class="mi">12</span><span class="p">,</span> <span class="n">sst</span><span class="o">.</span><span class="n">band_count</span><span class="p">)]</span>   <span class="c1"># the last 12 months</span>
 <span class="n">sst_stack</span> <span class="o">=</span> <span class="p">[</span><span class="n">Dataset</span><span class="o">.</span><span class="n">from_array</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nan_to_num</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">nan</span><span class="o">=</span><span class="n">NODATA_SST</span><span class="p">),</span> <span class="n">geo_ref</span><span class="o">=</span><span class="n">ref</span><span class="p">,</span>
                                 <span class="n">no_data_value</span><span class="o">=</span><span class="n">NODATA_SST</span><span class="p">)</span>
@@ -6481,7 +6465,7 @@ values (−2 … 35 °C) collapse into the top sliver of the ramp. The result is
 <div class="clipboard-copy-txt" id="cell-7">NODATA_SST = -9999.0
 ref = GeoReference(geo=sst.geotransform, epsg=sst.epsg)
 
-arrays = [sst.read_array(band=i).astype('float32')
+arrays = [sst.io.read_array(band=i).astype('float32')
           for i in range(sst.band_count - 12, sst.band_count)]   # the last 12 months
 sst_stack = [Dataset.from_array(np.nan_to_num(a, nan=NODATA_SST), geo_ref=ref,
                                 no_data_value=NODATA_SST)
@@ -6502,14 +6486,6 @@ print(f'{len(sst_stack)} monthly grids | real SST range {SST_MIN} to {SST_MAX} d
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
 <pre>12 monthly grids | real SST range -2.0 to 35.0 degC
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="application/vnd.jupyter.stderr" tabindex="0">
-<pre>/tmp/ipykernel_3567/223508712.py:4: DeprecationWarning: `ds.read_array` is deprecated and will be removed in a future release; use `ds.io.read_array`.
-  arrays = [sst.read_array(band=i).astype('float32')
 </pre>
 </div>
 </div>
@@ -6669,7 +6645,7 @@ the frames, not the file size.</p>
 <li><strong>Cost.</strong> Each frame is a full reproject + frame, so animations are heavier than a single map — keep the frame count and figure size modest. A composite costs more again: the frozen stretch is derived by warping and measuring a sample of the stack (capped) before a single frame is drawn, so those frames are reprojected twice in all.</li>
 <li><strong>Colorbar.</strong> <code>colorbar=True</code> adds a single static colorbar (drawn once, not per frame); pass <code>cbar_label</code> for its label. If <code>vmin</code>/<code>vmax</code> are omitted they are computed from the stack so the colours and the bar stay stable across frames.</li>
 <li><strong>Composites.</strong> <code>kind='rgb_composite'</code> / <code>'hsv_composite'</code> animate a stack of <em>multiband</em> rasters. The 2–98 % stretch is frozen once over the stack so brightness changes you see are real ones; <code>limits=[(lo, hi), ...]</code> overrides it, and <code>colorbar=True</code> is refused because an RGB image has no single colour scale.</li>
-<li><strong>Global NetCDFs.</strong> Check <code>bounds</code> before plotting: a 0/360 longitude frame needs <code>Dataset.wrap_longitude()</code> first, and a nodata sentinel left inside the colour scale flattens the globe. Both are shown in section 4.</li>
+<li><strong>Global NetCDFs.</strong> Check <code>bounds</code> before plotting: a 0/360 longitude frame needs <code>Dataset.spatial.wrap_longitude()</code> first, and a nodata sentinel left inside the colour scale flattens the globe. Both are shown in section 4.</li>
 </ul>
 </div>
 </div>
