@@ -1014,7 +1014,7 @@ class DashboardMixin(_MixinBase):
             pathlib.Path: the file written, matching the tier's ``save``/``save_animation`` (#248).
 
         Examples:
-            - Export an offline, self-contained dashboard page:
+            - Export a dashboard page that needs no server:
                 ```python
                 >>> from pyramids.dataset import Dataset                       # doctest: +SKIP
                 >>> from digitalearth.interactive import InteractiveMap        # doctest: +SKIP

@@ -710,9 +710,9 @@ class VectorMixin(_MixinBase):
         """Reproject ``features`` to the display CRS through pyramids and return the GeoDataFrame.
 
         Args:
-            features: A pyramids `FeatureCollection` or a plain `GeoDataFrame`, in any CRS. A frame that
+            features: A pyramids `FeatureCollection` or a plain `GeoDataFrame`, in any CRS. A plain frame that
                 declares no CRS cannot be placed, so it is taken to be in the display CRS and a warning is
-                logged.
+                logged. A `FeatureCollection` that declares none is refused by the reprojection.
             method: The calling builder's name, quoted in :meth:`_require_vector`'s error. The drawers that
                 reach this choke point pass the layer's kind, so a raster that was never build-guarded
                 (``lines``/``hexbin``/``kde``/``graph`` record their source and open it here) is still turned
@@ -738,8 +738,8 @@ class VectorMixin(_MixinBase):
             from loguru import logger
 
             logger.warning(
-                f"{method}: the GeoDataFrame declares no CRS, so its coordinates are taken to be "
-                f"EPSG:{self.crs} already; call set_crs() on it if they are not"
+                f"{method}: the GeoDataFrame declares no CRS, so its coordinates are taken to be in the "
+                f"map's own CRS, {self.crs}; call set_crs() on it if they are not"
             )
             return features
         if self._needs_reproject(features):
