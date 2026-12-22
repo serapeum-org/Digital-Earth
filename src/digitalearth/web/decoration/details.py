@@ -137,19 +137,19 @@ class DetailField:
 
         Returns:
             The text, not yet escaped; empty for a missing value, and for a link or image whose address is not
-            `http` or `https`.
+            `http` or `https`. A value that is not the number or date the field expects, such as `"n/a"`, is shown
+            as it is.
         """
         if is_null(value):
             return ""
         if self.kind in {"image", "link"}:
             address = str(value).strip()
             return address if urlsplit(address).scheme in _SAFE_SCHEMES else ""
-        if self.kind == "number":
-            text = self._number(value)
-        elif self.kind == "date":
-            text = self._date(value)
-        else:
-            text = str(value)
+        write = {"number": self._number, "date": self._date}.get(self.kind, str)
+        try:
+            text = write(value)
+        except (TypeError, ValueError):
+            return str(value)
         return f"{self.prefix}{text}{self.suffix}" if text else ""
 
     def _number(self, value: Any) -> str:

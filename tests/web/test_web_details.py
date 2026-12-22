@@ -57,6 +57,9 @@ class TestDetailField:
             (DetailField("v", kind="number", suffix=" m"), math.nan, ""),
             (DetailField("v", kind="number", suffix=" m"), math.inf, ""),
             (DetailField("v", suffix=" m"), None, ""),
+            (DetailField("v", kind="number", suffix=" m"), "n/a", "n/a"),
+            (DetailField("v", kind="number", digits=1), "7.25", "7.2"),
+            (DetailField("v", kind="date"), "unknown", "unknown"),
             (DetailField("v", kind="date"), "2026-01-31", "2026-01-31"),
             (
                 DetailField("v", kind="date"),
@@ -220,6 +223,21 @@ class TestOnAMapLibreLayer:
         web_map = WebMap().points(cities, name="c").popup("name").remove_layer("c")
         web_map.points(cities, name="c").popup("name")
         assert len(_calls(web_map, "addPopup")) == 1
+
+    def test_new_data_without_a_shown_column_is_refused(self, cities):
+        """At the call that brings it, and not at the next change to the layer."""
+        web_map = WebMap().points(cities, name="c")
+        web_map.popup(DetailField("pop", kind="number"))
+        poorer = cities.drop(columns="pop")
+        with pytest.raises(KeyError, match="'c'.*'pop'"):
+            web_map.set_data("c", poorer)
+        assert _served(web_map.restyle("c", circle_opacity=0.5))[0]["de:click:0"]
+
+    def test_new_data_with_the_shown_column_is_taken(self, cities):
+        """Only the columns the popup reads are needed."""
+        web_map = WebMap().points(cities, name="c")
+        web_map.popup(DetailField("pop", kind="number"))
+        assert web_map.set_data("c", cities[["pop", "geometry"]]) is web_map
 
     def test_an_unknown_column_is_refused(self, cities):
         """A format needs the column's values, so a typo is named at the call."""

@@ -2423,7 +2423,8 @@ class WebMapBase:
             This map (chainable).
 
         Raises:
-            KeyError: if no layer has that id, naming the ids that do.
+            KeyError: if no layer has that id, naming the ids that do; or if the data lacks a column that the
+                layer's popup or tooltip formats.
             ValueError: if the layer draws from no data source (a graticule, a tile basemap), so there is no
                 source to replace.
 
@@ -2447,11 +2448,39 @@ class WebMapBase:
                 f"layer {layer_id!r} draws from no data source, so there is nothing to replace; set_data "
                 f"applies to a data layer such as points / polygons / field"
             )
+        self._require_shown_columns(layer, data)
         self._sources[layer.source_id] = DataRef.of(
             data, name=f"{self._objects_ns}:{layer.source_id}"
         )
         self._change(self._figure_with(self._layer_tree))
         return self
+
+    @staticmethod
+    def _require_shown_columns(layer: LayerSpec, data: Any) -> None:
+        """Refuse new data without a column the layer's popup or tooltip has to work out.
+
+        Asked before the data is taken: the text is written when the layer is next drawn, which may be many calls on.
+
+        Args:
+            layer: The layer's description.
+            data: The features, or a path or URL to them.
+
+        Raises:
+            KeyError: when a column is missing, naming the layer and the column.
+        """
+        from digitalearth.web.decoration.details import recorded_details
+
+        shown = recorded_details(layer).values()
+        if not shown:
+            return
+        held = data if hasattr(data, "columns") else DataRef.of(data).open()
+        columns = [str(column) for column in getattr(held, "columns", ())]
+        for name in (name for details in shown for name in details.names):
+            if name not in columns:
+                raise KeyError(
+                    f"WebMap.set_data(): layer {layer.id!r} shows {name!r} in its popup or tooltip, and the new data "
+                    f"has no such column; it has {columns}"
+                )
 
     def colorbar(
         self,
