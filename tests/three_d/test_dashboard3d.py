@@ -201,6 +201,22 @@ class TestExaggeration:
         page.move(page.keys("exaggeration")[0], 3)
         assert camera.parallel_scale == pytest.approx(0.5)
 
+    def test_the_camera_is_put_back_when_setting_the_scale_fails(self, scene):
+        """An error partway through a move still leaves the camera where the viewer had it."""
+        from digitalearth.three_d.app.serve import _camera_kept
+
+        camera = scene.plotter.camera
+        camera.position = (4.0, 4.5, 10.0)
+
+        def _fail():
+            with _camera_kept(camera):
+                camera.position = (0.0, 0.0, 1.0)
+                raise RuntimeError("render failed")
+
+        with pytest.raises(RuntimeError, match="render failed"):
+            _fail()
+        assert tuple(camera.position) == pytest.approx((4.0, 4.5, 10.0))
+
 
 class TestTime:
     """The `"time"` control: a slider that steps `frames` through `update`."""

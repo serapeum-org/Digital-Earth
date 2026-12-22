@@ -64,9 +64,11 @@ def _camera_kept(camera: Any) -> Iterator[None]:
             "parallel_scale",
         )
     }
-    yield
-    for name, value in kept.items():
-        setattr(camera, name, value)
+    try:
+        yield
+    finally:
+        for name, value in kept.items():
+            setattr(camera, name, value)
 
 
 @dataclass
