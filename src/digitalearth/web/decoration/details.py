@@ -145,7 +145,10 @@ class DetailField:
             return ""
         if self.kind in {"image", "link"}:
             address = str(value).strip()
-            return address if urlsplit(address).scheme in _SAFE_SCHEMES else ""
+            try:
+                return address if urlsplit(address).scheme in _SAFE_SCHEMES else ""
+            except ValueError:  # not an address at all, such as "http://[x"
+                return ""
         write = {"number": self._number, "date": self._date}.get(self.kind, str)
         try:
             text = write(value)
@@ -177,11 +180,14 @@ class DetailField:
             value: A date, a timestamp, or text pandas reads as one.
 
         Returns:
-            `2026-01-31`, or `2026-01-31 14:30` when the time is not midnight.
+            `2026-01-31`, or `2026-01-31 14:30` when the time is not midnight; empty for text that says there is no
+            date, such as `""`.
         """
         import pandas as pd
 
         stamp = pd.Timestamp(value)
+        if pd.isna(stamp):
+            return ""
         midnight = stamp == stamp.normalize()
         return str(stamp.strftime("%Y-%m-%d" if midnight else "%Y-%m-%d %H:%M"))
 

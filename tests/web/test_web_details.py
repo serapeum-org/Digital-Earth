@@ -60,6 +60,9 @@ class TestDetailField:
             (DetailField("v", kind="number", suffix=" m"), "n/a", "n/a"),
             (DetailField("v", kind="number", digits=1), "7.25", "7.2"),
             (DetailField("v", kind="date"), "unknown", "unknown"),
+            (DetailField("v", kind="date", prefix="on "), "", ""),
+            (DetailField("v", kind="date"), "nan", ""),
+            (DetailField("v", kind="link"), "http://[bad", ""),
             (DetailField("v", kind="date"), "2026-01-31", "2026-01-31"),
             (
                 DetailField("v", kind="date"),
@@ -247,6 +250,13 @@ class TestOnAMapLibreLayer:
         web_map = WebMap().points(cities, name="c")
         web_map.popup(DetailField("pop", kind="number"))
         assert web_map.set_data("c", cities[["pop", "geometry"]]) is web_map
+
+    def test_a_popup_on_the_bubbles_leaves_the_loose_points_theirs(self, cities):
+        """A cluster is one description and two layers a viewer can click."""
+        web_map = WebMap().cluster(cities).popup(DetailField("pop", kind="number"))
+        web_map.popup(layer=web_map.layer_ids[-1])
+        assert len(_calls(web_map, "addPopup")) == 2
+        assert _served(web_map)[0]["de:click:0"] == "1,234,567"
 
     def test_an_unknown_column_is_refused(self, cities):
         """A format needs the column's values, so a typo is named at the call."""

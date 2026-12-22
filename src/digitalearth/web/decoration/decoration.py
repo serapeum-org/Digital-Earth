@@ -1537,8 +1537,7 @@ class DecorationMixin(_MixinBase):
 
         Returns:
             One `(lng, lat, text)` per feature, the text HTML-escaped, captured at call time so the queued closure
-            holds plain
-            values rather than the frame.
+            holds plain values rather than the frame.
 
         Raises:
             KeyError: when `popup` names a column absent from `points`, reported at the call with the available
@@ -2846,7 +2845,9 @@ class DecorationMixin(_MixinBase):
             details: What is shown.
         """
         owner = self._owner_of(layer_id)
-        if owner is None:
+        if owner is None or self._is_bubble(layer_id):
+            # A bubble shows its count, which the browser works out. The record is the loose points', drawn under the
+            # same description.
             return
         layer = self._layer_tree.get(owner)
         held = dict(layer.symbology.props.get("details") or {})
