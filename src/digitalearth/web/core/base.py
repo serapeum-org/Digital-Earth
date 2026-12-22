@@ -447,7 +447,7 @@ def _layer_id_of(layer: Any) -> str | None:
 #: so a larger one still shows the whole extent.
 _DECK_VIEWPORT: tuple[int, int] = (600, 400)
 
-#: The closest zoom a fitted view may ask for, which is MapLibre's own default ``maxZoom``.
+#: The closest zoom a fitted view may ask for, which is MapLibre's own default `maxZoom`.
 _MAX_FIT_ZOOM = 22.0
 
 #: The latitude Web Mercator stops at; beyond it the projection runs off to infinity.
@@ -455,15 +455,15 @@ _MERCATOR_MAX_LAT = 85.051129
 
 
 def _fitted_view(bounds: Any, padding: Any) -> dict[str, float]:
-    """Return the deck.gl view that frames ``bounds`` in :data:`_DECK_VIEWPORT`.
+    """Return the deck.gl view that frames `bounds` in :data:`_DECK_VIEWPORT`.
 
     Args:
-        bounds: ``(west, south, east, north)`` in lon/lat. ``west > east`` crosses the antimeridian.
-        padding: Pixels to leave free, as ``fitBounds`` takes them: one number for every edge, or a mapping
-            of ``top``/``bottom``/``left``/``right``.
+        bounds: `(west, south, east, north)` in lon/lat. `west > east` crosses the antimeridian.
+        padding: Pixels to leave free, as `fitBounds` takes them: one number for every edge, or a mapping
+            of `top`/`bottom`/`left`/`right`.
 
     Returns:
-        The ``longitude``, ``latitude`` and ``zoom`` to open at. Unequal edges shrink the box but do not shift
+        The `longitude`, `latitude` and `zoom` to open at. Unequal edges shrink the box but do not shift
         its centre.
     """
     west, south, east, north = bounds
@@ -3945,15 +3945,15 @@ class WebMapBase:
 
         Only deck.gl layers travel. MapLibre draws the others (points, fills, rasters, terrain, markers,
         coastlines, …) and a deck.gl spec has nowhere to put them, so each visible one is named in a logged
-        warning, and a map made only of those gives an empty ``layers`` list. Controls, panels, popups, sky and
-        light, a globe projection and animations stay behind too, without a warning: a ``trips`` layer is held at
+        warning, and a map made only of those gives an empty `layers` list. Controls, panels, popups, sky and
+        light, a globe projection and animations stay behind too, without a warning: a `trips` layer is held at
         time 0, before its trails show.
 
         Returns:
-            A dict with three keys. ``initialViewState`` is the centre and zoom the map was given, or else a view
-            framing its data in 600 by 400 pixels, so a smaller host may crop the edges. ``layers`` holds the
-            deck.gl layers, bottom first; the layer dicts are copies, while their ``data`` is shared with the map.
-            ``mapStyle`` is the basemap style, a URL or a style ``dict``.
+            A dict with three keys. `initialViewState` is the centre and zoom the map was given, or else a view
+            framing its data in 600 by 400 pixels, so a smaller host may crop the edges. `layers` holds the
+            deck.gl layers, bottom first; the layer dicts are copies, while their `data` is shared with the map.
+            `mapStyle` is the basemap style, a URL or a style `dict`.
 
         Examples:
             - The view and style of a map with no deck.gl layers yet:
@@ -4021,11 +4021,11 @@ class WebMapBase:
         return [], [entry.layer_id] if shown(built) else []
 
     def _deck_view(self) -> dict[str, float]:
-        """Return the deck.gl ``initialViewState`` this map opens at.
+        """Return the deck.gl `initialViewState` this map opens at.
 
         Returns:
-            The ``longitude``, ``latitude`` and ``zoom``, fitted to the data when the map would be, plus
-            ``pitch`` and ``bearing`` when the map was given them.
+            The `longitude`, `latitude` and `zoom`, fitted to the data when the map would be, plus
+            `pitch` and `bearing` when the map was given them.
         """
         options = self._map_options()
         framing = self._map_view()

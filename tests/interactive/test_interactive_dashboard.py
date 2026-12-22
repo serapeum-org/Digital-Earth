@@ -295,12 +295,12 @@ class TestCrossTierPane:
 
 
 class TestDeckglPane:
-    """``deckgl_pane`` — embed the web tier's deck.gl layers, from a map or a ready-made spec."""
+    """`deckgl_pane` — embed the web tier's deck.gl layers, from a map or a ready-made spec."""
 
     STYLE = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
 
     def test_builds_the_spec_from_a_web_map(self, m):
-        """Anything with ``to_deck_spec()`` is asked for its spec, and pane options are forwarded."""
+        """Anything with `to_deck_spec()` is asked for its spec, and pane options are forwarded."""
 
         class _FakeWebMap:
             def to_deck_spec(self):
@@ -346,7 +346,7 @@ class TestDeckglPane:
         assert all(warning in str(message) for message in messages)
 
     def test_a_spec_without_a_style_or_controller_gets_both(self, m):
-        """Panel's front end needs a ``mapStyle`` key, and the view should pan and zoom."""
+        """Panel's front end needs a `mapStyle` key, and the view should pan and zoom."""
         assert m.deckgl_pane({}).object == {
             "mapStyle": None,
             "controller": True,

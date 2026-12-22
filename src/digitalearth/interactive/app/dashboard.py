@@ -1,12 +1,12 @@
 """DashboardMixin — Panel dashboards for :class:`~digitalearth.interactive.map.InteractiveMap`.
 
-Owns ``dashboard`` / ``serve`` / ``save_app`` (DI.4) and the cross-tier / pane helpers that compose extra
-content beside the map: ``cross_tier_pane`` (a 3-D ``Scene3D``, DI.4c), ``deckgl_pane`` (the deck.gl layers
-of a ``WebMap``), ``matplotlib_pane`` (a static ``Map``), ``plotly_pane``, and the generic ``pane``; plus the
-dashboard controls ``indicator`` (KPI panes),
-``perspective`` (a pivot over the attribute table), ``explorer`` (an hvPlot EDA GUI),
-``reactive_frame`` (a widget-driven pandas pipeline), and ``notify`` /
-``loading_indicator`` (notifications & loading state) — #683. The layer-control / attribute-table / URL-share
+Owns `dashboard` / `serve` / `save_app` (DI.4) and the cross-tier / pane helpers that compose extra
+content beside the map: `cross_tier_pane` (a 3-D `Scene3D`, DI.4c), `deckgl_pane` (the deck.gl layers
+of a `WebMap`), `matplotlib_pane` (a static `Map`), `plotly_pane`, and the generic `pane`; plus the
+dashboard controls `indicator` (KPI panes),
+`perspective` (a pivot over the attribute table), `explorer` (an hvPlot EDA GUI),
+`reactive_frame` (a widget-driven pandas pipeline), and `notify` /
+`loading_indicator` (notifications & loading state) — #683. The layer-control / attribute-table / URL-share
 growth is DI.13.
 
 Panel wraps the rendered HoloViews map plus reactive widgets into an app that serves live
@@ -344,8 +344,8 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
 def _panel_deck_spec(spec: dict[str, Any], *, keyed: bool) -> dict[str, Any]:
     """Return a copy of a deck.gl spec that Panel's front end can draw.
 
-    Panel is stricter than deck.gl in three ways. It draws nothing at all when ``mapStyle`` is missing or is a
-    style ``dict``, and sends every URL that is not CARTO's to Mapbox. It adds pan and zoom only over a CARTO
+    Panel is stricter than deck.gl in three ways. It draws nothing at all when `mapStyle` is missing or is a
+    style `dict`, and sends every URL that is not CARTO's to Mapbox. It adds pan and zoom only over a CARTO
     basemap. And it turns a list of rows into columns, which fails for rows of uneven length (paths, polygons);
     it leaves a tuple alone, and both arrive as the same JSON array.
 
@@ -1062,26 +1062,26 @@ class DashboardMixin(_MixinBase):
         return pn.pane.VTK(render_window, **kwargs)
 
     def deckgl_pane(self, web_map: Any, **kwargs: Any) -> Any:
-        """Embed the deck.gl layers of a ``WebMap`` as a Panel pane beside this map.
+        """Embed the deck.gl layers of a `WebMap` as a Panel pane beside this map.
 
         The cross-tier counterpart of :meth:`cross_tier_pane` for the **web** tier. It shows what
         :meth:`~digitalearth.web.core.base.WebMapBase.to_deck_spec` returns: the map's deck.gl layers over its
         basemap, but not the layers MapLibre draws, which are named in a logged warning.
 
-        Panel can draw a CARTO basemap (``"dark"``, ``"light"``, ``"positron"``, ``"voyager"``). Any other style URL
-        needs a ``mapbox_api_key``, since Panel hands it to Mapbox GL. Without a key such a URL is left out with a
-        logged warning, as a style ``dict`` always is, and the layers are drawn on their own.
+        Panel can draw a CARTO basemap (`"dark"`, `"light"`, `"positron"`, `"voyager"`). Any other style URL
+        needs a `mapbox_api_key`, since Panel hands it to Mapbox GL. Without a key such a URL is left out with a
+        logged warning, as a style `dict` always is, and the layers are drawn on their own.
 
         Args:
-            web_map: A ``digitalearth.web.WebMap``, or a deck.gl JSON spec as a ``dict``.
-            **kwargs: Forwarded to ``panel.pane.DeckGL`` (e.g. ``height``, ``tooltips``, ``mapbox_api_key``).
+            web_map: A `digitalearth.web.WebMap`, or a deck.gl JSON spec as a `dict`.
+            **kwargs: Forwarded to `panel.pane.DeckGL` (e.g. `height`, `tooltips`, `mapbox_api_key`).
 
         Returns:
-            A ``panel.pane.DeckGL`` rendering the layers.
+            A `panel.pane.DeckGL` rendering the layers.
 
         Raises:
-            ImportError: when the ``interactive`` extra is not installed.
-            TypeError: when ``web_map`` is neither a web map nor a spec.
+            ImportError: when the `interactive` extra is not installed.
+            TypeError: when `web_map` is neither a web map nor a spec.
 
         Examples:
             - Embed a ready-made spec:
@@ -1099,7 +1099,7 @@ class DashboardMixin(_MixinBase):
                 (300, 'city')
 
                 ```
-            - Embed a web map (needs the ``web`` extra as well):
+            - Embed a web map (needs the `web` extra as well):
                 ```python
                 >>> from digitalearth.interactive import InteractiveMap     # doctest: +SKIP
                 >>> from digitalearth.web import WebMap                     # doctest: +SKIP
@@ -1110,8 +1110,8 @@ class DashboardMixin(_MixinBase):
                 ```
 
         See Also:
-            cross_tier_pane: the same for a 3-D ``Scene3D``.
-            matplotlib_pane: the same for a static ``Map``.
+            cross_tier_pane: the same for a 3-D `Scene3D`.
+            matplotlib_pane: the same for a static `Map`.
         """
         pn = _require_panel()
         build = getattr(web_map, "to_deck_spec", None)
