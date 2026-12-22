@@ -110,7 +110,8 @@ class SelectionMixin(_MixinBase):
 
         Args:
             callback: Called with what was found each time it changes, as a dictionary with `layer`, `x`, `y`, `height`
-                and, where there is one, `value`, plus the feature's columns. It is empty over the background.
+                and, where there are any, `value` and `properties`, which holds the feature's columns. It is empty over
+                the background.
             fields: The columns of a feature to show. `None` shows them all, and an empty list none.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_text`, such as `font_size` and `position`.
 
@@ -129,7 +130,9 @@ class SelectionMixin(_MixinBase):
             if found == last[0]:
                 return
             last[0] = found
-            text = "\n".join(f"{key}: {_shown(value)}" for key, value in found.items())
+            lines = {**found, **found.get("properties", {})}
+            lines.pop("properties", None)
+            text = "\n".join(f"{key}: {_shown(value)}" for key, value in lines.items())
             self.plotter.add_text(text, name=_HOVER, **style)
             if callback is not None:
                 callback(found)
@@ -162,7 +165,7 @@ class SelectionMixin(_MixinBase):
 
         Returns:
             The `layer`, the place as `x`, `y` and `height` (metres), the `value` the layer is coloured by, and the
-            feature's columns. Empty over the background.
+            feature's columns as `properties`. Empty over the background.
         """
         import pyvista as pv
 
@@ -190,7 +193,9 @@ class SelectionMixin(_MixinBase):
                     found["value"] = held[name][index].item()
                 if FEATURE in held:
                     row = int(held[FEATURE][index])
-                    found |= self._columns(layer_id, row, fields)
+                    columns = self._columns(layer_id, row, fields)
+                    if columns:
+                        found["properties"] = columns
         return found
 
     def _columns(

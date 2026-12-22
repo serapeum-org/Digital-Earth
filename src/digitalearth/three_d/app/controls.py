@@ -345,6 +345,8 @@ class OpacityControl(DashboardControl):
         """Join a page."""
         super().__init__(page)
         self.layer_id = layer_id
+        #: What the viewer changed, which a redrawn frame must not undo.
+        self._chosen: dict[str, Any] = {}
 
     def build(self) -> None:
         """Add the sliders, which open on what the volume shows now, and the choice of colours."""
@@ -378,7 +380,7 @@ class OpacityControl(DashboardControl):
         self.page.watch(
             colours,
             str(now),
-            lambda cmap: self.scene.restyle_volume(self.layer_id, cmap=cmap),
+            lambda cmap: self._restyle(cmap=cmap),
         )
         vuetify3.VSelect(
             v_model=(colours,),
@@ -397,7 +399,21 @@ class OpacityControl(DashboardControl):
         """
         solid = [float(self.page.value(key)) for key in self._keys]
         curve = OpacityCurve(tuple(zip(self._values, solid, strict=True)))
-        self.scene.restyle_volume(self.layer_id, opacity=curve)
+        self._restyle(opacity=curve)
+
+    def _restyle(self, **chosen: Any) -> None:
+        """Change the volume because the viewer asked, and remember it.
+
+        Args:
+            **chosen: The `opacity` or the `cmap`.
+        """
+        self._chosen |= chosen
+        self.sync()
+
+    def sync(self) -> None:
+        """Give a volume that was drawn again what the viewer chose for the one before."""
+        if self._chosen and self.scene.actor_of(self.layer_id) is not None:
+            self.scene.restyle_volume(self.layer_id, **self._chosen)
 
 
 class PlayableControl(DashboardControl):
@@ -460,7 +476,8 @@ class PlayableControl(DashboardControl):
                 variant="plain",
                 style="max-width: 80px;",
             )
-        # Nobody is left to pause it once the last viewer closes the page.
+        # Playing stops when a viewer leaves, or it could go on with nobody there to pause it. Another viewer can start
+        # it again.
         self.page.controller.on_client_exited.add(self._leave)
 
     def _play(self, playing: bool) -> None:

@@ -563,3 +563,21 @@ class TestOpacity:
         """There would be nothing to change."""
         with pytest.raises(ValueError, match="needs a volume"):
             scene.dashboard(controls=["opacity"])
+
+    def test_playing_keeps_what_the_viewer_chose(self, scene, launched):
+        """A frame that draws the volume again does not undo it."""
+
+        def _draw(drawn, frame):
+            if "v" in drawn.layer_ids:
+                drawn.remove_layer("v")
+            drawn.volume(np.arange(125.0).reshape(5, 5, 5), name="v", opacity="linear")
+
+        page = scene.dashboard(
+            controls=["opacity", "time"], frames=[0, 1], update=_draw
+        )
+        for key in page.keys("opacity")[:5]:
+            page.move(key, 0.0)
+        page.move(page.keys("opacity_cmap")[0], "magma")
+        page.move(page.keys("time")[0], 1)
+        assert scene.actor_of("v").mapper.lookup_table.values[:, -1].max() == 0
+        assert scene.get_layer("v").symbology.props["cmap"] == "magma"

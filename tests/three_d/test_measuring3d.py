@@ -6,6 +6,7 @@ import pytest
 from pyramids.dataset import Dataset, GeoReference
 from shapely.geometry import LineString, Point, Polygon
 
+from digitalearth.base.measure import Measurement
 from digitalearth.base.profile import Profile
 from digitalearth.three_d import Scene3D
 
@@ -208,8 +209,10 @@ class TestHoverAndSelect:
         towns.enable_hover(seen.append, fields=["crop"])
         move = towns.plotter.iren._mouse_move
         move(*self._pixel(towns, 500_700, 5_000_700))
-        assert seen[-1]["layer"] == "fields" and seen[-1]["crop"] == "oats"
-        assert seen[-1]["value"] == 2.0 and "v" not in seen[-1]
+        assert seen[-1]["layer"] == "fields" and seen[-1]["properties"] == {
+            "crop": "oats"
+        }
+        assert seen[-1]["value"] == 2.0
         move(*self._pixel(towns, 500_500, 5_000_100))
         assert seen[-1]["layer"] == "hill"
         assert seen[-1]["height"] == pytest.approx(_height(500_500), abs=2)
@@ -270,3 +273,22 @@ class TestPlainLayers:
             assert not len(scene.plotter.scalar_bars)
             mesh = scene.mesh_of("x")
             assert set(np.unique(mesh["feature"])) == {0, 1}
+
+
+def test_a_column_named_height_does_not_replace_the_height_of_the_place():
+    """What a feature says is kept apart from where the pointer is."""
+    square = gpd.GeoDataFrame(
+        {"height": [5000.0], "layer": ["roof"]}, geometry=[TestPlainLayers.SQUARES[0]]
+    )
+    with Scene3D(off_screen=True, window_size=(100, 100)) as scene:
+        scene.polygons(square, name="p")
+        scene.view("top").screenshot()
+        found = scene.what_is_at(50, 50)
+    assert (found["layer"], found["height"]) == ("p", 0.0)
+    assert found["properties"] == {"height": 5000.0, "layer": "roof"}
+
+
+def test_a_measurement_reads_well_near_a_round_number():
+    """Neither in powers of ten nor on a bearing of 360."""
+    nearly = Measurement((0, 0, 0), (0, 1, 0), 999.7, 0.0, 359.8)
+    assert str(nearly) == "0.9997 km, bearing 0°"
