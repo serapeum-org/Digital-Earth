@@ -1216,6 +1216,12 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "trips",
+        "lines",
+        "things moving along their paths, with a trail, at one moment — 3-D trips",
+        "data",
+    ),
+    (
         "columns",
         "points",
         "a column at each point, as tall as its value — 3-D columns",

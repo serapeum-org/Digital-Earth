@@ -28,7 +28,7 @@ method below is listed on `Scene3D` itself whichever class defines it:
 | 3-D fields              | `volume`, `isosurface`                          | `VolumeMixin`     |
 | Lines, blocks, sections | `contours`, `blocks`, `slices`, `curtain`          | `SectionMixin`    |
 | Vectors and extrusions  | `vectors`, `extruded_polygons`                  | `VectorMixin`     |
-| Paths and solids        | `trajectories`, `columns`, `tensors`            | `TrajectoryMixin`, `GlyphMixin` |
+| Paths and solids        | `trajectories`, `trips`, `columns`, `tensors`   | `TrajectoryMixin`, `GlyphMixin` |
 | Data on a sphere        | `globe`                                         | `GlobeMixin`      |
 | Decoration              | `set_title`, `text`, `axes`, `orientation_axes` | `DecorationMixin` |
 | Colour keys             | `colorbar`, `legend`                            | `GuideMixin`      |
@@ -81,6 +81,8 @@ its `figure_spec` taken — without a renderer, and `Scene3D.from_figure` draws 
         - vectors
         - extruded_polygons
         - trajectories
+        - trips
+        - set_time
         - columns
         - tensors
         - globe

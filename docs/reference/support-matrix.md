@@ -102,6 +102,7 @@ only what their extra adds:
 | `text` | ✓ | ✓ | ✓ | ✓ |
 | `tissot` | ✓ | — | ✓ | — |
 | `trajectories` | — | — | — | ✓ |
+| `trips` | — | — | — | ✓ |
 | `unstructured` | ✓ | — | ✓ | — |
 | `vector_tiles` | — | ✓ | — | — |
 | `vectors` | ✓ | — | ✓ | ✓ |

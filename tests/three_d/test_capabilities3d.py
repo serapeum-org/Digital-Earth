@@ -223,6 +223,10 @@ BUILDERS = {
     "blocks": lambda scene: scene.blocks(np.arange(8).reshape(2, 2, 2)),
     "slices": lambda scene: scene.slices(_cube()),
     "trajectories": lambda scene: scene.trajectories(_lines()),
+    "trips": lambda scene: scene.trips(
+        _lines().assign(t=[list(range(len(g.coords))) for g in _lines().geometry]),
+        timestamps="t",
+    ),
     "columns": lambda scene: scene.columns(_polygons(), height="value", radius=0.1),
     "tensors": lambda scene: scene.tensors(np.zeros((1, 3)), [np.eye(3)]),
     "curtain": lambda scene: scene.curtain([(0, 0), (9, 0)], _cube()[0], top=5),

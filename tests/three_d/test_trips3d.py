@@ -1,0 +1,101 @@
+"""Things moving along their paths: where they are at each moment, on a map, a terrain and a globe."""
+
+import geopandas as gpd
+import numpy as np
+import pytest
+from pyramids.dataset import Dataset, GeoReference
+from shapely.geometry import LineString
+
+from digitalearth.three_d import Scene3D
+
+
+def _trips(crs=32631, scale=1.0):
+    """Return a trip east over a minute and one north that starts half way through it."""
+    paths = [[(0, 500), (300, 500), (900, 500)], [(500, 0), (500, 900)]]
+    return gpd.GeoDataFrame(
+        {"t": [[0, 30, 60], [30, 90]]},
+        geometry=[LineString(np.array(path) * scale) for path in paths],
+        crs=crs,
+    )
+
+
+class TestTrips:
+    """`trips()` and `set_time()`."""
+
+    def test_a_trail_reaches_back_from_where_it_is(self):
+        """By time, not by distance: the second half of the first trip is twice as fast."""
+        with Scene3D() as scene:
+            scene.trips(_trips(), timestamps="t", trail_length=30, time=45, name="t")
+            first = scene.mesh_of("t").points[:, :2]
+            east = first[first[:, 1] == 500]
+            assert (east[:, 0].min(), east[:, 0].max()) == pytest.approx((150, 600))
+
+    def test_the_trail_fades(self):
+        """From full at the head to nothing at its end."""
+        with Scene3D() as scene:
+            scene.trips(
+                _trips().iloc[:1], timestamps="t", trail_length=30, time=30, name="t"
+            )
+            mesh = scene.mesh_of("t")
+            order = np.argsort(mesh.points[:, 0])
+            strength = mesh["strength"][order]
+            assert strength[0] == pytest.approx(0) and strength[-1] == pytest.approx(1)
+            assert (np.diff(strength) > 0).all()
+
+    def test_the_head_stops_at_the_end_and_the_trail_runs_out(self):
+        """After its last time, then the trip is gone, and another moment brings it back."""
+        one = _trips().iloc[:1]
+        with Scene3D() as scene:
+            scene.trips(one, timestamps="t", trail_length=30, time=60, name="t")
+            with_head = len(scene.plotter.actors)
+            scene.set_time(75)
+            assert len(scene.plotter.actors) == with_head - 1
+            assert scene.mesh_of("t").bounds[1] == 900
+            scene.set_time(500)
+            assert "t" in scene.layer_ids and scene.mesh_of("t").n_points == 1
+            scene.set_time(30)
+            assert scene.mesh_of("t").bounds[1] == 300
+
+    def test_it_follows_a_terrain(self):
+        """The trail between two far vertices lies on the relief between them."""
+        ramp = np.tile(np.arange(20.0) * 10, (20, 1)).astype("float32")
+        ground = Dataset.from_array(
+            ramp,
+            geo_ref=GeoReference(geo=(0.0, 50.0, 0.0, 1000.0, 0.0, -50.0), epsg=32631),
+        )
+        with Scene3D() as scene:
+            scene.terrain(ground)
+            scene.trips(
+                _trips().iloc[1:],
+                timestamps="t",
+                trail_length=60,
+                drape=True,
+                offset=0,
+                name="t",
+            )
+            assert np.allclose(
+                scene.mesh_of("t").points[:, 2], (500 - 25) / 5, atol=0.01
+            )
+
+    def test_it_follows_a_globe(self):
+        """On the sphere all the way."""
+        pytest.importorskip("geovista")
+        with Scene3D() as scene:
+            scene.globe_points([0.0], [0.0])
+            scene.trips(_trips(4326, 0.1), timestamps="t", trail_length=60, name="t")
+            radii = np.linalg.norm(scene.mesh_of("t").points, axis=1)
+            assert np.allclose(radii, 1.001, atol=1e-3)
+
+    def test_hiding_it_hides_the_marker(self):
+        """The marker is a second actor."""
+        with Scene3D() as scene:
+            scene.trips(_trips(), timestamps="t", name="t")
+            scene.set_visible("t", False)
+            assert not any(a.GetVisibility() for a in scene.plotter.actors.values())
+
+    @pytest.mark.parametrize("times, error", [("when", KeyError), ("name", ValueError)])
+    def test_what_is_refused(self, times, error):
+        """A column that is not there, or holds the wrong number of times."""
+        trips = _trips().assign(name=[[1.0], [2.0]])
+        with Scene3D() as scene, pytest.raises(error, match="trips"):
+            scene.trips(trips, timestamps=times)

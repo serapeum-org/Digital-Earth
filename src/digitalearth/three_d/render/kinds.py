@@ -196,6 +196,12 @@ _DECLARED: tuple[LayerKind3D, ...] = (
         ),
     ),
     LayerKind3D(
+        "trips",
+        "digitalearth.three_d.builders.trajectories:draw_trips",
+        Ground.EITHER,
+        unreduced="a trail is a line through a fixed number of places, however long the trip behind it is",
+    ),
+    LayerKind3D(
         "columns",
         "digitalearth.three_d.builders.glyphs:draw_columns",
         Ground.EITHER,

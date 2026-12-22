@@ -1,5 +1,6 @@
-"""TrajectoryMixin — paths through space drawn as tubes: boreholes, flight tracks, dives."""
+"""TrajectoryMixin — paths through space: boreholes and flight tracks as tubes, and things that move along a path."""
 
+from dataclasses import replace as with_fields
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
@@ -7,7 +8,11 @@ import numpy as np
 from digitalearth.base.spec import Encoding, LayerSpec
 from digitalearth.three_d.builders.vector import _line_parts, _polyline
 from digitalearth.three_d.core.layer import drawing_props
-from digitalearth.three_d.core.placement import vertical_unit_scale
+from digitalearth.three_d.core.placement import (
+    FlatPlacement,
+    placement_props,
+    vertical_unit_scale,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
@@ -18,10 +23,13 @@ __all__ = ["TrajectoryMixin"]
 
 #: How thick a tube is when no radius is given, as a share of the layer's extent.
 _RADIUS = 0.004
+#: How many places a trail is drawn through, so it follows the ground under it.
+_TRAIL_STEPS = 64
 
 
 class TrajectoryMixin(_MixinBase):
-    """Adds :meth:`trajectories` to a :class:`~digitalearth.three_d.scene3d.Scene3D`."""
+    """Adds :meth:`trajectories`, :meth:`trips` and :meth:`set_time` to a
+    :class:`~digitalearth.three_d.scene3d.Scene3D`."""
 
     def trajectories(
         self,
@@ -90,14 +98,125 @@ class TrajectoryMixin(_MixinBase):
         )
         return self
 
+    def trips(
+        self,
+        features: Any,
+        *,
+        timestamps: str = "timestamps",
+        trail_length: float = 180.0,
+        time: float | None = None,
+        size: float = 12.0,
+        width: float = 4.0,
+        color: Any = "#fd805d",
+        drape: bool | str = False,
+        offset: float | None = None,
+        name: Any = None,
+        visible: bool = True,
+        **kwargs: Any,
+    ) -> Self:
+        """Draw things moving along their paths, each with a fading trail behind it: vehicles, vessels, animals, storms.
 
-def _along(measured: Any, count: int, column: str) -> np.ndarray:
+        The layer shows one moment. :meth:`set_time` moves it to another, which is what to call for each frame of
+        :meth:`record` or of a dashboard's time slider.
+
+        Args:
+            features: Line features, one per trip.
+            timestamps: The column holding when each trip passed its vertices, one number per vertex, in rising order.
+            trail_length: How far back the trail reaches, in the units of the timestamps.
+            time: The moment to show. `None` is the last one any trip was under way.
+            size: Size of the marker at the head, in pixels.
+            width: Width of the trail, in pixels.
+            color: Colour of the marker and the trail.
+            drape: `True` to move along the last terrain or mesh added, or the id of the one to follow.
+            offset: How far above the ground to draw them: metres, or radii on a globe.
+            name: The layer's name; `None` numbers it by kind.
+            visible: Whether the layer is drawn when added.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh` for the trails.
+
+        Returns:
+            This scene.
+
+        Raises:
+            KeyError: when `timestamps` is not a column of the features.
+            ValueError: when a trip has a different number of times than vertices.
+
+        Examples:
+            - Half way along at half time:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import LineString
+                >>> from digitalearth.three_d import Scene3D
+                >>> bus = gpd.GeoDataFrame({"t": [[0, 60]]}, geometry=[LineString([(0, 0), (900, 0)])])
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.trips(bus, timestamps="t", trail_length=20, time=30, name="bus")
+                >>> [round(float(x)) for x in scene.mesh_of("bus").bounds[:2]]
+                [150, 450]
+                >>> scene.set_time(60).mesh_of("bus").bounds[1]
+                900.0
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            set_time: Move every trip to another moment.
+        """
+        self._add_described_layer(
+            kind="trips",
+            data=features,
+            name=name,
+            visible=visible,
+            timestamps=timestamps,
+            trail_length=float(trail_length),
+            time=None if time is None else float(time),
+            size=float(size),
+            width=float(width),
+            color=color,
+            **placement_props(drape, offset),
+            **kwargs,
+        )
+        return self
+
+    def set_time(self, time: float) -> Self:
+        """Move every :meth:`trips` layer to a moment.
+
+        Args:
+            time: The moment, in the units of the layers' timestamps.
+
+        Returns:
+            This scene.
+
+        Examples:
+            - Write a movie of a day, one frame per hour:
+                ```python
+                >>> from digitalearth.three_d import Scene3D
+                >>> def film(scene, path):
+                ...     return scene.record(range(24), path, lambda s, hour: s.set_time(hour * 3600))
+
+                ```
+        """
+        layers = self._figure.layers
+        for layer_id in layers.ids:
+            layer = layers.get(layer_id)
+            if layer.kind == "trips":
+                props = {**layer.symbology.props, "time": float(time)}
+                moved = with_fields(
+                    layer, symbology=with_fields(layer.symbology, props=props)
+                )
+                layers = layers.replace(moved)
+        self._change(self._figure_with(layers=layers))
+        return self
+
+
+def _along(
+    measured: Any, count: int, column: str, asked: str = "trajectories(values="
+) -> np.ndarray:
     """Return one measurement per vertex of a path.
 
     Args:
         measured: The path's measurements: one per vertex, or one for all of it.
         count: How many vertices the path has.
         column: Where they came from, for the refusal.
+        asked: The keyword that named the column, for the refusal.
 
     Raises:
         ValueError: when there is another number of them.
@@ -107,7 +226,7 @@ def _along(measured: Any, count: int, column: str) -> np.ndarray:
         return np.full(count, float(held))
     if held.shape != (count,):
         raise ValueError(
-            f"trajectories(values={column!r}) needs one value per vertex; a path of {count} vertices has {held.size}"
+            f"{asked}{column!r}) needs one value per vertex; a path of {count} vertices has {held.size}"
         )
     return held
 
@@ -174,3 +293,89 @@ def draw_trajectories(
             props["color"] = color
         return tubes, scene.plotter.add_mesh(tubes, scalars=None, **props)
     return tubes, scene.plotter.add_mesh(tubes, scalars=column, cmap=cmap, **props)
+
+
+def draw_trips(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
+    """Draw where the trips of a `trips` layer are at its moment, and the trails behind them.
+
+    Args:
+        scene: The scene being drawn into.
+        data: The layer's source object: the paths.
+        layer: The layer's description, whose props carry the times' column, the moment and the look.
+
+    Returns:
+        The `(trails, actor)` pair, or `None` when there are no paths and the scene is not `strict`.
+    """
+    import pyvista as pv
+
+    props = drawing_props(layer.symbology.props)
+    column, trail = props.pop("timestamps"), props.pop("trail_length")
+    now, size = props.pop("time", None), props.pop("size")
+    width, color = props.pop("width"), props.pop("color")
+    placed = scene._place(data, layer="trips")
+    if column not in placed.columns:
+        raise KeyError(
+            f"trips(): {column!r} is not a property of the features; it has {sorted(placed.columns)}"
+        )
+    placement = scene.renderer.placement_for(layer)
+    paths = []
+    for index, geometry in enumerate(placed.geometry):
+        if geometry is None or geometry.is_empty:
+            continue
+        path = _polyline(np.vstack(list(_line_parts(geometry)))).points
+        times = _along(
+            placed[column].iloc[index], len(path), column, "trips(timestamps="
+        )
+        paths.append((np.array(path, dtype="float64"), times))
+    if not paths:
+        scene._skip_empty("trips", "there are no paths to follow")
+        return None
+    if now is None:
+        now = max(times[-1] for _, times in paths)
+    metres = vertical_unit_scale(scene.display_crs)
+    trails, heads = [], []
+    for path, times in paths:
+        start, end = max(now - trail, times[0]), min(now, times[-1])
+        if start > end:
+            continue
+        inside = times[(times > start) & (times < end)]
+        moments = np.unique(
+            np.concatenate([np.linspace(start, end, _TRAIL_STEPS), inside])
+        )
+        place = np.column_stack([np.interp(moments, times, axis) for axis in path.T])
+        if isinstance(placement, FlatPlacement):
+            place[:, 2] *= metres
+        points = placement.points(place)
+        standing = np.isfinite(points).all(axis=1)
+        if standing.sum() > 1:
+            line = _polyline(points[standing])
+            # Full strength at the head, nothing at the far end of the trail.
+            line.point_data["strength"] = np.clip(
+                1.0 - (now - moments[standing]) / trail, 0.0, 1.0
+            )
+            trails.append(line)
+        if now <= times[-1] and standing[-1]:
+            heads.append(points[-1])
+    if not trails:
+        # Nobody is under way. The layer stays, holding a point nobody sees, so that a later moment can show them.
+        nowhere = pv.PolyData(placement.points(paths[0][0][:1]))
+        return nowhere, scene.plotter.add_mesh(nowhere, opacity=0.0, color=color)
+    drawn = pv.merge(trails, merge_points=False)
+    if heads:
+        marks = scene.plotter.add_points(
+            np.array(heads),
+            color=color,
+            point_size=size,
+            render_points_as_spheres=True,
+            reset_camera=False,
+        )
+        scene.renderer.accompany(layer, marks)
+    actor = scene.plotter.add_mesh(
+        drawn,
+        color=color,
+        line_width=width,
+        opacity=drawn["strength"],
+        reset_camera=False,
+        **props,
+    )
+    return drawn, actor

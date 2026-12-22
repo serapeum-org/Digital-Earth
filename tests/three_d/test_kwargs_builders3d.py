@@ -63,6 +63,7 @@ DRAWS_WITH_KWARGS = {
     "blocks": "`add_mesh(blocks, scalars=FIELD, **style, **props)` — Python's duplicate-keyword TypeError",
     "slices": "`add_mesh(merged, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
     "trajectories": "`add_mesh(tubes, scalars=column, **props)` — Python's duplicate-keyword TypeError",
+    "trips": "`add_mesh(drawn, color=..., **props)` — the trails carry no such array, so PyVista refuses the name",
     "columns": "`add_mesh(mesh, scalars=VALUE, **style, **props)` — Python's duplicate-keyword TypeError",
     "tensors": "`add_mesh(mesh, scalars=VALUE, **props)` — Python's duplicate-keyword TypeError",
     "curtain": "`add_mesh(curtain, scalars=SECTION, **props)` — Python's duplicate-keyword TypeError",
@@ -267,6 +268,11 @@ def _draw(scene, builder: str, extra: dict):
         "blocks": lambda: scene.blocks(_cube(), scheme=None, **extra),
         "slices": lambda: scene.slices(_cube(), **extra),
         "trajectories": lambda: scene.trajectories(_lines(), values="flow", **extra),
+        "trips": lambda: scene.trips(
+            _lines().assign(t=[list(range(len(g.coords))) for g in _lines().geometry]),
+            timestamps="t",
+            **extra,
+        ),
         "columns": lambda: scene.columns(
             _point_gdf(), height=1.0, radius=0.1, column="pop", **extra
         ),
