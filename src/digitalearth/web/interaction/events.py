@@ -1,0 +1,150 @@
+"""What the page tells Python, and who is told.
+
+A map is drawn on a new widget every time it is rendered, so a callback cannot belong to a widget: running the cell again
+would lose it. :class:`MapEvents` belongs to the map. It holds the callbacks and listens to each widget the map is drawn
+on.
+"""
+
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from loguru import logger
+
+from digitalearth.base.spec import Bounds, Viewport
+
+__all__ = ["MapEvents", "view_from_state"]
+
+#: The CRS the browser reports positions in.
+_BROWSER_CRS = 4326
+
+
+def view_from_state(state: Mapping[str, Any] | None) -> Viewport | None:
+    """Read the view the browser reports as the value the rest of the package uses.
+
+    Args:
+        state: The widget's ``view_state``: its center, zoom and bounds as MapLibre writes them.
+
+    Returns:
+        The view in EPSG:4326, or ``None`` when the map has not been on screen. The bounds are left out when they are
+        not a rectangle on one world, which is what a map zoomed out past a full turn reports.
+    """
+    center = (state or {}).get("center")
+    if not state or not center:
+        return None
+    corners = state.get("bounds") or {}
+    bounds = None
+    if "_sw" in corners and "_ne" in corners:
+        south_west, north_east = corners["_sw"], corners["_ne"]
+        west, east = south_west["lng"], north_east["lng"]
+        if -180 <= west < east <= 180:
+            bounds = Bounds(
+                west,
+                south_west["lat"],
+                east,
+                north_east["lat"],
+                crs=_BROWSER_CRS,
+            )
+    return Viewport(
+        _BROWSER_CRS,
+        bounds=bounds,
+        center=(center["lng"], center["lat"]),
+        zoom=state.get("zoom"),
+    )
+
+
+class MapEvents:
+    """The callbacks of one map, by the event they wait for.
+
+    Examples:
+        - A callback is told until it is taken off:
+            ```python
+            >>> from digitalearth.web.interaction.events import MapEvents
+            >>> events, seen = MapEvents(), []
+            >>> events.subscribe("click", lambda lon, lat: seen.append((lon, lat)))
+            >>> events.emit("click", 4.9, 52.4)
+            >>> seen
+            [(4.9, 52.4)]
+
+            ```
+    """
+
+    def __init__(self) -> None:
+        """Start with nobody listening."""
+        self._callbacks: dict[str, list[Callable[..., Any]]] = {}
+
+    def subscribe(self, event: str, callback: Callable[..., Any]) -> None:
+        """Tell a callback about every event of one kind from now on.
+
+        Args:
+            event: The kind of event.
+            callback: What to call. Subscribing it twice tells it once.
+
+        Raises:
+            TypeError: when `callback` cannot be called.
+        """
+        if not callable(callback):
+            raise TypeError(
+                f"a map callback must be callable; got {type(callback).__name__}"
+            )
+        listening = self._callbacks.setdefault(event, [])
+        if callback not in listening:
+            listening.append(callback)
+
+    def unsubscribe(self, callback: Callable[..., Any]) -> bool:
+        """Stop telling a callback about anything.
+
+        Args:
+            callback: The callback, as it was subscribed.
+
+        Returns:
+            Whether it had been listening.
+        """
+        listening = [held for held in self._callbacks.values() if callback in held]
+        for held in listening:
+            held.remove(callback)
+        return bool(listening)
+
+    def emit(self, event: str, *details: Any) -> None:
+        """Tell everyone who waits for an event that it happened.
+
+        An error in one callback is logged and the others are still told. It would otherwise vanish: a notebook runs
+        this outside any cell, so there is nowhere for it to be shown.
+
+        Args:
+            event: The kind of event.
+            *details: What each callback is called with.
+        """
+        for callback in tuple(self._callbacks.get(event, ())):
+            try:
+                callback(*details)
+            except Exception:
+                logger.exception(f"a map {event!r} callback failed")
+
+    def bind(self, widget: Any) -> None:
+        """Listen to one widget the map is drawn on.
+
+        Args:
+            widget: The widget, whose ``clicked`` and ``view_state`` the browser writes.
+        """
+        widget.observe(self._clicked, names="clicked")
+        widget.observe(self._moved, names="view_state")
+
+    def _clicked(self, change: Mapping[str, Any]) -> None:
+        """Pass on a click.
+
+        Args:
+            change: The widget's change, whose new value is the position.
+        """
+        position = change["new"]
+        if position:
+            self.emit("click", position["lng"], position["lat"])
+
+    def _moved(self, change: Mapping[str, Any]) -> None:
+        """Pass on a new view.
+
+        Args:
+            change: The widget's change, whose new value is the reported view.
+        """
+        view = view_from_state(change["new"])
+        if view is not None:
+            self.emit("view", view)

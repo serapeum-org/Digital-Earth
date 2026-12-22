@@ -76,6 +76,7 @@ from digitalearth.base.spec.layer import (
 )
 from digitalearth.base.symbology import sample_cmap
 from digitalearth.web.capabilities import CAPABILITIES
+from digitalearth.web.interaction.events import MapEvents
 
 #: The document title an exported page gets when the caller names none. Shared by every export entry
 #: point, so a page, a PNG snapshot and an animation frame are titled alike.
@@ -969,6 +970,9 @@ class WebMapBase:
         #: repr — kept so :meth:`~digitalearth.web.decoration.decoration.DecorationMixin.drawn_features` can read what the
         #: user drew on it. ``None`` until the map is first rendered; :meth:`save` builds its own and leaves this.
         self._widget: Any = None
+        #: Who is told when the viewer clicks or moves the map. Held here and not on a widget, because every
+        #: `render` draws on a new one.
+        self._events = MapEvents()
 
     @staticmethod
     def _validate_display_crs(crs: Any) -> int:
@@ -4163,6 +4167,7 @@ class WebMapBase:
         # directory, so a tiled reference is expressed relative to it — not as an absolute path (#628, review M1).
         widget = self._build_map_widget(base_dir=".")
         self._widget = widget
+        self._events.bind(widget)
         result: Any = widget
         wrap = getattr(self, "_wrap_temporal", None)
         if wrap is not None and self._temporal is not None:

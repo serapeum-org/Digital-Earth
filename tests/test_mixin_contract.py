@@ -332,6 +332,7 @@ class TestComposedClassMro:
                     "TemporalMixin",
                     "DecorationMixin",
                     "LegendMixin",
+                    "InteractionMixin",
                     "ExportMixin",
                     "WebMapBase",
                     "object",
