@@ -76,6 +76,7 @@ from digitalearth.base.spec.layer import (
 )
 from digitalearth.base.symbology import sample_cmap
 from digitalearth.web.capabilities import CAPABILITIES
+from digitalearth.web.client.page import PageWriter
 from digitalearth.web.interaction.events import MapEvents
 
 #: The document title an exported page gets when the caller names none. Shared by every export entry
@@ -3617,39 +3618,16 @@ class WebMapBase:
             return None
         return {"trips": trips, "camera": camera}
 
-    def _animated_html(
-        self,
-        widget: Any,
-        spec: dict,
-        *,
-        title: str,
-        height: int = 600,
-        container_id: str = "de-map-animated",
-    ) -> str:
-        """Render the standalone animated page for ``widget`` carrying this map's animation ``spec``.
-
-        Routes a saved single map through the tier's own ``de_maplibre.js`` runtime (via
-        :meth:`~digitalearth.web.output.htmldoc.HtmlDocument.animated`) rather than py-maplibregl's sealed
-        ``to_html``, because only our runtime hosts the ``requestAnimationFrame`` clock the trips/camera
-        animation needs. Used by both :meth:`save` and
-        :meth:`~digitalearth.web.output.export.ExportMixin.to_html` when :meth:`_animation_spec` is not ``None``.
+    def _page_writer(self, widget: Any) -> PageWriter:
+        """Return the writer that turns a built map into a standalone page.
 
         Args:
-            widget: The built map widget, whose ``to_dict()`` state the page replays.
-            spec: The animation spec from :meth:`_animation_spec` (never ``None`` on this path).
-            title: The document ``<title>``.
-            height: The map height in CSS pixels.
-            container_id: The id for the map's ``<div>``; the inline-export fallback passes a per-map unique id
-                so several animated maps on one exported page do not collide (#642).
+            widget: The built map widget.
 
         Returns:
-            The standalone HTML document as a string.
+            The writer, told what this map does by itself on the page.
         """
-        from digitalearth.web.output.htmldoc import HtmlDocument
-
-        return HtmlDocument.animated(
-            widget.to_dict(), spec, height=height, container_id=container_id
-        ).render(title=title)
+        return PageWriter(widget, animation=self._animation_spec())
 
     def _apply_layer(
         self,
@@ -4266,13 +4244,7 @@ class WebMapBase:
         # A tiled raster addresses its tiles relative to the page, so the build is told where the page lands —
         # a page saved into another directory than the one the pyramid was written in still points at it (#628).
         widget = self._build_map_widget(base_dir=str(out.parent))
-        # An animated map (a trips layer or a camera tour) is written through the tier's own runtime, which
-        # hosts the animation clock; a plain map keeps py-maplibregl's own to_html.
-        spec = self._animation_spec()
-        if spec is not None:
-            html = self._animated_html(widget, spec, title=title)
-        else:
-            html = widget.to_html(title=title, **kwargs)
+        html = self._page_writer(widget).html(title=title, **kwargs)
         if offline:
             html = self._inline_offline_assets(html)
         out.write_text(html, encoding="utf-8")
@@ -4569,14 +4541,7 @@ class WebMapBase:
         """
         height = int(self.height) if self.height is not None else _DEFAULT_HEIGHT
         unique = f"digitalearth-map-{uuid.uuid4().hex[:12]}"
-        # An animated map is a different page (the tier's own runtime, not pymaplibregl's), so it carries the
-        # height and the unique container id directly rather than through pymaplibregl's `style=` kwarg and the
-        # `pymaplibregl`-id rewrite — which a plain map still uses below.
-        spec = self._animation_spec()
-        if spec is not None:
-            widget = self._build_map_widget(base_dir=".")
-            return self._animated_html(
-                widget, spec, title=DEFAULT_TITLE, height=height, container_id=unique
-            )
-        document = self.to_html(style=f"height:{height}px;")
-        return _with_unique_container(document, unique)
+        widget = self._build_map_widget(base_dir=".")
+        return self._page_writer(widget).html(
+            title=DEFAULT_TITLE, height=height, container_id=unique
+        )

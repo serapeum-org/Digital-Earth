@@ -20,9 +20,11 @@ exported this way loads the same library the widget path does.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 #: The maplibre-gl version py-maplibregl's template references; pinned so both export paths agree.
 MAPLIBRE_VERSION = "5.3.0"
@@ -73,7 +75,7 @@ def _asset(name: str) -> str:
     return (_SRCJS / name).read_text(encoding="utf-8")
 
 
-def _embed_json(data: dict) -> str:
+def _embed_json(data: Mapping[str, Any] | None) -> str:
     """Serialize ``data`` to JSON safe to embed inline inside a ``<script>`` block.
 
     ``json.dumps`` does not escape ``<`` / ``>`` / ``&``, so a serialized string containing
@@ -281,18 +283,18 @@ class HtmlDocument:
         )
 
     @classmethod
-    def animated(
+    def single(
         cls,
         main: dict,
-        spec: dict,
+        animation: Mapping[str, Any] | None = None,
         *,
         height: int = 600,
-        container_id: str = "de-map-animated",
+        container_id: str = "de-map",
     ) -> HtmlDocument:
-        """Build the document for an animated single map — trips playback and/or a scripted camera tour.
+        """Build the document for one map drawn by the tier's own runtime.
 
         The map is built into one container; once the style has loaded and the calls have replayed, the
-        runtime's ``DE.startAnimation`` drives the embedded ``spec``: the ``requestAnimationFrame`` trips clock
+        runtime's ``DE.startAnimation`` drives the embedded ``animation``, when there is one: the ``requestAnimationFrame`` trips clock
         (sweeping each ``deck_trips`` layer's ``currentTime``) and/or the camera tour (easing through its
         keyframes). Unlike the cross-map features (swipe / minimap / measure) the animation lives entirely in
         ``de_maplibre.js``, so this page needs no ``de_features.js``; deck.gl is loaded on demand when the map
@@ -300,16 +302,16 @@ class HtmlDocument:
 
         Args:
             main: The map's ``to_dict()`` state (``{mapOptions, calls}``).
-            spec: The animation spec from
+            animation: The animation spec from
                 :meth:`~digitalearth.web.core.base.WebMapBase._animation_spec` —
-                ``{"trips": [...], "camera": {...} | None}``.
+                ``{"trips": [...], "camera": {...} | None}`` — or ``None`` for a map that plays nothing.
             height: The map height in CSS pixels.
             container_id: The id of the map's own ``<div>`` (and the stem of its wrapper's id). Defaults to a
                 fixed id, which is fine for a standalone one-map page; the inline-export fallback passes a
-                per-map unique id so several animated maps on one exported page do not collide (#642).
+                per-map unique id so several maps on one exported page do not collide (#642).
 
         Returns:
-            The :class:`HtmlDocument` for the animated page.
+            The :class:`HtmlDocument` for the page.
         """
         main_id = container_id
         wrap = f"{container_id}-wrap"
@@ -320,7 +322,7 @@ class HtmlDocument:
         )
         bootstrap = (
             f'window.DE.buildMap("{main_id}",{_embed_json(main)},function(m){{'
-            f"window.DE.startAnimation(m,{_embed_json(spec)});}});"
+            f"window.DE.startAnimation(m,{_embed_json(animation)});}});"
         )
         return cls(
             panels=(MapPanel(main_id, main),),

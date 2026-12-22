@@ -15,6 +15,7 @@ import pytest
 pytest.importorskip("maplibre")
 
 from digitalearth.web import WebMap
+from digitalearth.web.client.page import PageWriter
 
 
 def _bundle_data(bundle):
@@ -147,7 +148,7 @@ def test_repr_never_raises_when_the_fallback_fails(monkeypatch):
     def _boom(*args, **kwargs):
         raise RuntimeError("to_html exploded")
 
-    monkeypatch.setattr(WebMap, "to_html", _boom)
+    monkeypatch.setattr(PageWriter, "html", _boom)
     data = _bundle_data(WebMap()._repr_mimebundle_())
     assert "application/vnd.jupyter.widget-view+json" in data
     assert "text/html" not in data, "a failed fallback is omitted, not half-written"
@@ -296,7 +297,7 @@ def test_export_fallback_html_propagates_missing_engine(monkeypatch):
     def _no_engine(self, *args, **kwargs):
         raise ImportError("install digitalearth[web]")
 
-    monkeypatch.setattr(WebMap, "to_html", _no_engine)
+    monkeypatch.setattr(PageWriter, "html", _no_engine)
     web_map = WebMap()
     with pytest.raises(ImportError, match=r"digitalearth\[web\]"):
         web_map._export_fallback_html()
@@ -365,8 +366,8 @@ def test_repr_logs_a_swallowed_fallback_error(monkeypatch):
     sink_id = logger.add(records.append, level="DEBUG")
     try:
         monkeypatch.setattr(
-            WebMap,
-            "to_html",
+            PageWriter,
+            "html",
             lambda self, *a, **k: (_ for _ in ()).throw(RuntimeError("boom-xyz")),
         )
         data = _bundle_data(WebMap()._repr_mimebundle_())
@@ -445,7 +446,9 @@ def test_export_fallback_html_passes_the_document_through_rewriting_only_the_con
         '<!DOCTYPE html><div id="pymaplibregl" style="height:500px;"></div>'
         '<script>const data = {"mapOptions": {"style": "s"}, "calls": []};pymaplibregl(data);</script>'
     )
-    monkeypatch.setattr(WebMap, "to_html", lambda self, *a, **k: doc)
+    from digitalearth.web.core.base import _require_maplibre
+
+    monkeypatch.setattr(_require_maplibre()[1], "to_html", lambda self, *a, **k: doc)
     fragment = WebMap()._export_fallback_html()
     assert "<iframe" not in fragment, "no iframe wrapper"
     assert "srcdoc=" not in fragment, "no srcdoc wrapper"
