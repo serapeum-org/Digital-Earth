@@ -4,16 +4,16 @@
 measures the cost — "~19 bytes per point … a 4700x4700 DEM gives ~430 MB". A served scene is the correct answer
 to that: geometry (or rendered images) stream on demand, so there is no per-point page-size floor, and the
 scene is usable from a notebook against a remote or headless machine. The whole trame stack ships with the
-``3d`` extra (``pyvista[jupyter]`` pulls trame + trame-vtk/-server/-client/-vuetify), so this is wiring, not a
+`3d` extra (`pyvista[jupyter]` pulls trame + trame-vtk/-server/-client/-vuetify), so this is wiring, not a
 new dependency.
 
-``serve()`` hands the live view back through PyVista's own trame integration; the three render modes trade off
-where rendering happens — ``"client"`` streams geometry and needs no server GPU, ``"server"`` renders remotely
-and streams images, ``"trame"`` switches at runtime.
+`serve()` hands the live view back through PyVista's own trame integration; the three render modes trade off
+where rendering happens — `"client"` streams geometry and needs no server GPU, `"server"` renders remotely
+and streams images, `"trame"` switches at runtime.
 
-``dashboard()`` opens the same view with controls for the scene beside it (#730): layer checkboxes, a vertical
+`dashboard()` opens the same view with controls for the scene beside it (#730): layer checkboxes, a vertical
 exaggeration slider and a time slider. The controls sit on the page around the figure, not in it, which is why
-``layer_switcher`` and ``time_slider`` stay declared absent in :mod:`digitalearth.three_d.capabilities`.
+`layer_switcher` and `time_slider` stay declared absent in :mod:`digitalearth.three_d.capabilities`.
 """
 
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -33,11 +33,11 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
 #: The controls :meth:`ServeMixin.dashboard` can put on the page.
 _DASHBOARD_CONTROLS: tuple[str, ...] = ("layers", "exaggeration", "time")
 
-#: The render modes a dashboard can run in. PyVista's ``"html"`` is left out: it is a frozen page with no server
+#: The render modes a dashboard can run in. PyVista's `"html"` is left out: it is a frozen page with no server
 #: behind it, so a control would have nothing to call.
 _DASHBOARD_MODES: tuple[str, ...] = ("trame", "client", "server")
 
-#: Where the panel sits. ``fixed`` because PyVista's menu card, which hosts it, clips anything positioned inside it.
+#: Where the panel sits. `fixed` because PyVista's menu card, which hosts it, clips anything positioned inside it.
 _PANEL_STYLE = (
     "position: fixed; top: 64px; left: 20px; z-index: 1; width: 280px; "
     "max-height: calc(100vh - 84px); overflow-y: auto;"
@@ -101,7 +101,7 @@ def _settle(viewer: Any) -> None:
 class _DashboardPanel:
     """The controls beside a served scene, and what moving each one does.
 
-    :meth:`build` is handed to PyVista as ``add_menu_items``, so it runs inside the page being laid out. Every
+    :meth:`build` is handed to PyVista as `add_menu_items`, so it runs inside the page being laid out. Every
     control is one state variable, named with a prefix of its own: a notebook serves all its scenes from one
     server, and two dashboards sharing a name would move each other's controls.
 
@@ -109,7 +109,7 @@ class _DashboardPanel:
         scene: The scene the controls act on.
         controls: The controls to show, in order.
         frames: The states the time slider steps through; empty without one.
-        update: Draws one of `frames`, as ``update(scene, frame)``; `None` without frames.
+        update: Draws one of `frames`, as `update(scene, frame)`; `None` without frames.
     """
 
     scene: Any
@@ -330,7 +330,7 @@ class ServeMixin(_MixinBase):
     """Adds :meth:`serve` — a live trame view — to a :class:`Scene3D`.
 
     A capability mixin of :class:`~digitalearth.three_d.scene3d.Scene3D`, composed into that scene and never
-    instantiated on its own; it reaches the wrapped ``pyvista.Plotter`` through ``self``.
+    instantiated on its own; it reaches the wrapped `pyvista.Plotter` through `self`.
 
     See Also:
         digitalearth.three_d.scene3d.Scene3D: the composition that supplies the plotter this serves.
@@ -348,11 +348,11 @@ class ServeMixin(_MixinBase):
         buttons changes only what it names.
 
         Args:
-            mode: Where rendering happens — ``"client"`` (geometry streams to the browser, no server GPU
-                needed), ``"server"`` (the server renders and streams images) or ``"trame"`` (switchable at
+            mode: Where rendering happens — `"client"` (geometry streams to the browser, no server GPU
+                needed), `"server"` (the server renders and streams images) or `"trame"` (switchable at
                 runtime).
-            **kwargs: Forwarded to :func:`pyvista.trame.jupyter.show_trame` (``name``, ``server``,
-                ``collapse_menu`` …).
+            **kwargs: Forwarded to :func:`pyvista.trame.jupyter.show_trame` (`name`, `server`,
+                `collapse_menu` …).
 
         Returns:
             The trame view handle PyVista returns — a widget to display in a notebook, or a handle whose
@@ -414,28 +414,28 @@ class ServeMixin(_MixinBase):
         Args:
             controls: What to put on the panel, in order:
 
-                - ``"layers"`` — a checkbox per layer the scene holds when the page opens.
-                - ``"exaggeration"`` — a slider for
+                - `"layers"` — a checkbox per layer the scene holds when the page opens.
+                - `"exaggeration"` — a slider for
                   :attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`, from a tenth of its
                   value when the page opens to ten times it. The viewer keeps their zoom, and the view rises with
-                  the ground they are looking at, except where the browser renders (``"client"``): it owns the
+                  the ground they are looking at, except where the browser renders (`"client"`): it owns the
                   camera there, so the ground moves in the view instead.
-                - ``"time"`` — a slider over `frames`.
+                - `"time"` — a slider over `frames`.
             frames: The states the time slider steps through, usually the slices of a time stack. The first is
                 drawn when the page opens.
-            update: Draws one frame, as ``update(scene, frame)`` — the callback
+            update: Draws one frame, as `update(scene, frame)` — the callback
                 :meth:`~digitalearth.three_d.temporal.animation.AnimationMixin.record` takes.
-            mode: Where rendering happens — ``"trame"`` (switchable at runtime), ``"client"`` or ``"server"``, as
+            mode: Where rendering happens — `"trame"` (switchable at runtime), `"client"` or `"server"`, as
                 for :meth:`serve`.
-            **kwargs: Forwarded to :func:`pyvista.trame.jupyter.show_trame` (``name``, ``collapse_menu`` …).
+            **kwargs: Forwarded to :func:`pyvista.trame.jupyter.show_trame` (`name`, `collapse_menu` …).
 
         Returns:
             The trame view handle PyVista returns, as :meth:`serve` does.
 
         Raises:
-            ValueError: for no controls or an unknown one, an unknown `mode`, ``"time"`` without `frames` and
-                `update` (or either of them without ``"time"``), no frames, or ``add_menu`` /
-                ``add_menu_items``, because the panel is built in that menu.
+            ValueError: for no controls or an unknown one, an unknown `mode`, `"time"` without `frames` and
+                `update` (or either of them without `"time"`), no frames, or `add_menu` /
+                `add_menu_items`, because the panel is built in that menu.
 
         Examples:
             - A misspelled control is refused before anything is served:
