@@ -2425,8 +2425,8 @@ class WebMapBase:
             This map (chainable).
 
         Raises:
-            KeyError: if no layer has that id, naming the ids that do; or if the data lacks a column that the
-                layer's popup or tooltip formats.
+            KeyError: if no layer has that id, naming the ids that do; or if the data lacks a column that a
+                popup or tooltip with a formatted value shows.
             ValueError: if the layer draws from no data source (a graticule, a tile basemap), so there is no
                 source to replace.
 

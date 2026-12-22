@@ -58,8 +58,9 @@ Within a band, layers keep the order you added them in. That is why `.basemap().
 reference grid belongs over the ground and under the data, which neither end of a flat list can express.
 
 A builder that draws several MapLibre layers — `cluster` (bubbles, counts, loose points), `graticule`
-(lines, degree labels) and `lines(arrows=True)` (lines, arrowheads) — appears once in `layer_ids`, under its main layer. `remove_layer` takes the whole
-group; the layer switcher toggles only that main layer, because that is what py-maplibregl's control does.
+(lines, degree labels) and `lines(arrows=True)` (lines, arrowheads) — appears once in `layer_ids`, under its
+main layer. `remove_layer` takes the whole group; the layer switcher toggles only that main layer, because that is
+what py-maplibregl's control does.
 
 ## Showing what a feature is
 
