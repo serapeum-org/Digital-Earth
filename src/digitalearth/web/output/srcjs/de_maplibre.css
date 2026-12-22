@@ -135,3 +135,15 @@
   border: 1px solid #d99;
   border-radius: 4px;
 }
+
+/* cursor_position() (de_behaviors.js). */
+.de-cursor-position {
+  padding: 2px 6px;
+  font: 12px/1.4 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 3px;
+}
+.de-cursor-position[hidden] {
+  display: none;
+}

@@ -147,6 +147,7 @@ only what their extra adds:
 | `attribution` | — | ✓ | — | ✓ |
 | `coastline_overlay` | ✓ | — | ✓ | — |
 | `colorbar` | ✓ | ✓ | ✓ | ✓ |
+| `cursor_position` | — | ✓ | — | — |
 | `depth_of_field` | — | — | — | ✓ |
 | `display_crs` | ✓ | ✓ | ✓ | ✓ |
 | `domain` | ✓ | — | — | ✓ |

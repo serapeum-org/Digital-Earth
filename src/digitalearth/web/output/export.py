@@ -27,6 +27,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.animation import DEFAULT_FPS
+from digitalearth.web.client.page import PageWriter
 from digitalearth.web.core.base import DEFAULT_TITLE
 
 # `DEFAULT_FPS` is imported above rather than declared here: the rate every tier's animation entry point
@@ -493,7 +494,8 @@ class ExportMixin(_MixinBase):
         widget = kwargs.pop("widget", None)
         kind = kwargs.pop("kind", "PNG")
         _ = kwargs
-        html = (widget or self._build_map_widget(with_controls=False)).to_html(
+        # No animation: a picture is one frame of it.
+        html = PageWriter(widget or self._build_map_widget(with_controls=False)).html(
             title=title
         )
         with tempfile.TemporaryDirectory() as tmp:

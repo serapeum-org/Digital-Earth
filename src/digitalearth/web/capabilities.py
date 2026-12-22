@@ -106,6 +106,7 @@ CAPABILITIES = Capabilities(
             "geolocate",
             "globe_control",
             "terrain_control",
+            "cursor_position",
             # The tier's colour key: `colorbar()` selects a layer's classification and `legend()` draws it.
             # It was listed as absent, on the grounds that the key is a builder rather than a toggle — but
             # the method exists and `quickmap(colorbar=...)` reaches it, so "not here" was untrue (M19).

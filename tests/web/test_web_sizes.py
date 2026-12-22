@@ -170,8 +170,9 @@ class TestSizeByColumn:
         self, towns, kwargs, error, message
     ):
         """The mistake is named at the call."""
+        web_map = WebMap()
         with pytest.raises(error, match=message):
-            WebMap().points(towns, **kwargs)
+            web_map.points(towns, **kwargs)
 
 
 class TestWidthByColumn:
@@ -188,8 +189,9 @@ class TestWidthByColumn:
 
     def test_a_fixed_width_beside_it_is_refused(self, rivers):
         """One of the two would be ignored."""
+        web_map = WebMap()
         with pytest.raises(ValueError, match="width=.*width_column="):
-            WebMap().lines(rivers, width=2, width_column="flow")
+            web_map.lines(rivers, width=2, width_column="flow")
 
 
 class TestSizeLegend:

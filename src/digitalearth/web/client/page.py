@@ -9,7 +9,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["PageWriter"]
+__all__ = ["OWN_CALLS", "PageWriter"]
+
+#: The calls only the tier's own runtime answers, each a behaviour in ``de_behaviors.js``. py-maplibregl's page stops at
+#: a call it does not know, so a map that records one of these is drawn by ours.
+OWN_CALLS = frozenset({"addCursorPosition", "highlightLayer"})
 
 #: The height a page gives its map when nobody asks for one, in CSS pixels.
 _PAGE_HEIGHT = 600
@@ -34,7 +38,9 @@ class PageWriter:
         Returns:
             ``True`` when the map does something py-maplibregl's page cannot host.
         """
-        return self.animation is not None
+        return self.animation is not None or any(
+            call[0] in OWN_CALLS for call in self.widget.to_dict()["calls"]
+        )
 
     def html(
         self,
@@ -52,7 +58,8 @@ class PageWriter:
             container_id: An id for the map's element. Several maps injected into one notebook page would otherwise
                 share one and draw over each other (#642). ``None`` keeps the usual id, which is right for a page of
                 its own.
-            **kwargs: Forwarded to py-maplibregl's page, for a map it draws.
+            **kwargs: Options of py-maplibregl's page. ``style``, the CSS of the map's box, is the one it has, and holds
+                whichever script draws the map.
 
         Returns:
             The standalone HTML.
@@ -65,6 +72,7 @@ class PageWriter:
                 self.widget.to_dict(),
                 self.animation,
                 height=_PAGE_HEIGHT if height is None else height,
+                style=kwargs.get("style"),
                 **named,
             ).render(title=title)
         if height is not None:

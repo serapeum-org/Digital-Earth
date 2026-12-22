@@ -2,7 +2,7 @@
 
 py-maplibregl's `Map` is a good recorder: it turns ``add_layer`` and its siblings into plain calls, for a page or a
 kernel message alike. Its notebook script is a sealed bundle that never exposes the map, so nothing can be added beside
-it. :func:`map_widget_class` keeps the recorder and replaces the script with the runtime the saved pages already use,
+it. `map_widget_class` keeps the recorder and replaces the script with the runtime the saved pages already use,
 which is why a map behaves the same in both.
 
 **What is loaded when.** maplibre-gl comes from the installed `maplibre` package, so an ordinary map needs no more
@@ -35,7 +35,7 @@ def widget_module() -> str:
     """Assemble the JavaScript module the notebook runs.
 
     Returns:
-        The module: maplibre-gl, the page runtime, the addresses of the libraries loaded on demand, and the widget.
+        The module: maplibre-gl, the page runtime and its behaviours, the addresses of the libraries loaded on demand, and the widget.
     """
     from digitalearth.web.output import htmldoc
 
@@ -58,6 +58,7 @@ def widget_module() -> str:
         [
             engine,
             htmldoc._asset("de_maplibre.js"),
+            htmldoc._asset("de_behaviors.js"),
             f"const LIBRARIES = {json.dumps(libraries)};",
             htmldoc._asset("de_widget.js"),
         ]

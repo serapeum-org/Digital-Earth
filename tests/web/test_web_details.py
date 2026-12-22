@@ -192,8 +192,9 @@ class TestOnAMapLibreLayer:
     def test_an_unknown_column_is_refused(self, cities):
         """A format needs the column's values, so a typo is named at the call."""
         web_map = WebMap().points(cities, name="c")
+        misspelt = DetailField("pip", kind="number")
         with pytest.raises(KeyError, match="pip"):
-            web_map.popup(DetailField("pip", kind="number"))
+            web_map.popup(misspelt)
 
 
 @pytest.fixture

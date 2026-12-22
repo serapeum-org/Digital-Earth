@@ -3672,6 +3672,11 @@ class WebMapBase:
             if built is None:
                 return
             self._apply_drawn(widget, built, deck, anchor)
+            described = self._layer_tree.get(layer.layer_id)
+            outline = described.symbology.props.get("highlight")
+            if outline:
+                # Straight after the layer, so the outline lies over it and under whatever is drawn next.
+                widget.add_call("highlightLayer", described.id, dict(outline))
         elif isinstance(layer, _DeckOverlay):
             self._collect_deck(widget, list(self._deck_layers or ()), deck, anchor)
         elif callable(layer):

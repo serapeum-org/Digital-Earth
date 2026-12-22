@@ -655,3 +655,52 @@ class TestTheNotebookWidget:
         _, _, probe = _show_in_notebook(web_map, tmp_path, self.PROBE)
         assert "noSuchCall" in probe["problem"], probe
         assert "after" in probe["layers"], probe
+
+
+class TestWhatFollowsTheCursor:
+    """The position under the cursor and the outlined feature, hovered with a real pointer event."""
+
+    #: Move onto the point at the origin, look at the map, move off it, and look again.
+    PROBE = """async () => {
+        const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const find = () => window.DE && ((window.DE.live || []).at(-1) || Object.values(window.DE.maps || {})[0]);
+        const drawn = () => { const map = find(); return map && map.getLayer("wells-highlight") && map.loaded(); };
+        for (let tries = 0; tries < 200 && !drawn(); tries++) await tick(100);
+        const map = find();
+        const look = async (lngLat) => {
+            const at = map.project(lngLat), box = map.getCanvas().getBoundingClientRect();
+            map.getCanvasContainer().dispatchEvent(new MouseEvent("mousemove", {
+                bubbles: true, clientX: box.left + at.x, clientY: box.top + at.y }));
+            await tick(300);
+            const outlined = map.queryRenderedFeatures({ layers: ["wells-highlight"] })
+                .filter((each) => Object.values(each.state).includes(true)).map((each) => each.properties.name);
+            return { outlined, position: document.querySelector(".de-cursor-position").textContent };
+        };
+        return { on: await look([0, 0]), off: await look([2, 1]) };
+    }"""
+
+    @pytest.mark.parametrize("where", ["notebook", "saved page"])
+    def test_hovering_a_feature(self, tmp_path, where):
+        """The same map does the same in both places: one point outlined, then none."""
+        gpd = pytest.importorskip("geopandas")
+        from shapely.geometry import Point
+
+        wells = gpd.GeoDataFrame(
+            {"name": ["A", "B"]}, geometry=[Point(0, 0), Point(-2, -1)], crs=4326
+        )
+        web_map = (
+            WebMap(center=(0, 0), zoom=6)
+            .points(wells, name="wells", size=20)
+            .highlight("wells")
+            .cursor_position(digits=0)
+        )
+        if where == "notebook":
+            page_errors, _, probe = _show_in_notebook(web_map, tmp_path, self.PROBE)
+        else:
+            page = web_map.save(tmp_path / "map.html")
+            page_errors, _, probe = _render_and_probe(
+                page.as_uri(), self.PROBE, settle_ms=0
+            )
+        assert page_errors == [], page_errors
+        assert probe["on"]["outlined"] == ["A"], probe
+        assert probe["off"] == {"outlined": [], "position": "1° N, 2° E"}, probe

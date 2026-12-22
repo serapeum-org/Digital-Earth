@@ -166,9 +166,9 @@ class TestCells:
         self, frame, kwargs, error, message
     ):
         """deck.gl draws nothing for an id it cannot read, and says nothing."""
-        web_map = WebMap()
+        web_map, table = WebMap(), pd.DataFrame(frame)
         with pytest.raises(error, match=message):
-            web_map.cells(pd.DataFrame(frame), **kwargs)
+            web_map.cells(table, **kwargs)
         assert web_map.layer_ids == []
 
 

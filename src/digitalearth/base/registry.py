@@ -1123,6 +1123,11 @@ _BUILT_IN_FURNITURE = (
         "top-right",
         "a toggle for 3-D terrain from a DEM source — web terrain_control",
     ),
+    (
+        "cursor_position",
+        "bottom-right",
+        "the longitude and latitude under the cursor — web cursor_position",
+    ),
 )
 
 for _name, _anchor, _doc in _BUILT_IN_FURNITURE:

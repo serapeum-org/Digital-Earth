@@ -1,15 +1,18 @@
-"""InteractionMixin — what the viewer does on a map in a notebook, in Python.
+"""InteractionMixin — what a map does for its viewer, and what it tells Python about them.
 
-A map in a notebook reports where it was clicked and where it has been moved to. These methods hand that to a callback,
+A map in a notebook reports where it was clicked and where it has been moved to. Those methods hand that to a callback,
 or answer it when asked. A saved page has no Python behind it, so it draws the same map and reports nothing.
+
+What the page does by itself — naming the position under the cursor, outlining a feature — works in both.
 """
 
 import math
 from collections.abc import Callable
+from dataclasses import replace as replace_fields
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.spec import Viewport
-from digitalearth.web.core.base import as_finite
+from digitalearth.web.core.base import _require_maplibre, as_finite
 from digitalearth.web.interaction.events import view_from_state
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
@@ -21,7 +24,7 @@ __all__ = ["InteractionMixin"]
 
 
 class InteractionMixin(_MixinBase):
-    """Clicks, the live view, and the value beneath a point."""
+    """Clicks, the live view, the value beneath a point, and what follows the cursor."""
 
     def on_click(self, callback: Callable[[float, float], Any]) -> Self:
         """Call a function each time the map is clicked.
@@ -158,6 +161,128 @@ class InteractionMixin(_MixinBase):
         listed = bands if isinstance(bands, tuple) else (bands,)
         values = self._sample(self._sources[layer_id].open(), position, listed)
         return values if isinstance(bands, tuple) else values[0]
+
+    def cursor_position(
+        self, *, position: str = "bottom-right", digits: int = 4
+    ) -> Self:
+        """Show the longitude and latitude under the cursor in a corner of the map.
+
+        It works in a notebook and on a saved page. Nothing is shown while the cursor is off the map.
+
+        Args:
+            position: Corner placement (``"top-right"``/``"top-left"``/``"bottom-right"``/``"bottom-left"``).
+            digits: Decimals of a degree. Four is about ten metres.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            ValueError: when `position` is not one of the four corners, or `digits` is not a whole number from 0 to 10.
+
+        Examples:
+            - It is described like any other control:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().cursor_position(digits=2)
+                >>> [item.kind for item in m.figure_spec.panels[0].furniture]
+                ['cursor_position']
+
+                ```
+        """
+        from digitalearth.web.decoration.decoration import _check_position
+
+        _require_maplibre()
+        _check_position(position)
+        if (
+            isinstance(digits, bool)
+            or not isinstance(digits, int)
+            or not 0 <= digits <= 10
+        ):
+            raise ValueError(
+                f"WebMap.cursor_position() needs digits to be a whole number from 0 to 10; got {digits!r}"
+            )
+
+        def apply(widget: Any) -> None:
+            widget.add_call("addCursorPosition", position, {"digits": digits})
+
+        self._record_furniture("cursor_position", anchor=position, digits=digits)
+        return self._queue(apply)
+
+    def highlight(
+        self, layer_id: str, *, color: str | None = "#ff6d00", width: float = 3.0
+    ) -> Self:
+        """Outline the feature under the cursor, in one layer.
+
+        It works in a notebook and on a saved page. The layer keeps its own colours, sizes and legend: the outline is
+        drawn over it, for one feature at a time.
+
+        Args:
+            layer_id: A layer of points, lines or polygons.
+            color: The outline's colour, as CSS writes it. ``None`` takes a highlight off again.
+            width: The outline's width in pixels.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when `width` is not above zero, or when the layer has no features the browser can outline: an
+                image, a deck.gl layer, extruded polygons, or vector tiles, which cut a feature at each tile's edge.
+
+        Examples:
+            - The outline is part of the layer's description, so a stored figure keeps it:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> m = WebMap().points(wells, name="wells").highlight("wells", width=2)
+                >>> dict(m.get_layer("wells").symbology.props["highlight"])
+                {'color': '#ff6d00', 'width': 2.0}
+
+                ```
+
+        See Also:
+            tooltip: names the feature under the cursor.
+        """
+        call = "WebMap.highlight()"
+        layer = self.get_layer(layer_id)
+        pixels = as_finite(width, "width", call)
+        if pixels <= 0:
+            raise ValueError(f"{call} needs a width above zero; got {width!r}")
+        if not self._has_outlines(layer_id):
+            raise ValueError(
+                f"{call} cannot outline a feature of {layer_id!r}: the browser holds no whole features for this "
+                f"{layer.kind!r} layer. It can for points, lines and flat polygons drawn from a table"
+            )
+        outline = None if color is None else {"color": str(color), "width": pixels}
+        described = replace_fields(
+            layer, symbology=layer.symbology.with_props(highlight=outline)
+        )
+        self._change(self._figure_with(self._layer_tree.replace(described)))
+        return self
+
+    def _has_outlines(self, layer_id: str) -> bool:
+        """Whether the browser holds a layer's features whole, in a shape the page can outline.
+
+        Asked of the drawing and not of the layer's kind, so a kind added later is answered without being listed here.
+
+        Args:
+            layer_id: The layer to ask about.
+
+        Returns:
+            ``True`` for circles, lines and flat fills drawn from GeoJSON.
+        """
+        from digitalearth.web.render.renderer import STYLE_ROUTE
+
+        drawn = self._renderer.drawn.get(layer_id)
+        if drawn is None or drawn.route != STYLE_ROUTE or drawn.source_spec is None:
+            return False
+        source = drawn.source_spec
+        kind = source.get("type") if isinstance(source, dict) else source.type
+        # A table is written as GeoJSON; its `type` is its own column of geometry types, not a source's name.
+        whole = kind == "geojson" if isinstance(kind, str) else True
+        return whole and drawn.layer.type in {"circle", "line", "fill"}
 
     def _raster_layer(self, layer_id: str | None, call: str) -> str:
         """Resolve the layer a value is read from.

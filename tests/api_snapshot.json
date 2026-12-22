@@ -262,6 +262,7 @@
         "animation",
         "attribution",
         "colorbar",
+        "cursor_position",
         "display_crs",
         "export_html",
         "export_image",

@@ -19,6 +19,7 @@ exported this way loads the same library the widget path does.
 
 from __future__ import annotations
 
+import html
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -293,12 +294,13 @@ class HtmlDocument:
         *,
         height: int = 600,
         container_id: str = "de-map",
+        style: str | None = None,
     ) -> HtmlDocument:
         """Build the document for one map drawn by the tier's own runtime.
 
         The map is built into one container; once the style has loaded and the calls have replayed, the
-        runtime's ``DE.startAnimation`` drives the embedded ``animation``, when there is one: the ``requestAnimationFrame`` trips clock
-        (sweeping each ``deck_trips`` layer's ``currentTime``) and/or the camera tour (easing through its
+        runtime's ``DE.startAnimation`` drives the embedded ``animation``, when there is one: the
+        ``requestAnimationFrame`` trips clock (sweeping each ``deck_trips`` layer's ``currentTime``) and/or the camera tour (easing through its
         keyframes). Unlike the cross-map features (swipe / minimap / measure) the animation lives entirely in
         ``de_maplibre.js``, so this page needs no ``de_features.js``; deck.gl is loaded on demand when the map
         records a deck overlay, as for any page.
@@ -312,14 +314,16 @@ class HtmlDocument:
             container_id: The id of the map's own ``<div>`` (and the stem of its wrapper's id). Defaults to a
                 fixed id, which is fine for a standalone one-map page; the inline-export fallback passes a
                 per-map unique id so several maps on one exported page do not collide (#642).
+            style: CSS for the map's box, in place of ``height``, as py-maplibregl's page takes it.
 
         Returns:
             The :class:`HtmlDocument` for the page.
         """
         main_id = container_id
         wrap = f"{container_id}-wrap"
+        box = html.escape(style or f"height:{int(height)}px")
         body = (
-            f'<div id="{wrap}" class="de-animated-wrap" style="height:{int(height)}px">'
+            f'<div id="{wrap}" class="de-animated-wrap" style="{box}">'
             f'<div id="{main_id}" style="width:100%;height:100%"></div>'
             f"</div>"
         )
@@ -383,7 +387,7 @@ class HtmlDocument:
             A complete HTML document: the needed CDN libraries + our CSS/runtime/feature scripts, the
             feature markup, and the bootstrap that builds the maps and starts the feature.
         """
-        scripts = [_asset("de_maplibre.js")]
+        scripts = [_asset("de_maplibre.js"), _asset("de_behaviors.js")]
         if self.feature_js:
             scripts.append(_asset("de_features.js"))
         scripts.append(self.bootstrap_js)
