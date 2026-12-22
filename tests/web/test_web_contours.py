@@ -1,6 +1,6 @@
 """Contours on the web tier (#193).
 
-pyramids does the tracing (``Dataset.contour``, the ``gdal_contour`` equivalent); this tier only draws what
+pyramids does the tracing (``Dataset.vector.contour``, the ``gdal_contour`` equivalent); this tier only draws what
 comes back. Contours are the one field type with a native MapLibre representation — the result is a
 ``FeatureCollection``, which the vector builders already render.
 
@@ -214,7 +214,7 @@ class TestTheIntervalCarriesItsAnchor:
             **kwargs: Forwarded to ``contours``.
 
         Returns:
-            The keyword arguments ``Dataset.contour`` received.
+            The keyword arguments ``Dataset.vector.contour`` received.
         """
         seen = {}
         original = type(dataset.vector).contour

@@ -187,7 +187,7 @@ class TestGeographicSource:
 
         Test scenario:
             ``crs=`` exists so a caller that has already placed the data says where it put it (#235). This
-            is the globe's end of that contract: after ``Dataset.to_crs(4326)`` the extraction is told the
+            is the globe's end of that contract: after ``Dataset.spatial.to_crs(4326)`` the extraction is told the
             display CRS, so the source is geographic by construction rather than by a second lookup that a
             code-less projection would answer with ``None``.
         """
