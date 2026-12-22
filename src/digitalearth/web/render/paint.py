@@ -32,7 +32,7 @@ def numeric_encoding(
 
     Raises:
         ValueError: when the range is not two finite numbers in increasing order from zero up, or when the column
-            holds text or no numbers.
+            holds text, true/false, or no numbers.
     """
     argument = f"{channel}_range"
     try:
@@ -43,12 +43,12 @@ def numeric_encoding(
         raise ValueError(
             f"{caller} needs {argument}= as (smallest, largest) in pixels, from 0 up; got {output_range!r}"
         )
-    if any(isinstance(value, str) for value in values):
-        # NumPy would read "100" as a number and the browser does not, so the scale would span values nothing is
-        # drawn from.
+    if any(isinstance(value, (str, bool, np.bool_)) for value in values):
+        # NumPy would read "100" and True as numbers and the browser does not, so the scale would span values nothing
+        # is drawn from.
         raise ValueError(
-            f"{caller} needs {channel}_column= to hold numbers; column {column!r} holds text. Convert it first, for "
-            f"example with pandas.to_numeric"
+            f"{caller} needs {channel}_column= to hold numbers; column {column!r} holds text or true/false. Convert it "
+            f"first, for example with pandas.to_numeric or astype(int)"
         )
     try:
         numbers = np.asarray(values, dtype=float)

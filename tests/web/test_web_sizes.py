@@ -195,6 +195,13 @@ class TestWidthByColumn:
         with pytest.raises(ValueError, match="text.*'flow'|'flow'.*text"):
             web_map.lines(texts, width_column="flow")
 
+    def test_true_and_false_are_refused(self, rivers):
+        """JSON has its own words for them, which the browser does not count with."""
+        flags = rivers.assign(flow=[True, False, True][: len(rivers)])
+        web_map = WebMap()
+        with pytest.raises(ValueError, match="'flow'.*true/false"):
+            web_map.lines(flags, width_column="flow")
+
     @pytest.mark.parametrize("empty", [None, float("nan"), object()])
     def test_a_column_without_a_number_is_refused(self, rivers, empty):
         """There is no span to stretch the widths over."""
