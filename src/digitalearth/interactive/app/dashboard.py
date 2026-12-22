@@ -1380,7 +1380,8 @@ class DashboardMixin(_MixinBase):
 
         Args:
             data: A (Geo)DataFrame or pyramids ``FeatureCollection`` to build the pipeline on.
-            **kwargs: Forwarded to ``DataFrame.interactive`` (e.g. ``width``, ``height``, ``loc``).
+            **kwargs: Forwarded to ``DataFrame.interactive`` (e.g. ``loc``, which places the widgets). ``width`` and
+                ``height`` size a table result; size a chart in the ``.hvplot`` call instead.
 
         Returns:
             An ``hvplot.interactive.Interactive`` wrapping the attribute columns.
