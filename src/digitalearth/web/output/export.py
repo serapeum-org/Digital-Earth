@@ -365,7 +365,7 @@ class ExportMixin(_MixinBase):
                 "play(): the map has no animation to play — add a trips() layer or a tour() first"
             )
         # Drive the bare MapWidget, never render()'s return value: with a time-slider or basemap picker that
-        # return is an ipywidgets wrapper (a VBox) that has no to_dict/add_deck_layers. render() stores the bare
+        # return is an ipywidgets wrapper (a VBox) that has no to_dict/set_deck_layers. render() stores the bare
         # widget on self._widget regardless, so build one if needed and read it back from there.
         if self._widget is None:
             self.render()
@@ -380,7 +380,9 @@ class ExportMixin(_MixinBase):
         for i in range(frames):
             if trips and layers:
                 _advance_trips_frame(layers, trips, ranges, i, fps)
-                widget.add_deck_layers(layers)
+                # Update the overlay render() added: add_deck_layers would stack another one every frame. Each
+                # frame is its own copy, because a widget not displayed yet queues the object, not its values.
+                widget.set_deck_layers([dict(layer) for layer in layers])
             for options in camera_calls.get(i, []):
                 widget.add_call("easeTo", options)
             time.sleep(1.0 / fps)

@@ -106,20 +106,22 @@ class TestPlay:
             web_map.play()
 
     def test_it_advances_currenttime_over_frames(self, monkeypatch, trajectories):
-        """Each pushed frame moves the trips layer's `currentTime` forward from the baseline."""
+        """Each frame updates the one overlay render() added, one step further along the time span.
+
+        Test scenario:
+            Upstream's `addDeckOverlay` adds another overlay per call, so frames must go through
+            `setDeckLayers`; five frames at 5 fps over a ten-second loop of a 0-6 span step by 0.12.
+        """
         monkeypatch.setattr(time, "sleep", lambda _s: None)
         web_map = WebMap().trips(trajectories, name="j")
         web_map.render()
         web_map.play(seconds=1.0, fps=5.0)
+        queue = web_map._widget._message_queue
+        assert [call[0] for call in queue].count("addDeckOverlay") == 1
         pushed = [
-            call[1][0][0]["currentTime"]
-            for call in web_map._widget._message_queue
-            if call[0] == "addDeckOverlay"
-            and call[1][0]
-            and call[1][0][0].get("id") == "j"
+            call[1][0][0]["currentTime"] for call in queue if call[0] == "setDeckLayers"
         ]
-        assert len(pushed) >= 5
-        assert pushed[-1] > pushed[0]
+        assert pushed == pytest.approx([0.0, 0.12, 0.24, 0.36, 0.48])
 
     def test_it_renders_the_widget_when_none_exists_yet(
         self, monkeypatch, trajectories
@@ -144,9 +146,9 @@ class TestPlay:
         )
         web_map.play(
             seconds=0.5, fps=2.0
-        )  # must not hit the VBox (which has no to_dict/add_deck_layers)
+        )  # must not hit the VBox (which has no to_dict/set_deck_layers)
         assert any(
-            call[0] == "addDeckOverlay" for call in web_map._widget._message_queue
+            call[0] == "setDeckLayers" for call in web_map._widget._message_queue
         )
 
     def test_it_pushes_a_camera_easeto(self, monkeypatch):
