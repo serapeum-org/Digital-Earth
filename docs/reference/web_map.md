@@ -61,12 +61,54 @@ A builder that draws several MapLibre layers — `cluster` (bubbles, counts, loo
 (lines, degree labels) — appears once in `layer_ids`, under its main layer. `remove_layer` takes the whole
 group; the layer switcher toggles only that main layer, because that is what py-maplibregl's control does.
 
+## Showing what a feature is
+
+`popup()` answers a click and `tooltip()` a hover. Name a column for its bare value, or describe it with
+`DetailField` for a label, a number or date format, a link or an image:
+
+```python
+from digitalearth.web import DetailField, WebMap
+
+fields = [
+    DetailField("flow", label="Flow", kind="number", digits=0, suffix=" m³/s"),
+    DetailField("page", label="Station page", kind="link"),
+]
+WebMap().points(gauges, name="gauges").popup(fields, title="name").highlight("gauges")
+```
+
+- A deck.gl layer answers a hover only, so `popup()` refuses it and `tooltip()` works.
+- Vector tiles need `fields=`, because the map cannot list the attributes inside a tile.
+- `highlight()` outlines the feature under the cursor. It leaves the layer's own colours alone.
+
+## Clicks, the view, and values
+
+In a notebook, `on_click(callback)` calls you with the longitude and latitude, and `on_view_change(callback)` with
+the new view after each move. `current_view()` answers the same question once, and is `None` until the map has been
+on screen. What a callback prints goes to the notebook's log, so write to an `ipywidgets.Output`:
+
+```python
+import ipywidgets
+
+out = ipywidgets.Output()
+m = WebMap().field(flow, name="flow")
+
+@out.capture(clear_output=True)
+def show(lon, lat):
+    print(m.value_at(lon, lat))
+
+m.on_click(show)
+```
+
+`value_at()` reads the raster itself, in its own units and at its own resolution, and not the picture on the map. It
+needs no notebook. A saved page has no Python behind it, so callbacks do not run there; `cursor_position()`,
+`highlight()`, popups and tooltips do.
+
 ## Sharing a page safely
 
 - **A keyed basemap puts its credential in the saved HTML.** See [Keyed basemaps](basemaps.md) — treat such a
   file as a secret.
-- **Values from your data are escaped** before they reach the legend or the title, so a hostile attribute in a
-  downloaded shapefile cannot inject markup into the page you share.
+- **Values from your data are escaped** before they reach the legend, the title, a popup or a tooltip, so a
+  hostile attribute in a downloaded shapefile cannot inject markup into the page you share.
 
 ## Open a tiled-raster page over HTTP, not by double-clicking it
 
@@ -119,3 +161,17 @@ means anything on it.
         - contours
         - rgb_composite
         - save_animation
+        - popup
+        - tooltip
+        - highlight
+        - cursor_position
+        - on_click
+        - on_view_change
+        - forget_callback
+        - current_view
+        - value_at
+        - size_legend
+        - zoom_range
+        - cells
+        - columns
+        - gridbin
