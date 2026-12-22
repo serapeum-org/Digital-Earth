@@ -334,13 +334,16 @@ class ServeMixin(_MixinBase):
         the scene without writing Python. The controls act on this scene, so what a viewer switches off is
         off in the scene too. The panel hides and shows with PyVista's own menu.
 
+        The controls follow the scene as well: when a frame hides a layer or changes the exaggeration, the
+        checkbox or slider moves with it. A layer the viewer hid stays hidden whatever a later frame draws.
+
         Args:
             controls: What to put on the panel, in order:
 
                 - ``"layers"`` — a checkbox per layer the scene holds when the page opens.
                 - ``"exaggeration"`` — a slider for
                   :attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`, from a tenth of its
-                  current value to ten times it.
+                  value when the page opens to ten times it.
                 - ``"time"`` — a slider over `frames`.
             frames: The states the time slider steps through, usually the slices of a time stack. The first is
                 drawn when the page opens.

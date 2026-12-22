@@ -31,6 +31,7 @@ method below is listed on `Scene3D` itself whichever class defines it:
 | Decoration              | `set_title`, `text`, `axes`, `orientation_axes` | `DecorationMixin` |
 | Colour keys             | `colorbar`, `legend`                            | `GuideMixin`      |
 | Camera motion           | `orbit`, `record`, `jupyter`                    | `AnimationMixin`  |
+| Live view               | `serve`, `dashboard`                            | `ServeMixin`      |
 | Layers, view and output | everything else                                 | `Scene3DBase`     |
 
 ## The plotter is built on first use
@@ -61,6 +62,8 @@ its `figure_spec` taken — without a renderer, and `Scene3D.from_figure` draws 
         - orbit
         - record
         - jupyter
+        - serve
+        - dashboard
         - layer_ids
         - layers
         - get_layer
