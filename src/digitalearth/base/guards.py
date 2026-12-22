@@ -11,6 +11,8 @@ routes the caller to ``field()`` / ``timecube()`` on the interactive tier and ``
 on the web tier.
 """
 
+from collections.abc import Sequence
+from difflib import get_close_matches
 from typing import Any
 
 #: The most column names a geometry-less-table error lists before truncating, so a wide frame does not print
@@ -102,3 +104,35 @@ def require_vector(features: Any, method: str, *, single: str, stack: str) -> No
         f"{type(features).__name__}. For a single raster use {single}(); for a raster time stack "
         f"use {stack}() with a DatasetCollection."
     )
+
+
+def did_you_mean(kind: str, name: str, known: Sequence[str]) -> str:
+    """Return the refusal message for a name outside a declared vocabulary, suggesting the nearest one.
+
+    Args:
+        kind: What the name is (`"dashboard widget"`, `"dashboard control"`), quoted in the message.
+        name: The name the caller passed.
+        known: The names that are valid, which the message lists and suggests from.
+
+    Returns:
+        A message naming the unknown value, the nearest match where there is one, and the valid set.
+
+    Examples:
+        - A near miss is suggested:
+            ```python
+            >>> from digitalearth.base.guards import did_you_mean
+            >>> did_you_mean("dashboard control", "layer", ("layers", "time"))
+            "unknown dashboard control 'layer' (did you mean 'layers'?); choose from ['layers', 'time']"
+
+            ```
+        - Nothing close leaves only the list:
+            ```python
+            >>> from digitalearth.base.guards import did_you_mean
+            >>> did_you_mean("dashboard control", "zzz", ("layers", "time"))
+            "unknown dashboard control 'zzz'; choose from ['layers', 'time']"
+
+            ```
+    """
+    match = get_close_matches(str(name), [str(k) for k in known], n=1)
+    suggestion = f" (did you mean {match[0]!r}?)" if match else ""
+    return f"unknown {kind} {name!r}{suggestion}; choose from {list(known)}"

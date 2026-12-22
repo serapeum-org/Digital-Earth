@@ -11,7 +11,12 @@ generic refusal.
 
 import pytest
 
-from digitalearth.base.guards import MAX_COLUMNS_IN_ERROR, reject_raster, require_vector
+from digitalearth.base.guards import (
+    MAX_COLUMNS_IN_ERROR,
+    did_you_mean,
+    reject_raster,
+    require_vector,
+)
 
 
 def _vector():
@@ -225,3 +230,27 @@ class TestRejectRaster:
         assert (
             reject_raster(data, "trimesh", single="field", stack="timecube") is None
         ), f"{label} must pass reject_raster silently"
+
+
+class TestDidYouMean:
+    """The refusal for a name outside a declared vocabulary."""
+
+    @pytest.mark.parametrize(
+        "name, expected",
+        [
+            (
+                "layer",
+                "unknown control 'layer' (did you mean 'layers'?); choose from ['layers', 'time']",
+            ),
+            ("zzz", "unknown control 'zzz'; choose from ['layers', 'time']"),
+        ],
+    )
+    def test_the_nearest_name_is_suggested_only_when_close(self, name, expected):
+        """A near miss is suggested; anything else gets the list alone.
+
+        Args:
+            name: The name passed.
+            expected: The whole message.
+        """
+        message = did_you_mean("control", name, ("layers", "time"))
+        assert message == expected, f"unexpected refusal: {message}"

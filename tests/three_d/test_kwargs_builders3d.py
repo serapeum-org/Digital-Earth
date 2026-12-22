@@ -101,6 +101,7 @@ NOT_A_DRAWING_CALL = {
     "enable_picking": "turns on a pick gesture; its keywords reach enable_*_picking, not a derived style",
     "pick_surfaces": "turns on cell picking that reports a surface's attributes; its keywords reach enable_picking",
     "serve": "opens a live trame view of the already-described scene; its keywords reach show_trame",
+    "dashboard": "serves the already-described scene with controls beside it; its keywords reach show_trame",
     "open_bundle": "a constructor: the keywords configure the new scene opened from the bundle, deriving no style from data",
     "point_cloud_surface": (
         "grids a cloud and forwards to terrain(); it derives no style itself, so the duplicate-keyword clash "

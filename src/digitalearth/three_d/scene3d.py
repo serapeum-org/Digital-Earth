@@ -22,7 +22,8 @@ verbs from mixins — exactly mirroring the 2-D ``Map(GeoLayerBase, RasterMixin,
   :meth:`threshold` / :meth:`isovalue` / :meth:`slider` / :meth:`enable_picking` (live widgets and picking —
   below the description seam, so they return a handle rather than recording a layer).
 - :class:`~digitalearth.three_d.app.serve.ServeMixin` → :meth:`serve` (a live, streaming trame view — the
-  alternative to the frozen page :meth:`export_html` writes).
+  alternative to the frozen page :meth:`export_html` writes) / :meth:`dashboard` (the same view with controls for
+  the scene's layers, exaggeration and time beside it).
 - :class:`~digitalearth.three_d.temporal.animation.AnimationMixin` → :meth:`orbit` / :meth:`record` / :meth:`jupyter`.
 - :class:`~digitalearth.three_d.photoreal.PhotorealMixin` → :meth:`photoreal` (a path-traced photorealistic still
   via Mitsuba 3 + Intel OIDN — the second renderer beside PyVista, the ``#496`` spike's option B).
