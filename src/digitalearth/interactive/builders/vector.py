@@ -710,8 +710,9 @@ class VectorMixin(_MixinBase):
         """Reproject ``features`` to the display CRS through pyramids and return the GeoDataFrame.
 
         Args:
-            features: A pyramids ``FeatureCollection`` (or any GeoDataFrame-like with
-                ``epsg``/``to_crs``); plain GeoDataFrames already in the display CRS pass through.
+            features: A pyramids `FeatureCollection` or a plain `GeoDataFrame`, in any CRS. A frame that
+                declares no CRS cannot be placed, so it is taken to be in the display CRS and a warning is
+                logged.
             method: The calling builder's name, quoted in :meth:`_require_vector`'s error. The drawers that
                 reach this choke point pass the layer's kind, so a raster that was never build-guarded
                 (``lines``/``hexbin``/``kde``/``graph`` record their source and open it here) is still turned
@@ -730,11 +731,24 @@ class VectorMixin(_MixinBase):
                 before the reprojection so a raster cannot reach ``to_crs``.
         """
         self._require_vector(features, method)
-        if (
-            hasattr(features, "epsg")
-            and hasattr(features, "to_crs")
-            and self._needs_reproject(features)
-        ):
+        if not hasattr(features, "to_crs"):
+            return features
+        # Only pyramids' `FeatureCollection` carries `epsg`. Reprojecting on that attribute instead of on the CRS
+        # drew every plain lon/lat `GeoDataFrame` as if its degrees were metres (#739).
+        plain = not hasattr(features, "epsg")
+        if plain and features.crs is None:
+            from loguru import logger
+
+            logger.warning(
+                f"{method}: the GeoDataFrame declares no CRS, so its coordinates are taken to be "
+                f"EPSG:{self.crs} already; call set_crs() on it if they are not"
+            )
+            return features
+        if self._needs_reproject(features):
+            if plain:
+                from pyramids.feature import FeatureCollection
+
+                features = FeatureCollection(features)
             features = reproject(features, self.crs)
         return features
 
