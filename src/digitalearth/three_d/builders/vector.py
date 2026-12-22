@@ -38,6 +38,19 @@ VALUE = "value"
 FEATURE = "feature"
 
 
+def uncoloured(mesh: Any) -> Any:
+    """Return a mesh that is drawn in one colour, whatever arrays it carries.
+
+    PyVista takes `scalars=None` for "the active ones", and the first array a mesh is given becomes active. A layer that
+    only carries its row numbers would be coloured by them.
+
+    Args:
+        mesh: The mesh, changed in place.
+    """
+    mesh.set_active_scalars(None)
+    return mesh
+
+
 def _polygon_parts(
     geom: Any, world: float | None = None
 ) -> Iterator[tuple[np.ndarray, list[np.ndarray]]]:
@@ -974,7 +987,9 @@ def draw_extruded_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
     # (`setdefault`), so a caller who wants the lit look back can ask for it.
     props.setdefault("lighting", False)
     if colours is None:
-        return merged, scene.plotter.add_mesh(merged, scalars=None, cmap=cmap, **props)
+        return merged, scene.plotter.add_mesh(
+            uncoloured(merged), scalars=None, cmap=cmap, **props
+        )
     return merged, scene.plotter.add_mesh(merged, scalars=VALUE, **style, **props)
 
 
@@ -1126,7 +1141,7 @@ def draw_buildings(scene: Any, data: Any, layer: LayerSpec) -> Any:
     if scalars is None:
         # scalars=None is explicit: the FEATURE index is the mesh's last-written cell array, and we must not let
         # it be drawn as a colour — it is carried for picking only. A flat `color=` in props still wins.
-        return mesh, scene.plotter.add_mesh(mesh, scalars=None, **props)
+        return mesh, scene.plotter.add_mesh(uncoloured(mesh), scalars=None, **props)
     # Unlit flat shading so the mapped colour shows on every face and every GL, as the extrusion drawer does
     # (#538); a caller's own `lighting` still wins.
     props.setdefault("lighting", False)
@@ -1273,7 +1288,7 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> Any:
         if color is not None:
             extra["color"] = color
         return merged, scene.plotter.add_mesh(
-            merged, scalars=None, cmap=cmap, **extra, **props
+            uncoloured(merged), scalars=None, cmap=cmap, **extra, **props
         )
     return merged, scene.plotter.add_mesh(
         merged, scalars=VALUE, **style, **extra, **props

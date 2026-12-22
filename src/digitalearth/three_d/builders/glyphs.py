@@ -14,6 +14,7 @@ from digitalearth.three_d.builders.vector import (
     VALUE,
     _classify_or_refuse,
     _color_encoding,
+    uncoloured,
 )
 from digitalearth.three_d.core.layer import drawing_props
 from digitalearth.three_d.core.placement import (
@@ -300,7 +301,7 @@ def draw_columns(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | N
     per_column = mesh.n_cells // len(base)
     mesh.cell_data[FEATURE] = np.repeat(np.flatnonzero(standing), per_column)
     if scalars is None:
-        return mesh, scene.plotter.add_mesh(mesh, scalars=None, **props)
+        return mesh, scene.plotter.add_mesh(uncoloured(mesh), scalars=None, **props)
     mesh.cell_data[VALUE] = np.repeat(np.asarray(scalars)[standing], per_column)
     assert isinstance(mesh, pv.PolyData)
     return mesh, scene.plotter.add_mesh(mesh, scalars=VALUE, **style, **props)

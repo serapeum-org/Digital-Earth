@@ -334,6 +334,12 @@ class DrapePlacement:
                 ```
         """
         ground = surface.extract_surface(algorithm="dataset_surface").copy()
+        # No-data points are hidden rather than left out, at a height that is made up.
+        hidden = ground.point_data.get("vtkGhostType")
+        if hidden is not None and np.any(hidden):
+            faces = ground.triangulate().regular_faces
+            whole = ~np.asarray(hidden, dtype=bool)[faces].any(axis=1)
+            ground = type(ground).from_regular_faces(ground.points, faces[whole])
         ground.clear_data()
         heights = np.array(ground.points[:, 2], dtype="float64")
         ground.point_data["height"] = heights

@@ -238,3 +238,35 @@ class TestHoverAndSelect:
         mouse._mouse_left_button_press(*self._pixel(towns, 500_100, 5_000_250))
         mouse._mouse_left_button_release(*self._pixel(towns, 500_300, 5_000_350))
         assert list(found[0]["towns"]["name"]) == ["a"] and "fields" not in found[0]
+
+
+class TestPlainLayers:
+    """A layer that carries its row numbers for picking is not coloured by them."""
+
+    SQUARES = [Polygon([(x, 0), (x + 1, 0), (x + 1, 1), (x, 1)]) for x in (0, 2)]
+    WALLS = [Polygon([(x, 0, 0), (x + 1, 0, 0), (x + 1, 0, 1)]) for x in (0, 2)]
+    LAYERS = {
+        "points": lambda s, f: s.points(f([Point(0, 0), Point(2, 0)]), name="x"),
+        "table": lambda s, f: s.points(np.array([[0, 0], [2, 0]]), name="x"),
+        "lines": lambda s, f: s.lines(
+            f([LineString([(0, 0), (1, 1)]), LineString([(2, 0), (3, 1)])]), name="x"
+        ),
+        "polygons": lambda s, f: s.polygons(f(TestPlainLayers.SQUARES), name="x"),
+        "extruded": lambda s, f: s.extruded_polygons(
+            f(TestPlainLayers.SQUARES), name="x"
+        ),
+        "buildings": lambda s, f: s.buildings(f(TestPlainLayers.WALLS), name="x"),
+        "columns": lambda s, f: s.columns(
+            f([Point(0, 0), Point(2, 0)]), height=1, radius=0.2, name="x"
+        ),
+    }
+
+    @pytest.mark.parametrize("name", LAYERS)
+    def test_it_is_drawn_in_one_colour_without_a_bar(self, name):
+        """And still knows its rows."""
+        with Scene3D(off_screen=True) as scene:
+            self.LAYERS[name](scene, lambda shapes: gpd.GeoDataFrame(geometry=shapes))
+            assert not scene.actor_of("x").mapper.scalar_visibility
+            assert not len(scene.plotter.scalar_bars)
+            mesh = scene.mesh_of("x")
+            assert set(np.unique(mesh["feature"])) == {0, 1}

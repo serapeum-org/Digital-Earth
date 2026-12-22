@@ -30,6 +30,7 @@ from digitalearth.three_d.builders.vector import (
     _cap_with_holes,
     _classify_or_refuse,
     _polygon_parts,
+    uncoloured,
 )
 from digitalearth.three_d.builders.vector import (
     _color_encoding as _polygon_encoding,
@@ -308,9 +309,9 @@ def draw_points(scene: Any, data: Any, layer: LayerSpec) -> Any:
             cloud, scalars=SCALAR, **style, **extra, **props
         )
     cloud = reduce_points(cloud, scene.big_data_threshold, kind="points")
-    # Named as None, or PyVista would colour by the array that says which row each point is.
-    props.setdefault("scalars", None)
-    return cloud, scene.plotter.add_points(cloud, cmap=cmap, **extra, **props)
+    return cloud, scene.plotter.add_points(
+        uncoloured(cloud), cmap=cmap, **extra, **props
+    )
 
 
 def draw_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
@@ -381,7 +382,7 @@ def draw_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
     extra = _only_when_given(opacity=opacity)
     if colours is None:
         return merged, scene.plotter.add_mesh(
-            merged, scalars=None, cmap=cmap, **extra, **props
+            uncoloured(merged), scalars=None, cmap=cmap, **extra, **props
         )
     return merged, scene.plotter.add_mesh(
         merged, scalars=VALUE, **style, **extra, **props

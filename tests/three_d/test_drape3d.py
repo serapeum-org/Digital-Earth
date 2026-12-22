@@ -111,6 +111,25 @@ class TestDraping:
             assert len(_points(scene, "p")) == 1
             assert 900 < _points(scene, "l")[:, 0].max() <= 975
 
+    def test_a_hole_in_the_terrain_carries_nothing(self):
+        """Its made-up floor is not ground: a line stops at one side and goes on at the other."""
+        heights = np.full((20, 20), 300.0, "float32")
+        heights[:, 8:12] = np.nan
+        holed = Dataset.from_array(
+            heights,
+            geo_ref=GeoReference(geo=(0.0, 50.0, 0.0, 1000.0, 0.0, -50.0), epsg=32631),
+        )
+        with Scene3D() as scene:
+            scene.terrain(holed)
+            scene.points(_frame(Point(200, 500), Point(500, 500)), drape=True, name="p")
+            scene.lines(
+                _frame(LineString([(100, 500), (900, 500)])), drape=True, name="l"
+            )
+            assert len(_points(scene, "p")) == 1
+            across = _points(scene, "l")[:, 0]
+            assert not ((across > 380) & (across < 620)).any() and across.max() > 850
+            assert scene.mesh_of("l").n_cells == 2
+
     def test_an_offset_is_in_metres_on_a_geographic_map(self):
         """The terrain's metres are drawn as degrees there, and the offset with them."""
         flat = Dataset.from_array(
