@@ -86,6 +86,9 @@ DEFAULT_TITLE = "Digital-Earth map"
 #: :data:`~digitalearth.base.ask.UNSET`, the same "not passed" the style keywords carry (#334).
 _DEFAULT_ZOOM = 2
 
+#: The world's width in pixels at zoom 0, for MapLibre and deck.gl alike.
+_TILE_PIXELS = 512
+
 #: The constructor's widget height in pixels when the caller names none, reused as the export-fallback map
 #: height so the inline map matches the live widget's footprint (the two cannot drift apart).
 _DEFAULT_HEIGHT = 500
@@ -437,6 +440,61 @@ def _layer_id_of(layer: Any) -> str | None:
     """
     value = layer.get("id") if isinstance(layer, dict) else getattr(layer, "id", None)
     return str(value) if value is not None else None
+
+
+#: The viewport, in pixels, :meth:`WebMapBase.to_deck_spec` fits an extent into. MapLibre fits against the real
+#: container, but a deck.gl spec carries a zoom and not a box. This is the default size of Panel's deck.gl pane,
+#: so a larger one still shows the whole extent.
+_DECK_VIEWPORT: tuple[int, int] = (600, 400)
+
+#: The closest zoom a fitted view may ask for, which is MapLibre's own default ``maxZoom``.
+_MAX_FIT_ZOOM = 22.0
+
+#: The latitude Web Mercator stops at; beyond it the projection runs off to infinity.
+_MERCATOR_MAX_LAT = 85.051129
+
+
+def _fitted_view(bounds: Any, padding: Any) -> dict[str, float]:
+    """Return the deck.gl view that frames ``bounds`` in :data:`_DECK_VIEWPORT`.
+
+    Args:
+        bounds: ``(west, south, east, north)`` in lon/lat. ``west > east`` crosses the antimeridian.
+        padding: Pixels to leave free, as ``fitBounds`` takes them: one number for every edge, or a mapping
+            of ``top``/``bottom``/``left``/``right``.
+
+    Returns:
+        The ``longitude``, ``latitude`` and ``zoom`` to open at. Unequal edges shrink the box but do not shift
+        its centre.
+    """
+    west, south, east, north = bounds
+    if west > east:
+        east += 360.0
+
+    def mercator(lat: float) -> float:
+        """Return the latitude's Web Mercator northing, as a fraction of the world's height."""
+        clipped = math.radians(max(-_MERCATOR_MAX_LAT, min(_MERCATOR_MAX_LAT, lat)))
+        return math.asinh(math.tan(clipped)) / (2 * math.pi)
+
+    low, high = mercator(south), mercator(north)
+    if isinstance(padding, dict):
+        across = padding.get("left", 0) + padding.get("right", 0)
+        down = padding.get("top", 0) + padding.get("bottom", 0)
+    else:
+        across = down = 2 * padding
+    zooms = [
+        math.log2(max(size - free, 1) / (_TILE_PIXELS * span))
+        for size, free, span in (
+            (_DECK_VIEWPORT[0], across, (east - west) / 360.0),
+            (_DECK_VIEWPORT[1], down, high - low),
+        )
+        if span > 0
+    ]
+    middle = (low + high) / 2 * 2 * math.pi
+    return {
+        "longitude": ((west + east) / 2 + 180.0) % 360.0 - 180.0,
+        "latitude": math.degrees(math.atan(math.sinh(middle))),
+        "zoom": max(0.0, min([_MAX_FIT_ZOOM, *zooms])),
+    }
 
 
 def _anchored(layer: Any, anchor: str | None) -> Any:
@@ -3878,6 +3936,84 @@ class WebMapBase:
                 view["bounds"], padding=view["padding"], animate=view["animate"]
             )
         return widget
+
+    def to_deck_spec(self) -> dict[str, Any]:
+        """Return the map's deck.gl layers and view as one deck.gl JSON spec.
+
+        For showing the map's deck.gl layers in another deck.gl host, such as the pane
+        :meth:`~digitalearth.interactive.app.dashboard.DashboardMixin.deckgl_pane` puts in a dashboard.
+
+        Only deck.gl layers travel. MapLibre draws the others (``circle``, ``fill``, ``raster``, terrain, …) and a
+        deck.gl spec has nowhere to put them, so each visible one is named in a logged warning, and a map made only
+        of those gives an empty ``layers`` list. Controls, panels, a globe projection and animations stay behind
+        too: a ``trips`` layer is held at the start of its span.
+
+        Returns:
+            A dict with three keys. ``initialViewState`` is the centre and zoom the map was given, or else a view
+            framing its data. ``layers`` holds the deck.gl layers, bottom first; the layer dicts are copies, while
+            their ``data`` is shared with the map. ``mapStyle`` is the basemap style, a URL or a style ``dict``.
+
+        Examples:
+            - The view and style of a map with no deck.gl layers yet:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> spec = WebMap(center=(8.0, 47.0), zoom=5).to_deck_spec()
+                >>> spec["initialViewState"]
+                {'longitude': 8.0, 'latitude': 47.0, 'zoom': 5.0}
+                >>> spec["layers"]
+                []
+
+                ```
+            - A map that chose no view opens on the box it was framed on:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> view = WebMap().set_bounds((0, -10, 20, 10)).to_deck_spec()["initialViewState"]
+                >>> view["longitude"], round(view["latitude"], 6), round(view["zoom"], 2)
+                (10.0, 0.0, 3.65)
+
+                ```
+
+        See Also:
+            render: the whole map, MapLibre layers included.
+        """
+        from digitalearth.web.render.renderer import DECK_ROUTE, shown
+
+        layers: list[dict] = []
+        left_out: list[str] = []
+        for entry in self._queued:
+            if isinstance(entry, _DeckOverlay):
+                layers.extend(dict(layer) for layer in self._deck_layers or ())
+            elif isinstance(entry, _Described):
+                built = self._renderer.drawn.get(entry.layer_id)
+                if built is None:
+                    continue
+                if built.route == DECK_ROUTE:
+                    layers.append(dict(built.layer))
+                elif shown(built):
+                    left_out.append(entry.layer_id)
+        if left_out:
+            logger.warning(
+                f"to_deck_spec() leaves out {', '.join(left_out)}: MapLibre draws these, not deck.gl"
+            )
+        options = self._map_options()
+        framing = self._map_view()
+        if framing is not None:
+            view = _fitted_view(framing["bounds"], framing["padding"])
+        else:
+            longitude, latitude = options.get("center", (0.0, 0.0))
+            view = {
+                "longitude": float(longitude),
+                "latitude": float(latitude),
+                "zoom": float(options["zoom"]),
+            }
+        view.update(
+            {key: options[key] for key in ("pitch", "bearing") if key in options}
+        )
+        return {
+            "initialViewState": view,
+            "layers": layers,
+            "mapStyle": options["style"],
+        }
 
     def render(self) -> Any:
         """Build and return the configured map widget (an empty map if no layers are registered).
