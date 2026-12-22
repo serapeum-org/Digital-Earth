@@ -356,25 +356,34 @@ def draw_trips(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | Non
             trails.append(line)
         if now <= times[-1] and standing[-1]:
             heads.append(points[-1])
+    solid = props.pop("opacity", 1.0)
+
+    def _marked() -> Any:
+        """Draw the markers at the heads."""
+        return scene.plotter.add_points(
+            np.array(heads),
+            color=color,
+            point_size=size,
+            opacity=solid,
+            render_points_as_spheres=True,
+            reset_camera=False,
+        )
+
+    if not trails and heads:
+        # Setting out: there is a place to be, and none to come from.
+        return pv.PolyData(np.array(heads)), _marked()
     if not trails:
         # Nobody is under way. The layer stays, holding a point nobody sees, so that a later moment can show them.
         nowhere = pv.PolyData(placement.points(paths[0][0][:1]))
         return nowhere, scene.plotter.add_mesh(nowhere, opacity=0.0, color=color)
     drawn = pv.merge(trails, merge_points=False)
     if heads:
-        marks = scene.plotter.add_points(
-            np.array(heads),
-            color=color,
-            point_size=size,
-            render_points_as_spheres=True,
-            reset_camera=False,
-        )
-        scene.renderer.accompany(layer, marks)
+        scene.renderer.accompany(layer, _marked())
     actor = scene.plotter.add_mesh(
         drawn,
         color=color,
         line_width=width,
-        opacity=drawn["strength"],
+        opacity=np.asarray(drawn["strength"]) * solid,
         reset_camera=False,
         **props,
     )

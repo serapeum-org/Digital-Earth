@@ -101,3 +101,22 @@ class TestTrips:
         trips = _trips().assign(name=[[1.0], [2.0]])
         with Scene3D() as scene, pytest.raises(error, match="trips"):
             scene.trips(trips, timestamps=times)
+
+    def test_the_first_moment_and_no_trail_show_the_marker(self):
+        """There is a place to be before there is a way behind it."""
+        one = _trips().iloc[:1]
+        with Scene3D() as scene:
+            scene.trips(one, timestamps="t", time=0, name="t")
+            assert scene.mesh_of("t").points[0].tolist() == [0, 500, 0]
+            assert scene.actor_of("t").prop.opacity == 1
+            scene.trips(one, timestamps="t", trail_length=0, time=30, name="u")
+            assert scene.mesh_of("u").points[0].tolist() == [300, 500, 0]
+
+    def test_an_opacity_applies_to_the_trail_and_the_marker(self):
+        """On top of the fading."""
+        with Scene3D() as scene:
+            scene.trips(_trips(), timestamps="t", opacity=0.5, name="t")
+            markers = [
+                a for a in scene.plotter.actors.values() if a.prop.opacity == 0.5
+            ]
+            assert len(markers) == 1
