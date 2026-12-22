@@ -720,9 +720,13 @@ def _draw_chart(plotter: Any, spec: dict[str, Any]) -> None:
         return
     import pyvista as pv
 
+    _leave_ssaa(plotter)
     chart = pv.ChartMPL(spec["figure"], size=spec["size"], loc=spec["loc"])
     plotter.add_chart(chart)
     setattr(plotter, "_de_chart", chart)
+    # A chart added to an open window waits for the next frame.
+    if hasattr(plotter, "render"):
+        plotter.render()
 
 
 def redraw_decoration(scene: Any) -> None:
@@ -902,13 +906,25 @@ def draw_reference_fill(
     )
 
 
+def _leave_ssaa(plotter: Any) -> None:
+    """Smooth a plotter with MSAA if its theme asked for SSAA, as the house theme does.
+
+    Two things cannot be seen under SSAA. PyVista decides whether a label is hidden by reading the depth buffer, which
+    is empty then, so every label counts as hidden; and charts are not drawn at all.
+
+    Args:
+        plotter: The plotter about to be given one of them.
+    """
+    if getattr(getattr(plotter, "theme", None), "anti_aliasing", None) == "ssaa":
+        # Turning one kind on leaves the other running, so SSAA is switched off first.
+        plotter.disable_anti_aliasing()
+        plotter.enable_anti_aliasing("msaa")
+
+
 def _add_labels(
     scene: Any, layer: LayerSpec, anchors: Any, texts: list[str], **style: Any
 ) -> Any:
-    """Add labels to the plotter in a way that lets them be seen.
-
-    PyVista decides whether a label is hidden by reading the depth buffer, and under SSAA, which the house theme uses,
-    that buffer is empty and every label counts as hidden. A scene with such labels is smoothed with MSAA instead.
+    """Add labels to the plotter in a way that lets them be seen, and keep them at the scene's exaggerated height.
 
     Args:
         scene: The scene being drawn into.
@@ -921,14 +937,8 @@ def _add_labels(
         The labels' actor.
     """
     plotter = scene.plotter
-    theme = getattr(plotter, "theme", None)
-    if (
-        not style.get("always_visible", False)
-        and getattr(theme, "anti_aliasing", None) == "ssaa"
-    ):
-        # Turning one kind on leaves the other running, so SSAA is switched off first.
-        plotter.disable_anti_aliasing()
-        plotter.enable_anti_aliasing("msaa")
+    if not style.get("always_visible", False):
+        _leave_ssaa(plotter)
     hung = scene.renderer.hang_labels(layer, anchors)
     return plotter.add_point_labels(hung, texts, **style)
 

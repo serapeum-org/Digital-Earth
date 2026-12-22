@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Self
 import numpy as np
 
 from digitalearth.base.levels import levels_every
+from digitalearth.base.map_path import MapPath
 from digitalearth.base.sources import Source, get_source
 from digitalearth.base.spec import DEFAULT_BAND, Encoding, LayerSpec, Selection
 from digitalearth.three_d.builders.cubes import FIELD, FieldCube
@@ -576,7 +577,7 @@ def draw_slices(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | No
             middle[index] = place
             cuts.append((normal, middle.copy()))
     else:
-        path = _Path(reprojected_path(scene, along, along_crs))
+        path = MapPath(reprojected_path(scene, along, along_crs))
         cuts = [path.across((i + 0.5) / count) for i in range(count)]
     sheets = [grid.slice(normal=normal, origin=place) for normal, place in cuts]
     sheets = [sheet for sheet in sheets if sheet.n_points]
@@ -608,7 +609,7 @@ def draw_curtain(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any]:
     cmap = props.pop("cmap", None)
     if scene.display_crs is None and crs is not None:
         scene.display_crs = crs
-    path = _Path(reprojected_path(scene, coords, crs))
+    path = MapPath(reprojected_path(scene, coords, crs))
     picture = _is_picture(section)
     rows, columns = (2, 2) if picture else np.shape(section)
     # Every column of the section, every height given for an edge, and every corner of the path gets its own place.
@@ -639,40 +640,3 @@ def draw_curtain(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any]:
     curtain.point_data[SECTION] = hung.ravel(order="F")
     props.setdefault("nan_opacity", 0.0)
     return curtain, scene.plotter.add_mesh(curtain, scalars=SECTION, cmap=cmap, **props)
-
-
-class _Path:
-    """A line on the map, measured by the share of its length travelled.
-
-    Args:
-        coordinates: The path's `(N, 2)` corners.
-    """
-
-    def __init__(self, coordinates: np.ndarray) -> None:
-        """Measure the path."""
-        self.corners = np.asarray(coordinates, dtype="float64")[:, :2]
-        steps = np.hypot(*np.diff(self.corners, axis=0).T)
-        length = np.concatenate([[0.0], np.cumsum(steps)])
-        #: The share of the length at which each corner lies.
-        self.fractions = length / (length[-1] or 1.0)
-
-    def at(self, fractions: Any) -> np.ndarray:
-        """Return the `(M, 2)` positions at some shares of the length.
-
-        Args:
-            fractions: The shares, from 0 to 1.
-        """
-        return np.column_stack(
-            [np.interp(fractions, self.fractions, axis) for axis in self.corners.T]
-        )
-
-    def across(self, fraction: float) -> tuple[np.ndarray, np.ndarray]:
-        """Return the vertical plane standing across the path at one place, as its normal and a point on it.
-
-        Args:
-            fraction: The share of the length travelled.
-        """
-        near = self.at([max(fraction - 1e-6, 0.0), min(fraction + 1e-6, 1.0)])
-        heading = near[1] - near[0]
-        normal = np.append(heading / (np.hypot(*heading) or 1.0), 0.0)
-        return normal, np.append(self.at([fraction])[0], 0.0)

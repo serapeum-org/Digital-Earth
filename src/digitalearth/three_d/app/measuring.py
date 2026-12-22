@@ -13,7 +13,9 @@ import numpy as np
 
 from digitalearth.base.crs import is_geographic
 from digitalearth.base.measure import Measurement
+from digitalearth.base.map_path import MapPath
 from digitalearth.base.profile import Profile
+from digitalearth.base.spec.bounds import same_crs
 from digitalearth.three_d.core.placement import DrapePlacement, vertical_unit_scale
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
@@ -25,6 +27,9 @@ __all__ = ["MeasureMixin"]
 
 #: The names of what the measuring tools draw, so each new measurement replaces the last.
 _LINE, _LABEL = "digitalearth_measure_line", "digitalearth_measure_label"
+
+#: A depth offset large enough to draw a line over everything, in VTK's units.
+_ON_TOP = -66_000
 
 
 class MeasureMixin(_MixinBase):
@@ -179,7 +184,7 @@ class MeasureMixin(_MixinBase):
         source = self.renderer.source_of(layer_id)
         analysis = getattr(source, "analysis", None)
         if hasattr(analysis, "transect") and source.epsg is not None:
-            return _raster_profile(self, source, layer, coords[:, :2], crs, n)
+            return _raster_profile(self, source, layer, coords, crs, n)
         if mesh is None or not mesh.n_cells:
             raise ValueError(f"layer {layer_id!r} has no surface to read a profile off")
         path = reprojected_path(self, coords, crs)
@@ -351,7 +356,7 @@ def _show_measurement(scene: Any, points: list[np.ndarray], text: str) -> None:
     import pyvista as pv
 
     plotter = scene.plotter
-    plotter.add_mesh(
+    line = plotter.add_mesh(
         pv.Line(*points),
         color="red",
         line_width=3,
@@ -359,6 +364,9 @@ def _show_measurement(scene: Any, points: list[np.ndarray], text: str) -> None:
         pickable=False,
         reset_camera=False,
     )
+    # The straight line runs through any hill between its ends, and is drawn over it all the same.
+    line.mapper.SetResolveCoincidentTopologyToPolygonOffset()
+    line.mapper.SetRelativeCoincidentTopologyLineOffsetParameters(0, _ON_TOP)
     middle = (points[0] + points[1]) / 2 * [1.0, 1.0, scene.vertical_exaggeration]
     plotter.add_point_labels(
         middle[None],
@@ -384,32 +392,32 @@ def _raster_profile(
         crs: What they are in, or `None`.
         n: How many places to read.
     """
-    from pyramids.base.crs import reproject_coordinates
-    from shapely.geometry import LineString
-
-    from digitalearth.base.spec.bounds import same_crs
+    import pandas as pd
 
     held = crs if crs is not None else scene.display_crs
+    corners = coords[:, :2]
     if held is not None and not same_crs(held, source.epsg):
-        coords = np.column_stack(
+        from pyramids.base.crs import reproject_coordinates
+
+        corners = np.column_stack(
             reproject_coordinates(
-                list(coords[:, 0]),
-                list(coords[:, 1]),
+                list(corners[:, 0]),
+                list(corners[:, 1]),
                 from_crs=held,
                 to_crs=source.epsg,
                 precision=None,
             )
         )
+    points = MapPath(corners).at(np.linspace(0, 1, n))
     band = layer.selection.band[0] - 1 if layer.selection.band else 0
-    read = source.analysis.transect(LineString(coords), n=n, band=band)
-    values = np.asarray(read["value"], dtype="float64")
+    read = source.analysis.sample(
+        pd.DataFrame({"x": points[:, 0], "y": points[:, 1]}), bands=band, masked=True
+    )
+    values = np.ma.asarray(read, dtype="float64").filled(np.nan)
     missing = source.no_data_value[band]
     if missing is not None:
         values = np.where(np.isclose(values, float(missing)), np.nan, values)
-    points = np.column_stack([read.geometry.x, read.geometry.y])
-    return Profile(
-        np.asarray(read["distance"], dtype="float64"), values, points, layer.id
-    )
+    return Profile(_walked(points, source.epsg), values, points, layer.id)
 
 
 def _drawn_profile(
@@ -424,23 +432,26 @@ def _drawn_profile(
         path: The line's corners, in the scene's CRS.
         n: How many places to read.
     """
-    from digitalearth.three_d.builders.sections import _Path
-
-    points = _Path(path).at(np.linspace(0, 1, n))
+    points = MapPath(path).at(np.linspace(0, 1, n))
     heights = DrapePlacement.on(mesh, 0.0).points(points)[:, 2]
-    if scene.display_crs is None:
+    crs = scene.display_crs
+    return Profile(
+        _walked(points, crs), heights / vertical_unit_scale(crs), points, name
+    )
+
+
+def _walked(points: np.ndarray, crs: Any) -> np.ndarray:
+    """Return how far each point of a line is from its start, in metres of ground.
+
+    Args:
+        points: The `(N, 2)` points, in order.
+        crs: What they are in. `None` takes them for metres.
+    """
+    if crs is None:
         steps = np.hypot(*np.diff(points, axis=0).T)
     else:
         from pyramids.base.geodesy import geodesic_distance
 
-        lon, lat = (
-            np.asarray(v)
-            for v in _degrees(points[:, 0], points[:, 1], scene.display_crs)
-        )
-        steps = geodesic_distance(
-            lon[:-1], lat[:-1], lon[1:], lat[1:], crs=scene.display_crs
-        )
-    distance = np.concatenate([[0.0], np.cumsum(steps)])
-    return Profile(
-        distance, heights / vertical_unit_scale(scene.display_crs), points, name
-    )
+        lon, lat = (np.asarray(v) for v in _degrees(points[:, 0], points[:, 1], crs))
+        steps = geodesic_distance(lon[:-1], lat[:-1], lon[1:], lat[1:], crs=crs)
+    return np.concatenate([[0.0], np.cumsum(steps)])
