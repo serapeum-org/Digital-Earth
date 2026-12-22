@@ -178,6 +178,8 @@ class Renderer3D:
         self._lies_on: dict[str, Any] = {}
         #: The order the layers lying on something were first drawn in, which is the order they are stacked in.
         self._levels: dict[str, int] = {}
+        #: The draped layers that had nothing to lie on when they were last drawn.
+        self._missed: set[str] = set()
         #: The layers already reported as hidden under a terrain.
         self._told_buried: set[str] = set()
 
@@ -221,7 +223,10 @@ class Renderer3D:
         _refuse_mixed_ground(figure, layer)
         drawn = drawer(self.scene, self._source_object(figure, layer), layer)
         if drawn is None:
+            if layer.symbology.props.get("drape"):
+                self._missed.add(layer_id)
             return None
+        self._missed.discard(layer_id)
         # The kinds that *can* reduce did so in their drawer, where the mesh was built. This is the other half
         # (#207): a kind with no reduction route is drawn whole, and saying so here — once, for every kind —
         # is what stops "too big" being a hung notebook instead of a line in the log.
@@ -231,8 +236,11 @@ class Renderer3D:
         if not figure.layers.is_visible(layer_id):
             self.set_visible(layer_id, False)
         self._lies_on[layer_id] = self._ground_under(figure, layer)
-        self._warn_if_buried(figure, layer)
         self._settle_ground(figure, moved=layer_id)
+        self._warn_if_buried(figure, layer)
+        from digitalearth.three_d.decoration.look import settle_lights
+
+        settle_lights(self.scene)
         return drawn[1]
 
     @property
@@ -399,6 +407,10 @@ class Renderer3D:
             ):
                 self.remove(name)
                 self.draw_layer(figure, name)
+        # A layer that lay wholly beside the ground it had may lie on this one.
+        for name in [n for n in figure.layers.ids if n in self._missed and n != moved]:
+            self.draw_layer(figure, name)
+        self._missed.intersection_update(figure.layers.ids)
 
     def _warn_if_buried(self, figure: FigureSpec, layer: LayerSpec) -> None:
         """Say so when a flat layer and a terrain are drawn with the layer underneath.
@@ -425,7 +437,8 @@ class Renderer3D:
                 or flat[3] < relief[2]
                 or flat[2] > relief[3]
             )
-            if name in self._told_buried or apart or flat[5] >= relief[4]:
+            draped = figure.layers.get(name).symbology.props.get("drape", False)
+            if name in self._told_buried or draped or apart or flat[5] >= relief[4]:
                 continue
             self._told_buried.add(name)
             logger.warning(

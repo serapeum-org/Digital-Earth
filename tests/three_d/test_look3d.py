@@ -284,3 +284,27 @@ class TestInset:
             scene.inset(red, size=0.4)
             seen = _seen(scene)
         assert ((seen[..., 0] > 200) & (seen[..., 1] < 60)).sum() > 200
+
+    def test_the_other_scene_can_be_closed(self, red):
+        """Before this one has a window: what it showed was copied."""
+        with Scene3D(off_screen=True, window_size=SIZE) as scene:
+            scene.inset(red, size=0.4)
+            red.close()
+            scene.terrain(np.zeros((9, 9)), show_scalar_bar=False)
+            seen = _seen(scene)
+        assert ((seen[..., 0] > 200) & (seen[..., 1] < 60)).sum() > 200
+
+    def test_a_lamp_follows_the_crs_of_the_first_layer(self):
+        """Its metres become degrees when the scene does."""
+        from pyramids.dataset import Dataset, GeoReference
+
+        dem = Dataset.from_array(
+            np.ones((9, 9), "float32"),
+            geo_ref=GeoReference(geo=(5.0, 0.1, 0.0, 50.0, 0.0, -0.1), epsg=4326),
+        )
+        with Scene3D(off_screen=True) as scene:
+            assert scene.plotter is not None
+            scene.light((5.5, 49.5, 11_132))
+            scene.terrain(dem)
+            lamps = [q for q in scene.plotter.renderer.lights if q.positional]
+            assert [round(lamp.position[2], 3) for lamp in lamps] == [0.1]

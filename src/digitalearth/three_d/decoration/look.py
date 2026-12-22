@@ -3,11 +3,13 @@
 Both are held in the scene's decoration, like the sun and the title, and put on every plotter the scene is given.
 """
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
 from digitalearth.base.guards import did_you_mean
+from digitalearth.three_d.core.actors import frozen, solid_parts
 from digitalearth.three_d.core.placement import vertical_unit_scale
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
@@ -109,7 +111,8 @@ class LookMixin(_MixinBase):
         """Show another scene in a corner of this one's window, such as a globe that says where a valley is.
 
         Args:
-            scene: The other :class:`~digitalearth.three_d.scene3d.Scene3D`, as it is now. `None` takes the inset away.
+            scene: The other :class:`~digitalearth.three_d.scene3d.Scene3D`. Its layers are copied as they are now, so
+                it can be closed afterwards; its labels and colour bars are left out. `None` takes the inset away.
             loc: `"bottom-left"`, `"bottom-right"`, `"top-left"` or `"top-right"`.
             size: How much of the window it takes: one share for both ways, or `(width, height)`.
             follow: Whether the inset turns with this scene's camera. It keeps its own distance.
@@ -145,7 +148,7 @@ class LookMixin(_MixinBase):
             if len(share) != 2 or not all(0 < part < 1 for part in share):
                 raise ValueError(f"an inset's size is between 0 and 1, got {size!r}")
             self._decoration["inset"] = {
-                "scene": scene,
+                "view": _View.of(scene),
                 "loc": loc,
                 "size": share,
                 "follow": bool(follow),
@@ -155,6 +158,41 @@ class LookMixin(_MixinBase):
             show_inset(self)
             self._plotter.render()
         return self
+
+
+@dataclass(frozen=True)
+class _View:
+    """Another scene as it was when it was put in a corner, which neither changing nor closing it alters.
+
+    Attributes:
+        parts: Copies of its surfaces and volumes.
+        lights: Copies of its lights.
+        background: Its background colour.
+        camera: A copy of its camera.
+    """
+
+    parts: tuple[Any, ...]
+    lights: tuple[Any, ...]
+    background: tuple[float, float, float]
+    camera: Any
+
+    @classmethod
+    def of(cls, scene: Any) -> "_View":
+        """Copy what a scene shows now.
+
+        Args:
+            scene: The scene.
+        """
+        renderer = scene.plotter.renderer
+        lights = []
+        for lamp in renderer.lights:
+            lights.append(lamp.NewInstance())
+            lights[-1].DeepCopy(lamp)
+        camera = scene.plotter.camera
+        kept = camera.NewInstance()
+        kept.DeepCopy(camera)
+        parts = tuple(frozen(part, matrix) for part, matrix in solid_parts(renderer))
+        return cls(parts, tuple(lights), tuple(renderer.GetBackground()), kept)
 
 
 def _place3(place: Any, name: str) -> list[float]:
@@ -188,9 +226,7 @@ def place_lights(scene: Any) -> None:
         plotter.renderer.RemoveLight(lamp)
         if lamp in plotter.renderer.lights:
             plotter.renderer.lights.remove(lamp)
-    height = 1.0
-    if not scene.renderer.on_globe:
-        height = scene.vertical_exaggeration * vertical_unit_scale(scene.display_crs)
+    height = _lamp_height(scene)
     stretch = np.array([1.0, 1.0, height])
     lamps = []
     for held in scene._decoration.get("lights", ()):
@@ -205,7 +241,29 @@ def place_lights(scene: Any) -> None:
         )
         plotter.add_light(lamp)
         lamps.append(lamp)
-    plotter._de_lamps = lamps
+    plotter._de_lamps, plotter._de_lamp_height = lamps, height
+
+
+def _lamp_height(scene: Any) -> float:
+    """Return what a lamp's height in metres is multiplied by to place it.
+
+    Args:
+        scene: The scene, whose CRS and exaggeration decide it.
+    """
+    if scene.renderer.on_globe:
+        return 1.0
+    return float(scene.vertical_exaggeration * vertical_unit_scale(scene.display_crs))
+
+
+def settle_lights(scene: Any) -> None:
+    """Move the scene's lamps when the layer just drawn changed what a metre is, such as the first one with a CRS.
+
+    Args:
+        scene: The scene.
+    """
+    placed = getattr(scene.plotter, "_de_lamp_height", None)
+    if scene._decoration.get("lights") and placed not in (None, _lamp_height(scene)):
+        place_lights(scene)
 
 
 def show_inset(scene: Any) -> None:
@@ -224,22 +282,23 @@ def show_inset(scene: Any) -> None:
     held = scene._decoration.get("inset")
     if held is None or not hasattr(plotter, "render_window"):
         return
-    other, (width, height) = held["scene"], held["size"]
+    shown, (width, height) = held["view"], held["size"]
     left, low = _CORNERS[held["loc"]]
     x = _MARGIN + left * (1 - 2 * _MARGIN - width)
     y = _MARGIN + low * (1 - 2 * _MARGIN - height)
     view = vtkRenderer()
     view.SetViewport(x, y, x + width, y + height)
-    view.SetBackground(*other.plotter.renderer.GetBackground())
+    view.SetBackground(*shown.background)
     view.SetInteractive(0)
-    for actor in other.plotter.renderer.actors.values():
-        view.AddViewProp(_copied(actor))
-    for lamp in other.plotter.renderer.lights:
+    for part in shown.parts:
+        # Copied once more, because an actor can only be drawn in one window and the scene may be given another.
+        view.AddViewProp(frozen(part, part.GetMatrix()))
+    for lamp in shown.lights:
         view.AddLight(lamp)
     if held["border"] is not None:
         view.AddViewProp(_frame(held["border"]))
     camera = view.GetActiveCamera()
-    camera.DeepCopy(other.plotter.camera)
+    camera.DeepCopy(shown.camera)
     view.ResetCameraClippingRange()
     if held["follow"]:
         view.AddObserver(
@@ -247,24 +306,6 @@ def show_inset(scene: Any) -> None:
         )
     plotter.render_window.AddRenderer(view)
     plotter._de_inset = view
-
-
-def _copied(actor: Any) -> Any:
-    """Return an actor that can be drawn in a second window, beside the first.
-
-    Args:
-        actor: The actor. What it draws is shared, and what belongs to its window is not.
-    """
-    twin = actor.NewInstance()
-    twin.ShallowCopy(actor)
-    mapper = actor.GetMapper() if hasattr(actor, "GetMapper") else None
-    if mapper is not None:
-        drawing = mapper.NewInstance()
-        drawing.ShallowCopy(mapper)
-        if mapper.GetNumberOfInputConnections(0):
-            drawing.SetInputConnection(mapper.GetInputConnection(0, 0))
-        twin.SetMapper(drawing)
-    return twin
 
 
 def _frame(color: Any) -> Any:

@@ -239,3 +239,32 @@ class TestMarkersInThePicture:
     def test_behind_a_hill_it_is_hidden(self):
         """Seen from low down on the other side."""
         assert self._red((1500, 2100), (1500, -2500, 120), (1500, 1500, 100)) == 0
+
+
+class TestGroundThatComesAndGoes:
+    """A draped layer finds its ground again."""
+
+    def test_a_layer_that_missed_one_terrain_lies_on_the_next(self):
+        """The road is beside the first and across the second."""
+        road = _frame(LineString([(100, 500), (900, 500)]))
+        beside = Dataset.from_array(
+            np.full((5, 5), 9.0, "float32"),
+            geo_ref=GeoReference(
+                geo=(9000.0, 50.0, 0.0, 9000.0, 0.0, -50.0), epsg=32631
+            ),
+        )
+        with Scene3D() as scene:
+            scene.lines(road, drape=True, offset=0, name="road")
+            scene.terrain(beside, name="t")
+            assert "road" not in scene.renderer.drawn
+            scene.remove_layer("t")
+            scene.terrain(_hill(), name="t")
+            points = _points(scene, "road")
+            assert np.allclose(points[:, 2], _slope(points[:, 0]), atol=0.01)
+
+    def test_a_draped_layer_is_not_reported_as_hidden(self, caplog):
+        """However briefly it lay at height 0."""
+        with caplog.at_level(logging.WARNING), Scene3D() as scene:
+            LAYERS["lines"](scene, drape=True, name="road")
+            scene.terrain(_hill())
+        assert "relief hides it" not in caplog.text
