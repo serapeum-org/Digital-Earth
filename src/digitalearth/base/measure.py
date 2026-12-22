@@ -64,5 +64,7 @@ def _length(metres: float) -> str:
     Args:
         metres: The length.
     """
+    if metres >= 1e6:
+        return f"{metres / 1000:,.0f} km"
     near = float(f"{metres:.3g}")
     return f"{metres / 1000:.4g} km" if near >= 1000 else f"{near:g} m"

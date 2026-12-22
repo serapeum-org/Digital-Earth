@@ -112,3 +112,32 @@ class TestMissingCells:
             scene.curtain([(0, 0), (9, 0)], section, top=5, name="c", nan_color="red")
             painted = pv.read(scene.save(tmp_path / "c.ply"))["RGB"]
         assert (painted == [255, 0, 0]).all(axis=1).any()
+
+
+class TestWhatAFileCanHold:
+    """A layer goes only into a file that holds what it is made of."""
+
+    @pytest.mark.parametrize("suffix", [".ply", ".stl"])
+    def test_lines_are_refused(self, tmp_path, suffix):
+        """These files would keep loose points, or nothing."""
+        with Scene3D(off_screen=True) as scene:
+            scene.contours(np.add.outer(np.arange(9.0), np.arange(9.0)), name="c")
+            with pytest.raises(
+                ValueError, match="has lines and no surface.*; .vtp can"
+            ):
+                scene.save(tmp_path / f"c{suffix}")
+            assert pv.read(scene.save(tmp_path / "c.vtp")).n_lines > 0
+
+    def test_colours_given_per_cell_or_as_they_are(self, tmp_path):
+        """Both reach the vertices of a `.ply`."""
+        flat = pv.Plane(i_resolution=2, j_resolution=1).triangulate()
+        flat.cell_data["v"] = np.arange(flat.n_cells) * 1.0
+        painted = pv.Plane(i_resolution=2, j_resolution=1).triangulate()
+        painted.point_data["rgb"] = np.full((painted.n_points, 3), 77, "uint8")
+        with Scene3D(off_screen=True) as scene:
+            scene.add_mesh(flat, scalars="v", cmap="gray", name="cells")
+            scene.add_mesh(painted, scalars="rgb", rgb=True, name="colours")
+            cells = pv.read(scene.save(tmp_path / "a.ply", layer="cells"))["RGB"]
+            colours = pv.read(scene.save(tmp_path / "b.ply", layer="colours"))["RGB"]
+        assert len(np.unique(cells[:, 0])) > 1
+        assert (colours == 77).all()

@@ -403,7 +403,7 @@ class VectorMixin(_MixinBase):
             to place a glyph at (see ``strict`` on :class:`~digitalearth.three_d.core.base.Scene3DBase`).
 
         Raises:
-            ValueError: if ``points`` and ``vectors`` do not have the same shape, or for an unknown `glyph`. Also
+            ValueError: if `points` and `vectors` do not have the same shape, or for an unknown `glyph`. Also
                 — only when the scene
                 was built with ``strict=True`` — :class:`~digitalearth.base.crs.OffLimbError` for an empty
                 field, which is otherwise skipped with a warning.
@@ -1262,18 +1262,23 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> Any:
     import pyvista as pv
 
     placement = scene.renderer.placement_for(layer)
+    parts = [(i, held) for i, geom in enumerate(geoms) for held in _line_parts(geom)]
     polylines: list[pv.PolyData] = []
-    for i, geom in enumerate(geoms):
-        for coords in _line_parts(geom):
-            for part in placement.line(coords):
-                line = _polyline(part)
-                line.cell_data[FEATURE] = np.full(line.n_cells, i)
-                if scalars is not None:
-                    line.cell_data[VALUE] = np.full(line.n_cells, scalars[i])
-                polylines.append(line)
+    for i, line in (
+        (i, _polyline(part)) for i, held in parts for part in placement.line(held)
+    ):
+        line.cell_data[FEATURE] = np.full(line.n_cells, i)
+        if scalars is not None:
+            line.cell_data[VALUE] = np.full(line.n_cells, scalars[i])
+        polylines.append(line)
 
     if not polylines:
-        scene._skip_empty("lines", "no line geometries to draw")
+        scene._skip_empty(
+            "lines",
+            "no line lies over the terrain it is draped on"
+            if parts
+            else "no line geometries to draw",
+        )
         return None
 
     # `width` is a screen measure (pixels), so it is `line_width`, not geometry; `color`/`opacity` are only

@@ -10,7 +10,7 @@ from digitalearth.base.measure import Measurement
 from digitalearth.base.profile import Profile
 from digitalearth.three_d import Scene3D
 
-pytest.importorskip("pyvista")
+pv = pytest.importorskip("pyvista")
 
 SIZE = (400, 300)
 
@@ -140,7 +140,8 @@ class TestProfile:
         with Scene3D() as scene:
             scene.terrain(raster, name="t")
             read = scene.profile("t", [(5, 25), (85, 25)], n=9)
-            assert np.isnan(read.values[4]) and np.nanmax(read.values) == 7
+            assert np.isnan(read.values[4])
+            assert np.nanmax(read.values) == 7
 
     def test_a_drawn_line_is_charted(self, hill):
         """Each click past the first brings the chart up to date."""
@@ -195,7 +196,7 @@ class TestHoverAndSelect:
         hill.points(towns, drape=True, size=12, name="towns")
         hill.view("top")
         hill.plotter.render()
-        yield hill
+        return hill
 
     def _pixel(self, scene, x, y):
         """Return where a place on the hill is in the window."""
@@ -209,9 +210,8 @@ class TestHoverAndSelect:
         towns.enable_hover(seen.append, fields=["crop"])
         move = towns.plotter.iren._mouse_move
         move(*self._pixel(towns, 500_700, 5_000_700))
-        assert seen[-1]["layer"] == "fields" and seen[-1]["properties"] == {
-            "crop": "oats"
-        }
+        assert seen[-1]["layer"] == "fields"
+        assert seen[-1]["properties"] == {"crop": "oats"}
         assert seen[-1]["value"] == 2.0
         move(*self._pixel(towns, 500_500, 5_000_100))
         assert seen[-1]["layer"] == "hill"
@@ -240,7 +240,8 @@ class TestHoverAndSelect:
         mouse = towns.plotter.iren
         mouse._mouse_left_button_press(*self._pixel(towns, 500_100, 5_000_250))
         mouse._mouse_left_button_release(*self._pixel(towns, 500_300, 5_000_350))
-        assert list(found[0]["towns"]["name"]) == ["a"] and "fields" not in found[0]
+        assert list(found[0]["towns"]["name"]) == ["a"]
+        assert "fields" not in found[0]
 
 
 class TestPlainLayers:
@@ -292,3 +293,72 @@ def test_a_measurement_reads_well_near_a_round_number():
     """Neither in powers of ten nor on a bearing of 360."""
     nearly = Measurement((0, 0, 0), (0, 1, 0), 999.7, 0.0, 359.8)
     assert str(nearly) == "0.9997 km, bearing 0°"
+
+
+@pytest.mark.parametrize(
+    "metres, said",
+    [(12.34, "12.3 m"), (4321.0, "4.321 km"), (15_989_000.0, "15,989 km")],
+)
+def test_a_distance_is_never_written_in_powers_of_ten(metres, said):
+    """From a few metres to the other side of the world."""
+    assert str(Measurement((0, 0, 0), (1, 0, 0), metres, 0.0, 90.0)).startswith(said)
+
+
+def test_a_slope_is_in_degrees():
+    """As steep as it is far."""
+    assert Measurement((0, 0, 0), (0, 5, 5), 5.0, 5.0, 0.0).slope == pytest.approx(45)
+
+
+def test_the_hover_text_says_both_heights():
+    """The place's, then the feature's own."""
+    square = gpd.GeoDataFrame(
+        {"height": [5000.0]}, geometry=[TestPlainLayers.SQUARES[0]]
+    )
+    with Scene3D(off_screen=True, window_size=(100, 100)) as scene:
+        scene.polygons(square, name="p")
+        scene.view("top").screenshot()
+        scene.enable_hover()
+        for _ in range(2):
+            scene.plotter.iren.interactor.SetEventInformation(50, 50)
+            scene.plotter.iren.interactor.InvokeEvent("MouseMoveEvent")
+        said = scene.plotter.actors["digitalearth_hover"].GetText(0).splitlines()
+    assert [line for line in said if line.startswith("height")] == [
+        "height: 0",
+        "height: 5000",
+    ]
+
+
+def test_a_layer_that_is_no_table_has_no_columns():
+    """A cloud of points says where and which, and nothing else."""
+    with Scene3D(off_screen=True, window_size=(100, 100)) as scene:
+        scene.point_cloud(np.array([[0, 0, 0], [1, 1, 0], [2, 2, 0]]), size=40)
+        scene.view("top").screenshot()
+        assert "properties" not in scene.what_is_at(50, 50)
+
+
+def test_a_surface_without_a_raster_has_a_profile():
+    """Read off what is drawn, in metres."""
+    ramp = np.tile(np.arange(10.0) * 2, (10, 1))
+    with Scene3D(off_screen=True) as scene:
+        scene.terrain(ramp, name="hill")
+        scene.vertical_exaggeration = 3
+        read = scene.profile("hill", [(1, 5), (7, 5)], n=4)
+    assert read.values.tolist() == [2, 6, 10, 14]
+    assert read.distance.tolist() == [0, 2, 4, 6]
+
+
+def test_clicks_need_no_callback(monkeypatch):
+    """The scene shows the measurement; a profile that is neither charted nor asked for is only read."""
+    asked = []
+    with Scene3D(off_screen=True) as scene:
+        scene.terrain(np.zeros((9, 9)), name="hill")
+        for name in ("enable_point_picking", "enable_path_picking"):
+            monkeypatch.setattr(scene.plotter, name, lambda f, **_: asked.append(f))
+        scene.enable_measuring()
+        scene.enable_profile("hill", chart=False)
+        before = len(scene.plotter.actors)
+        asked[1](pv.PolyData(np.array([[1.0, 1, 0], [5, 1, 0]])))
+        assert len(scene.plotter.actors) == before
+        asked[0]((0, 0, 0))
+        asked[0]((3, 4, 0))
+        assert len(scene.plotter.actors) > before

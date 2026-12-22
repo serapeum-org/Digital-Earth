@@ -130,9 +130,9 @@ class SelectionMixin(_MixinBase):
             if found == last[0]:
                 return
             last[0] = found
-            lines = {**found, **found.get("properties", {})}
-            lines.pop("properties", None)
-            text = "\n".join(f"{key}: {_shown(value)}" for key, value in lines.items())
+            place = [pair for pair in found.items() if pair[0] != "properties"]
+            columns = found.get("properties", {}).items()
+            text = "\n".join(f"{key}: {_shown(it)}" for key, it in [*place, *columns])
             self.plotter.add_text(text, name=_HOVER, **style)
             if callback is not None:
                 callback(found)
@@ -185,23 +185,21 @@ class SelectionMixin(_MixinBase):
             **dict(zip(("x", "y", "height"), place, strict=True)),
         }
         mesh = pv.wrap(picker.GetDataSet())
+        coloured = mesh.active_scalars_name
         nearest = picker.GetPointId()
-        name = mesh.active_scalars_name
         for held, index in ((mesh.point_data, nearest), (mesh.cell_data, cell)):
-            if 0 <= index < held.valid_array_len if held.valid_array_len else False:
-                if name in held and name != FEATURE and np.ndim(held[name][index]) == 0:
-                    found["value"] = held[name][index].item()
+            if 0 <= index < (held.valid_array_len or 0):
+                if coloured != FEATURE:
+                    found |= _value_of(held, coloured, index)
                 if FEATURE in held:
                     row = int(held[FEATURE][index])
-                    columns = self._columns(layer_id, row, fields)
-                    if columns:
-                        found["properties"] = columns
+                    found |= self._columns(layer_id, row, fields)
         return found
 
     def _columns(
         self, layer_id: str, row: int, fields: Sequence[str] | None
     ) -> dict[str, Any]:
-        """Return a feature's columns, without its geometry.
+        """Return a feature's columns as `properties`, without its geometry, or nothing when it has none.
 
         Args:
             layer_id: The layer it was drawn by.
@@ -213,11 +211,25 @@ class SelectionMixin(_MixinBase):
             return {}
         shape = source.geometry.name
         names = [c for c in source.columns if c != shape]
-        return {
+        columns = {
             name: source[name].iloc[row]
             for name in (names if fields is None else fields)
             if name in names
         }
+        return {"properties": columns} if columns else {}
+
+
+def _value_of(held: Any, name: str | None, index: int) -> dict[str, Any]:
+    """Return the number a point or a cell is coloured by as `value`, or nothing when there is none.
+
+    Args:
+        held: The mesh's point or cell arrays.
+        name: The array it is coloured by.
+        index: Which point or cell.
+    """
+    if name not in held or np.ndim(held[name][index]):
+        return {}
+    return {"value": held[name][index].item()}
 
 
 def _middles(places: np.ndarray, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

@@ -10,6 +10,7 @@ from shapely.geometry import LineString, Point, Polygon
 from digitalearth.base.crs import OffLimbError
 from digitalearth.three_d import Scene3D
 from digitalearth.three_d.render.exporters import PlotterExporter
+from digitalearth.three_d.view.navigation import camera_path
 
 pv = pytest.importorskip("pyvista")
 
@@ -115,7 +116,7 @@ class TestRefused:
             scene.points(np.array([[0, 0], [5, 0], [5, 5]]), name="spots")
             with pytest.raises(ValueError, match="no surface to read"):
                 scene.profile("spots", [(0, 0), (1, 1)])
-            with pytest.raises(ValueError, match="points or lines and no surface"):
+            with pytest.raises(ValueError, match="has points and no surface"):
                 scene.save(tmp_path / "x.stl")
             for suffix in (".ply", ".vtp"):
                 file = scene.save(tmp_path / f"x{suffix}")
@@ -128,3 +129,90 @@ class TestRefused:
             scene.polygons(_frame([SQUARE]))
             with pytest.raises(ValueError, match="no Plotter.export_dream"):
                 exporter.write(scene, tmp_path / "x.dream")
+
+
+ON_A_GLOBE = {
+    "cutting along an area": (
+        lambda s: s.clip_to("dots", [(0, 0), (9, 0), (9, 9)]),
+        "cuts a flat map",
+    ),
+    "a tilted view": (lambda s: s.look_at(0, 0, pitch=30), "straight above"),
+    "draping": (
+        lambda s: s.lines(
+            gpd.GeoDataFrame(geometry=[LineString([(0, 0), (9, 9)])], crs=4326),
+            drape=True,
+        ),
+        "needs a terrain",
+    ),
+}
+
+
+class TestOnAGlobe:
+    """What only a flat map can do."""
+
+    @pytest.mark.parametrize("name", ON_A_GLOBE)
+    def test_it_is_refused(self, name):
+        """With the reason."""
+        build, message = ON_A_GLOBE[name]
+        with Scene3D(off_screen=True) as scene:
+            scene.globe_points([0, 90], [0, 0], name="dots")
+            with pytest.raises(ValueError, match=message):
+                build(scene)
+
+    def test_what_works_there(self):
+        """Distances round the sphere, a part of the grid, and turning the view where it is."""
+        with Scene3D(off_screen=True) as scene:
+            scene.globe_points([0, 90], [0, 0], name="dots")
+            assert str(scene.measure((0, 0), (90, 0))) == "10,019 km, bearing 90°"
+            scene.graticule(bbox=(0, 0, 90, 60), lon_step=30, lat_step=30, name="g")
+            assert scene.mesh_of("g").bounds[0] >= -1e-6
+            scene.look_at(0, 0)
+            flight = camera_path(scene, [{"bearing": 90, "distance": 2}, {}])
+            assert flight.at(0).distance == pytest.approx(3)
+
+
+class TestLookingAround:
+    """A view that names only a part of what it could."""
+
+    def test_the_rest_stays(self):
+        """The ground under the new middle is 0 beside the terrain, whatever is drawn on top."""
+        with Scene3D(off_screen=True) as scene:
+            scene.terrain(np.full((9, 9), 5.0), name="ground")
+            scene.points(np.array([[1, 1]]), name="spot")
+            scene.look_at(4, 4, crs=None, distance=20)
+            assert scene.camera.focal_point == pytest.approx((4, 4, 5))
+            nearer = camera_path(scene, [{"distance": 30}, {"distance": 9}]).at(0)
+            assert nearer.focal_point == pytest.approx((4, 4, 5))
+            assert nearer.distance == pytest.approx(30)
+            scene.look_at(40, 4, crs=None)
+            assert scene.camera.focal_point == pytest.approx((40, 4, 0))
+
+    @pytest.mark.parametrize("fps", [0, float("nan")])
+    def test_a_film_needs_a_rate(self, fps, tmp_path):
+        """Above 0, which not-a-number is not."""
+        stops = [{"distance": 10}, {"distance": 20}]
+        with Scene3D(off_screen=True) as scene:
+            scene.terrain(np.zeros((4, 4)))
+            with pytest.raises(ValueError, match="frame rate above 0"):
+                scene.tour(tmp_path / "x.gif", stops, fps=fps)
+
+
+def test_a_volume_keeps_its_opacity_in_new_colours():
+    """Until it is given a curve, which can be pairs of numbers."""
+    with Scene3D(off_screen=True) as scene:
+        scene.volume(np.arange(27.0).reshape(3, 3, 3), name="v", opacity="linear")
+        scene.restyle_volume("v", cmap="magma")
+        rising = scene.actor_of("v").mapper.lookup_table.values[:, -1].copy()
+        scene.restyle_volume("v", opacity=[(0, 1), (26, 0)])
+        falling = scene.actor_of("v").mapper.lookup_table.values[:, -1].copy()
+    assert falling[0] == 255
+    assert falling[-1] == 0
+    assert rising[0] < rising[-1]
+
+
+def test_tensors_can_be_coloured_by_something_else():
+    """Such as the depth they were measured at."""
+    with Scene3D(off_screen=True) as scene:
+        places, stress = np.eye(3) * 9, np.stack([np.eye(3)] * 3)
+        scene.tensors(places, stress, values=[1, 2, 3], name="s")
+        assert tuple(scene.actor_of("s").mapper.scalar_range) == (1, 3)

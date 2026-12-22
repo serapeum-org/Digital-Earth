@@ -186,10 +186,13 @@ class GeometryExporter(Exporter):
             raise ValueError(f"layer {layer!r} has no surface to write")
         if surface.n_faces_strict:
             surface = surface.triangulate()
-        elif self.colours is None:
+        elif self.colours is None or (self.colours == "rgb" and surface.n_lines):
+            held, others = (
+                ("lines", ".vtp") if surface.n_lines else ("points", ".ply and .vtp")
+            )
             raise ValueError(
-                f"layer {layer!r} has points or lines and no surface, which is all a {path.suffix} file can hold; "
-                ".ply and .vtp can hold them"
+                f"layer {layer!r} has {held} and no surface, and a {path.suffix} file cannot hold {held}; "
+                f"{others} can"
             )
         if self.colours == "data":
             surface.save(path, **kwargs)
