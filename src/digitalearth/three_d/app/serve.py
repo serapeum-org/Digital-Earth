@@ -84,8 +84,9 @@ def _settle(viewer: Any) -> None:
         viewer: PyVista's viewer for the page.
     """
     state = viewer.server.state
-    # PyVista opens this one as perspective whatever the scene uses.
+    # PyVista opens these two as "off" whatever the scene uses, so a first click would change nothing.
     state[viewer.PARALLEL] = bool(viewer.plotter.camera.parallel_projection)
+    state[viewer.EDGES] = any(actor.prop.show_edges for actor in viewer.actors.values())
     state.clean(
         viewer.EDGES,
         viewer.GRID,

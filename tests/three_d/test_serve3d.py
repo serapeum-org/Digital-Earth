@@ -179,6 +179,25 @@ def test_the_page_shows_the_scene_as_it_was_built(live_page, opener):
     assert clicked == built
 
 
+@pytest.mark.parametrize("edges", [True, False])
+def test_the_edges_button_opens_showing_what_is_drawn(live_page, edges):
+    """The edges button starts in step with the scene, so its first click changes the picture.
+
+    Args:
+        live_page: Builds the page without a browser.
+        edges: Whether the layer is drawn with its edges.
+    """
+    scene = Scene3D(off_screen=True)
+    scene.terrain(_dem(), name="relief", show_edges=edges)
+    page = scene.serve(mode="server")
+    button = page.viewer.server.state[page.viewer.EDGES]
+    _click_edges(page)
+    drawn = bool(scene.actor_of("relief").prop.show_edges)
+    scene.close()
+    assert button is edges
+    assert drawn is not edges
+
+
 def test_a_frozen_page_is_returned_as_it_is():
     """`mode="html"` has no live viewer to settle, and still hands back PyVista's embedded page."""
     scene = Scene3D(off_screen=True)
