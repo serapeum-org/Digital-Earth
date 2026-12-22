@@ -3952,7 +3952,8 @@ class WebMapBase:
         Returns:
             A dict with three keys. ``initialViewState`` is the centre and zoom the map was given, or else a view
             framing its data in 600 by 400 pixels, so a smaller host may crop the edges. ``layers`` holds the
-            deck.gl layers, bottom first; the layer dicts are copies, while their ``data`` is shared with the map. ``mapStyle`` is the basemap style, a URL or a style ``dict``.
+            deck.gl layers, bottom first; the layer dicts are copies, while their ``data`` is shared with the map.
+            ``mapStyle`` is the basemap style, a URL or a style ``dict``.
 
         Examples:
             - The view and style of a map with no deck.gl layers yet:
