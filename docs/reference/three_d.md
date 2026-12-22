@@ -31,6 +31,7 @@ method below is listed on `Scene3D` itself whichever class defines it:
 | Paths and solids        | `trajectories`, `trips`, `columns`, `tensors`   | `TrajectoryMixin`, `GlyphMixin` |
 | Data on a sphere        | `globe`                                         | `GlobeMixin`      |
 | Decoration              | `set_title`, `text`, `axes`, `orientation_axes` | `DecorationMixin` |
+| Light and insets        | `sun`, `light`, `environment`, `inset`          | `DecorationMixin`, `LookMixin` |
 | Colour keys             | `colorbar`, `legend`                            | `GuideMixin`      |
 | Camera motion           | `orbit`, `tour`, `record`, `jupyter`            | `AnimationMixin`  |
 | Camera and mouse        | `look_at`, `navigation`, `orientation_cube`     | `NavigationMixin` |
@@ -94,6 +95,10 @@ its `figure_spec` taken — without a renderer, and `Scene3D.from_figure` draws 
         - text
         - axes
         - orientation_axes
+        - sun
+        - light
+        - environment
+        - inset
         - colorbar
         - legend
         - orbit

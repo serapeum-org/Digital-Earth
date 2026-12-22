@@ -59,7 +59,9 @@ from digitalearth.three_d.core.placement import (
     Placement,
     SpherePlacement,
     placement_props,
+    vertical_unit_scale,
 )
+from digitalearth.three_d.decoration.look import place_lights, show_inset
 
 logger = logging.getLogger(__name__)
 
@@ -977,6 +979,8 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | Non
     if not np.isfinite(position).all():
         scene._skip_empty(layer.id, "the anchor is off the terrain it is draped on")
         return None
+    if props.pop("solid", False):
+        return _draw_solid_text(scene, label, position, layer, props)
     # The tier's spelling on the way in, PyVista's on the way out: `text_size` is contract C3's name for how
     # big text is drawn (`size` is a marker's size and nothing else), and `color` is what every tier calls a
     # colour. Storing the contract's spellings is what lets another tier read this layer's description.
@@ -992,6 +996,45 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | Non
     props.setdefault("show_points", False)
     drawn = _add_labels(scene, layer, anchor, [label], **style, **props)
     return anchor, drawn
+
+
+def _draw_solid_text(
+    scene: Any, label: str, foot: np.ndarray, layer: LayerSpec, props: dict[str, Any]
+) -> tuple[Any, Any]:
+    """Stand a text's letters in the scene.
+
+    Args:
+        scene: The scene being drawn into.
+        label: The text.
+        foot: Where the middle of its foot is, as a `(1, 3)` array.
+        layer: The layer.
+        props: What is left of its keywords: `letter_height`, `depth`, `flat`, `bearing`, and the ones for the mesh.
+
+    Returns:
+        The `(letters, actor)` pair.
+    """
+    from digitalearth.three_d.builders.glyphs import _upright
+    from digitalearth.three_d.decoration.letters import solid_letters
+
+    props.pop("text_size", None)
+    height, depth = props.pop("letter_height"), props.pop("depth", None)
+    flat, turn = props.pop("flat", False), math.radians(props.pop("bearing", 0.0))
+    placement = scene.renderer.placement_for(layer)
+    if not isinstance(placement, SpherePlacement):
+        height *= vertical_unit_scale(scene.display_crs)
+        if depth is not None:
+            depth *= vertical_unit_scale(scene.display_crs)
+    letters = solid_letters(label, height, height / 5 if depth is None else depth)
+    up = np.array([[0.0, 0.0, 1.0]])
+    if isinstance(placement, SpherePlacement):
+        up = foot / np.linalg.norm(foot)
+    east, north, out = _upright(up)[0].T
+    # Read by someone who faces `bearing`: their right hand is where the text runs to.
+    right = math.cos(turn) * east - math.sin(turn) * north
+    ahead = math.sin(turn) * east + math.cos(turn) * north
+    frame = np.stack([right, ahead, out] if flat else [right, out, -ahead], axis=1)
+    letters.points = np.asarray(letters.points, dtype="float64") @ frame.T + foot
+    return letters, scene.plotter.add_mesh(letters, **props)
 
 
 #: How many vertices each meridian/parallel is densified to before reprojection, so a line that is straight in
@@ -1439,6 +1482,11 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
     if held.get("lightkit") and hasattr(plotter, "enable_lightkit"):
         plotter.enable_lightkit()
     _apply_environment(plotter, held.get("environment"))
+    # Last, because the sun and the light kit each start by taking every light away.
+    if held.get("lights"):
+        place_lights(scene)
+    if held.get("inset") and getattr(plotter, "_de_inset", None) is None:
+        show_inset(scene)
 
 
 def _apply_environment(plotter: Any, spec: dict[str, Any] | None) -> None:
@@ -1463,6 +1511,37 @@ def _apply_environment(plotter: Any, spec: dict[str, Any] | None) -> None:
         _as_texture(spec["texture"]), is_srgb=spec["is_srgb"]
     )
     setattr(plotter, "_de_environment_spec", spec)
+    # A map's up is z, where an environment's is y unless it is told. This puts the middle of the image in the north.
+    plotter.renderer.SetEnvironmentUp(0.0, 0.0, 1.0)
+    plotter.renderer.SetEnvironmentRight(0.0, 1.0, 0.0)
+    _show_sky(plotter, spec)
+
+
+def _show_sky(plotter: Any, spec: dict[str, Any] | None) -> None:
+    """Draw the environment behind the scene, or take it away.
+
+    Args:
+        plotter: The plotter to draw on.
+        spec: What :meth:`DecorationMixin.environment` recorded, or `None`.
+    """
+    old = getattr(plotter, "_de_sky", None)
+    if old is not None:
+        plotter.renderer.RemoveActor(old)
+        setattr(plotter, "_de_sky", None)
+    if spec is None or not spec.get("show"):
+        return
+    from vtkmodules.vtkRenderingOpenGL2 import vtkOpenGLSkybox
+
+    from digitalearth.three_d.builders.terrain import _as_texture
+
+    picture = _as_texture(spec["texture"])
+    picture.InterpolateOn()
+    sky = vtkOpenGLSkybox()
+    sky.SetTexture(picture)
+    sky.SetProjectionToSphere()
+    sky.SetPickable(False)
+    plotter.renderer.AddActor(sky)
+    setattr(plotter, "_de_sky", sky)
 
 
 def _label_anchors(
@@ -1842,6 +1921,11 @@ class DecorationMixin(_MixinBase):
         color: Any = None,
         drape: bool | str = False,
         offset: float | None = None,
+        solid: bool = False,
+        letter_height: float | None = None,
+        depth: float | None = None,
+        flat: bool = False,
+        bearing: float = 0.0,
         name: Any = None,
         **kwargs: Any,
     ) -> Self:
@@ -1872,6 +1956,13 @@ class DecorationMixin(_MixinBase):
             drape: `True` to put the text on the last terrain or mesh added, or the id of the one to follow. Without it
                 `z` is measured from height 0, where a terrain can hide the text.
             offset: How far above the ground to draw it: metres, or radii on a globe.
+            solid: Whether to build the text as solid letters that belong to the scene, rather than as a label of one
+                size that always faces the reader. Between dollar signs it can be a formula: `r"$\\sqrt{x}$"`.
+            letter_height: How tall a capital of solid text is, in metres, or in radii on a globe. Needed with
+                `solid=True`.
+            depth: How thick solid letters are. `None` is a fifth of their height.
+            flat: Whether solid letters lie on the ground instead of standing on it.
+            bearing: The compass direction someone looks in to read solid text the right way round.
             name: The caller's name for the layer, used as its id; `None` numbers it by kind (`text-1`), and a
                 name already on the scene is suffixed.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_point_labels` — `bold`, `italic`, `shape`,
@@ -1920,6 +2011,10 @@ class DecorationMixin(_MixinBase):
             raise TypeError(
                 "text() needs the string to draw; pass it as the third argument"
             )
+        if solid and (letter_height is None or not float(letter_height) > 0):
+            raise ValueError(
+                f"{call} solid text needs letter_height=, above 0; got {letter_height!r}"
+            )
         self._add_described_layer(
             kind="text",
             name=name,
@@ -1933,6 +2028,17 @@ class DecorationMixin(_MixinBase):
             text_size=_finite(text_size, "text_size", call),
             color=color,
             **placement_props(drape, offset),
+            **(
+                {
+                    "solid": True,
+                    "letter_height": _finite(letter_height, "letter_height", call),
+                    "depth": None if depth is None else _finite(depth, "depth", call),
+                    "flat": bool(flat),
+                    "bearing": _finite(bearing, "bearing", call),
+                }
+                if solid
+                else {}
+            ),
             **kwargs,
         )
         return self
@@ -2786,7 +2892,9 @@ class DecorationMixin(_MixinBase):
         redraw_decoration(self)
         return self
 
-    def environment(self, texture: Any = None, *, is_srgb: bool = True) -> Self:
+    def environment(
+        self, texture: Any = None, *, is_srgb: bool = True, show: bool = False
+    ) -> Self:
         """Light the scene by an environment map (image-based lighting).
 
         Drapes an equirectangular image as the scene's environment and turns VTK's image-based lighting on, so
@@ -2802,6 +2910,8 @@ class DecorationMixin(_MixinBase):
                 ``None`` (the default) removes the environment and turns image-based lighting back off.
             is_srgb: Whether the image is sRGB-encoded (the usual case for a photographic environment), passed
                 to :meth:`pyvista.Plotter.set_environment_texture`.
+            show: Whether to draw the image behind the scene as well, as a sky that turns with the camera. The middle
+                of the image is north, and its top is overhead.
 
         Returns:
             This scene, so decoration chains.
@@ -2830,8 +2940,13 @@ class DecorationMixin(_MixinBase):
             ):
                 self._plotter.remove_environment_texture()
                 setattr(self._plotter, "_de_environment_spec", None)
+                _show_sky(self._plotter, None)
             return self
-        self._decoration["environment"] = {"texture": texture, "is_srgb": is_srgb}
+        self._decoration["environment"] = {
+            "texture": texture,
+            "is_srgb": is_srgb,
+            **({"show": True} if show else {}),
+        }
         redraw_decoration(self)
         return self
 

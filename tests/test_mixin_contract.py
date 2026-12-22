@@ -352,6 +352,7 @@ class TestComposedClassMro:
                     "GlyphMixin",
                     "GlobeMixin",
                     "DecorationMixin",
+                    "LookMixin",
                     "GuideMixin",
                     "InteractionMixin",
                     "CuttingMixin",

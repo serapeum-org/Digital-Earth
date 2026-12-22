@@ -1,0 +1,305 @@
+"""LookMixin — lamps placed in the scene, and a second scene shown in a corner of the window.
+
+Both are held in the scene's decoration, like the sun and the title, and put on every plotter the scene is given.
+"""
+
+from typing import TYPE_CHECKING, Any, Self
+
+import numpy as np
+
+from digitalearth.base.guards import did_you_mean
+from digitalearth.three_d.core.placement import vertical_unit_scale
+
+if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
+    from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
+else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
+    _MixinBase = object
+
+__all__ = ["LookMixin", "place_lights", "show_inset"]
+
+#: Where an inset can sit, as the shares of the free width and height to its left and below it.
+_CORNERS = {
+    "bottom-left": (0.0, 0.0),
+    "bottom-right": (1.0, 0.0),
+    "top-left": (0.0, 1.0),
+    "top-right": (1.0, 1.0),
+}
+#: The gap between an inset and the edge of the window, as a share of the window.
+_MARGIN = 0.02
+
+
+class LookMixin(_MixinBase):
+    """Adds :meth:`light` and :meth:`inset` to a :class:`~digitalearth.three_d.scene3d.Scene3D`."""
+
+    def light(
+        self,
+        position: Any = None,
+        target: Any = None,
+        *,
+        cone: float | None = None,
+        color: Any = "white",
+        intensity: float = 1.0,
+    ) -> Self:
+        """Put a lamp somewhere in the scene, beside the lights it already has.
+
+        Args:
+            position: Where the lamp is, as `(x, y, height in metres)` in the scene's CRS; on a globe, any point around
+                its centre, in radii. `None` takes away every lamp added this way.
+            target: What it points at, given the same way. Needed for a cone.
+            cone: How wide a spotlight opens, in degrees from its middle to its edge, below 90. `None` shines in every
+                direction.
+            color: The light's colour.
+            intensity: How bright it is.
+
+        Returns:
+            This scene.
+
+        Raises:
+            ValueError: for a place that is not three numbers, a cone out of range or without a target, or an intensity
+                that is not above 0.
+
+        Examples:
+            - A lamp over a valley and a spotlight on a dam:
+                ```python
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.light((500, 500, 900), color="orange")
+                >>> _ = scene.light((0, 0, 500), target=(200, 100, 0), cone=15)
+                >>> len(scene.plotter.renderer.lights) >= 2
+                True
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            digitalearth.three_d.decoration.decoration.DecorationMixin.sun: Light from far away, in one direction.
+        """
+        if position is None:
+            self._decoration.pop("lights", None)
+        else:
+            if cone is not None and (target is None or not 0 < cone < 90):
+                raise ValueError(
+                    f"a spotlight needs a target and a cone between 0 and 90 degrees, got target={target!r}, "
+                    f"cone={cone!r}"
+                )
+            if not intensity > 0:
+                raise ValueError(f"a light's intensity is above 0, got {intensity!r}")
+            lamp = {
+                "position": _place3(position, "position"),
+                "target": None if target is None else _place3(target, "target"),
+                "cone": None if cone is None else float(cone),
+                "color": color,
+                "intensity": float(intensity),
+            }
+            self._decoration["lights"] = [*self._decoration.get("lights", ()), lamp]
+        if self._plotter is not None:
+            place_lights(self)
+        return self
+
+    def inset(
+        self,
+        scene: Any = None,
+        *,
+        loc: str = "bottom-left",
+        size: float | tuple[float, float] = 0.25,
+        follow: bool = False,
+        border: Any = "black",
+    ) -> Self:
+        """Show another scene in a corner of this one's window, such as a globe that says where a valley is.
+
+        Args:
+            scene: The other :class:`~digitalearth.three_d.scene3d.Scene3D`, as it is now. `None` takes the inset away.
+            loc: `"bottom-left"`, `"bottom-right"`, `"top-left"` or `"top-right"`.
+            size: How much of the window it takes: one share for both ways, or `(width, height)`.
+            follow: Whether the inset turns with this scene's camera. It keeps its own distance.
+            border: Colour of the line around it, or `None` for none.
+
+        Returns:
+            This scene.
+
+        Raises:
+            ValueError: for another corner, a size outside 0 to 1, or this very scene.
+
+        Examples:
+            - A small cube in the corner:
+                ```python
+                >>> import pyvista as pv
+                >>> from digitalearth.three_d import Scene3D
+                >>> small, scene = Scene3D(off_screen=True), Scene3D(off_screen=True)
+                >>> _ = small.add_mesh(pv.Cube())
+                >>> scene.inset(small, loc="top-right", size=0.3) is scene
+                True
+                >>> scene.close(); small.close()
+
+                ```
+        """
+        if scene is None:
+            self._decoration.pop("inset", None)
+        else:
+            if loc not in _CORNERS:
+                raise ValueError(did_you_mean("inset corner", loc, tuple(_CORNERS)))
+            if scene is self:
+                raise ValueError("inset() needs another scene, and was given this one")
+            share = size if isinstance(size, tuple) else (size, size)
+            if len(share) != 2 or not all(0 < part < 1 for part in share):
+                raise ValueError(f"an inset's size is between 0 and 1, got {size!r}")
+            self._decoration["inset"] = {
+                "scene": scene,
+                "loc": loc,
+                "size": share,
+                "follow": bool(follow),
+                "border": border,
+            }
+        if self._plotter is not None:
+            show_inset(self)
+        return self
+
+
+def _place3(place: Any, name: str) -> list[float]:
+    """Return a place as three plain numbers.
+
+    Args:
+        place: What the caller gave.
+        name: What it is, for the refusal.
+
+    Raises:
+        ValueError: when it is not three finite numbers.
+    """
+    held = np.asarray(place, dtype="float64")
+    if held.shape != (3,) or not np.isfinite(held).all():
+        raise ValueError(f"a light's {name} is three numbers, got {place!r}")
+    return [float(v) for v in held]
+
+
+def place_lights(scene: Any) -> None:
+    """Put the scene's lamps on its plotter, in place of the ones put there before.
+
+    Args:
+        scene: The scene. Its lamps are given in metres and drawn at its vertical exaggeration.
+    """
+    import pyvista as pv
+
+    plotter = scene.plotter
+    if not hasattr(plotter, "add_light"):
+        return
+    for lamp in getattr(plotter, "_de_lamps", ()):
+        plotter.renderer.RemoveLight(lamp)
+        if lamp in plotter.renderer.lights:
+            plotter.renderer.lights.remove(lamp)
+    height = 1.0
+    if not scene.renderer.on_globe:
+        height = scene.vertical_exaggeration * vertical_unit_scale(scene.display_crs)
+    stretch = np.array([1.0, 1.0, height])
+    lamps = []
+    for held in scene._decoration.get("lights", ()):
+        lamp = pv.Light(
+            position=tuple(np.array(held["position"]) * stretch),
+            focal_point=tuple(np.array(held["target"] or (0, 0, 0)) * stretch),
+            color=held["color"],
+            intensity=held["intensity"],
+            positional=True,
+            # From 90 degrees on, VTK takes a lamp for a bare bulb rather than a spotlight.
+            cone_angle=90.0 if held["cone"] is None else held["cone"],
+        )
+        plotter.add_light(lamp)
+        lamps.append(lamp)
+    plotter._de_lamps = lamps
+
+
+def show_inset(scene: Any) -> None:
+    """Put the scene's inset on its plotter, in place of the one put there before.
+
+    Args:
+        scene: The scene whose window the inset is drawn in.
+    """
+    from vtkmodules.vtkRenderingCore import vtkRenderer
+
+    plotter = scene.plotter
+    old = getattr(plotter, "_de_inset", None)
+    if old is not None:
+        plotter.render_window.RemoveRenderer(old)
+        plotter._de_inset = None
+    held = scene._decoration.get("inset")
+    if held is None or not hasattr(plotter, "render_window"):
+        return
+    other, (width, height) = held["scene"], held["size"]
+    left, low = _CORNERS[held["loc"]]
+    x = _MARGIN + left * (1 - 2 * _MARGIN - width)
+    y = _MARGIN + low * (1 - 2 * _MARGIN - height)
+    view = vtkRenderer()
+    view.SetViewport(x, y, x + width, y + height)
+    view.SetBackground(*other.plotter.renderer.GetBackground())
+    view.SetInteractive(0)
+    for actor in other.plotter.renderer.actors.values():
+        view.AddViewProp(_copied(actor))
+    for lamp in other.plotter.renderer.lights:
+        view.AddLight(lamp)
+    if held["border"] is not None:
+        view.AddViewProp(_frame(held["border"]))
+    camera = view.GetActiveCamera()
+    camera.DeepCopy(other.plotter.camera)
+    view.ResetCameraClippingRange()
+    if held["follow"]:
+        view.AddObserver(
+            "StartEvent", lambda *_event: _turn_with(view, plotter.renderer)
+        )
+    plotter.render_window.AddRenderer(view)
+    plotter._de_inset = view
+
+
+def _copied(actor: Any) -> Any:
+    """Return an actor that can be drawn in a second window, beside the first.
+
+    Args:
+        actor: The actor. What it draws is shared, and what belongs to its window is not.
+    """
+    twin = actor.NewInstance()
+    twin.ShallowCopy(actor)
+    mapper = actor.GetMapper() if hasattr(actor, "GetMapper") else None
+    if mapper is not None:
+        drawing = mapper.NewInstance()
+        drawing.ShallowCopy(mapper)
+        drawing.SetInputDataObject(mapper.GetInputDataObject(0, 0))
+        twin.SetMapper(drawing)
+    return twin
+
+
+def _frame(color: Any) -> Any:
+    """Return a line around the edge of a view.
+
+    Args:
+        color: Its colour.
+    """
+    import pyvista as pv
+    from vtkmodules.vtkRenderingCore import (
+        vtkActor2D,
+        vtkCoordinate,
+        vtkPolyDataMapper2D,
+    )
+
+    corners = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], dtype="float64")
+    outline = pv.PolyData(corners, lines=[5, 0, 1, 2, 3, 0])
+    place = vtkCoordinate()
+    place.SetCoordinateSystemToNormalizedViewport()
+    mapper = vtkPolyDataMapper2D()
+    mapper.SetInputData(outline)
+    mapper.SetTransformCoordinate(place)
+    frame = vtkActor2D()
+    frame.SetMapper(mapper)
+    frame.GetProperty().SetColor(*pv.Color(color).float_rgb)
+    frame.GetProperty().SetLineWidth(2)
+    return frame
+
+
+def _turn_with(view: Any, main: Any) -> None:
+    """Turn a view the way another looks, keeping what it looks at and from how far.
+
+    Args:
+        view: The view to turn.
+        main: The view to follow.
+    """
+    leader, camera = main.GetActiveCamera(), view.GetActiveCamera()
+    focus, away = np.array(camera.GetFocalPoint()), camera.GetDistance()
+    camera.SetPosition(*(focus - np.array(leader.GetDirectionOfProjection()) * away))
+    camera.SetViewUp(*leader.GetViewUp())
+    view.ResetCameraClippingRange()

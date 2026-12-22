@@ -995,6 +995,10 @@ class Scene3DBase:
         if self._plotter is not None:
             self._plotter.set_scale(zscale=float(factor), render=False)
         self._renderer.stretch_labels()
+        if self._plotter is not None and self._decoration.get("lights"):
+            from digitalearth.three_d.decoration.look import place_lights
+
+            place_lights(self)
 
     def _auto_cmap(
         self, source: Source, cmap: str | None, fallback: str = "viridis"
