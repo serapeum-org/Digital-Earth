@@ -412,7 +412,9 @@ class OpacityControl(DashboardControl):
 
     def sync(self) -> None:
         """Give a volume that was drawn again what the viewer chose for the one before."""
-        if self._chosen and self.scene.actor_of(self.layer_id) is not None:
+        if not self._chosen or self.layer_id not in self.scene.layer_ids:
+            return
+        if self.scene.actor_of(self.layer_id) is not None:
             self.scene.restyle_volume(self.layer_id, **self._chosen)
 
 

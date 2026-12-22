@@ -554,7 +554,8 @@ class TestOpacity:
         )
         page.move(keys[0], 0.6)
         curve = scene.get_layer("v").symbology.props["opacity"]["curve"]
-        assert tuple(curve[0]) == (0.0, 0.6) and tuple(curve[4]) == (124.0, 1.0)
+        assert tuple(curve[0]) == (0.0, 0.6)
+        assert tuple(curve[4]) == (124.0, 1.0)
         assert scene.actor_of("v").mapper.lookup_table.values[0, -1] == 153
         page.move(page.keys("opacity_cmap")[0], "magma")
         assert scene.get_layer("v").symbology.props["cmap"] == "magma"
@@ -581,3 +582,23 @@ class TestOpacity:
         page.move(page.keys("time")[0], 1)
         assert scene.actor_of("v").mapper.lookup_table.values[:, -1].max() == 0
         assert scene.get_layer("v").symbology.props["cmap"] == "magma"
+
+    def test_a_frame_without_the_volume_is_shown(self, scene, launched):
+        """And what was chosen is applied when the volume is back."""
+
+        def _draw(drawn, frame):
+            if "v" in drawn.layer_ids:
+                drawn.remove_layer("v")
+            if frame != 1:
+                drawn.volume(np.arange(27.0).reshape(3, 3, 3), name="v")
+
+        page = scene.dashboard(
+            controls=["opacity", "time"], frames=[0, 1, 2], update=_draw
+        )
+        for key in page.keys("opacity")[:5]:
+            page.move(key, 0.0)
+        page.move(page.keys("time")[0], 1)
+        assert "v" not in scene.layer_ids
+        assert page.refreshes == 1
+        page.move(page.keys("time")[0], 2)
+        assert scene.actor_of("v").mapper.lookup_table.values[:, -1].max() == 0
