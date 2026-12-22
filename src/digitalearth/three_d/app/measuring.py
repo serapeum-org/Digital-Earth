@@ -183,7 +183,7 @@ class MeasureMixin(_MixinBase):
         analysis = getattr(source, "analysis", None)
         if hasattr(analysis, "transect") and source.epsg is not None:
             return _raster_profile(self, source, layer, coords, crs, n)
-        if mesh is None or not mesh.n_cells:
+        if mesh is None or not getattr(mesh, "area", 0.0) > 0:
             raise ValueError(f"layer {layer_id!r} has no surface to read a profile off")
         path = reprojected_path(self, coords, crs)
         return _drawn_profile(self, mesh, layer_id, path, n)

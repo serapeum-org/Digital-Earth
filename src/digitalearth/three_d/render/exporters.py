@@ -179,7 +179,14 @@ class GeometryExporter(Exporter):
         mesh = scene.mesh_of(layer)
         if mesh is None or not hasattr(mesh, "extract_surface") or not mesh.n_cells:
             raise ValueError(f"layer {layer!r} has no surface to write")
-        surface = mesh.extract_surface(algorithm="dataset_surface").triangulate()
+        surface = mesh.extract_surface(algorithm="dataset_surface")
+        if surface.n_faces_strict:
+            surface = surface.triangulate()
+        elif self.colours is None:
+            raise ValueError(
+                f"layer {layer!r} has points or lines and no surface, which is all a {path.suffix} file can hold; "
+                ".ply and .vtp can hold them"
+            )
         if self.colours == "data":
             surface.save(path, **kwargs)
             return

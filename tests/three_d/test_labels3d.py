@@ -280,3 +280,15 @@ class TestLabelsAreVisible:
         red = np.argwhere((picture[..., 0] > 200) & (picture[..., 1] < 60))
         ink = np.argwhere(picture[..., :3].sum(axis=2) < 60)
         assert abs(red.mean(axis=0) - ink.mean(axis=0))[0] < 30
+
+    def test_a_label_on_a_marker_is_seen_from_every_side(self):
+        """The marker is drawn over the ground, and must not cover the name of its own place."""
+        spot = gpd.GeoDataFrame({"name": ["LABEL"]}, geometry=[Point(0, 0)], crs=32631)
+        for view in ("top", "front", "isometric"):
+            with Scene3D(off_screen=True) as scene:
+                scene.points(spot, color="red", size=20)
+                scene.labels(spot, "name", halo=False, color="black", text_size=30)
+                ground = gpd.GeoDataFrame(geometry=[Point(0, 0).buffer(40)], crs=32631)
+                scene.polygons(ground, color="pink", offset=-5)
+                picture = scene.view(view).screenshot().astype(int)
+            assert (picture[..., :3].sum(axis=2) < 60).sum() > 100, view

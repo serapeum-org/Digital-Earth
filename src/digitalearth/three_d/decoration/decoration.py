@@ -910,6 +910,10 @@ def draw_reference_fill(
     )
 
 
+#: How far behind something, as a share of the depth of the view, a label can be and still show.
+_LABEL_TOLERANCE = 0.006
+
+
 def _leave_ssaa(plotter: Any) -> None:
     """Smooth a plotter with MSAA if its theme asked for SSAA, as the house theme does.
 
@@ -943,6 +947,8 @@ def _add_labels(
     plotter = scene.plotter
     if not style.get("always_visible", False):
         _leave_ssaa(plotter)
+    # Markers are drawn a little nearer than they are, and must not hide the label of the place they mark.
+    style.setdefault("tolerance", _LABEL_TOLERANCE)
     hung = scene.renderer.hang_labels(layer, anchors)
     return plotter.add_point_labels(hung, texts, **style)
 
