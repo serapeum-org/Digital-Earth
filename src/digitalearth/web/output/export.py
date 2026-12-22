@@ -412,6 +412,7 @@ class ExportMixin(_MixinBase):
             if trips
             else []
         )
+        tooltip = self._deck_tooltips(layers)
         rate = _playback_fps(trips, fps)
         ranges = {t["layerId"]: _trip_time_range(layers, t["layerId"]) for t in trips}
         frames = max(1, int(round(seconds * rate)))
@@ -423,7 +424,7 @@ class ExportMixin(_MixinBase):
                 _advance_trips_frame(layers, trips, ranges, i, rate)
                 # Update the overlay render() added: add_deck_layers would stack another one every frame. Each
                 # frame is its own copy, because a widget not displayed yet queues the object, not its values.
-                widget.set_deck_layers([dict(layer) for layer in layers])
+                widget.set_deck_layers([dict(layer) for layer in layers], tooltip)
             for options in camera_calls.get(i, []):
                 widget.add_call("easeTo", options)
             time.sleep(1.0 / rate)

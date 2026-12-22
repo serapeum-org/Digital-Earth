@@ -129,11 +129,18 @@ class TestPopups:
             ("[{{ a }}]", {"a": None}, "[]"),
             ("{{ a.b }}", {"a.b": "flat"}, "flat"),
             ("{{ a.b }}", {"a": {"b": "nested"}}, "nested"),
-            ('<a href="{{ u }}">', {"u": '"x\''}, '<a href="&quot;x&#39;">'),
+            ('<a href="{{ u }}">', {"u": "\"x'"}, '<a href="&quot;x&#39;">'),
+            ("{{#u}}<i>{{ u }}</i>{{/u}}", {"u": "x"}, "<i>x</i>"),
+            ("[{{#u}}<i>{{ u }}</i>{{/u}}]", {"u": ""}, "[]"),
+            (
+                "[{{#p.de:hover:0}}{{ p.de:hover:0 }}{{/p.de:hover:0}}]",
+                {"p": {"de:hover:0": "y"}},
+                "[y]",
+            ),
         ],
     )
     def test_the_template_renderer(self, template, view, shown):
-        """Missing and null values are blank, and a quote cannot end an attribute."""
+        """Missing and null values are blank, a section needs one, and a quote cannot end an attribute."""
         call = f"done(DE.renderTemplate({json.dumps(template)}, {json.dumps(view)}));"
         assert _run(call) == shown
 
@@ -170,15 +177,22 @@ class TestTheOtherCalls:
         log.push(tip({layer: {id: "other"}, object: {n: 1}}));
         log.push(tip({layer: {id: "wells"}, object: null}));
         """
-        log = _replay(["addDeckOverlay", [[layer], {"wells": "Name: {{ n }}"}]], then=then)
+        log = _replay(
+            ["addDeckOverlay", [[layer], {"wells": "Name: {{ n }}"}]], then=then
+        )
         assert log == ["Name: &lt;b&gt;", None, None], log
 
     def test_a_draw_control_keeps_its_corner_and_shapes(self):
         """Both arguments after the options used to be dropped."""
         log = _replay(["addMapboxDraw", [{}, "top-left", {"type": "Point"}]])
-        assert log == [["control", "MapboxDraw", "top-left"], ["draw add", {"type": "Point"}]]
+        assert log == [
+            ["control", "MapboxDraw", "top-left"],
+            ["draw add", {"type": "Point"}],
+        ]
 
     def test_an_unknown_call_is_refused_by_name(self):
         """A call neither the table nor the map answers stops the page and says which it was."""
-        script = "try { DE.replay(map, [['nope', []]]); } catch (e) { done(e.message); }"
+        script = (
+            "try { DE.replay(map, [['nope', []]]); } catch (e) { done(e.message); }"
+        )
         assert "nope" in _run(script)

@@ -229,13 +229,18 @@
     return name.split(".").reduce((value, key) => (value == null ? undefined : value[key]), view);
   }
 
-  // Fill in the `{{ name }}` tags of a template. This is the one part of mustache the tier writes: a value, always
-  // escaped, and blank when it is missing or null.
+  // Fill in a template. Two parts of mustache are enough for what the tier writes: `{{ name }}` is a value, always
+  // escaped, and blank when it is missing or null; `{{#name}}...{{/name}}` is kept only when that value is not blank,
+  // which is how a link or a picture without an address leaves nothing behind.
   function renderTemplate(template, view) {
-    return template.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_tag, name) => {
-      const value = lookUp(view, name);
-      return value == null ? "" : escapeHtml(value);
-    });
+    return template
+      .replace(/\{\{#([^{}]+)\}\}([\s\S]*?)\{\{\/\1\}\}/g, (_section, name, body) =>
+        lookUp(view, name.trim()) ? body : ""
+      )
+      .replace(/\{\{\s*([^{}#/]+?)\s*\}\}/g, (_tag, name) => {
+        const value = lookUp(view, name);
+        return value == null ? "" : escapeHtml(value);
+      });
   }
 
   function bindPopup(map, layerId, field, template, onHover) {

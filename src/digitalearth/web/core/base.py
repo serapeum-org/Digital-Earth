@@ -685,7 +685,11 @@ def placed_features(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     """
     if web_map is None:
         return data
-    return web_map._display_gdf(data, method=layer.kind)
+    frame = web_map._display_gdf(data, method=layer.kind)
+    # A popup or tooltip that formats a value reads the text from the feature, so it is served with it.
+    from digitalearth.web.decoration.details import with_shown_values
+
+    return with_shown_values(frame, layer)
 
 
 def _resolve_style(style: Any) -> Any:
@@ -3796,6 +3800,28 @@ class WebMapBase:
         elif placed:
             widget.add_deck_layers(placed)
 
+    def _deck_tooltips(self, deck: list[Any]) -> dict[str, str] | None:
+        """Return the tooltip template of each deck.gl layer that has one.
+
+        Read off the descriptions, so a tooltip comes and goes with its layer.
+
+        Args:
+            deck: The deck.gl JSON layers of the page's overlay.
+
+        Returns:
+            One template per layer id, or ``None`` when no layer shows anything on hover.
+        """
+        from digitalearth.web.builders.bigdata import deck_tooltip
+
+        ids = [item.get("id") for item in deck if isinstance(item, dict)]
+        found = {
+            layer_id: template
+            for layer_id in ids
+            if layer_id in self._layer_tree.ids
+            and (template := deck_tooltip(self._layer_tree.get(layer_id))) is not None
+        }
+        return found or None
+
     def _deck_anchors(self) -> list[str | None]:
         """Return, per queue entry, the MapLibre style layer a deck layer queued there draws beneath.
 
@@ -3914,7 +3940,7 @@ class WebMapBase:
         for layer, anchor in zip(self._queued, self._deck_anchors()):
             self._apply_layer(widget, layer, deck, anchor)
         if deck:
-            widget.add_deck_layers(deck)
+            widget.add_deck_layers(deck, tooltip=self._deck_tooltips(deck))
         if self._panels:
             from maplibre.controls import InfoBoxControl
 

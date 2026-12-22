@@ -6,8 +6,6 @@ deps). The builders that construct ``maplibre`` layers ``importorskip`` maplibre
 build → render → save path, so the lean dev env stays green while the ``web`` env runs everything.
 """
 
-import re
-
 import numpy as np
 import pytest
 
@@ -379,32 +377,6 @@ class TestDecorationNeedsEngine:
         webMap = WebMap()
         with pytest.raises(ValueError, match="unknown control position"):
             webMap.scale_bar(position="nowhere")
-
-
-class TestAttributeTemplate:
-    """``_attribute_template`` builds the right popup/tooltip kwargs (no engine needed)."""
-
-    def test_single_field_is_its_bare_value(self):
-        """One field needs no label, but still goes through mustache, which escapes it."""
-        assert WebMap()._attribute_template(["pop"]) == {"template": "{{ pop }}"}
-
-    def test_a_column_name_is_escaped_in_its_label(self):
-        """A label is the column's name, which is data too."""
-        template = WebMap()._attribute_template(["<i>a", "b"])["template"]
-        assert "<b>&lt;i&gt;a</b>" in template, template
-
-    def test_multiple_fields_build_html_template(self):
-        out = WebMap()._attribute_template(["a", "b"])
-        assert out == {"template": "<b>a</b>: {{ a }}<br><b>b</b>: {{ b }}<br>"}, out
-
-    def test_every_placeholder_is_a_mustache_tag(self):
-        """A single-braced ``{a}`` is not a tag to mustache, so the page showed it as text.
-
-        Test scenario:
-            The widget renders the template with mustache, which only replaces ``{{ a }}``.
-        """
-        template = WebMap()._attribute_template(["a", "b"])["template"]
-        assert re.findall(r"(?<!\{)\{(?!\{)", template) == [], template
 
 
 class TestVectorBuilderRasterGuard:

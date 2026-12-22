@@ -139,20 +139,21 @@ class TestDeckLayers:
             crs=4326,
         )
 
-    @pytest.mark.parametrize("bind", ["popup", "tooltip"])
     @pytest.mark.parametrize(
         "draw",
         [
             lambda m, tracks, wells: m.arcs(tracks, name="deck"),
             lambda m, tracks, wells: m.trips(tracks, timestamps="t", name="deck"),
             lambda m, tracks, wells: m.hexbin(wells, name="deck"),
-            lambda m, tracks, wells: m.point_cloud(wells, z_column="depth", name="deck"),
+            lambda m, tracks, wells: m.point_cloud(
+                wells, z_column="depth", name="deck"
+            ),
             lambda m, tracks, wells: m.deck_scatter(wells, name="deck"),
         ],
         ids=["arcs", "trips", "hexbin", "point_cloud", "deck_scatter"],
     )
-    def test_every_deck_layer_is_refused(self, tracks, wells, draw, bind):
+    def test_a_click_on_every_deck_layer_is_refused(self, tracks, wells, draw):
         """Four kinds were accepted, and then nothing was ever shown."""
         web_map = draw(WebMap(), tracks, wells)
         with pytest.raises(ValueError, match="deck.gl overlay"):
-            getattr(web_map, bind)(["depth"], layer="deck")
+            web_map.popup(["depth"], layer="deck")

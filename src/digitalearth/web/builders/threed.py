@@ -225,6 +225,7 @@ def draw_point_cloud(web_map: Any, data: Any, layer: LayerSpec) -> Any:
             its point size or the column its heights come from — naming the layer, its kind and what is
             missing.
     """
+    from digitalearth.web.builders.bigdata import with_hover_rows
     from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
 
     _require_layer_api()
@@ -235,14 +236,18 @@ def draw_point_cloud(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     return DrawnLayer(
         source_id=None,
         source_spec=None,
-        layer={
-            DECK_TYPE_KEY: "PointCloudLayer",
-            "id": layer.id,
-            "data": ThreeDMixin._point_cloud_data(placed, props["z_column"]),
-            "getPosition": "@@=position",
-            "getColor": list(props["color"]),
-            "pointSize": float(props["size"]),
-        },
+        layer=with_hover_rows(
+            {
+                DECK_TYPE_KEY: "PointCloudLayer",
+                "id": layer.id,
+                "data": ThreeDMixin._point_cloud_data(placed, props["z_column"]),
+                "getPosition": "@@=position",
+                "getColor": list(props["color"]),
+                "pointSize": float(props["size"]),
+            },
+            layer,
+            placed,
+        ),
         route=DECK_ROUTE,
     )
 
