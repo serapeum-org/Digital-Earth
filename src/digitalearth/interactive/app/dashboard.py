@@ -10,13 +10,13 @@ dashboard controls `indicator` (KPI panes),
 growth is DI.13.
 
 Panel wraps the rendered HoloViews map plus reactive widgets into an app that serves live
-(``panel serve``) and exports to a single self-contained HTML file. The reactive wiring uses ``pn.bind``:
+(``panel serve``) and exports to a single HTML file. The reactive wiring uses ``pn.bind``:
 each widget feeds a function that re-renders the map with updated style opts, so moving the cmap selector
 or alpha slider updates the displayed map. ``save_app`` bakes the widget states into static HTML via
 Panel's ``embed`` (subject to its combinatorial limits — documented on the method).
 
 WASM/Pyodide export is **out** for a pyramids-backed app: GDAL/pyramids cannot run in the browser, so a
-live app must be *served*, not converted. ``save_app`` is the offline path (pre-rendered states only).
+live app must be *served*, not converted. `save_app` is the path without a server (pre-rendered states only).
 """
 
 from collections.abc import Callable, Sequence
@@ -993,12 +993,12 @@ class DashboardMixin(_MixinBase):
         return app
 
     def save_app(self, path: Any, *, embed: bool = True, **kwargs: Any) -> Path:
-        """Export the dashboard to a standalone HTML file (no server).
+        """Export the dashboard to one HTML file that needs no server.
 
-        Panel's ``embed`` bakes the discrete widget states into the page, so the exported file is
-        interactive offline within Panel's combinatorial limits (a few discrete widgets; continuous
-        sliders are sampled). A live, unrestricted app must be served, not exported — and a
-        pyramids-backed app cannot run in WASM/Pyodide (no GDAL in the browser).
+        The page loads its scripts from the network, so it needs a connection to open. Panel's `embed` bakes
+        the discrete widget states into it, so its widgets work without a server within Panel's combinatorial
+        limits (a few discrete widgets; continuous sliders are sampled). A live, unrestricted app must be
+        served, not exported — and a pyramids-backed app cannot run in WASM/Pyodide (no GDAL in the browser).
 
         Before writing, the export is modelled with :meth:`export_plan` (IN-10): if ``embed`` would bake more
         states than the cap, the oversize is logged with the per-widget breakdown — so a truncated file is
@@ -1006,8 +1006,8 @@ class DashboardMixin(_MixinBase):
 
         Args:
             path: Destination ``.html`` file (``str`` or ``pathlib.Path``).
-            embed: Bake widget states for offline interactivity (``True``) or export a static
-                snapshot (``False``).
+            embed: Bake widget states so they work without a server (`True`) or export a static
+                snapshot (`False`).
             **kwargs: Forwarded to :meth:`dashboard`.
 
         Returns:
