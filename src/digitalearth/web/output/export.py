@@ -376,7 +376,8 @@ class ExportMixin(_MixinBase):
         ten-second wall-clock period the saved page uses) and re-pushes the deck overlay, and the `tour()`
         keyframes are eased through on schedule. It **blocks** for `seconds` while it plays, and the smoothness
         is bounded by the widget's messaging rate — the saved page is the better artefact for a long or smooth
-        animation. Call it after the map is displayed (or it renders one first).
+        animation. Display the map in one cell and call this in a later one: until the map has loaded, frames
+        only queue up, and they all arrive at once when it does.
 
         Args:
             seconds: How long to play, in real seconds.
@@ -402,8 +403,15 @@ class ExportMixin(_MixinBase):
         if self._widget is None:
             self.render()
         widget = self._widget
-        layers = self._deck_layers_of(widget)
         trips = spec["trips"]
+        # Read the layers off a fresh build, not the widget: once displayed, it has emptied the queue they were in.
+        layers = (
+            self._deck_layers_of(
+                self._build_map_widget(with_controls=False, base_dir=".")
+            )
+            if trips
+            else []
+        )
         rate = _playback_fps(trips, fps)
         ranges = {t["layerId"]: _trip_time_range(layers, t["layerId"]) for t in trips}
         frames = max(1, int(round(seconds * rate)))

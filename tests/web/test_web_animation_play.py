@@ -148,6 +148,34 @@ class TestPlay:
         ]
         assert pushed == pytest.approx([0.0, 0.12, 0.24, 0.36, 0.48])
 
+    def test_it_animates_a_map_already_on_screen(self, monkeypatch, trajectories):
+        """A displayed map gets every trips frame and every leg of the looping tour.
+
+        Test scenario:
+            Once its page loads, the upstream widget empties its queue and sends each call straight to the
+            browser, so nothing `play()` needs can be read back from that queue.
+        """
+        monkeypatch.setattr(time, "sleep", lambda _s: None)
+        keyframes = [{"zoom": 3}, {"zoom": 4, "duration": 100}]
+        web_map = WebMap().trips(trajectories, name="j").tour(keyframes, loop=True)
+        web_map.render()
+        widget = web_map._widget
+        widget._rendered = True
+        sent = []
+        monkeypatch.setattr(widget, "send", lambda msg: sent.extend(msg["calls"]))
+        web_map.play(seconds=5.0, fps=10.0)
+        names = [name for name, _ in sent]
+        assert (names.count("setDeckLayers"), names.count("easeTo")) == (50, 6)
+        assert "addDeckOverlay" not in names
+
+    def test_the_fastest_trips_layer_sets_the_pace(self, monkeypatch, trajectories):
+        """Layers share one overlay, so the highest rate drives them all, and each frame waits its share."""
+        waits = []
+        monkeypatch.setattr(time, "sleep", waits.append)
+        web_map = WebMap().trips(trajectories, fps=4).trips(trajectories, fps=8)
+        web_map.trips(trajectories).play(seconds=1.0)
+        assert waits == [1.0 / 8.0] * 8
+
     @pytest.mark.parametrize(
         "recorded, asked, frames",
         [(None, None, 12), (4.0, None, 4), (4.0, 6.0, 6)],
