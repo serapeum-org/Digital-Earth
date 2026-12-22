@@ -33,6 +33,7 @@ from digitalearth.base.controls import (
     resolved_controls,
 )
 from digitalearth.base.spec.bounds import same_crs
+from digitalearth.interactive.charts.charts import _drop_geometry
 from digitalearth.interactive.core.base import _require_holoviz
 from digitalearth.interactive.decoration.decoration import DEFAULT_BASEMAP_PROVIDER
 from digitalearth.interactive.view.projection import _BASEMAP_RGB_GROUP
@@ -44,24 +45,6 @@ _BASEMAP_CHOICES = list(
         [DEFAULT_BASEMAP_PROVIDER, "CartoLight", "CartoDark", "OSM", "EsriImagery"]
     )
 )
-
-
-def _attribute_frame(data: Any) -> Any:
-    """Return ``data`` without its active geometry column, or unchanged when it has none.
-
-    The column is identified by ``_geometry_column_name``, so a plain frame whose data column is merely
-    *named* ``geometry`` keeps it.
-
-    Args:
-        data: A (Geo)DataFrame or pyramids ``FeatureCollection``.
-
-    Returns:
-        The tabular columns, as a new frame when a geometry column was dropped.
-    """
-    name = getattr(data, "_geometry_column_name", None)
-    if name is None or name not in getattr(data, "columns", []):
-        return data
-    return data.drop(columns=[name])
 
 
 def _controls_named(
@@ -1385,7 +1368,7 @@ class DashboardMixin(_MixinBase):
         _require_panel()  # hvplot ships with the same extra; reuse its actionable message
         import hvplot
 
-        return hvplot.explorer(_attribute_frame(data), **kwargs)
+        return hvplot.explorer(_drop_geometry(data), **kwargs)
 
     def reactive_frame(self, data: Any, **kwargs: Any) -> Any:
         """Start an hvPlot ``.interactive()`` pipeline over a (Geo)DataFrame / FeatureCollection.
@@ -1438,7 +1421,7 @@ class DashboardMixin(_MixinBase):
         _require_panel()  # hvplot ships with the same extra; reuse its actionable message
         import hvplot.pandas  # noqa: F401 — registers the DataFrame.interactive accessor
 
-        return _attribute_frame(data).interactive(**kwargs)
+        return _drop_geometry(data).interactive(**kwargs)
 
     def loading_indicator(self, *, active: bool = True, **kwargs: Any) -> Any:
         """Build a loading-state spinner pane (``panel.indicators.LoadingSpinner``) — #683 IBT-26.
