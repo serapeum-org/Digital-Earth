@@ -246,3 +246,22 @@ class TestCurtain:
             written = scene.figure_spec.to_dict()
         with Scene3D.from_figure(FigureSpec.from_dict(written)) as again:
             assert again.mesh_of("c").bounds[:2] == (0, 9)
+
+
+@pytest.mark.parametrize("between", [None, (0, 5)])
+def test_a_ramp_does_not_change_with_the_cells_shown(between):
+    """Two views of one model have to be comparable."""
+    with Scene3D() as scene:
+        scene.blocks(
+            np.arange(27.0).reshape(3, 3, 3), scheme=None, between=between, name="b"
+        )
+        assert tuple(scene.actor_of("b").mapper.scalar_range) == (0, 26)
+
+
+def test_a_picture_can_be_given_as_a_path(tmp_path):
+    """As a `Path` or as text."""
+    file = tmp_path / "p.png"
+    imsave(file, np.zeros((4, 4, 3)))
+    with Scene3D() as scene:
+        scene.curtain([(0, 0), (9, 0)], file, top=5, name="c")
+        assert scene.get_layer("c").symbology.props["section"] == str(file)

@@ -9,6 +9,7 @@ The first draws a raster read through pyramids; the cubes are placed by
 :class:`~digitalearth.three_d.builders.cubes.FieldCube`.
 """
 
+import os
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Self
 
@@ -357,8 +358,8 @@ class SectionMixin(_MixinBase):
             else {"color": Encoding.by_field("color", SECTION)},
             path=coords[:, :2],
             path_crs=crs,
-            section=section
-            if isinstance(section, str)
+            section=os.fspath(section)
+            if isinstance(section, (str, os.PathLike))
             else np.asarray(getattr(section, "values", section)),
             top=np.atleast_1d(np.asarray(top, dtype="float64")),
             bottom=np.atleast_1d(np.asarray(bottom, dtype="float64")),
@@ -385,7 +386,9 @@ def _is_picture(section: Any) -> bool:
     Args:
         section: What the caller hung.
     """
-    return isinstance(section, str) or np.ndim(getattr(section, "values", section)) == 3
+    if isinstance(section, (str, os.PathLike)):
+        return True
+    return np.ndim(getattr(section, "values", section)) == 3
 
 
 def _contour_levels(
@@ -540,6 +543,8 @@ def draw_blocks(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | No
         cmap=cmap,
         scale=None if encoding is None else encoding.scale,
     )
+    if scheme is None:
+        props.setdefault("clim", (np.nanmin(values), np.nanmax(values)))
     # Classified over the whole model, so a rock keeps its colour whichever ones are shown.
     colours = np.full(len(values), np.nan)
     colours[np.isfinite(values)] = style.pop("scalars")
