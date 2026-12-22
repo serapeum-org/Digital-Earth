@@ -132,6 +132,55 @@ def _require_holoviz() -> tuple:
     return gv, hv
 
 
+def _is_hover(tool: Any) -> bool:
+    """Whether a Bokeh tool, given by name or as an object, is the hover tool.
+
+    Args:
+        tool: A tool as HoloViews' `tools=` takes it.
+
+    Returns:
+        `True` for `"hover"` and for a `HoverTool`.
+    """
+    return tool == "hover" or type(tool).__name__ == "HoverTool"
+
+
+def joined_tools(default: Any, asked: Any) -> list:
+    """Return the tools a layer is drawn with: the builder's own and the caller's.
+
+    Args:
+        default: The tools the builder gives every layer of its kind.
+        asked: The tools the caller passed, by name or as Bokeh tool objects.
+
+    Returns:
+        Both, without repeats, the builder's first. A hover tool of the caller's replaces the builder's,
+        because two of them would show two tooltips.
+
+    Examples:
+        - A tool the caller names joins the default:
+            ```python
+            >>> from digitalearth.interactive.core.base import joined_tools
+            >>> joined_tools(["hover"], ["tap"])
+            ['hover', 'tap']
+
+            ```
+        - Naming the default again does not repeat it:
+            ```python
+            >>> from digitalearth.interactive.core.base import joined_tools
+            >>> joined_tools(["hover"], ["hover", "tap"])
+            ['hover', 'tap']
+
+            ```
+    """
+    asked = list(asked or ())
+    if any(_is_hover(tool) for tool in asked):
+        default = [tool for tool in default or () if not _is_hover(tool)]
+    joined: list = []
+    for tool in [*(default or ()), *asked]:
+        if tool not in joined:
+            joined.append(tool)
+    return joined
+
+
 def _epsg_of(crs: Any) -> int | None:
     """Return the EPSG code a GeoViews element's ``crs`` resolves to, or ``None`` when it does not (IN-16).
 
@@ -1979,7 +2028,8 @@ class InteractiveMapBase:
         drawn lazily, and drawing one only to read its style back cost a full window read per layer.
 
         Args:
-            common: Backend-agnostic options; ``None``-valued entries are dropped.
+            common: Backend-agnostic options; ``None``-valued entries are dropped. `tools` is the exception:
+                only Bokeh has them, so a caller's `tools` are joined with the builder's in the Bokeh half.
             bokeh: Extra Bokeh-only options merged over the default frame.
 
         Returns:
@@ -1992,6 +2042,9 @@ class InteractiveMapBase:
         if self.title:
             frame["title"] = self.title
         frame.update(bokeh or {})
+        asked = kept.pop("tools", None)
+        if asked is not None:
+            frame["tools"] = joined_tools(frame.get("tools"), asked)
         return {"common": kept, "bokeh": frame}
 
     def _record_style(self, element: Any, style: dict, owner: Any = None) -> None:
@@ -2344,10 +2397,10 @@ class InteractiveMapBase:
         """Save the composed map — interactive HTML (Bokeh) or a raster via the matplotlib backend.
 
         Args:
-            path: Output file (``str`` or ``pathlib.Path``). ``*.html`` writes a self-contained
-                interactive Bokeh page; ``.png`` and the other raster suffixes render through HoloViews'
-                matplotlib backend (headless, no browser/selenium needed). A vector suffix is refused —
-                see below.
+            path: Output file (`str` or `pathlib.Path`). `*.html` writes one interactive Bokeh page that
+                holds the map's data but loads its scripts from the network, so it needs a connection to
+                open; `.png` and the other raster suffixes render through HoloViews' matplotlib backend
+                (headless, no browser/selenium needed). A vector suffix is refused — see below.
             **kwargs: Forwarded to :func:`holoviews.save` (e.g. ``fmt``, ``dpi``).
 
         Returns:

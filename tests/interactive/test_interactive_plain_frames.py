@@ -1,10 +1,11 @@
-"""A plain `GeoDataFrame` is placed like a `FeatureCollection`."""
+"""A plain `GeoDataFrame` is placed like a `FeatureCollection`, and a caller's `tools` survive styling."""
 
 import pytest
 
 hv = pytest.importorskip("holoviews")
 gpd = pytest.importorskip("geopandas")
 
+from bokeh.models import HoverTool  # noqa: E402
 from loguru import logger  # noqa: E402
 from pyramids.feature import FeatureCollection  # noqa: E402
 from shapely.geometry import LineString, Point  # noqa: E402
@@ -86,3 +87,52 @@ class TestPlainFramePlacement:
         assert len(messages) == 1
         assert "points" in messages[0]
         assert "EPSG:3857" in messages[0]
+
+
+def _tools(interactive_map):
+    """Return the tools the last layer is drawn with."""
+    element = interactive_map.layers[-1]
+    return hv.Store.lookup_options("bokeh", element, "plot").kwargs["tools"]
+
+
+class TestCallersTools:
+    """`tools=` adds to the builder's hover tool rather than being replaced by it."""
+
+    def test_the_default_is_hover(self, wells):
+        """With nothing asked for, a layer has the hover tool alone."""
+        assert _tools(InteractiveMap().points(wells)) == ["hover"]
+
+    def test_a_named_tool_joins_hover(self, wells):
+        """A name the caller passes is kept, and `hover` is not repeated."""
+        assert _tools(InteractiveMap().points(wells, tools=["hover", "tap"])) == [
+            "hover",
+            "tap",
+        ]
+
+    def test_a_raster_layer_keeps_them_too(self, dataset):
+        """The rule sits in the shared styling step, so it is not only for vectors."""
+        assert _tools(InteractiveMap().field(dataset, tools=["box_select"])) == [
+            "hover",
+            "box_select",
+        ]
+
+    def test_the_callers_hover_tool_replaces_the_default(self, wells):
+        """A `HoverTool` of the caller's own stands in for the plain one."""
+        mine = HoverTool(tooltips=[("depth", "@depth")])
+        assert _tools(InteractiveMap().points(wells, tools=[mine, "tap"])) == [
+            mine,
+            "tap",
+        ]
+
+    def test_hover_keeps_the_other_tools(self, wells):
+        """Configuring the tooltip replaces the hover tool and nothing else."""
+        m = InteractiveMap().points(wells, tools=["tap"])
+        m.hover(tooltips=[("depth", "@depth")])
+        tools = _tools(m)
+        assert tools[0] == "tap"
+        assert [type(tool) for tool in tools[1:]] == [HoverTool]
+
+    def test_a_layer_with_tools_still_saves_to_png(self, wells, tmp_path):
+        """The tools are Bokeh's, so the matplotlib route does not trip over them."""
+        m = InteractiveMap().points(wells, tools=["tap"])
+        assert m.save(tmp_path / "wells.png").stat().st_size > 0

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.crs import reproject
 from digitalearth.base.spec import DEFAULT_BAND
-from digitalearth.interactive.core.base import _require_holoviz
+from digitalearth.interactive.core.base import _require_holoviz, joined_tools
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.interactive.core.base import InteractiveMapBase as _MixinBase
@@ -51,6 +51,8 @@ class InteractionMixin(_MixinBase):
     ) -> Self:
         """Configure the Bokeh hover tooltips on a registered layer (DI.7).
 
+        Only the hover tool is replaced. Any other tool the layer was given with `tools=` stays.
+
         Args:
             tooltips: Bokeh ``HoverTool`` tooltips spec (e.g. ``[("value", "@value"), ("x", "$x")]``);
                 ``None`` keeps the default value+coord readout.
@@ -78,7 +80,10 @@ class InteractionMixin(_MixinBase):
             )
         index = self._last_layer_index("hover") if layer is None else layer
         tool = HoverTool(tooltips=tooltips, formatters=formatters or {})
-        self.layers[index] = self.layers[index].opts(tools=[tool], backend="bokeh")
+        drawn_with = self.style_of(self.layers[index])["bokeh"].get("tools")
+        self.layers[index] = self.layers[index].opts(
+            tools=joined_tools(drawn_with, [tool]), backend="bokeh"
+        )
         return self
 
     def on_tap(self, callback: Callable, *, source: Any = None) -> Any:
