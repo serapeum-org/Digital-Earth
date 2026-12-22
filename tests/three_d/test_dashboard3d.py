@@ -1,0 +1,283 @@
+"""Tests for the served 3-D dashboard (digitalearth.three_d.ServeMixin.dashboard) — #730.
+
+`show_trame` launches a server, so it is replaced by PyVista's own page builder on a server that never starts. The
+page, the state and the change callbacks are therefore the real ones; only the browser is missing, and a control is
+"moved" by writing the state variable the browser would write.
+"""
+
+import re
+from uuid import uuid4
+
+import numpy as np
+import pytest
+
+pv = pytest.importorskip("pyvista")
+pytest.importorskip("trame_vuetify")
+
+from digitalearth.base.sources import get_source
+from digitalearth.three_d import Scene3D
+
+
+def _dem(scale=1.0):
+    """Return a small ramped DEM source.
+
+    Args:
+        scale: Factor the elevations are multiplied by.
+
+    Returns:
+        The source a terrain layer is built from.
+    """
+    return get_source(np.add.outer(np.arange(4.0), np.arange(5.0)) * scale)
+
+
+class _Page:
+    """A dashboard page built without a browser, whose controls a test can move."""
+
+    def __init__(self, viewer):
+        """Hold the viewer the page was built for.
+
+        Args:
+            viewer: PyVista's viewer, with its layout already built.
+        """
+        self.viewer = viewer
+        self.state = viewer.server.state
+        self.html = viewer.layout.html
+        # PyVista's own toggles each report their first value here, refreshing the view; those are not counted.
+        self.state.ready()
+        self.refreshes = 0
+        viewer.update = self._count
+
+    def _count(self, **kwargs):
+        """Count a refresh of the live view.
+
+        Args:
+            **kwargs: Ignored, as PyVista's own `update` ignores them.
+        """
+        self.refreshes += 1
+
+    def keys(self, kind):
+        """Return the state variables behind one kind of control, in page order.
+
+        Args:
+            kind: `"layer"`, `"exaggeration"` or `"time"`.
+
+        Returns:
+            The variable names bound with `v-model`.
+        """
+        found = re.findall(r'v-model(?:\.number)?="(digitalearth_\w+)"', self.html)
+        return [key for key in found if f"_{kind}" in key]
+
+    def move(self, key, value):
+        """Set a control to a value, as the browser would.
+
+        Args:
+            key: The state variable.
+            value: Its new value.
+        """
+        self.state[key] = value
+        self.state.flush()
+
+
+@pytest.fixture
+def scene():
+    """Yield an off-screen scene holding one terrain layer named `relief`."""
+    built = Scene3D(off_screen=True)
+    built.terrain(_dem(), name="relief")
+    yield built
+    built.close()
+
+
+@pytest.fixture
+def launched(monkeypatch):
+    """Replace the trame launcher with PyVista's page builder, and return what it was asked for.
+
+    Args:
+        monkeypatch: pytest's patcher.
+
+    Returns:
+        A list each launch appends its keywords to.
+    """
+    import pyvista.trame.jupyter as trame_jupyter
+    from trame.app import get_server
+
+    calls = []
+
+    def _build(plotter, mode=None, **kwargs):
+        calls.append({"mode": mode, **kwargs})
+        server = get_server(f"test-{uuid4().hex}", client_type="vue3")
+        return _Page(trame_jupyter.initialize(server, plotter, mode=mode, **kwargs))
+
+    monkeypatch.setattr(trame_jupyter, "show_trame", _build)
+    return calls
+
+
+class TestLayers:
+    """The `"layers"` control: one checkbox per layer."""
+
+    def test_one_checkbox_per_layer(self, scene, launched):
+        """A scene with one layer gets one checkbox, labelled with the layer's id."""
+        page = scene.dashboard(controls=["layers"])
+        assert len(page.keys("layer")) == 1
+        assert ["relief"] in list(page.state.to_dict().values())
+
+    def test_unticking_hides_the_layer_and_keeps_it(self, scene, launched):
+        """An unticked layer is hidden, stays in the scene, and the live view is refreshed once."""
+        page = scene.dashboard(controls=["layers"])
+        page.move(page.keys("layer")[0], False)
+        assert scene.layer_ids == ["relief"]
+        assert not scene.actor_of("relief").GetVisibility()
+        assert page.refreshes == 1
+
+    def test_ticking_again_shows_it(self, scene, launched):
+        """A layer that was unticked comes back when it is ticked."""
+        page = scene.dashboard(controls=["layers"])
+        key = page.keys("layer")[0]
+        page.move(key, False)
+        page.move(key, True)
+        assert scene.actor_of("relief").GetVisibility()
+
+    def test_a_hidden_layer_starts_unticked(self, scene, launched):
+        """The checkbox reports what the scene shows when the page opens."""
+        scene.set_visible("relief", False)
+        page = scene.dashboard(controls=["layers"])
+        assert page.state[page.keys("layer")[0]] is False
+
+    def test_a_layer_removed_after_opening_is_ignored(self, scene, launched):
+        """Moving the checkbox of a layer the scene no longer holds changes nothing."""
+        page = scene.dashboard(controls=["layers"])
+        scene.remove_layer("relief")
+        page.move(page.keys("layer")[0], False)
+        assert scene.layer_ids == []
+
+
+class TestExaggeration:
+    """The `"exaggeration"` control: a slider over the view's vertical scale."""
+
+    def test_moving_it_sets_the_scene(self, scene, launched):
+        """Moving the slider to 3 makes the scene's exaggeration 3."""
+        page = scene.dashboard(controls=["exaggeration"])
+        page.move(page.keys("exaggeration")[0], 3)
+        assert scene.vertical_exaggeration == pytest.approx(3.0)
+        assert page.refreshes == 1
+
+    @pytest.mark.parametrize(
+        "start, low, high", [(1.0, 0.1, 10.0), (0.0002, 0.00002, 0.002)]
+    )
+    def test_the_range_follows_the_scene(self, scene, launched, start, low, high):
+        """The slider spans a tenth to ten times the current value, so a degrees-against-metres scene is usable.
+
+        Args:
+            scene: The scene under test.
+            launched: Replaces the launcher.
+            start: The scene's exaggeration when the page opens.
+            low: The slider's expected minimum.
+            high: Its expected maximum.
+        """
+        scene.vertical_exaggeration = start
+        page = scene.dashboard(controls=["exaggeration"])
+        bounds = [
+            float(re.search(rf'[:\s]{name}="([^"]+)"', page.html).group(1))
+            for name in ("min", "max")
+        ]
+        assert bounds == pytest.approx([low, high])
+
+
+class TestTime:
+    """The `"time"` control: a slider that steps `frames` through `update`."""
+
+    def test_the_first_frame_is_drawn_on_opening(self, scene, launched):
+        """The page opens on frame 0, so the slider and the picture agree."""
+        seen = []
+        scene.dashboard(
+            controls=["time"], frames=["a", "b"], update=lambda _, f: seen.append(f)
+        )
+        assert seen == ["a"]
+
+    def test_moving_it_draws_that_frame_once(self, scene, launched):
+        """Moving to index 2 calls `update(scene, "c")` exactly once."""
+        seen = []
+        page = scene.dashboard(
+            controls=["time"],
+            frames=iter("abc"),
+            update=lambda drawn, frame: seen.append((drawn, frame)),
+        )
+        seen.clear()
+        page.move(page.keys("time")[0], 2)
+        assert seen == [(scene, "c")]
+        assert page.refreshes == 1
+
+    def test_a_layer_the_viewer_hid_stays_hidden(self, scene, launched):
+        """A frame that redraws a layer does not bring back one the viewer unticked."""
+
+        def _swap(drawn, scale):
+            drawn.remove_layer("relief")
+            drawn.terrain(_dem(scale), name="relief")
+
+        page = scene.dashboard(
+            controls=["layers", "time"], frames=[1.0, 2.0], update=_swap
+        )
+        page.move(page.keys("layer")[0], False)
+        page.move(page.keys("time")[0], 1)
+        assert not scene.actor_of("relief").GetVisibility()
+
+    def test_a_layer_the_frame_hides_stays_hidden(self, scene, launched):
+        """A layer `update` hides itself is left alone while its box is still ticked."""
+        page = scene.dashboard(
+            controls=["layers", "time"],
+            frames=[True, False],
+            update=lambda drawn, shown: drawn.set_visible("relief", shown),
+        )
+        page.move(page.keys("time")[0], 1)
+        assert not scene.actor_of("relief").GetVisibility()
+
+
+class TestPage:
+    """What reaches the launcher, and how two pages behave together."""
+
+    def test_defaults_and_keywords_reach_the_launcher(self, scene, launched):
+        """The default page has layers and exaggeration, in `trame` mode, and forwards extra keywords."""
+        page = scene.dashboard(collapse_menu=True)
+        assert launched[0]["mode"] == "trame"
+        assert launched[0]["collapse_menu"] is True
+        assert len(page.keys("layer")) == 1
+        assert len(page.keys("exaggeration")) == 1
+
+    def test_two_scenes_do_not_share_controls(self, scene, launched):
+        """Two dashboards use different state variables, since a notebook serves both from one server."""
+        other = Scene3D(off_screen=True)
+        other.terrain(_dem(), name="relief")
+        first = scene.dashboard().keys("layer")
+        second = other.dashboard().keys("layer")
+        other.close()
+        assert set(first).isdisjoint(second)
+
+
+class TestRefusals:
+    """What `dashboard()` refuses, before anything is launched."""
+
+    @pytest.mark.parametrize(
+        "keywords, message",
+        [
+            ({"controls": ["layer"]}, "did you mean 'layers'"),
+            ({"controls": []}, "at least one control"),
+            ({"controls": ["time"]}, "frames= and update="),
+            ({"controls": ["time"], "frames": [1]}, "update="),
+            ({"controls": ["time"], "frames": [], "update": print}, "at least one"),
+            ({"frames": [1], "update": print}, "'time'"),
+            ({"mode": "html"}, "did you mean|choose from"),
+            ({"add_menu": False}, "add_menu"),
+            ({"add_menu_items": print}, "add_menu_items"),
+        ],
+    )
+    def test_bad_arguments_are_refused(self, scene, launched, keywords, message):
+        """Each unusable argument raises a `ValueError` that names it, and no page opens.
+
+        Args:
+            scene: The scene under test.
+            launched: Records launches; it must stay empty.
+            keywords: The arguments passed.
+            message: What the message must contain.
+        """
+        with pytest.raises(ValueError, match=message):
+            scene.dashboard(**keywords)
+        assert launched == []
