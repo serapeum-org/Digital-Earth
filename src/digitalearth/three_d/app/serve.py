@@ -55,13 +55,13 @@ class _DashboardPanel:
         scene: The scene the controls act on.
         controls: The controls to show, in order.
         frames: The states the time slider steps through; empty without one.
-        update: Draws one of `frames`, as ``update(scene, frame)``.
+        update: Draws one of `frames`, as ``update(scene, frame)``; `None` without frames.
     """
 
     scene: Any
     controls: tuple[str, ...]
-    frames: tuple[Any, ...] = ()
-    update: Callable[[Any, Any], Any] | None = None
+    frames: tuple[Any, ...]
+    update: Any
     _prefix: str = field(default_factory=lambda: f"digitalearth_{uuid4().hex[:12]}")
     #: The layers the viewer unticked, which a redrawn frame must not bring back.
     _hidden: set[str] = field(default_factory=set)
@@ -195,8 +195,7 @@ class _DashboardPanel:
         Args:
             index: The frame's position in `frames`.
         """
-        if self.update is not None:
-            self.update(self.scene, self.frames[int(index)])
+        self.update(self.scene, self.frames[int(index)])
         for layer_id in self._hidden.intersection(self.scene.layer_ids):
             self.scene.set_visible(layer_id, False)
 

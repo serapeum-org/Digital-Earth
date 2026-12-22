@@ -161,10 +161,11 @@ class TestExaggeration:
         assert page.refreshes == 1
 
     @pytest.mark.parametrize(
-        "start, low, high", [(1.0, 0.1, 10.0), (0.0002, 0.00002, 0.002)]
+        "start, low, high",
+        [(1.0, 0.1, 10.0), (0.0002, 0.00002, 0.002), (-2.0, -20.0, -0.2)],
     )
     def test_the_range_follows_the_scene(self, scene, launched, start, low, high):
-        """The slider spans a tenth to ten times the current value, so a degrees-against-metres scene is usable.
+        """The slider spans a tenth to ten times the current value, lowest first.
 
         Args:
             scene: The scene under test.
