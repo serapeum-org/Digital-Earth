@@ -31,6 +31,7 @@ from digitalearth.base.controls import (
     check_control_position,
     resolved_controls,
 )
+from digitalearth.base.guards import did_you_mean
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.interactive.core.base import _require_holoviz
 from digitalearth.interactive.decoration.decoration import DEFAULT_BASEMAP_PROVIDER
@@ -303,28 +304,6 @@ class Deployment:
         return f"serve {self.title!r}: {scale}; {onload}; {refresh}"
 
 
-def _did_you_mean(kind: str, name: str, known: Sequence[str]) -> str:
-    """Return a refusal message for an unknown name, with a difflib suggestion (IN-13).
-
-    The interactive tier's own did-you-mean: hvPlot and HoloViews suggest the nearest option for an unknown
-    key, and the tier's declared vocabularies — the dashboard widgets and templates — answer the same way
-    rather than listing the choices and leaving the caller to spot their typo.
-
-    Args:
-        kind: What the name is (``"dashboard widget"``, ``"dashboard template"``), quoted in the message.
-        name: The name the caller passed.
-        known: The names that are valid, which the message lists and suggests from.
-
-    Returns:
-        A message naming the unknown value, the nearest match where there is one, and the valid set.
-    """
-    from difflib import get_close_matches
-
-    match = get_close_matches(str(name), [str(k) for k in known], n=1)
-    suggestion = f" (did you mean {match[0]!r}?)" if match else ""
-    return f"unknown {kind} {name!r}{suggestion}; choose from {list(known)}"
-
-
 #: Built-in colormaps offered by the dashboard cmap selector.
 _CMAP_CHOICES = [
     "viridis",
@@ -501,7 +480,7 @@ class DashboardMixin(_MixinBase):
         class_name = _DASHBOARD_TEMPLATES.get(template)
         if class_name is None:
             raise ValueError(
-                _did_you_mean(
+                did_you_mean(
                     "dashboard template", template, sorted(_DASHBOARD_TEMPLATES)
                 )
             )
@@ -547,7 +526,7 @@ class DashboardMixin(_MixinBase):
             # (F3). The builders cover exactly that tuple — pinned by a test — so the lookup below is total.
             if name not in _DASHBOARD_WIDGETS:
                 raise ValueError(
-                    _did_you_mean("dashboard widget", name, _DASHBOARD_WIDGETS)
+                    did_you_mean("dashboard widget", name, _DASHBOARD_WIDGETS)
                 )
             widget = builders[name]()
             controls.append(widget)
