@@ -243,6 +243,20 @@ def _last_symbology(build):
     return list(web_map.figure_spec.layers)[-1].symbology
 
 
+def _flat(expression):
+    """Return every tuple nested anywhere in a recorded MapLibre expression.
+
+    Args:
+        expression: The recorded expression.
+
+    Returns:
+        The tuples, outermost first.
+    """
+    if not isinstance(expression, tuple):
+        return []
+    return [expression, *(found for part in expression for found in _flat(part))]
+
+
 def _paint(build, key: str):
     """Return one MapLibre paint value off the last layer a builder call records.
 
@@ -475,33 +489,35 @@ class TestOnlyTheDataDrivenChannelsTakeAField:
         assert layout["text-field"] == ("get", "label"), layout
 
     @pytest.mark.parametrize(
-        ("channel", "build", "key"),
+        ("build", "key"),
         [
-            ("opacity", lambda m: m.points(_points(), opacity=0.5), "circle-opacity"),
-            ("size", lambda m: m.points(_points(), size=8.0), "circle-radius"),
-            ("width", lambda m: m.lines(_lines(), width=3.0), "line-width"),
+            (lambda m: m.points(_points(), size_column="value"), "circle-radius"),
+            (lambda m: m.lines(_lines(), width_column="value"), "line-width"),
         ],
+        ids=["size", "width"],
     )
-    def test_a_channel_outside_data_driven_records_a_constant(
-        self, channel, build, key
-    ):
-        """The narrower claim has to be narrower: these three take a number and nothing else.
+    def test_a_data_driven_magnitude_is_an_expression_over_the_column(self, build, key):
+        """Size and width read the feature's own value, as colour does.
 
         Args:
-            channel: The declared channel under test.
-            build: The builder call that sets it.
+            build: The builder call that binds the channel to a column.
             key: The MapLibre paint property it lands under.
+        """
+        assert ("get", "value") in _flat(_paint(build, key)), _paint(build, key)
+
+    def test_a_channel_outside_data_driven_records_a_constant(self):
+        """The narrower claim has to be narrower: opacity takes a number and nothing else.
 
         Test scenario:
             The recorded value has to *be a number*. Asking instead that it is not a `list` asked nothing:
             a description freezes every sequence to a tuple, so a data-driven expression recorded here is a
             tuple and was never a list (review M12). `data_driven` is a promise about *which* channels take
-            a field, and a promise that cannot be broken is not one — so if one of these ever grew a
-            `column=`, the value stops being a number and this fails.
+            a field, and a promise that cannot be broken is not one — so if opacity ever grew a column, the
+            value stops being a number and this fails.
         """
-        recorded = _paint(build, key)
-        assert channel not in CAPABILITIES.data_driven, sorted(CAPABILITIES.data_driven)
-        assert isinstance(recorded, (int, float)), (channel, key, recorded)
+        recorded = _paint(lambda m: m.points(_points(), opacity=0.5), "circle-opacity")
+        assert "opacity" not in CAPABILITIES.data_driven, CAPABILITIES.data_driven
+        assert isinstance(recorded, (int, float)), recorded
 
 
 class TestTheSchemesAreTheSharedClassifiers:

@@ -468,7 +468,7 @@ class TemporalMixin(_MixinBase):
                 name=str(step),
                 visible=index == 0,
                 source=step_gdf,
-                color_encoding=color_encoding,
+                encodings={"color": color_encoding},
             )
             layer_ids.append(self._last_layer_id)
 

@@ -360,6 +360,18 @@ def _legend_panel(spec: dict, guide: Guide, labels: Any | None) -> tuple:
     return (f"<div>{head}{rows}</div>", guide.anchor or _DEFAULT_LEGEND_ANCHOR)
 
 
+def refresh_keys(web_map: Any) -> None:
+    """Rebuild every key derived from the live layers: the colour key and the size key.
+
+    Args:
+        web_map: The map whose panels to rebuild.
+    """
+    from digitalearth.web.legends.sizekey import refresh_size_panel
+
+    refresh_legend_panel(web_map)
+    refresh_size_panel(web_map)
+
+
 def refresh_legend_panel(web_map: Any) -> None:
     """Rebuild the map's colour-key panel from the guides its live layers carry.
 

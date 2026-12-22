@@ -1483,9 +1483,9 @@ class WebMapBase:
         # change it: `set_visible` hides the layer a key describes, `move_layer` changes which guided layer is
         # topmost, and `replace_layer` can take a guide off or put one on. Rebuilt here rather than in each of
         # the three, because this is the one path all of them go through.
-        from digitalearth.web.decoration.decoration import refresh_legend_panel
+        from digitalearth.web.decoration.decoration import refresh_keys
 
-        refresh_legend_panel(self)
+        refresh_keys(self)
 
     def draw_figure(self, figure: FigureSpec) -> Self:
         """Draw a figure into this map, bringing it from whatever it showed before.
@@ -2607,9 +2607,9 @@ class WebMapBase:
         # The guide went with the layer's description, so the key is rebuilt from what is left. This is the
         # one layer-management method that does not go through `_change` — the tree is written above, in a
         # sequence that also frees ids and unqueues closures — so it asks for the rebuild itself.
-        from digitalearth.web.decoration.decoration import refresh_legend_panel
+        from digitalearth.web.decoration.decoration import refresh_keys
 
-        refresh_legend_panel(self)
+        refresh_keys(self)
         return self
 
     def _forget_temporal_step(self, layer_id: str) -> None:

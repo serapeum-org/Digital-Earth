@@ -1,0 +1,110 @@
+"""Compile a numeric channel into the MapLibre expression that draws it.
+
+`Encoding` says what drives a channel in terms every tier shares: a field, a scale and the range it is stretched into.
+MapLibre draws from its own expression language, evaluated in the browser for each feature. This is the translation for
+the channels that are magnitudes — size and width. Colour has its own, in
+:class:`~digitalearth.web.builders.vector.VectorMixin`, because a colour has to be sampled from a colormap first.
+"""
+
+from typing import Any
+
+import numpy as np
+
+from digitalearth.base.spec import Encoding, Scale
+
+__all__ = ["numeric_encoding", "numeric_expression"]
+
+
+def numeric_encoding(
+    channel: str, column: str, values: Any, output_range: Any, *, caller: str
+) -> Encoding:
+    """Bind a numeric channel to a column, over the column's own span.
+
+    Args:
+        channel: ``"size"`` or ``"width"``.
+        column: The column that drives it.
+        values: The column's values.
+        output_range: ``(smallest, largest)`` in pixels, for the lowest and the highest value.
+        caller: The public method, for the messages.
+
+    Returns:
+        The encoding. Size grows in a straight line with the value.
+
+    Raises:
+        ValueError: when the range is not two finite numbers in increasing order from zero up, or when the column
+            holds no numbers.
+    """
+    argument = f"{channel}_range"
+    try:
+        low, high = (float(bound) for bound in output_range)
+    except (TypeError, ValueError):
+        low = high = float("nan")
+    if not (0 <= low < high < float("inf")):
+        raise ValueError(
+            f"{caller} needs {argument}= as (smallest, largest) in pixels, from 0 up; got {output_range!r}"
+        )
+    try:
+        numbers = np.asarray(values, dtype=float)
+    except (TypeError, ValueError):
+        numbers = np.empty(0)
+    finite = numbers[np.isfinite(numbers)]
+    if finite.size == 0:
+        raise ValueError(
+            f"{caller} needs {channel}_column= to hold numbers; column {column!r} has none"
+        )
+    # `from_finite` widens a column of one value, so there is always a span to stretch over.
+    scale = Scale.from_limits(*Scale.from_finite(finite).as_limits())
+    return Encoding.by_field(channel, column, scale=scale, output_range=(low, high))
+
+
+def numeric_expression(encoding: Encoding, *, missing: float) -> Any:
+    """Compile a numeric channel into the value MapLibre paints with.
+
+    Args:
+        encoding: The channel. One driven by a field carries a numeric scale and an `output_range`.
+        missing: What a feature without a number is drawn at. MapLibre fails on arithmetic over ``null``, and would
+            drop the feature.
+
+    Returns:
+        The constant itself, or a ``["case", ...]`` expression that agrees with `Encoding.resolve` for every value: a
+        ``step`` over the class edges of a classified scale, and an ``interpolate`` over the limits of any other. Both
+        hold a value outside the scale at the nearest end.
+
+    Examples:
+        - A continuous scale is a straight line between two sizes:
+            ```python
+            >>> from digitalearth.base.spec import Encoding, Scale
+            >>> from digitalearth.web.render.paint import numeric_expression
+            >>> size = Encoding.by_field(
+            ...     "size", "pop", scale=Scale.from_limits(0.0, 100.0), output_range=(4.0, 20.0)
+            ... )
+            >>> numeric_expression(size, missing=4.0)[2]
+            ['interpolate', ['linear'], ['get', 'pop'], 0.0, 4.0, 100.0, 20.0]
+
+            ```
+        - A constant is drawn as it is:
+            ```python
+            >>> from digitalearth.base.spec import Encoding
+            >>> from digitalearth.web.render.paint import numeric_expression
+            >>> numeric_expression(Encoding.constant("size", 6.0), missing=4.0)
+            6.0
+
+            ```
+    """
+    if encoding.is_constant or encoding.scale is None or encoding.output_range is None:
+        return encoding.value
+    value = ["get", encoding.field]
+    body: list[Any]
+    if encoding.scale.is_classified:
+        ranges = encoding.scale.class_ranges()
+        # Read at each class's middle: an edge belongs to the class below it, so resolving where a class starts
+        # answers with its neighbour's size.
+        sizes = encoding.resolve([(low + high) / 2 for low, high in ranges])
+        body = ["step", value, sizes[0]]
+        for (start, _), size in zip(ranges[1:], sizes[1:]):
+            body += [start, size]
+    else:
+        lowest, highest = encoding.scale.as_limits()
+        small, large = encoding.output_range
+        body = ["interpolate", ["linear"], value, lowest, small, highest, large]
+    return ["case", ["==", ["typeof", value], "number"], body, missing]

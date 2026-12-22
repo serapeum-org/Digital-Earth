@@ -14,7 +14,7 @@ cleopatra / matplotlib / numpy are imported lazily inside the methods; importing
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Self
 
@@ -38,6 +38,7 @@ from digitalearth.base.symbology import (
     DEFAULT_LABEL_TEXT_SIZE,
 )
 from digitalearth.web.core.base import _require_layer_api, as_finite, placed_features
+from digitalearth.web.render.paint import numeric_encoding, numeric_expression
 
 
 @dataclass(frozen=True)
@@ -341,6 +342,9 @@ VECTOR_COLOR = "#3388ff"
 POINT_SIZE = 5.0
 POINT_OPACITY = 0.9
 LINE_WIDTH = 2.0
+#: What `size_column=` and `width_column=` stretch a column over when the caller gives no range, in pixels.
+POINT_SIZE_RANGE = (3.0, 18.0)
+LINE_WIDTH_RANGE = (1.0, 8.0)
 LINE_OPACITY = 1.0
 CONTOUR_WIDTH = 1.5
 CONTOUR_OPACITY = 1.0
@@ -919,15 +923,49 @@ class VectorMixin(_MixinBase):
             name=name,
             visible=visible,
             asked=asked,
-            color_encoding=color_encoding,
+            encodings={"color": color_encoding},
         )
 
+    def _numeric_channel(
+        self,
+        channel: str,
+        gdf: Any,
+        column: str | None,
+        output_range: tuple[float, float],
+        constant: Any,
+        caller: str,
+    ) -> tuple[Encoding | None, Any]:
+        """Resolve a size or a width: one number, or an expression over a column.
+
+        Args:
+            channel: ``"size"`` or ``"width"``.
+            gdf: The features, in the display CRS.
+            column: The column that drives the channel; ``None`` draws `constant`.
+            output_range: The value drawn for the column's lowest and highest number, in pixels.
+            constant: The one value every feature takes without a column.
+            caller: The public method, for the messages.
+
+        Returns:
+            ``(encoding, value)`` — the encoding to record, ``None`` for a constant, and what MapLibre paints with.
+
+        Raises:
+            KeyError: when `column` names no feature attribute.
+            ValueError: when the column holds no numbers, or the range is not one.
+        """
+        if column is None:
+            return None, float(constant)
+        values = self._require_column(gdf, column)
+        encoding = numeric_encoding(
+            channel, column, values, output_range, caller=caller
+        )
+        return encoding, numeric_expression(encoding, missing=float(output_range[0]))
+
     @staticmethod
-    def _line_paint(width: float, opacity: float, colour: Any) -> dict:
+    def _line_paint(width: Any, opacity: float, colour: Any) -> dict:
         """Return a MapLibre line layer's paint.
 
         Args:
-            width: Line width in pixels.
+            width: Line width in pixels, or a data-driven width expression.
             opacity: Line opacity in `[0, 1]`.
             colour: A colour, or a data-driven colour expression.
 
@@ -935,7 +973,7 @@ class VectorMixin(_MixinBase):
             The paint dict `lines` and `contours` both draw with.
         """
         return {
-            "line-width": float(width),
+            "line-width": width,
             "line-opacity": float(opacity),
             "line-color": colour,
         }
@@ -1130,7 +1168,7 @@ class VectorMixin(_MixinBase):
         layout: dict | None = None,
         source: Any = None,
         asked: Sequence[str] = (),
-        color_encoding: Encoding | None = None,
+        encodings: Mapping[str, Encoding | None] | None = None,
     ) -> Self:
         """Describe a GeoJSON source + a typed layer with `paint`, and record it as the last data layer.
 
@@ -1159,13 +1197,13 @@ class VectorMixin(_MixinBase):
                 on the symbology so the lift can publish the caller's ask instead of reconstructing it from
                 the resolved paint, which cannot tell an ask from a default (#334). Empty — the default —
                 records no key at all, so an unstyled layer's description is exactly what it was.
-            color_encoding: What drives the layer's colour when a `column` does, as
-                :meth:`~digitalearth.base.spec.encoding.Encoding.by_field` built it in `_color_expr`. Filed
-                on the symbology's ``color`` channel, which is where
+            encodings: What drives each channel a column drives, by channel name; a `None` value stands for a
+                channel no column drives and is left out. The colour's is the one `_color_expr` built. Filed on
+                the symbology's ``color`` channel, it is where
                 :meth:`~digitalearth.web.legends.legend.LegendMixin.legend` hangs its
                 :class:`~digitalearth.base.spec.encoding.Guide` — so the colour key belongs to the layer and
-                moves, hides and disappears with it. `None` — a flat colour, or no colour at all — files
-                nothing, which is what makes a key on an unclassified layer refusable.
+                moves, hides and disappears with it. A flat colour, or no colour at all, files nothing,
+                which is what makes a key on an unclassified layer refusable.
 
         Returns:
             The same map instance, so builder calls chain.
@@ -1191,7 +1229,11 @@ class VectorMixin(_MixinBase):
                 # properties as JSON, so the scale would have to be flattened here and rebuilt there, two
                 # spellings of one thing. `Encoding` carries a `Scale` natively, so the honest reading of a
                 # data-driven fill is recorded once, where the scale is still in hand.
-                encodings={} if color_encoding is None else {"color": color_encoding},
+                encodings={
+                    channel: encoding
+                    for channel, encoding in (encodings or {}).items()
+                    if encoding is not None
+                },
                 props={
                     # The enum's value, not the member: a description holds plain values, so a figure
                     # written to disk carries a string MapLibre reads back. The spec refuses the member,
@@ -1234,6 +1276,8 @@ class VectorMixin(_MixinBase):
         k: int = 5,
         cmap: str = "viridis",
         size: Maybe[float] = UNSET,
+        size_column: str | None = None,
+        size_range: tuple[float, float] = POINT_SIZE_RANGE,
         color: Maybe[str] = UNSET,
         opacity: Maybe[float] = UNSET,
         big: bool | None = None,
@@ -1258,6 +1302,10 @@ class VectorMixin(_MixinBase):
             cmap: matplotlib colormap for the value colouring.
             size: Circle radius in pixels. The same ``size`` that means marker size on every tier; not
                 passed leaves :data:`POINT_SIZE`.
+            size_column: Column whose values set each circle's radius, from the lowest value to the highest. The
+                spelling the static tier uses. A point without a value takes the smallest size. Explain it
+                with :meth:`~digitalearth.web.legends.legend.LegendMixin.size_legend`.
+            size_range: The radius of the lowest and of the highest value, in pixels.
             color: Fixed circle colour used when ``column`` is ``None``; not passed leaves
                 :data:`VECTOR_COLOR`.
             opacity: Circle fill opacity in ``[0, 1]``; not passed leaves :data:`POINT_OPACITY`.
@@ -1274,7 +1322,7 @@ class VectorMixin(_MixinBase):
 
         Raises:
             TypeError: when ``features`` is a raster rather than a vector layer.
-            KeyError: when ``column`` names no feature attribute — a MapLibre expression
+            KeyError: when ``column`` or ``size_column`` names no feature attribute — a MapLibre expression
                 reading a property that is not there colours nothing, with no error to explain
                 the blank layer — or when ``features`` is a URL with no resolver registered for
                 its scheme.
@@ -1327,7 +1375,12 @@ class VectorMixin(_MixinBase):
         call = "WebMap.points()"
         _, layer_types = _require_layer_api()
         ask = Ask()
-        size = as_finite(ask("circle-radius", size, POINT_SIZE), "size", call)
+        if size_column is not None and size is not UNSET:
+            raise ValueError(
+                f"{call} takes size= for one size or size_column= for a size per point, not both"
+            )
+        if size_column is None:
+            size = as_finite(ask("circle-radius", size, POINT_SIZE), "size", call)
         opacity = as_finite(
             ask("circle-opacity", opacity, POINT_OPACITY), "opacity", call
         )
@@ -1337,6 +1390,7 @@ class VectorMixin(_MixinBase):
         if big or (
             big is None
             and column is None
+            and size_column is None
             and self._route_big(gdf, "points", threshold=big_data_threshold)
         ):
             if column is not None:
@@ -1344,6 +1398,10 @@ class VectorMixin(_MixinBase):
                     "points: big=True routes {} features to a flat deck.gl layer; column={!r} styling is dropped",
                     len(gdf),
                     column,
+                )
+            if size_column is not None:
+                raise ValueError(
+                    f"{call} draws one size on the GPU route, so big=True cannot take size_column="
                 )
             # Since #396 the deck.gl layer owns a `LayerSpec` and a tree slot, so `name`/`visible` are
             # honoured here exactly as they are for a per-feature layer — the big-data route is addressable
@@ -1353,7 +1411,10 @@ class VectorMixin(_MixinBase):
             return self.deck_scatter(
                 features, size=size, name=name, visible=visible, _placed=gdf
             )
-        paint: dict = {"circle-radius": float(size), "circle-opacity": float(opacity)}
+        size_encoding, radius = self._numeric_channel(
+            "size", gdf, size_column, size_range, size, call
+        )
+        paint: dict = {"circle-radius": radius, "circle-opacity": float(opacity)}
         color_encoding: Encoding | None = None
         if column is not None:
             paint["circle-color"], color_encoding = self._color_expr(
@@ -1371,7 +1432,7 @@ class VectorMixin(_MixinBase):
             visible=visible,
             source=features,
             asked=ask.named,
-            color_encoding=color_encoding,
+            encodings={"color": color_encoding, "size": size_encoding},
         )
 
     def lines(
@@ -1383,6 +1444,8 @@ class VectorMixin(_MixinBase):
         k: int = 5,
         cmap: str = "viridis",
         width: Maybe[float] = UNSET,
+        width_column: str | None = None,
+        width_range: tuple[float, float] = LINE_WIDTH_RANGE,
         color: Maybe[str] = UNSET,
         opacity: Maybe[float] = UNSET,
         name: str | None = None,
@@ -1403,6 +1466,10 @@ class VectorMixin(_MixinBase):
             k: Number of classes for the graduated schemes.
             cmap: matplotlib colormap for the value colouring.
             width: Line width in pixels.
+            width_column: Column whose values set each line's width, from the lowest value to the highest. A line
+                without a value takes the smallest width. Explain it with
+                :meth:`~digitalearth.web.legends.legend.LegendMixin.size_legend`.
+            width_range: The width of the lowest and of the highest value, in pixels.
             color: Fixed line colour used when ``column`` is ``None``.
             opacity: Line opacity in ``[0, 1]``.
             name: What a layer switcher calls this layer; ``None`` uses its generated id.
@@ -1413,7 +1480,7 @@ class VectorMixin(_MixinBase):
 
         Raises:
             TypeError: when ``features`` is a raster rather than a vector layer.
-            KeyError: when ``column`` names no feature attribute, or when ``features`` is a URL with no
+            KeyError: when ``column`` or ``width_column`` names no feature attribute, or when ``features`` is a URL with no
                 resolver registered for its scheme.
             ValueError: when ``width`` or ``opacity`` is not a finite number, refused at this call because
                 a figure holding NaN or infinity could not be written down.
@@ -1457,9 +1524,14 @@ class VectorMixin(_MixinBase):
         """
         _, layer_types = _require_layer_api()
         ask = Ask()
-        width = as_finite(
-            ask("line-width", width, LINE_WIDTH), "width", "WebMap.lines()"
-        )
+        if width_column is not None and width is not UNSET:
+            raise ValueError(
+                "WebMap.lines() takes width= for one width or width_column= for a width per line, not both"
+            )
+        if width_column is None:
+            width = as_finite(
+                ask("line-width", width, LINE_WIDTH), "width", "WebMap.lines()"
+            )
         opacity = as_finite(
             ask("line-opacity", opacity, LINE_OPACITY), "opacity", "WebMap.lines()"
         )
@@ -1474,17 +1546,20 @@ class VectorMixin(_MixinBase):
             colour, color_encoding = self._color_expr(
                 self._require_column(gdf, column), column, scheme, k, cmap
             )
+        width_encoding, drawn_width = self._numeric_channel(
+            "width", gdf, width_column, width_range, width, "WebMap.lines()"
+        )
         return self._vector_layer(
             gdf,
             "line",
             layer_types.LINE,
-            self._line_paint(width, opacity, colour),
+            self._line_paint(drawn_width, opacity, colour),
             kind="lines",
             name=name,
             visible=visible,
             source=features,
             asked=ask.named,
-            color_encoding=color_encoding,
+            encodings={"color": color_encoding, "width": width_encoding},
         )
 
     def polygons(
@@ -1623,7 +1698,7 @@ class VectorMixin(_MixinBase):
             visible=visible,
             source=features,
             asked=ask.named,
-            color_encoding=color_encoding,
+            encodings={"color": color_encoding},
         )
 
     def choropleth(
@@ -1753,7 +1828,7 @@ class VectorMixin(_MixinBase):
             visible=visible,
             source=features,
             asked=ask.named,
-            color_encoding=color_encoding,
+            encodings={"color": color_encoding},
         )
 
     def vector_tiles(

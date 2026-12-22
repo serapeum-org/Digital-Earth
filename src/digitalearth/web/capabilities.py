@@ -69,7 +69,7 @@ CAPABILITIES = Capabilities(
     channels=frozenset(
         {"color", "opacity", "size", "width", "height", "text", "tooltip"}
     ),
-    data_driven=frozenset({"color", "height", "text"}),
+    data_driven=frozenset({"color", "height", "size", "text", "width"}),
     schemes=frozenset(
         {
             "categorical",

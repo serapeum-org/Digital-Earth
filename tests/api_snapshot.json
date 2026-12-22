@@ -254,7 +254,9 @@
       "data_driven": [
         "color",
         "height",
-        "text"
+        "size",
+        "text",
+        "width"
       ],
       "features": [
         "animation",

@@ -20,6 +20,11 @@ from digitalearth.web.decoration.decoration import (
     keyable_layer_ids,
     refresh_legend_panel,
 )
+from digitalearth.web.legends.sizekey import (
+    refresh_size_panel,
+    size_channel,
+    sized_layer_ids,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.web.core.base import WebMapBase as _MixinBase
@@ -131,6 +136,78 @@ class LegendMixin(_MixinBase):
             visible=visible,
             caller="legend()",
         )
+
+    def size_legend(
+        self,
+        layer_id: str | None = None,
+        *,
+        title: str | None = None,
+        position: str = DEFAULT_KEY_ANCHOR,
+        visible: bool = True,
+    ) -> Self:
+        """Add a key for a point size or a line width that a column drives.
+
+        It draws the lowest, the middle and the highest value at the size they have on the map. It is a panel of its
+        own, so a map whose colour and size show two columns can explain both.
+
+        Args:
+            layer_id: Which layer's size to explain. `None` takes the topmost visible layer with one.
+            title: Heading above the key; `None` uses the column's name.
+            position: One of the four corners of the map.
+            visible: `False` takes the key off again.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            ValueError: when `position` is not one of the four corners, when `layer_id` names a layer drawn with one
+                size, or when no layer on the map has a data-driven size.
+            KeyError: when `layer_id` names no layer on this map.
+
+        Examples:
+            - The largest circle on the map, and what it stands for:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> towns = gpd.GeoDataFrame(
+                ...     {"pop": [100.0, 300.0]}, geometry=[Point(0, 0), Point(1, 1)], crs=4326
+                ... )
+                >>> m = WebMap().points(towns, size_column="pop", name="towns").size_legend(title="People")
+                >>> m.get_layer("towns").symbology.encoding("size").guide.title
+                'People'
+
+                ```
+
+        See Also:
+            legend: the key for a layer's colour.
+            digitalearth.web.builders.vector.VectorMixin.points: ``size_column=`` drives the size.
+        """
+        _check_position(position)
+        guide = Guide(show=bool(visible), title=title, anchor=position)
+        if layer_id is None:
+            sized = sized_layer_ids(self)
+            if not sized:
+                if not visible:
+                    return self
+                raise ValueError(
+                    "size_legend() has nothing to describe: no layer has a data-driven size yet. Draw one with "
+                    "points(size_column=...) or lines(width_column=...) first."
+                )
+            shown = [i for i in sized if self._layer_tree.is_visible(i)]
+            layer_id = (shown or sized)[-1]
+        layer = self.get_layer(layer_id)
+        encoding = size_channel(layer)
+        if encoding is None:
+            raise ValueError(
+                f"layer {layer_id!r} draws every feature at one size, so it has no size key to show"
+            )
+        symbology = layer.symbology.with_guide(guide, channel=encoding.channel)
+        self._layer_tree = self._layer_tree.replace(
+            _with_fields(layer, symbology=symbology)
+        )
+        refresh_size_panel(self)
+        return self
 
     def _record_key(
         self,
