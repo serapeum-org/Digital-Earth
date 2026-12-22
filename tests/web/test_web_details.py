@@ -189,6 +189,22 @@ class TestOnAMapLibreLayer:
         web_map = WebMap().cluster(cities).popup(DetailField("pop", kind="number"))
         assert _served(web_map)[0]["de:click:0"] == "1,234,567"
 
+    @pytest.mark.parametrize("second", ["name", DetailField("name", prefix="City of ")])
+    def test_a_second_popup_replaces_the_first(self, cities, second):
+        """One box per click: two would lie over each other, and share the text served with the feature."""
+        web_map = WebMap().points(cities, name="c")
+        web_map.popup(DetailField("pop", label="People", kind="number")).tooltip("name")
+        web_map.popup(second)
+        ((_, _, template),) = _calls(web_map, "addPopup")
+        assert "People" not in template
+        assert len(_calls(web_map, "addTooltip")) == 1
+
+    def test_a_popup_comes_back_after_its_layer_was_removed(self, cities):
+        """The replaced call is found by layer, so a new layer of that name starts clean."""
+        web_map = WebMap().points(cities, name="c").popup("name").remove_layer("c")
+        web_map.points(cities, name="c").popup("name")
+        assert len(_calls(web_map, "addPopup")) == 1
+
     def test_an_unknown_column_is_refused(self, cities):
         """A format needs the column's values, so a typo is named at the call."""
         web_map = WebMap().points(cities, name="c")

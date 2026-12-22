@@ -2854,7 +2854,7 @@ class DecorationMixin(_MixinBase):
             title: The column whose value heads the box; `None` draws no heading.
 
         Returns:
-            The same map instance, so builder calls chain.
+            The same map instance, so builder calls chain. A second popup on a layer replaces its first.
 
         Raises:
             ValueError: when there is no layer to attach to (no ``layer`` and nothing drawn yet), or when
@@ -2915,7 +2915,7 @@ class DecorationMixin(_MixinBase):
             title: The column whose value heads the box; `None` draws no heading.
 
         Returns:
-            The same map instance, so builder calls chain.
+            The same map instance, so builder calls chain. A second tooltip on a layer replaces its first.
 
         Raises:
             ValueError: when there is no layer to attach to (no ``layer`` and nothing drawn yet), or when
@@ -3011,8 +3011,24 @@ class DecorationMixin(_MixinBase):
             # deck.gl takes its tooltips with the overlay, from the descriptions; only MapLibre has a call to queue.
             if not self._drawn_by_deck(layer_id):
                 template = {"template": details.template(trigger)}
-                self._queue(self._attribute_closure(layer_id, add, template))
+                self._bind_once(self._attribute_closure(layer_id, add, template))
         return self
+
+    def _bind_once(self, closure: Any) -> None:
+        """Queue a layer's popup or tooltip, in place of the one it had.
+
+        Two popups on one layer would open two boxes on each click, one over the other. They would also read the same
+        added text, which belongs to the later call.
+
+        Args:
+            closure: What :meth:`_attribute_closure` built.
+        """
+        binding = closure._digitalearth_binding
+        for place, queued in enumerate(self._queued):
+            if getattr(queued, "_digitalearth_binding", None) == binding:
+                self._queued[place] = closure
+                return
+        self._queue(closure)
 
     def _drawn_by_deck(self, layer_id: str) -> bool:
         """Whether deck.gl draws this layer, rather than MapLibre's own layer stack.
@@ -3092,6 +3108,9 @@ class DecorationMixin(_MixinBase):
             getattr(widget, add)(layer_id, **kwargs)
 
         # Tagged with the layer it belongs to, so `remove_layer` takes the popup off with it rather than
-        # leaving a page that pops up over a layer nobody can see.
-        apply._digitalearth_layer_id = layer_id  # type: ignore[attr-defined]
+        # leaving a page that pops up over a layer nobody can see — and with what it binds, so the next
+        # popup on the layer is put in its place.
+        vars(apply).update(
+            _digitalearth_layer_id=layer_id, _digitalearth_binding=(layer_id, add)
+        )
         return apply
