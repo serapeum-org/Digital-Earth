@@ -233,3 +233,43 @@ class TestAnimatedPage:
         ):
             scene.export_html(file, **asked)
         assert not file.exists()
+
+    @staticmethod
+    def _shows(file):
+        """Return which frames each part of a page is shown on."""
+        page = open(file, encoding="utf-8").read()
+        return json.loads(re.search(r"shows = (\[.*?\]), labels", page).group(1))
+
+    def test_a_model_that_is_posed_is_in_it(self, crane, tmp_path):
+        """Its moving part once for each frame, and the part that stays once for all."""
+        with Scene3D(off_screen=True) as scene:
+            scene.import_model(crane, name="crane")
+            before = scene.actor_of("crane").GetBounds()
+            file = scene.export_html(
+                tmp_path / "p.html",
+                frames=[0, 1, 2],
+                update=lambda s, seconds: s.pose_model("crane", seconds),
+            )
+            assert scene.actor_of("crane").GetVisibility()
+            assert scene.actor_of("crane").GetBounds() != before
+        assert sorted(self._shows(file)) == [[0], [0, 1, 2], [1], [2]]
+
+    @pytest.mark.parametrize("how", ["exaggerated", "recoloured", "edited"])
+    def test_a_layer_changed_in_place_is_shown_as_it_was(self, how, tmp_path):
+        """On each frame, although it is one actor all along."""
+
+        def _change(scene, step):
+            if how == "exaggerated":
+                scene.vertical_exaggeration = step
+            elif how == "edited":
+                scene.mesh_of("relief").points[:, 2] += 1
+                scene.mesh_of("relief").Modified()
+            else:
+                scene.actor_of("relief").prop.opacity = step / 4
+
+        with Scene3D(off_screen=True) as scene:
+            self._grow(scene, 1)
+            file = scene.export_html(
+                tmp_path / "p.html", frames=[1, 2, 3], update=_change
+            )
+        assert sorted(self._shows(file)) == [[0], [1], [2]]
