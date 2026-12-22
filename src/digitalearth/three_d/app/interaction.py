@@ -15,7 +15,7 @@ drawn rather than a second mesh on top of the first.
 """
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
@@ -203,6 +203,110 @@ class InteractionMixin(_MixinBase):
         return self.plotter.add_slider_widget(
             callback, [low, high], value=value, title=title, **kwargs
         )
+
+    def add_button(
+        self,
+        label: str,
+        callback: Callable[[bool], Any],
+        *,
+        value: bool = False,
+        size: int = 24,
+        **kwargs: Any,
+    ) -> Self:
+        """Add a labelled button to the window, which turns something on and off.
+
+        Args:
+            label: What it says.
+            callback: Called with `True` when it is switched on and `False` when it is switched off.
+            value: Whether it starts on.
+            size: How big it is, in pixels.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_checkbox_button_widget`, such as `color_on`. Buttons are
+                stacked up from the bottom left unless `position` says otherwise.
+
+        Returns:
+            This scene.
+        """
+        taken = getattr(self, "_buttons", 0)
+        self._buttons = taken + 1
+        x, y = kwargs.pop("position", (10.0, 10.0 + taken * (size + 8)))
+        self.plotter.add_checkbox_button_widget(
+            callback, value=value, position=(x, y), size=size, border_size=2, **kwargs
+        )
+        self.plotter.add_text(
+            label,
+            position=(x + size + 6, y + size / 8),
+            font_size=round(size * 0.4),
+            name=f"digitalearth_button_{taken}",
+        )
+        return self
+
+    def on_key(self, key: str, callback: Callable[[], Any]) -> Self:
+        """Call something when a key is pressed in the window.
+
+        Args:
+            key: The key, such as `"n"` or `"space"`.
+            callback: Called with nothing.
+
+        Returns:
+            This scene.
+        """
+        self.plotter.add_key_event(key, callback)
+        return self
+
+    def move_model(
+        self, layer_id: str, callback: Callable[[Any], Any] | None = None, **kwargs: Any
+    ) -> Self:
+        """Let the viewer drag and turn an imported model into place.
+
+        Where it is left is written on the layer, so the model is there again when the figure is saved and reopened.
+        Layers that come from the map stay where the map puts them, and are refused.
+
+        Args:
+            layer_id: The model, drawn by `import_model()` or `import_gltf()`.
+            callback: Called with the model's 4 by 4 placement matrix each time it is let go.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_affine_transform_widget`, such as `scale`.
+
+        Returns:
+            This scene.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when the layer is not an imported model.
+
+        See Also:
+            digitalearth.three_d.builders.mesh.MeshMixin.place_model: Put it somewhere from code.
+        """
+        import pyvista as pv
+
+        from digitalearth.three_d.builders.mesh import _checked_model, put_model
+
+        layer = _checked_model(self, layer_id, "move_model")
+        actor = self.actor_of(layer_id)
+        # The widget drives an actor of PyVista's own, which a model made of several parts is not. It is given a box
+        # nobody sees, and the model follows it.
+        put_model(actor, None)
+        box = self.plotter.add_mesh(
+            pv.Box(actor.GetBounds()), opacity=0.0, pickable=False, reset_camera=False
+        )
+        placed = layer.symbology.props.get("transform")
+        box.user_matrix = np.eye(4) if placed is None else np.array(placed)
+        put_model(actor, box.user_matrix)
+
+        def _let_go(matrix: Any) -> None:
+            self.place_model(layer_id, matrix)
+            if callback is not None:
+                callback(np.array(matrix))
+
+        old = self._model_widgets.pop(layer_id, None)
+        if old is not None:
+            old.remove()
+        self._model_widgets[layer_id] = self.plotter.add_affine_transform_widget(
+            box,
+            interact_callback=lambda matrix: put_model(actor, matrix),
+            release_callback=_let_go,
+            **kwargs,
+        )
+        return self
 
     def enable_picking(
         self,

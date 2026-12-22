@@ -539,3 +539,27 @@ class TestPlaying:
         with pytest.raises(ValueError, match="tour|frame rate"):
             scene.dashboard(**wrong)
         assert not launched
+
+
+class TestOpacity:
+    """The `"opacity"` control: a slider per value of a volume, and its colours."""
+
+    def test_the_sliders_open_on_the_curve_and_reshape_it(self, scene, launched):
+        """Moving one changes that value and leaves the others."""
+        scene.volume(np.arange(125.0).reshape(5, 5, 5), name="v", opacity="linear")
+        page = scene.dashboard(controls=["opacity"])
+        keys = page.keys("opacity")[:5]
+        assert [page.state[k] for k in keys] == pytest.approx(
+            [0, 0.25, 0.5, 0.75, 1], abs=0.02
+        )
+        page.move(keys[0], 0.6)
+        curve = scene.get_layer("v").symbology.props["opacity"]["curve"]
+        assert tuple(curve[0]) == (0.0, 0.6) and tuple(curve[4]) == (124.0, 1.0)
+        assert scene.actor_of("v").mapper.lookup_table.values[0, -1] == 153
+        page.move(page.keys("opacity_cmap")[0], "magma")
+        assert scene.get_layer("v").symbology.props["cmap"] == "magma"
+
+    def test_a_scene_without_a_volume_is_refused(self, scene, launched):
+        """There would be nothing to change."""
+        with pytest.raises(ValueError, match="needs a volume"):
+            scene.dashboard(controls=["opacity"])

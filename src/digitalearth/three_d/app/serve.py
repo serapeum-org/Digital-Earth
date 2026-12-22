@@ -27,6 +27,7 @@ from digitalearth.three_d.app.controls import (
     DashboardControl,
     ExaggerationControl,
     LayersControl,
+    OpacityControl,
     TimeControl,
     TourControl,
 )
@@ -37,7 +38,13 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
     _MixinBase = object
 
 #: The controls :meth:`ServeMixin.dashboard` can put on the page.
-_DASHBOARD_CONTROLS: tuple[str, ...] = ("layers", "exaggeration", "time", "tour")
+_DASHBOARD_CONTROLS: tuple[str, ...] = (
+    "layers",
+    "exaggeration",
+    "opacity",
+    "time",
+    "tour",
+)
 
 #: The render modes a dashboard can run in. PyVista's `"html"` is left out: it is a frozen page with no server
 #: behind it, so a control would have nothing to call.
@@ -166,6 +173,8 @@ class ServeMixin(_MixinBase):
                   value when the page opens to ten times it. The viewer keeps their zoom, and the view rises with
                   the ground they are looking at, except where the browser renders (`"client"`): it owns the
                   camera there, so the ground moves in the view instead.
+                - `"opacity"` — for the scene's last volume, a slider for how solid each of five values is, and a
+                  choice of colours.
                 - `"time"` — a slider over `frames`, with a button that plays them and a choice of speed.
                 - `"tour"` — a slider along the flight through `tour`, played the same way.
             frames: The states the time slider steps through, usually the slices of a time stack. The first is
@@ -259,6 +268,14 @@ class ServeMixin(_MixinBase):
         """
         if name == "time":
             return TimeControl(page, frames, update, fps)
+        if name == "opacity":
+            kinds = {n: self.get_layer(n).kind for n in self.layer_ids}
+            volumes = [n for n, kind in kinds.items() if kind == "volume"]
+            if not volumes:
+                raise ValueError(
+                    "the 'opacity' control needs a volume, and the scene has none"
+                )
+            return OpacityControl(page, volumes[-1])
         if name == "tour":
             from digitalearth.three_d.view.navigation import camera_path
 

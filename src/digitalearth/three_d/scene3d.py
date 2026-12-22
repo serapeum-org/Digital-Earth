@@ -26,6 +26,8 @@ verbs from mixins — exactly mirroring the 2-D ``Map(GeoLayerBase, RasterMixin,
 - :class:`~digitalearth.three_d.app.interaction.InteractionMixin` → :meth:`clip_plane` / :meth:`slice_planes` /
   :meth:`threshold` / :meth:`isovalue` / :meth:`slider` / :meth:`enable_picking` (live widgets and picking —
   below the description seam, so they return a handle rather than recording a layer).
+- :class:`~digitalearth.three_d.app.cutting.CuttingMixin` → :meth:`clip_sphere` / :meth:`clip_to` /
+  :meth:`slice_path` (more ways to cut a layer).
 - :class:`~digitalearth.three_d.app.measuring.MeasureMixin` → :meth:`measure` / :meth:`profile` (metres of
   ground, in code or with the pointer).
 - :class:`~digitalearth.three_d.app.selection.SelectionMixin` → :meth:`enable_hover` / :meth:`features_in` (what is
@@ -35,7 +37,8 @@ verbs from mixins — exactly mirroring the 2-D ``Map(GeoLayerBase, RasterMixin,
   the scene's layers, exaggeration and time beside it).
 - :class:`~digitalearth.three_d.temporal.animation.AnimationMixin` → :meth:`orbit` / :meth:`tour` /
   :meth:`record` / :meth:`jupyter`.
-- :class:`~digitalearth.three_d.view.navigation.NavigationMixin` → :meth:`look_at` (the camera, over a place).
+- :class:`~digitalearth.three_d.view.navigation.NavigationMixin` → :meth:`look_at` (the camera, over a place) /
+  :meth:`navigation` (what the mouse does).
 - :class:`~digitalearth.three_d.photoreal.PhotorealMixin` → :meth:`photoreal` (a path-traced photorealistic still
   via Mitsuba 3 + Intel OIDN — the second renderer beside PyVista, the ``#496`` spike's option B).
 
@@ -43,6 +46,7 @@ Every layer is built from pyramids-sourced numpy + geometry — **never** xarray
 by ``tests/test_no_competitor_imports.py``); all CRS/reproject work stays in pyramids.
 """
 
+from digitalearth.three_d.app.cutting import CuttingMixin
 from digitalearth.three_d.app.interaction import InteractionMixin
 from digitalearth.three_d.app.measuring import MeasureMixin
 from digitalearth.three_d.app.selection import SelectionMixin
@@ -81,6 +85,7 @@ class Scene3D(
     DecorationMixin,
     GuideMixin,
     InteractionMixin,
+    CuttingMixin,
     MeasureMixin,
     SelectionMixin,
     ServeMixin,

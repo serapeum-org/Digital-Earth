@@ -19,6 +19,8 @@ __all__ = ["NavigationMixin", "camera_path"]
 
 #: What a keyframe of a tour can say. `duration` is in milliseconds, as on the web tier.
 _KEYFRAME_FIELDS = ("center", "distance", "bearing", "pitch", "duration")
+#: The ways :meth:`NavigationMixin.navigation` knows of moving the view.
+_STYLES = ("trackball", "terrain", "fly")
 #: How long a leg takes when its keyframe does not say, in milliseconds. The same as the web tier's.
 _LEG_MILLISECONDS = 2000.0
 #: How far above the globe the camera stands when nothing says otherwise, in radii: all of it is in view.
@@ -26,7 +28,54 @@ _GLOBE_DISTANCE = 3.0
 
 
 class NavigationMixin(_MixinBase):
-    """Adds :meth:`look_at` to a :class:`~digitalearth.three_d.scene3d.Scene3D`."""
+    """Adds :meth:`look_at`, :meth:`navigation` and :meth:`orientation_cube` to a :class:`Scene3D`."""
+
+    def navigation(self, style: str = "trackball") -> Self:
+        """Choose how the mouse moves the view in the window.
+
+        Args:
+            style: `"trackball"` turns the scene freely in any direction, which is how a window opens; `"terrain"` turns
+                it like a map on a table, with the horizon always level, the wheel to zoom and Shift to pan; `"fly"`
+                flies forwards towards the pointer while the left button is held, and backwards with the right.
+
+        Returns:
+            This scene.
+
+        Raises:
+            ValueError: for another style.
+        """
+        if style not in _STYLES:
+            raise ValueError(did_you_mean("navigation style", style, _STYLES))
+        if style == "terrain":
+            self.plotter.enable_terrain_style(mouse_wheel_zooms=True, shift_pans=True)
+        elif style == "fly":
+            from vtkmodules.vtkInteractionStyle import vtkInteractorStyleFlight
+
+            flight = vtkInteractorStyleFlight()
+            # Its speed is a share of the scene's size, so it is the same flight over a valley and over a country.
+            flight.SetMotionStepSize(self.plotter.length / 500)
+            flight.SetMotionAccelerationFactor(10)
+            self.plotter.iren.style = flight
+        else:
+            self.plotter.enable_trackball_style()
+        return self
+
+    def orientation_cube(self, *, animate: bool = True) -> Self:
+        """Add axes in the corner of the window that turn the view when clicked.
+
+        Clicking an end of an axis looks along it, so a click on Z looks straight down.
+
+        Args:
+            animate: Whether the camera moves there smoothly instead of at once.
+
+        Returns:
+            This scene.
+
+        See Also:
+            digitalearth.three_d.decoration.decoration.DecorationMixin.orientation_axes: The same axes without clicks.
+        """
+        self.plotter.add_camera_orientation_widget(animate=animate)
+        return self
 
     def look_at(
         self,

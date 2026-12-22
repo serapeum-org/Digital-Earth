@@ -10,11 +10,13 @@ Where the cube lands on the map, and which way round its rows go, is worked out 
 :class:`~digitalearth.three_d.builders.cubes.FieldCube`.
 """
 
-from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping, Sequence
+from dataclasses import replace as with_fields
+from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
+from digitalearth.base.opacity import OpacityCurve
 from digitalearth.base.spec import Encoding
 from digitalearth.three_d.builders.bigdata import (
     DEFAULT_CELL_BUDGET,
@@ -81,7 +83,8 @@ class VolumeMixin(_MixinBase):
             data: A 3-D numpy cube, or a pyramids ``DatasetCollection`` whose ``.values`` is a 3-D stack.
             cmap: Colormap for the field.
             opacity: Opacity transfer function — a named ramp (``"sigmoid"``, ``"linear"``, ``"geom"`` …), a
-                scalar, or an array. Controls how much of the field is see-through. A ray-cast volume with the
+                scalar, an array, or an :class:`~digitalearth.base.opacity.OpacityCurve` saying how solid each
+                value is. Controls how much of the field is see-through. A ray-cast volume with the
                 wrong ramp shows a fog bank or nothing, so this is the control that most decides whether the
                 render reads at all.
             blending: How samples along each ray are combined — one of :data:`VOLUME_BLENDING`:
@@ -141,7 +144,7 @@ class VolumeMixin(_MixinBase):
             # the array's own range through its lookup table, which is what `scale=None` means.
             encodings={"color": Encoding.by_field("color", FIELD)},
             cmap=cmap,
-            opacity=opacity,
+            opacity=_written_opacity(opacity),
             blending=blending,
             clim=clim,
             shade=shade,
@@ -152,6 +155,59 @@ class VolumeMixin(_MixinBase):
             ),
             **kwargs,
         )
+
+    def restyle_volume(
+        self, layer_id: str, *, opacity: Any = None, cmap: Any = None
+    ) -> Self:
+        """Change how solid each value of a volume is, or its colours, without casting it again from the start.
+
+        Args:
+            layer_id: The volume.
+            opacity: The new :class:`~digitalearth.base.opacity.OpacityCurve`, or its points. `None` keeps the old one.
+            cmap: The new colormap. `None` keeps the old one.
+
+        Returns:
+            This scene.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when the layer is not a volume, or the curve is not one.
+
+        Examples:
+            - Show only the core of a cloud:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.volume(np.random.default_rng(0).random((5, 5, 5)), name="cloud")
+                >>> _ = scene.restyle_volume("cloud", opacity=[(0.7, 0.0), (1.0, 0.9)])
+                >>> scene.get_layer("cloud").symbology.props["opacity"]
+                {'curve': ((0.7, 0.0), (1.0, 0.9))}
+                >>> scene.close()
+
+                ```
+        """
+        layer = self.get_layer(layer_id)
+        if layer.kind != "volume":
+            raise ValueError(
+                f"restyle_volume() changes a volume, and layer {layer_id!r} is a {layer.kind!r}"
+            )
+        props = dict(layer.symbology.props)
+        if opacity is not None:
+            if not isinstance(opacity, OpacityCurve):
+                opacity = OpacityCurve(tuple(opacity))
+            props["opacity"] = _written_opacity(opacity)
+        if cmap is not None:
+            props["cmap"] = cmap
+        styled = with_fields(layer, symbology=with_fields(layer.symbology, props=props))
+        # Written down without the redraw a changed layer gets: the lookup table is all that differs.
+        self._figure = self._figure_with(layers=self._figure.layers.replace(styled))
+        actor = self.actor_of(layer_id)
+        if cmap is not None:
+            actor.mapper.lookup_table.cmap = cmap
+        _apply_opacity(actor, props["opacity"])
+        self.plotter.render()
+        return self
 
     def isosurface(
         self,
@@ -331,6 +387,34 @@ def _transect_coords(
     return coords, crs
 
 
+def _written_opacity(opacity: Any) -> Any:
+    """Return an opacity as a layer stores it: a curve as its points, and anything else as it is.
+
+    Args:
+        opacity: What the caller gave.
+    """
+    if isinstance(opacity, OpacityCurve):
+        return {"curve": [list(point) for point in opacity.points]}
+    return opacity
+
+
+def _apply_opacity(actor: Any, opacity: Any) -> None:
+    """Set how solid a drawn volume's values are.
+
+    Args:
+        actor: The volume's actor.
+        opacity: The opacity, as :func:`_written_opacity` returns it.
+    """
+    table = actor.mapper.lookup_table
+    if isinstance(opacity, Mapping):
+        curve = OpacityCurve(tuple(map(tuple, opacity["curve"])))
+        solid = curve.at(np.linspace(*table.scalar_range, table.n_values))
+        table.values[:, -1] = np.round(solid * 255).astype("uint8")
+    else:
+        table.apply_opacity(opacity)
+    actor.prop.apply_lookup_table(table)
+
+
 def draw_volume(scene: Any, data: Any, layer: LayerSpec) -> Any:
     """Ray-cast the cube a `volume` layer describes.
 
@@ -357,7 +441,13 @@ def draw_volume(scene: Any, data: Any, layer: LayerSpec) -> Any:
         scalars=FIELD,
         preference="cell",
     )
-    return grid, scene.plotter.add_volume(grid, **props)
+    curve = props.get("opacity")
+    if isinstance(curve, Mapping):
+        props["opacity"] = "linear"
+    actor = scene.plotter.add_volume(grid, **props)
+    if isinstance(curve, Mapping):
+        _apply_opacity(actor, curve)
+    return grid, actor
 
 
 def draw_isosurface(scene: Any, data: Any, layer: LayerSpec) -> Any:

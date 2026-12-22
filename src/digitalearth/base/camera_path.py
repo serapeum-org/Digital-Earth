@@ -15,6 +15,9 @@ from digitalearth.base.spec import Camera
 
 __all__ = ["CameraPath", "orientation", "oriented"]
 
+#: Up to this height above or below the horizon, in degrees, "up" on the screen can simply be the vertical.
+_STEEP = 89.9
+
 
 def orientation(camera: Camera) -> tuple[float, float, float]:
     """Return where a camera stands as seen from the point it looks at, in degrees.
@@ -111,6 +114,9 @@ def oriented(
     )
     up, right = _screen(azimuth, elevation)
     view_up = math.cos(tilt) * up + math.sin(tilt) * right
+    if abs(tilt) < 1e-9 and abs(elevation) < _STEEP:
+        # Level cameras hold the vertical itself, which is what a view is turned about when it is dragged.
+        view_up = np.array([0.0, 0.0, 1.0])
     return replace(
         camera,
         position=tuple(float(v) for v in np.asarray(focal_point) + distance * away),

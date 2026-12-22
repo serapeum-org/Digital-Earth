@@ -33,7 +33,10 @@ as plain values precisely so its layer survives a JSON round trip; the 3-D tier 
 ``Mesh2d`` and triangulates at draw time instead.
 """
 
-from typing import TYPE_CHECKING, Any
+from dataclasses import replace as with_fields
+from typing import TYPE_CHECKING, Any, Self
+
+import numpy as np
 
 from digitalearth.three_d.core.layer import drawing_props
 
@@ -371,6 +374,73 @@ class MeshMixin(_MixinBase):
             name=name,
             visible=visible,
         )
+
+    def place_model(self, layer_id: str, transform: Any) -> Self:
+        """Put an imported model somewhere in the scene.
+
+        Args:
+            layer_id: The model, drawn by :meth:`import_model` or :meth:`import_gltf`.
+            transform: The 4 by 4 matrix from the model's own coordinates to the scene's, or `None` to put it back where
+                its file says.
+
+        Returns:
+            This scene.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when the layer is not an imported model, or the matrix is not 4 by 4.
+
+        See Also:
+            digitalearth.three_d.app.interaction.InteractionMixin.move_model: Let the viewer do it.
+        """
+        layer = _checked_model(self, layer_id, "place_model")
+        props = {k: v for k, v in layer.symbology.props.items() if k != "transform"}
+        if transform is not None:
+            matrix = np.asarray(transform, dtype="float64")
+            if matrix.shape != (4, 4) or not np.isfinite(matrix).all():
+                raise ValueError(
+                    f"place_model() needs a 4 by 4 matrix of numbers, got shape {matrix.shape}"
+                )
+            props["transform"] = matrix.tolist()
+        placed = with_fields(layer, symbology=with_fields(layer.symbology, props=props))
+        # Written down without the redraw a changed layer gets, which would read the file again.
+        self._figure = self._figure_with(layers=self._figure.layers.replace(placed))
+        put_model(self.actor_of(layer_id), transform)
+        return self
+
+
+def _checked_model(scene: Any, layer_id: str, caller: str) -> Any:
+    """Return an imported model's layer, refusing one that the map places.
+
+    Args:
+        scene: The scene.
+        layer_id: The layer.
+        caller: The verb, for the refusal.
+
+    Raises:
+        ValueError: when the layer is not an imported model.
+    """
+    layer = scene.get_layer(layer_id)
+    if layer.kind != "gltf":
+        raise ValueError(
+            f"{caller}() moves imported models; layer {layer_id!r} is a {layer.kind!r}, whose place comes from its data"
+        )
+    return layer
+
+
+def put_model(actor: Any, transform: Any) -> None:
+    """Move a model that is already drawn.
+
+    Args:
+        actor: The model's actor, or the assembly of its parts.
+        transform: Its 4 by 4 matrix, or `None` for none.
+    """
+    import vtk
+
+    matrix = vtk.vtkMatrix4x4()
+    if transform is not None:
+        matrix.DeepCopy(np.asarray(transform, dtype="float64").ravel())
+    actor.SetUserMatrix(matrix)
 
 
 #: File suffix → the :class:`pyvista.Plotter` importer that reads it. glTF/GLB keep PBR materials and textures;
@@ -864,7 +934,8 @@ def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
 
     import vtk
 
-    path = drawing_props(layer.symbology.props)["path"]
+    props = drawing_props(layer.symbology.props)
+    path, transform = props["path"], props.get("transform")
     plotter = scene.plotter
     if os.path.splitext(path)[1].lower() in _MESH_READERS:
         # STL/PLY carry one mesh and no scene graph, so there is nothing to group: read the mesh with
@@ -878,7 +949,10 @@ def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
                 f"the mesh at {path!r} has no points, so there is nothing to draw",
             )
             return None
-        return mesh, plotter.add_mesh(mesh)
+        actor = plotter.add_mesh(mesh)
+        if transform is not None:
+            put_model(actor, transform)
+        return mesh, actor
     renderer = plotter.renderer
     before = {id(actor) for actor in renderer.actors.values()}
     # Dispatch on suffix: glTF/GLB through import_gltf (keeping PBR materials, set_camera off), OBJ/VRML/3DS
@@ -904,6 +978,8 @@ def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
     for actor in imported:
         assembly.AddPart(actor)
         renderer.RemoveActor(actor)
+    if transform is not None:
+        put_model(assembly, transform)
     added = plotter.add_actor(assembly, render=False)
     actor = added[0] if isinstance(added, tuple) else added
     return assembly, actor

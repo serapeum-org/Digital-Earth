@@ -15,13 +15,17 @@ from functools import partial
 from typing import Any, ClassVar
 from uuid import uuid4
 
+import numpy as np
+
 from digitalearth.base.camera_path import CameraPath
+from digitalearth.base.opacity import OpacityCurve
 
 __all__ = [
     "ControlPage",
     "DashboardControl",
     "ExaggerationControl",
     "LayersControl",
+    "OpacityControl",
     "PlayableControl",
     "TimeControl",
     "TourControl",
@@ -33,6 +37,10 @@ _PANEL_STYLE = (
     "max-height: calc(100vh - 84px); overflow-y: auto;"
 )
 
+#: How many values of a volume get a slider of their own.
+_OPACITY_STOPS = 5
+#: The colormaps a viewer can choose from, beside the one the volume has.
+_COLORMAPS = ("viridis", "magma", "turbo", "coolwarm", "terrain", "gray")
 #: How much faster or slower than its own rate a playing control can run.
 _SPEEDS = (0.25, 0.5, 1, 2, 4)
 #: How many times a second the camera moves on a playing tour.
@@ -321,6 +329,72 @@ class ExaggerationControl(DashboardControl):
     def sync(self) -> None:
         """Move the slider to the scale the scene has now."""
         self.page.set(self._key, self.scene.vertical_exaggeration / self._scale)
+
+
+class OpacityControl(DashboardControl):
+    """How solid each value of a volume is, as a slider for each of several values, and its colours.
+
+    Args:
+        page: The page it is on.
+        layer_id: The volume.
+    """
+
+    name = "opacity"
+
+    def __init__(self, page: ControlPage, layer_id: str) -> None:
+        """Join a page."""
+        super().__init__(page)
+        self.layer_id = layer_id
+
+    def build(self) -> None:
+        """Add the sliders, which open on what the volume shows now, and the choice of colours."""
+        from trame.widgets import vuetify3
+
+        table = self.scene.actor_of(self.layer_id).mapper.lookup_table
+        self._values = np.linspace(*table.scalar_range, _OPACITY_STOPS)
+        shown = np.interp(
+            self._values,
+            np.linspace(*table.scalar_range, table.n_values),
+            table.values[:, -1] / 255,
+        )
+        self._keys = []
+        for index, value in enumerate(self._values):
+            key = self.page.key(f"opacity_{index}")
+            self._keys.append(key)
+            self.page.watch(key, round(float(shown[index]), 2), self._reshape)
+            self.page.slider(
+                key,
+                f"Opacity at {value:.3g}: {{{{ Number({key}).toFixed(2) }}}}",
+                0.0,
+                1.0,
+                0.05,
+            )
+        colours = self.page.key("opacity_cmap")
+        now = self.scene.get_layer(self.layer_id).symbology.props.get("cmap")
+        names = list(dict.fromkeys([str(now), *_COLORMAPS]))
+        self.page.watch(
+            colours,
+            str(now),
+            lambda cmap: self.scene.restyle_volume(self.layer_id, cmap=cmap),
+        )
+        vuetify3.VSelect(
+            v_model=(colours,),
+            items=(repr(names),),
+            label="Colours",
+            density="compact",
+            hide_details=True,
+            classes="mt-2",
+        )
+
+    def _reshape(self, _opacity: float) -> None:
+        """Give the volume the curve the sliders draw.
+
+        Args:
+            _opacity: The value of the slider that moved; all of them are read.
+        """
+        solid = [float(self.page.value(key)) for key in self._keys]
+        curve = OpacityCurve(tuple(zip(self._values, solid, strict=True)))
+        self.scene.restyle_volume(self.layer_id, opacity=curve)
 
 
 class PlayableControl(DashboardControl):

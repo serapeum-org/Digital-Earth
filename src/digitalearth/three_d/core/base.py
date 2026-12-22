@@ -750,6 +750,8 @@ class Scene3DBase:
         #: The vertical view scale, kept here so it survives a plotter that has not been built yet and so it
         #: can be written onto the figure's camera.
         self._vertical: float = 1.0
+        # What the viewer moves each imported model with, by layer id.
+        self._model_widgets: dict[str, Any] = {}
         #: How the scene's figure furniture is drawn (#203), keyed by the method that asked for it — the
         #: title's size, colour and subtitle. Kept here, beside the view scale and the camera, for the same
         #: reason: it belongs to the scene rather than to whichever plotter happens to exist, so

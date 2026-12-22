@@ -33,7 +33,8 @@ method below is listed on `Scene3D` itself whichever class defines it:
 | Decoration              | `set_title`, `text`, `axes`, `orientation_axes` | `DecorationMixin` |
 | Colour keys             | `colorbar`, `legend`                            | `GuideMixin`      |
 | Camera motion           | `orbit`, `tour`, `record`, `jupyter`            | `AnimationMixin`  |
-| Camera over a place     | `look_at`                                       | `NavigationMixin` |
+| Camera and mouse        | `look_at`, `navigation`, `orientation_cube`     | `NavigationMixin` |
+| Cutting                 | `clip_plane`, `clip_box`, `clip_sphere`, `clip_to`, `slice_path` | `InteractionMixin`, `CuttingMixin` |
 | Measuring               | `measure`, `measure_angle`, `profile`           | `MeasureMixin`    |
 | Pointing and selecting  | `enable_hover`, `features_in`, `enable_picking` | `SelectionMixin`, `InteractionMixin` |
 | Live view               | `serve`, `dashboard`                            | `ServeMixin`      |
@@ -75,6 +76,7 @@ its `figure_spec` taken — without a renderer, and `Scene3D.from_figure` draws 
         - terrain
         - point_cloud
         - volume
+        - restyle_volume
         - isosurface
         - contours
         - blocks
@@ -97,8 +99,19 @@ its `figure_spec` taken — without a renderer, and `Scene3D.from_figure` draws 
         - orbit
         - tour
         - look_at
+        - navigation
+        - orientation_cube
         - record
         - jupyter
+        - clip_plane
+        - clip_box
+        - clip_sphere
+        - clip_to
+        - slice_path
+        - add_button
+        - on_key
+        - place_model
+        - move_model
         - measure
         - measure_angle
         - enable_measuring
