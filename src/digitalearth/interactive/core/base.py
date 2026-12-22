@@ -174,11 +174,7 @@ def joined_tools(default: Any, asked: Any) -> list:
     asked = list(asked or ())
     if any(_is_hover(tool) for tool in asked):
         default = [tool for tool in default or () if not _is_hover(tool)]
-    joined: list = []
-    for tool in [*(default or ()), *asked]:
-        if tool not in joined:
-            joined.append(tool)
-    return joined
+    return list(dict.fromkeys([*(default or ()), *asked]))
 
 
 def _epsg_of(crs: Any) -> int | None:

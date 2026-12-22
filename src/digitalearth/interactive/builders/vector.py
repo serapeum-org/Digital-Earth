@@ -731,12 +731,10 @@ class VectorMixin(_MixinBase):
                 before the reprojection so a raster cannot reach ``to_crs``.
         """
         self._require_vector(features, method)
-        if not hasattr(features, "to_crs"):
-            return features
         # Only pyramids' `FeatureCollection` carries `epsg`. Reprojecting on that attribute instead of on the CRS
         # drew every plain lon/lat `GeoDataFrame` as if its degrees were metres (#739).
         plain = not hasattr(features, "epsg")
-        if plain and features.crs is None:
+        if plain and getattr(features, "crs", None) is None:
             from loguru import logger
 
             logger.warning(

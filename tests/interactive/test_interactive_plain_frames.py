@@ -68,6 +68,12 @@ class TestPlainFramePlacement:
         collection = InteractiveMap().points(FeatureCollection(wells)).render()
         assert list(plain.dimension_values(0)) == list(collection.dimension_values(0))
 
+    def test_a_frame_already_in_the_display_crs_is_not_moved(self, wells):
+        """Web Mercator data on a Web Mercator map keeps its coordinates exactly."""
+        projected = wells.to_crs(3857)
+        element = InteractiveMap().points(projected).render()
+        assert list(element.dimension_values(0)) == list(projected.geometry.x)
+
     def test_the_callers_frame_is_left_alone(self, wells):
         """Drawing neither reprojects nor replaces the caller's own object."""
         InteractiveMap().points(wells)
