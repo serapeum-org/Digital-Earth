@@ -188,6 +188,13 @@ class TestWidthByColumn:
         assert [_evaluate(width, v) for v in (10.0, 30.0, 50.0)] == [1.0, 5.0, 9.0]
         assert web_map.get_layer("r").symbology.encoding("width").field == "flow"
 
+    def test_numbers_written_as_text_are_refused(self, rivers):
+        """The browser would read none of them, and draw every line at the thinnest width."""
+        texts = rivers.assign(flow=rivers["flow"].astype(str))
+        web_map = WebMap()
+        with pytest.raises(ValueError, match="text.*'flow'|'flow'.*text"):
+            web_map.lines(texts, width_column="flow")
+
     def test_a_fixed_width_beside_it_is_refused(self, rivers):
         """One of the two would be ignored."""
         web_map = WebMap()
