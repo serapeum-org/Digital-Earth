@@ -2,8 +2,12 @@
 
 Gated on the optional ``3d`` extra (pyvista). The real ``serve()`` launches a trame server and opens a browser,
 which a test cannot do, so these mock the trame launcher and check the wiring: the plotter and mode reach
-``show_trame``, and the one-VTK-build guard runs first.
+``show_trame``, and the one-VTK-build guard runs first. The camera tests (#734) build PyVista's real page on a server
+that never starts, and click its buttons by writing the state a browser would write.
 """
+
+from types import SimpleNamespace
+from uuid import uuid4
 
 import numpy as np
 import pytest
@@ -11,6 +15,7 @@ import pytest
 pv = pytest.importorskip("pyvista")
 
 from digitalearth.base.sources import get_source
+from digitalearth.base.spec import Camera
 from digitalearth.three_d import Scene3D
 
 
@@ -63,3 +68,140 @@ def test_serve_forwards_extra_keywords(mocker):
     scene.close()
 
     assert show.call_args.kwargs["collapse_menu"] is True
+
+
+@pytest.fixture
+def live_page(monkeypatch):
+    """Replace the trame launcher with PyVista's own page builder, on a server that is live but never started.
+
+    Args:
+        monkeypatch: pytest's patcher.
+    """
+    import pyvista.trame.jupyter as trame_jupyter
+    from trame.app import get_server
+
+    def _build(plotter, mode=None, **kwargs):
+        server = get_server(f"test-{uuid4().hex}", client_type="vue3")
+        server.state.ready()
+        viewer = trame_jupyter.initialize(server, plotter, mode=mode, **kwargs)
+        return SimpleNamespace(viewer=viewer)
+
+    monkeypatch.setattr(trame_jupyter, "show_trame", _build)
+
+
+def _click_edges(page):
+    """Click the menu's edges button, which has nothing to do with the camera.
+
+    Args:
+        page: What `serve` returned.
+    """
+    state = page.viewer.server.state
+    state[page.viewer.EDGES] = not state[page.viewer.EDGES]
+    state.flush()
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_the_first_click_keeps_the_scene_camera(live_page, parallel):
+    """A camera set in Python survives opening the page and the viewer's first click.
+
+    Args:
+        live_page: Builds the page without a browser.
+        parallel: Whether the camera is orthographic, which PyVista's button would otherwise undo.
+    """
+    scene = Scene3D(off_screen=True)
+    scene.terrain(_dem())
+    scene.camera = Camera.look_at(
+        (2.0, 1.5, 4.0),
+        azimuth=45,
+        elevation=30,
+        distance=3.0,
+        parallel=parallel,
+        parallel_scale=0.5 if parallel else None,
+    )
+    page = scene.serve(mode="server")
+    _click_edges(page)
+    live = scene.plotter.camera
+    button = page.viewer.server.state[page.viewer.PARALLEL]
+    seen = (live.distance, bool(live.parallel_projection), button)
+    scene.close()
+    assert seen == (pytest.approx(3.0), parallel, parallel)
+
+
+def test_the_first_click_keeps_the_viewers_zoom(live_page):
+    """A viewer who zooms in before clicking anything keeps their zoom.
+
+    Args:
+        live_page: Builds the page without a browser.
+    """
+    scene = Scene3D(off_screen=True)
+    scene.terrain(_dem())
+    page = scene.serve(mode="server")
+    scene.plotter.camera.position = (4.0, 4.5, 10.0)
+    _click_edges(page)
+    position = tuple(scene.plotter.camera.position)
+    scene.close()
+    assert position == pytest.approx((4.0, 4.5, 10.0))
+
+
+@pytest.mark.parametrize("opener", ["serve", "dashboard"])
+def test_the_page_shows_the_scene_as_it_was_built(live_page, opener):
+    """Opening the page, and a click elsewhere on it, leave edges, axes and the bounding box as they were drawn.
+
+    Args:
+        live_page: Builds the page without a browser.
+        opener: The method that opens the page.
+    """
+    scene = Scene3D(off_screen=True)
+    scene.terrain(_dem(), name="relief", show_edges=True)
+    scene.axes()
+    scene.bounding_box(color="red", line_width=5)
+    renderer = scene.plotter.renderer
+
+    def _look():
+        box = renderer.bounding_box_actor.prop
+        titles = renderer.cube_axes_actor.GetXTitle()
+        return (
+            bool(scene.actor_of("relief").prop.show_edges),
+            titles,
+            box.line_width,
+            tuple(box.color),
+        )
+
+    built = _look()
+    page = getattr(scene, opener)(mode="server")
+    opened = _look()
+    page.viewer.server.state[page.viewer.AXIS] = True
+    page.viewer.server.state.flush()
+    clicked = _look()
+    scene.close()
+    assert built[0] is True
+    assert opened == built
+    assert clicked == built
+
+
+@pytest.mark.parametrize("edges", [True, False])
+def test_the_edges_button_opens_showing_what_is_drawn(live_page, edges):
+    """The edges button starts in step with the scene, so its first click changes the picture.
+
+    Args:
+        live_page: Builds the page without a browser.
+        edges: Whether the layer is drawn with its edges.
+    """
+    scene = Scene3D(off_screen=True)
+    scene.terrain(_dem(), name="relief", show_edges=edges)
+    page = scene.serve(mode="server")
+    button = page.viewer.server.state[page.viewer.EDGES]
+    _click_edges(page)
+    drawn = bool(scene.actor_of("relief").prop.show_edges)
+    scene.close()
+    assert button is edges
+    assert drawn is not edges
+
+
+def test_a_frozen_page_is_returned_as_it_is():
+    """`mode="html"` has no live viewer to settle, and still hands back PyVista's embedded page."""
+    scene = Scene3D(off_screen=True)
+    scene.terrain(_dem())
+    page = scene.serve(mode="html")
+    scene.close()
+    assert "srcdoc=" in page.value

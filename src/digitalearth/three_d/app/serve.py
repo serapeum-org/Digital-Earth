@@ -71,6 +71,32 @@ def _camera_kept(camera: Any) -> Iterator[None]:
             setattr(camera, name, value)
 
 
+def _settle(viewer: Any) -> None:
+    """Stop PyVista's menu buttons from acting on their opening values.
+
+    Each button's opening value counts as a change, which a running server holds back until the state next
+    changes: the first click on the page, on any button. Every button then acts at once. Parallel projection
+    moves the camera and turns perspective on (#734), edges hides the edges the scene was drawn with, and the
+    ruler and bounding box replace the scene's own with PyVista's. The opening values are marked as already seen
+    instead, so a button acts only when someone clicks it.
+
+    Args:
+        viewer: PyVista's viewer for the page.
+    """
+    state = viewer.server.state
+    # PyVista opens these two as "off" whatever the scene uses, so a first click would change nothing.
+    state[viewer.PARALLEL] = bool(viewer.plotter.camera.parallel_projection)
+    state[viewer.EDGES] = any(actor.prop.show_edges for actor in viewer.actors.values())
+    state.clean(
+        viewer.EDGES,
+        viewer.GRID,
+        viewer.OUTLINE,
+        viewer.AXIS,
+        viewer.PARALLEL,
+        viewer.SERVER_RENDERING,
+    )
+
+
 @dataclass
 class _DashboardPanel:
     """The controls beside a served scene, and what moving each one does.
@@ -123,23 +149,6 @@ class _DashboardPanel:
         with vuetify3.VCard(style=_PANEL_STYLE, classes="pa-3"):
             for name in self.controls:
                 builders[name]()
-
-    def settle(self) -> None:
-        """Let the page's controls report their opening values before a viewer can touch them.
-
-        A running server holds those reports back until the state next changes, which would be the viewer's
-        first click. PyVista's own buttons report too, and the one for parallel projection sets the camera's
-        distance, so that click would throw away the viewer's zoom. Here it would throw away the camera the
-        scene was given, so the camera is put back.
-        """
-        viewer = self._viewer
-        if viewer is None:
-            return
-        camera = self.scene.plotter.camera
-        viewer.server.state[viewer.PARALLEL] = bool(camera.parallel_projection)
-        with _camera_kept(camera):
-            viewer.server.state.flush()
-        viewer.update()
 
     def _watch(self, key: str, value: Any, moved: Callable[[Any], Any]) -> None:
         """Call `moved` when a control changes, then refresh the live view.
@@ -335,6 +344,9 @@ class ServeMixin(_MixinBase):
         self-contained page, a served view streams on demand — so a huge cloud or DEM that makes a frozen page
         hundreds of megabytes serves without that floor.
 
+        The page opens on the scene as it was built, camera and projection included, and each of PyVista's menu
+        buttons changes only what it names.
+
         Args:
             mode: Where rendering happens — ``"client"`` (geometry streams to the browser, no server GPU
                 needed), ``"server"`` (the server renders and streams images) or ``"trame"`` (switchable at
@@ -374,7 +386,12 @@ class ServeMixin(_MixinBase):
         # served, and importing it eagerly would load the trame stack for every scene that only renders a frame.
         from pyvista.trame.jupyter import show_trame
 
-        return show_trame(self.plotter, mode=mode, **kwargs)
+        view = show_trame(self.plotter, mode=mode, **kwargs)
+        # A frozen `mode="html"` page has no viewer, because nothing on it reports back.
+        viewer = getattr(view, "viewer", None)
+        if viewer is not None:
+            _settle(viewer)
+        return view
 
     def dashboard(
         self,
@@ -466,9 +483,7 @@ class ServeMixin(_MixinBase):
         panel = _DashboardPanel(self, names, steps or (), update)
         if steps:
             panel.draw(0)
-        view = self.serve(mode=mode, add_menu_items=panel.build, **kwargs)
-        panel.settle()
-        return view
+        return self.serve(mode=mode, add_menu_items=panel.build, **kwargs)
 
 
 def _check_dashboard(
