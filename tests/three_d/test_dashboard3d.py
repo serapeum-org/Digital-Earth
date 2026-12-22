@@ -160,27 +160,25 @@ class TestExaggeration:
         assert scene.vertical_exaggeration == pytest.approx(3.0)
         assert page.refreshes == 1
 
-    @pytest.mark.parametrize(
-        "start, low, high",
-        [(1.0, 0.1, 10.0), (0.0002, 0.00002, 0.002), (-2.0, -20.0, -0.2)],
-    )
-    def test_the_range_follows_the_scene(self, scene, launched, start, low, high):
-        """The slider spans a tenth to ten times the current value, lowest first.
+    @pytest.mark.parametrize("start", [1.0, 0.0002, 8e-6, -2.0])
+    def test_the_slider_is_a_factor_of_the_opening_scale(self, scene, launched, start):
+        """The slider runs from a tenth to ten times the opening scale, in numbers Vuetify can round.
 
         Args:
             scene: The scene under test.
             launched: Replaces the launcher.
-            start: The scene's exaggeration when the page opens.
-            low: The slider's expected minimum.
-            high: Its expected maximum.
+            start: The scene's exaggeration when the page opens. Vuetify rounds a slider to the decimals its step
+                is written with, and a step of 8e-7 is written with none, so the scale itself cannot be the step.
         """
         scene.vertical_exaggeration = start
         page = scene.dashboard(controls=["exaggeration"])
         bounds = [
             float(re.search(rf'[:\s]{name}="([^"]+)"', page.html).group(1))
-            for name in ("min", "max")
+            for name in ("min", "max", "step")
         ]
-        assert bounds == pytest.approx([low, high])
+        page.move(page.keys("exaggeration")[0], 3)
+        assert bounds == [0.1, 10.0, 0.1]
+        assert scene.vertical_exaggeration == pytest.approx(start * 3)
 
 
 class TestTime:

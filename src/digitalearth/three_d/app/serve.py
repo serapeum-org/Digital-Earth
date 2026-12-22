@@ -65,6 +65,8 @@ class _DashboardPanel:
     _prefix: str = field(default_factory=lambda: f"digitalearth_{uuid4().hex[:12]}")
     #: The layers the viewer unticked, which a redrawn frame must not bring back.
     _hidden: set[str] = field(default_factory=set)
+    #: The scene's vertical exaggeration when the page opened, which the slider multiplies.
+    _scale: float = 1.0
     _viewer: Any = None
 
     def build(self) -> None:
@@ -152,27 +154,27 @@ class _DashboardPanel:
         from trame.widgets import vuetify3
 
         key = f"{self._prefix}_exaggeration"
-        current = self.scene.vertical_exaggeration
-        # Relative to what the scene uses: a true-scale scene wants 0.1 to 10, but one drawing metres over
-        # degrees is legible around 1e-5, where a fixed range would leave the slider useless.
-        low, high = sorted((current / 10, current * 10))
-        self._watch(key, current, self._exaggerate)
+        # The slider carries a factor of the scale the page opened with, not the scale. A scene drawing metres
+        # over degrees is legible around 1e-5, and Vuetify rounds a slider to the decimals its step is written
+        # with: a step of 8e-7 is written with none, so every position would round to 0.
+        self._scale = self.scene.vertical_exaggeration
+        self._watch(key, 1.0, self._exaggerate)
         self._slider(
             vuetify3,
             key,
-            f"Vertical exaggeration: {{{{ Number({key}).toPrecision(2) }}}}",
-            low,
-            high,
-            abs(current) / 10,
+            f"Vertical exaggeration: {{{{ Number({key} * {self._scale}).toPrecision(2) }}}}",
+            0.1,
+            10.0,
+            0.1,
         )
 
     def _exaggerate(self, factor: float) -> None:
         """Set the scene's vertical exaggeration.
 
         Args:
-            factor: The slider's value.
+            factor: The slider's value, a multiple of the scale the page opened with.
         """
-        self.scene.vertical_exaggeration = float(factor)
+        self.scene.vertical_exaggeration = float(factor) * self._scale
 
     def _time(self) -> None:
         """Add the slider that steps through `frames`, which opens on the first."""
