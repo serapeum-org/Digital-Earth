@@ -1,8 +1,8 @@
 """Tests for the live trame view (digitalearth.three_d.ServeMixin.serve) — TD-12.
 
-Gated on the optional ``3d`` extra (pyvista). The real ``serve()`` launches a trame server and opens a browser,
+Gated on the optional `3d` extra (pyvista). The real `serve()` launches a trame server and opens a browser,
 which a test cannot do, so these mock the trame launcher and check the wiring: the plotter and mode reach
-``show_trame``, and the one-VTK-build guard runs first. The camera tests (#734) build PyVista's real page on a server
+`show_trame`, and the one-VTK-build guard runs first. The camera tests (#734) build PyVista's real page on a server
 that never starts, and click its buttons by writing the state a browser would write.
 """
 
