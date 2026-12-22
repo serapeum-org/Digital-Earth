@@ -408,7 +408,8 @@ def _apply_opacity(actor: Any, opacity: Any) -> None:
     table = actor.mapper.lookup_table
     if isinstance(opacity, Mapping):
         curve = OpacityCurve(tuple(map(tuple, opacity["curve"])))
-        solid = curve.at(np.linspace(*table.scalar_range, table.n_values))
+        low, high = (float(v) for v in table.scalar_range)
+        solid = curve.at(np.linspace(low, high, table.n_values))
         table.values[:, -1] = np.round(solid * 255).astype("uint8")
     else:
         table.apply_opacity(opacity)

@@ -97,7 +97,7 @@ class SelectionMixin(_MixinBase):
         )
         seen = np.column_stack([stretched, np.ones(len(points))]) @ project.T
         depth = np.where(seen[:, 3:] > 0, seen[:, 3:], np.nan)
-        return (seen[:, :2] / depth + 1.0) / 2.0 * [width, height]
+        return np.asarray((seen[:, :2] / depth + 1.0) / 2.0 * [width, height])
 
     def enable_hover(
         self,

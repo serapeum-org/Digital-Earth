@@ -292,8 +292,10 @@ class InteractionMixin(_MixinBase):
         box.user_matrix = np.eye(4) if placed is None else np.array(placed)
         put_model(actor, box.user_matrix)
 
+        scene: Any = self
+
         def _let_go(matrix: Any) -> None:
-            self.place_model(layer_id, matrix)
+            scene.place_model(layer_id, matrix)
             if callback is not None:
                 callback(np.array(matrix))
 
@@ -338,8 +340,9 @@ class InteractionMixin(_MixinBase):
             )
         enabler = getattr(self.plotter, _PICKERS[mode])
         if mode == "rectangle" and callback is not None:
+            scene: Any = self
             return enabler(
-                lambda drawn: callback(self.features_in(*drawn.viewport)), **kwargs
+                lambda drawn: callback(scene.features_in(*drawn.viewport)), **kwargs
             )
         return enabler(callback, **kwargs)
 

@@ -351,17 +351,20 @@ class OpacityControl(DashboardControl):
         from trame.widgets import vuetify3
 
         table = self.scene.actor_of(self.layer_id).mapper.lookup_table
-        self._values = np.linspace(*table.scalar_range, _OPACITY_STOPS)
+        low, high = (float(v) for v in table.scalar_range)
+        self._values = np.linspace(low, high, _OPACITY_STOPS)
         shown = np.interp(
             self._values,
-            np.linspace(*table.scalar_range, table.n_values),
+            np.linspace(low, high, table.n_values),
             table.values[:, -1] / 255,
         )
         self._keys = []
         for index, value in enumerate(self._values):
             key = self.page.key(f"opacity_{index}")
             self._keys.append(key)
-            self.page.watch(key, round(float(shown[index]), 2), self._reshape)
+            self.page.watch(
+                key, round(float(np.asarray(shown)[index]), 2), self._reshape
+            )
             self.page.slider(
                 key,
                 f"Opacity at {value:.3g}: {{{{ Number({key}).toFixed(2) }}}}",

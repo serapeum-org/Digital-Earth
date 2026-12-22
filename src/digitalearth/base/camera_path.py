@@ -6,7 +6,7 @@ the horizon stays level and the camera swings round a mountain instead of cuttin
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -72,6 +72,16 @@ def _screen(azimuth: float, elevation: float) -> tuple[np.ndarray, np.ndarray]:
     return up, np.array([-math.cos(turn), math.sin(turn), 0.0])
 
 
+def _three(values: Iterable[float]) -> tuple[float, float, float]:
+    """Return three numbers as the plain floats a camera holds.
+
+    Args:
+        values: The numbers.
+    """
+    x, y, z = (float(v) for v in values)
+    return x, y, z
+
+
 def oriented(
     camera: Camera,
     focal_point: Sequence[float],
@@ -119,9 +129,9 @@ def oriented(
         view_up = np.array([0.0, 0.0, 1.0])
     return replace(
         camera,
-        position=tuple(float(v) for v in np.asarray(focal_point) + distance * away),
-        focal_point=tuple(float(v) for v in focal_point),
-        view_up=tuple(float(v) for v in view_up),
+        position=_three(np.asarray(focal_point) + distance * away),
+        focal_point=_three(focal_point),
+        view_up=_three(view_up),
     )
 
 

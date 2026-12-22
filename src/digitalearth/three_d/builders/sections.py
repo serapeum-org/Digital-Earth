@@ -453,6 +453,7 @@ def draw_contours(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | 
     band = layer.selection.band[0] if layer.selection.band else 1
     placed = scene._place(data, layer="contours")
     src = placed if isinstance(placed, Source) else get_source(placed, band=band)
+    assert src.z is not None  # a raster always has values
     values = np.asarray(src.z.values, dtype="float64")
     if not np.isfinite(values).any():
         scene._skip_empty("contours", "the raster holds no finite value")

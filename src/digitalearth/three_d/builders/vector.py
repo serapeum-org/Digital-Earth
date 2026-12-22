@@ -414,12 +414,13 @@ class VectorMixin(_MixinBase):
         """
         if glyph not in _GLYPHS:
             raise ValueError(f"vectors(glyph=) is one of {_GLYPHS}, got {glyph!r}")
+        shape: dict[str, Any] = {} if glyph == "arrow" else {"glyph": glyph}
         return self._add_described_layer(
             kind="vectors",
             data=points,
             name=name,
             vectors=vectors,
-            **({} if glyph == "arrow" else {"glyph": glyph}),
+            **shape,
             factor=factor,
             cmap=cmap,
             **kwargs,

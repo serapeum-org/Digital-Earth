@@ -42,7 +42,8 @@ def solid_letters(text: str, height: float, depth: float) -> "pv.PolyData":
 
     capital = TextPath((0, 0), "H", size=100).get_extents().height
     outline = TextPath((0, 0), text, size=100 * height / capital)
-    rings = [ring for ring in outline.to_polygons() if len(ring) > 3]
+    loops = (np.asarray(loop, dtype="float64") for loop in outline.to_polygons())
+    rings = [ring for ring in loops if len(ring) > 3]
     if not rings:
         raise ValueError(f"there is nothing to draw in the text {text!r}")
     # A ring inside an odd number of others is a hole, as in an "o"; inside an even number it is a letter again.

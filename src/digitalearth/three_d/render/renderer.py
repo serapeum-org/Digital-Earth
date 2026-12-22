@@ -253,7 +253,7 @@ class Renderer3D:
                 surface = DrapePlacement.on(self._drawn[name][0], 0.0)
                 height = float(surface.points(np.array([[x, y]]))[0, 2])
                 if np.isfinite(height):
-                    return height * self.scene.vertical_exaggeration
+                    return height * float(self.scene.vertical_exaggeration)
         return 0.0
 
     def source_of(self, layer_id: str) -> Any:

@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, Any, Self
 import numpy as np
 
 from digitalearth.base.crs import is_geographic
-from digitalearth.base.measure import Measurement
 from digitalearth.base.map_path import MapPath
+from digitalearth.base.measure import Measurement
 from digitalearth.base.profile import Profile
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.three_d.core.placement import DrapePlacement, vertical_unit_scale
@@ -127,10 +127,8 @@ class MeasureMixin(_MixinBase):
                 clicked.clear()
             clicked.append(np.array(point, dtype="float64"))
             if len(clicked) == 2:
-                measured = _measured(
-                    *(_on_map(self, point) for point in clicked),
-                    self.display_crs,
-                )
+                start, end = (_on_map(self, spot) for spot in clicked)
+                measured = _measured(start, end, self.display_crs)
                 _show_measurement(self, clicked, str(measured))
                 if callback is not None:
                     callback(measured)
@@ -215,6 +213,7 @@ class MeasureMixin(_MixinBase):
             KeyError: when no layer has that id.
         """
         self.get_layer(layer_id)
+        scene: Any = self
 
         def _drawn(path: Any) -> None:
             corners = np.array([_on_map(self, point)[:2] for point in path.points])
@@ -222,7 +221,7 @@ class MeasureMixin(_MixinBase):
                 return
             read = self.profile(layer_id, corners, n=n)
             if chart:
-                self.chart(read)
+                scene.chart(read)
             if callback is not None:
                 callback(read)
 
@@ -340,9 +339,10 @@ def _degrees(xs: Any, ys: Any, crs: Any) -> tuple[Any, Any]:
     from pyramids.base.crs import reproject_coordinates
 
     # Rounded to 6 decimals, as it is by default, a degree is only good to a tenth of a metre.
-    return reproject_coordinates(
+    lon, lat = reproject_coordinates(
         list(xs), list(ys), from_crs=crs, to_crs=4326, precision=None
     )
+    return lon, lat
 
 
 def _show_measurement(scene: Any, points: list[np.ndarray], text: str) -> None:

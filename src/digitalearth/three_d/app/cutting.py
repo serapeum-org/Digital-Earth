@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
-    from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
+    # The cuts of `InteractionMixin` are composed beside these, and lend them their set-up.
+    from digitalearth.three_d.app.interaction import InteractionMixin as _MixinBase
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
     _MixinBase = object
 

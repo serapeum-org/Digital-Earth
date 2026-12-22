@@ -1273,6 +1273,7 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
 
     placement = scene.renderer.placement_for(layer)
     globe = isinstance(placement, SpherePlacement)
+    box: tuple[float, float, float, float] | None
     if globe and bbox is None:
         box, crs = _WHOLE_GLOBE, 4326
         lon_step, lat_step = lon_step or 30.0, lat_step or 30.0
@@ -1321,7 +1322,7 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
 
     from digitalearth.three_d.builders.vector import _polyline
 
-    lines = []
+    lines: list[Any] = []
     for lon in lon_values:
         ys = np.linspace(south, north, _GRATICULE_DENSITY)
         px, py = _reproject_xy(np.full(_GRATICULE_DENSITY, lon), ys, crs, display)
@@ -2015,6 +2016,15 @@ class DecorationMixin(_MixinBase):
             raise ValueError(
                 f"{call} solid text needs letter_height=, above 0; got {letter_height!r}"
             )
+        letters: dict[str, Any] = {}
+        if solid:
+            letters = {
+                "solid": True,
+                "letter_height": _finite(letter_height, "letter_height", call),
+                "depth": None if depth is None else _finite(depth, "depth", call),
+                "flat": bool(flat),
+                "bearing": _finite(bearing, "bearing", call),
+            }
         self._add_described_layer(
             kind="text",
             name=name,
@@ -2028,17 +2038,7 @@ class DecorationMixin(_MixinBase):
             text_size=_finite(text_size, "text_size", call),
             color=color,
             **placement_props(drape, offset),
-            **(
-                {
-                    "solid": True,
-                    "letter_height": _finite(letter_height, "letter_height", call),
-                    "depth": None if depth is None else _finite(depth, "depth", call),
-                    "flat": bool(flat),
-                    "bearing": _finite(bearing, "bearing", call),
-                }
-                if solid
-                else {}
-            ),
+            **letters,
             **kwargs,
         )
         return self
@@ -3189,6 +3189,7 @@ class DecorationMixin(_MixinBase):
                 ```
         """
         call = "Scene3D.labels()"
+        raised: dict[str, Any] = {"pole": True} if pole else {}
         self._add_described_layer(
             kind="labels",
             data=features,
@@ -3202,7 +3203,7 @@ class DecorationMixin(_MixinBase):
             occlude=bool(occlude),
             z=_finite(z, "z", call),
             crs=crs,
-            **({"pole": True} if pole else {}),
+            **raised,
             **placement_props(drape, offset),
             **kwargs,
         )

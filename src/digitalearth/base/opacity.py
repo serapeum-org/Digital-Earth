@@ -52,4 +52,6 @@ class OpacityCurve:
             values: The values.
         """
         known, opacities = zip(*self.points, strict=True)
-        return np.interp(np.asarray(list(values), dtype="float64"), known, opacities)
+        return np.asarray(
+            np.interp(np.asarray(list(values), dtype="float64"), known, opacities)
+        )
