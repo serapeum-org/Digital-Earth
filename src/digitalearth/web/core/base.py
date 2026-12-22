@@ -3946,7 +3946,7 @@ class WebMapBase:
         Only deck.gl layers travel. MapLibre draws the others (``circle``, ``fill``, ``raster``, terrain, …) and a
         deck.gl spec has nowhere to put them, so each visible one is named in a logged warning, and a map made only
         of those gives an empty ``layers`` list. Controls, panels, a globe projection and animations stay behind
-        too: a ``trips`` layer is held at the start of its span.
+        too: a ``trips`` layer is held at time 0, before its trails show.
 
         Returns:
             A dict with three keys. ``initialViewState`` is the centre and zoom the map was given, or else a view
