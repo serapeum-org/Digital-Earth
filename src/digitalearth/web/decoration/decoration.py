@@ -19,6 +19,7 @@ for pyramids to compute geodesic distance/area (the GIS part).
 
 import html
 import re
+from collections.abc import Sequence
 from dataclasses import replace as _with_fields
 from typing import TYPE_CHECKING, Any, Self
 
@@ -1493,7 +1494,7 @@ class DecorationMixin(_MixinBase):
             popup: Column whose value becomes each marker's popup text, or ``None``.
 
         Returns:
-            One ``(lng, lat, text)`` per feature, captured at call time so the queued closure holds plain
+            One ``(lng, lat, text)`` per feature, the text HTML-escaped, captured at call time so the queued closure holds plain
             values rather than the frame.
 
         Raises:
@@ -1511,7 +1512,8 @@ class DecorationMixin(_MixinBase):
         rows: list[tuple[float, float, str | None]] = []
         for _, row in points.iterrows():
             geometry = row.geometry
-            text = None if popup is None else str(row[popup])
+            # Escaped here: the page sets a marker's popup as HTML, and this value is data.
+            text = None if popup is None else html.escape(str(row[popup]))
             rows.append((float(geometry.x), float(geometry.y), text))
         return rows
 
@@ -2658,36 +2660,100 @@ class DecorationMixin(_MixinBase):
         return properties
 
     @staticmethod
-    def _attribute_template(fields: list[str] | None) -> dict:
+    def _attribute_template(fields: Sequence[str]) -> dict:
         """Build the ``add_popup``/``add_tooltip`` kwargs for ``fields``.
 
+        Always a template, never the widget's ``prop=``: the widget renders a template with mustache, which
+        escapes each value, while a bare property is inserted as it is — so a value holding markup ran as
+        markup in the reader's page. Column names are data as well, and are escaped where they label a value.
+
         Args:
-            fields: Attribute column names to show. ``None``/empty shows the feature's raw properties; a
-                single field uses ``prop=``; several use an HTML ``template=`` with mustache ``{{ field }}`` tags.
+            fields: The attribute columns to show, at least one. A single field is shown as its bare value;
+                several become one labelled line each.
 
         Returns:
-            A kwargs dict for ``add_popup``/``add_tooltip`` (``{}``, ``{"prop": ...}`` or ``{"template": ...}``).
+            ``{"template": ...}``, in mustache's ``{{ field }}`` tags.
         """
-        if not fields:
-            return {}
+        # The tag is doubled: `{a}` is plain text to mustache, and the page showed exactly that. Four braces
+        # in an f-string write the two that reach the page.
         if len(fields) == 1:
-            return {"prop": fields[0]}
-        # The widget fills this in with mustache, whose tag is doubled: `{a}` is plain text to it, and the
-        # page showed exactly that. Four braces in an f-string write the two that reach the page.
-        template = "".join(f"<b>{f}</b>: {{{{ {f} }}}}<br>" for f in fields)
-        return {"template": template}
+            return {"template": f"{{{{ {fields[0]} }}}}"}
+        lines = (f"<b>{html.escape(f)}</b>: {{{{ {f} }}}}<br>" for f in fields)
+        return {"template": "".join(lines)}
+
+    def _attribute_columns(self, layer_id: str) -> list[str] | None:
+        """Return the attribute columns one layer's features carry, or ``None`` when this map cannot know.
+
+        Args:
+            layer_id: The MapLibre layer id, which may be one a builder derived — a cluster's loose points.
+
+        Returns:
+            The column names in order, without the geometry. A cluster's bubbles carry only their count.
+            ``None`` for a layer whose data the browser reads itself, such as vector tiles, or that serves no
+            features at all.
+        """
+        for owner, drawn in self._renderer.drawn.items():
+            if layer_id != owner and layer_id not in {
+                extra.id for extra in drawn.extra_layers
+            }:
+                continue
+            if layer_id == owner and self._layer_tree.get(owner).kind == "clusters":
+                return ["point_count"]
+            source = drawn.source_spec
+            if hasattr(source, "geometry") and hasattr(source, "columns"):
+                return [str(c) for c in source.columns if c != source.geometry.name]
+            data = (
+                source.get("data")
+                if isinstance(source, dict)
+                else getattr(source, "data", None)
+            )
+            if not isinstance(data, dict) or not data.get("features"):
+                return None
+            return list(data["features"][0].get("properties") or {})
+        return None
+
+    def _shown_fields(
+        self, fields: Sequence[str], layer_id: str, caller: str
+    ) -> list[str]:
+        """Resolve the fields one layer's popup or tooltip shows.
+
+        Args:
+            fields: What the caller named; empty means every attribute the layer carries.
+            layer_id: The layer being bound.
+            caller: ``"popup()"`` or ``"tooltip()"``, for the messages.
+
+        Returns:
+            The field names to show, at least one.
+
+        Raises:
+            ValueError: when no field was named and the layer's attributes are unknown or absent.
+        """
+        if fields:
+            return list(fields)
+        columns = self._attribute_columns(layer_id)
+        if columns is None:
+            raise ValueError(
+                f"{caller} cannot list the attributes of layer {layer_id!r}, because the browser reads its data "
+                f"and this map does not; name the ones to show with fields=[...]"
+            )
+        if not columns:
+            raise ValueError(
+                f"{caller} has nothing to show for layer {layer_id!r}: its features carry no attributes"
+            )
+        return columns
 
     def popup(
         self,
-        fields: list[str] | None = None,
+        fields: str | Sequence[str] | None = None,
         *,
         layer: str | list[str] | None = None,
     ) -> Self:
         """Show an attribute popup on **click** for one or several layers' features (recipe W2, WB-11).
 
         Args:
-            fields: Attribute columns to display (one → that property; several → an HTML table). ``None``
-                shows the feature's raw properties.
+            fields: Attribute columns to display — one name, or several. One shows its bare value; several show
+                a labelled line each. ``None`` shows every attribute the layer carries. Values are escaped, so
+                markup in the data is shown as text.
             layer: Which layer(s) to bind. A single id binds that layer; a **list of ids** binds each one,
                 so a map with several queryable layers is inspected in one call (``layer=map.layer_ids``
                 binds them all). ``None`` defaults to the most recently added data layer, as before.
@@ -2697,22 +2763,24 @@ class DecorationMixin(_MixinBase):
 
         Raises:
             ValueError: when there is no layer to attach to (no ``layer`` and nothing drawn yet), or when
-                ``layer`` is an empty list, which names nothing to inspect.
+                ``layer`` is an empty list, which names nothing to inspect. Also when ``fields`` is left out
+                for a layer whose attributes this map cannot list, such as vector tiles, or that has none.
             KeyError: when a named id — alone or in the list — is not a layer on this map.
         """
         return self._bind_attribute(fields, layer, trigger="click", add="add_popup")
 
     def tooltip(
         self,
-        fields: list[str] | None = None,
+        fields: str | Sequence[str] | None = None,
         *,
         layer: str | list[str] | None = None,
     ) -> Self:
         """Show an attribute tooltip on **hover** for one or several layers' features (recipe W2, WB-11).
 
         Args:
-            fields: Attribute columns to display (one → that property; several → an HTML table). ``None``
-                shows the feature's raw properties.
+            fields: Attribute columns to display — one name, or several. One shows its bare value; several show
+                a labelled line each. ``None`` shows every attribute the layer carries. Values are escaped, so
+                markup in the data is shown as text.
             layer: Which layer(s) to bind. A single id binds that layer; a **list of ids** binds each one
                 (``layer=map.layer_ids`` binds them all). ``None`` defaults to the most recently added data
                 layer, as before.
@@ -2722,14 +2790,15 @@ class DecorationMixin(_MixinBase):
 
         Raises:
             ValueError: when there is no layer to attach to (no ``layer`` and nothing drawn yet), or when
-                ``layer`` is an empty list, which names nothing to inspect.
+                ``layer`` is an empty list, which names nothing to inspect. Also when ``fields`` is left out
+                for a layer whose attributes this map cannot list, such as vector tiles, or that has none.
             KeyError: when a named id — alone or in the list — is not a layer on this map.
         """
         return self._bind_attribute(fields, layer, trigger="hover", add="add_tooltip")
 
     def _bind_attribute(
         self,
-        fields: list[str] | None,
+        fields: str | Sequence[str] | None,
         layer: str | list[str] | None,
         *,
         trigger: str,
@@ -2757,6 +2826,7 @@ class DecorationMixin(_MixinBase):
             KeyError: as :meth:`popup` documents.
         """
         _require_layer_api()
+        caller = "popup()" if trigger == "click" else "tooltip()"
         targets = self._inspector_targets(layer)
         explicit = layer is not None
         if explicit:
@@ -2787,12 +2857,20 @@ class DecorationMixin(_MixinBase):
                     f"{self.get_layer(deck[0]).kind!r}), which MapLibre's click handler cannot reach, so the "
                     f"binding would never fire. Bind a vector layer (points/lines/polygons) instead."
                 )
-        kwargs = self._attribute_template(fields)
+        named = [fields] if isinstance(fields, str) else list(fields or ())
+        # Resolved for every target before the first is bound, so a layer that cannot be shown leaves the
+        # whole call without effect, as an unknown id does above.
+        templates = {
+            layer_id: self._attribute_template(
+                self._shown_fields(named, layer_id, caller)
+            )
+            for layer_id in targets
+        }
         for layer_id in targets:
             # Nothing below refuses an id now: a caller-named list was validated above, and a tier-chosen id
             # is recorded as the undescribed layer it is. The record then the queue stay paired per layer.
-            self._record_tooltip(layer_id, fields, trigger=trigger, explicit=explicit)
-            self._queue(self._attribute_closure(layer_id, add, kwargs))
+            self._record_tooltip(layer_id, named, trigger=trigger, explicit=explicit)
+            self._queue(self._attribute_closure(layer_id, add, templates[layer_id]))
         return self
 
     def _inspector_targets(self, layer: str | list[str] | None) -> list[str]:
@@ -2840,7 +2918,7 @@ class DecorationMixin(_MixinBase):
         Args:
             layer_id: The layer this closure binds.
             add: The widget method to call — ``"add_popup"`` or ``"add_tooltip"``.
-            kwargs: The ``prop``/``template`` kwargs that method takes.
+            kwargs: The ``template`` kwargs that method takes.
 
         Returns:
             The ``apply(widget)`` callable, tagged with its layer id for removal.

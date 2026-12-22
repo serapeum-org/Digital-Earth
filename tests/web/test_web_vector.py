@@ -384,11 +384,14 @@ class TestDecorationNeedsEngine:
 class TestAttributeTemplate:
     """``_attribute_template`` builds the right popup/tooltip kwargs (no engine needed)."""
 
-    def test_no_fields_is_empty(self):
-        assert WebMap()._attribute_template(None) == {}
+    def test_single_field_is_its_bare_value(self):
+        """One field needs no label, but still goes through mustache, which escapes it."""
+        assert WebMap()._attribute_template(["pop"]) == {"template": "{{ pop }}"}
 
-    def test_single_field_uses_prop(self):
-        assert WebMap()._attribute_template(["pop"]) == {"prop": "pop"}
+    def test_a_column_name_is_escaped_in_its_label(self):
+        """A label is the column's name, which is data too."""
+        template = WebMap()._attribute_template(["<i>a", "b"])["template"]
+        assert "<b>&lt;i&gt;a</b>" in template, template
 
     def test_multiple_fields_build_html_template(self):
         out = WebMap()._attribute_template(["a", "b"])
