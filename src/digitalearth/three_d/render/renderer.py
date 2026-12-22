@@ -235,6 +235,27 @@ class Renderer3D:
         self._settle_ground(figure, moved=layer_id)
         return drawn[1]
 
+    @property
+    def on_globe(self) -> bool:
+        """Whether the scene is a globe."""
+        return _is_globe(self.scene.figure_spec)
+
+    def ground_height(self, x: float, y: float) -> float:
+        """Return how high the ground is at a place, as the scene shows it: 0 where there is no terrain.
+
+        Args:
+            x: The place, in the scene's CRS.
+            y: The place, in the scene's CRS.
+        """
+        layers = self.scene.figure_spec.layers
+        for name in reversed(layers.ids):
+            if name in self._drawn and KINDS[layers.get(name).kind].carries:
+                surface = DrapePlacement.on(self._drawn[name][0], 0.0)
+                height = float(surface.points(np.array([[x, y]]))[0, 2])
+                if np.isfinite(height):
+                    return height * self.scene.vertical_exaggeration
+        return 0.0
+
     def accompany(self, layer: LayerSpec, actor: Any) -> None:
         """Record a second actor drawn for a layer, so it is hidden and removed with it.
 
@@ -399,8 +420,8 @@ class Renderer3D:
                 continue
             self._told_buried.add(name)
             logger.warning(
-                "layer %r is drawn at height %.4g, under the terrain %r whose heights start at %.4g, so the relief hides "
-                "it; pass drape=True to lay it on the terrain",
+                "layer %r is drawn at height %.4g, under the terrain %r whose heights start at %.4g, so the "
+                "relief hides it; pass drape=True to lay it on the terrain",
                 name,
                 flat[5],
                 terrain,

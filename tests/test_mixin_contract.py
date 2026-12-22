@@ -356,6 +356,7 @@ class TestComposedClassMro:
                     "InteractionMixin",
                     "ServeMixin",
                     "AnimationMixin",
+                    "NavigationMixin",
                     "PhotorealMixin",
                     "Scene3DBase",
                     "object",

@@ -5,6 +5,7 @@ Three deliverables on top of a built scene:
 - :meth:`orbit` — sweep the camera around the scene on a circular path and write each frame to a GIF/MP4.
   The path is shapeable: ``factor`` sets its radius and ``shift`` lifts it along ``viewup``, which together
   decide whether near-flat terrain is looked down on or seen edge-on.
+- :meth:`tour` — fly the camera through viewpoints given as places on the map.
 - :meth:`record` — drive a frame-by-frame animation from a sequence of states (e.g. a ``DatasetCollection``
   time stack), via a user ``update`` callback, to a GIF/MP4. ``clim=`` holds one colour scale across every
   frame so a time stack does not flicker (#210).
@@ -261,7 +262,7 @@ class AnimationMixin(_MixinBase):
             ```python
             >>> from digitalearth.three_d.temporal.animation import AnimationMixin
             >>> sorted(name for name in vars(AnimationMixin) if not name.startswith("_"))
-            ['jupyter', 'orbit', 'record']
+            ['jupyter', 'orbit', 'record', 'tour']
             >>> AnimationMixin.__bases__
             (<class 'object'>,)
 
@@ -419,6 +420,74 @@ class AnimationMixin(_MixinBase):
             _finalize_frames(
                 self.plotter
             )  # always flush/close the writer, even if rendering raised
+        return path
+
+    def tour(
+        self,
+        keyframes: Sequence[Any],
+        path: str,
+        *,
+        fps: float = 24.0,
+        loop: bool = False,
+        crs: Any = 4326,
+        export_options: Mapping[str, Any] | None = None,
+    ) -> str:
+        """Fly the camera through a sequence of viewpoints and write the flight to a GIF/MP4.
+
+        Args:
+            keyframes: At least two viewpoints. Each is a :class:`~digitalearth.base.spec.Camera`, such as
+                `scene.camera` after moving the view by hand, or a mapping with any of these, where anything left out
+                stays as it was:
+
+                - `center`: the `[lon, lat]` to look at;
+                - `distance`: how far from it to stand, in metres, or in radii on a globe;
+                - `bearing`: the compass direction at the top of the picture;
+                - `pitch`: the tilt up from looking straight down, in degrees;
+                - `duration`: the milliseconds it takes to get there, 2000 unless given.
+            path: Output file. A video suffix (`.mp4`, `.mov`, `.avi`, `.m4v`) writes a movie; anything else a GIF.
+            fps: Frames per second.
+            loop: Whether to fly back to the first viewpoint at the end.
+            crs: What every `center` is in.
+            export_options: Encoder keywords, as :meth:`orbit`.
+
+        Returns:
+            The `path` written.
+
+        Raises:
+            ValueError: for fewer than two keyframes, one that names something else, or a rate that is not above 0.
+
+        Examples:
+            - From above a relief down to its corner:
+                ```python
+                >>> import numpy as np, os, tempfile
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> relief = get_source(np.add.outer(np.linspace(0, 1, 8), np.linspace(0, 1, 8)))
+                >>> stops = [
+                ...     {"center": [4, 4], "distance": 20, "pitch": 0, "bearing": 0},
+                ...     {"center": [7, 7], "distance": 5, "pitch": 60, "duration": 500},
+                ... ]
+                >>> with tempfile.TemporaryDirectory() as folder, Scene3D(off_screen=True) as scene:
+                ...     _ = scene.terrain(relief)
+                ...     size = os.path.getsize(scene.tour(stops, os.path.join(folder, "fly.gif"), fps=6))
+                >>> size > 0
+                True
+
+                ```
+        """
+        from digitalearth.three_d.view.navigation import camera_path
+
+        if not fps > 0:
+            raise ValueError(f"tour() needs a frame rate above 0, got {fps!r}")
+        flight = camera_path(self, keyframes, loop=loop, crs=crs)
+        _open_writer(self.plotter, path, fps, export_options=export_options)
+        try:
+            for frame in range(round(flight.duration * fps) + 1):
+                self.camera = flight.at(frame / fps)
+                self.plotter.renderer.ResetCameraClippingRange()
+                self.plotter.write_frame()
+        finally:
+            _finalize_frames(self.plotter)
         return path
 
     def record(

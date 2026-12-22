@@ -28,7 +28,9 @@ verbs from mixins — exactly mirroring the 2-D ``Map(GeoLayerBase, RasterMixin,
 - :class:`~digitalearth.three_d.app.serve.ServeMixin` → :meth:`serve` (a live, streaming trame view — the
   alternative to the frozen page :meth:`export_html` writes) / :meth:`dashboard` (the same view with controls for
   the scene's layers, exaggeration and time beside it).
-- :class:`~digitalearth.three_d.temporal.animation.AnimationMixin` → :meth:`orbit` / :meth:`record` / :meth:`jupyter`.
+- :class:`~digitalearth.three_d.temporal.animation.AnimationMixin` → :meth:`orbit` / :meth:`tour` /
+  :meth:`record` / :meth:`jupyter`.
+- :class:`~digitalearth.three_d.view.navigation.NavigationMixin` → :meth:`look_at` (the camera, over a place).
 - :class:`~digitalearth.three_d.photoreal.PhotorealMixin` → :meth:`photoreal` (a path-traced photorealistic still
   via Mitsuba 3 + Intel OIDN — the second renderer beside PyVista, the ``#496`` spike's option B).
 
@@ -53,6 +55,7 @@ from digitalearth.three_d.decoration.decoration import DecorationMixin
 from digitalearth.three_d.legends.legend import GuideMixin
 from digitalearth.three_d.photoreal import PhotorealMixin
 from digitalearth.three_d.temporal.animation import AnimationMixin
+from digitalearth.three_d.view.navigation import NavigationMixin
 
 __all__ = ["Scene3D", "house_theme"]
 
@@ -73,6 +76,7 @@ class Scene3D(
     InteractionMixin,
     ServeMixin,
     AnimationMixin,
+    NavigationMixin,
     PhotorealMixin,
     Scene3DBase,
 ):

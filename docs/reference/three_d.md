@@ -32,7 +32,8 @@ method below is listed on `Scene3D` itself whichever class defines it:
 | Data on a sphere        | `globe`                                         | `GlobeMixin`      |
 | Decoration              | `set_title`, `text`, `axes`, `orientation_axes` | `DecorationMixin` |
 | Colour keys             | `colorbar`, `legend`                            | `GuideMixin`      |
-| Camera motion           | `orbit`, `record`, `jupyter`                    | `AnimationMixin`  |
+| Camera motion           | `orbit`, `tour`, `record`, `jupyter`            | `AnimationMixin`  |
+| Camera over a place     | `look_at`                                       | `NavigationMixin` |
 | Live view               | `serve`, `dashboard`                            | `ServeMixin`      |
 | Layers, view and output | everything else                                 | `Scene3DBase`     |
 
@@ -90,6 +91,8 @@ its `figure_spec` taken — without a renderer, and `Scene3D.from_figure` draws 
         - colorbar
         - legend
         - orbit
+        - tour
+        - look_at
         - record
         - jupyter
         - serve
