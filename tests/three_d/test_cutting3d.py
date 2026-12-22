@@ -268,3 +268,25 @@ class TestOpacity:
         """Naming what the layer is."""
         with pytest.raises(ValueError, match="'terrain'"):
             scene.restyle_volume("ground", cmap="magma")
+
+
+class TestCuttingAroundAHole:
+    """No-data stays a hole in a cut copy."""
+
+    @pytest.mark.parametrize("how", ["clip_to", "clip_sphere"])
+    def test_no_ground_is_made_up(self, how):
+        """The background shows through the middle, as it does before the cut."""
+        heights = np.add.outer(np.arange(20.0), np.arange(20.0))
+        heights[5:15, 5:15] = np.nan
+        with Scene3D(off_screen=True, window_size=(200, 200)) as scene:
+            scene.terrain(heights, name="t", show_scalar_bar=False)
+            scene.plotter.set_background("magenta")
+            if how == "clip_to":
+                scene.clip_to("t", [(-9, -9), (99, -9), (99, 99), (-9, 99)])
+            else:
+                scene.clip_sphere("t", radius=90, inside=True)
+                scene.plotter.clear_sphere_widgets()
+            scene.view("top")
+            seen = scene.screenshot()
+        assert tuple(seen[100, 100, :3]) == (255, 0, 255)
+        assert (seen[..., :3] != [255, 0, 255]).any(axis=2).mean() > 0.1

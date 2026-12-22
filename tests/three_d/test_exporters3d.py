@@ -76,3 +76,39 @@ class TestOneLayer:
             scene.save(tmp_path / "x.stl")
         scene.remove_layer("ball")
         assert scene.save(tmp_path / "x.stl").is_file()
+
+
+class TestMissingCells:
+    """A terrain with holes is written with its holes."""
+
+    @pytest.fixture
+    def holed(self):
+        """Yield a 19 by 19 terrain with a hole of 10 by 10 points."""
+        heights = np.add.outer(np.arange(20.0), np.arange(20.0))
+        heights[5:15, 5:15] = np.nan
+        with Scene3D(off_screen=True) as scene:
+            scene.terrain(heights, name="t", show_scalar_bar=False)
+            yield scene
+
+    @pytest.mark.parametrize("suffix", [".ply", ".stl", ".vtp"])
+    def test_the_hole_is_left_open(self, holed, tmp_path, suffix):
+        """The 11 by 11 cells that touch it are gone."""
+        read = pv.read(holed.save(tmp_path / f"t{suffix}"))
+        flat = read.copy()
+        flat.points[:, 2] = 0
+        assert flat.area == pytest.approx(19 * 19 - 11 * 11)
+
+    def test_a_real_raster_with_gaps_can_be_written(self, tmp_path):
+        """Half of this one has no data."""
+        with Scene3D(off_screen=True) as scene:
+            scene.terrain("examples/data/acc4000.tif")
+            assert pv.read(scene.save(tmp_path / "r.ply")).n_cells > 20
+
+    def test_a_missing_value_gets_the_colour_it_is_drawn_in(self, tmp_path):
+        """A curtain keeps its cells where it has no value."""
+        section = np.ones((4, 6))
+        section[1:3, 2:4] = np.nan
+        with Scene3D(off_screen=True) as scene:
+            scene.curtain([(0, 0), (9, 0)], section, top=5, name="c", nan_color="red")
+            painted = pv.read(scene.save(tmp_path / "c.ply"))["RGB"]
+        assert (painted == [255, 0, 0]).all(axis=1).any()

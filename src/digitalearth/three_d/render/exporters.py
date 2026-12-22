@@ -17,6 +17,8 @@ from typing import Any
 
 import numpy as np
 
+from digitalearth.three_d.core.actors import without_gaps
+
 __all__ = [
     "EXPORTERS",
     "Exporter",
@@ -179,7 +181,9 @@ class GeometryExporter(Exporter):
         mesh = scene.mesh_of(layer)
         if mesh is None or not hasattr(mesh, "extract_surface") or not mesh.n_cells:
             raise ValueError(f"layer {layer!r} has no surface to write")
-        surface = mesh.extract_surface(algorithm="dataset_surface")
+        surface = without_gaps(mesh).extract_surface(algorithm="dataset_surface")
+        if not surface.n_cells:
+            raise ValueError(f"layer {layer!r} has no surface to write")
         if surface.n_faces_strict:
             surface = surface.triangulate()
         elif self.colours is None:
@@ -190,46 +194,67 @@ class GeometryExporter(Exporter):
         if self.colours == "data":
             surface.save(path, **kwargs)
             return
-        painted = _painted(scene.actor_of(layer), surface)
-        if painted is not None and self.colours is None:
+        actor = scene.actor_of(layer)
+        coloured = _coloured_by(actor, surface)
+        if coloured is not None and self.colours is None:
             logger.warning(
                 "%s files hold no colours, so those of layer %r are left out; .ply and .vtp keep them",
                 path.suffix,
                 layer,
             )
-        if painted is not None and self.colours == "rgb":
-            kwargs.setdefault("texture", painted)
+        if coloured is not None and self.colours == "rgb":
+            kwargs.setdefault("texture", _painted(actor, surface, coloured))
         surface.clear_data()
         surface.save(path, **kwargs)
 
 
-def _painted(actor: Any, surface: Any) -> np.ndarray | None:
-    """Return the colour each vertex of a layer is drawn in, or `None` when it is all one colour.
+def _coloured_by(actor: Any, surface: Any) -> str | None:
+    """Return the array a layer is coloured by, or `None` when it is all one colour.
 
     Args:
-        actor: The layer's actor, whose mapper holds the colours.
+        actor: The layer's actor.
         surface: Its surface, holding the layer's arrays.
     """
-    import pyvista as pv
-
     mapper = actor.mapper
-    name = mapper.array_name
-    if not mapper.scalar_visibility or name not in surface.array_names:
-        return None
+    shown = mapper.scalar_visibility and mapper.array_name in surface.array_names
+    return mapper.array_name if shown else None
+
+
+def _painted(actor: Any, surface: Any, name: str) -> np.ndarray:
+    """Return the colour each vertex of a layer is drawn in.
+
+    Args:
+        actor: The layer's actor, whose lookup table holds the colours.
+        surface: Its surface.
+        name: The array it is coloured by.
+    """
     if name in surface.cell_data:
         surface = surface.cell_data_to_point_data()
     values = np.asarray(surface.point_data[name])
     if values.ndim == 2:
         return values[:, :3].astype("uint8")
-    painted = mapper.lookup_table.map_value
-    table = {value: painted(float(value))[:3] for value in np.unique(values)}
-    rgb = (
-        np.array([table[value] for value in values])
-        if len(values)
-        else np.empty((0, 3))
-    )
-    assert isinstance(surface, pv.PolyData)
-    return (np.round(rgb * 255) if rgb.max(initial=0) <= 1 else rgb).astype("uint8")
+    table = actor.mapper.lookup_table
+    painted = np.empty((len(values), 3), dtype="uint8")
+    known = np.isfinite(values)
+    painted[~known] = _rgb(table.nan_color)
+    if known.any():
+        distinct, place = np.unique(values[known], return_inverse=True)
+        painted[known] = np.array(
+            [_rgb(table.map_value(float(value))) for value in distinct]
+        )[place]
+    return painted
+
+
+def _rgb(color: Any) -> tuple[int, int, int]:
+    """Return a colour's red, green and blue, from 0 to 255.
+
+    Args:
+        color: Anything PyVista takes for a colour.
+    """
+    import pyvista as pv
+
+    red, green, blue = pv.Color(color).int_rgb
+    return red, green, blue
 
 
 #: Who writes each file ending.

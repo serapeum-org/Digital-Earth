@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import numpy as np
 
 from digitalearth.base.crs import is_geographic
+from digitalearth.three_d.core.actors import without_gaps
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     import pyvista as pv
@@ -333,13 +334,8 @@ class DrapePlacement:
 
                 ```
         """
-        ground = surface.extract_surface(algorithm="dataset_surface").copy()
-        # No-data points are hidden rather than left out, at a height that is made up.
-        hidden = ground.point_data.get("vtkGhostType")
-        if hidden is not None and np.any(hidden):
-            faces = ground.triangulate().regular_faces
-            whole = ~np.asarray(hidden, dtype=bool)[faces].any(axis=1)
-            ground = type(ground).from_regular_faces(ground.points, faces[whole])
+        ground = without_gaps(surface)
+        ground = ground.extract_surface(algorithm="dataset_surface").copy()
         ground.clear_data()
         heights = np.array(ground.points[:, 2], dtype="float64")
         ground.point_data["height"] = heights

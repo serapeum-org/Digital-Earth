@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from digitalearth.three_d.core.actors import without_gaps
+
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
@@ -45,7 +47,7 @@ class CuttingMixin(_MixinBase):
             KeyError: when no layer has that id.
             ValueError: when the layer drew nothing.
         """
-        mesh = self._cut_mesh(layer_id, kwargs)
+        mesh = without_gaps(self._cut_mesh(layer_id, kwargs))
         stretch = np.array([1.0, 1.0, self.vertical_exaggeration])
         middle = np.array(mesh.center if center is None else center, dtype="float64")
         size = mesh.length / 4 if radius is None else float(radius)
@@ -123,7 +125,7 @@ class CuttingMixin(_MixinBase):
             parts = [(reprojected_path(self, corners, area_crs), [])]
         if not parts:
             raise ValueError("clip_to() needs an area, and there is no polygon in it")
-        mesh = self._cut_mesh(layer_id, kwargs)
+        mesh = without_gaps(self._cut_mesh(layer_id, kwargs))
         outside = np.full(mesh.n_points, np.inf)
         for exterior, holes in parts:
             away = _beyond(mesh, exterior)
