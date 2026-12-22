@@ -71,6 +71,24 @@ def _camera_kept(camera: Any) -> Iterator[None]:
             setattr(camera, name, value)
 
 
+def _settle(viewer: Any) -> None:
+    """Let a page's buttons and controls report their opening values before anyone can touch them.
+
+    A running server holds those reports back until the state next changes, which would be the first click on
+    the page. PyVista's button for parallel projection answers its own report by setting the camera's distance
+    and turning perspective on, so that click would throw away the viewer's zoom and the scene's projection
+    (#734). Here the report runs early, with the button showing what the scene uses, and the camera is put back.
+
+    Args:
+        viewer: PyVista's viewer for the page.
+    """
+    camera = viewer.plotter.camera
+    viewer.server.state[viewer.PARALLEL] = bool(camera.parallel_projection)
+    with _camera_kept(camera):
+        viewer.server.state.flush()
+    viewer.update()
+
+
 @dataclass
 class _DashboardPanel:
     """The controls beside a served scene, and what moving each one does.
@@ -123,23 +141,6 @@ class _DashboardPanel:
         with vuetify3.VCard(style=_PANEL_STYLE, classes="pa-3"):
             for name in self.controls:
                 builders[name]()
-
-    def settle(self) -> None:
-        """Let the page's controls report their opening values before a viewer can touch them.
-
-        A running server holds those reports back until the state next changes, which would be the viewer's
-        first click. PyVista's own buttons report too, and the one for parallel projection sets the camera's
-        distance, so that click would throw away the viewer's zoom. Here it would throw away the camera the
-        scene was given, so the camera is put back.
-        """
-        viewer = self._viewer
-        if viewer is None:
-            return
-        camera = self.scene.plotter.camera
-        viewer.server.state[viewer.PARALLEL] = bool(camera.parallel_projection)
-        with _camera_kept(camera):
-            viewer.server.state.flush()
-        viewer.update()
 
     def _watch(self, key: str, value: Any, moved: Callable[[Any], Any]) -> None:
         """Call `moved` when a control changes, then refresh the live view.
@@ -335,6 +336,9 @@ class ServeMixin(_MixinBase):
         self-contained page, a served view streams on demand — so a huge cloud or DEM that makes a frozen page
         hundreds of megabytes serves without that floor.
 
+        The page opens on the scene's camera and projection, and clicking PyVista's menu buttons leaves the viewer's
+        zoom alone.
+
         Args:
             mode: Where rendering happens — ``"client"`` (geometry streams to the browser, no server GPU
                 needed), ``"server"`` (the server renders and streams images) or ``"trame"`` (switchable at
@@ -374,7 +378,12 @@ class ServeMixin(_MixinBase):
         # served, and importing it eagerly would load the trame stack for every scene that only renders a frame.
         from pyvista.trame.jupyter import show_trame
 
-        return show_trame(self.plotter, mode=mode, **kwargs)
+        view = show_trame(self.plotter, mode=mode, **kwargs)
+        # A frozen `mode="html"` page has no viewer, because nothing on it reports back.
+        viewer = getattr(view, "viewer", None)
+        if viewer is not None:
+            _settle(viewer)
+        return view
 
     def dashboard(
         self,
@@ -466,9 +475,7 @@ class ServeMixin(_MixinBase):
         panel = _DashboardPanel(self, names, steps or (), update)
         if steps:
             panel.draw(0)
-        view = self.serve(mode=mode, add_menu_items=panel.build, **kwargs)
-        panel.settle()
-        return view
+        return self.serve(mode=mode, add_menu_items=panel.build, **kwargs)
 
 
 def _check_dashboard(
