@@ -123,6 +123,27 @@ class TestPlay:
         ]
         assert pushed == pytest.approx([0.0, 0.12, 0.24, 0.36, 0.48])
 
+    @pytest.mark.parametrize(
+        "recorded, asked, frames",
+        [(None, None, 12), (4.0, None, 4), (4.0, 6.0, 6)],
+        ids=["tier-default", "from-trips", "play-wins"],
+    )
+    def test_the_frame_rate_falls_back_to_the_trips_layer(
+        self, monkeypatch, trajectories, recorded, asked, frames
+    ):
+        """`play(fps=)` wins, then the rate given to `trips()`, then the tier's default of 12.
+
+        Args:
+            recorded: The `fps` given to `trips()`.
+            asked: The `fps` given to `play()`.
+            frames: The frames one second of playback must push.
+        """
+        monkeypatch.setattr(time, "sleep", lambda _s: None)
+        web_map = WebMap().trips(trajectories, name="j", fps=recorded)
+        web_map.play(seconds=1.0, fps=asked)
+        queue = web_map._widget._message_queue
+        assert [call[0] for call in queue].count("setDeckLayers") == frames
+
     def test_it_renders_the_widget_when_none_exists_yet(
         self, monkeypatch, trajectories
     ):

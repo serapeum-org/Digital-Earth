@@ -155,6 +155,26 @@ _ASSET_RE = re.compile(
 _TRIPS_LOOP_SECONDS = 10.0
 
 
+#: Frames per second `play()` pushes when neither it nor a `trips()` layer names a rate.
+_PLAY_FPS = 12.0
+
+
+def _playback_fps(trips: list[dict], fps: float | None) -> float:
+    """Return the frame rate the live driver pushes at.
+
+    Args:
+        trips: The trips entries from the animation spec, each with the ``fps`` its `trips()` call named.
+        fps: The rate given to `play()`, or ``None``.
+
+    Returns:
+        `fps` when given; otherwise the highest rate a trips layer asked for, since one overlay carries them
+        all; otherwise :data:`_PLAY_FPS`.
+    """
+    if fps is not None:
+        return float(fps)
+    return max((t["fps"] for t in trips if t["fps"] is not None), default=_PLAY_FPS)
+
+
 def _trip_time_range(layers: list[dict], layer_id: str) -> tuple[float, float] | None:
     """Return ``(min, max)`` of every timestamp across a trips layer's rows, or ``None`` when it has none.
 
@@ -336,7 +356,7 @@ class ExportMixin(_MixinBase):
                 return copy.deepcopy(list(args[0]))
         return []
 
-    def play(self, *, seconds: float = 10.0, fps: float = 12.0) -> Self:
+    def play(self, *, seconds: float = 10.0, fps: float | None = None) -> Self:
         """Animate the **live** widget: sweep the trips clock and play the camera tour, in the notebook.
 
         The saved page animates itself (the export runtime's `requestAnimationFrame` clock); the live widget
@@ -349,7 +369,8 @@ class ExportMixin(_MixinBase):
 
         Args:
             seconds: How long to play, in real seconds.
-            fps: Frames per second to push to the widget.
+            fps: Frames per second to push to the widget; ``None`` uses the highest `fps` given to a `trips()`
+                layer, or 12 when none was.
 
         Returns:
             This map (chainable).
@@ -372,20 +393,21 @@ class ExportMixin(_MixinBase):
         widget = self._widget
         layers = self._deck_layers_of(widget)
         trips = spec["trips"]
+        rate = _playback_fps(trips, fps)
         ranges = {t["layerId"]: _trip_time_range(layers, t["layerId"]) for t in trips}
         camera_calls = (
-            _camera_easeto_calls(spec["camera"], fps) if spec["camera"] else {}
+            _camera_easeto_calls(spec["camera"], rate) if spec["camera"] else {}
         )
-        frames = max(1, int(round(seconds * fps)))
+        frames = max(1, int(round(seconds * rate)))
         for i in range(frames):
             if trips and layers:
-                _advance_trips_frame(layers, trips, ranges, i, fps)
+                _advance_trips_frame(layers, trips, ranges, i, rate)
                 # Update the overlay render() added: add_deck_layers would stack another one every frame. Each
                 # frame is its own copy, because a widget not displayed yet queues the object, not its values.
                 widget.set_deck_layers([dict(layer) for layer in layers])
             for options in camera_calls.get(i, []):
                 widget.add_call("easeTo", options)
-            time.sleep(1.0 / fps)
+            time.sleep(1.0 / rate)
         return self
 
     @staticmethod
