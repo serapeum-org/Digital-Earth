@@ -382,6 +382,16 @@ _DECLARED: tuple[LayerKind3D, ...] = (
         ),
     ),
     LayerKind3D(
+        "flow_texture",
+        "digitalearth.three_d.builders.terrain:draw_flow_texture",
+        Ground.FLAT,
+        unreduced=(
+            "a flow's grain is a picture on the grid it was given; a coarser one comes from a coarser grid, or a "
+            "smaller detail="
+        ),
+        carries=True,
+    ),
+    LayerKind3D(
         "bivariate",
         "digitalearth.three_d.builders.terrain:draw_bivariate",
         Ground.FLAT,

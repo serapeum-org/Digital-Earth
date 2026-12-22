@@ -59,6 +59,7 @@ DRAWS_WITH_KWARGS = {
     "volume": "the caller's array name is honoured; VTK refuses one the grid does not carry",
     "isosurface": "`add_mesh(mesh, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
     "cross_section": "`add_mesh(section, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
+    "flow_texture": "`add_mesh(surface, texture=..., **props)` — a picture, so PyVista refuses a scalars keyword",
     "contours": "`add_mesh(lines, scalars=ELEVATION, **props)` — Python's duplicate-keyword TypeError",
     "blocks": "`add_mesh(blocks, scalars=FIELD, **style, **props)` — Python's duplicate-keyword TypeError",
     "slices": "`add_mesh(merged, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
@@ -272,6 +273,9 @@ def _draw(scene, builder: str, extra: dict):
         "isosurface": lambda: scene.isosurface(_cube(), isosurfaces=[0.3], **extra),
         "cross_section": lambda: scene.cross_section(
             _cube(), [[0.0, 5.0], [11.0, 5.0]], **extra
+        ),
+        "flow_texture": lambda: scene.flow_texture(
+            np.ones((5, 5)), np.ones((5, 5)), **extra
         ),
         "contours": lambda: scene.contours(_dem(), cmap="viridis", **extra),
         "blocks": lambda: scene.blocks(_cube(), scheme=None, **extra),

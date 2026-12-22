@@ -1210,6 +1210,12 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "flow_texture",
+        "raster",
+        "a surface with a streaky grain along a flow, coloured by its speed — 3-D flow_texture",
+        "data",
+    ),
+    (
         "trajectories",
         "lines",
         "3-D paths drawn as tubes, coloured along their length — 3-D trajectories",

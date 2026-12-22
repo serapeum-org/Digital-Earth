@@ -16,7 +16,7 @@ static-image path always renders off-screen on its own (#573).
 import logging
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import replace as with_fields
 from pathlib import Path
@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Self, Union
 
 import numpy as np
 
+from digitalearth.base.animation import DEFAULT_FPS
 from digitalearth.base.bigdata import validate_big_data_threshold
 from digitalearth.base.crs import OffLimbError, declared_crs, reproject
 from digitalearth.base.custom import custom_kind
@@ -50,6 +51,7 @@ from digitalearth.base.spec import (
 from digitalearth.three_d.builders.bigdata import DEFAULT_CELL_BUDGET
 from digitalearth.three_d.capabilities import CAPABILITIES
 from digitalearth.three_d.core.layer import next_layer_id, stored_props
+from digitalearth.three_d.render.animated_page import write_animated_page
 from digitalearth.three_d.render.exporters import EXPORTERS, Exporter
 from digitalearth.three_d.render.renderer import Renderer3D
 from digitalearth.three_d.view.views import named_view
@@ -746,6 +748,8 @@ class Scene3DBase:
         self._vertical: float = 1.0
         # What the viewer moves each imported model with, by layer id.
         self._model_widgets: dict[str, Any] = {}
+        # What read each animated model, which is what can move its parts.
+        self._model_importers: dict[str, Any] = {}
         #: How the scene's figure furniture is drawn (#203), keyed by the method that asked for it — the
         #: title's size, colour and subtitle. Kept here, beside the view scale and the camera, for the same
         #: reason: it belongs to the scene rather than to whichever plotter happens to exist, so
@@ -2422,7 +2426,15 @@ class Scene3DBase:
             snapshot.draw_figure(self.figure_spec)
             return snapshot.screenshot(path, **kwargs)
 
-    def export_html(self, path: Destination) -> str:
+    def export_html(
+        self,
+        path: Destination,
+        *,
+        frames: Iterable[Any] | None = None,
+        update: Callable[[Any, Any], Any] | None = None,
+        fps: float = DEFAULT_FPS,
+        labels: Sequence[str] | None = None,
+    ) -> str:
         """Export the scene to a self-contained interactive HTML page (via trame/vtk.js).
 
         The page embeds the whole mesh, so it grows with the geometry rather than with the rendered image: about
@@ -2430,6 +2442,11 @@ class Scene3DBase:
         4700x4700 DEM gives ~430 MB). Past a modest tile the result is technically interactive but too heavy to
         sit beside a notebook or in docs — prefer :meth:`digitalearth.three_d.Scene3D.orbit`, which writes a
         compact GIF/MP4 fly-through of the same scene.
+
+        With `frames` and `update`, which are those of
+        :meth:`~digitalearth.three_d.temporal.animation.AnimationMixin.record`, the page holds a whole animation, with
+        a slider and a play button, and can still be turned and zoomed while it plays. It holds the geometry of every
+        frame, so it grows with their number. Text and colour bars are those of the last frame.
 
         The destination is normalised to a ``.html`` suffix before writing, and that normalised path is what
         comes back. pyvista's own behaviour here differs by version — the ``trame-pyvista`` component used from
@@ -2443,11 +2460,17 @@ class Scene3DBase:
                 (``report.v2`` becomes ``report.html``). Note :meth:`save` dispatches only on a literal
                 ``.html`` suffix, so ``save(\"x.htm\")`` raises on the unknown suffix while
                 ``export_html(\"x.htm\")`` writes ``x.html``.
+            frames: The states of an animation, passed one at a time to `update`.
+            update: Draws one of them, as `update(scene, frame)`.
+            fps: How many frames a second the page plays.
+            labels: What to call each frame beside the slider. `None` counts them.
 
         Returns:
             The ``.html`` path written, as a string.
 
         Raises:
+            ValueError: for `frames` without `update` or the reverse, no frames, a different number of labels than
+                frames, or a rate that is not above 0.
             ImportError: If the trame/vtk.js export stack is missing. pyvista raises this itself and its message
                 names the package to install; the ``3d`` extra pulls the stack via ``pyvista[jupyter]``.
                 Note pyvista's registry turns a *failing* plugin import into a ``UserWarning`` and drops the
@@ -2487,10 +2510,23 @@ class Scene3DBase:
         destination = str(Path(path).with_suffix(HTML_SUFFIX))
         _require_one_vtk_build()
         component = getattr(self.plotter, "trame", None)
-        if component is None:
-            self.plotter.export_html(destination)
-        else:
-            component.export_html(destination)
+        export = (
+            self.plotter.export_html if component is None else component.export_html
+        )
+        if frames is None and update is None:
+            export(destination)
+            return destination
+        steps = None if frames is None else tuple(frames)
+        if not steps or update is None:
+            raise ValueError("an animated page needs frames= and update=, and a frame")
+        names = [f"{n} of {len(steps)}" for n in range(1, len(steps) + 1)]
+        names = names if labels is None else list(labels)
+        if len(names) != len(steps) or not fps > 0:
+            raise ValueError(
+                f"an animated page needs one label per frame and a rate above 0, got {len(names)} labels for "
+                f"{len(steps)} frames and fps={fps!r}"
+            )
+        write_animated_page(self, destination, steps, update, fps, names, export)
         return destination
 
     def export_vector(self, path: Destination) -> Path:

@@ -51,6 +51,7 @@
         "curtain",
         "custom:pyvista",
         "extrusion",
+        "flow_texture",
         "geodesic_line",
         "globe_base",
         "globe_mesh",

@@ -408,6 +408,97 @@ class MeshMixin(_MixinBase):
         put_model(self.actor_of(layer_id), transform)
         return self
 
+    def model_animations(self, layer_id: str) -> dict[str, float]:
+        """Return the animations an imported glTF model holds.
+
+        Args:
+            layer_id: The model.
+
+        Returns:
+            How long each lasts, in seconds, by name. Empty for a model that does not move.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when the layer is not an imported model.
+        """
+        _checked_model(self, layer_id, "model_animations")
+        return _animations(self._model_importers.get(layer_id))
+
+    def pose_model(
+        self, layer_id: str, seconds: float, *, animation: str | None = None
+    ) -> Self:
+        """Move an imported glTF model to a moment of its animation, such as a turning wind turbine or an opening gate.
+
+        Call it for each frame of `record()`, `export_html(frames=)` or a dashboard's time slider.
+
+        Args:
+            layer_id: The model.
+            seconds: The moment. After the end it starts again.
+            animation: Which one, by name. `None` is the first.
+
+        Returns:
+            This scene.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when the layer is not an imported model, or has no such animation.
+
+        See Also:
+            model_animations: Which animations there are, and how long they last.
+        """
+        layer = _checked_model(self, layer_id, "pose_model")
+        lengths = self.model_animations(layer_id)
+        name = next(iter(lengths), None) if animation is None else animation
+        if name not in lengths:
+            raise ValueError(
+                f"model {layer_id!r} has no animation {name!r}; it has {sorted(lengths)}"
+                if lengths
+                else f"model {layer_id!r} has no animations"
+            )
+        pose = {"animation": name, "seconds": float(seconds)}
+        props = {**layer.symbology.props, "pose": pose}
+        posed = with_fields(layer, symbology=with_fields(layer.symbology, props=props))
+        self._figure = self._figure_with(layers=self._figure.layers.replace(posed))
+        _pose(self._model_importers[layer_id], pose)
+        self.plotter.render()
+        return self
+
+
+def _animations(importer: Any) -> dict[str, float]:
+    """Return how long each animation of a model lasts, by name.
+
+    Args:
+        importer: What read the model, or `None` for a format without animations.
+    """
+    import vtk
+
+    lengths = {}
+    for index in range(0 if importer is None else importer.GetNumberOfAnimations()):
+        span, steps = [0.0, 0.0], vtk.reference(0)
+        importer.GetTemporalInformation(index, 1.0, steps, span, vtk.vtkDoubleArray())
+        lengths[importer.GetAnimationName(index) or f"animation {index}"] = span[1]
+    return lengths
+
+
+def _pose(importer: Any, pose: Any) -> None:
+    """Move a model's parts to a moment of one of its animations.
+
+    Args:
+        importer: What read the model.
+        pose: The `animation`'s name and the `seconds`.
+    """
+    lengths = _animations(importer)
+    for index, name in enumerate(lengths):
+        if name == pose["animation"]:
+            importer.EnableAnimation(index)
+        else:
+            importer.DisableAnimation(index)
+    length, seconds = lengths[pose["animation"]], pose["seconds"]
+    # The very end is a moment of its own, not the start of the next turn.
+    if length and seconds > length:
+        seconds %= length
+    importer.UpdateAtTimeValue(seconds)
+
 
 def _checked_model(scene: Any, layer_id: str, caller: str) -> Any:
     """Return an imported model's layer, refusing one that the map places.
@@ -960,8 +1051,17 @@ def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
     importer_name = _MODEL_IMPORTERS.get(
         os.path.splitext(path)[1].lower(), "import_gltf"
     )
+    importer = None
     if importer_name == "import_gltf":
-        plotter.import_gltf(path, set_camera=False)
+        # PyVista's own import throws away the reader, which is what can move the parts of an animated model.
+        from vtkmodules.vtkIOImport import vtkGLTFImporter
+
+        if not os.path.isfile(path):
+            raise FileNotFoundError(path)
+        importer = vtkGLTFImporter()
+        importer.SetFileName(path)
+        importer.SetRenderWindow(plotter.render_window)
+        importer.Update()
     else:
         getattr(plotter, importer_name)(path)
     imported = [actor for actor in renderer.actors.values() if id(actor) not in before]
@@ -980,6 +1080,10 @@ def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
         renderer.RemoveActor(actor)
     if transform is not None:
         put_model(assembly, transform)
+    if importer is not None:
+        scene._model_importers[layer.id] = importer
+        if props.get("pose") is not None:
+            _pose(importer, props["pose"])
     added = plotter.add_actor(assembly, render=False)
     actor = added[0] if isinstance(added, tuple) else added
     return assembly, actor

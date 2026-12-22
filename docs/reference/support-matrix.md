@@ -65,6 +65,7 @@ only what their extra adds:
 | `extrusion` | — | ✓ | — | ✓ |
 | `filled_contours` | ✓ | ✓ | ✓ | — |
 | `flow` | ✓ | — | ✓ | — |
+| `flow_texture` | — | — | — | ✓ |
 | `geodesic_line` | — | — | — | ✓ |
 | `globe_base` | — | — | — | ✓ |
 | `globe_mesh` | — | — | — | ✓ |

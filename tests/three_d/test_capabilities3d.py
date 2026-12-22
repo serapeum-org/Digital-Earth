@@ -220,6 +220,7 @@ BUILDERS = {
         _cube(), [[0.0, 5.0], [11.0, 5.0]]
     ),
     "contours": lambda scene: scene.contours(_dem()),
+    "flow_texture": lambda scene: scene.flow_texture(np.ones((5, 5)), np.ones((5, 5))),
     "blocks": lambda scene: scene.blocks(np.arange(8).reshape(2, 2, 2)),
     "slices": lambda scene: scene.slices(_cube()),
     "trajectories": lambda scene: scene.trajectories(_lines()),

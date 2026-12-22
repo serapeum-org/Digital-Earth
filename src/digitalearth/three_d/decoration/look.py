@@ -259,7 +259,8 @@ def _copied(actor: Any) -> Any:
     if mapper is not None:
         drawing = mapper.NewInstance()
         drawing.ShallowCopy(mapper)
-        drawing.SetInputDataObject(mapper.GetInputDataObject(0, 0))
+        if mapper.GetNumberOfInputConnections(0):
+            drawing.SetInputConnection(mapper.GetInputConnection(0, 0))
         twin.SetMapper(drawing)
     return twin
 

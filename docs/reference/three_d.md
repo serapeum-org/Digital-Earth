@@ -23,7 +23,8 @@ method below is listed on `Scene3D` itself whichever class defines it:
 
 | Capability              | Methods                                         | Defined on        |
 |-------------------------|-------------------------------------------------|-------------------|
-| Relief                  | `terrain`                                       | `TerrainMixin`    |
+| Relief and flow         | `terrain`, `flow_texture`                       | `TerrainMixin`    |
+| Imported models         | `import_model`, `place_model`, `pose_model`     | `MeshMixin`       |
 | Points                  | `point_cloud`                                   | `PointCloudMixin` |
 | 3-D fields              | `volume`, `isosurface`                          | `VolumeMixin`     |
 | Lines, blocks, sections | `contours`, `blocks`, `slices`, `curtain`          | `SectionMixin`    |
@@ -77,6 +78,18 @@ with Scene3D() as scene:
 Of the models, `.glb` is the one most viewers and web pages open. Of the surfaces, `.ply` keeps the layer's colours,
 `.vtp` its values, and `.stl` neither.
 
+An `.html` page can hold an animation too. It gets a slider and a play button, and can still be turned while it plays:
+
+```python
+def draw(scene, day):
+    if "water" in scene.layer_ids:
+        scene.remove_layer("water")
+    scene.terrain(levels[day], name="water", clim=(0, 12))
+
+
+scene.export_html("flood.html", frames=range(30), update=draw, fps=4)
+```
+
 `window()` opens a desktop window without stopping Python, so a scene can be built up while it is watched. It needs the
 `qt` extra (`pip install digitalearth[qt]`).
 
@@ -115,6 +128,10 @@ its `figure_spec` taken — without a renderer, and `Scene3D.from_figure` draws 
         warn_missing_types: false
       members:
         - terrain
+        - flow_texture
+        - import_model
+        - model_animations
+        - pose_model
         - point_cloud
         - volume
         - restyle_volume

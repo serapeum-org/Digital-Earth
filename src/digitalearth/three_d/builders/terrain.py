@@ -15,10 +15,12 @@ non-uniform spacing. The one subtlety VTK imposes: scalars/elevation attach in *
 """
 
 import os
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
+from digitalearth.base.crs import declared_crs
+from digitalearth.base.display import needs_reproject
 from digitalearth.base.sources import Source, get_source
 from digitalearth.base.spec import DEFAULT_BAND, Encoding, LayerSpec, Selection
 from digitalearth.three_d.builders.bigdata import DEFAULT_CELL_BUDGET, reduce_surface
@@ -149,6 +151,10 @@ def _color_encoding(scalars: Any, kwargs: dict[str, Any]) -> dict[str, Encoding]
     if scalars is not None or "color" in kwargs:
         return None
     return {"color": Encoding.by_field("color", ELEVATION)}
+
+
+#: About how many pixels wide a flow's texture is made, whatever the size of its grid.
+_FLOW_PIXELS = 1000
 
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
@@ -330,6 +336,82 @@ class TerrainMixin(_MixinBase):
             ),
             **kwargs,
         )
+
+    def flow_texture(
+        self,
+        u: Any,
+        v: Any,
+        *,
+        elevation: Any = None,
+        cmap: Any = "viridis",
+        clim: tuple[float, float] | None = None,
+        contrast: float = 0.6,
+        length: int = 24,
+        detail: int | None = None,
+        name: Any = None,
+        visible: bool = True,
+        **kwargs: Any,
+    ) -> Self:
+        """Show the direction of a flow everywhere at once, as a streaky grain on a surface coloured by its speed.
+
+        For wind, currents or water running over a relief, where arrows would have to be placed and would hide what is
+        under them.
+
+        Args:
+            u: The part of the flow to the east: a pyramids `Dataset`, a path, a `Source` or a 2-D array.
+            v: The part to the north, on the same grid.
+            elevation: The relief to paint, on the same grid. `None` paints flat ground.
+            cmap: Colours of the speed.
+            clim: The speeds the colours start and end at. `None` is the slowest and fastest.
+            contrast: How strong the grain is, from 0 to 1.
+            length: How many pixels a streak reaches each way.
+            detail: How many pixels to make of each cell. `None` picks a fine enough grain for the size of the grid.
+            name: The layer's name; `None` numbers it by kind.
+            visible: Whether the layer is drawn when added.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
+
+        Returns:
+            This scene.
+
+        Raises:
+            ValueError: when the grids differ, the flow is in another CRS than the scene, or `contrast` is out of range.
+
+        Examples:
+            - A whirl:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.three_d import Scene3D
+                >>> y, x = np.mgrid[-1:1:30j, -1:1:30j]
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.flow_texture(-y, x, name="whirl")
+                >>> scene.get_layer("whirl").kind
+                'flow_texture'
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            digitalearth.three_d.builders.vector.VectorMixin.vectors: Arrows, which show how strong it is at each place.
+        """
+        if not 0 <= contrast <= 1:
+            raise ValueError(
+                f"flow_texture(contrast=) is from 0 to 1, got {contrast!r}"
+            )
+        self._add_described_layer(
+            kind="flow_texture",
+            data=u,
+            name=name,
+            visible=visible,
+            v=v,
+            elevation=elevation,
+            cmap=cmap,
+            clim=None if clim is None else [float(part) for part in clim],
+            contrast=float(contrast),
+            length=int(length),
+            detail=detail,
+            **kwargs,
+        )
+        return self
 
     def bivariate(
         self,
@@ -540,3 +622,98 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
     return mesh, scene.plotter.add_mesh(
         mesh, cmap=scene._auto_cmap(src, cmap, fallback="terrain"), **props
     )
+
+
+def draw_flow_texture(
+    scene: Any, data: Any, layer: LayerSpec
+) -> tuple[Any, Any] | None:
+    """Paint the surface a `flow_texture` layer describes.
+
+    Args:
+        scene: The scene being drawn into.
+        data: The layer's source object: the part of the flow to the east.
+        layer: The layer's description, whose props carry the other part, the relief and the look.
+
+    Returns:
+        The `(surface, actor)` pair, or `None` when the flow has no value and the scene is not `strict`.
+    """
+    from matplotlib import colormaps
+
+    from digitalearth.base.flow_texture import flow_texture
+
+    props = drawing_props(layer.symbology.props)
+    northward, elevation = props.pop("v"), props.pop("elevation", None)
+    cmap, clim = props.pop("cmap", "viridis"), props.pop("clim", None)
+    contrast, length = props.pop("contrast", 0.6), props.pop("length", 24)
+    detail = props.pop("detail", None)
+    # Turned to another CRS, east would no longer be to the right, so a flow is only drawn where it is.
+    if (
+        scene.display_crs is not None
+        and declared_crs(data) is not None
+        and needs_reproject(data, scene.display_crs)
+    ):
+        raise ValueError(
+            "flow_texture() draws a flow in its own CRS, and this scene is in another; reproject the flow's parts "
+            "first, or draw it in a scene of its own"
+        )
+    placed = scene._place(data, layer="flow_texture")
+    source = placed if isinstance(placed, Source) else get_source(placed)
+    u, v, heights = (
+        None if part is None else _grid_of(part)
+        for part in (source, northward, elevation)
+    )
+    assert (
+        u is not None
+        and v is not None
+        and source.x is not None
+        and source.y is not None
+    )
+    if v.shape != u.shape or (heights is not None and heights.shape != u.shape):
+        raise ValueError(
+            f"flow_texture() needs its parts and its relief on one grid, got {u.shape}, {v.shape}"
+            + ("" if heights is None else f" and {heights.shape}")
+        )
+    speed = np.hypot(u, v)
+    if not np.isfinite(speed).any():
+        scene._skip_empty("flow_texture", "the flow has no value anywhere")
+        return None
+    if detail is None:
+        detail = int(np.clip(_FLOW_PIXELS // max(u.shape), 1, 8))
+    # Rows run south in a raster and may run north in a bare array; the texture is worked out as it will be seen.
+    y = np.asarray(source.y.values, dtype="float64")
+    south = 1.0 if y[0] > y[-1] else -1.0
+    grain = flow_texture(u, south * v, detail=detail, length=length)
+    low, high = clim or (np.nanmin(speed), np.nanmax(speed))
+    share = np.clip((np.nan_to_num(speed) - low) / ((high - low) or 1.0), 0, 1)
+    table = colormaps[cmap] if isinstance(cmap, str) else cmap
+    colours = table(np.repeat(np.repeat(share, detail, axis=0), detail, axis=1))[
+        ..., :3
+    ]
+    shade = 1.0 + contrast * (np.nan_to_num(grain, nan=0.5) * 2 - 1)
+    picture = np.clip(colours * shade[..., None], 0, 1)
+    if south < 0:
+        picture = picture[::-1]
+    ground = np.zeros_like(u) if heights is None else heights
+    units_crs = source.crs if scene.display_crs is None else scene.display_crs
+    surface = _terrain_mesh(
+        np.where(np.isfinite(speed), ground, np.nan),
+        source.x.values,
+        y,
+        vertical_unit_scale(units_crs),
+    )
+    _drape_uv(surface)
+    # The grain and the colours are the picture; light would only muddy them, unless there is a relief to show.
+    props.setdefault("lighting", heights is not None)
+    texture = _as_texture((picture * 255).astype("uint8"))
+    return surface, scene.plotter.add_mesh(surface, texture=texture, **props)
+
+
+def _grid_of(data: Any) -> np.ndarray:
+    """Return a raster's values as numbers, NaN where there are none.
+
+    Args:
+        data: A `Source`, or what one can be made from.
+    """
+    source = data if isinstance(data, Source) else get_source(data)
+    assert source.z is not None  # a raster always has values
+    return np.asarray(source.z.values, dtype="float64")
