@@ -3978,31 +3978,55 @@ class WebMapBase:
         See Also:
             render: the whole map, MapLibre layers included.
         """
-        from digitalearth.web.render.renderer import DECK_ROUTE, shown
-
         layers: list[dict] = []
         left_out: list[str] = []
         for entry in self._queued:
-            if isinstance(entry, _DeckOverlay):
-                layers.extend(dict(layer) for layer in self._deck_layers or ())
-            elif isinstance(entry, _Described):
-                built = self._renderer.drawn.get(entry.layer_id)
-                if built is None:
-                    continue
-                if built.route == DECK_ROUTE:
-                    layers.append(dict(built.layer))
-                elif shown(built):
-                    left_out.append(entry.layer_id)
-            else:
-                # Markers and reference geography queue a callable that says what it draws; a control, a popup
-                # binding or a camera setting says nothing, because it is no layer.
-                drawn = getattr(entry, "_digitalearth_draws", None)
-                if drawn is not None:
-                    left_out.append(drawn)
+            carried, dropped = self._deck_spec_entry(entry)
+            layers.extend(carried)
+            left_out.extend(dropped)
         if left_out:
             logger.warning(
                 f"to_deck_spec() leaves out {', '.join(left_out)}: MapLibre draws these, not deck.gl"
             )
+        return {
+            "initialViewState": self._deck_view(),
+            "layers": layers,
+            "mapStyle": _resolve_style(self.style),
+        }
+
+    def _deck_spec_entry(self, entry: Any) -> tuple[list[dict], list[str]]:
+        """Say what one queue entry gives :meth:`to_deck_spec`.
+
+        Args:
+            entry: A queue entry, as :meth:`_apply_layer` takes it.
+
+        Returns:
+            Copies of the deck.gl layers the entry adds, and the names of the visible layers it adds that only
+            MapLibre can draw. Both are empty for an entry that draws nothing.
+        """
+        from digitalearth.web.render.renderer import DECK_ROUTE, shown
+
+        if isinstance(entry, _DeckOverlay):
+            return [dict(layer) for layer in self._deck_layers or ()], []
+        if not isinstance(entry, _Described):
+            # Markers and reference geography queue a callable that says what it draws; a control, a popup
+            # binding or a camera setting says nothing, because it is no layer.
+            drawn = getattr(entry, "_digitalearth_draws", None)
+            return [], [] if drawn is None else [drawn]
+        built = self._renderer.drawn.get(entry.layer_id)
+        if built is None:
+            return [], []
+        if built.route == DECK_ROUTE:
+            return [dict(built.layer)], []
+        return [], [entry.layer_id] if shown(built) else []
+
+    def _deck_view(self) -> dict[str, float]:
+        """Return the deck.gl ``initialViewState`` this map opens at.
+
+        Returns:
+            The ``longitude``, ``latitude`` and ``zoom``, fitted to the data when the map would be, plus
+            ``pitch`` and ``bearing`` when the map was given them.
+        """
         options = self._map_options()
         framing = self._map_view()
         if framing is not None:
@@ -4017,11 +4041,7 @@ class WebMapBase:
         view.update(
             {key: options[key] for key in ("pitch", "bearing") if key in options}
         )
-        return {
-            "initialViewState": view,
-            "layers": layers,
-            "mapStyle": options["style"],
-        }
+        return view
 
     def render(self) -> Any:
         """Build and return the configured map widget (an empty map if no layers are registered).
