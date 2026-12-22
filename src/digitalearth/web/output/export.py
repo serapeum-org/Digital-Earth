@@ -18,11 +18,13 @@ The headline of the tier: turn any ``WebMap`` into a shareable artifact.
 these are hooks it calls, not overrides). urllib / browser libs are imported lazily.
 """
 
+import itertools
 import math
 import pathlib
 import re
 import tempfile
-from typing import TYPE_CHECKING, Any
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.animation import DEFAULT_FPS
 from digitalearth.web.core.base import DEFAULT_TITLE
@@ -150,6 +152,144 @@ _ASSET_RE = re.compile(
     r'<(script|link)[^>]*?(?:src|href)="(?P<url>https?://[^"]+?\.(?:js|css))"[^>]*?>(?:</script>)?'
 )
 
+#: One full trips loop plays over this many real seconds for the live driver — the same wall-clock period the
+#: saved-page runtime uses (``TRIPS_LOOP_WALL_MS`` in ``de_maplibre.js``), so the two paths animate at one pace.
+_TRIPS_LOOP_SECONDS = 10.0
+
+
+#: Frames per second `play()` pushes when neither it nor a `trips()` layer names a rate.
+_PLAY_FPS = 12.0
+
+
+def _playback_fps(trips: list[dict], fps: float | None) -> float:
+    """Return the frame rate the live driver pushes at.
+
+    Args:
+        trips: The trips entries from the animation spec, each with the ``fps`` its `trips()` call named.
+        fps: The rate given to `play()`, or ``None``.
+
+    Returns:
+        `fps` when given; otherwise the highest rate a trips layer asked for, since one overlay carries them
+        all; otherwise :data:`_PLAY_FPS`.
+    """
+    if fps is not None:
+        return float(fps)
+    return max((t["fps"] for t in trips if t["fps"] is not None), default=_PLAY_FPS)
+
+
+def _trip_time_range(layers: list[dict], layer_id: str) -> tuple[float, float] | None:
+    """Return ``(min, max)`` of every timestamp across a trips layer's rows, or ``None`` when it has none.
+
+    Args:
+        layers: The deck.gl layer specs (each a dict with an ``id`` and row ``data``).
+        layer_id: The trips layer whose timestamp span is wanted.
+
+    Returns:
+        The span the clock sweeps ``currentTime`` across, or ``None`` when the layer or its times are absent.
+    """
+    times: list[float] = []
+    for layer in layers:
+        if layer.get("id") != layer_id:
+            continue
+        for row in layer.get("data") or []:
+            times.extend(row.get("timestamps") or [])
+    return (min(times), max(times)) if times else None
+
+
+def _trip_phase(frame: int, fps: float, loop: bool) -> float:
+    """Return the ``0..1`` position within the trips loop at frame ``frame``.
+
+    A looping layer wraps every :data:`_TRIPS_LOOP_SECONDS`; a non-looping one rises once to ``1`` and holds.
+
+    Args:
+        frame: The zero-based frame index.
+        fps: Frames per second being pushed.
+        loop: Whether the layer loops.
+
+    Returns:
+        The phase in ``[0, 1]``.
+    """
+    wall_seconds = frame / fps
+    if loop:
+        return (wall_seconds % _TRIPS_LOOP_SECONDS) / _TRIPS_LOOP_SECONDS
+    return min(wall_seconds / _TRIPS_LOOP_SECONDS, 1.0)
+
+
+def _set_layer_current_time(layers: list[dict], layer_id: str, current: float) -> None:
+    """Set ``currentTime`` on the deck layer with ``layer_id`` in place.
+
+    Args:
+        layers: The deck.gl layer specs (mutated in place).
+        layer_id: The layer to advance.
+        current: The new ``currentTime``.
+    """
+    for layer in layers:
+        if layer.get("id") == layer_id:
+            layer["currentTime"] = current
+
+
+def _advance_trips_frame(
+    layers: list[dict], trips: list[dict], ranges: dict, frame: int, fps: float
+) -> None:
+    """Set each trips layer's ``currentTime`` for frame ``frame`` (mutating ``layers`` in place).
+
+    Each layer's time is its span start plus the frame's phase across its span (the per-call `duration`, or the
+    timestamps' own span). A layer whose span is unknown (no timestamps) is skipped.
+
+    Args:
+        layers: The deck.gl layer specs (mutated in place).
+        trips: The trips entries from the animation spec (``layerId`` / ``duration`` / ``loop``).
+        ranges: Each trips `layerId` mapped to its ``(min, max)`` timestamp span (or ``None``).
+        frame: The zero-based frame index.
+        fps: Frames per second being pushed.
+    """
+    for cfg in trips:
+        span_range = ranges.get(cfg["layerId"])
+        if span_range is None:
+            continue
+        start, end = span_range
+        span = cfg["duration"] if cfg["duration"] is not None else end - start
+        if span <= 0:
+            span = 1.0
+        current = start + _trip_phase(frame, fps, cfg["loop"]) * span
+        _set_layer_current_time(layers, cfg["layerId"], current)
+
+
+def _camera_easeto_calls(
+    camera: dict, fps: float, frames: int
+) -> dict[int, list[dict]]:
+    """Schedule the camera tour's ``easeTo`` options by the frame index they should be pushed at.
+
+    The map already opened at keyframe 0, so the tour eases from there to keyframe 1, 2, … Each leg is pushed
+    when its start time (the sum of the earlier legs' durations) falls due, converted to a frame index at `fps`.
+    A looping tour then eases back to keyframe 0 and starts over until `frames` runs out, as the saved page does.
+
+    Args:
+        camera: The camera tour ``{"keyframes": [...], "loop": ...}``.
+        fps: Frames per second being pushed.
+        frames: How many frames will be pushed; a looping tour is scheduled up to this many.
+
+    Returns:
+        A mapping of frame index to the list of ``easeTo`` option dicts to push at that frame.
+    """
+    keyframes = camera.get("keyframes") or []
+    legs = [{"duration": 2000.0, **keyframe} for keyframe in keyframes[1:]]
+    due: Iterable[dict] = legs
+    if camera.get("loop"):
+        legs += [{"duration": 2000.0, **keyframe} for keyframe in keyframes[:1]]
+        # A tour that takes no time would repeat forever on one frame, so it plays once.
+        if any(leg["duration"] > 0 for leg in legs):
+            due = itertools.cycle(legs)
+    schedule: dict[int, list[dict]] = {}
+    elapsed_ms = 0.0
+    for leg in due:
+        index = int(round(elapsed_ms / 1000.0 * fps))
+        if index >= frames:
+            break
+        schedule.setdefault(index, []).append(dict(leg))
+        elapsed_ms += leg["duration"]
+    return schedule
+
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.web.core.base import WebMapBase as _MixinBase
@@ -196,8 +336,98 @@ class ExportMixin(_MixinBase):
         """
         # to_html has no page location on disk, so it assumes the page opens from the working directory and
         # expresses a tiled reference relative to it — never an absolute machine path (#628, review M1).
-        html = self._build_map_widget(base_dir=".").to_html(title=title, **kwargs)
+        widget = self._build_map_widget(base_dir=".")
+        # An animated map goes through the tier's own runtime (which hosts the animation clock); a plain map
+        # keeps py-maplibregl's own to_html so the non-animated path is unchanged.
+        spec = self._animation_spec()
+        if spec is not None:
+            html = self._animated_html(widget, spec, title=title)
+        else:
+            html = widget.to_html(title=title, **kwargs)
         return self._inline_offline_assets(html) if offline else html
+
+    @staticmethod
+    def _deck_layers_of(widget: Any) -> list[dict]:
+        """Return a mutable copy of the deck.gl layer specs the widget recorded (the overlay's layers).
+
+        Read off the serialized ``addDeckOverlay`` call so the live driver can mutate a trips layer's
+        ``currentTime`` frame by frame and re-push them. Deep-copied so mutation does not disturb the widget's
+        own recorded state.
+
+        Args:
+            widget: The built map widget.
+
+        Returns:
+            The overlay's layer specs, or an empty list when the map drew no deck overlay.
+        """
+        import copy
+
+        for method, args in widget.to_dict().get("calls", []):
+            if method == "addDeckOverlay" and args:
+                return copy.deepcopy(list(args[0]))
+        return []
+
+    def play(self, *, seconds: float = 10.0, fps: float | None = None) -> Self:
+        """Animate the **live** widget: sweep the trips clock and play the camera tour, in the notebook.
+
+        The saved page animates itself (the export runtime's `requestAnimationFrame` clock); the live widget
+        has no such clock we can drive, so this pushes frames to it from Python for `seconds` at `fps` — each
+        frame advances every `trips()` layer's `currentTime` across its time span (looping over the same
+        ten-second wall-clock period the saved page uses) and re-pushes the deck overlay, and the `tour()`
+        keyframes are eased through on schedule. It **blocks** for `seconds` while it plays, and the smoothness
+        is bounded by the widget's messaging rate — the saved page is the better artefact for a long or smooth
+        animation. Display the map in one cell and call this in a later one: until the map has loaded, frames
+        only queue up, and they all arrive at once when it does.
+
+        Args:
+            seconds: How long to play, in real seconds.
+            fps: Frames per second to push to the widget; ``None`` uses the highest `fps` given to a `trips()`
+                layer, or 12 when none was.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            ValueError: when the map has no animation to play (no `trips()` layer and no `tour()`).
+        """
+        import time
+
+        spec = self._animation_spec()
+        if spec is None:
+            raise ValueError(
+                "play(): the map has no animation to play — add a trips() layer or a tour() first"
+            )
+        # Drive the bare MapWidget, never render()'s return value: with a time-slider or basemap picker that
+        # return is an ipywidgets wrapper (a VBox) that has no to_dict/set_deck_layers. render() stores the bare
+        # widget on self._widget regardless, so build one if needed and read it back from there.
+        if self._widget is None:
+            self.render()
+        widget = self._widget
+        trips = spec["trips"]
+        # Read the layers off a fresh build, not the widget: once displayed, it has emptied the queue they were in.
+        layers = (
+            self._deck_layers_of(
+                self._build_map_widget(with_controls=False, base_dir=".")
+            )
+            if trips
+            else []
+        )
+        rate = _playback_fps(trips, fps)
+        ranges = {t["layerId"]: _trip_time_range(layers, t["layerId"]) for t in trips}
+        frames = max(1, int(round(seconds * rate)))
+        camera_calls = (
+            _camera_easeto_calls(spec["camera"], rate, frames) if spec["camera"] else {}
+        )
+        for i in range(frames):
+            if trips and layers:
+                _advance_trips_frame(layers, trips, ranges, i, rate)
+                # Update the overlay render() added: add_deck_layers would stack another one every frame. Each
+                # frame is its own copy, because a widget not displayed yet queues the object, not its values.
+                widget.set_deck_layers([dict(layer) for layer in layers])
+            for options in camera_calls.get(i, []):
+                widget.add_call("easeTo", options)
+            time.sleep(1.0 / rate)
+        return self
 
     @staticmethod
     def _inline_offline_assets(html: str) -> str:

@@ -769,6 +769,11 @@ class WebMapBase:
         #: page: carried into ``MapOptions`` so the live widget and ``to_html`` both open tilted.
         self.pitch = pitch
         self.bearing = bearing
+        #: A scripted camera fly-through recorded by
+        #: :meth:`~digitalearth.web.builders.threed.ThreeDMixin.tour`, or ``None``. A side channel
+        #: of the figure (not the view) because a tour is a sequence, not one camera: the export embeds it so the
+        #: saved page plays it, and the live driver reads it to pump the widget. ``{"keyframes": [...], "loop": …}``.
+        self._camera_tour: dict | None = None
         self.crs = self._validate_display_crs(crs)
         self.height = height
         #: Whether an unplaceable layer raises (``True``) or is skipped with a warning (``False``).
@@ -3442,6 +3447,81 @@ class WebMapBase:
             options["bearing"] = float(self.bearing)
         return options
 
+    def _animation_spec(self) -> dict | None:
+        """Assemble the figure's animation: its `deck_trips` layers and its camera tour, or ``None``.
+
+        The one spec both playback paths read — the saved page embeds it and drives it with a
+        ``requestAnimationFrame`` clock, and the live widget's Python frame driver pumps it through the widget.
+        Each `deck_trips` layer contributes its id, loop/duration/fps and trail length (the page resolves a
+        ``None`` duration from the trajectories' own time span); the camera tour, when one was recorded by
+        :meth:`~digitalearth.web.builders.threed.ThreeDMixin.tour`, contributes its keyframes and loop flag.
+
+        Returns:
+            ``{"trips": [ {layerId, loop, duration, fps, trailLength}, … ], "camera": {keyframes, loop} | None}``,
+            or ``None`` when the map has neither an animated-trajectory layer nor a camera tour — the signal to
+            embed no animation at all.
+        """
+        trips: list[dict] = []
+        for layer_id in self.layer_ids:
+            layer = self.get_layer(layer_id)
+            if layer.kind != "deck_trips":
+                continue
+            props = dict(layer.symbology.props)
+            animation = dict(props.get("animation") or {})
+            template = dict(props.get("deck") or {})
+            trips.append(
+                {
+                    "layerId": layer_id,
+                    "loop": bool(animation.get("loop", True)),
+                    "duration": animation.get("duration"),
+                    "fps": animation.get("fps"),
+                    "trailLength": float(template.get("trailLength", 0.0)),
+                }
+            )
+        camera = None
+        if self._camera_tour is not None:
+            camera = {
+                "keyframes": [dict(frame) for frame in self._camera_tour["keyframes"]],
+                "loop": bool(self._camera_tour["loop"]),
+            }
+        if not trips and camera is None:
+            return None
+        return {"trips": trips, "camera": camera}
+
+    def _animated_html(
+        self,
+        widget: Any,
+        spec: dict,
+        *,
+        title: str,
+        height: int = 600,
+        container_id: str = "de-map-animated",
+    ) -> str:
+        """Render the standalone animated page for ``widget`` carrying this map's animation ``spec``.
+
+        Routes a saved single map through the tier's own ``de_maplibre.js`` runtime (via
+        :meth:`~digitalearth.web.output.htmldoc.HtmlDocument.animated`) rather than py-maplibregl's sealed
+        ``to_html``, because only our runtime hosts the ``requestAnimationFrame`` clock the trips/camera
+        animation needs. Used by both :meth:`save` and
+        :meth:`~digitalearth.web.output.export.ExportMixin.to_html` when :meth:`_animation_spec` is not ``None``.
+
+        Args:
+            widget: The built map widget, whose ``to_dict()`` state the page replays.
+            spec: The animation spec from :meth:`_animation_spec` (never ``None`` on this path).
+            title: The document ``<title>``.
+            height: The map height in CSS pixels.
+            container_id: The id for the map's ``<div>``; the inline-export fallback passes a per-map unique id
+                so several animated maps on one exported page do not collide (#642).
+
+        Returns:
+            The standalone HTML document as a string.
+        """
+        from digitalearth.web.output.htmldoc import HtmlDocument
+
+        return HtmlDocument.animated(
+            widget.to_dict(), spec, height=height, container_id=container_id
+        ).render(title=title)
+
     def _apply_layer(
         self,
         widget: Any,
@@ -3918,7 +3998,13 @@ class WebMapBase:
         # A tiled raster addresses its tiles relative to the page, so the build is told where the page lands —
         # a page saved into another directory than the one the pyramid was written in still points at it (#628).
         widget = self._build_map_widget(base_dir=str(out.parent))
-        html = widget.to_html(title=title, **kwargs)
+        # An animated map (a trips layer or a camera tour) is written through the tier's own runtime, which
+        # hosts the animation clock; a plain map keeps py-maplibregl's own to_html.
+        spec = self._animation_spec()
+        if spec is not None:
+            html = self._animated_html(widget, spec, title=title)
+        else:
+            html = widget.to_html(title=title, **kwargs)
         if offline:
             html = self._inline_offline_assets(html)
         out.write_text(html, encoding="utf-8")
@@ -4214,7 +4300,15 @@ class WebMapBase:
             ImportError: when the ``web`` extra is not installed (propagated from ``to_html``).
         """
         height = int(self.height) if self.height is not None else _DEFAULT_HEIGHT
+        unique = f"digitalearth-map-{uuid.uuid4().hex[:12]}"
+        # An animated map is a different page (the tier's own runtime, not pymaplibregl's), so it carries the
+        # height and the unique container id directly rather than through pymaplibregl's `style=` kwarg and the
+        # `pymaplibregl`-id rewrite — which a plain map still uses below.
+        spec = self._animation_spec()
+        if spec is not None:
+            widget = self._build_map_widget(base_dir=".")
+            return self._animated_html(
+                widget, spec, title=DEFAULT_TITLE, height=height, container_id=unique
+            )
         document = self.to_html(style=f"height:{height}px;")
-        return _with_unique_container(
-            document, f"digitalearth-map-{uuid.uuid4().hex[:12]}"
-        )
+        return _with_unique_container(document, unique)

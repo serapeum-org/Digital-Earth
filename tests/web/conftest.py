@@ -90,3 +90,23 @@ def warp_counter(monkeypatch) -> dict:
     monkeypatch.setattr(display, "reproject", counting)
     monkeypatch.setattr(web_base, "reproject", counting)
     return counted
+
+
+@pytest.fixture
+def trajectories():
+    """Return two trajectories in EPSG:4326, each with a per-vertex timestamp array.
+
+    Returns:
+        A GeoDataFrame of two three-vertex LineStrings and a `timestamps` column, for the `trips()` tests.
+    """
+    import geopandas as gpd
+    from shapely.geometry import LineString
+
+    return gpd.GeoDataFrame(
+        {"timestamps": [[0.0, 1.0, 2.0], [0.0, 3.0, 6.0]]},
+        geometry=[
+            LineString([(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)]),
+            LineString([(3.0, 3.0), (4.0, 4.0), (5.0, 5.0)]),
+        ],
+        crs=4326,
+    )

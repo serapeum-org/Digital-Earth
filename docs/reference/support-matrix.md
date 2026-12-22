@@ -58,6 +58,7 @@ only what their extra adds:
 | `deck_hexbin` | — | ✓ | — | — |
 | `deck_polygons` | — | ✓ | — | — |
 | `deck_scatter` | — | ✓ | — | — |
+| `deck_trips` | — | ✓ | — | — |
 | `extrusion` | — | ✓ | — | ✓ |
 | `filled_contours` | ✓ | ✓ | ✓ | — |
 | `flow` | ✓ | — | ✓ | — |

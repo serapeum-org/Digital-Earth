@@ -20,7 +20,7 @@ goes and the promise that the page decodes with the scheme it was written with.
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe
@@ -55,6 +55,51 @@ _DEFAULT_TERRAIN_TILES = (
 
 #: What marks a string as a tile-URL template rather than a path to a DEM — MapLibre's own zoom placeholder.
 _TILE_TEMPLATE_MARK = "{z}"
+
+#: How long (milliseconds) a `tour()` keyframe eases for when the caller names no `duration` — MapLibre's own
+#: `easeTo`/`flyTo` default, so an unspecified leg moves at the library's native pace.
+_DEFAULT_TOUR_DURATION_MS = 2000.0
+
+
+def _normalise_tour_keyframe(index: int, keyframe: Any) -> dict[str, Any]:
+    """Validate and normalise one `tour()` keyframe (see :meth:`ThreeDMixin._normalise_tour`).
+
+    Args:
+        index: The keyframe's position, named in any error so a mis-built tour points at the offending leg.
+        keyframe: The caller's keyframe — a mapping of camera fields plus an optional ``duration`` (ms).
+
+    Returns:
+        The normalised keyframe: camera fields as floats (``center`` as a two-float list) and a ``duration``
+        float defaulting to :data:`_DEFAULT_TOUR_DURATION_MS`.
+
+    Raises:
+        ValueError: when the keyframe is not a mapping, its ``center`` is not a ``[lon, lat]`` pair, or it sets
+            no camera field.
+    """
+    if not isinstance(keyframe, Mapping):
+        raise ValueError(
+            f"tour() keyframe {index} must be a mapping of camera fields; got {type(keyframe).__name__}"
+        )
+    frame: dict[str, Any] = {}
+    center = keyframe.get("center")
+    if center is not None:
+        pair = list(center)
+        if len(pair) != 2:
+            raise ValueError(
+                f"tour() keyframe {index} center must be a [lon, lat] pair; got {center!r}"
+            )
+        frame["center"] = [float(pair[0]), float(pair[1])]
+    for key in ("zoom", "pitch", "bearing"):
+        if keyframe.get(key) is not None:
+            frame[key] = float(keyframe[key])
+    if not frame:
+        raise ValueError(
+            f"tour() keyframe {index} sets no camera field — give at least one of "
+            "center / zoom / pitch / bearing"
+        )
+    frame["duration"] = float(keyframe.get("duration", _DEFAULT_TOUR_DURATION_MS))
+    return frame
+
 
 #: deck.gl RGBA (0-255) a building surface takes when the caller names no colour and the model carries no
 #: `surface_type` — a warm neutral, the web counterpart of the 3-D tier's untextured fill.
@@ -904,6 +949,81 @@ class ThreeDMixin(_MixinBase):
                 widget.add_call("setPitch", float(pitch))
             if bearing is not None:
                 widget.add_call("setBearing", float(bearing))
+
+        return self._queue(apply)
+
+    @staticmethod
+    def _normalise_tour(keyframes: Any) -> list[dict[str, Any]]:
+        """Validate and normalise a `tour()` keyframe sequence.
+
+        Each keyframe is a mapping of camera fields — any of ``center`` (a ``[lon, lat]`` pair), ``zoom``,
+        ``pitch``, ``bearing`` — plus an optional ``duration`` in milliseconds. A keyframe that sets no camera
+        field is a no-op leg and is refused, so a mis-built tour fails on the call rather than playing nothing.
+
+        Args:
+            keyframes: The caller's keyframe sequence.
+
+        Returns:
+            One normalised dict per keyframe — camera fields as floats (``center`` as a two-float list) and a
+            ``duration`` float, defaulting to :data:`_DEFAULT_TOUR_DURATION_MS`.
+
+        Raises:
+            ValueError: when the sequence is empty, a keyframe is not a mapping, a ``center`` is not a
+                ``[lon, lat]`` pair, or a keyframe sets no camera field.
+        """
+        frames = list(keyframes)
+        if not frames:
+            raise ValueError(
+                "tour() needs at least one keyframe; got an empty sequence"
+            )
+        return [
+            _normalise_tour_keyframe(i, keyframe) for i, keyframe in enumerate(frames)
+        ]
+
+    def tour(self, keyframes: Any, *, loop: bool = False) -> Self:
+        """Record a scripted camera fly-through the saved page and live widget play as a guided tour.
+
+        Each keyframe moves the camera to a view — any of `center` (`[lon, lat]`), `zoom`, `pitch`, `bearing` —
+        easing over its `duration` (milliseconds), so a sequence sweeps the map from one framing to the next:
+        an overview, a dive into a region, a tilt to reveal relief. The tour is recorded as a side channel of
+        the figure (it is a sequence, not one view), so the camera opens at the first keyframe immediately and
+        the legs play from there — driven by the export runtime in a saved page, and by `play()` in the live
+        widget.
+
+        Args:
+            keyframes: A sequence of keyframe mappings. Each sets one or more of `center` / `zoom` / `pitch` /
+                `bearing`, plus an optional `duration` in milliseconds (default
+                :data:`_DEFAULT_TOUR_DURATION_MS`).
+            loop: Whether the tour restarts from the first keyframe after the last.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            ValueError: when `keyframes` is empty, a keyframe is not a mapping, a `center` is not a `[lon, lat]`
+                pair, or a keyframe sets no camera field.
+
+        Examples:
+            - A tour records its keyframes and chains:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> frames = [{"center": (4.9, 52.4), "zoom": 6}, {"center": (5.1, 52.1), "zoom": 9}]
+                >>> WebMap().tour(frames)._camera_tour["keyframes"][0]["zoom"]
+                6.0
+
+                ```
+        """
+        normalised = self._normalise_tour(keyframes)
+        self._camera_tour = {"keyframes": normalised, "loop": bool(loop)}
+        first = normalised[0]
+        camera = {
+            key: first[key]
+            for key in ("center", "zoom", "pitch", "bearing")
+            if key in first
+        }
+
+        def apply(widget: Any) -> None:
+            widget.add_call("jumpTo", camera)
 
         return self._queue(apply)
 

@@ -166,6 +166,7 @@ DRAWN_KINDS: tuple[str, ...] = (
     "deck_polygons",
     "deck_arc",
     "deck_hexbin",
+    "deck_trips",
     "extrusion",
     # Semantic 3-D city-model surfaces as a deck.gl SimpleMeshLayer built from the mesh its builder recorded
     # (CM-6) — the web sibling of the 3-D tier's `buildings`.
@@ -699,6 +700,9 @@ def drawer_for(kind: str) -> Any:
         # array their builder's template addresses with `@@=` accessors (not GeoJSON like the pair above).
         "deck_arc": bigdata.draw_deck_arc,
         "deck_hexbin": bigdata.draw_deck_aggregate,
+        # Time-stamped trajectories as a deck.gl TripsLayer, rebuilt from a row array (one path + timestamps per
+        # line) the builder's template addresses with `@@=` accessors — animated by the page's currentTime clock.
+        "deck_trips": bigdata.draw_deck_trips,
         "extrusion": threed.draw_extruded_polygons,
         "buildings": threed.draw_buildings,
         # The four that used to queue their own closure and record nothing. Each draws through a route of
