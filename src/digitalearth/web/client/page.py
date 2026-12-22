@@ -11,7 +11,7 @@ from typing import Any
 
 __all__ = ["OWN_CALLS", "PageWriter"]
 
-#: The calls only the tier's own runtime answers, each a behaviour in ``de_behaviors.js``. py-maplibregl's page stops at
+#: The calls only the tier's own runtime answers, each a behaviour in `de_behaviors.js`. py-maplibregl's page stops at
 #: a call it does not know, so a map that records one of these is drawn by ours.
 OWN_CALLS = frozenset({"addCursorPosition", "highlightLayer"})
 
@@ -25,7 +25,7 @@ class PageWriter:
 
     Attributes:
         widget: The built map widget, whose recorded state the page replays.
-        animation: What the page plays by itself — trajectories, a camera tour — or ``None``.
+        animation: What the page plays by itself — trajectories, a camera tour — or `None`.
     """
 
     widget: Any
@@ -36,7 +36,7 @@ class PageWriter:
         """Whether the page is drawn by the tier's own script.
 
         Returns:
-            ``True`` when the map does something py-maplibregl's page cannot host.
+            `True` when the map does something py-maplibregl's page cannot host.
         """
         return self.animation is not None or any(
             call[0] in OWN_CALLS for call in self.widget.to_dict()["calls"]
@@ -54,11 +54,11 @@ class PageWriter:
 
         Args:
             title: The document's title.
-            height: The map's height in CSS pixels; ``None`` takes the page's own default.
+            height: The map's height in CSS pixels; `None` takes the page's own default.
             container_id: An id for the map's element. Several maps injected into one notebook page would otherwise
-                share one and draw over each other (#642). ``None`` keeps the usual id, which is right for a page of
+                share one and draw over each other (#642). `None` keeps the usual id, which is right for a page of
                 its own.
-            **kwargs: Options of py-maplibregl's page. ``style``, the CSS of the map's box, is the one it has, and holds
+            **kwargs: Options of py-maplibregl's page. `style`, the CSS of the map's box, is the one it has, and holds
                 whichever script draws the map.
 
         Returns:

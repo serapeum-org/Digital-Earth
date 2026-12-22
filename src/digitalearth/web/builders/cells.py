@@ -1,6 +1,6 @@
 """CellsMixin — data keyed by a grid cell, and columns standing on points, drawn by deck.gl.
 
-A discrete global grid gives every cell on the ground an id: ``8928308280fffff`` in H3, ``9q8yy`` in geohash. A table
+A discrete global grid gives every cell on the ground an id: `8928308280fffff` in H3, `9q8yy` in geohash. A table
 keyed by such ids needs no geometry, because the id is the place, so a page carries a short string per row where a
 polygon would take a ring of coordinates. deck.gl knows the shape of a cell in four systems; :data:`CELL_SYSTEMS` is
 the table of them.
@@ -150,7 +150,7 @@ def draw_deck_cells(_web_map: Any, data: Any, layer: LayerSpec) -> Any:
 
 
 def draw_deck_columns(web_map: Any, data: Any, layer: LayerSpec) -> Any:
-    """Build the deck.gl ``ColumnLayer`` a `columns` layer describes.
+    """Build the deck.gl `ColumnLayer` a `columns` layer describes.
 
     Args:
         web_map: The map being drawn, whose display CRS the points are placed in.
@@ -201,19 +201,19 @@ class CellsMixin(_MixinBase):
         and is not sent to the page; without one, frame the map yourself with `set_bounds` or a `center`.
 
         Args:
-            data: A table with a column of cell ids — a pyramids ``FeatureCollection``, a data frame, or a path or URL
+            data: A table with a column of cell ids — a pyramids `FeatureCollection`, a data frame, or a path or URL
                 to one.
-            column: The column holding the ids; ``None`` reads the one named after the system, which is what
+            column: The column holding the ids; `None` reads the one named after the system, which is what
                 pyramids' `h3_bin` writes.
-            system: The grid: ``"h3"``, ``"s2"``, ``"geohash"`` or ``"quadkey"``.
-            value: The column the cells are coloured by; ``None`` draws them in `color`.
-            scheme: A classification scheme for `value`; ``None`` is a continuous ramp.
+            system: The grid: `"h3"`, `"s2"`, `"geohash"` or `"quadkey"`.
+            value: The column the cells are coloured by; `None` draws them in `color`.
+            scheme: A classification scheme for `value`; `None` is a continuous ramp.
             k: Number of classes for a `scheme`.
             cmap: Matplotlib colormap for `value`.
             color: The one colour of cells drawn without a `value`.
-            opacity: Opacity in ``[0, 1]``.
+            opacity: Opacity in `[0, 1]`.
             height: A column that raises each cell, in metres; tilt the map to see it.
-            name: The layer id; ``None`` numbers it ``cells-1``, ``cells-2``, …
+            name: The layer id; `None` numbers it `cells-1`, `cells-2`, …
             visible: Whether the layer starts drawn.
 
         Returns:
@@ -294,16 +294,16 @@ class CellsMixin(_MixinBase):
         A bar chart on the map: tilt it with `view` to read the heights.
 
         Args:
-            features: A point ``FeatureCollection`` / GeoDataFrame, or a path or URL to one.
+            features: A point `FeatureCollection` / GeoDataFrame, or a path or URL to one.
             height: The column holding each height, in metres on the ground. Scale small values up first.
             radius: Each column's radius, in metres.
-            column: The column they are coloured by; ``None`` draws them in `color`.
-            scheme: A classification scheme for `column`; ``None`` is a continuous ramp.
+            column: The column they are coloured by; `None` draws them in `color`.
+            scheme: A classification scheme for `column`; `None` is a continuous ramp.
             k: Number of classes for a `scheme`.
             cmap: Matplotlib colormap for `column`.
             color: The one colour of columns drawn without a `column`.
-            opacity: Opacity in ``[0, 1]``.
-            name: The layer id; ``None`` numbers it ``columns-1``, ``columns-2``, …
+            opacity: Opacity in `[0, 1]`.
+            name: The layer id; `None` numbers it `columns-1`, `columns-2`, …
             visible: Whether the layer starts drawn.
 
         Returns:
@@ -313,6 +313,21 @@ class CellsMixin(_MixinBase):
             TypeError: when `features` is not a vector layer.
             KeyError: when `height` or `column` names no feature attribute.
             ValueError: when a geometry is not a point, or `radius` or `opacity` is not a finite number.
+
+        Examples:
+            - One bar per town, seen from the side:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> towns = gpd.GeoDataFrame(
+                ...     {"metres": [900.0, 350.0]}, geometry=[Point(4.90, 52.37), Point(5.12, 52.09)], crs=4326
+                ... )
+                >>> m = WebMap(pitch=50).columns(towns, "metres", radius=800, name="towns")
+                >>> m.layer_ids
+                ['towns']
+
+                ```
         """
         call = "WebMap.columns()"
         _require_layer_api()
@@ -368,12 +383,12 @@ class CellsMixin(_MixinBase):
             template: The deck.gl JSON so far.
             data: What the figure records as the source.
             frame: The opened table.
-            column: The colour's column, or ``None`` for `color`.
+            column: The colour's column, or `None` for `color`.
             scheme: The classification scheme.
             k: Its number of classes.
             cmap: The colormap.
             color: The colour without a `column`.
-            height: The height's column, or ``None``.
+            height: The height's column, or `None`.
             props: Further values the drawer reads.
             name: The caller's name for the layer.
             visible: Whether it starts drawn.

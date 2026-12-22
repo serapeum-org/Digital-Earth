@@ -1,7 +1,7 @@
 """Clicks, the live view, and reading a raster beneath a point.
 
 The browser reports by writing two traits of the widget, so a test stands in for it by setting them. `TestMapEvents`
-needs no engine; the rest ``importorskip`` maplibre.
+needs no engine; the rest `importorskip` maplibre.
 """
 
 import numpy as np

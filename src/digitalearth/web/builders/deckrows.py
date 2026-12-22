@@ -47,12 +47,12 @@ def row_colors(fill: Mapping[str, Any], values: Any) -> list[list[int]]:
     """Return each row's colour, read off the same classification the legend shows.
 
     Args:
-        fill: The classification: its ``kind``, its ``values`` — categories, class edges or ramp stops — and their
-            ``colors``.
+        fill: The classification: its `kind`, its `values` — categories, class edges or ramp stops — and their
+            `colors`.
         values: The column's values, one per row.
 
     Returns:
-        One ``[red, green, blue, alpha]`` per row, 0 to 255. A row without a value, or with a category the
+        One `[red, green, blue, alpha]` per row, 0 to 255. A row without a value, or with a category the
         classification does not hold, takes the colour every tier draws missing data in.
     """
     from matplotlib.colors import to_rgba_array
@@ -89,7 +89,7 @@ def row_numbers(values: Any) -> list[float | None]:
         values: The column's values.
 
     Returns:
-        One number per row, and ``None`` where there is none.
+        One number per row, and `None` where there is none.
     """
     return [None if is_null(value) else float(value) for value in values]
 
@@ -98,10 +98,10 @@ def with_hover_rows(deck_layer: dict, layer: LayerSpec, placed: Any) -> dict:
     """Return a deck.gl layer whose rows carry what its tooltip reads.
 
     A row holds only what the layer draws, because every attribute on it is sent once per feature. The columns a
-    tooltip shows are added when there is one, under ``properties``, where a GeoJSON row already keeps them.
+    tooltip shows are added when there is one, under `properties`, where a GeoJSON row already keeps them.
 
     Args:
-        deck_layer: The deck.gl JSON layer a drawer built, with its ``data``.
+        deck_layer: The deck.gl JSON layer a drawer built, with its `data`.
         layer: The layer's description.
         placed: The features the rows were built from, one per row and in the same order.
 
@@ -135,7 +135,7 @@ def deck_tooltip(layer: LayerSpec) -> str | None:
         layer: The layer's description.
 
     Returns:
-        The template, or ``None`` when the layer has no tooltip.
+        The template, or `None` when the layer has no tooltip.
     """
     props = layer.symbology.props
     if layer.kind in BINNED_DECK_KINDS and "hover" in (props.get("interactions") or {}):
@@ -160,7 +160,7 @@ def deck_drawn(layer: LayerSpec, template: Any, rows: Any, placed: Any = None) -
         layer: The layer's description.
         template: The deck.gl JSON the builder recorded: the class, the accessors and the constants.
         rows: The data the accessors read — a list of rows, or a GeoJSON collection.
-        placed: The features the rows were built from, one per row, for a tooltip to show their attributes. ``None``
+        placed: The features the rows were built from, one per row, for a tooltip to show their attributes. `None`
             for a layer whose cells are not the caller's features.
 
     Returns:

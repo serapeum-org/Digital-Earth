@@ -1,6 +1,6 @@
 """Grid cells drawn from their ids, columns on points, square bins, and arcs along a great circle.
 
-The whole file ``importorskip``s maplibre, so it SKIPs under ``-e dev`` and RUNs under ``-e web``.
+The whole file `importorskip`s maplibre, so it SKIPs under `-e dev` and RUNs under `-e web`.
 """
 
 import geopandas as gpd

@@ -335,7 +335,7 @@ class TestConstructionDefaults:
         assert m._needs_reproject(data) is expected
 
     def test_composition_includes_all_mixins(self):
-        """``WebMap`` composes the base plus every capability mixin."""
+        """`WebMap` composes the base plus every capability mixin."""
         from digitalearth.web.builders.bigdata import BigDataMixin
         from digitalearth.web.builders.cells import CellsMixin
         from digitalearth.web.builders.raster import RasterMixin

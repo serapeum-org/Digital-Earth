@@ -181,7 +181,7 @@ class LegendMixin(_MixinBase):
 
         See Also:
             legend: the key for a layer's colour.
-            digitalearth.web.builders.vector.VectorMixin.points: ``size_column=`` drives the size.
+            digitalearth.web.builders.vector.VectorMixin.points: `size_column=` drives the size.
         """
         _check_position(position)
         guide = Guide(show=bool(visible), title=title, anchor=position)

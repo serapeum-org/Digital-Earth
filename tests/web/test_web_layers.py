@@ -1751,10 +1751,10 @@ class TestACallersOwnLayer:
         assert m.layer_ids == ["custom-1"], m.layer_ids
 
     def test_a_callable_is_run_on_the_widget(self):
-        """An ``apply(widget)`` callable adds its own layers, and is never sent to the page itself.
+        """An `apply(widget)` callable adds its own layers, and is never sent to the page itself.
 
         Test scenario:
-            The function used to reach ``addLayer`` as if it were a layer, so writing the page failed with
+            The function used to reach `addLayer` as if it were a layer, so writing the page failed with
             "Object of type function is not JSON serializable".
         """
         from digitalearth.web import WebMap

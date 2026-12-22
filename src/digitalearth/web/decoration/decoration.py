@@ -1514,7 +1514,7 @@ class DecorationMixin(_MixinBase):
             popup: Column whose value becomes each marker's popup text, or ``None``.
 
         Returns:
-            One ``(lng, lat, text)`` per feature, the text HTML-escaped, captured at call time so the queued closure holds plain
+            One `(lng, lat, text)` per feature, the text HTML-escaped, captured at call time so the queued closure holds plain
             values rather than the frame.
 
         Raises:
@@ -2680,14 +2680,14 @@ class DecorationMixin(_MixinBase):
         return properties
 
     def _attribute_columns(self, layer_id: str) -> list[str] | None:
-        """Return the attribute columns one layer's features carry, or ``None`` when this map cannot know.
+        """Return the attribute columns one layer's features carry, or `None` when this map cannot know.
 
         Args:
             layer_id: The MapLibre layer id, which may be one a builder derived — a cluster's loose points.
 
         Returns:
             The column names in order, without the geometry. A cluster's bubbles carry only their count.
-            ``None`` for a layer whose data the browser reads itself, such as vector tiles, or that serves no
+            `None` for a layer whose data the browser reads itself, such as vector tiles, or that serves no
             features at all.
         """
         owner = self._owner_of(layer_id)
@@ -2717,13 +2717,13 @@ class DecorationMixin(_MixinBase):
         return [name for name in names if not name.startswith(SHOWN_PREFIX)]
 
     def _owner_of(self, layer_id: str) -> str | None:
-        """Return the described layer that draws ``layer_id``.
+        """Return the described layer that draws `layer_id`.
 
         Args:
             layer_id: A MapLibre layer id, which may be one a builder derived — a cluster's loose points.
 
         Returns:
-            The id of the description, or ``None`` when no drawn layer owns it.
+            The id of the description, or `None` when no drawn layer owns it.
         """
         drawn = self._renderer.drawn
         if layer_id in drawn:
@@ -2740,7 +2740,7 @@ class DecorationMixin(_MixinBase):
             layer_id: The layer to ask about.
 
         Returns:
-            ``True`` for the layer that carries a cluster's own id.
+            `True` for the layer that carries a cluster's own id.
         """
         tree = self._layer_tree
         return layer_id in tree.ids and tree.get(layer_id).kind == "clusters"
@@ -2754,10 +2754,10 @@ class DecorationMixin(_MixinBase):
             layer_id: The layer being bound.
             fields: What the caller named; empty means every attribute the layer carries.
             title: The column that heads the box.
-            caller: ``"popup()"`` or ``"tooltip()"``, for the messages.
+            caller: `"popup()"` or `"tooltip()"`, for the messages.
 
         Returns:
-            The details, or ``None`` for a hexagon layer, whose cells show their own count and value.
+            The details, or `None` for a hexagon layer, whose cells show their own count and value.
 
         Raises:
             ValueError: when the layer has no attributes to show, when they are unknown and none was named, or when
@@ -2816,7 +2816,7 @@ class DecorationMixin(_MixinBase):
 
         Args:
             layer_id: The layer that shows them.
-            slot: ``"click"`` or ``"hover"``.
+            slot: `"click"` or `"hover"`.
             details: What is shown.
         """
         owner = self._owner_of(layer_id)
@@ -2846,19 +2846,19 @@ class DecorationMixin(_MixinBase):
         Args:
             fields: What to display — a column name, a :class:`~digitalearth.web.decoration.details.DetailField` for
                 a label, a number format, a link or an image, or several of either. One plain column shows its bare
-                value; several show a labelled line each. ``None`` shows every attribute the layer carries. Values
+                value; several show a labelled line each. `None` shows every attribute the layer carries. Values
                 are escaped, so markup in the data is shown as text.
             layer: Which layer(s) to bind. A single id binds that layer; a **list of ids** binds each one,
                 so a map with several queryable layers is inspected in one call (``layer=map.layer_ids``
                 binds them all). ``None`` defaults to the most recently added data layer, as before.
-            title: The column whose value heads the box; ``None`` draws no heading.
+            title: The column whose value heads the box; `None` draws no heading.
 
         Returns:
             The same map instance, so builder calls chain.
 
         Raises:
             ValueError: when there is no layer to attach to (no ``layer`` and nothing drawn yet), or when
-                ``layer`` is an empty list, which names nothing to inspect. Also when ``fields`` is left out
+                `layer` is an empty list, which names nothing to inspect. Also when `fields` is left out
                 for a layer whose attributes this map cannot list, such as vector tiles, or that has none; when a
                 format is asked for on such a layer; and for a deck.gl layer, which answers a hover only.
             KeyError: when a named id — alone or in the list — is not a layer on this map, or when a formatted
@@ -2907,19 +2907,19 @@ class DecorationMixin(_MixinBase):
         Args:
             fields: What to display — a column name, a :class:`~digitalearth.web.decoration.details.DetailField` for
                 a label, a number format, a link or an image, or several of either. One plain column shows its bare
-                value; several show a labelled line each. ``None`` shows every attribute the layer carries. Values
+                value; several show a labelled line each. `None` shows every attribute the layer carries. Values
                 are escaped, so markup in the data is shown as text.
             layer: Which layer(s) to bind. A single id binds that layer; a **list of ids** binds each one
                 (``layer=map.layer_ids`` binds them all). ``None`` defaults to the most recently added data
                 layer, or to the topmost deck.gl layer on a map that draws nothing else to hover.
-            title: The column whose value heads the box; ``None`` draws no heading.
+            title: The column whose value heads the box; `None` draws no heading.
 
         Returns:
             The same map instance, so builder calls chain.
 
         Raises:
             ValueError: when there is no layer to attach to (no ``layer`` and nothing drawn yet), or when
-                ``layer`` is an empty list, which names nothing to inspect. Also when ``fields`` is left out
+                `layer` is an empty list, which names nothing to inspect. Also when `fields` is left out
                 for a layer whose attributes this map cannot list, such as vector tiles, or that has none; when a
                 format is asked for on such a layer; and when fields are named for a hexagon layer.
             KeyError: when a named id — alone or in the list — is not a layer on this map.
@@ -3024,7 +3024,7 @@ class DecorationMixin(_MixinBase):
             layer_id: The layer to ask about.
 
         Returns:
-            ``True`` when the layer is part of the page's deck.gl overlay.
+            `True` when the layer is part of the page's deck.gl overlay.
         """
         from digitalearth.web.render.renderer import DECK_ROUTE
 
@@ -3038,7 +3038,7 @@ class DecorationMixin(_MixinBase):
 
         Args:
             layer: ``None`` for the most recent data layer, one id, or a list of ids.
-            trigger: ``"click"`` or ``"hover"``. A deck.gl layer answers a hover only, so it can be the default of a
+            trigger: `"click"` or `"hover"`. A deck.gl layer answers a hover only, so it can be the default of a
                 tooltip — when the map draws nothing MapLibre could answer for — and never of a popup.
 
         Returns:
@@ -3082,7 +3082,7 @@ class DecorationMixin(_MixinBase):
         Args:
             layer_id: The layer this closure binds.
             add: The widget method to call — ``"add_popup"`` or ``"add_tooltip"``.
-            kwargs: The ``template`` kwargs that method takes.
+            kwargs: The `template` kwargs that method takes.
 
         Returns:
             The ``apply(widget)`` callable, tagged with its layer id for removal.

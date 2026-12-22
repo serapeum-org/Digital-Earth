@@ -1,6 +1,6 @@
 """The tier's own notebook widget: py-maplibregl records the calls, and our script draws them.
 
-py-maplibregl's `Map` is a good recorder: it turns ``add_layer`` and its siblings into plain calls, for a page or a
+py-maplibregl's `Map` is a good recorder: it turns `add_layer` and its siblings into plain calls, for a page or a
 kernel message alike. Its notebook script is a sealed bundle that never exposes the map, so nothing can be added beside
 it. `map_widget_class` keeps the recorder and replaces the script with the runtime the saved pages already use,
 which is why a map behaves the same in both.
@@ -82,8 +82,8 @@ def map_widget_class() -> Any:
     """Return the widget class every map is drawn on.
 
     A subclass of py-maplibregl's widget, so everything written against that one — its recorded calls, its reported
-    clicks and drawn shapes, ``to_html`` — works as before; only the script in the browser is ours. Built on the first
-    call, because it needs the ``web`` extra and importing the package must not.
+    clicks and drawn shapes, `to_html` — works as before; only the script in the browser is ours. Built on the first
+    call, because it needs the `web` extra and importing the package must not.
 
     Returns:
         The class.

@@ -299,8 +299,8 @@ class HtmlDocument:
         """Build the document for one map drawn by the tier's own runtime.
 
         The map is built into one container; once the style has loaded and the calls have replayed, the
-        runtime's ``DE.startAnimation`` drives the embedded ``animation``, when there is one: the
-        ``requestAnimationFrame`` trips clock (sweeping each ``deck_trips`` layer's ``currentTime``) and/or the camera tour (easing through its
+        runtime's `DE.startAnimation` drives the embedded `animation`, when there is one: the
+        `requestAnimationFrame` trips clock (sweeping each `deck_trips` layer's `currentTime`) and/or the camera tour (easing through its
         keyframes). Unlike the cross-map features (swipe / minimap / measure) the animation lives entirely in
         ``de_maplibre.js``, so this page needs no ``de_features.js``; deck.gl is loaded on demand when the map
         records a deck overlay, as for any page.
@@ -309,12 +309,12 @@ class HtmlDocument:
             main: The map's ``to_dict()`` state (``{mapOptions, calls}``).
             animation: The animation spec from
                 :meth:`~digitalearth.web.core.base.WebMapBase._animation_spec` —
-                ``{"trips": [...], "camera": {...} | None}`` — or ``None`` for a map that plays nothing.
+                `{"trips": [...], "camera": {...} | None}` — or `None` for a map that plays nothing.
             height: The map height in CSS pixels.
             container_id: The id of the map's own ``<div>`` (and the stem of its wrapper's id). Defaults to a
                 fixed id, which is fine for a standalone one-map page; the inline-export fallback passes a
                 per-map unique id so several maps on one exported page do not collide (#642).
-            style: CSS for the map's box, in place of ``height``, as py-maplibregl's page takes it.
+            style: CSS for the map's box, in place of `height`, as py-maplibregl's page takes it.
 
         Returns:
             The :class:`HtmlDocument` for the page.

@@ -21,10 +21,10 @@ def numeric_encoding(
     """Bind a numeric channel to a column, over the column's own span.
 
     Args:
-        channel: ``"size"`` or ``"width"``.
+        channel: `"size"` or `"width"`.
         column: The column that drives it.
         values: The column's values.
-        output_range: ``(smallest, largest)`` in pixels, for the lowest and the highest value.
+        output_range: `(smallest, largest)` in pixels, for the lowest and the highest value.
         caller: The public method, for the messages.
 
     Returns:
@@ -62,12 +62,12 @@ def numeric_expression(encoding: Encoding, *, missing: float) -> Any:
 
     Args:
         encoding: The channel. One driven by a field carries a numeric scale and an `output_range`.
-        missing: What a feature without a number is drawn at. MapLibre fails on arithmetic over ``null``, and would
+        missing: What a feature without a number is drawn at. MapLibre fails on arithmetic over `null`, and would
             drop the feature.
 
     Returns:
-        The constant itself, or a ``["case", ...]`` expression that agrees with `Encoding.resolve` for every value: a
-        ``step`` over the class edges of a classified scale, and an ``interpolate`` over the limits of any other. Both
+        The constant itself, or a `["case", ...]` expression that agrees with `Encoding.resolve` for every value: a
+        `step` over the class edges of a classified scale, and an `interpolate` over the limits of any other. Both
         hold a value outside the scale at the nearest end.
 
     Examples:

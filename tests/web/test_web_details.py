@@ -1,7 +1,7 @@
 """What a popup or tooltip shows: labels, formats, pictures and links, on MapLibre and deck.gl layers alike.
 
 `TestDetailField` and `TestFeatureDetails` are pure values and need no engine. The rest read what a map asks the widget
-for, so they ``importorskip`` maplibre.
+for, so they `importorskip` maplibre.
 """
 
 import datetime
@@ -119,7 +119,7 @@ class TestFeatureDetails:
         assert text.endswith(">Open</a>{{/properties.de:hover:0}}<br>"), text
 
     def test_a_dotted_column_is_served_under_a_name_mustache_can_read(self):
-        """Mustache reads ``a.b`` as a path, so the column would show nothing."""
+        """Mustache reads `a.b` as a path, so the column would show nothing."""
         details = FeatureDetails.of("a.b")
         assert details.template("click") == "{{ de:click:0 }}"
         assert details.shown_values({"a.b": [1]}, "click") == {"de:click:0": ["1"]}
@@ -257,7 +257,7 @@ class TestOnADeckLayer:
         assert "properties" not in layer["data"][0]
 
     def test_a_bare_tooltip_finds_the_deck_layer(self, shapes):
-        """A map holding only a GPU layer needs no ``layer=``."""
+        """A map holding only a GPU layer needs no `layer=`."""
         _, tooltips = self._overlay(
             WebMap().deck_scatter(shapes["points"], name="d").tooltip("name")
         )

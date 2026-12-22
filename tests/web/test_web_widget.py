@@ -3,7 +3,7 @@
 What the script does in a browser is checked by `test_web_export_smoke.py`, which stands in for a notebook. Here are the
 parts Python can see: how the module is put together, what it would load, and that the recorder still works as it did.
 
-The whole file ``importorskip``s maplibre, so it SKIPs under ``-e dev`` and RUNs under ``-e web``.
+The whole file `importorskip`s maplibre, so it SKIPs under `-e dev` and RUNs under `-e web`.
 """
 
 import json
@@ -20,7 +20,7 @@ from digitalearth.web.output import htmldoc  # noqa: E402
 
 
 def _node(script, *flags):
-    """Run ``script`` with node and return what it prints as JSON."""
+    """Run `script` with node and return what it prints as JSON."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")

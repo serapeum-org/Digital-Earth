@@ -1,10 +1,10 @@
 """Which fields a popup or tooltip shows, and that no data value reaches the page as markup.
 
 The widget inserts a raw value when it is given a property name, or nothing at all, and an escaped one when it is
-given a template. A value such as ``<img onerror=...>`` therefore ran its script in a saved page. Every binding goes
+given a template. A value such as `<img onerror=...>` therefore ran its script in a saved page. Every binding goes
 through a template now, so these tests read what the map asks the widget for.
 
-The whole file ``importorskip``s maplibre, so it SKIPs under ``-e dev`` and RUNs under ``-e web``.
+The whole file `importorskip`s maplibre, so it SKIPs under `-e dev` and RUNs under `-e web`.
 """
 
 import geopandas as gpd
@@ -86,7 +86,7 @@ class TestALayerWhoseColumnsAreUnknown:
 
     @pytest.fixture
     def tiles(self):
-        """Return a map drawing one vector tile layer named ``roads``."""
+        """Return a map drawing one vector tile layer named `roads`."""
         source = VectorTileSource(url="https://tiles.example.org/roads.json")
         return WebMap().vector_tiles(source, source_layer="roads", name="roads")
 

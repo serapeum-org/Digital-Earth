@@ -22,10 +22,10 @@ def view_from_state(state: Mapping[str, Any] | None) -> Viewport | None:
     """Read the view the browser reports as the value the rest of the package uses.
 
     Args:
-        state: The widget's ``view_state``: its center, zoom and bounds as MapLibre writes them.
+        state: The widget's `view_state`: its center, zoom and bounds as MapLibre writes them.
 
     Returns:
-        The view in EPSG:4326, or ``None`` when the map has not been on screen. The bounds are left out when they are
+        The view in EPSG:4326, or `None` when the map has not been on screen. The bounds are left out when they are
         not a rectangle on one world, which is what a map zoomed out past a full turn reports.
     """
     center = (state or {}).get("center")
@@ -124,7 +124,7 @@ class MapEvents:
         """Listen to one widget the map is drawn on.
 
         Args:
-            widget: The widget, whose ``clicked`` and ``view_state`` the browser writes.
+            widget: The widget, whose `clicked` and `view_state` the browser writes.
         """
         widget.observe(self._clicked, names="clicked")
         widget.observe(self._moved, names="view_state")

@@ -1,6 +1,6 @@
 """One place decides which script draws a saved page, and all three ways of writing one go through it.
 
-The whole file ``importorskip``s maplibre, so it SKIPs under ``-e dev`` and RUNs under ``-e web``.
+The whole file `importorskip`s maplibre, so it SKIPs under `-e dev` and RUNs under `-e web`.
 """
 
 import geopandas as gpd

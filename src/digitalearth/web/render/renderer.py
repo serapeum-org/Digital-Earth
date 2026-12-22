@@ -69,7 +69,7 @@ TERRAIN_ROUTE = "terrain"
 #: page (review H6).
 DECK_ROUTE = "deck"
 
-#: A drawing that is a caller's own ``apply(widget)`` function, handed to `WebMap.add_layer`. It is run on the
+#: A drawing that is a caller's own `apply(widget)` function, handed to `WebMap.add_layer`. It is run on the
 #: widget and wires its own sources and layers; the function itself never reaches the page.
 CALL_ROUTE = "call"
 
@@ -95,7 +95,7 @@ class DrawnLayer:
         images: Pixels the layers refer to by name — an arrowhead, a pattern's tile. The page is given them before
             the layers.
         route: How the widget takes this drawing. :data:`STYLE_ROUTE` — the default, and what every MapLibre
-            style layer answers with — means ``add_source`` then ``add_layer``. :data:`CALL_ROUTE`'s `layer` is a
+            style layer answers with — means `add_source` then `add_layer`. :data:`CALL_ROUTE`'s `layer` is a
             caller's function, which is run on the widget. The other two are the kinds
             MapLibre does not draw as style layers at all: :data:`TERRAIN_ROUTE` adds the DEM source and
             turns terrain on with ``set_terrain``, and :data:`DECK_ROUTE`'s `layer` is a deck.gl JSON layer
@@ -505,20 +505,27 @@ def _show(drawn: DrawnLayer, visible: bool) -> None:
             layer.layout = {**(layer.layout or {}), "visibility": value}
 
 
-def _limit_zooms(drawn: DrawnLayer, zooms: Any) -> None:
-    """Show every MapLibre layer one drawing holds only between two zoom levels.
+def zoom_limits(drawn: DrawnLayer, zooms: Any) -> list[tuple[str, float, float]]:
+    """Return the zoom levels every MapLibre layer of one drawing is shown between.
+
+    They are for the page to set, and are not written into the layers: a layer a caller handed to `add_layer` is theirs,
+    and py-maplibregl's own holds whole levels only.
 
     Args:
         drawn: What a drawer produced — its own layer and the extra layers the same description owns.
-        zooms: ``(lowest, highest)``, either of them ``None`` for an open end.
+        zooms: `(lowest, highest)`, either of them `None` to leave that end as the layer has it.
+
+    Returns:
+        `(layer id, lowest, highest)` for each layer.
     """
     lowest, highest = zooms
+    limits = []
     for layer in (drawn.layer, *drawn.extra_layers):
-        if isinstance(layer, dict):
-            limits = {"minzoom": lowest, "maxzoom": highest}
-            layer.update({k: v for k, v in limits.items() if v is not None})
-        elif hasattr(layer, "min_zoom"):
-            layer.min_zoom, layer.max_zoom = lowest, highest
+        spec = layer if isinstance(layer, dict) else layer.to_dict()
+        low = spec.get("minzoom", 0) if lowest is None else lowest
+        high = spec.get("maxzoom", 24) if highest is None else highest
+        limits.append((spec["id"], low, high))
+    return limits
 
 
 def _layout_of(layer: Any) -> Mapping[str, Any]:
@@ -992,9 +999,6 @@ class Renderer:
             # "Observations" row turned off — drew visible here while the static and 3-D tiers drew it
             # hidden. Three tiers, three answers to one question (review M4).
             _show(drawn, False)
-        zooms = layer.symbology.props.get("zooms")
-        if zooms is not None and drawn.route == STYLE_ROUTE:
-            _limit_zooms(drawn, zooms)
         self._drawn[layer_id] = drawn
         return drawn
 

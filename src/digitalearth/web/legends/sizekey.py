@@ -25,7 +25,7 @@ def size_channel(layer: Any) -> Encoding | None:
         layer: The layer's description.
 
     Returns:
-        The ``size`` or ``width`` encoding when a column drives it, else ``None``: one size for every feature has
+        The `size` or `width` encoding when a column drives it, else `None`: one size for every feature has
         nothing to explain.
     """
     for channel in _SIZE_CHANNELS:
@@ -69,7 +69,7 @@ def _mark(channel: str, size: float, box: float) -> str:
     """Draw one row's mark at the size it has on the map.
 
     Args:
-        channel: ``"size"`` for a circle, ``"width"`` for a stroke.
+        channel: `"size"` for a circle, `"width"` for a stroke.
         size: The circle's radius, or the stroke's width, in pixels.
         box: The side of the square every row's mark is centred in, so the labels line up.
 
@@ -91,7 +91,7 @@ def size_panel(encoding: Encoding) -> tuple[str, str]:
         encoding: The channel, with the guide that asked for the key.
 
     Returns:
-        The ``(content, position)`` pair a floating panel is made of.
+        The `(content, position)` pair a floating panel is made of.
 
     Raises:
         ValueError: when no column drives the channel, so there is nothing to grade.
@@ -121,7 +121,7 @@ def refresh_size_panel(web_map: Any) -> None:
     """Rebuild the map's size key from the topmost visible layer that asks for one.
 
     Args:
-        web_map: The map whose panel to rebuild. Its ``_panels["size_legend"]`` is written or removed.
+        web_map: The map whose panel to rebuild. Its `_panels["size_legend"]` is written or removed.
     """
     web_map._panels.pop("size_legend", None)
     for layer_id in reversed(sized_layer_ids(web_map)):

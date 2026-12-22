@@ -228,14 +228,14 @@ def _patch_maplibre_html_encoding() -> None:
 
 
 def _require_maplibre() -> tuple:
-    """Import and return ``(MapOptions, <the widget class>)``, raising an actionable error when absent.
+    """Import and return `(MapOptions, <the widget class>)`, raising an actionable error when absent.
 
     The single lazy-import choke point every engine-touching method calls first, so that
     ``import digitalearth.web`` itself never needs the optional ``web`` extra. Also silences ``maplibre``'s
     optional-``shiny`` warning and applies the UTF-8 HTML shim (:func:`_patch_maplibre_html_encoding`).
 
     Returns:
-        tuple: ``(maplibre.MapOptions, LiveMap)`` — the widget is the tier's own subclass of py-maplibregl's
+        tuple: `(maplibre.MapOptions, LiveMap)` — the widget is the tier's own subclass of py-maplibregl's
             (:func:`~digitalearth.web.client.widget.map_widget_class`).
 
     Raises:
@@ -2357,8 +2357,8 @@ class WebMapBase:
 
         Args:
             layer_id: The layer to limit.
-            lowest: The first zoom level that shows it; ``None`` leaves this end open.
-            highest: The zoom level it disappears at; ``None`` leaves this end open.
+            lowest: The first zoom level that shows it; `None` leaves this end open.
+            highest: The zoom level it disappears at; `None` leaves this end open.
 
         Returns:
             This map (chainable).
@@ -3673,6 +3673,12 @@ class WebMapBase:
                 return
             self._apply_drawn(widget, built, deck, anchor)
             described = self._layer_tree.get(layer.layer_id)
+            zooms = described.symbology.props.get("zooms")
+            if zooms is not None:
+                from digitalearth.web.render.renderer import zoom_limits
+
+                for limits in zoom_limits(built, zooms):
+                    widget.add_call("setLayerZoomRange", *limits)
             outline = described.symbology.props.get("highlight")
             if outline:
                 # Straight after the layer, so the outline lies over it and under whatever is drawn next.
@@ -3863,7 +3869,7 @@ class WebMapBase:
             deck: The deck.gl JSON layers of the page's overlay.
 
         Returns:
-            One template per layer id, or ``None`` when no layer shows anything on hover.
+            One template per layer id, or `None` when no layer shows anything on hover.
         """
         from digitalearth.web.builders.deckrows import deck_tooltip
 

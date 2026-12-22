@@ -33,7 +33,7 @@ class InteractionMixin(_MixinBase):
 
         Args:
             callback: Called with the longitude and latitude that were clicked. What it prints goes to the notebook's
-                log; to show something, write to an ``ipywidgets.Output``. An error in it is logged.
+                log; to show something, write to an `ipywidgets.Output`. An error in it is logged.
 
         Returns:
             The same map instance, so builder calls chain.
@@ -73,6 +73,15 @@ class InteractionMixin(_MixinBase):
         Raises:
             TypeError: when `callback` cannot be called.
 
+        Examples:
+            - Keep the last zoom level the viewer chose:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> zooms = []
+                >>> m = WebMap().on_view_change(lambda view: zooms.append(view.zoom))
+
+                ```
+
         See Also:
             current_view: asks for the view instead of waiting for it.
         """
@@ -90,6 +99,14 @@ class InteractionMixin(_MixinBase):
 
         Raises:
             ValueError: when the map was not calling it.
+
+        Examples:
+            - Listen for a while, then stop:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().on_click(print).forget_callback(print)
+
+                ```
         """
         if not self._events.unsubscribe(callback):
             raise ValueError(f"this map is not calling {callback!r}")
@@ -101,7 +118,7 @@ class InteractionMixin(_MixinBase):
         `viewport` is where the map was built to look. This is where it has been panned and zoomed to since.
 
         Returns:
-            The center, the zoom and, while the view is on one world, the bounds, in EPSG:4326. ``None`` until the map
+            The center, the zoom and, while the view is on one world, the bounds, in EPSG:4326. `None` until the map
             has been on screen in a notebook.
 
         Examples:
@@ -126,10 +143,10 @@ class InteractionMixin(_MixinBase):
         Args:
             lon: Longitude, in degrees.
             lat: Latitude, in degrees.
-            layer_id: The raster layer; ``None`` reads the topmost visible one.
+            layer_id: The raster layer; `None` reads the topmost visible one.
 
         Returns:
-            The value of the band the layer draws, or one value per band for a composite. ``None`` where the raster has
+            The value of the band the layer draws, or one value per band for a composite. `None` where the raster has
             no data, and outside it.
 
         Raises:
@@ -170,7 +187,7 @@ class InteractionMixin(_MixinBase):
         It works in a notebook and on a saved page. Nothing is shown while the cursor is off the map.
 
         Args:
-            position: Corner placement (``"top-right"``/``"top-left"``/``"bottom-right"``/``"bottom-left"``).
+            position: Corner placement (`"top-right"`/`"top-left"`/`"bottom-right"`/`"bottom-left"`).
             digits: Decimals of a degree. Four is about ten metres.
 
         Returns:
@@ -218,7 +235,7 @@ class InteractionMixin(_MixinBase):
 
         Args:
             layer_id: A layer of points, lines or polygons.
-            color: The outline's colour, as CSS writes it. ``None`` takes a highlight off again.
+            color: The outline's colour, as CSS writes it. `None` takes a highlight off again.
             width: The outline's width in pixels.
 
         Returns:
@@ -271,7 +288,7 @@ class InteractionMixin(_MixinBase):
             layer_id: The layer to ask about.
 
         Returns:
-            ``True`` for circles, lines and flat fills drawn from GeoJSON.
+            `True` for circles, lines and flat fills drawn from GeoJSON.
         """
         from digitalearth.web.render.renderer import STYLE_ROUTE
 
@@ -288,7 +305,7 @@ class InteractionMixin(_MixinBase):
         """Resolve the layer a value is read from.
 
         Args:
-            layer_id: The caller's choice, or ``None`` for the topmost visible raster.
+            layer_id: The caller's choice, or `None` for the topmost visible raster.
             call: The public method, for the messages.
 
         Returns:
@@ -327,11 +344,11 @@ class InteractionMixin(_MixinBase):
 
         Args:
             dataset: The pyramids dataset, in its own CRS.
-            position: ``(lon, lat)``.
+            position: `(lon, lat)`.
             bands: The bands, numbered from 1 as this package does.
 
         Returns:
-            One value per band, ``None`` where there is none.
+            One value per band, `None` where there is none.
         """
         import numpy as np
         import pandas as pd

@@ -1,7 +1,7 @@
 """What a map does by itself under the cursor: naming the position, and outlining a feature.
 
-The page's script is run with ``node`` against a stand-in map; `test_web_export_smoke.py` hovers a real one. The whole
-file ``importorskip``s maplibre, so it SKIPs under ``-e dev`` and RUNs under ``-e web``.
+The page's script is run with `node` against a stand-in map; `test_web_export_smoke.py` hovers a real one. The whole
+file `importorskip`s maplibre, so it SKIPs under `-e dev` and RUNs under `-e web`.
 """
 
 import json
@@ -45,7 +45,7 @@ def points():
 
 
 def _run(script):
-    """Run ``script`` after the stand-in and both of the page's scripts; return what it logged."""
+    """Run `script` after the stand-in and both of the page's scripts; return what it logged."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
@@ -158,7 +158,10 @@ class TestHighlight:
         if kind == "deck":
             web_map.deck_scatter(points, name="x")
         elif kind == "extruded":
-            web_map.extrusion(points.set_geometry(points.buffer(0.1)), height="v")
+            web_map.extrusion(
+                points.set_geometry(points.to_crs(3857).buffer(1e4).to_crs(4326)),
+                height="v",
+            )
         else:
             web_map.graticule(name="g").text(0, 0, "here", name="x")
         layer_id = web_map.layer_ids[-1]
@@ -225,7 +228,7 @@ class TestThePage:
 
 
 def _read(url):
-    """Return the text of a ``file://`` page."""
+    """Return the text of a `file://` page."""
     from urllib.request import urlopen
 
     with urlopen(url) as page:  # a file the test itself wrote

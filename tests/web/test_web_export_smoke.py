@@ -562,7 +562,7 @@ def _show_in_notebook(web_map, tmp_path, probe_js, before=""):
         before: As :func:`_notebook_page` takes it.
 
     Returns:
-        ``(page_errors, console_errors, probe)``.
+        `(page_errors, console_errors, probe)`.
     """
     path = tmp_path / "notebook.html"
     path.write_text(_notebook_page(web_map, before), encoding="utf-8")

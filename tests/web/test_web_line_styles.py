@@ -1,6 +1,6 @@
 """Dashed lines, arrowheads, pattern fills, and showing a layer over part of the zoom range.
 
-`TestImages` checks the pixels and needs no engine; the rest ``importorskip`` maplibre.
+`TestImages` checks the pixels and needs no engine; the rest `importorskip` maplibre.
 """
 
 import geopandas as gpd
@@ -174,18 +174,17 @@ class TestZoomRange:
     def test_every_layer_of_the_drawing_is_limited(self, roads):
         """An arrowhead without its line would be left on the page."""
         web_map = WebMap().lines(roads, arrows=True, name="r").zoom_range("r", 5, 12)
-        limits = [
-            (layer["minzoom"], layer["maxzoom"])
-            for layer, _ in _calls(web_map, "addLayer")
-        ]
-        assert limits == [(5, 12), (5, 12)]
+        ids = [layer["id"] for layer, _ in _calls(web_map, "addLayer")]
+        assert _calls(web_map, "setLayerZoomRange") == [(each, 5, 12) for each in ids]
+        assert len(ids) == 2
 
     @pytest.mark.parametrize(
         ("limits", "drawn"),
         [
-            ((5, None), (5, None)),
-            ((None, 12), (None, 12)),
-            ((None, None), (None, None)),
+            ((5, None), [("r", 5, 24)]),
+            ((None, 12), [("r", 0, 12)]),
+            ((5.5, 6.5), [("r", 5.5, 6.5)]),
+            ((None, None), []),
         ],
     )
     def test_an_end_left_out_is_open(self, roads, limits, drawn):
@@ -196,8 +195,7 @@ class TestZoomRange:
             .zoom_range("r", 1, 2)
             .zoom_range("r", *limits)
         )
-        ((layer, _),) = _calls(web_map, "addLayer")
-        assert (layer.get("minzoom"), layer.get("maxzoom")) == drawn
+        assert _calls(web_map, "setLayerZoomRange") == drawn
 
     def test_it_survives_a_restyle_and_a_figure(self, roads):
         """It is part of the description."""
@@ -207,8 +205,10 @@ class TestZoomRange:
             .zoom_range("r", 5)
             .restyle("r", line_width=3)
         )
-        ((layer, _),) = _calls(WebMap.from_figure(web_map.figure_spec), "addLayer")
-        assert (layer["minzoom"], layer["paint"]["line-width"]) == (5, 3)
+        again = WebMap.from_figure(web_map.figure_spec)
+        ((layer, _),) = _calls(again, "addLayer")
+        assert layer["paint"]["line-width"] == 3
+        assert _calls(again, "setLayerZoomRange") == [("r", 5, 24)]
 
     @pytest.mark.parametrize(
         "limits", [(12, 5), (5, 5), (-1, 5), (3, 25), ("a", 5), (float("nan"), 5)]
@@ -218,6 +218,22 @@ class TestZoomRange:
         web_map = WebMap().lines(roads, name="r")
         with pytest.raises(ValueError, match="zoom_range"):
             web_map.zoom_range("r", *limits)
+
+    @pytest.mark.parametrize("form", ["spec", "layer"])
+    def test_a_callers_own_layer_is_limited_and_not_changed(self, form):
+        """The object is theirs, and taking the range off leaves the limit they built it with."""
+        pytest.importorskip("maplibre", reason="the web tier needs the web environment")
+        from maplibre.layer import Layer
+
+        built = {"id": "own", "type": "background", "paint": {}, "minzoom": 2}
+        mine = (
+            built if form == "spec" else Layer(type="background", id="own", min_zoom=2)
+        )
+        web_map = WebMap().add_layer(mine, name="own").zoom_range("own", highest=9)
+        assert _calls(web_map, "setLayerZoomRange") == [("own", 2, 9)]
+        ((drawn, _),) = _calls(web_map.zoom_range("own"), "addLayer")
+        assert (drawn["minzoom"], drawn.get("maxzoom")) == (2, None)
+        assert _calls(web_map, "setLayerZoomRange") == []
 
     def test_an_unknown_layer_is_refused(self, roads):
         """By name, as every layer method does."""

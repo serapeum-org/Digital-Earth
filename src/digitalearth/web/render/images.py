@@ -26,7 +26,7 @@ class MapImage:
 
     Attributes:
         id: The name a layer refers to it by.
-        pixels: RGBA values, ``(height, width, 4)`` and ``uint8``.
+        pixels: RGBA values, `(height, width, 4)` and `uint8`.
         recolored: Whether the layer paints it in a colour of its own. Such an image holds a distance field in its
             alpha channel, not a picture.
     """
@@ -36,7 +36,7 @@ class MapImage:
     recolored: bool = False
 
     def call(self) -> tuple[str, dict[str, Any], dict[str, bool]]:
-        """Return the arguments of MapLibre's ``addImage``.
+        """Return the arguments of MapLibre's `addImage`.
 
         Returns:
             The name, the image as plain numbers, and its options.
@@ -52,7 +52,7 @@ def _distance_to_triangle(x: np.ndarray, y: np.ndarray, corners: Any) -> np.ndar
     Args:
         x: The pixels' x coordinates.
         y: The pixels' y coordinates.
-        corners: The three ``(x, y)`` corners, clockwise on screen.
+        corners: The three `(x, y)` corners, clockwise on screen.
 
     Returns:
         The distances, in pixels.

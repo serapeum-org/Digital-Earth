@@ -1004,15 +1004,15 @@ class VectorMixin(_MixinBase):
         """Resolve a size or a width: one number, or an expression over a column.
 
         Args:
-            channel: ``"size"`` or ``"width"``.
+            channel: `"size"` or `"width"`.
             gdf: The features, in the display CRS.
-            column: The column that drives the channel; ``None`` draws `constant`.
+            column: The column that drives the channel; `None` draws `constant`.
             output_range: The value drawn for the column's lowest and highest number, in pixels.
             constant: The one value every feature takes without a column.
             caller: The public method, for the messages.
 
         Returns:
-            ``(encoding, value)`` — the encoding to record, ``None`` for a constant, and what MapLibre paints with.
+            `(encoding, value)` — the encoding to record, `None` for a constant, and what MapLibre paints with.
 
         Raises:
             KeyError: when `column` names no feature attribute.
@@ -1266,7 +1266,7 @@ class VectorMixin(_MixinBase):
                 records no key at all, so an unstyled layer's description is exactly what it was.
             encodings: What drives each channel a column drives, by channel name; a `None` value stands for a
                 channel no column drives and is left out. The colour's is the one `_color_expr` built. Filed on
-                the symbology's ``color`` channel, it is where
+                the symbology's `color` channel, it is where
                 :meth:`~digitalearth.web.legends.legend.LegendMixin.legend` hangs its
                 :class:`~digitalearth.base.spec.encoding.Guide` — so the colour key belongs to the layer and
                 moves, hides and disappears with it. A flat colour, or no colour at all, files nothing,
@@ -1394,7 +1394,7 @@ class VectorMixin(_MixinBase):
 
         Raises:
             TypeError: when ``features`` is a raster rather than a vector layer.
-            KeyError: when ``column`` or ``size_column`` names no feature attribute — a MapLibre expression
+            KeyError: when `column` or `size_column` names no feature attribute — a MapLibre expression
                 reading a property that is not there colours nothing, with no error to explain
                 the blank layer — or when ``features`` is a URL with no resolver registered for
                 its scheme.
@@ -1545,7 +1545,7 @@ class VectorMixin(_MixinBase):
                 :meth:`~digitalearth.web.legends.legend.LegendMixin.size_legend`.
             width_range: The width of the lowest and of the highest value, in pixels.
             color: Fixed line colour used when ``column`` is ``None``.
-            dash: The lengths of the strokes and gaps, such as ``(4, 2)``, in multiples of the line's width. ``None``
+            dash: The lengths of the strokes and gaps, such as `(4, 2)`, in multiples of the line's width. `None`
                 draws a solid line.
             arrows: Repeat an arrowhead along each line, pointing the way its coordinates run, in the line's colour.
             opacity: Line opacity in ``[0, 1]``.
@@ -1557,7 +1557,7 @@ class VectorMixin(_MixinBase):
 
         Raises:
             TypeError: when ``features`` is a raster rather than a vector layer.
-            KeyError: when ``column`` or ``width_column`` names no feature attribute, or when ``features`` is a URL with no
+            KeyError: when `column` or `width_column` names no feature attribute, or when `features` is a URL with no
                 resolver registered for its scheme.
             ValueError: when ``width`` or ``opacity`` is not a finite number, refused at this call because
                 a figure holding NaN or infinity could not be written down.
@@ -1678,8 +1678,8 @@ class VectorMixin(_MixinBase):
             color: Fixed fill colour used when ``column`` is ``None``.
             opacity: Fill opacity in ``[0, 1]``.
             outline_color: Polygon outline colour.
-            pattern: Fill with ``"stripes"``, ``"cross"`` or ``"dots"`` in `color`, clear between the marks, so what
-                lies beneath stays readable. ``None`` fills the polygon.
+            pattern: Fill with `"stripes"`, `"cross"` or `"dots"` in `color`, clear between the marks, so what
+                lies beneath stays readable. `None` fills the polygon.
             big: Big-data routing — ``None`` (default) auto-routes to a GPU deck.gl layer above
                 ``big_data_threshold`` (logged); ``False`` forces per-feature fills; ``True`` forces deck.gl.
             big_data_threshold: Feature count above which this one call auto-routes to deck.gl. ``None``

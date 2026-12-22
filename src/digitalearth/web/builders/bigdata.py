@@ -244,7 +244,7 @@ def draw_deck_arc(web_map: Any, data: Any, layer: LayerSpec) -> Any:
 def draw_deck_aggregate(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Build the deck.gl layer a `hexbin` or `gridbin` layer describes.
 
-    The template carries the cell's size, the aggregation and the ``@@=position`` (and, when a weight column was
+    The template carries the cell's size, the aggregation and the `@@=position` (and, when a weight column was
     named, ``@@=<weight>``) accessors; this fills the ``data`` with one ``{"position": [lon, lat]}`` row per
     point — plus the weight value under its column name when one was named — read off the placed points.
 
@@ -891,21 +891,36 @@ class BigDataMixin(_MixinBase):
         name: str | None = None,
         visible: bool = True,
     ) -> Self:
-        """Bin points into squares on the GPU as a deck.gl ``GridLayer``.
+        """Bin points into squares on the GPU as a deck.gl `GridLayer`.
 
         :meth:`hexbin` with square cells, which line up with a raster or another gridded product.
 
         Args:
-            features: A point ``FeatureCollection`` / GeoDataFrame (or a path/URL to one).
+            features: A point `FeatureCollection` / GeoDataFrame (or a path/URL to one).
             cell_size: The side of a cell, in metres.
-            aggregate: How to combine a cell's weights — ``"count"`` / ``"sum"`` / ``"mean"`` / ``"max"`` /
-                ``"min"``.
-            weight: The column whose values are aggregated; ``None`` counts the points.
-            name: The layer id; ``None`` numbers it ``gridbin-1``, ``gridbin-2``, …
+            aggregate: How to combine a cell's weights — `"count"` / `"sum"` / `"mean"` / `"max"` /
+                `"min"`.
+            weight: The column whose values are aggregated; `None` counts the points.
+            name: The layer id; `None` numbers it `gridbin-1`, `gridbin-2`, …
             visible: Whether the layer starts drawn.
 
         Returns:
             This map (chainable).
+
+        Examples:
+            - Mean rainfall per 5 km square:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> gauges = gpd.GeoDataFrame(
+                ...     {"rain": [3.0, 5.0]}, geometry=[Point(4.90, 52.37), Point(4.91, 52.37)], crs=4326
+                ... )
+                >>> m = WebMap().gridbin(gauges, cell_size=5000, aggregate="mean", weight="rain")
+                >>> m.layer_ids
+                ['gridbin-1']
+
+                ```
         """
         return self._binned(
             features,
@@ -943,7 +958,7 @@ class BigDataMixin(_MixinBase):
             kind: The registered kind.
             cell: The deck.gl class and the size of its cells.
             aggregate: How to combine a cell's weights.
-            weight: The column aggregated, or ``None`` to count.
+            weight: The column aggregated, or `None` to count.
             name: The caller's name for the layer.
             visible: Whether it starts drawn.
 

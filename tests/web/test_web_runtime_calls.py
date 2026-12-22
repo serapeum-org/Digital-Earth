@@ -1,12 +1,12 @@
 """The page runtime answers every call the widget's own script answers.
 
 A map is recorded as a list of calls. py-maplibregl's script replays it in a notebook and in an ordinary saved page,
-and ``de_maplibre.js`` replays it in every other page. A few calls are not methods of a MapLibre map, so each script
+and `de_maplibre.js` replays it in every other page. A few calls are not methods of a MapLibre map, so each script
 needs a handler of its own for them. A call only upstream handled was therefore lost, or stopped the page, as soon as
 a map was animated: markers were refused, and a popup ignored its template.
 
-The handler table is run with ``node`` against stand-ins for the map and the engine, so no browser is needed. The
-whole file ``importorskip``s maplibre, so it SKIPs under ``-e dev`` and RUNs under ``-e web``.
+The handler table is run with `node` against stand-ins for the map and the engine, so no browser is needed. The
+whole file `importorskip`s maplibre, so it SKIPs under `-e dev` and RUNs under `-e web`.
 """
 
 import json
@@ -60,10 +60,10 @@ const map = {
 
 
 def _run(script):
-    """Run ``script`` after the stand-ins and the runtime, and return what it prints as JSON.
+    """Run `script` after the stand-ins and the runtime, and return what it prints as JSON.
 
     Args:
-        script: JavaScript that ends by calling ``done(value)``.
+        script: JavaScript that ends by calling `done(value)`.
 
     Returns:
         The decoded value.
@@ -81,10 +81,10 @@ def _run(script):
 
 
 def _replay(*calls, then=""):
-    """Replay ``calls`` on the stand-in map and return the log.
+    """Replay `calls` on the stand-in map and return the log.
 
     Args:
-        *calls: The recorded calls, as ``[name, args]``.
+        *calls: The recorded calls, as `[name, args]`.
         then: JavaScript run afterwards, such as firing a bound event.
 
     Returns:

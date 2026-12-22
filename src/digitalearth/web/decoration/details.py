@@ -35,7 +35,7 @@ DETAIL_KINDS: tuple[str, ...] = ("text", "number", "date", "image", "link")
 #: caller could name, and holds no dot, which mustache would read as a path.
 SHOWN_PREFIX = "de:"
 
-#: The only addresses a link or an image may open. A ``javascript:`` address in the data would run as script.
+#: The only addresses a link or an image may open. A `javascript:` address in the data would run as script.
 _SAFE_SCHEMES = frozenset({"http", "https"})
 
 
@@ -45,10 +45,10 @@ class DetailField:
 
     Attributes:
         name: The attribute column.
-        label: The heading beside the value; ``None`` uses the column's name.
-        kind: One of :data:`DETAIL_KINDS`. ``"image"`` shows the picture at the column's address, and ``"link"`` a
+        label: The heading beside the value; `None` uses the column's name.
+        kind: One of :data:`DETAIL_KINDS`. `"image"` shows the picture at the column's address, and `"link"` a
             link to it whose text is the label.
-        digits: Decimal places, for ``kind="number"``. ``None`` keeps the value's own.
+        digits: Decimal places, for `kind="number"`. `None` keeps the value's own.
         prefix: Text before the value, such as a currency sign.
         suffix: Text after the value, such as a unit.
 
@@ -133,7 +133,7 @@ class DetailField:
 
         Returns:
             The text, not yet escaped; empty for a missing value, and for a link or image whose address is not
-            ``http`` or ``https``.
+            `http` or `https`.
         """
         if is_null(value):
             return ""
@@ -172,7 +172,7 @@ class DetailField:
             value: A date, a timestamp, or text pandas reads as one.
 
         Returns:
-            ``2026-01-31``, or ``2026-01-31 14:30`` when the time is not midnight.
+            `2026-01-31`, or `2026-01-31 14:30` when the time is not midnight.
         """
         import pandas as pd
 
@@ -209,7 +209,7 @@ class FeatureDetails:
 
     Attributes:
         fields: The lines, at least one.
-        title: The column whose value heads the box, or ``None`` for no heading.
+        title: The column whose value heads the box, or `None` for no heading.
 
     Raises:
         ValueError: when there is nothing to show.
@@ -290,7 +290,7 @@ class FeatureDetails:
         """Return the property that holds each field's text.
 
         Args:
-            slot: Which binding this is — ``"click"`` or ``"hover"``. One column may be shown two ways on one layer.
+            slot: Which binding this is — `"click"` or `"hover"`. One column may be shown two ways on one layer.
 
         Returns:
             The field's own column when it is plain, and a property of ours otherwise.
@@ -307,8 +307,8 @@ class FeatureDetails:
         """Write the mustache template that shows these details.
 
         Args:
-            slot: ``"click"`` or ``"hover"``, as :meth:`shown_values` was given it.
-            prefix: Where the attributes sit in what the engine passes: empty for MapLibre, ``"properties."`` for a
+            slot: `"click"` or `"hover"`, as :meth:`shown_values` was given it.
+            prefix: Where the attributes sit in what the engine passes: empty for MapLibre, `"properties."` for a
                 deck.gl row.
 
         Returns:
@@ -337,7 +337,7 @@ class FeatureDetails:
         """The properties the template reads.
 
         Args:
-            slot: ``"click"`` or ``"hover"``.
+            slot: `"click"` or `"hover"`.
 
         Returns:
             Each property's name once: a column, or one of ours that holds a column's formatted text.
@@ -360,7 +360,7 @@ class FeatureDetails:
 
         Args:
             columns: The layer's attributes by column name — a data frame reads as one.
-            slot: ``"click"`` or ``"hover"``.
+            slot: `"click"` or `"hover"`.
 
         Returns:
             One list of texts per added property, a text per feature; empty when every field is plain.
@@ -375,7 +375,7 @@ class FeatureDetails:
         """Return the plain-dict form a figure stores.
 
         Returns:
-            ``fields``, each with only what differs from the default, and ``title`` when there is one.
+            `fields`, each with only what differs from the default, and `title` when there is one.
         """
         out: dict[str, Any] = {
             "fields": [
@@ -414,7 +414,7 @@ def recorded_details(layer: LayerSpec) -> dict[str, FeatureDetails]:
         layer: The layer's description.
 
     Returns:
-        ``{"click": ..., "hover": ...}`` with whichever were recorded; empty for most layers.
+        `{"click": ..., "hover": ...}` with whichever were recorded; empty for most layers.
     """
     held = layer.symbology.props.get("details") or {}
     return {slot: FeatureDetails.from_dict(details) for slot, details in held.items()}

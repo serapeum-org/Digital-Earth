@@ -1,7 +1,7 @@
 """Point size and line width driven by a column, and the key that explains them.
 
 `TestNumericExpression` compares the compiled MapLibre expression with `Encoding.resolve`, which is what the other tiers
-draw from, and needs no engine. The rest ``importorskip`` maplibre.
+draw from, and needs no engine. The rest `importorskip` maplibre.
 """
 
 import geopandas as gpd
@@ -20,7 +20,7 @@ def _evaluate(expression, value):
     """Work out the part of MapLibre's expression language `numeric_expression` writes.
 
     Args:
-        expression: The compiled ``["case", is-a-number, body, missing]``.
+        expression: The compiled `["case", is-a-number, body, missing]`.
         value: The feature's value.
 
     Returns:
@@ -164,6 +164,7 @@ class TestSizeByColumn:
             ({"size_column": "pop", "size_range": (9, 2)}, ValueError, "size_range="),
             ({"size_column": "pop", "size_range": (-1, 2)}, ValueError, "size_range="),
             ({"size_column": "pop", "size_range": 5}, ValueError, "size_range="),
+            ({"size_column": "pop", "big": True}, ValueError, "big=True"),
         ],
     )
     def test_a_size_that_cannot_be_drawn_is_refused(
@@ -199,7 +200,7 @@ class TestSizeLegend:
 
     @staticmethod
     def _panel(web_map):
-        """Return the size key's markup, or ``None``."""
+        """Return the size key's markup, or `None`."""
         held = web_map._panels.get("size_legend")
         return None if held is None else held[0]
 
