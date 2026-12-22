@@ -55,7 +55,7 @@ class Measurement:
                 f"{_length(abs(self.rise))} {way}",
                 f"{_length(self.slope_distance)} direct",
             ]
-        return ", ".join([*said, f"bearing {self.bearing:.0f}°"])
+        return ", ".join([*said, f"bearing {round(self.bearing) % 360}°"])
 
 
 def _length(metres: float) -> str:
@@ -64,4 +64,5 @@ def _length(metres: float) -> str:
     Args:
         metres: The length.
     """
-    return f"{metres / 1000:.4g} km" if metres >= 1000 else f"{metres:.3g} m"
+    near = float(f"{metres:.3g}")
+    return f"{metres / 1000:.4g} km" if near >= 1000 else f"{near:g} m"
