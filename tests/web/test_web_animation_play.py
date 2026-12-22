@@ -63,12 +63,37 @@ class TestFrameHelpers:
             ],
             "loop": False,
         }
-        schedule = _camera_easeto_calls(camera, 10.0)
+        schedule = _camera_easeto_calls(camera, 10.0, 100)
         assert schedule[0][0]["center"] == [1.0, 1.0]  # first leg at frame 0
         assert schedule[10][0]["center"] == [
             2.0,
             2.0,
         ]  # next leg after 1000ms = 10 frames
+        assert sorted(schedule) == [0, 10]  # not looping, so it stops there
+
+    def test_camera_schedule_repeats_a_looping_tour(self):
+        """A looping tour returns through keyframe 0 and starts over, as the saved page does.
+
+        Test scenario:
+            Legs of 1 s (to zoom 2) and 0.5 s (back to zoom 1) at 10 fps fill 35 frames.
+        """
+        keyframes = [
+            {"zoom": 1.0, "duration": 500.0},
+            {"zoom": 2.0, "duration": 1000.0},
+        ]
+        schedule = _camera_easeto_calls(
+            {"keyframes": keyframes, "loop": True}, 10.0, 35
+        )
+        zooms = {frame: legs[0]["zoom"] for frame, legs in schedule.items()}
+        assert zooms == {0: 2.0, 10: 1.0, 15: 2.0, 25: 1.0, 30: 2.0}
+
+    def test_camera_schedule_ends_for_a_looping_tour_of_no_length(self):
+        """Keyframes that all take no time play once, rather than repeating forever on one frame."""
+        keyframes = [{"zoom": 1.0, "duration": 0.0}, {"zoom": 2.0, "duration": 0.0}]
+        schedule = _camera_easeto_calls(
+            {"keyframes": keyframes, "loop": True}, 10.0, 35
+        )
+        assert [leg["zoom"] for leg in schedule[0]] == [2.0, 1.0]
 
     def test_advance_moves_only_the_trips_layer(self):
         """Another deck layer in the same overlay is left untouched while the trips layer advances."""

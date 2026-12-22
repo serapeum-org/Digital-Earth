@@ -18,10 +18,12 @@ The headline of the tier: turn any ``WebMap`` into a shareable artifact.
 these are hooks it calls, not overrides). urllib / browser libs are imported lazily.
 """
 
+import itertools
 import math
 import pathlib
 import re
 import tempfile
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.animation import DEFAULT_FPS
@@ -253,30 +255,39 @@ def _advance_trips_frame(
         _set_layer_current_time(layers, cfg["layerId"], current)
 
 
-def _camera_easeto_calls(camera: dict, fps: float) -> dict[int, list[dict]]:
+def _camera_easeto_calls(
+    camera: dict, fps: float, frames: int
+) -> dict[int, list[dict]]:
     """Schedule the camera tour's ``easeTo`` options by the frame index they should be pushed at.
 
     The map already opened at keyframe 0, so the tour eases from there to keyframe 1, 2, … Each leg is pushed
     when its start time (the sum of the earlier legs' durations) falls due, converted to a frame index at `fps`.
+    A looping tour then eases back to keyframe 0 and starts over until `frames` runs out, as the saved page does.
 
     Args:
         camera: The camera tour ``{"keyframes": [...], "loop": ...}``.
         fps: Frames per second being pushed.
+        frames: How many frames will be pushed; a looping tour is scheduled up to this many.
 
     Returns:
         A mapping of frame index to the list of ``easeTo`` option dicts to push at that frame.
     """
-    frames = camera.get("keyframes") or []
+    keyframes = camera.get("keyframes") or []
+    legs = [{"duration": 2000.0, **keyframe} for keyframe in keyframes[1:]]
+    due: Iterable[dict] = legs
+    if camera.get("loop"):
+        legs += [{"duration": 2000.0, **keyframe} for keyframe in keyframes[:1]]
+        # A tour that takes no time would repeat forever on one frame, so it plays once.
+        if any(leg["duration"] > 0 for leg in legs):
+            due = itertools.cycle(legs)
     schedule: dict[int, list[dict]] = {}
-    cumulative_ms = 0.0
-    for keyframe in frames[1:]:
-        index = int(round(cumulative_ms / 1000.0 * fps))
-        options: dict = {"duration": keyframe.get("duration", 2000.0)}
-        for field in ("center", "zoom", "pitch", "bearing"):
-            if keyframe.get(field) is not None:
-                options[field] = keyframe[field]
-        schedule.setdefault(index, []).append(options)
-        cumulative_ms += keyframe.get("duration", 2000.0)
+    elapsed_ms = 0.0
+    for leg in due:
+        index = int(round(elapsed_ms / 1000.0 * fps))
+        if index >= frames:
+            break
+        schedule.setdefault(index, []).append(dict(leg))
+        elapsed_ms += leg["duration"]
     return schedule
 
 
@@ -395,10 +406,10 @@ class ExportMixin(_MixinBase):
         trips = spec["trips"]
         rate = _playback_fps(trips, fps)
         ranges = {t["layerId"]: _trip_time_range(layers, t["layerId"]) for t in trips}
-        camera_calls = (
-            _camera_easeto_calls(spec["camera"], rate) if spec["camera"] else {}
-        )
         frames = max(1, int(round(seconds * rate)))
+        camera_calls = (
+            _camera_easeto_calls(spec["camera"], rate, frames) if spec["camera"] else {}
+        )
         for i in range(frames):
             if trips and layers:
                 _advance_trips_frame(layers, trips, ranges, i, rate)

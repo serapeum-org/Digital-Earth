@@ -986,9 +986,8 @@ class ThreeDMixin(_MixinBase):
         easing over its `duration` (milliseconds), so a sequence sweeps the map from one framing to the next:
         an overview, a dive into a region, a tilt to reveal relief. The tour is recorded as a side channel of
         the figure (it is a sequence, not one view), so the camera opens at the first keyframe immediately and
-        the legs play from there — driven by the export runtime in a saved page, and by a Python frame driver in
-        the live widget. The animation clock itself is wired in a later step; this records the tour and jumps to
-        its start.
+        the legs play from there — driven by the export runtime in a saved page, and by `play()` in the live
+        widget.
 
         Args:
             keyframes: A sequence of keyframe mappings. Each sets one or more of `center` / `zoom` / `pitch` /
