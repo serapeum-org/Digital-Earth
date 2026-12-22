@@ -2,7 +2,8 @@
 
 Owns ``dashboard`` / ``serve`` / ``save_app`` (DI.4) and the cross-tier / pane helpers that compose extra
 content beside the map: ``cross_tier_pane`` (a 3-D ``Scene3D``, DI.4c), ``deckgl_pane`` (the deck.gl layers
-of a ``WebMap``), ``matplotlib_pane`` (a static ``Map``), ``plotly_pane``, and the generic ``pane``; plus the dashboard controls ``indicator`` (KPI panes),
+of a ``WebMap``), ``matplotlib_pane`` (a static ``Map``), ``plotly_pane``, and the generic ``pane``; plus the
+dashboard controls ``indicator`` (KPI panes),
 ``perspective`` (a pivot over the attribute table), ``explorer`` (an hvPlot EDA GUI),
 ``reactive_frame`` (a widget-driven pandas pipeline), and ``notify`` /
 ``loading_indicator`` (notifications & loading state) — #683. The layer-control / attribute-table / URL-share
@@ -1067,9 +1068,9 @@ class DashboardMixin(_MixinBase):
         :meth:`~digitalearth.web.core.base.WebMapBase.to_deck_spec` returns: the map's deck.gl layers over its
         basemap, but not the layers MapLibre draws, which are named in a logged warning.
 
-        Panel can draw a CARTO basemap (``"dark"``, ``"light"``, ``"positron"``, ``"voyager"``), or any style URL
-        Mapbox serves when ``mapbox_api_key`` is given. Any other style is left out with a logged warning and the
-        layers are drawn on their own.
+        Panel can draw a CARTO basemap (``"dark"``, ``"light"``, ``"positron"``, ``"voyager"``). Any other style URL
+        needs a ``mapbox_api_key``, since Panel hands it to Mapbox GL. Without a key such a URL is left out with a
+        logged warning, as a style ``dict`` always is, and the layers are drawn on their own.
 
         Args:
             web_map: A ``digitalearth.web.WebMap``, or a deck.gl JSON spec as a ``dict``.
