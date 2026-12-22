@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING, Any, Self
 import numpy as np
 
 from digitalearth.base.crs import is_geographic
+from digitalearth.base.profile import Profile
 from digitalearth.base.spec import LayerSpec
 from digitalearth.base.spec._serial import crs_to_json
 from digitalearth.base.spec.bounds import same_crs
@@ -622,6 +623,29 @@ def _drop_actor(plotter: Any, attr: str) -> None:
         with suppress(Exception):
             plotter.remove_actor(actor, render=False)
         setattr(plotter, attr, None)
+
+
+def _profile_figure(profile: Profile) -> Any:
+    """Plot a profile through cleopatra.
+
+    Args:
+        profile: The values along a line.
+
+    Returns:
+        The matplotlib figure.
+    """
+    from cleopatra.glyphs.primitives.line_glyph import LineGlyph
+    from matplotlib.figure import Figure
+
+    # A figure of its own rather than pyplot's, which would keep every profile a viewer ever drew.
+    figure = Figure(figsize=(4, 2.4), layout="constrained")
+    axes = figure.add_subplot()
+    glyph = LineGlyph(profile.distance, profile.values, ax=axes, fig=figure)
+    glyph.line(ax=axes, color="#1f77b4")
+    axes.set_xlabel("distance (m)")
+    axes.set_title(profile.name)
+    axes.grid(alpha=0.3)
+    return figure
 
 
 def _drop_chart(plotter: Any) -> None:
@@ -2816,7 +2840,8 @@ class DecorationMixin(_MixinBase):
         re-applied on each plotter the scene is dressed with; ``chart(None)`` removes it.
 
         Args:
-            figure: A matplotlib ``Figure`` to embed. ``None`` (the default) removes the chart.
+            figure: A matplotlib ``Figure`` to embed, or a :class:`~digitalearth.base.profile.Profile` to plot.
+                ``None`` (the default) removes the chart.
             size: The chart's size as a fraction of the window, ``(width, height)``.
             loc: The chart's lower-left corner as a fraction of the window, ``(x, y)``.
 
@@ -2843,6 +2868,8 @@ class DecorationMixin(_MixinBase):
         if figure is None:
             self._decoration.pop("chart", None)
             return self
+        if isinstance(figure, Profile):
+            figure = _profile_figure(figure)
         self._decoration["chart"] = {"figure": figure, "size": size, "loc": loc}
         redraw_decoration(self)
         return self

@@ -10,6 +10,7 @@ import numpy as np
 
 from digitalearth.base.spec import Encoding, LayerSpec
 from digitalearth.three_d.builders.vector import (
+    FEATURE,
     VALUE,
     _classify_or_refuse,
     _color_encoding,
@@ -296,9 +297,10 @@ def draw_columns(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | N
     )
     mesh = stamped(_unit_column(sides), base, frames)
     props.setdefault("smooth_shading", False)
+    per_column = mesh.n_cells // len(base)
+    mesh.cell_data[FEATURE] = np.repeat(np.flatnonzero(standing), per_column)
     if scalars is None:
         return mesh, scene.plotter.add_mesh(mesh, scalars=None, **props)
-    per_column = mesh.n_cells // len(base)
     mesh.cell_data[VALUE] = np.repeat(np.asarray(scalars)[standing], per_column)
     assert isinstance(mesh, pv.PolyData)
     return mesh, scene.plotter.add_mesh(mesh, scalars=VALUE, **style, **props)

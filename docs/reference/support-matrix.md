@@ -239,7 +239,6 @@ omissions with no positive counterpart on any backend, so they appear only in th
 
 - **`fullscreen`** — the render window is resized by the window manager, not by a control in the scene
 - **`layer_switcher`** — layers are switched by id through the scene's own API rather than from a panel
-- **`measure`** — PyVista's own measurement widget is the tier's answer, and is not part of a figure
 - **`navigation`** — the render window pans, zooms and rotates with the mouse rather than with buttons
 - **`raster_renderer`** — a raster becomes a surface, a volume or a globe here — which one is the builder that
   was called, not a rendering choice on top of one

@@ -34,6 +34,8 @@ method below is listed on `Scene3D` itself whichever class defines it:
 | Colour keys             | `colorbar`, `legend`                            | `GuideMixin`      |
 | Camera motion           | `orbit`, `tour`, `record`, `jupyter`            | `AnimationMixin`  |
 | Camera over a place     | `look_at`                                       | `NavigationMixin` |
+| Measuring               | `measure`, `measure_angle`, `profile`           | `MeasureMixin`    |
+| Pointing and selecting  | `enable_hover`, `features_in`, `enable_picking` | `SelectionMixin`, `InteractionMixin` |
 | Live view               | `serve`, `dashboard`                            | `ServeMixin`      |
 | Layers, view and output | everything else                                 | `Scene3DBase`     |
 
@@ -97,6 +99,15 @@ its `figure_spec` taken — without a renderer, and `Scene3D.from_figure` draws 
         - look_at
         - record
         - jupyter
+        - measure
+        - measure_angle
+        - enable_measuring
+        - profile
+        - enable_profile
+        - enable_hover
+        - disable_hover
+        - features_in
+        - enable_picking
         - serve
         - dashboard
         - layer_ids

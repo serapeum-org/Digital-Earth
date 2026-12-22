@@ -26,6 +26,10 @@ verbs from mixins — exactly mirroring the 2-D ``Map(GeoLayerBase, RasterMixin,
 - :class:`~digitalearth.three_d.app.interaction.InteractionMixin` → :meth:`clip_plane` / :meth:`slice_planes` /
   :meth:`threshold` / :meth:`isovalue` / :meth:`slider` / :meth:`enable_picking` (live widgets and picking —
   below the description seam, so they return a handle rather than recording a layer).
+- :class:`~digitalearth.three_d.app.measuring.MeasureMixin` → :meth:`measure` / :meth:`profile` (metres of
+  ground, in code or with the pointer).
+- :class:`~digitalearth.three_d.app.selection.SelectionMixin` → :meth:`enable_hover` / :meth:`features_in` (what is
+  where in the window).
 - :class:`~digitalearth.three_d.app.serve.ServeMixin` → :meth:`serve` (a live, streaming trame view — the
   alternative to the frozen page :meth:`export_html` writes) / :meth:`dashboard` (the same view with controls for
   the scene's layers, exaggeration and time beside it).
@@ -40,6 +44,8 @@ by ``tests/test_no_competitor_imports.py``); all CRS/reproject work stays in pyr
 """
 
 from digitalearth.three_d.app.interaction import InteractionMixin
+from digitalearth.three_d.app.measuring import MeasureMixin
+from digitalearth.three_d.app.selection import SelectionMixin
 from digitalearth.three_d.app.serve import ServeMixin
 from digitalearth.three_d.builders.flat import FlatMixin
 from digitalearth.three_d.builders.globe import GlobeMixin
@@ -75,6 +81,8 @@ class Scene3D(
     DecorationMixin,
     GuideMixin,
     InteractionMixin,
+    MeasureMixin,
+    SelectionMixin,
     ServeMixin,
     AnimationMixin,
     NavigationMixin,

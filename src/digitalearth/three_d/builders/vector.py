@@ -955,6 +955,7 @@ def draw_extruded_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
                 if not interiors
                 else _extrude_polygon(exterior, interiors, h)
             )
+            prism.cell_data[FEATURE] = np.full(prism.n_cells, i)
             if scalars is not None:
                 prism.cell_data[VALUE] = np.full(prism.n_cells, scalars[i])
             prisms.append(prism)
@@ -1250,6 +1251,7 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> Any:
         for coords in _line_parts(geom):
             for part in placement.line(coords):
                 line = _polyline(part)
+                line.cell_data[FEATURE] = np.full(line.n_cells, i)
                 if scalars is not None:
                     line.cell_data[VALUE] = np.full(line.n_cells, scalars[i])
                 polylines.append(line)

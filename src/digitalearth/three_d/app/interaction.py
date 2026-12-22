@@ -29,6 +29,7 @@ _PICKERS: dict[str, str] = {
     "point": "enable_point_picking",
     "cell": "enable_cell_picking",
     "mesh": "enable_mesh_picking",
+    "rectangle": "enable_rectangle_picking",
 }
 
 
@@ -214,21 +215,28 @@ class InteractionMixin(_MixinBase):
 
         Args:
             callback: Called with what was picked (a point, a cell, or a mesh, by ``mode``). ``None`` uses
-                PyVista's default handler, which labels the pick on the scene.
-            mode: ``"point"``, ``"cell"`` or ``"mesh"`` — which gesture to enable.
+                PyVista's default handler, which labels the pick on the scene. For a rectangle it is called with the
+                features caught, by layer id, as
+                :meth:`~digitalearth.three_d.app.selection.SelectionMixin.features_in` returns them.
+            mode: ``"point"``, ``"cell"``, ``"mesh"`` or ``"rectangle"`` — which gesture to enable. A rectangle is
+                dragged after pressing R.
             **kwargs: Forwarded to the matching ``pyvista.Plotter.enable_*_picking``.
 
         Returns:
             Whatever the PyVista enabler returns.
 
         Raises:
-            ValueError: if ``mode`` is not one of ``"point"``, ``"cell"`` or ``"mesh"``.
+            ValueError: if ``mode`` is not one of these.
         """
         if mode not in _PICKERS:
             raise ValueError(
                 f"enable_picking() got mode={mode!r}; choose one of {sorted(_PICKERS)}"
             )
         enabler = getattr(self.plotter, _PICKERS[mode])
+        if mode == "rectangle" and callback is not None:
+            return enabler(
+                lambda drawn: callback(self.features_in(*drawn.viewport)), **kwargs
+            )
         return enabler(callback, **kwargs)
 
     def disable_picking(self) -> None:

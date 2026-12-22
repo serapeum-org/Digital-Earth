@@ -256,6 +256,15 @@ class Renderer3D:
                     return height * self.scene.vertical_exaggeration
         return 0.0
 
+    def source_of(self, layer_id: str) -> Any:
+        """Return the object a layer draws, or `None` when it draws from none.
+
+        Args:
+            layer_id: The layer.
+        """
+        figure = self.scene.figure_spec
+        return self._source_object(figure, figure.layers.get(layer_id))
+
     def accompany(self, layer: LayerSpec, actor: Any) -> None:
         """Record a second actor drawn for a layer, so it is hidden and removed with it.
 

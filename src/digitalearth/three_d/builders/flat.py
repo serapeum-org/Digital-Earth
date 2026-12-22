@@ -25,6 +25,7 @@ from digitalearth.three_d.builders.point_cloud import (
     _color_encoding as _point_encoding,
 )
 from digitalearth.three_d.builders.vector import (
+    FEATURE,
     VALUE,
     _cap_with_holes,
     _classify_or_refuse,
@@ -153,8 +154,8 @@ class FlatMixin(_MixinBase):
             k: Number of classes for a graduated ``scheme``.
             cmap: Colormap used when colouring by ``column``.
             opacity: Fill opacity; ``None`` leaves the engine default.
-            drape: `True` to lay the polygons on the last terrain or mesh added, or the id of the one to follow. They are
-                drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
+            drape: `True` to lay the polygons on the last terrain or mesh added, or the id of the one to follow.
+                They are drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
             offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
                 terrain or a globe, and none on a flat map.
             visible: Whether the layer is drawn when added.
@@ -214,8 +215,8 @@ class FlatMixin(_MixinBase):
             k: Number of classes for a graduated ``scheme``.
             cmap: Colormap for the classes.
             opacity: Fill opacity; ``None`` leaves the engine default.
-            drape: `True` to lay the polygons on the last terrain or mesh added, or the id of the one to follow. They are
-                drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
+            drape: `True` to lay the polygons on the last terrain or mesh added, or the id of the one to follow.
+                They are drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
             offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
                 terrain or a globe, and none on a flat map.
             visible: Whether the layer is drawn when added.
@@ -284,10 +285,12 @@ def draw_points(scene: Any, data: Any, layer: LayerSpec) -> Any:
         return None
     points = points[standing]
     values = None if values is None else np.asarray(values)[standing]
+    rows = np.flatnonzero(standing)
 
     import pyvista as pv
 
     cloud = pv.PolyData(points)
+    cloud.point_data[FEATURE] = rows
     extra = _only_when_given(opacity=opacity)
     extra["point_size"] = float(size)
     if values is not None:
@@ -305,6 +308,8 @@ def draw_points(scene: Any, data: Any, layer: LayerSpec) -> Any:
             cloud, scalars=SCALAR, **style, **extra, **props
         )
     cloud = reduce_points(cloud, scene.big_data_threshold, kind="points")
+    # Named as None, or PyVista would colour by the array that says which row each point is.
+    props.setdefault("scalars", None)
     return cloud, scene.plotter.add_points(cloud, cmap=cmap, **extra, **props)
 
 
@@ -358,6 +363,7 @@ def draw_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
     for i, geom in enumerate(geoms):
         for exterior, interiors in _polygon_parts(geom, world):
             cap = _cap_with_holes(exterior, interiors)
+            cap.cell_data[FEATURE] = np.full(cap.n_cells, i)
             if scalars is not None:
                 cap.cell_data[VALUE] = np.full(cap.n_cells, scalars[i])
             caps.append(cap)

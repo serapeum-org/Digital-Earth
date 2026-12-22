@@ -4,7 +4,6 @@
       "absent": [
         "fullscreen",
         "layer_switcher",
-        "measure",
         "navigation",
         "raster_renderer",
         "time_slider"

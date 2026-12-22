@@ -354,6 +354,8 @@ class TestComposedClassMro:
                     "DecorationMixin",
                     "GuideMixin",
                     "InteractionMixin",
+                    "MeasureMixin",
+                    "SelectionMixin",
                     "ServeMixin",
                     "AnimationMixin",
                     "NavigationMixin",
