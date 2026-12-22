@@ -1421,6 +1421,19 @@ class DashboardMixin(_MixinBase):
                 >>> pane = m.pane(kept.hvplot.scatter("x", "y"))
 
                 ```
+            - Map data arrives as its attribute columns, without the geometry:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> from pyramids.feature import FeatureCollection
+                >>> fc = FeatureCollection.read_file("tests/data/points.geojson")
+                >>> list(InteractiveMap().reactive_frame(fc).eval().columns)
+                ['fid']
+
+                ```
+
+        See Also:
+            explorer: The point-and-click counterpart.
+            pane: Embeds the finished pipeline in a dashboard.
         """
         _require_panel()  # hvplot ships with the same extra; reuse its actionable message
         import hvplot.pandas  # noqa: F401 — registers the DataFrame.interactive accessor
