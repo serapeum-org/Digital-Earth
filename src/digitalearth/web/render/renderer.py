@@ -50,7 +50,7 @@ from digitalearth.base.spec.style import asked_constants
 from digitalearth.web.capabilities import CAPABILITIES
 
 #: A drawing the widget takes as a MapLibre style layer: ``add_source``, then ``add_layer``. Every kind but
-#: the three below, which MapLibre does not draw as style layers at all.
+#: those below, which MapLibre does not draw as style layers at all.
 STYLE_ROUTE = "style"
 
 #: A drawing the widget takes by turning terrain on: the DEM source, then ``set_terrain``. MapLibre reads
@@ -67,6 +67,10 @@ TERRAIN_ROUTE = "terrain"
 #: every style layer whatever the description said, and a `move_layer` across the two changed nothing on the
 #: page (review H6).
 DECK_ROUTE = "deck"
+
+#: A drawing that is a caller's own ``apply(widget)`` function, handed to `WebMap.add_layer`. It is run on the
+#: widget and wires its own sources and layers; the function itself never reaches the page.
+CALL_ROUTE = "call"
 
 
 @dataclass(frozen=True)
@@ -88,7 +92,8 @@ class DrawnLayer:
         extra_layers: Further layers drawn from the same source and owned by the same description, such as
             a graticule's degree labels. They follow `layer` and are removed with it.
         route: How the widget takes this drawing. :data:`STYLE_ROUTE` — the default, and what every MapLibre
-            style layer answers with — means ``add_source`` then ``add_layer``. The other two are the kinds
+            style layer answers with — means ``add_source`` then ``add_layer``. :data:`CALL_ROUTE`'s `layer` is a
+            caller's function, which is run on the widget. The other two are the kinds
             MapLibre does not draw as style layers at all: :data:`TERRAIN_ROUTE` adds the DEM source and
             turns terrain on with ``set_terrain``, and :data:`DECK_ROUTE`'s `layer` is a deck.gl JSON layer
             that the page composes into its one deck overlay — interleaved, and carrying the style layer it

@@ -537,7 +537,7 @@ def draw_custom(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
             answer every other unplaceable layer on this tier gets, so one ``except`` clause covers them.
     """
     from digitalearth.base.custom import MissingObject, held_object
-    from digitalearth.web.render.renderer import DrawnLayer
+    from digitalearth.web.render.renderer import CALL_ROUTE, STYLE_ROUTE, DrawnLayer
 
     try:
         obj = held_object(
@@ -558,7 +558,8 @@ def draw_custom(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
         # name in every mode (#320).
         web_map._skipped(layer.id, str(error))
         return None
-    return DrawnLayer(source_id=None, source_spec=None, layer=obj)
+    route = CALL_ROUTE if callable(obj) else STYLE_ROUTE
+    return DrawnLayer(source_id=None, source_spec=None, layer=obj, route=route)
 
 
 def _new_renderer(web_map: Any) -> Any:
@@ -3643,8 +3644,16 @@ class WebMapBase:
             anchor: The style layer a deck-routed drawing draws beneath, or ``None`` for the top of the
                 stack. Read by the deck route alone: a style layer is placed by when it is added.
         """
-        from digitalearth.web.render.renderer import DECK_ROUTE, TERRAIN_ROUTE, shown
+        from digitalearth.web.render.renderer import (
+            CALL_ROUTE,
+            DECK_ROUTE,
+            TERRAIN_ROUTE,
+            shown,
+        )
 
+        if built.route == CALL_ROUTE:
+            built.layer(widget)
+            return
         if built.route == DECK_ROUTE:
             self._collect_deck(widget, [built.layer], deck, anchor)
             return

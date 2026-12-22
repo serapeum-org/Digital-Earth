@@ -1750,6 +1750,32 @@ class TestACallersOwnLayer:
         m = WebMap().add_layer(lambda widget: None)
         assert m.layer_ids == ["custom-1"], m.layer_ids
 
+    def test_a_callable_is_run_on_the_widget(self):
+        """An ``apply(widget)`` callable adds its own layers, and is never sent to the page itself.
+
+        Test scenario:
+            The function used to reach ``addLayer`` as if it were a layer, so writing the page failed with
+            "Object of type function is not JSON serializable".
+        """
+        from digitalearth.web import WebMap
+
+        def scatter(widget):
+            widget.add_deck_layers([{"@@type": "ScatterplotLayer", "id": "mine"}])
+
+        m = WebMap().add_layer(scatter, name="mine")
+        calls = m.render().to_dict()["calls"]
+        assert [name for name, _ in calls] == ["addDeckOverlay"], calls
+        assert '"id": "mine"' in m.to_html()
+
+    def test_a_removed_callable_is_not_run(self):
+        """`remove_layer` takes it off like any other layer."""
+        from digitalearth.web import WebMap
+
+        ran = []
+        m = WebMap().add_layer(ran.append, name="mine").remove_layer("mine")
+        m.render()
+        assert ran == [], ran
+
     def test_a_repeated_id_is_refused_rather_than_suffixed(self):
         """Two layers cannot share an id, and the object carries the one the page will use.
 
