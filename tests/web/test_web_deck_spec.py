@@ -119,3 +119,22 @@ class TestToDeckSpec:
         web_map._renderer._drawn.pop("pts")
         assert web_map.to_deck_spec()["layers"] == []
         assert warnings_logged == []
+
+    @pytest.mark.parametrize(
+        "builder", ["coastlines", "borders", "land", "ocean", "lakes"]
+    )
+    def test_reference_geography_is_named_in_the_warning(
+        self, builder, warnings_logged
+    ):
+        """Natural Earth layers are reported when shown, and not when hidden."""
+        getattr(WebMap(), builder)(visible=False).to_deck_spec()
+        assert warnings_logged == []
+        getattr(WebMap(), builder)().to_deck_spec()
+        assert len(warnings_logged) == 1
+        assert f"leaves out {builder}" in warnings_logged[0]
+
+    def test_markers_are_named_but_popups_are_not(self, points, warnings_logged):
+        """Markers are reported; a popup bound to a layer does not report it a second time."""
+        web_map = WebMap().points(points, name="styled").popup("v").markers(points)
+        web_map.to_deck_spec()
+        assert "leaves out styled, markers:" in warnings_logged[0]

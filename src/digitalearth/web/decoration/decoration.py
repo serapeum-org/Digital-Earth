@@ -1479,6 +1479,7 @@ class DecorationMixin(_MixinBase):
                     marker.popup = Popup(text=text)
                 widget.add_marker(marker)
 
+        apply._digitalearth_draws = "markers"  # type: ignore[attr-defined]
         return self._queue(apply)
 
     @staticmethod
@@ -1803,6 +1804,7 @@ class DecorationMixin(_MixinBase):
             )
 
         apply._digitalearth_layer_id = layer_id  # type: ignore[attr-defined]
+        apply._digitalearth_draws = layer_id if visible else None  # type: ignore[attr-defined]
         return self.add_reference(apply)
 
     def land(
@@ -2040,6 +2042,7 @@ class DecorationMixin(_MixinBase):
             )
 
         apply._digitalearth_layer_id = layer_id  # type: ignore[attr-defined]
+        apply._digitalearth_draws = layer_id if visible else None  # type: ignore[attr-defined]
         # The web fills join the *reference* band (over the basemap, under the data), not the `underlay`
         # band the 3-D/static/interactive `land`/`ocean`/`lakes` kinds use. That is deliberate and tier-
         # specific: an underlay here sits beneath the opaque basemap tiles, where the fill could never be

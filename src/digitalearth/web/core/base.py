@@ -3943,14 +3943,14 @@ class WebMapBase:
         For showing the map's deck.gl layers in another deck.gl host, such as the pane
         :meth:`~digitalearth.interactive.app.dashboard.DashboardMixin.deckgl_pane` puts in a dashboard.
 
-        Only deck.gl layers travel. MapLibre draws the others (``circle``, ``fill``, ``raster``, terrain, …) and a
-        deck.gl spec has nowhere to put them, so each visible one is named in a logged warning, and a map made only
-        of those gives an empty ``layers`` list. Controls, panels, a globe projection and animations stay behind
-        too: a ``trips`` layer is held at time 0, before its trails show.
+        Only deck.gl layers travel. MapLibre draws the others (points, fills, rasters, terrain, markers,
+        coastlines, …) and a deck.gl spec has nowhere to put them, so each visible one is named in a logged
+        warning, and a map made only of those gives an empty ``layers`` list. Controls, panels, popups, sky and
+        light, a globe projection and animations stay behind too, without a warning: a ``trips`` layer is held at time 0, before its trails show.
 
         Returns:
             A dict with three keys. ``initialViewState`` is the centre and zoom the map was given, or else a view
-            framing its data. ``layers`` holds the deck.gl layers, bottom first; the layer dicts are copies, while
+            framing its data in 600 by 400 pixels, so a smaller host may crop the edges. ``layers`` holds the deck.gl layers, bottom first; the layer dicts are copies, while
             their ``data`` is shared with the map. ``mapStyle`` is the basemap style, a URL or a style ``dict``.
 
         Examples:
@@ -3991,6 +3991,12 @@ class WebMapBase:
                     layers.append(dict(built.layer))
                 elif shown(built):
                     left_out.append(entry.layer_id)
+            else:
+                # Markers and reference geography queue a callable that says what it draws; a control, a popup
+                # binding or a camera setting says nothing, because it is no layer.
+                drawn = getattr(entry, "_digitalearth_draws", None)
+                if drawn is not None:
+                    left_out.append(drawn)
         if left_out:
             logger.warning(
                 f"to_deck_spec() leaves out {', '.join(left_out)}: MapLibre draws these, not deck.gl"
