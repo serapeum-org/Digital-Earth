@@ -46,6 +46,7 @@ BUILDERS = {
     "choropleth": lambda m, g: m.choropleth(g.assign(geometry=g.buffer(0.01)), "depth"),
     "labels": lambda m, g: m.labels(g, column="depth"),
     "hexbin": lambda m, g: m.hexbin(g),
+    "kde": lambda m, g: m.kde(g),
     "trimesh": lambda m, g: m.trimesh(g, value_column="depth"),
     "rasterize": lambda m, g: m.rasterize(g, dynamic=False),
 }
@@ -80,19 +81,21 @@ class TestPlainFramePlacement:
         assert wells.crs.to_epsg() == 4326
         assert type(wells) is gpd.GeoDataFrame
 
-    def test_a_frame_without_a_crs_is_drawn_as_given_and_says_so(self, wells):
+    @pytest.mark.parametrize("crs", [3857, "EPSG:3857"])
+    def test_a_frame_without_a_crs_is_drawn_as_given_and_says_so(self, wells, crs):
         """No CRS means display coordinates; the warning names the layer kind."""
         bare = wells.set_crs(None, allow_override=True)
         messages = []
         sink = logger.add(messages.append, level="WARNING")
         try:
-            element = InteractiveMap().points(bare).render()
+            element = InteractiveMap(crs=crs).points(bare).render()
         finally:
             logger.remove(sink)
         assert element.range(0) == (10.0, 11.0)
         assert len(messages) == 1
         assert "points" in messages[0]
-        assert "EPSG:3857" in messages[0]
+        assert "3857" in messages[0]
+        assert "EPSG:EPSG" not in messages[0]
 
 
 def _tools(interactive_map):
@@ -137,6 +140,23 @@ class TestCallersTools:
         tools = _tools(m)
         assert tools[0] == "tap"
         assert [type(tool) for tool in tools[1:]] == [HoverTool]
+
+    @pytest.mark.parametrize("kind", ["labels", "segments", "rectangles"])
+    def test_hover_keeps_them_on_layers_styled_directly(self, wells, kind):
+        """These builders apply their options without the shared styling step."""
+        boxes = gpd.pd.DataFrame({"a": [0.0], "b": [0.0], "c": [9.0], "d": [9.0]})
+        corners = {"x0": "a", "y0": "b", "x1": "c", "y1": "d"}
+        m = InteractiveMap()
+        if kind == "labels":
+            m.labels(wells, column="depth", tools=["tap"])
+        else:
+            getattr(m, kind)(boxes, **corners, tools=["tap"])
+        m.hover(tooltips=[("depth", "@depth")])
+        assert "tap" in _tools(m)
+
+    def test_one_tool_may_be_given_as_a_string(self, wells):
+        """`tools="tap"` means the one tool, not its letters."""
+        assert _tools(InteractiveMap().points(wells, tools="tap")) == ["hover", "tap"]
 
     def test_a_layer_with_tools_still_saves_to_png(self, wells, tmp_path):
         """The tools are Bokeh's, so the matplotlib route does not trip over them."""

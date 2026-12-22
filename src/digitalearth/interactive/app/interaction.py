@@ -80,8 +80,13 @@ class InteractionMixin(_MixinBase):
             )
         index = self._last_layer_index("hover") if layer is None else layer
         tool = HoverTool(tooltips=tooltips, formatters=formatters or {})
-        drawn_with = self.style_of(self.layers[index])["bokeh"].get("tools")
-        self.layers[index] = self.layers[index].opts(
+        element = self.layers[index]
+        # Read off the element, not off `style_of`: `labels`, `segments` and `rectangles` apply their options
+        # directly, so the map holds no record of the tools they were given.
+        drawn_with = hv.Store.lookup_options("bokeh", element, "plot").kwargs.get(
+            "tools"
+        )
+        self.layers[index] = element.opts(
             tools=joined_tools(drawn_with, [tool]), backend="bokeh"
         )
         return self

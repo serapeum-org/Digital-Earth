@@ -149,7 +149,7 @@ def joined_tools(default: Any, asked: Any) -> list:
 
     Args:
         default: The tools the builder gives every layer of its kind.
-        asked: The tools the caller passed, by name or as Bokeh tool objects.
+        asked: The tools the caller passed, by name or as Bokeh tool objects; a string is one tool.
 
     Returns:
         Both, without repeats, the builder's first. A hover tool of the caller's replaces the builder's,
@@ -171,7 +171,7 @@ def joined_tools(default: Any, asked: Any) -> list:
 
             ```
     """
-    asked = list(asked or ())
+    asked = [asked] if isinstance(asked, str) else list(asked or ())
     if any(_is_hover(tool) for tool in asked):
         default = [tool for tool in default or () if not _is_hover(tool)]
     return list(dict.fromkeys([*(default or ()), *asked]))
