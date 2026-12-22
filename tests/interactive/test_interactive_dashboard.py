@@ -294,6 +294,70 @@ class TestCrossTierPane:
         )
 
 
+class TestDeckglPane:
+    """``deckgl_pane`` — embed the web tier's deck.gl layers, from a map or a ready-made spec."""
+
+    STYLE = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
+
+    def test_builds_the_spec_from_a_web_map(self, m):
+        """Anything with ``to_deck_spec()`` is asked for its spec, and pane options are forwarded."""
+
+        class _FakeWebMap:
+            def to_deck_spec(self):
+                return {"initialViewState": {"zoom": 3}, "layers": [], "mapStyle": None}
+
+        pane = m.deckgl_pane(_FakeWebMap(), height=300)
+        assert isinstance(pane, pn.pane.DeckGL)
+        assert pane.height == 300
+        assert pane.object["initialViewState"] == {"zoom": 3}
+
+    def test_uneven_rows_reach_the_model_unchanged(self, m):
+        """Paths of different lengths, which Panel cannot put in columns, are sent as rows."""
+        rows = [{"path": [[0, 0], [1, 1]]}, {"path": [[0, 0], [1, 1], [2, 2]]}]
+        spec = {"layers": [{"@@type": "PathLayer", "id": "p", "data": rows}]}
+        model = m.deckgl_pane(spec).get_root()
+        assert list(model.layers[0]["data"]) == rows
+        assert model.data_sources == []
+        assert spec["layers"][0]["data"] is rows, "the caller's spec must not change"
+
+    @pytest.mark.parametrize(
+        ("style", "options", "kept"),
+        [
+            (STYLE, {}, True),
+            (None, {}, True),
+            ("mapbox://styles/mapbox/dark-v9", {"mapbox_api_key": "key"}, True),
+            ("https://tiles.openfreemap.org/styles/liberty", {}, False),
+            ({"version": 8, "sources": {}, "layers": []}, {}, False),
+        ],
+    )
+    def test_only_basemaps_panel_can_draw_are_kept(self, m, style, options, kept):
+        """A style Panel cannot draw is dropped with a warning, so the layers still show."""
+        from loguru import logger
+
+        messages = []
+        sink = logger.add(messages.append, level="WARNING")
+        try:
+            pane = m.deckgl_pane({"layers": [], "mapStyle": style}, **options)
+        finally:
+            logger.remove(sink)
+        assert pane.object["mapStyle"] == (style if kept else None)
+        assert len(messages) == (0 if kept else 1)
+
+    def test_a_spec_without_a_style_or_controller_gets_both(self, m):
+        """Panel's front end needs a ``mapStyle`` key, and the view should pan and zoom."""
+        assert m.deckgl_pane({}).object == {
+            "mapStyle": None,
+            "controller": True,
+            "layers": [],
+        }
+
+    def test_other_objects_are_refused(self, m):
+        """Something that is neither a web map nor a spec is refused, naming the web extra."""
+        other = object()
+        with pytest.raises(TypeError, match=r"digitalearth\[web\].*got object"):
+            m.deckgl_pane(other)
+
+
 class TestLayerControlAndTable:
     """DI.13 — layer manager, attribute table, URL share."""
 
