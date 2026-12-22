@@ -48,6 +48,7 @@ from digitalearth.base.spec import Encoding, FigureSpec, LayerSpec, Symbology
 from digitalearth.base.spec._serial import thawed_value
 from digitalearth.base.spec.style import asked_constants
 from digitalearth.web.capabilities import CAPABILITIES
+from digitalearth.web.render.images import MapImage
 
 #: A drawing the widget takes as a MapLibre style layer: ``add_source``, then ``add_layer``. Every kind but
 #: those below, which MapLibre does not draw as style layers at all.
@@ -91,6 +92,8 @@ class DrawnLayer:
             addresses.
         extra_layers: Further layers drawn from the same source and owned by the same description, such as
             a graticule's degree labels. They follow `layer` and are removed with it.
+        images: Pixels the layers refer to by name — an arrowhead, a pattern's tile. The page is given them before
+            the layers.
         route: How the widget takes this drawing. :data:`STYLE_ROUTE` — the default, and what every MapLibre
             style layer answers with — means ``add_source`` then ``add_layer``. :data:`CALL_ROUTE`'s `layer` is a
             caller's function, which is run on the widget. The other two are the kinds
@@ -128,6 +131,7 @@ class DrawnLayer:
     layer: Any
     extra_layers: tuple[Any, ...] = field(default=())
     route: str = STYLE_ROUTE
+    images: tuple[MapImage, ...] = field(default=())
 
 
 #: The layer kinds this tier draws **from its description**. Names only, so what is drawable can be asked —
@@ -255,6 +259,7 @@ DERIVED_SUFFIXES: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
         "graticule": ("-label",),
         "clusters": ("-count", "-unclustered"),
+        "lines": ("-arrows",),
     }
 )
 
@@ -495,6 +500,22 @@ def _show(drawn: DrawnLayer, visible: bool) -> None:
             layer["layout"] = {**(layer.get("layout") or {}), "visibility": value}
         elif layer is not None and hasattr(layer, "layout"):
             layer.layout = {**(layer.layout or {}), "visibility": value}
+
+
+def _limit_zooms(drawn: DrawnLayer, zooms: Any) -> None:
+    """Show every MapLibre layer one drawing holds only between two zoom levels.
+
+    Args:
+        drawn: What a drawer produced — its own layer and the extra layers the same description owns.
+        zooms: ``(lowest, highest)``, either of them ``None`` for an open end.
+    """
+    lowest, highest = zooms
+    for layer in (drawn.layer, *drawn.extra_layers):
+        if isinstance(layer, dict):
+            limits = {"minzoom": lowest, "maxzoom": highest}
+            layer.update({k: v for k, v in limits.items() if v is not None})
+        elif hasattr(layer, "min_zoom"):
+            layer.min_zoom, layer.max_zoom = lowest, highest
 
 
 def _layout_of(layer: Any) -> Mapping[str, Any]:
@@ -965,6 +986,9 @@ class Renderer:
             # "Observations" row turned off — drew visible here while the static and 3-D tiers drew it
             # hidden. Three tiers, three answers to one question (review M4).
             _show(drawn, False)
+        zooms = layer.symbology.props.get("zooms")
+        if zooms is not None and drawn.route == STYLE_ROUTE:
+            _limit_zooms(drawn, zooms)
         self._drawn[layer_id] = drawn
         return drawn
 

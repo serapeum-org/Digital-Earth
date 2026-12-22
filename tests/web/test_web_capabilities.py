@@ -171,7 +171,8 @@ DESCRIBED_AND_DRAWN = {
     "raster": lambda m: m.field(_dem()),
     "rgb": lambda m: m.rgb_composite(_dem(), bands=(1, 1, 1)),
     "points": lambda m: m.points(_points()),
-    "lines": lambda m: m.lines(_lines()),
+    # With arrowheads, so the drawer adds every layer the kind can own.
+    "lines": lambda m: m.lines(_lines(), arrows=True),
     "polygons": lambda m: m.polygons(_polygons()),
     "choropleth": lambda m: m.choropleth(_polygons(), column="value"),
     "labels": lambda m: m.labels(_points(), "label"),

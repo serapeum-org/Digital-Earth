@@ -38,6 +38,7 @@ from digitalearth.base.symbology import (
     DEFAULT_LABEL_TEXT_SIZE,
 )
 from digitalearth.web.core.base import _require_layer_api, as_finite, placed_features
+from digitalearth.web.render.images import MapImage, arrow_image, pattern_image
 from digitalearth.web.render.paint import numeric_encoding, numeric_expression
 
 
@@ -345,6 +346,9 @@ LINE_WIDTH = 2.0
 #: What `size_column=` and `width_column=` stretch a column over when the caller gives no range, in pixels.
 POINT_SIZE_RANGE = (3.0, 18.0)
 LINE_WIDTH_RANGE = (1.0, 8.0)
+#: How far apart arrowheads sit along a line, in pixels, and how large each is drawn.
+ARROW_SPACING = 90
+ARROW_SIZE = 0.6
 LINE_OPACITY = 1.0
 CONTOUR_WIDTH = 1.5
 CONTOUR_OPACITY = 1.0
@@ -359,6 +363,30 @@ if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at r
     from digitalearth.web.core.base import WebMapBase as _MixinBase
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
     _MixinBase = object
+
+
+def _dash_lengths(dash: Any) -> list[float]:
+    """Return a dash pattern as MapLibre takes it, refusing one that draws no dash.
+
+    Args:
+        dash: The lengths of the strokes and gaps, in multiples of the line's width.
+
+    Returns:
+        The lengths as plain numbers.
+
+    Raises:
+        ValueError: when there are fewer than two, when one is negative or not finite, or when all are zero.
+    """
+    try:
+        lengths = [float(length) for length in dash]
+    except (TypeError, ValueError):
+        lengths = []
+    valid = len(lengths) >= 2 and all(0 <= length < math.inf for length in lengths)
+    if not valid or not any(lengths):
+        raise ValueError(
+            f"WebMap.lines() needs dash= as the lengths of the strokes and gaps, such as (4, 2); got {dash!r}"
+        )
+    return lengths
 
 
 def draw_vector(web_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -386,7 +414,7 @@ def draw_vector(web_map: Any, data: Any, layer: LayerSpec) -> Any:
             places none of its geometry and the map is `strict` — both from :func:`placed_features`,
             which places the data when the drawer is handed nothing already placed.
     """
-    from digitalearth.web.render.renderer import DrawnLayer, required_props
+    from digitalearth.web.render.renderer import DrawnLayer, derived_ids, required_props
 
     layer_cls, _ = _require_layer_api()
     props = required_props(layer, "maplibre_type", "paint")
@@ -394,6 +422,42 @@ def draw_vector(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     if not layer.visible:
         spec_layout["visibility"] = "none"
     source_id = f"{layer.id}-src"
+    paint = dict(props["paint"])
+    # `Layer.filter`, `restyle` and a hidden group all act on the description, so a second layer drawn from it takes
+    # them as the first does.
+    condition = thawed_value(layer.filter)
+    images: tuple[MapImage, ...] = ()
+    extra_layers: tuple[Any, ...] = ()
+    if layer.symbology.props.get("pattern") is not None:
+        tile = pattern_image(
+            f"{layer.id}-pattern",
+            layer.symbology.props["pattern"],
+            paint.pop("fill-color"),
+        )
+        images, paint["fill-pattern"] = (tile,), tile.id
+    if layer.symbology.props.get("arrows"):
+        head = arrow_image(f"{layer.id}-arrow")
+        images = (head,)
+        extra_layers = (
+            layer_cls(
+                id=derived_ids(layer.kind, layer.id)[0],
+                type="symbol",
+                source=source_id,
+                layout={
+                    **spec_layout,
+                    "symbol-placement": "line",
+                    "symbol-spacing": ARROW_SPACING,
+                    "icon-image": head.id,
+                    "icon-size": ARROW_SIZE,
+                    "icon-allow-overlap": True,
+                },
+                paint={
+                    "icon-color": thawed_value(paint["line-color"]),
+                    "icon-opacity": paint["line-opacity"],
+                },
+                filter=condition,
+            ),
+        )
     return DrawnLayer(
         source_id=source_id,
         source_spec=placed_features(web_map, data, layer),
@@ -403,13 +467,15 @@ def draw_vector(web_map: Any, data: Any, layer: LayerSpec) -> Any:
                 "maplibre_type"
             ],  # MapLibre coerces the string back to its own enum
             source=source_id,
-            paint=dict(props["paint"]),
+            paint=paint,
             layout=spec_layout or None,
             # A `filter` recorded by `WebMap.filter` (WBT-1) is applied here, thawed from the nested tuples it
             # is stored as back to the JSON list MapLibre reads; `None` (no filter) thaws to `None` and
             # `Layer.to_dict()` drops it, so every feature draws.
-            filter=thawed_value(layer.filter),
+            filter=condition,
         ),
+        extra_layers=extra_layers,
+        images=images,
     )
 
 
@@ -1169,6 +1235,7 @@ class VectorMixin(_MixinBase):
         source: Any = None,
         asked: Sequence[str] = (),
         encodings: Mapping[str, Encoding | None] | None = None,
+        props: Mapping[str, Any] | None = None,
     ) -> Self:
         """Describe a GeoJSON source + a typed layer with `paint`, and record it as the last data layer.
 
@@ -1204,12 +1271,16 @@ class VectorMixin(_MixinBase):
                 :class:`~digitalearth.base.spec.encoding.Guide` — so the colour key belongs to the layer and
                 moves, hides and disappears with it. A flat colour, or no colour at all, files nothing,
                 which is what makes a key on an unclassified layer refusable.
+            props: Further values the drawer reads, such as an arrowhead or a pattern. `None` records none.
 
         Returns:
             The same map instance, so builder calls chain.
         """
         _require_layer_api()
-        layer_id = self._layer_id(prefix, name)
+        # The arrowheads are a layer of their own beside the line's, so their id is claimed with it. A plain line
+        # claims nothing more than its own.
+        derives = kind if (props or {}).get("arrows") else None
+        layer_id = self._layer_id(prefix, name, kind=derives)
         # `paint` and `layout` are MapLibre's own spelling, so they are held under a single prop rather
         # than spread across the symbology as if they were engine-neutral channels. `draw_vector` reads
         # them straight back; what makes this a description rather than a closure is that they are
@@ -1242,6 +1313,7 @@ class VectorMixin(_MixinBase):
                     "paint": dict(paint),
                     "layout": dict(layout) if layout else {},
                     **asked_record(asked),
+                    **(props or {}),
                 },
             ),
         )
@@ -1447,6 +1519,8 @@ class VectorMixin(_MixinBase):
         width_column: str | None = None,
         width_range: tuple[float, float] = LINE_WIDTH_RANGE,
         color: Maybe[str] = UNSET,
+        dash: Sequence[float] | None = None,
+        arrows: bool = False,
         opacity: Maybe[float] = UNSET,
         name: str | None = None,
         visible: bool = True,
@@ -1471,6 +1545,9 @@ class VectorMixin(_MixinBase):
                 :meth:`~digitalearth.web.legends.legend.LegendMixin.size_legend`.
             width_range: The width of the lowest and of the highest value, in pixels.
             color: Fixed line colour used when ``column`` is ``None``.
+            dash: The lengths of the strokes and gaps, such as ``(4, 2)``, in multiples of the line's width. ``None``
+                draws a solid line.
+            arrows: Repeat an arrowhead along each line, pointing the way its coordinates run, in the line's colour.
             opacity: Line opacity in ``[0, 1]``.
             name: What a layer switcher calls this layer; ``None`` uses its generated id.
             visible: Whether the layer starts visible, which is what a layer switcher toggles.
@@ -1549,17 +1626,21 @@ class VectorMixin(_MixinBase):
         width_encoding, drawn_width = self._numeric_channel(
             "width", gdf, width_column, width_range, width, "WebMap.lines()"
         )
+        paint = self._line_paint(drawn_width, opacity, colour)
+        if dash is not None:
+            paint["line-dasharray"] = _dash_lengths(dash)
         return self._vector_layer(
             gdf,
             "line",
             layer_types.LINE,
-            self._line_paint(drawn_width, opacity, colour),
+            paint,
             kind="lines",
             name=name,
             visible=visible,
             source=features,
             asked=ask.named,
             encodings={"color": color_encoding, "width": width_encoding},
+            props={"arrows": True} if arrows else None,
         )
 
     def polygons(
@@ -1573,6 +1654,7 @@ class VectorMixin(_MixinBase):
         color: Maybe[str] = UNSET,
         opacity: Maybe[float] = UNSET,
         outline_color: str = "#ffffff",
+        pattern: str | None = None,
         big: bool | None = None,
         big_data_threshold: int | None = None,
         name: str | None = None,
@@ -1596,6 +1678,8 @@ class VectorMixin(_MixinBase):
             color: Fixed fill colour used when ``column`` is ``None``.
             opacity: Fill opacity in ``[0, 1]``.
             outline_color: Polygon outline colour.
+            pattern: Fill with ``"stripes"``, ``"cross"`` or ``"dots"`` in `color`, clear between the marks, so what
+                lies beneath stays readable. ``None`` fills the polygon.
             big: Big-data routing — ``None`` (default) auto-routes to a GPU deck.gl layer above
                 ``big_data_threshold`` (logged); ``False`` forces per-feature fills; ``True`` forces deck.gl.
             big_data_threshold: Feature count above which this one call auto-routes to deck.gl. ``None``
@@ -1660,11 +1744,20 @@ class VectorMixin(_MixinBase):
             ask("fill-opacity", opacity, FILL_OPACITY), "opacity", "WebMap.polygons()"
         )
         gdf = self._display_gdf(features, method="polygons")
+        if pattern is not None:
+            if column is not None or big:
+                raise ValueError(
+                    "WebMap.polygons() draws pattern= in one colour with MapLibre, so it takes neither column= nor "
+                    "big=True"
+                )
+            # Drawn once here so an unknown name or colour is refused by this call, not when the page is built.
+            pattern_image("", pattern, VECTOR_COLOR if color is UNSET else str(color))
         # Auto-route to deck.gl only when no column styling would be lost; a forced big=True with a column
         # still routes but warns that the deck path drops the colouring (M1).
         if big or (
             big is None
             and column is None
+            and pattern is None
             and self._route_big(gdf, "polygons", threshold=big_data_threshold)
         ):
             if column is not None:
@@ -1699,6 +1792,7 @@ class VectorMixin(_MixinBase):
             source=features,
             asked=ask.named,
             encodings={"color": color_encoding},
+            props=None if pattern is None else {"pattern": pattern},
         )
 
     def choropleth(

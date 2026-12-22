@@ -29,7 +29,7 @@ def size_channel(layer: Any) -> Encoding | None:
         nothing to explain.
     """
     for channel in _SIZE_CHANNELS:
-        encoding = layer.symbology.encoding(channel)
+        encoding: Encoding | None = layer.symbology.encoding(channel)
         if (
             encoding is not None
             and encoding.scale is not None

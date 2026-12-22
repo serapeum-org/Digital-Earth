@@ -2336,6 +2336,68 @@ class WebMapBase:
         self._change(self._figure_with(self._layer_tree.replace(filtered)))
         return self
 
+    def zoom_range(
+        self,
+        layer_id: str,
+        lowest: float | None = None,
+        highest: float | None = None,
+    ) -> Self:
+        """Show a drawn layer only between two zoom levels, by id.
+
+        Detail that is noise on a wide view and useful close up — labels, small streams — stays out of the way until
+        the viewer zooms in.
+
+        Args:
+            layer_id: The layer to limit.
+            lowest: The first zoom level that shows it; ``None`` leaves this end open.
+            highest: The zoom level it disappears at; ``None`` leaves this end open.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            KeyError: if no layer has that id, naming the ids that do.
+            ValueError: if the levels are not between 0 and 24 with `lowest` below `highest`, or if the layer is not
+                one MapLibre draws — a deck.gl layer, terrain, or a caller's own function.
+
+        Examples:
+            - Points that appear from zoom 8, and never disappear again:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> m = WebMap().points(wells, name="wells").zoom_range("wells", 8)
+                >>> m.get_layer("wells").symbology.props["zooms"]
+                (8.0, None)
+
+                ```
+        """
+        from digitalearth.web.render.renderer import STYLE_ROUTE
+
+        self._require_layer(layer_id)
+        call = "WebMap.zoom_range()"
+        low = None if lowest is None else as_finite(lowest, "lowest", call)
+        high = None if highest is None else as_finite(highest, "highest", call)
+        start, end = 0.0 if low is None else low, 24.0 if high is None else high
+        if not 0 <= start < end <= 24:
+            raise ValueError(
+                f"{call} needs 0 <= lowest < highest <= 24; got lowest={lowest!r}, highest={highest!r}"
+            )
+        drawn = self._renderer.drawn.get(layer_id)
+        layer = self.get_layer(layer_id)
+        if drawn is not None and drawn.route != STYLE_ROUTE:
+            raise ValueError(
+                f"{call} cannot limit {layer_id!r}: a {layer.kind!r} layer is not drawn by MapLibre's own layers "
+                f"(deck.gl, terrain, or a caller's function), which are the only ones with a zoom range"
+            )
+        zooms = None if low is None and high is None else (low, high)
+        limited = replace_fields(
+            layer, symbology=layer.symbology.with_props(zooms=zooms)
+        )
+        self._change(self._figure_with(self._layer_tree.replace(limited)))
+        return self
+
     def set_data(self, layer_id: str, data: Any) -> Self:
         """Replace the data a drawn layer reads, by id (WBT-1).
 
@@ -3669,6 +3731,8 @@ class WebMapBase:
             if shown(built):
                 widget.set_terrain(built.layer["source"], built.layer["exaggeration"])
             return
+        for image in built.images:
+            widget.add_call("addImage", *image.call())
         widget.add_layer(built.layer)
         for extra in built.extra_layers:
             widget.add_layer(extra)
