@@ -13718,11 +13718,11 @@ runtime).</p>
 <a id="__codelineno-0-348" name="__codelineno-0-348"></a><span class="sd">    buttons changes only what it names.</span>
 <a id="__codelineno-0-349" name="__codelineno-0-349"></a>
 <a id="__codelineno-0-350" name="__codelineno-0-350"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-351" name="__codelineno-0-351"></a><span class="sd">        mode: Where rendering happens — ``&quot;client&quot;`` (geometry streams to the browser, no server GPU</span>
-<a id="__codelineno-0-352" name="__codelineno-0-352"></a><span class="sd">            needed), ``&quot;server&quot;`` (the server renders and streams images) or ``&quot;trame&quot;`` (switchable at</span>
+<a id="__codelineno-0-351" name="__codelineno-0-351"></a><span class="sd">        mode: Where rendering happens — `&quot;client&quot;` (geometry streams to the browser, no server GPU</span>
+<a id="__codelineno-0-352" name="__codelineno-0-352"></a><span class="sd">            needed), `&quot;server&quot;` (the server renders and streams images) or `&quot;trame&quot;` (switchable at</span>
 <a id="__codelineno-0-353" name="__codelineno-0-353"></a><span class="sd">            runtime).</span>
-<a id="__codelineno-0-354" name="__codelineno-0-354"></a><span class="sd">        **kwargs: Forwarded to :func:`pyvista.trame.jupyter.show_trame` (``name``, ``server``,</span>
-<a id="__codelineno-0-355" name="__codelineno-0-355"></a><span class="sd">            ``collapse_menu`` …).</span>
+<a id="__codelineno-0-354" name="__codelineno-0-354"></a><span class="sd">        **kwargs: Forwarded to :func:`pyvista.trame.jupyter.show_trame` (`name`, `server`,</span>
+<a id="__codelineno-0-355" name="__codelineno-0-355"></a><span class="sd">            `collapse_menu` …).</span>
 <a id="__codelineno-0-356" name="__codelineno-0-356"></a>
 <a id="__codelineno-0-357" name="__codelineno-0-357"></a><span class="sd">    Returns:</span>
 <a id="__codelineno-0-358" name="__codelineno-0-358"></a><span class="sd">        The trame view handle PyVista returns — a widget to display in a notebook, or a handle whose</span>
@@ -14096,28 +14096,28 @@ digitalearth.three_d.temporal.animation.AnimationMixin.record: Writes the same f
 <a id="__codelineno-0-414" name="__codelineno-0-414"></a><span class="sd">    Args:</span>
 <a id="__codelineno-0-415" name="__codelineno-0-415"></a><span class="sd">        controls: What to put on the panel, in order:</span>
 <a id="__codelineno-0-416" name="__codelineno-0-416"></a>
-<a id="__codelineno-0-417" name="__codelineno-0-417"></a><span class="sd">            - ``&quot;layers&quot;`` — a checkbox per layer the scene holds when the page opens.</span>
-<a id="__codelineno-0-418" name="__codelineno-0-418"></a><span class="sd">            - ``&quot;exaggeration&quot;`` — a slider for</span>
+<a id="__codelineno-0-417" name="__codelineno-0-417"></a><span class="sd">            - `&quot;layers&quot;` — a checkbox per layer the scene holds when the page opens.</span>
+<a id="__codelineno-0-418" name="__codelineno-0-418"></a><span class="sd">            - `&quot;exaggeration&quot;` — a slider for</span>
 <a id="__codelineno-0-419" name="__codelineno-0-419"></a><span class="sd">              :attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`, from a tenth of its</span>
 <a id="__codelineno-0-420" name="__codelineno-0-420"></a><span class="sd">              value when the page opens to ten times it. The viewer keeps their zoom, and the view rises with</span>
-<a id="__codelineno-0-421" name="__codelineno-0-421"></a><span class="sd">              the ground they are looking at, except where the browser renders (``&quot;client&quot;``): it owns the</span>
+<a id="__codelineno-0-421" name="__codelineno-0-421"></a><span class="sd">              the ground they are looking at, except where the browser renders (`&quot;client&quot;`): it owns the</span>
 <a id="__codelineno-0-422" name="__codelineno-0-422"></a><span class="sd">              camera there, so the ground moves in the view instead.</span>
-<a id="__codelineno-0-423" name="__codelineno-0-423"></a><span class="sd">            - ``&quot;time&quot;`` — a slider over `frames`.</span>
+<a id="__codelineno-0-423" name="__codelineno-0-423"></a><span class="sd">            - `&quot;time&quot;` — a slider over `frames`.</span>
 <a id="__codelineno-0-424" name="__codelineno-0-424"></a><span class="sd">        frames: The states the time slider steps through, usually the slices of a time stack. The first is</span>
 <a id="__codelineno-0-425" name="__codelineno-0-425"></a><span class="sd">            drawn when the page opens.</span>
-<a id="__codelineno-0-426" name="__codelineno-0-426"></a><span class="sd">        update: Draws one frame, as ``update(scene, frame)`` — the callback</span>
+<a id="__codelineno-0-426" name="__codelineno-0-426"></a><span class="sd">        update: Draws one frame, as `update(scene, frame)` — the callback</span>
 <a id="__codelineno-0-427" name="__codelineno-0-427"></a><span class="sd">            :meth:`~digitalearth.three_d.temporal.animation.AnimationMixin.record` takes.</span>
-<a id="__codelineno-0-428" name="__codelineno-0-428"></a><span class="sd">        mode: Where rendering happens — ``&quot;trame&quot;`` (switchable at runtime), ``&quot;client&quot;`` or ``&quot;server&quot;``, as</span>
+<a id="__codelineno-0-428" name="__codelineno-0-428"></a><span class="sd">        mode: Where rendering happens — `&quot;trame&quot;` (switchable at runtime), `&quot;client&quot;` or `&quot;server&quot;`, as</span>
 <a id="__codelineno-0-429" name="__codelineno-0-429"></a><span class="sd">            for :meth:`serve`.</span>
-<a id="__codelineno-0-430" name="__codelineno-0-430"></a><span class="sd">        **kwargs: Forwarded to :func:`pyvista.trame.jupyter.show_trame` (``name``, ``collapse_menu`` …).</span>
+<a id="__codelineno-0-430" name="__codelineno-0-430"></a><span class="sd">        **kwargs: Forwarded to :func:`pyvista.trame.jupyter.show_trame` (`name`, `collapse_menu` …).</span>
 <a id="__codelineno-0-431" name="__codelineno-0-431"></a>
 <a id="__codelineno-0-432" name="__codelineno-0-432"></a><span class="sd">    Returns:</span>
 <a id="__codelineno-0-433" name="__codelineno-0-433"></a><span class="sd">        The trame view handle PyVista returns, as :meth:`serve` does.</span>
 <a id="__codelineno-0-434" name="__codelineno-0-434"></a>
 <a id="__codelineno-0-435" name="__codelineno-0-435"></a><span class="sd">    Raises:</span>
-<a id="__codelineno-0-436" name="__codelineno-0-436"></a><span class="sd">        ValueError: for no controls or an unknown one, an unknown `mode`, ``&quot;time&quot;`` without `frames` and</span>
-<a id="__codelineno-0-437" name="__codelineno-0-437"></a><span class="sd">            `update` (or either of them without ``&quot;time&quot;``), no frames, or ``add_menu`` /</span>
-<a id="__codelineno-0-438" name="__codelineno-0-438"></a><span class="sd">            ``add_menu_items``, because the panel is built in that menu.</span>
+<a id="__codelineno-0-436" name="__codelineno-0-436"></a><span class="sd">        ValueError: for no controls or an unknown one, an unknown `mode`, `&quot;time&quot;` without `frames` and</span>
+<a id="__codelineno-0-437" name="__codelineno-0-437"></a><span class="sd">            `update` (or either of them without `&quot;time&quot;`), no frames, or `add_menu` /</span>
+<a id="__codelineno-0-438" name="__codelineno-0-438"></a><span class="sd">            `add_menu_items`, because the panel is built in that menu.</span>
 <a id="__codelineno-0-439" name="__codelineno-0-439"></a>
 <a id="__codelineno-0-440" name="__codelineno-0-440"></a><span class="sd">    Examples:</span>
 <a id="__codelineno-0-441" name="__codelineno-0-441"></a><span class="sd">        - A misspelled control is refused before anything is served:</span>
