@@ -363,6 +363,8 @@ class TestTheSurfaceExists:
         """
         assert _decoration_names(Scene3D) == [
             "axes",
+            # No decoration, but the filter goes by the word "text" in a name.
+            "flow_texture",
             "orientation_axes",
             "origin_axes",
             "set_bounds",

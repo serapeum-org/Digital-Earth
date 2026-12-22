@@ -15,8 +15,7 @@ SIZE = (240, 180)
 
 def _seen(scene):
     """Return the picture as it is now, as numbers that can be subtracted."""
-    scene.plotter.render()
-    return scene.plotter.screenshot(None, return_img=True)[..., :3].astype(int)
+    return scene.screenshot()[..., :3].astype(int)
 
 
 @pytest.fixture
@@ -278,3 +277,10 @@ class TestInset:
         """A corner or a size there is none of."""
         with pytest.raises(ValueError, match="inset"):
             floor.inset(red, **asked)
+
+    def test_a_picture_of_a_scene_with_a_window_has_it_too(self, red):
+        """Such a picture is taken of a copy of the scene, which used to leave its furniture behind."""
+        with Scene3D(off_screen=False, window_size=SIZE) as scene:
+            scene.inset(red, size=0.4)
+            seen = _seen(scene)
+        assert ((seen[..., 0] > 200) & (seen[..., 1] < 60)).sum() > 200

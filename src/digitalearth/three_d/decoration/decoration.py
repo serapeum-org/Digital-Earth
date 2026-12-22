@@ -724,6 +724,8 @@ def _draw_chart(plotter: Any, spec: dict[str, Any]) -> None:
 
     _leave_ssaa(plotter)
     chart = pv.ChartMPL(spec["figure"], size=spec["size"], loc=spec["loc"])
+    # Nearly solid, so that it can be read over whatever is behind it.
+    chart.background_color = (1.0, 1.0, 1.0, 0.85)
     plotter.add_chart(chart)
     setattr(plotter, "_de_chart", chart)
     # A chart added to an open window waits for the next frame.
@@ -2992,6 +2994,8 @@ class DecorationMixin(_MixinBase):
         _drop_chart(self._plotter)
         if figure is None:
             self._decoration.pop("chart", None)
+            if self._plotter is not None and hasattr(self._plotter, "render"):
+                self._plotter.render()
             return self
         if isinstance(figure, Profile):
             figure = _profile_figure(figure)

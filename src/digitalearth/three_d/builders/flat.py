@@ -45,6 +45,11 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
     _MixinBase = object
 
 
+#: How much nearer than its place a marker is drawn, in the smallest steps of depth VTK tells apart. On a steep slope 120
+#: is enough to see all of it, and at 10,000 it shows through a hill.
+_MARKER_OFFSET = -300
+
+
 def _only_when_given(**candidates: Any) -> dict[str, Any]:
     """Return the keyword arguments whose value is not ``None``.
 
@@ -251,6 +256,20 @@ class FlatMixin(_MixinBase):
         )
 
 
+def _in_front(actor: Any) -> Any:
+    """Return a marker's actor, drawn a little nearer than it is.
+
+    A marker is a square of some pixels at one point of the ground, and ground that slopes towards the reader would cut
+    through it. What is well in front of it, such as a hill or the globe itself, still hides it.
+
+    Args:
+        actor: The markers' actor.
+    """
+    actor.mapper.SetResolveCoincidentTopologyToPolygonOffset()
+    actor.mapper.SetRelativeCoincidentTopologyPointOffsetParameter(_MARKER_OFFSET)
+    return actor
+
+
 def draw_points(scene: Any, data: Any, layer: LayerSpec) -> Any:
     """Build the flat markers a `points` layer describes.
 
@@ -305,13 +324,13 @@ def draw_points(scene: Any, data: Any, layer: LayerSpec) -> Any:
         )
         cloud[SCALAR] = style.pop("scalars")
         cloud = reduce_points(cloud, scene.big_data_threshold, kind="points")
-        return cloud, scene.plotter.add_points(
+        actor = scene.plotter.add_points(
             cloud, scalars=SCALAR, **style, **extra, **props
         )
+        return cloud, _in_front(actor)
     cloud = reduce_points(cloud, scene.big_data_threshold, kind="points")
-    return cloud, scene.plotter.add_points(
-        uncoloured(cloud), cmap=cmap, **extra, **props
-    )
+    actor = scene.plotter.add_points(uncoloured(cloud), cmap=cmap, **extra, **props)
+    return cloud, _in_front(actor)
 
 
 def draw_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:

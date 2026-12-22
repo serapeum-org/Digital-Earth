@@ -94,6 +94,7 @@ class LookMixin(_MixinBase):
             self._decoration["lights"] = [*self._decoration.get("lights", ()), lamp]
         if self._plotter is not None:
             place_lights(self)
+            self._plotter.render()
         return self
 
     def inset(
@@ -152,6 +153,7 @@ class LookMixin(_MixinBase):
             }
         if self._plotter is not None:
             show_inset(self)
+            self._plotter.render()
         return self
 
 

@@ -2365,6 +2365,9 @@ class Scene3DBase:
             # `pyvista.OFF_SCREEN` — without opening or disturbing the scene's live window.
             return self._offscreen_snapshot(path, **kwargs)
         self._apply_camera()
+        # PyVista hands back the last frame of a window it has drawn, which misses whatever was changed since.
+        if hasattr(self.plotter, "render"):
+            self.plotter.render()
         return self.plotter.screenshot(filename=path, return_img=True, **kwargs)
 
     def _effective_off_screen(self) -> bool:
@@ -2423,6 +2426,8 @@ class Scene3DBase:
             # Carry the raw add_mesh/add_volume objects the figure describes but does not hold, so a custom
             # layer is redrawn rather than silently skipped as a missing object (review H1).
             snapshot._custom.update(self._custom)
+            # The figure does not hold the axes, the lights or an inset either.
+            snapshot._decoration.update(self._decoration)
             snapshot.draw_figure(self.figure_spec)
             return snapshot.screenshot(path, **kwargs)
 

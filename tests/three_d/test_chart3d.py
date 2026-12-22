@@ -144,3 +144,22 @@ def test_the_chart_is_in_the_picture(opened):
         picture = scene.plotter.screenshot(None, return_img=True)
     corner = picture[100:, 150:, :3].sum(axis=2)
     assert (corner < 100).sum() > 50
+
+
+def test_a_change_shows_in_the_next_picture():
+    """Of a scene that has already been drawn: the chart comes, and goes."""
+    from matplotlib.figure import Figure
+
+    figure = Figure()
+    figure.add_subplot().plot([0, 1], [0, 1], color="black", linewidth=5)
+
+    def _ink(scene):
+        corner = scene.screenshot()[100:, 150:, :3].astype(int).sum(axis=2)
+        return int((corner < 100).sum())
+
+    with Scene3D(off_screen=True, window_size=(300, 200)) as scene:
+        blank = _ink(scene)
+        scene.chart(figure, size=(0.5, 0.5), loc=(0.5, 0.0))
+        assert _ink(scene) > blank + 50
+        scene.chart(None)
+        assert _ink(scene) == blank

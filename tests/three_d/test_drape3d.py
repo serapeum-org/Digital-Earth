@@ -208,3 +208,34 @@ class TestPoles:
             scene.graticule(bbox=(0, 0, 10, 10), name="grid")
             scene.remove_layer("grid")
             assert not scene.plotter.actors
+
+
+class TestMarkersInThePicture:
+    """A marker on a slope is seen whole, and one behind a hill is not seen."""
+
+    @staticmethod
+    def _red(place, position, target, **lift):
+        """Return how many red pixels one marker leaves."""
+        x = np.linspace(-3, 3, 60)
+        heights = 400 * np.exp(-(x[None] ** 2) - x[:, None] ** 2)
+        hill = Dataset.from_array(
+            heights.astype("float32"),
+            geo_ref=GeoReference(geo=(0.0, 50.0, 0.0, 3000.0, 0.0, -50.0), epsg=32631),
+        )
+        with Scene3D(off_screen=True, window_size=(300, 240)) as scene:
+            scene.terrain(hill, cmap="gray", show_scalar_bar=False)
+            scene.points(
+                _frame(Point(*place)), drape=True, size=16, color="red", **lift
+            )
+            scene.plotter.camera_position = [position, target, (0, 0, 1)]
+            seen = scene.screenshot()[..., :3].astype(int)
+        return ((seen[..., 0] > 150) & (seen[..., 1] < 80)).sum()
+
+    def test_on_a_slope_it_is_whole(self):
+        """As large as one floating well clear of the ground."""
+        view = (1500, 1000), (1500, -2500, 2500), (1500, 1500, 0)
+        assert self._red(*view) == self._red(*view, offset=200) > 0
+
+    def test_behind_a_hill_it_is_hidden(self):
+        """Seen from low down on the other side."""
+        assert self._red((1500, 2100), (1500, -2500, 120), (1500, 1500, 100)) == 0
