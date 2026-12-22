@@ -16,7 +16,8 @@ exaggeration slider and a time slider. The controls sit on the page around the f
 ``layer_switcher`` and ``time_slider`` stay declared absent in :mod:`digitalearth.three_d.capabilities`.
 """
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -41,6 +42,31 @@ _PANEL_STYLE = (
     "position: fixed; top: 64px; left: 20px; z-index: 1; width: 280px; "
     "max-height: calc(100vh - 84px); overflow-y: auto;"
 )
+
+
+@contextmanager
+def _camera_kept(camera: Any) -> Iterator[None]:
+    """Put a camera back where it was after something that moves it.
+
+    Args:
+        camera: The plotter's camera.
+
+    Yields:
+        Nothing; the camera is restored on leaving.
+    """
+    kept = {
+        name: getattr(camera, name)
+        for name in (
+            "position",
+            "focal_point",
+            "up",
+            "parallel_projection",
+            "parallel_scale",
+        )
+    }
+    yield
+    for name, value in kept.items():
+        setattr(camera, name, value)
 
 
 @dataclass
@@ -101,10 +127,17 @@ class _DashboardPanel:
 
         A running server holds those reports back until the state next changes, which would be the viewer's
         first click. PyVista's own buttons report too, and the one for parallel projection sets the camera's
-        distance, so that click would throw away the viewer's zoom.
+        distance, so that click would throw away the viewer's zoom. Here it would throw away the camera the
+        scene was given, so the camera is put back.
         """
-        if self._viewer is not None:
-            self._viewer.server.state.flush()
+        viewer = self._viewer
+        if viewer is None:
+            return
+        camera = self.scene.plotter.camera
+        viewer.server.state[viewer.PARALLEL] = bool(camera.parallel_projection)
+        with _camera_kept(camera):
+            viewer.server.state.flush()
+        viewer.update()
 
     def _watch(self, key: str, value: Any, moved: Callable[[Any], Any]) -> None:
         """Call `moved` when a control changes, then refresh the live view.
@@ -206,15 +239,13 @@ class _DashboardPanel:
             factor: The slider's value, a multiple of the scale the page opened with.
         """
         camera = self.scene.plotter.camera
-        position, focal_point = tuple(camera.position), tuple(camera.focal_point)
-        up, parallel_scale = tuple(camera.up), camera.parallel_scale
         before = self.scene.vertical_exaggeration
-        self.scene.vertical_exaggeration = float(factor) * self._scale
+        with _camera_kept(camera):
+            self.scene.vertical_exaggeration = float(factor) * self._scale
+        position, focal_point = camera.position, camera.focal_point
         rise = focal_point[2] * (self.scene.vertical_exaggeration / before - 1)
         camera.position = (*position[:2], position[2] + rise)
         camera.focal_point = (*focal_point[:2], focal_point[2] + rise)
-        camera.up = up
-        camera.parallel_scale = parallel_scale
         self.scene.plotter.renderer.ResetCameraClippingRange()
 
     def _time(self) -> None:

@@ -15,6 +15,7 @@ pv = pytest.importorskip("pyvista")
 pytest.importorskip("trame_vuetify")
 
 from digitalearth.base.sources import get_source
+from digitalearth.base.spec import Camera
 from digitalearth.three_d import Scene3D
 
 
@@ -325,6 +326,32 @@ class TestPage:
         assert launched[0]["collapse_menu"] is True
         assert len(page.keys("layer")) == 1
         assert len(page.keys("exaggeration")) == 1
+
+    @pytest.mark.parametrize("parallel", [False, True])
+    def test_the_page_opens_on_the_scene_camera(self, scene, launched, parallel):
+        """A camera set in Python is the one the page opens with, and a first click leaves it alone.
+
+        Args:
+            scene: The scene under test.
+            launched: Replaces the launcher.
+            parallel: Whether the camera is orthographic, which PyVista's own button would otherwise undo.
+        """
+        scene.camera = Camera.look_at(
+            (2.0, 1.5, 4.0),
+            azimuth=45,
+            elevation=30,
+            distance=3.0,
+            parallel=parallel,
+            parallel_scale=0.5 if parallel else None,
+        )
+        page = scene.dashboard()
+        page.move(page.keys("layer")[0], False)
+        live = scene.plotter.camera
+        assert live.distance == pytest.approx(3.0)
+        assert bool(live.parallel_projection) is parallel
+        assert page.state[page.viewer.PARALLEL] is parallel
+        if parallel:
+            assert live.parallel_scale == pytest.approx(0.5)
 
     def test_a_launcher_that_builds_no_page(self, scene, monkeypatch):
         """Whatever the launcher returns comes back, even when it never lays the controls out."""
