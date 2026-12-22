@@ -97,8 +97,8 @@
     }
     const key = "hover:" + layerId;
     const seen = ["case", ["boolean", ["feature-state", key], false], 1, 0];
-    // Copied only where the layer has them. MapLibre refuses a layer whose `minzoom` is there and undefined, and says so
-    // in an event instead of an error.
+    // Copied only where the layer has them. MapLibre refuses a layer whose `minzoom` is there and undefined, and says
+    // so in an event instead of an error.
     const zooms = {};
     for (const end of ["minzoom", "maxzoom"]) if (layer[end] !== undefined) zooms[end] = layer[end];
     const order = map.getStyle().layers.map((each) => each.id);

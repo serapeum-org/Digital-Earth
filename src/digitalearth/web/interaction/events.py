@@ -1,8 +1,8 @@
 """What the page tells Python, and who is told.
 
-A map is drawn on a new widget every time it is rendered, so a callback cannot belong to a widget: running the cell again
-would lose it. :class:`MapEvents` belongs to the map. It holds the callbacks and listens to each widget the map is drawn
-on.
+A map is drawn on a new widget every time it is rendered, so a callback cannot belong to a widget: running the cell
+again would lose it. :class:`MapEvents` belongs to the map. It holds the callbacks and listens to each widget the map is
+drawn on.
 """
 
 from collections.abc import Callable, Mapping

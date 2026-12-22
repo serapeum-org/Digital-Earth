@@ -35,7 +35,8 @@ def widget_module() -> str:
     """Assemble the JavaScript module the notebook runs.
 
     Returns:
-        The module: maplibre-gl, the page runtime and its behaviours, the addresses of the libraries loaded on demand, and the widget.
+        The module: maplibre-gl, the page runtime and its behaviours, the addresses of the libraries loaded on demand,
+        and the widget.
     """
     from digitalearth.web.output import htmldoc
 

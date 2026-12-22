@@ -1,7 +1,7 @@
 """Small images a layer draws with: an arrowhead, and the tiles of a pattern fill.
 
-MapLibre repeats an icon along a line and tiles an image over a polygon, but it has no shapes of its own; the page has to
-be given the pixels. They are worked out here, so a map needs no image file and no network to draw them.
+MapLibre repeats an icon along a line and tiles an image over a polygon, but it has no shapes of its own; the page has
+to be given the pixels. They are worked out here, so a map needs no image file and no network to draw them.
 """
 
 from dataclasses import dataclass

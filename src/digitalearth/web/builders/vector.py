@@ -1600,18 +1600,14 @@ class VectorMixin(_MixinBase):
             digitalearth.web.builders.vector.VectorMixin.contours: traces a raster into these lines.
         """
         _, layer_types = _require_layer_api()
-        ask = Ask()
+        ask, call = Ask(), "WebMap.lines()"
         if width_column is not None and width is not UNSET:
             raise ValueError(
-                "WebMap.lines() takes width= for one width or width_column= for a width per line, not both"
+                f"{call} takes width= for one width or width_column= for a width per line, not both"
             )
         if width_column is None:
-            width = as_finite(
-                ask("line-width", width, LINE_WIDTH), "width", "WebMap.lines()"
-            )
-        opacity = as_finite(
-            ask("line-opacity", opacity, LINE_OPACITY), "opacity", "WebMap.lines()"
-        )
+            width = as_finite(ask("line-width", width, LINE_WIDTH), "width", call)
+        opacity = as_finite(ask("line-opacity", opacity, LINE_OPACITY), "opacity", call)
         gdf = self._display_gdf(features, method="lines")
         colour: Any
         color_encoding: Encoding | None = None
@@ -1624,7 +1620,7 @@ class VectorMixin(_MixinBase):
                 self._require_column(gdf, column), column, scheme, k, cmap
             )
         width_encoding, drawn_width = self._numeric_channel(
-            "width", gdf, width_column, width_range, width, "WebMap.lines()"
+            "width", gdf, width_column, width_range, width, call
         )
         paint = self._line_paint(drawn_width, opacity, colour)
         if dash is not None:

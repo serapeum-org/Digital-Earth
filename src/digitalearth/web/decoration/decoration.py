@@ -48,12 +48,12 @@ from digitalearth.web.decoration.details import (
 # #268: `tiles()` takes a URL while `basemap()` takes a provider name — the split that settles the overloaded
 # `provider=` collision, now applied on every tier (the interactive tier was the last to carry it).
 
-#: The attribution every OpenStreetMap-derived tile set must carry, and the CARTO variant three of them add
-#: to it. Written once because they are a legal requirement rather than a label: a typo in one copy is a
-#: provider credited wrongly on one basemap and correctly on the others.
 #: What `popup` and `tooltip` take as fields: one or several column names or described fields, or `None` for all.
 Fields = str | DetailField | Sequence[str | DetailField] | None
 
+#: The attribution every OpenStreetMap-derived tile set must carry, and the CARTO variant three of them add
+#: to it. Written once because they are a legal requirement rather than a label: a typo in one copy is a
+#: provider credited wrongly on one basemap and correctly on the others.
 _OSM_ATTRIBUTION = "© OpenStreetMap contributors"
 _CARTO_ATTRIBUTION = f"{_OSM_ATTRIBUTION} © CARTO"
 
@@ -700,6 +700,28 @@ def draw_graticule(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
         layer=line,
         extra_layers=tuple(extra),
     )
+
+
+def _column_names(source: Any) -> list[str] | None:
+    """Return the attribute columns of what a layer is drawn from.
+
+    Args:
+        source: A table, or a GeoJSON source holding its features.
+
+    Returns:
+        The names in order, without the geometry and the properties this tier adds. `None` for a source that holds no
+        features to look at.
+    """
+    if hasattr(source, "columns"):
+        shape = getattr(getattr(source, "geometry", None), "name", None)
+        names = [str(column) for column in source.columns if column != shape]
+    else:
+        held = isinstance(source, dict)
+        data = source.get("data") if held else getattr(source, "data", None)
+        if not isinstance(data, dict) or not data.get("features"):
+            return None
+        names = list(data["features"][0].get("properties") or {})
+    return [name for name in names if not name.startswith(SHOWN_PREFIX)]
 
 
 class DecorationMixin(_MixinBase):
@@ -1514,7 +1536,8 @@ class DecorationMixin(_MixinBase):
             popup: Column whose value becomes each marker's popup text, or ``None``.
 
         Returns:
-            One `(lng, lat, text)` per feature, the text HTML-escaped, captured at call time so the queued closure holds plain
+            One `(lng, lat, text)` per feature, the text HTML-escaped, captured at call time so the queued closure
+            holds plain
             values rather than the frame.
 
         Raises:
@@ -2695,26 +2718,13 @@ class DecorationMixin(_MixinBase):
             return None
         if self._is_bubble(layer_id):
             return ["point_count"]
-        source = self._renderer.drawn[owner].source_spec
         if self._drawn_by_deck(owner):
+            # A deck.gl row holds only what the layer draws, so its attributes are read off the caller's data.
             source_id = self._layer_tree.get(owner).source_id
             reference = None if source_id is None else self._sources.get(source_id)
-            source = None if reference is None else reference.open()
-            if not hasattr(source, "columns"):
-                return []
-        if hasattr(source, "columns"):
-            shape = getattr(getattr(source, "geometry", None), "name", None)
-            names = [str(c) for c in source.columns if c != shape]
-        else:
-            data = (
-                source.get("data")
-                if isinstance(source, dict)
-                else getattr(source, "data", None)
-            )
-            if not isinstance(data, dict) or not data.get("features"):
-                return None
-            names = list(data["features"][0].get("properties") or {})
-        return [name for name in names if not name.startswith(SHOWN_PREFIX)]
+            names = None if reference is None else _column_names(reference.open())
+            return names or []
+        return _column_names(self._renderer.drawn[owner].source_spec)
 
     def _owner_of(self, layer_id: str) -> str | None:
         """Return the described layer that draws `layer_id`.
@@ -2764,36 +2774,21 @@ class DecorationMixin(_MixinBase):
                 a format is asked for on values this map does not hold.
             KeyError: when a column this layer would have to serve is not one of its attributes.
         """
-        from digitalearth.web.builders.deckrows import (
-            BINNED_DECK_KINDS,
-            FEATURE_DECK_KINDS,
-        )
-
         deck = self._drawn_by_deck(layer_id)
-        if deck:
-            kind = self._layer_tree.get(layer_id).kind
-            if kind in BINNED_DECK_KINDS:
-                if fields or title is not None:
-                    raise ValueError(
-                        f"{caller} on layer {layer_id!r} takes no fields: each cell stands for many points, "
-                        f"so it shows its own count and value"
-                    )
-                return None
-            if kind not in FEATURE_DECK_KINDS:
-                raise ValueError(
-                    f"{caller} has nothing to show for layer {layer_id!r}: a {kind!r} layer carries no attributes"
-                )
+        if deck and self._shows_bins(
+            layer_id, bool(fields) or title is not None, caller
+        ):
+            return None
         columns = self._attribute_columns(layer_id)
-        if not fields:
-            if columns is None:
-                raise ValueError(
-                    f"{caller} cannot list the attributes of layer {layer_id!r}, because the browser reads its data "
-                    f"and this map does not; name the ones to show with fields=[...]"
-                )
-            if not columns:
-                raise ValueError(
-                    f"{caller} has nothing to show for layer {layer_id!r}: its features carry no attributes"
-                )
+        if not fields and columns is None:
+            raise ValueError(
+                f"{caller} cannot list the attributes of layer {layer_id!r}, because the browser reads its data "
+                f"and this map does not; name the ones to show with fields=[...]"
+            )
+        if not fields and not columns:
+            raise ValueError(
+                f"{caller} has nothing to show for layer {layer_id!r}: its features carry no attributes"
+            )
         details = FeatureDetails.of(fields or columns or [], title=title)
         if details.is_plain and not deck:
             return details
@@ -2808,6 +2803,37 @@ class DecorationMixin(_MixinBase):
                 f"{caller}: layer {layer_id!r} has no attribute {missing[0]!r}; it has {columns}"
             )
         return details
+
+    def _shows_bins(self, layer_id: str, named: bool, caller: str) -> bool:
+        """Whether a deck.gl layer's rows are bins it made itself, which show their own count and value.
+
+        Args:
+            layer_id: A layer deck.gl draws.
+            named: Whether the caller named a field or a title.
+            caller: `"popup()"` or `"tooltip()"`, for the messages.
+
+        Returns:
+            `False` for a layer whose rows are the caller's features.
+
+        Raises:
+            ValueError: when fields are named for bins, or when the layer has no rows to describe.
+        """
+        from digitalearth.web.builders.deckrows import (
+            BINNED_DECK_KINDS,
+            FEATURE_DECK_KINDS,
+        )
+
+        kind = self._layer_tree.get(layer_id).kind
+        if kind not in BINNED_DECK_KINDS | FEATURE_DECK_KINDS:
+            raise ValueError(
+                f"{caller} has nothing to show for layer {layer_id!r}: a {kind!r} layer carries no attributes"
+            )
+        if kind in BINNED_DECK_KINDS and named:
+            raise ValueError(
+                f"{caller} on layer {layer_id!r} takes no fields: each cell stands for many points, "
+                f"so it shows its own count and value"
+            )
+        return kind in BINNED_DECK_KINDS
 
     def _record_details(
         self, layer_id: str, slot: str, details: FeatureDetails

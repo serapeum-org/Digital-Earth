@@ -2,7 +2,8 @@
 
 A popup used to be a list of column names. :class:`DetailField` says how one column reads — its label, its number
 format, whether it is a link or an image — and :class:`FeatureDetails` is the ordered set of them with an optional
-title. Both are plain values, so they are written into the layer's description and survive a saved figure.
+title. Both are plain values, so they are written into the layer's description. (A figure drawn
+again from its description serves the text; binding a popup is a call on the map, as it always was.)
 
 **Two halves, one template.** :meth:`FeatureDetails.template` writes the mustache template both engines fill in:
 MapLibre for a style layer and deck.gl for a GPU layer. Mustache inserts a value and escapes it, and can do nothing else

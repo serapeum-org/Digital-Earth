@@ -19,9 +19,9 @@ function librariesFor(calls, mapOptions) {
   if (names.has("addDeckOverlay") || names.has("setDeckLayers")) needed.push("h3", "deck", "deckJson");
   if (names.has("addMapboxDraw")) needed.push("draw");
   const archived = (calls || []).some(
-    ([name, args]) => name === "addSource" && String((args[1] && args[1].url) || "").startsWith("pmtiles://")
+    ([name, args]) => name === "addSource" && String(args[1]?.url || "").startsWith("pmtiles://")
   );
-  if (archived || JSON.stringify((mapOptions && mapOptions.style) || "").includes("pmtiles://")) needed.push("pmtiles");
+  if (archived || JSON.stringify(mapOptions?.style || "").includes("pmtiles://")) needed.push("pmtiles");
   return needed;
 }
 
@@ -31,7 +31,7 @@ function loadScript(address) {
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
     const define = globalThis.define;
-    const amd = define && define.amd;
+    const amd = define?.amd;
     if (amd) define.amd = undefined;
     const done = (settle) => () => {
       if (amd) define.amd = amd;

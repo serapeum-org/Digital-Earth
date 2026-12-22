@@ -35,6 +35,25 @@ __all__ = [
 
 
 @dataclass(frozen=True)
+class _Shading:
+    """How a layer's rows are coloured: by a column's classification, or all alike.
+
+    Attributes:
+        column: The column that drives the colour, or `None` for `color`.
+        scheme: Its classification scheme; `None` is a continuous ramp.
+        k: The number of classes.
+        cmap: The colormap.
+        color: The one colour without a column.
+    """
+
+    column: str | None
+    scheme: Any | None
+    k: int
+    cmap: str
+    color: str
+
+
+@dataclass(frozen=True)
 class CellSystem:
     """One discrete grid: how deck.gl draws its cells, and what an id looks like.
 
@@ -263,11 +282,7 @@ class CellsMixin(_MixinBase):
             template,
             data=data,
             frame=table,
-            column=value,
-            scheme=scheme,
-            k=k,
-            cmap=cmap,
-            color=color,
+            shading=_Shading(value, scheme, k, cmap, color),
             height=height,
             props={"system": system, "ids": ids},
             name=name,
@@ -346,11 +361,7 @@ class CellsMixin(_MixinBase):
             template,
             data=features,
             frame=gdf,
-            column=column,
-            scheme=scheme,
-            k=k,
-            cmap=cmap,
-            color=color,
+            shading=_Shading(column, scheme, k, cmap, color),
             height=height,
             props={},
             name=name,
@@ -365,11 +376,7 @@ class CellsMixin(_MixinBase):
         *,
         data: Any,
         frame: Any,
-        column: str | None,
-        scheme: Any | None,
-        k: int,
-        cmap: str,
-        color: str,
+        shading: _Shading,
         height: str | None,
         props: Mapping[str, Any],
         name: str | None,
@@ -383,11 +390,7 @@ class CellsMixin(_MixinBase):
             template: The deck.gl JSON so far.
             data: What the figure records as the source.
             frame: The opened table.
-            column: The colour's column, or `None` for `color`.
-            scheme: The classification scheme.
-            k: Its number of classes.
-            cmap: The colormap.
-            color: The colour without a `column`.
+            shading: What colours the rows.
             height: The height's column, or `None`.
             props: Further values the drawer reads.
             name: The caller's name for the layer.
@@ -403,11 +406,16 @@ class CellsMixin(_MixinBase):
 
         encodings: dict[str, Encoding] = {}
         fill = None
+        column = shading.column
         if column is None:
-            template["getFillColor"] = [round(part * 255) for part in to_rgba(color)]
+            template["getFillColor"] = [
+                round(part * 255) for part in to_rgba(shading.color)
+            ]
         else:
             values = self._require_column(frame, column)
-            _, encodings["color"] = self._color_expr(values, column, scheme, k, cmap)
+            _, encodings["color"] = self._color_expr(
+                values, column, shading.scheme, shading.k, shading.cmap
+            )
             # The key's own values and colours, so what is drawn and what explains it are one classification.
             key = self.last_legend or {}
             fill = {part: key[part] for part in ("kind", "values", "colors")}
