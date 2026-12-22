@@ -116,6 +116,6 @@ class TestToDeckSpec:
     def test_entries_with_nothing_to_carry_are_skipped(self, points, warnings_logged):
         """A globe projection and a layer nothing was drawn for add no layer and no warning."""
         web_map = WebMap().projection("globe").deck_scatter(points, name="pts")
-        del web_map._renderer.drawn["pts"]
+        web_map._renderer._drawn.pop("pts")
         assert web_map.to_deck_spec()["layers"] == []
         assert warnings_logged == []
