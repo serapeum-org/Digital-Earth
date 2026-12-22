@@ -1082,6 +1082,15 @@ class TestReactiveFrame:
         frame = pd.DataFrame({"geometry": ["a"], "v": [1]})
         assert list(m.reactive_frame(frame).eval().columns) == ["geometry", "v"]
 
+    def test_forwards_layout_options(self, m):
+        """``loc=`` reaches ``DataFrame.interactive``: ``"right"`` lays the widgets out after the chart."""
+        import pandas as pd
+
+        cutoff = pn.widgets.IntSlider(start=0, end=1)
+        reactive = m.reactive_frame(pd.DataFrame({"v": [0, 1]}), loc="right")
+        _, widgets = reactive[reactive["v"] >= cutoff].layout()
+        assert list(widgets) == [cutoff]
+
 
 class TestNotificationsAndLoading:
     """``loading_indicator`` / ``notify`` — in-app loading state & notifications (#683 IBT-26)."""
