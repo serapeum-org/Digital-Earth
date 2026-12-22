@@ -992,6 +992,7 @@ class Scene3DBase:
         self._vertical = float(factor)
         if self._plotter is not None:
             self._plotter.set_scale(zscale=float(factor), render=False)
+        self._renderer.stretch_labels()
 
     def _auto_cmap(
         self, source: Source, cmap: str | None, fallback: str = "viridis"

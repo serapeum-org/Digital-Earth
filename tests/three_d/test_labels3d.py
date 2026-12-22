@@ -7,6 +7,7 @@ round-trip.
 """
 
 import geopandas as gpd
+import numpy as np
 import pytest
 from shapely.geometry import Point, Polygon
 
@@ -260,3 +261,22 @@ class TestLabelsAreVisible:
         """With the default settings: the house theme's anti-aliasing used to hide every label."""
         assert self._ink(True, builder) > 100
         assert self._ink(False, builder) == 0
+
+    @pytest.mark.parametrize("before", [True, False])
+    def test_a_label_stays_with_its_marker_when_the_relief_is_exaggerated(self, before):
+        """Whether the exaggeration is set before the label is drawn or after it."""
+        spot = gpd.GeoDataFrame({"name": ["LABEL"]}, geometry=[Point(0, 0)], crs=32631)
+        with Scene3D(off_screen=True) as scene:
+            if before:
+                scene.vertical_exaggeration = 5
+            scene.points(spot, color="red", offset=10, size=20)
+            scene.labels(
+                spot, "name", z=10, halo=False, color="black", text_size=30, name="l"
+            )
+            scene.vertical_exaggeration = 5
+            scene.plotter.camera_position = [(0, -200, 30), (0, 0, 30), (0, 0, 1)]
+            picture = scene.plotter.screenshot(None, return_img=True).astype(int)
+            assert scene.mesh_of("l").points[0, 2] == 10
+        red = np.argwhere((picture[..., 0] > 200) & (picture[..., 1] < 60))
+        ink = np.argwhere(picture[..., :3].sum(axis=2) < 60)
+        assert abs(red.mean(axis=0) - ink.mean(axis=0))[0] < 30

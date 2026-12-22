@@ -24,6 +24,8 @@ from contextlib import suppress
 from dataclasses import replace as with_fields
 from typing import Any
 
+import numpy as np
+
 from digitalearth.base.custom import MissingObject, held_object
 from digitalearth.base.spec import FigureSpec, LayerSpec
 from digitalearth.three_d.builders.bigdata import report_unreduced
@@ -168,6 +170,8 @@ class Renderer3D:
         self._silhouettes: dict[str, Any] = {}
         #: Whatever else was drawn for a layer beside its main actor, such as the labels of a graticule.
         self._companions: dict[str, list[Any]] = {}
+        #: The points each layer's labels hang from, with the height each has before the view is exaggerated.
+        self._anchors: dict[str, list[tuple[Any, np.ndarray]]] = {}
         #: The figure being drawn, which says whether the scene is a globe.
         self._figure: FigureSpec | None = None
         #: What each drawn layer lies on, so it can be moved when that changes: `_GLOBE`, a surface's id or `None`.
@@ -239,6 +243,31 @@ class Renderer3D:
             actor: The actor beside its main one.
         """
         self._companions.setdefault(layer.id, []).append(actor)
+
+    def hang_labels(self, layer: LayerSpec, anchors: Any) -> Any:
+        """Return the points a layer's labels hang from, kept at the exaggerated height of the scene.
+
+        The exaggeration is a scale on the view, which VTK applies to surfaces and not to labels.
+
+        Args:
+            layer: The layer being drawn.
+            anchors: Where the labels belong, in the scene's own heights.
+
+        Returns:
+            A copy of `anchors` that moves with :meth:`stretch_labels`.
+        """
+        hung = anchors.copy()
+        self._anchors.setdefault(layer.id, []).append(
+            (hung, np.array(anchors.points[:, 2]))
+        )
+        self.stretch_labels()
+        return hung
+
+    def stretch_labels(self) -> None:
+        """Move every label to the height the scene's vertical exaggeration gives it."""
+        for hung, heights in (pair for held in self._anchors.values() for pair in held):
+            hung.points[:, 2] = heights * self.scene.vertical_exaggeration
+            hung.Modified()
 
     def placement_for(self, layer: LayerSpec) -> Placement:
         """Return what turns a layer's map coordinates into scene coordinates.
@@ -517,6 +546,7 @@ class Renderer3D:
         drawn = self._drawn.pop(layer_id, None)
         silhouette = self._silhouettes.pop(layer_id, None)
         companions = self._companions.pop(layer_id, [])
+        self._anchors.pop(layer_id, None)
         if drawn is None:
             return
         # Only through the plotter the scene already has: asking for `scene.plotter` here would build one for

@@ -878,7 +878,9 @@ def draw_reference_fill(
     )
 
 
-def _add_labels(scene: Any, anchors: Any, texts: list[str], **style: Any) -> Any:
+def _add_labels(
+    scene: Any, layer: LayerSpec, anchors: Any, texts: list[str], **style: Any
+) -> Any:
     """Add labels to the plotter in a way that lets them be seen.
 
     PyVista decides whether a label is hidden by reading the depth buffer, and under SSAA, which the house theme uses,
@@ -886,7 +888,8 @@ def _add_labels(scene: Any, anchors: Any, texts: list[str], **style: Any) -> Any
 
     Args:
         scene: The scene being drawn into.
-        anchors: One point per label.
+        layer: The layer the labels belong to.
+        anchors: One point per label, as a `PolyData`.
         texts: The labels.
         **style: Keywords for `add_point_labels`.
 
@@ -902,7 +905,8 @@ def _add_labels(scene: Any, anchors: Any, texts: list[str], **style: Any) -> Any
         # Turning one kind on leaves the other running, so SSAA is switched off first.
         plotter.disable_anti_aliasing()
         plotter.enable_anti_aliasing("msaa")
-    return plotter.add_point_labels(anchors, texts, **style)
+    hung = scene.renderer.hang_labels(layer, anchors)
+    return plotter.add_point_labels(hung, texts, **style)
 
 
 def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
@@ -952,7 +956,7 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | Non
     # A default rather than a pinned value: a caller who wants the anchor itself marked says so, and a
     # `show_points=True` among the keywords would otherwise be a duplicate-keyword TypeError.
     props.setdefault("show_points", False)
-    drawn = _add_labels(scene, anchor, [label], **style, **props)
+    drawn = _add_labels(scene, layer, anchor, [label], **style, **props)
     return anchor, drawn
 
 
@@ -1151,7 +1155,7 @@ def _draw_graticule_labels(
     import pyvista as pv
 
     anchors = pv.PolyData(placement.points(np.asarray(points, dtype="float64"), z))
-    labels = _add_labels(scene, anchors, texts, show_points=False, font_size=10)
+    labels = _add_labels(scene, layer, anchors, texts, show_points=False, font_size=10)
     scene.renderer.accompany(layer, labels)
 
 
@@ -1554,7 +1558,7 @@ def draw_labels(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | No
             f"halo_color, occlude); drop {clashing} from the extra keywords"
         )
     drawn = _add_labels(
-        scene, anchors, kept, always_visible=not occlude, **style, **props
+        scene, layer, anchors, kept, always_visible=not occlude, **style, **props
     )
     if pole:
         ends = np.column_stack([ground, np.asarray(points)]).reshape(-1, 3)
