@@ -494,7 +494,7 @@ def _warp_basemap_to_display(
     The tiles come back from :func:`fetch_basemap_image` in Web Mercator; a scene in any other CRS (the common
     lon/lat raster is EPSG:4326) needs them resampled into *its* grid so the plane lands on the data rather
     than millions of metres away. The image is wrapped as a pyramids raster at its 3857 extent and reprojected
-    with :meth:`pyramids.dataset.Dataset.to_crs` (a GDAL warp) — the GIS step kept upstream, as every CRS
+    with ``ds.spatial.to_crs`` (a GDAL warp) — the GIS step kept upstream, as every CRS
     operation on this tier is. An opaque alpha band is added before the warp so the resampled-out corners of a
     non-axis-aligned reprojection come back transparent (the destination is initialised to the `0` no-data
     value) instead of black.

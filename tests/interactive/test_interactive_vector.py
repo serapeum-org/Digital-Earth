@@ -337,6 +337,89 @@ class TestPathClassify:
         )
 
 
+class TestResampleDeclutter:
+    """``resample=`` — viewport-aware vector decluttering via geoviews' resample_geometry (#709 DG-3)."""
+
+    def test_resampled_polygons_build_a_rangexy_dynamicmap(self, m, polygon_fc):
+        from holoviews.streams import RangeXY
+
+        layer = m.polygons(polygon_fc, resample=True).layers[0]
+        assert isinstance(layer, hv.DynamicMap)
+        assert any(isinstance(s, RangeXY) for s in layer.streams)
+
+    def test_resampled_lines_build_a_rangexy_dynamicmap(self, m):
+        from holoviews.streams import RangeXY
+
+        layer = m.lines(_flow_lines((1.0, 9.0)), resample=True).layers[0]
+        assert isinstance(layer, hv.DynamicMap)
+        assert any(isinstance(s, RangeXY) for s in layer.streams)
+
+    def test_resample_options_round_trip_through_the_figure_spec(self, m, polygon_fc):
+        m.polygons(
+            polygon_fc, resample=True, resample_options={"tolerance_factor": 0.01}
+        )
+        props = m.figure_spec.layers.get(m.layer_ids[0]).symbology.props
+        assert props["resample"] is True
+        assert dict(props["resample_options"]) == {"tolerance_factor": 0.01}
+
+    def test_unknown_resample_option_is_refused(self, m, polygon_fc):
+        with pytest.raises(ValueError, match="unknown resample option"):
+            m.polygons(
+                polygon_fc, resample=True, resample_options={"toleranceFactor": 0.01}
+            )
+
+    def test_resample_options_without_resample_is_refused(self, m, polygon_fc):
+        with pytest.raises(ValueError, match="resample=False"):
+            m.polygons(polygon_fc, resample_options={"tolerance_factor": 0.01})
+
+    def test_resample_with_rasterize_warns_and_forces_raw_glyphs(self, m, polygon_fc):
+        """resample=True + rasterize=True warns and forces the raw-glyph resampled path (#709)."""
+        from holoviews.streams import RangeXY
+
+        with pytest.warns(UserWarning, match="cannot also datashade"):
+            result = m.polygons(polygon_fc, resample=True, rasterize=True)
+        layer = result.layers[0]
+        assert isinstance(layer, hv.DynamicMap)
+        assert any(isinstance(s, RangeXY) for s in layer.streams)
+
+    def test_resample_with_big_data_threshold_warns(self, m, polygon_fc):
+        """resample=True + an explicit big_data_threshold warns that datashade is dropped (#709)."""
+        with pytest.warns(UserWarning, match="cannot also datashade"):
+            m.polygons(polygon_fc, resample=True, big_data_threshold=1)
+
+    def test_a_default_polygons_layer_is_not_a_dynamicmap(self, m, polygon_fc):
+        assert not isinstance(m.polygons(polygon_fc).layers[0], hv.DynamicMap)
+
+    def test_classified_resample_builds_a_rangexy_dynamicmap(self, m):
+        """scheme= + resample= threads through the classified path to a resampled DynamicMap (#709, R2-M1)."""
+        from holoviews.streams import RangeXY
+
+        layer = m.polygons(
+            _flow_polygons((1.0, 2.0, 1.0)),
+            column="flow",
+            scheme="categorical",
+            resample=True,
+        ).layers[0]
+        assert isinstance(layer, hv.DynamicMap)
+        assert any(isinstance(s, RangeXY) for s in layer.streams)
+
+    def test_classified_resample_warns_once_not_twice(self, m):
+        """scheme= + resample= + big_data_threshold= drops datashade with ONE warning, not two (R2-L1)."""
+        polys = _flow_polygons((1.0, 2.0, 1.0))
+        with pytest.warns(UserWarning) as records:
+            m.polygons(
+                polys,
+                column="flow",
+                scheme="categorical",
+                resample=True,
+                big_data_threshold=1,
+            )
+        rasterize_warnings = [
+            r for r in records if "rasterize" in str(r.message).lower()
+        ]
+        assert len(rasterize_warnings) == 1, [str(r.message) for r in records]
+
+
 class TestPolygonsAndChoropleth:
     """``polygons`` / ``choropleth`` — polygon layers and colour-by-attribute fills."""
 

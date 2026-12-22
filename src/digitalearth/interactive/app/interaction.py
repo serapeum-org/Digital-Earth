@@ -1,6 +1,6 @@
 """InteractionMixin — tap-to-inspect, hover & draw/edit AOI for ``InteractiveMap``.
 
-Owns ``on_tap`` / ``tap_profile`` / ``hover`` (DI.7) and ``draw`` / ``drawn_geometry`` / ``aoi_crop`` /
+Owns ``on_tap`` / ``tap_profile`` / ``probe`` / ``hover`` (DI.7) and ``draw`` / ``drawn_geometry`` / ``aoi_crop`` /
 ``cross_filter`` (DI.8). These are the interactive-only payoff — click a pixel to pull a time series,
 draw an area-of-interest and get the geometry **back in pyramids' CRS** to drive a crop, brush a
 selection across panels.
@@ -111,6 +111,34 @@ class InteractionMixin(_MixinBase):
             src = self.layers[self._last_layer_index("on_tap")]
         tap = streams.Tap(source=src, x=0.0, y=0.0)
         return hv.DynamicMap(lambda x, y: callback(x, y), streams=[tap])
+
+    def probe(self, callback: Callable, *, source: Any = None) -> Any:
+        """Wire a ``PointerXY`` hover stream to ``callback`` and return the ``DynamicMap``.
+
+        The *hover* counterpart of :meth:`on_tap`: the callback fires continuously as the cursor moves over
+        the map (not only on click), receiving ``(x, y)`` in the display CRS and returning a HoloViews
+        element to overlay (e.g. a crosshair or a readout). Overlay it on the map — ``m.render() *
+        m.probe(cb)``. Named ``probe`` to avoid :meth:`hover` (the tooltip-config method). Needs a live
+        kernel/server to round-trip; in static HTML the map renders without the hover response.
+
+        Args:
+            callback: ``callback(x, y) -> hv element`` invoked on each cursor move. ``x``/``y`` are ``None``
+                while the cursor is off the plot, so the callback must tolerate ``(None, None)``.
+            source: The element the pointer listens on; defaults to the layer the caller added last.
+
+        Returns:
+            The ``hv.DynamicMap`` driven by the ``PointerXY`` stream.
+
+        Raises:
+            ValueError: when there is no source layer.
+        """
+        _require_holoviz()
+        import holoviews as hv
+        from holoviews import streams
+
+        src = self._source_layer(source, "probe")
+        pointer = streams.PointerXY(source=src, x=0.0, y=0.0)
+        return hv.DynamicMap(lambda x, y: callback(x, y), streams=[pointer])
 
     def tap_profile(
         self, collection: Any, *, source: Any = None, band: int = DEFAULT_BAND
@@ -413,7 +441,7 @@ class InteractionMixin(_MixinBase):
         """The geometry drawn via :meth:`draw`, as a display-CRS bbox/dict (or ``None``).
 
         For a box this is ``(xmin, ymin, xmax, ymax)`` in the display CRS — ready to feed
-        ``Dataset.crop`` (pyramids). Returns ``None`` before anything is drawn. Needs a live kernel
+        ``Dataset.spatial.crop`` (pyramids). Returns ``None`` before anything is drawn. Needs a live kernel
         for the stream to have captured anything.
 
         Returns:
@@ -527,7 +555,7 @@ class InteractionMixin(_MixinBase):
     def aoi_crop(self, dataset: Any) -> Any:
         """Crop ``dataset`` (in pyramids) to the drawn box and return the clipped raster (DI.8).
 
-        Reads the drawn bbox (display CRS) and calls ``Dataset.crop`` — the crop itself is pyramids',
+        Reads the drawn bbox (display CRS) and calls ``Dataset.spatial.crop`` — the crop itself is pyramids',
         this method only reads the drawn coordinates.
 
         Args:

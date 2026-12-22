@@ -2,7 +2,7 @@
 
 MapLibre draws 3-D terrain from a served ``raster-dem`` tile source, so the tier took a tile-URL template and
 its docstrings told the caller to encode and serve the tiles themselves. pyramids encodes them —
-``Dataset.to_terrain_rgb`` writes a ``{z}/{x}/{y}.png`` terrain-RGB pyramid — so the wiring was the only thing
+``Dataset.io.to_terrain_rgb`` writes a ``{z}/{x}/{y}.png`` terrain-RGB pyramid — so the wiring was the only thing
 missing, and the advice was pointing at work the caller did not have to do.
 
 The tests read what the widget is actually handed, by replaying the map's queue against a recorder — the same
@@ -253,6 +253,12 @@ class TestWhatTerrainRefuses:
         m = WebMap()
         with pytest.raises(TypeError, match="tile-URL template"):
             m.terrain_tiles(provider)
+
+    def test_an_object_pyramids_cannot_encode_is_refused(self):
+        """Data that is no template, path or raster is refused by name before any tile is written."""
+        m = WebMap()
+        with pytest.raises(TypeError, match="or a path to one; got a list"):
+            m.terrain_tiles([1, 2, 3])
 
     def test_a_string_that_is_no_template_is_read_as_a_dem_path(self, tmp_path):
         """A plain path is a DEM to encode, and a missing one says so rather than becoming a tile URL.

@@ -14,6 +14,19 @@ gv = pytest.importorskip("geoviews")
 pn = pytest.importorskip("panel")
 
 
+class _StoppableHandle:
+    """A periodic-callback stand-in that records stop() and can be told to raise, as a stopped timer does."""
+
+    def __init__(self, raises: Exception | None = None):
+        self.stopped = False
+        self._raises = raises
+
+    def stop(self) -> None:
+        if self._raises is not None:
+            raise self._raises
+        self.stopped = True
+
+
 def _resolved_style(element) -> dict:
     """Read back the options HoloViews resolved for ``element`` (plot options under style options).
 
@@ -121,6 +134,38 @@ class TestServeAndExport:
     def test_serve_returns_servable(self, m):
         app = m.serve(widgets=("cmap",))
         assert isinstance(app, pn.viewable.Viewable)
+
+    def test_stop_session_handle_stops_and_deregisters(self):
+        """The session-teardown helper stops a periodic handle and drops it from the registry (SonarCloud
+        S3776 extraction)."""
+        from digitalearth.interactive.app.dashboard import _stop_session_handle
+
+        handle = _StoppableHandle()
+        registry = [handle]
+        _stop_session_handle(handle, registry)
+        assert handle.stopped is True
+        assert registry == []
+
+    def test_stop_session_handle_swallows_an_already_stopped_timer(self):
+        """A handle that raises on stop (already stopped / no running loop) is still deregistered, not
+        propagated (SonarCloud S3776 extraction)."""
+        from digitalearth.interactive.app.dashboard import _stop_session_handle
+
+        handle = _StoppableHandle(raises=RuntimeError("no running event loop"))
+        registry = [handle]
+        _stop_session_handle(handle, registry)
+        assert registry == []
+
+    def test_stop_session_handle_tolerates_a_handle_without_stop(self):
+        """A handle that has no stop() and is absent from the registry is a safe no-op — both guard branches
+        (SonarCloud S3776 extraction)."""
+        from digitalearth.interactive.app.dashboard import _stop_session_handle
+
+        registry: list = []
+        _stop_session_handle(
+            object(), registry
+        )  # no stop attr, and not in the registry
+        assert registry == []
 
     def test_serve_plan_models_the_deployment(self, m):
         """`serve_plan` models the session hooks and scaling without launching a server (IN-10 #435).
@@ -1025,3 +1070,283 @@ class TestNotificationsAndLoading:
     def test_alert_rejects_unknown_type(self, m):
         with pytest.raises(ValueError, match="alert_type"):
             m.alert("x", alert_type="bogus")
+
+
+class TestReconcileMemoisation:
+    """The widget→restyle seam memoises its composition over ``pn.state.cache`` (#711)."""
+
+    @pytest.fixture(autouse=True)
+    def _clear_cache(self):
+        """Clear the render memo around each test so process-global cache state does not bleed across them."""
+        import panel as pn
+
+        pn.state.cache.pop("digitalearth.reconcile", None)
+        yield
+        pn.state.cache.pop("digitalearth.reconcile", None)
+
+    def test_identical_overrides_hit_the_cache(self, m):
+        """An identical (layers, overrides, basemap, theme) tick returns the memoised object."""
+        first = m._render_with_overrides({"cmap": "magma", "alpha": 0.3})
+        second = m._render_with_overrides({"cmap": "magma", "alpha": 0.3})
+        assert first is second
+
+    def test_a_layer_change_re_keys_the_cache(self, m, point_fc):
+        """Adding a layer bumps the figure generation, so the same override re-keys instead of serving stale."""
+        before = m._render_with_overrides({"alpha": 0.3})
+        m.points(point_fc)
+        after = m._render_with_overrides({"alpha": 0.3})
+        assert after is not before
+
+    def test_the_memo_is_bounded(self, m):
+        """A continuous slider does not grow the memo past its LRU bound."""
+        import panel as pn
+
+        from digitalearth.interactive.app.dashboard import _RENDER_CACHE_MAX
+
+        for value in range(_RENDER_CACHE_MAX + 20):
+            m._render_with_overrides({"alpha": value / 1000.0})
+        store = pn.state.cache.get("digitalearth.reconcile", {})
+        assert len(store) <= _RENDER_CACHE_MAX
+
+
+class TestDashboardTemplateSlots:
+    """The template gains header/modal/theme slots and the FastGrid template (#712)."""
+
+    def test_fastgrid_template_resolves(self, m):
+        """``template='fastgrid'`` instantiates Panel's grid template."""
+        app = m.dashboard(template="fastgrid")
+        assert type(app).__name__ == "FastGridTemplate"
+
+    def test_header_and_modal_slots_are_filled(self, m):
+        """``header=``/``modal=`` objects reach the template's slots."""
+        import panel as pn
+
+        app = m.dashboard(
+            template="fast",
+            header=[pn.pane.Markdown("hdr")],
+            modal=[pn.pane.Markdown("mdl")],
+        )
+        assert len(app.header) == 1
+        assert len(app.modal) == 1
+
+    def test_default_template_leaves_slots_empty(self, m):
+        """A plain template call fills neither slot (the default call is unchanged)."""
+        app = m.dashboard(template="fast")
+        assert len(app.header) == 0
+        assert len(app.modal) == 0
+
+    def test_template_theme_is_threaded_through(self, m):
+        """``theme=`` reaches the template without changing the template class."""
+        themed = m.dashboard(template="fast", theme="dark")
+        plain = m.dashboard(template="fast")
+        assert type(themed) is type(plain)
+
+
+class TestDownloadButton:
+    """A FileDownload button exports the view or a vector layer (#712)."""
+
+    def test_view_defaults_to_html(self, m):
+        """``what='view'`` defaults to an HTML download."""
+        assert m.download_button().filename == "map.html"
+
+    def test_view_png(self, m):
+        """``fmt='png'`` names a PNG download."""
+        assert m.download_button(fmt="png").filename == "map.png"
+
+    def test_data_requires_a_vector_layer(self, m):
+        """``what='data'`` with no layer refuses with an actionable message."""
+        with pytest.raises(ValueError, match="needs a vector layer"):
+            m.download_button(what="data")
+
+    def test_data_geojson_names_the_file(self, m, point_fc):
+        """``what='data'`` with a FeatureCollection defaults to a GeoJSON download."""
+        assert m.download_button(what="data", layer=point_fc).filename == "data.geojson"
+
+    def test_rejects_unknown_what(self, m):
+        """An unknown ``what`` is refused."""
+        with pytest.raises(ValueError, match="'view' or 'data'"):
+            m.download_button(what="bogus")
+
+    def test_rejects_unknown_view_fmt(self, m):
+        """An unknown view ``fmt`` is refused."""
+        with pytest.raises(ValueError, match="html"):
+            m.download_button(fmt="pdf")
+
+    def test_data_rejects_unsupported_fmt(self, m, point_fc):
+        """``what='data'`` with a non-geojson/csv fmt is refused with an actionable message."""
+        with pytest.raises(ValueError, match="geojson.*csv"):
+            m.download_button(what="data", fmt="xml", layer=point_fc)
+
+    def test_data_rejects_a_non_vector_layer(self, m):
+        """``what='data'`` with a layer that is neither a FeatureCollection nor a GeoDataFrame is refused."""
+        not_a_layer = object()
+        with pytest.raises(ValueError, match="FeatureCollection or GeoDataFrame"):
+            m.download_button(what="data", layer=not_a_layer)
+
+    def test_data_callback_serialises_geojson(self, m, point_fc):
+        """The data callback returns non-empty GeoJSON bytes."""
+        payload = m._download_data_callback(point_fc, "geojson")().getvalue()
+        assert payload
+
+    def test_data_callback_csv_drops_geometry(self, m, point_fc):
+        """The CSV callback omits the geometry column from the header row."""
+        header = (
+            m._download_data_callback(point_fc, "csv")()
+            .getvalue()
+            .decode()
+            .splitlines()[0]
+        )
+        assert "geometry" not in header
+
+    def test_view_callback_writes_a_file(self, m):
+        """The view callback renders the live map to a readable file."""
+        handle = m._download_view_callback("map.html")()
+        payload = handle.read()
+        handle.close()
+        assert payload
+
+
+class TestUpload:
+    """An upload widget reads dropped files into layers through pyramids (#712)."""
+
+    def test_returns_a_file_input(self, m):
+        """The default widget is a Panel FileInput."""
+        assert type(m.upload()).__name__ == "FileInput"
+
+    def test_dropper_returns_a_file_dropper(self, m):
+        """``dropper=True`` returns a FileDropper."""
+        assert type(m.upload(dropper=True)).__name__ == "FileDropper"
+
+    def test_rejects_unknown_kind(self, m):
+        """An unknown ``kind`` is refused."""
+        with pytest.raises(ValueError, match="'auto', 'raster' or 'vector'"):
+            m.upload(kind="bogus")
+
+    def test_ingest_routes_a_raster_through_pyramids(self, m):
+        """A dropped ``.tif`` is decoded by pyramids and added as a raster layer."""
+        before = len(m.layer_ids)
+        with open("examples/data/acc4000.tif", "rb") as handle:
+            m._add_uploaded_layer("up.tif", handle.read(), "auto")
+        assert len(m.layer_ids) == before + 1
+
+    def test_ingest_routes_a_vector_through_pyramids(self, m):
+        """A dropped ``.geojson`` is decoded by pyramids and added as a vector layer."""
+        before = len(m.layer_ids)
+        with open("tests/data/points.geojson", "rb") as handle:
+            m._add_uploaded_layer("up.geojson", handle.read(), "auto")
+        assert len(m.layer_ids) == before + 1
+
+    def test_widget_value_dispatches_each_payload(self, m, monkeypatch):
+        """Setting a FileDropper's value runs the _ingest watcher, routing each {name: bytes} entry to
+        _add_uploaded_layer (the dict-payload branch)."""
+        routed = []
+        monkeypatch.setattr(
+            m, "_add_uploaded_layer", lambda name, data, kind: routed.append(name)
+        )
+        widget = m.upload(dropper=True)
+        widget.value = {"a.geojson": b"x", "b.tif": b"y"}
+        assert routed == ["a.geojson", "b.tif"]
+
+    def test_widget_single_value_uses_the_filename(self, m, monkeypatch):
+        """A FileInput delivers one payload beside ``widget.filename``; _ingest routes that single value (the
+        non-dict branch)."""
+        routed = []
+        monkeypatch.setattr(
+            m,
+            "_add_uploaded_layer",
+            lambda name, data, kind: routed.append((name, data)),
+        )
+        widget = m.upload()  # FileInput: a single value, filename beside it
+        widget.filename = "one.geojson"
+        widget.value = b"payload-bytes"
+        assert routed == [("one.geojson", b"payload-bytes")]
+
+    def test_widget_ignores_an_empty_value(self, m, monkeypatch):
+        """An upload event whose payload is empty is a no-op (the early return in _ingest)."""
+        routed = []
+        monkeypatch.setattr(m, "_add_uploaded_layer", lambda *a: routed.append(a))
+        widget = m.upload(dropper=True)
+        widget.value = {
+            "first.geojson": b"x"
+        }  # a real change, so the watcher fires and routes one
+        routed.clear()
+        widget.value = {}  # a second change to an empty payload: _ingest returns early, routing nothing
+        assert routed == []
+
+    def test_explicit_kind_overrides_suffix_routing(self, m):
+        """An explicit ``kind='vector'`` routes by kind, not by the filename suffix (the kind != 'auto'
+        branch)."""
+        before = len(m.layer_ids)
+        with open("tests/data/points.geojson", "rb") as handle:
+            m._add_uploaded_layer("payload.bin", handle.read(), "vector")
+        assert len(m.layer_ids) == before + 1
+
+
+class TestSessionTeardown:
+    """A served session's periodic callbacks are stopped when its document is destroyed (#712)."""
+
+    def test_serve_arms_on_session_destroyed(self, m, monkeypatch):
+        """onload starts the periodic handle; on_session_destroyed stops and forgets it."""
+        import panel as pn
+
+        class _Handle:
+            def __init__(self) -> None:
+                self.stopped = False
+
+            def stop(self) -> None:
+                self.stopped = True
+
+        captured: dict = {}
+        monkeypatch.setattr(
+            pn.state, "add_periodic_callback", lambda cb, period: _Handle()
+        )
+        monkeypatch.setattr(
+            pn.state, "onload", lambda fn: captured.__setitem__("onload", fn)
+        )
+        monkeypatch.setattr(
+            pn.state,
+            "on_session_destroyed",
+            lambda fn: captured.__setitem__("destroy", fn),
+        )
+        m.serve(periodic=lambda: None, start=False)
+        captured["onload"]()  # a viewer connects
+        assert len(m._session_callbacks) == 1
+        handle = m._session_callbacks[0]
+        captured["destroy"](None)  # the viewer disconnects
+        assert handle.stopped
+        assert m._session_callbacks == []
+
+
+class TestDataLink:
+    """``data_link`` declaratively links two equal-length HoloViews elements (#713)."""
+
+    @staticmethod
+    def _table_and_points():
+        """Return an ``hv.Table`` and an equal-length ``hv.Points`` over the same rows."""
+        import holoviews as hv
+
+        table = hv.Table({"x": [1.0, 2.0], "y": [3.0, 4.0]}, ["x"], ["y"])
+        points = hv.Points([(1.0, 3.0), (2.0, 4.0)])
+        return table, points
+
+    def test_returns_a_datalink_over_the_source(self, m):
+        """The returned ``DataLink`` carries the source element."""
+        table, points = self._table_and_points()
+        link = m.data_link(table, points)
+        assert link.source is table
+
+    def test_length_mismatch_refuses(self, m):
+        """Unequal-length elements are refused before HoloViews would fail at render."""
+        import holoviews as hv
+
+        table, _ = self._table_and_points()
+        short = hv.Points([(1.0, 3.0)])
+        with pytest.raises(ValueError, match="equal-length"):
+            m.data_link(table, short)
+
+    def test_the_link_is_not_retained_on_the_map(self, m):
+        """``data_link`` leaves ``_table_links`` untouched (HoloViews' registry owns the link)."""
+        table, points = self._table_and_points()
+        before = len(m._table_links)
+        m.data_link(table, points)
+        assert len(m._table_links) == before

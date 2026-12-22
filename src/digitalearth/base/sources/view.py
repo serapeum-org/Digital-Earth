@@ -22,6 +22,7 @@ from typing import Any, cast
 
 import numpy as np
 
+from digitalearth.base.engines import supports
 from digitalearth.base.sources.dimension import DimensionInfo
 from digitalearth.base.sources.source import Source
 from digitalearth.base.spec.bounds import Bounds
@@ -721,7 +722,7 @@ class SourceView(Source):
             Exception: whatever pyramids raises for a window it cannot read.
         """
         nothing = (data, None, None, None, None)
-        if request is None or not hasattr(data, "read_part"):
+        if request is None or not supports(data, "read_part"):
             return nothing
         window = cls._window_for(data, request)
         if window is None:

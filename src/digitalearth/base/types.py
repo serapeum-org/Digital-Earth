@@ -44,30 +44,25 @@ class RasterLike(Protocol):
         """1-D cell-centre y / latitude coordinates."""
         ...
 
-    def to_crs(self, crs: Any) -> "RasterLike":
-        """Reproject the raster to ``crs`` and return the reprojected raster."""
-        ...
+    @property
+    def spatial(self) -> Any:
+        """The spatial engine accessor, carrying ``to_crs``, ``align`` and ``crop``.
 
-    def read_array(self, band: int = ...) -> np.ndarray:
-        """Read a (0-based) band as a numpy array."""
+        pyramids 0.90 removed the flat ``Dataset.to_crs``/``align`` shortcuts, so the reprojection surface
+        this package consumes is reached through here.
+        :func:`digitalearth.base.engines.supports` resolves a method across this accessor and the older flat
+        shape, which is what the raster capability gates ask.
+        """
         ...
 
     @property
     def io(self) -> Any:
-        """The pyramids 0.83 I/O engine accessor (``read_array``, ``to_file``, ``to_xyz`` …)."""
+        """The I/O engine accessor (``read_array``, ``to_file``, ``to_xyz`` …)."""
         ...
 
     @property
     def band_count(self) -> int:
         """How many bands the raster holds."""
-        ...
-
-    def select_bands(self, bands: Any) -> "RasterLike":
-        """Return a raster holding only the given (1-based) bands."""
-        ...
-
-    def align(self, alignment_src: "RasterLike", **kwargs: Any) -> "RasterLike":
-        """Reproject and resample onto ``alignment_src``'s grid, returning the aligned raster."""
         ...
 
 

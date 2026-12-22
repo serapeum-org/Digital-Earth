@@ -34,6 +34,7 @@ from digitalearth.base.controls import (
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.interactive.core.base import _require_holoviz
 from digitalearth.interactive.decoration.decoration import DEFAULT_BASEMAP_PROVIDER
+from digitalearth.interactive.view.projection import _BASEMAP_RGB_GROUP
 
 #: Basemap providers offered by the basemap switchers — the **one** list behind both the dashboard's
 #: ``"basemap"`` widget and the layer-control switch, so the two cannot offer different providers.
@@ -76,6 +77,36 @@ def _controls_named(
 #: Element type names that are a tile basemap — replaced (not stacked under) when a basemap widget picks
 #: a provider, so a map that already carries tiles still responds to the switcher.
 _TILE_TYPES = ("WMTS", "Tiles")
+
+
+def _stop_session_handle(handle: Any, registry: list[Any]) -> None:
+    """Stop one periodic-callback handle and drop it from ``registry``, tolerating an already-stopped timer.
+
+    Pulled out of :meth:`DashboardMixin.serve`'s per-session teardown so the stop/except/deregister steps are
+    not a third level of nesting inside two closures (SonarCloud ``python:S3776``). A handle with no running
+    loop or already stopped raises, which is expected on teardown and swallowed.
+    """
+    stop = getattr(handle, "stop", None)
+    if callable(stop):
+        try:
+            stop()
+        except (ValueError, RuntimeError):  # already stopped / no running loop
+            pass
+    if handle in registry:
+        registry.remove(handle)
+
+
+def _is_existing_basemap(element: Any) -> bool:
+    """True for a tile basemap already in an overlay, so the switcher drops it instead of stacking a second.
+
+    Covers both a live ``WMTS``/``Tiles`` and the static projection ``gv.RGB`` that :meth:`_static_tile_rgb`
+    stamps with :data:`_BASEMAP_RGB_GROUP`. A data ``rgb()`` layer is an ``RGB`` too but carries no basemap
+    group, so it is kept — only the old basemap is replaced.
+    """
+    name = type(element).__name__
+    return name in _TILE_TYPES or (
+        name == "RGB" and getattr(element, "group", "") == _BASEMAP_RGB_GROUP
+    )
 
 
 def _drawn_type(layer: Any) -> str:
@@ -134,10 +165,21 @@ _DEFAULT_DASHBOARD_WIDGETS: tuple[str, ...] = ("cmap", "alpha")
 #: shared by the widget builder, `_with_basemap` and `_reconcile_view` so the message cannot drift.
 _DASHBOARD_BASEMAP_CONTEXT = "dashboard basemap"
 
+#: Extensions :meth:`DashboardMixin.upload` routes to the vector reader; everything else goes to the raster
+#: reader. pyramids owns the actual decode.
+_VECTOR_UPLOAD_SUFFIXES = (".geojson", ".json", ".shp", ".gpkg", ".fgb", ".kml", ".gml")
+
+#: Max memoised compositions in the one process-global ``pn.state.cache`` store every map shares. Entries
+#: are keyed by ``id(self)`` so maps never collide, but this bound caps that single shared dict, not each map.
+#: The finite-keyspace widgets dominate the hit rate (cmap/basemap a handful of choices, visibility a bounded
+#: set), so a small LRU bound covers a session without growing unboundedly while a continuous ``alpha`` drags.
+_RENDER_CACHE_MAX = 64
+
 #: The Panel templates `dashboard(template=...)` can host the app in (IN-9): the short name → the class on
 #: `panel.template`. Held as data for the same reason the widgets are.
 _DASHBOARD_TEMPLATES: dict[str, str] = {
     "fast": "FastListTemplate",
+    "fastgrid": "FastGridTemplate",
     "bootstrap": "BootstrapTemplate",
     "material": "MaterialTemplate",
     "vanilla": "VanillaTemplate",
@@ -342,6 +384,9 @@ class DashboardMixin(_MixinBase):
         sidebar: bool = True,
         title: str = "",
         template: str | None = None,
+        header: Sequence[Any] | None = None,
+        modal: Sequence[Any] | None = None,
+        theme: Any = None,
     ) -> Any:
         """Wrap the map and reactive widgets into a Panel layout.
 
@@ -356,8 +401,14 @@ class DashboardMixin(_MixinBase):
             sidebar: Lay widgets out in a left sidebar (``True``) or a top row (``False``). Ignored when
                 ``template`` is given — a template has its own sidebar.
             title: Dashboard title (falls back to the map's ``title``).
-            template: A Panel template to host the app in (IN-9) — ``"fast"``, ``"bootstrap"``,
-                ``"material"`` or ``"vanilla"``. ``None`` (default) returns the plain row/column layout.
+            template: A Panel template to host the app in (IN-9) — ``"fast"``, ``"fastgrid"``,
+                ``"bootstrap"``, ``"material"`` or ``"vanilla"``. ``None`` (default) returns the plain
+                row/column layout.
+            header: Objects for the template's header bar; ``None`` leaves it empty. Honoured only
+                when ``template`` is given — the plain layout has no header slot.
+            modal: Objects for the template's modal overlay; ``None`` leaves it empty. Template-only.
+            theme: The Panel *template* theme, e.g. ``"dark"`` or ``"default"`` (distinct from the
+                Bokeh plot :meth:`theme`); ``None`` leaves Panel's default. Template-only.
 
         Returns:
             A ``panel.viewable.Viewable`` hosting the map + widgets — a template instance when ``template``
@@ -389,7 +440,16 @@ class DashboardMixin(_MixinBase):
         view = pn.bind(_view, **bindings)
         panel_map = pn.panel(view)
         if template is not None:
-            return self._templated(pn, template, controls, panel_map, title)
+            return self._templated(
+                pn,
+                template,
+                controls,
+                panel_map,
+                title,
+                header=header,
+                modal=modal,
+                theme=theme,
+            )
         heading = (
             pn.pane.Markdown(f"## {title or self.title}")
             if (title or self.title)
@@ -409,16 +469,28 @@ class DashboardMixin(_MixinBase):
         return pn.Column(heading, body) if heading else body
 
     def _templated(
-        self, pn: Any, template: str, controls: list, panel_map: Any, title: str
+        self,
+        pn: Any,
+        template: str,
+        controls: list,
+        panel_map: Any,
+        title: str,
+        *,
+        header: Sequence[Any] | None = None,
+        modal: Sequence[Any] | None = None,
+        theme: Any = None,
     ) -> Any:
-        """Host the map and widgets in a named Panel template (IN-9).
+        """Host the map and widgets in a named Panel template (IN-9), with optional header/modal/theme.
 
         Args:
             pn: The imported panel module.
-            template: A key of :data:`_DASHBOARD_TEMPLATES`.
+            template: A key of :data:`_DASHBOARD_TEMPLATES` (incl. ``"fastgrid"`` → ``FastGridTemplate``).
             controls: The widget objects for the sidebar.
             panel_map: The reactive map pane for the main area.
             title: The template title (falls back to the map's ``title``).
+            header: Objects for the template's header bar, or ``None`` to leave it empty.
+            modal: Objects for the template's modal overlay, or ``None``.
+            theme: The template theme (``"dark"``/``"default"`` or a ``panel.theme`` class), or ``None``.
 
         Returns:
             The instantiated Panel template.
@@ -434,11 +506,19 @@ class DashboardMixin(_MixinBase):
                 )
             )
         template_class = getattr(pn.template, class_name)
-        return template_class(
-            title=title or self.title or "Digital-Earth",
-            sidebar=list(controls),
-            main=[panel_map],
-        )
+        params: dict[str, Any] = {
+            "title": title or self.title or "Digital-Earth",
+            "sidebar": list(controls),
+            "main": [panel_map],
+        }
+        # Only fill a slot the caller asked for, so the default call is byte-for-byte what it was.
+        if header is not None:
+            params["header"] = list(header)
+        if modal is not None:
+            params["modal"] = list(modal)
+        if theme is not None:
+            params["theme"] = theme
+        return template_class(**params)
 
     def _build_widgets(self, pn: Any, widgets: Sequence[str]) -> tuple:
         """Construct the requested widgets and the ``pn.bind`` keyword map from the declared vocabulary.
@@ -571,11 +651,17 @@ class DashboardMixin(_MixinBase):
         self._require_web_mercator(context)
         # A sibling-mixin call: _build_tiles lives on DecorationMixin, which the composed InteractiveMap
         # supplies. The TYPE_CHECKING base above carries the shared state only, not the sibling mixins.
-        tile = self._build_tiles(provider, None).opts(level="underlay")  # type: ignore[attr-defined]
+        tile_source = self._build_tiles(provider, None)  # type: ignore[attr-defined]
+        if getattr(self, "_projection", None) is not None:
+            # Under a non-Mercator projection Bokeh's live WMTS cannot reproject, so fetch the same static
+            # reprojectable RGB the builder path (draw_tiles) uses — the widget/layer-control basemap must not
+            # reintroduce the WMTS the projection path forbids. ``level`` is a Bokeh tile-only
+            # option, invalid on a gv.RGB; the static basemap sits under the data by composition order below.
+            tile = self._static_tile_rgb(tile_source)  # type: ignore[attr-defined]
+        else:
+            tile = tile_source.opts(level="underlay")
         elements = list(obj) if isinstance(obj, hv.Overlay) else [obj]
-        data = [
-            element for element in elements if type(element).__name__ not in _TILE_TYPES
-        ]
+        data = [element for element in elements if not _is_existing_basemap(element)]
         return reduce(_mul, [tile, *data])
 
     def _reconcile_view(
@@ -617,9 +703,69 @@ class DashboardMixin(_MixinBase):
         """
         # Before the layers are read: a deferred basemap is one of them, so composing without flushing drew a
         # map that never had one (review H9). The theme is set on the renderer here too, so a dashboard draws
-        # under the same theme a bare render would (IN-18).
+        # under the same theme a bare render would (IN-18). Both run on every call — a cache hit still flushes
+        # and themes; only the expensive restyle/compose/project is memoised.
         self._flush_deferred_tiles()
         self._apply_theme()
+        layers = list(layers)
+        pn = _require_panel()
+        store = pn.state.cache.setdefault("digitalearth.reconcile", {})
+        key = (id(self), self._reconcile_key(layers, overrides, basemap))
+        hit = store.get(key)
+        if hit is not None:
+            return hit
+        obj = self._reconcile_view_uncached(layers, overrides, basemap, basemap_context)
+        if (
+            len(store) >= _RENDER_CACHE_MAX
+        ):  # bounded LRU-ish: drop the oldest insertion
+            store.pop(next(iter(store)))
+        store[key] = obj
+        return obj
+
+    def _reconcile_key(
+        self, layers: Sequence[Any], overrides: dict, basemap: Any
+    ) -> tuple:
+        """Return the hashable signature a composition is memoised under.
+
+        Keyed on the figure generation (so any structural mutation re-keys rather than serving a stale
+        overlay — see :meth:`_change`), the identity and drawn-type of each layer in draw order, the override
+        items with a continuous ``alpha`` rounded to bound the keyspace, the basemap provider, and the theme.
+
+        Args:
+            layers: The elements being composed, in draw order.
+            overrides: The widget values applied over each layer's recorded style.
+            basemap: The basemap provider name, or ``None``.
+
+        Returns:
+            A tuple usable as a ``pn.state.cache`` key.
+        """
+        rounded = tuple(
+            sorted(
+                (k, round(v, 3) if isinstance(v, float) else v)
+                for k, v in overrides.items()
+            )
+        )
+        layer_sig = tuple((id(layer), _drawn_type(layer)) for layer in layers)
+        return (self._figure_generation, layer_sig, rounded, basemap, self._theme)
+
+    def _reconcile_view_uncached(
+        self,
+        layers: Sequence[Any],
+        overrides: dict,
+        basemap: Any,
+        basemap_context: str,
+    ) -> Any:
+        """Do the restyle / compose / project / basemap work :meth:`_reconcile_view` memoises.
+
+        Args:
+            layers: The elements to compose, bottom first.
+            overrides: The widget values to apply over each layer's recorded style.
+            basemap: Provider name from a basemap ``Select``, or ``None``.
+            basemap_context: The entry point quoted in the Web-Mercator refusal.
+
+        Returns:
+            The composed, projected HoloViews object, over the chosen basemap when one is selected.
+        """
         # Restyle only when a widget value is in play; otherwise the elements pass through untouched, which is
         # what makes a basemap-only change a reconcile rather than a rebuild. `.opts()` on an overlay applies
         # per element *type*, so the restyle happens per layer before the compose, not after it (#300).
@@ -801,13 +947,27 @@ class DashboardMixin(_MixinBase):
         if onload is not None or periodic is not None:
 
             def _install_session_state() -> None:
-                """Run the caller's onload and start this session's periodic refresh, once per session."""
+                """Run the caller's onload, start this session's periodic refresh, and arm its teardown."""
                 if onload is not None:
                     onload()
+                session_handles: list[Any] = []
                 if periodic is not None:
-                    self._session_callbacks.append(
-                        pn.state.add_periodic_callback(periodic, period=period_ms)
-                    )
+                    handle = pn.state.add_periodic_callback(periodic, period=period_ms)
+                    session_handles.append(handle)
+                    self._session_callbacks.append(handle)
+
+                def _teardown(session_context: Any) -> None:
+                    """Stop this session's periodic callbacks when its document is destroyed.
+
+                    Args:
+                        session_context: The Panel/Bokeh session context (unused — the handles are captured).
+                    """
+                    for handle in session_handles:
+                        _stop_session_handle(handle, self._session_callbacks)
+
+                # Without this a disconnecting session leaves its timer running — one leak per session, and
+                # close() is never called on a server. close() stays the belt-and-braces catch-all.
+                pn.state.on_session_destroyed(_teardown)
 
             pn.state.onload(_install_session_state)
         app.servable()
@@ -940,6 +1100,208 @@ class DashboardMixin(_MixinBase):
         """
         pn = _require_panel()
         return pn.panel(obj, **kwargs)
+
+    def download_button(
+        self,
+        *,
+        what: str = "view",
+        fmt: str | None = None,
+        layer: Any = None,
+        filename: str | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Build a ``FileDownload`` button that exports the view or a vector layer on click.
+
+        A dashboard footer control: ``what="view"`` writes the live map (``self.save``) to a temp file and
+        serves it (``"html"`` default, or ``"png"``); ``what="data"`` serialises a vector ``layer`` — a
+        pyramids ``FeatureCollection`` or a GeoDataFrame — to GeoJSON (default) or CSV (geometry dropped).
+        Panel re-runs the callback on each click, so the bytes always reflect the map's current state.
+
+        Args:
+            what: ``"view"`` (the rendered map) or ``"data"`` (a vector layer's features).
+            fmt: Output format — ``"html"``/``"png"`` for a view, ``"geojson"``/``"csv"`` for data; defaults
+                to ``"html"`` / ``"geojson"``.
+            layer: For ``what="data"``, the ``FeatureCollection`` or GeoDataFrame to export (required there).
+            filename: Download filename; defaults to ``map.<ext>`` / ``data.<ext>``.
+            **kwargs: Forwarded to ``panel.widgets.FileDownload`` (e.g. ``label``, ``button_type``).
+
+        Returns:
+            A ``panel.widgets.FileDownload`` widget.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+            ValueError: for an unknown ``what``/``fmt``, or ``what="data"`` without a usable ``layer``.
+        """
+        pn = _require_panel()
+        if what == "view":
+            ext = (fmt or "html").lower()
+            if ext not in ("html", "png"):
+                raise ValueError(
+                    f"download_button(what='view') fmt must be 'html' or 'png', not {ext!r}"
+                )
+            name = filename or f"map.{ext}"
+            return pn.widgets.FileDownload(
+                callback=self._download_view_callback(name), filename=name, **kwargs
+            )
+        if what != "data":
+            raise ValueError(
+                f"download_button what must be 'view' or 'data', not {what!r}"
+            )
+        ext = (fmt or "geojson").lower()
+        if ext not in ("geojson", "csv"):
+            raise ValueError(
+                f"download_button(what='data') fmt must be 'geojson' or 'csv', not {ext!r}"
+            )
+        features = self._resolve_download_features(layer)
+        name = filename or f"data.{ext}"
+        return pn.widgets.FileDownload(
+            callback=self._download_data_callback(features, ext),
+            filename=name,
+            **kwargs,
+        )
+
+    def _resolve_download_features(self, layer: Any) -> Any:
+        """Return the ``FeatureCollection``/GeoDataFrame to export, or refuse.
+
+        Args:
+            layer: The caller's ``layer=`` argument.
+
+        Returns:
+            A vector object exposing ``to_geodataframe`` or a ``geometry`` column.
+
+        Raises:
+            ValueError: when ``layer`` is missing or not a vector object.
+        """
+        if layer is None:
+            raise ValueError(
+                "download_button(what='data') needs a vector layer — pass layer=<FeatureCollection/GeoDataFrame>"
+            )
+        if hasattr(layer, "to_geodataframe") or hasattr(layer, "geometry"):
+            return layer
+        raise ValueError(
+            "download_button(what='data') layer= must be a FeatureCollection or GeoDataFrame"
+        )
+
+    def _download_view_callback(self, name: str) -> Any:
+        """Return a no-arg callback that renders the live map to a temp file for download.
+
+        Args:
+            name: The download filename (its extension drives the save format).
+
+        Returns:
+            A callable returning an open binary file handle Panel streams to the client.
+        """
+
+        def _callback() -> Any:
+            """Save the map and open it for streaming."""
+            import os
+            import tempfile
+
+            return open(self.save(os.path.join(tempfile.mkdtemp(), name)), "rb")
+
+        return _callback
+
+    def _download_data_callback(self, features: Any, ext: str) -> Any:
+        """Return a no-arg callback serialising ``features`` to ``ext`` bytes for download.
+
+        Args:
+            features: The vector object to serialise.
+            ext: ``"geojson"`` or ``"csv"``.
+
+        Returns:
+            A callable returning a ``BytesIO`` Panel streams to the client.
+        """
+
+        def _callback() -> Any:
+            """Serialise the chosen layer to the requested format."""
+            import io
+
+            gdf = (
+                features.to_geodataframe()
+                if hasattr(features, "to_geodataframe")
+                else features
+            )
+            if ext == "csv":
+                frame = gdf.drop(columns=[gdf.geometry.name], errors="ignore")
+                return io.BytesIO(frame.to_csv(index=False).encode())
+            return io.BytesIO(gdf.to_json().encode())
+
+        return _callback
+
+    def upload(
+        self, *, kind: str = "auto", dropper: bool = False, **kwargs: Any
+    ) -> Any:
+        """Build an upload widget that reads dropped raster/vector files into new layers via pyramids.
+
+        A served-app control: each uploaded file is decoded **through pyramids** (``Dataset.read_file`` /
+        ``FeatureCollection.read_file``) and added as a layer (``field`` / ``points``). ``kind="auto"`` routes
+        by extension (:data:`_VECTOR_UPLOAD_SUFFIXES` → vector, else raster); ``"raster"``/``"vector"`` force
+        one reader. pyramids owns the decode — this tier never parses a geospatial format itself.
+
+        Args:
+            kind: ``"auto"`` (route by extension), ``"raster"`` or ``"vector"``.
+            dropper: Use a ``FileDropper`` (drag-and-drop) rather than a ``FileInput`` button.
+            **kwargs: Forwarded to the Panel widget (e.g. ``accept``, ``multiple``).
+
+        Returns:
+            The ``panel.widgets.FileInput`` (or ``FileDropper``) wired to ingest on change.
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+            ValueError: for an unknown ``kind``.
+        """
+        if kind not in ("auto", "raster", "vector"):
+            raise ValueError(
+                f"upload kind must be 'auto', 'raster' or 'vector', not {kind!r}"
+            )
+        pn = _require_panel()
+        widget = (pn.widgets.FileDropper if dropper else pn.widgets.FileInput)(**kwargs)
+
+        def _ingest(event: Any) -> None:
+            """Read each uploaded payload through pyramids and add it as a layer."""
+            payload = event.new
+            if not payload:
+                return
+            if isinstance(payload, dict):  # FileDropper: {filename: bytes}
+                items = list(payload.items())
+            else:  # FileInput: a single value beside widget.filename
+                items = [(getattr(widget, "filename", None), payload)]
+            for name, data in items:
+                self._add_uploaded_layer(name, data, kind)
+
+        widget.param.watch(_ingest, "value")
+        return widget
+
+    def _add_uploaded_layer(self, filename: str | None, data: Any, kind: str) -> None:
+        """Decode one uploaded file through pyramids and register it as a layer.
+
+        Args:
+            filename: The uploaded file's name (its extension routes ``kind="auto"``).
+            data: The uploaded bytes (or a base64/str payload Panel may hand over).
+            kind: ``"auto"`` / ``"raster"`` / ``"vector"``.
+        """
+        import tempfile
+        from pathlib import Path as _Path
+
+        suffix = _Path(filename or "").suffix.lower()
+        if kind != "auto":
+            route = kind
+        elif suffix in _VECTOR_UPLOAD_SUFFIXES:
+            route = "vector"
+        else:
+            route = "raster"
+        raw = data.encode() if isinstance(data, str) else bytes(data)
+        with tempfile.NamedTemporaryFile(suffix=suffix or None, delete=False) as handle:
+            handle.write(raw)
+            tmp = handle.name
+        if route == "vector":
+            from pyramids.feature import FeatureCollection
+
+            self.points(FeatureCollection.read_file(tmp))  # type: ignore[attr-defined]
+        else:
+            from pyramids.dataset import Dataset
+
+            self.field(Dataset.read_file(tmp))  # type: ignore[attr-defined]
 
     def indicator(self, value: Any, *, kind: str = "number", **kwargs: Any) -> Any:
         """Build a KPI / indicator pane (``panel.indicators.*``) for a headline value — #683 IBT-15.
@@ -1561,6 +1923,40 @@ class DashboardMixin(_MixinBase):
                 frame, disabled=True, pagination="remote", page_size=20
             )
         return self._linked_attribute_table(frame, source=source)
+
+    def data_link(self, source: Any, target: Any) -> Any:
+        """Declaratively link two equal-length HoloViews elements so a selection co-highlights.
+
+        A ``holoviews.plotting.links.DataLink`` ties ``source`` and ``target`` (e.g. an ``hv.Table`` and a
+        glyph built from the same rows) at the Bokeh level, so selecting in one highlights the matching
+        rows in the other **without a kernel** — unlike :meth:`attribute_table` (``linked=True``), whose
+        Tabulator↔map link round-trips a ``Selection1D`` stream to Python. It links HoloViews elements, not a
+        Panel ``Tabulator``. HoloViews' ``Link.registry`` owns the returned link, so it is not retained here.
+
+        Args:
+            source: The first HoloViews element (e.g. an ``hv.Table``).
+            target: The second HoloViews element, same length and row order as ``source``.
+
+        Returns:
+            The ``DataLink`` instance (kept alive by HoloViews' registry).
+
+        Raises:
+            ImportError: when the ``interactive`` extra is not installed.
+            ValueError: when ``source`` and ``target`` have different lengths (``DataLink`` itself would only
+                error at render time).
+        """
+        _require_panel()
+        from holoviews.plotting.links import DataLink
+
+        if (
+            hasattr(source, "__len__")
+            and hasattr(target, "__len__")
+            and len(source) != len(target)
+        ):
+            raise ValueError(
+                f"data_link() needs equal-length objects; got {len(source)} and {len(target)}"
+            )
+        return DataLink(source=source, target=target)
 
     def perspective(self, features: Any, **kwargs: Any) -> Any:
         """Build a ``Perspective`` pivot pane over a vector layer's attributes — #683 IBT-17.

@@ -22,6 +22,7 @@ from typing import Any
 import numpy as np
 
 from digitalearth.base.arrays import finite, read_masked_band
+from digitalearth.base.engines import supports
 
 __all__ = ["as_finite_array", "column_or_array", "field_values", "grouped_series"]
 
@@ -283,6 +284,6 @@ def as_finite_array(values: Any) -> np.ndarray:
     See Also:
         field_values: Reduces the same inputs to 1-D finite values, for a single summarised field.
     """
-    if hasattr(values, "read_array") and hasattr(values, "no_data_value"):
+    if supports(values, "read_array") and hasattr(values, "no_data_value"):
         return finite(read_masked_band(values, band=1))
     return np.asarray(values)

@@ -159,23 +159,185 @@ class TestProjection:
         assert isinstance(m.layers[-1], gv.element.Feature)
 
 
-class TestProjectionTileGuards:
-    """tiles and a non-Mercator projection are mutually exclusive (both directions)."""
+class TestProjectionWithTiles:
+    """Tiles compose with a non-Mercator projection as a static reprojected RGB (both orders)."""
 
-    def test_projection_after_tiles_raises(self, m, dataset):
+    def test_projection_after_tiles_composes(self, m, dataset):
         m.field(dataset).basemap("CartoLight")
-        with pytest.raises(ValueError, match="Web-Mercator only"):
-            m.projection("Robinson")
+        assert m.projection("Robinson") is m
 
-    def test_tiles_after_projection_raises(self, m, dataset):
+    def test_tiles_after_projection_composes(self, m, dataset):
         m.projection("Robinson").field(dataset)
-        with pytest.raises(ValueError, match="Web-Mercator only"):
+        assert m.basemap("CartoLight") is m
+
+    def test_constructor_tiles_compose_with_projection(self):
+        mp = InteractiveMap(tiles="CartoLight")
+        assert mp.projection("Robinson") is mp
+
+    @staticmethod
+    def _stub_rgb(monkeypatch):
+        """Replace get_tile_rgb with an offline stub that records its bbox/zoom and returns a gv.RGB."""
+        import geoviews as gv
+        import numpy as np
+
+        calls: dict = {}
+
+        def _stub(tile_source, bbox, zoom, bbox_crs=None):
+            calls["bbox"], calls["zoom"] = bbox, zoom
+            return gv.RGB(np.zeros((2, 2, 3)), bounds=(-1.0, -1.0, 1.0, 1.0))
+
+        monkeypatch.setattr(gv.util, "get_tile_rgb", _stub)
+        return calls
+
+    def test_projected_basemap_draws_a_static_rgb(self, m, dataset, monkeypatch):
+        import geoviews as gv
+
+        calls = self._stub_rgb(monkeypatch)
+        m.projection("Robinson").field(dataset).basemap("CartoLight")
+        m.render()
+        drawn = [d.element for d in m._renderer.drawn.values()]
+        assert any(isinstance(e, gv.RGB) for e in drawn), (
+            "projected basemap must draw a gv.RGB"
+        )
+        assert len(calls.get("bbox", ())) == 4, (
+            "get_tile_rgb was called with a 4-tuple bbox"
+        )
+
+    def test_projected_basemap_via_widget_path_is_static_rgb(
+        self, m, dataset, monkeypatch
+    ):
+        """The dashboard/layer-control basemap path (_with_basemap) also fetches a static RGB under a
+        projection, not a live WMTS."""
+        import geoviews as gv
+
+        self._stub_rgb(monkeypatch)
+        m.projection("Robinson").field(dataset)
+        overlay = m._with_basemap(m.render(), "CartoLight")
+        tiles = [e for e in overlay if type(e).__name__ in ("WMTS", "Tiles")]
+        assert not tiles, (
+            "the widget basemap must not build a live WMTS under a projection"
+        )
+        assert any(isinstance(e, gv.RGB) for e in overlay), (
+            "the widget basemap must build a static gv.RGB under a projection"
+        )
+
+    def test_projection_after_basemap_reprojects_the_frozen_tiles(
+        self, m, dataset, monkeypatch
+    ):
+        """A basemap drawn *before* projection() is re-materialized as a static RGB at render, not left a
+        frozen live WMTS cartopy cannot reproject."""
+        import geoviews as gv
+
+        self._stub_rgb(monkeypatch)
+        m.basemap("CartoLight").projection("Robinson").field(dataset)
+        types = [type(e).__name__ for e in m.render()]
+        assert "WMTS" not in types, (
+            "a basemap built before projection() must not stay a live WMTS at render"
+        )
+        assert any(isinstance(e, gv.RGB) for e in m.render()), (
+            "it must re-materialize as a static gv.RGB once projection() is set"
+        )
+
+    def test_projected_basemap_switch_replaces_not_stacks(
+        self, m, dataset, monkeypatch
+    ):
+        """Switching basemaps on a projected map drops the old static-RGB basemap instead of stacking a second
+        one under the new."""
+        self._stub_rgb(monkeypatch)
+        m.projection("Robinson").field(dataset)
+        first = m._with_basemap(m.render(), "CartoLight")
+        second = m._with_basemap(first, "OSM")
+        rgb = [e for e in second if type(e).__name__ == "RGB"]
+        assert len(rgb) == 1, (
+            "switching basemaps must replace the old RGB basemap, not stack a second"
+        )
+
+    def test_basemap_filter_keeps_a_data_rgb(self):
+        """The switcher filter drops a tagged basemap RGB but keeps a data ``rgb()`` layer — an RGB with no
+        basemap group — so a data layer is never mistaken for a basemap."""
+        import geoviews as gv
+        import numpy as np
+
+        from digitalearth.interactive.app.dashboard import _is_existing_basemap
+        from digitalearth.interactive.view.projection import _BASEMAP_RGB_GROUP
+
+        data_rgb = gv.RGB(np.zeros((2, 2, 3)), bounds=(-1.0, -1.0, 1.0, 1.0))
+        assert not _is_existing_basemap(data_rgb), (
+            "a data rgb() layer must not be treated as a basemap"
+        )
+        assert _is_existing_basemap(data_rgb.relabel(group=_BASEMAP_RGB_GROUP)), (
+            "the tagged static basemap RGB must be treated as a basemap"
+        )
+
+    def test_projected_basemap_applies_opts(self, m, dataset, monkeypatch):
+        """A styling opt passed to a basemap under a projection is applied to the static RGB — the ``if opts``
+        branch of the projected tile path (coverage)."""
+        import geoviews as gv
+
+        self._stub_rgb(monkeypatch)
+        m.projection("Robinson").field(dataset).basemap("CartoLight", alpha=0.5)
+        drawn = [d.element for d in m._renderer.drawn.values()]
+        assert any(isinstance(e, gv.RGB) for e in drawn), (
+            "a projected basemap with a styling opt still draws a gv.RGB"
+        )
+
+    def test_projection_basemap_without_data_defers_quietly(self, m, monkeypatch):
+        """A live WMTS basemap with projection set but nothing to frame is left in place at render rather than
+        raising — the no-frame deferral branch of _redraw_basemaps."""
+        self._stub_rgb(monkeypatch)
+        m.basemap("CartoLight").projection(
+            "Robinson"
+        )  # a WMTS, then a projection, but no data to frame
+        out = m.render()
+        types = (
+            [type(e).__name__ for e in out]
+            if hasattr(out, "__len__")
+            else [type(out).__name__]
+        )
+        assert "WMTS" in types, (
+            "with nothing to frame, the live WMTS is left untouched, not reprojected or raised"
+        )
+
+    def test_projected_basemap_without_a_frame_refuses(self, m, monkeypatch):
+        self._stub_rgb(monkeypatch)
+        m.projection(
+            "Robinson"
+        )  # no data layer, so the basemap has nothing to frame on
+        with pytest.raises(ValueError, match="nothing to frame"):
             m.basemap("CartoLight")
 
-    def test_constructor_tiles_block_projection(self):
-        m = InteractiveMap(tiles="CartoLight")
-        with pytest.raises(ValueError, match="Web-Mercator only"):
-            m.projection("Robinson")
+    def test_default_tiles_stay_wmts(self, m, dataset):
+        m.field(dataset).basemap("CartoLight")
+        m.render()
+        names = {type(d.element).__name__ for d in m._renderer.drawn.values()}
+        assert "WMTS" in names or "Tiles" in names, (
+            f"default basemap must stay a WMTS tile: {names}"
+        )
+
+
+class TestTileZoom:
+    """The XYZ zoom picked from a framed Web-Mercator span."""
+
+    def test_world_span_is_zoom_zero(self):
+        from digitalearth.interactive.view.projection import (
+            _WEB_MERCATOR_WORLD_M,
+            _tile_zoom_for,
+        )
+
+        assert _tile_zoom_for(_WEB_MERCATOR_WORLD_M) == 0
+
+    def test_a_smaller_span_picks_a_higher_zoom(self):
+        from digitalearth.interactive.view.projection import (
+            _WEB_MERCATOR_WORLD_M,
+            _tile_zoom_for,
+        )
+
+        assert _tile_zoom_for(_WEB_MERCATOR_WORLD_M / 1024) == 10
+
+    def test_a_degenerate_span_falls_back(self):
+        from digitalearth.interactive.view.projection import _tile_zoom_for
+
+        assert _tile_zoom_for(0.0) == 2
 
 
 class TestGraticule:

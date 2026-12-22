@@ -41,12 +41,8 @@ class TestRasterLike:
             epsg = 4326
             no_data_value = (None,)
             lon = lat = (0.0,)
-
-            def to_crs(self, crs):
-                return self
-
-            def read_array(self, band=0):
-                return None
+            band_count = 1
+            spatial = io = object()
 
         assert not isinstance(_NetCDFShaped(), RasterLike), (
             "no x/y -> must not satisfy RasterLike"

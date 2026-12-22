@@ -277,6 +277,14 @@ def draw_tiles(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
         **dict(props.get("preset") or {}),
     )
     opts = dict(props.get("opts") or {})
+    if getattr(interactive_map, "_projection", None) is not None:
+        # Under a non-Mercator projection the live Bokeh WMTS cannot reproject, so fetch one static RGB
+        # mosaic for the framed extent; cartopy reprojects it with the rest of the matplotlib figure.
+        # ``level`` is a Bokeh tile option with no matplotlib meaning, so it is not applied here.
+        element = interactive_map._static_tile_rgb(element)
+        if opts:
+            element = element.opts(**opts)
+        return DrawnLayer(element=element, style=opts)
     if opts:
         element = element.opts(**opts)
     element = element.opts(level=props["level"])
@@ -593,8 +601,9 @@ class DecorationMixin(_MixinBase):
                 ```
 
         Raises:
-            ValueError: when the display CRS is not Web Mercator (Bokeh tiles are 3857-only), when a
-                non-Mercator projection is active, or when a provider name is unknown.
+            ValueError: when the display CRS is not Web Mercator (Bokeh tiles are 3857-only), or when a
+                provider name is unknown. A non-Mercator :meth:`projection` is allowed — the basemap is
+                fetched as a static reprojectable ``gv.RGB`` instead of refused.
             ImportError: when a keyed provider is requested without an ``api_key``.
         """
         if isinstance(provider, str) and "://" in provider:
@@ -640,7 +649,8 @@ class DecorationMixin(_MixinBase):
 
         Raises:
             ValueError: when ``url`` is not a URL template (use :meth:`basemap` for a named provider or keyed
-                preset), when the display CRS is not Web Mercator, or when a non-Mercator projection is active.
+                preset), or when the display CRS is not Web Mercator. A non-Mercator :meth:`projection` is
+                allowed — the tiles are fetched as a static reprojectable ``gv.RGB`` instead of refused.
 
         Examples:
             - Draw a custom XYZ URL template:
@@ -697,16 +707,12 @@ class DecorationMixin(_MixinBase):
             The same map instance (chainable).
 
         Raises:
-            ValueError: when the display CRS is not Web Mercator, or a non-Mercator projection is active.
+            ValueError: when the display CRS is not Web Mercator.
         """
         _require_holoviz()
-        # Both refusals stay with the builder: each answers the call the caller made.
+        # The display-CRS ceiling stays: tiles need a Web-Mercator display CRS. A non-Mercator *projection*
+        # is now allowed — the drawer fetches a static reprojected RGB for it.
         self._require_web_mercator(caller)
-        if getattr(self, "_projection", None) is not None:
-            raise ValueError(
-                f"{caller}() cannot compose with a non-Mercator projection() — Bokeh tiles render in "
-                "Web-Mercator only. Drop the projection to use a tile basemap."
-            )
         # An explicit basemap()/tiles() call supersedes any provider passed to the constructor, so render()'s
         # one-shot hook does not also prepend a second basemap (L2).
         self._tiles_provider = None

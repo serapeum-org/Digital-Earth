@@ -10,7 +10,7 @@ HoloViz (GeoViews → HoloViews → Bokeh, + Datashader + Panel) is a **renderer
 element is built from pyramids-sourced numpy / GeoDataFrames (``read_array``, ``Dataset.x/.y``,
 ``to_geodataframe`` …) — **never** ``xarray``/``rasterio``/``cartopy`` or any GIS competitor (enforced by
 ``tests/test_no_competitor_imports.py``). All CRS/reproject work happens upstream in pyramids
-(``Dataset.to_crs``) before an element is built.
+(``Dataset.spatial.to_crs``) before an element is built.
 
 The engine import is **lazy**: this package imports without the optional ``interactive`` extra; calling a
 builder/render method without it raises an actionable ``ImportError``

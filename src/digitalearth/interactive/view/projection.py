@@ -33,6 +33,11 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
 #: silently rounded to the nearest shipped layer.
 _GRATICULE_STEPS = (1, 5, 10, 15, 20, 30)
 
+#: The ``group`` stamped on the static projection basemap (:meth:`_static_tile_rgb`), so the dashboard basemap
+#: switcher can tell this ``gv.RGB`` basemap apart from a data ``rgb()`` layer (also an ``RGB``) and drop only
+#: the former when a new basemap is picked, the same way it drops a live ``WMTS``.
+_BASEMAP_RGB_GROUP = "DigitalEarthBasemap"
+
 #: The spacing :meth:`ProjectionMixin.graticule` draws when the caller names no step — the same default the
 #: static tier's :data:`~digitalearth.static.builders.projection.DEFAULT_GRATICULE_STEP` takes. It is a named
 #: constant rather than a literal in the signature so the two tiers' defaults cannot drift apart unnoticed
@@ -84,6 +89,27 @@ def _element_extent(element: Any) -> tuple[float, float, float, float] | None:
         return None
     xmin_f, ymin_f, xmax_f, ymax_f = floats
     return xmin_f, ymin_f, xmax_f, ymax_f
+
+
+#: The Web-Mercator world span in metres — XYZ tiles double resolution per zoom level, so the level whose
+#: world-fraction matches the framed span is ``log2(world / span)``.
+_WEB_MERCATOR_WORLD_M = 40_075_016.0
+
+
+def _tile_zoom_for(span_m: float) -> int:
+    """Pick the XYZ zoom level whose tile resolution matches a framed span, clamped to the usual web range.
+
+    Args:
+        span_m: The framed horizontal span in Web-Mercator metres.
+
+    Returns:
+        A zoom level in ``0..19``; a degenerate (non-positive) span falls back to ``2``.
+    """
+    from math import log2
+
+    if span_m <= 0:
+        return 2
+    return max(0, min(19, round(log2(_WEB_MERCATOR_WORLD_M / span_m))))
 
 
 def draw_graticule(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
@@ -324,12 +350,14 @@ class ProjectionMixin(_MixinBase):
                 ``None`` to return to the default Bokeh Web-Mercator path.
             **opts: Reserved for future projection options (currently unused).
 
+        A tile basemap composes with a projection: under a non-Mercator projection the tiles are fetched once
+        as a static reprojectable ``gv.RGB`` (see :meth:`_static_tile_rgb`) and cartopy reprojects them with the
+        rest of the matplotlib figure, rather than the live Bokeh WMTS path which is Web-Mercator only.
+
         Returns:
             The same map instance, so builder calls chain.
 
         Raises:
-            ValueError: when a tile basemap was already requested (tiles are Web-Mercator only and
-                cannot compose with a non-Mercator projection).
             ImportError: when the ``interactive`` extra is not installed.
         """
         # Called for its actionable ImportError; the cartopy projection itself is resolved through the
@@ -338,15 +366,42 @@ class ProjectionMixin(_MixinBase):
         if name is None:
             self._projection = None
             return self
-        if self._tiles_provider is not None or any(
-            type(layer).__name__ in ("WMTS", "Tiles") for layer in self.layers
-        ):
-            raise ValueError(
-                "projection() cannot compose with tile basemaps — Bokeh tiles render in "
-                "Web-Mercator only. Drop tiles() to use a non-Mercator projection."
-            )
         self._projection = self._resolve_projection(name)
         return self
+
+    def _static_tile_rgb(self, tile_source: Any) -> Any:
+        """Fetch a static, reprojectable ``gv.RGB`` basemap for the framed extent (projection path).
+
+        Bokeh's live WMTS cannot reproject, so under :meth:`projection` the basemap is fetched once as an
+        ``RGB`` via ``geoviews.util.get_tile_rgb`` and cartopy reprojects it with the rest of the figure. The
+        frame bounds are handed over in lon/lat with ``bbox_crs=None`` (``get_tile_rgb`` reads that as
+        ``PlateCarree``), which keeps cartopy out of this module; the zoom is chosen from the Web-Mercator
+        metre span.
+
+        Args:
+            tile_source: The ``gv.WMTS``/``gv.Tiles`` element :meth:`_build_tiles` resolved.
+
+        Returns:
+            A ``gv.RGB`` holding the tile mosaic for the framed extent.
+
+        Raises:
+            ValueError: when the map has nothing to frame on (via :meth:`_fitted_box`).
+        """
+        import geoviews as gv
+
+        merc = self._frame_bounds or self._fitted_box(0.0)
+        mxmin, mxmax, _mymin, _mymax = merc.as_mpl()
+        zoom = _tile_zoom_for(mxmax - mxmin)
+        gxmin, gxmax, gymin, gymax = merc.to_crs(4326).as_mpl()
+        bbox = (
+            gxmin,
+            gymin,
+            gxmax,
+            gymax,
+        )  # get_tile_rgb wants (left, bottom, right, top)
+        return gv.util.get_tile_rgb(tile_source, bbox, zoom, bbox_crs=None).relabel(
+            group=_BASEMAP_RGB_GROUP
+        )
 
     @staticmethod
     def _resolve_projection(name: Any) -> Any:
