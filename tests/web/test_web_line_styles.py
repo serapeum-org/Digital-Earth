@@ -168,6 +168,22 @@ class TestPatternFill:
             web_map.polygons(zones, **kwargs)
 
 
+class TestArrowIds:
+    """An arrowhead layer has an id of its own, next to its line's."""
+
+    def test_removing_a_plain_line_leaves_another_layers_id_taken(self, roads):
+        """The line drew no arrows, so the id was never its to give back."""
+        points = gpd.GeoDataFrame(geometry=[Point(0, 0)], crs=4326)
+        web_map = WebMap().lines(roads, name="z").points(points, name="z-arrows")
+        web_map.remove_layer("z").points(points, name="z-arrows")
+        assert web_map.layer_ids == ["z-arrows", "z-arrows-2"]
+
+    def test_removing_a_line_with_arrows_frees_both(self, roads):
+        """The next line of that name is not numbered."""
+        web_map = WebMap().lines(roads, name="z", arrows=True).remove_layer("z")
+        assert web_map.lines(roads, name="z", arrows=True).layer_ids == ["z"]
+
+
 class TestZoomRange:
     """`zoom_range` shows a layer between two zoom levels."""
 

@@ -2176,7 +2176,9 @@ class WebMapBase:
         forget_object(f"{self._objects_ns}:{layer_id}")
         self._custom.pop(layer_id, None)
         # The ids its drawer would have derived were reserved with it (review M5), and go back with it.
-        self._issued_ids.difference_update((layer_id, *derived))
+        self._issued_ids.difference_update(
+            {layer_id, *derived} - set(self._layer_tree.ids)
+        )
         self._forget_legend(layer_id)
 
     def _forget_legend(self, layer_id: str) -> None:
@@ -2645,7 +2647,8 @@ class WebMapBase:
         # suffixes it (review R2-M8). The other three tiers evaluate the tree change inside the `_change(...)`
         # argument, which is what keeps the question in one place there.
         self._layer_tree = self._layer_tree.remove(layer_id)
-        self._issued_ids.difference_update(freed)
+        # An id another layer holds is not this one's to give back: a line drawn without arrowheads never took theirs.
+        self._issued_ids.difference_update(set(freed) - set(self._layer_tree.ids))
         # A caller's own object is matched by identity: a `maplibre` `Layer` is a model that refuses the marker
         # attribute the builders' closures carry, so there is nothing on it to compare by id.
         held = self._custom.pop(layer_id, None)
