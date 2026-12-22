@@ -229,6 +229,49 @@ class TestTime:
         page.move(page.keys("time")[0], 1)
         assert not scene.actor_of("relief").GetVisibility()
 
+    @pytest.mark.parametrize("shown", [[True, False], [False, True]])
+    def test_the_checkbox_follows_the_frame(self, scene, launched, shown):
+        """After a frame changes a layer's visibility, its box agrees and one click changes it back.
+
+        Args:
+            scene: The scene under test.
+            launched: Replaces the launcher.
+            shown: Whether each frame shows the layer.
+        """
+        page = scene.dashboard(
+            controls=["layers", "time"],
+            frames=shown,
+            update=lambda drawn, visible: drawn.set_visible("relief", visible),
+        )
+        box = page.keys("layer")[0]
+        page.move(page.keys("time")[0], 1)
+        assert page.state[box] is shown[1]
+        page.move(box, not shown[1])
+        assert bool(scene.actor_of("relief").GetVisibility()) is not shown[1]
+
+    def test_a_frame_hiding_a_layer_is_not_the_viewer_hiding_it(self, scene, launched):
+        """A layer one frame hides comes back when the next frame shows it."""
+        page = scene.dashboard(
+            controls=["layers", "time"],
+            frames=[True, False, True],
+            update=lambda drawn, visible: drawn.set_visible("relief", visible),
+        )
+        page.move(page.keys("time")[0], 1)
+        page.move(page.keys("time")[0], 2)
+        assert scene.actor_of("relief").GetVisibility()
+        assert page.state[page.keys("layer")[0]] is True
+
+    def test_the_exaggeration_slider_follows_the_frame(self, scene, launched):
+        """A frame that sets the exaggeration moves the slider with it."""
+        page = scene.dashboard(
+            controls=["exaggeration", "time"],
+            frames=[2.0, 6.0],
+            update=lambda drawn, scale: setattr(drawn, "vertical_exaggeration", scale),
+        )
+        page.move(page.keys("time")[0], 1)
+        assert page.state[page.keys("exaggeration")[0]] == pytest.approx(3.0)
+        assert scene.vertical_exaggeration == pytest.approx(6.0)
+
 
 class TestPage:
     """What reaches the launcher, and how two pages behave together."""

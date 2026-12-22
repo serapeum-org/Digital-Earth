@@ -67,7 +67,16 @@ class _DashboardPanel:
     _hidden: set[str] = field(default_factory=set)
     #: The scene's vertical exaggeration when the page opened, which the slider multiplies.
     _scale: float = 1.0
+    #: Each control's last known value, by state variable, so an echo of it is not taken for a move.
+    _values: dict[str, Any] = field(default_factory=dict)
+    #: The state variable behind each layer's checkbox.
+    _boxes: dict[str, str] = field(default_factory=dict)
     _viewer: Any = None
+
+    @property
+    def _exaggeration_key(self) -> str:
+        """The state variable behind the exaggeration slider."""
+        return f"{self._prefix}_exaggeration"
 
     def build(self) -> None:
         """Lay the controls out in the page being built."""
@@ -96,19 +105,26 @@ class _DashboardPanel:
                 scene already shows that one.
             moved: Applies a new value to the scene.
         """
-        state = self._viewer.server.state
-        state[key] = value
-        shown = value
+        self._set(key, value)
 
         def _changed(**values: Any) -> None:
-            nonlocal shown
-            if values[key] == shown:
+            if values[key] == self._values[key]:
                 return
-            shown = values[key]
-            moved(shown)
+            self._values[key] = values[key]
+            moved(values[key])
             self._viewer.update()
 
-        state.change(key)(_changed)
+        self._viewer.server.state.change(key)(_changed)
+
+    def _set(self, key: str, value: Any) -> None:
+        """Move a control to match the scene, without that counting as the viewer moving it.
+
+        Args:
+            key: The control's state variable.
+            value: What the scene shows now.
+        """
+        self._values[key] = value
+        self._viewer.server.state[key] = value
 
     def _layers(self) -> None:
         """Add one checkbox per layer the scene holds now."""
@@ -122,6 +138,7 @@ class _DashboardPanel:
         self._viewer.server.state[labels] = names
         for index, layer_id in enumerate(names):
             key = f"{self._prefix}_layer_{index}"
+            self._boxes[layer_id] = key
             self._watch(
                 key,
                 layers.is_visible(layer_id),
@@ -153,7 +170,7 @@ class _DashboardPanel:
         """Add the vertical exaggeration slider."""
         from trame.widgets import vuetify3
 
-        key = f"{self._prefix}_exaggeration"
+        key = self._exaggeration_key
         # The slider carries a factor of the scale the page opened with, not the scale. A scene drawing metres
         # over degrees is legible around 1e-5, and Vuetify rounds a slider to the decimals its step is written
         # with: a step of 8e-7 is written with none, so every position would round to 0.
@@ -181,7 +198,7 @@ class _DashboardPanel:
         from trame.widgets import vuetify3
 
         key = f"{self._prefix}_time"
-        self._watch(key, 0, self.draw)
+        self._watch(key, 0, self._step)
         self._slider(
             vuetify3,
             key,
@@ -190,6 +207,21 @@ class _DashboardPanel:
             len(self.frames) - 1,
             1,
         )
+
+    def _step(self, index: int) -> None:
+        """Draw the frame the viewer moved to, then move the other controls to what it left in the scene.
+
+        Args:
+            index: The frame's position in `frames`.
+        """
+        self.draw(index)
+        layers = self.scene.figure_spec.layers
+        for layer_id, key in self._boxes.items():
+            if layer_id in self.scene.layer_ids:
+                self._set(key, layers.is_visible(layer_id))
+        if "exaggeration" in self.controls:
+            factor = self.scene.vertical_exaggeration / self._scale
+            self._set(self._exaggeration_key, factor)
 
     def draw(self, index: int) -> None:
         """Draw one frame, keeping the layers the viewer hid hidden.
