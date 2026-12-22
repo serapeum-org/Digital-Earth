@@ -202,14 +202,13 @@
 
   /* -------------------------------------------------------------- popups/tooltips */
 
-  // Escape a value for safe insertion into popup HTML. A popup is built as an HTML string and set
-  // with `setHTML` (which assigns `innerHTML`), so a feature property containing markup would render
-  // as live HTML — the same injection class as the embedded map state. Keys and values are escaped.
+  // Escape a value for insertion into HTML. A popup is set with `setHTML` (which assigns `innerHTML`), so a feature
+  // property holding markup would run as markup. Quotes are escaped too: a template may put a value inside an
+  // attribute, such as a link's address, which an unescaped quote would end.
+  const HTML_ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+
   function escapeHtml(value) {
-    return String(value)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
+    return String(value).replace(/[&<>"']/g, (character) => HTML_ENTITIES[character]);
   }
 
   function propertyHtml(feature, field) {
@@ -222,14 +221,33 @@
       .join("<br>");
   }
 
-  function bindPopup(map, layerId, field, onHover) {
+  // The value a template tag names. A column called `a.b` is looked up whole before the name is read as a path into
+  // nested objects, which is how a deck.gl GeoJSON row holds its attributes (`properties.a`).
+  function lookUp(view, name) {
+    if (view == null) return undefined;
+    if (Object.prototype.hasOwnProperty.call(view, name)) return view[name];
+    return name.split(".").reduce((value, key) => (value == null ? undefined : value[key]), view);
+  }
+
+  // Fill in the `{{ name }}` tags of a template. This is the one part of mustache the tier writes: a value, always
+  // escaped, and blank when it is missing or null.
+  function renderTemplate(template, view) {
+    return template.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_tag, name) => {
+      const value = lookUp(view, name);
+      return value == null ? "" : escapeHtml(value);
+    });
+  }
+
+  function bindPopup(map, layerId, field, template, onHover) {
     const Popup = global.maplibregl.Popup;
+    const content = (feature) =>
+      template ? renderTemplate(template, feature.properties || {}) : propertyHtml(feature, field);
     if (onHover) {
       const popup = new Popup({ closeButton: false, closeOnClick: false });
       map.on("mousemove", layerId, (e) => {
         map.getCanvas().style.cursor = "pointer";
         const f = e.features && e.features[0];
-        if (f) popup.setLngLat(e.lngLat).setHTML(propertyHtml(f, field)).addTo(map);
+        if (f) popup.setLngLat(e.lngLat).setHTML(content(f)).addTo(map);
       });
       map.on("mouseleave", layerId, () => {
         map.getCanvas().style.cursor = "";
@@ -238,35 +256,24 @@
     } else {
       map.on("click", layerId, (e) => {
         const f = e.features && e.features[0];
-        if (f) {
-          new Popup().setLngLat(e.lngLat).setHTML(propertyHtml(f, field)).addTo(map);
-        }
+        if (f) new Popup({ closeButton: false }).setLngLat(e.lngLat).setHTML(content(f)).addTo(map);
       });
     }
   }
 
+  // What deck.gl calls with the picked object. `templates` is one template for every layer, or one per layer id.
+  function deckTooltip(templates) {
+    if (!templates) return null;
+    return ({ layer, object }) => {
+      const template = typeof templates === "string" ? templates : layer && templates[layer.id];
+      if (!template || !object) return null;
+      return { html: renderTemplate(template, object), style: DECK_TOOLTIP_STYLE };
+    };
+  }
+
+  const DECK_TOOLTIP_STYLE = { background: "white", color: "black", "border-radius": "3px" };
+
   /* ----------------------------------------------------------------- call replay */
-
-  // Methods replayed verbatim as `map[name](...args)` — these are maplibre-gl's own, and the widget
-  // records them in the shape maplibre expects.
-  const PASSTHROUGH = {
-    addSource: true,
-    addLayer: true,
-    setPaintProperty: true,
-    setLayoutProperty: true,
-    setFilter: true,
-    setSourceData: true,
-    setSky: true,
-    setProjection: true,
-    setLight: true,
-  };
-
-  // The one call the digitalearth web tier never emits — it draws circle layers, not `Marker`s — so
-  // it is refused by name rather than reimplemented against nothing. A refusal (not a silent drop)
-  // means a future map that did add a marker would fail loudly here instead of exporting it missing.
-  const UNSUPPORTED = {
-    addMarker: "markers",
-  };
 
   // Turn a deck.gl `@@=<path>` accessor string into the per-row function deck expects. The tier emits only
   // the simple field-path form — `@@=source`, `@@=position`, `@@=properties.v` — never a deck *expression*
@@ -345,83 +352,79 @@
     });
   }
 
-  function applyCall(map, call) {
-    const name = call[0];
-    const args = call[1] || [];
-    if (PASSTHROUGH[name]) {
-      map[name].apply(map, args);
-      return;
-    }
-    if (name === "addControl") {
-      const [type, options, position] = args;
-      map.addControl(makeControl(type, options), position || "top-right");
-      return;
-    }
-    if (name === "fitBounds") {
-      // py-maplibregl records a flat [w, s, e, n]; maplibre wants [[w, s], [e, n]].
-      const [b, options] = args;
-      map.fitBounds(
-        [
-          [b[0], b[1]],
-          [b[2], b[3]],
-        ],
-        options || {}
+  // Swap the overlay's layers for `specs`, keeping its tooltips unless new ones are given.
+  function setDeckLayers(map, specs, tooltip) {
+    if (!map._deOverlay) {
+      throw new Error(
+        "de_maplibre: setDeckLayers with no deck overlay on the map (addDeckOverlay must come first)"
       );
-      return;
     }
-    if (name === "addPopup" || name === "addTooltip") {
-      const [layerId, field] = args;
-      bindPopup(map, layerId, field || null, name === "addTooltip");
-      return;
-    }
-    if (name === "addDeckOverlay") {
-      // Keep the raw layer specs on the map: the animation clock mutates a trips layer's `currentTime` on
-      // each spec and rebuilds the overlay from them (see `DE.startAnimation`).
-      map._deckSpecs = args[0] || [];
-      const overlay = new global.deck.MapboxOverlay({
+    map._deckSpecs = specs || [];
+    const props = { layers: deckLayersFrom(map._deckSpecs) };
+    if (tooltip) props.getTooltip = deckTooltip(tooltip);
+    map._deOverlay.setProps(props);
+  }
+
+  // The recorded calls that are not a plain method of a MapLibre map, each with what it does. Every other call is a
+  // map method and is invoked as one. The names are the ones py-maplibregl's own script answers itself, and a test
+  // compares the two lists, so a map drawn here loses nothing it has there.
+  const CALLS = {
+    addControl(map, type, options, position) {
+      map.addControl(makeControl(type, options), position || "top-right");
+    },
+    // py-maplibregl records a flat [w, s, e, n]; maplibre wants [[w, s], [e, n]].
+    fitBounds(map, b, options) {
+      const corners = b.length === 4 ? [[b[0], b[1]], [b[2], b[3]]] : b;
+      map.fitBounds(corners, options || {});
+    },
+    addPopup(map, layerId, field, template) {
+      bindPopup(map, layerId, field, template, false);
+    },
+    addTooltip(map, layerId, field, template) {
+      bindPopup(map, layerId, field, template, true);
+    },
+    addMarker(map, spec) {
+      const marker = new global.maplibregl.Marker(spec.options || {}).setLngLat(spec.lngLat);
+      // The text is set as HTML, as the widget does; the map escapes data before recording it.
+      if (spec.popup) {
+        marker.setPopup(new global.maplibregl.Popup(spec.popup.options || {}).setHTML(spec.popup.text));
+      }
+      marker.addTo(map);
+    },
+    setSourceData(map, sourceId, data) {
+      const source = map.getSource(sourceId);
+      if (source) source.setData(data);
+    },
+    // The raw layer specs stay on the map: the animation clock changes a trips layer's `currentTime` on each one and
+    // rebuilds the overlay from them (see `DE.startAnimation`).
+    addDeckOverlay(map, specs, tooltip) {
+      map._deckSpecs = specs || [];
+      map._deOverlay = new global.deck.MapboxOverlay({
         interleaved: false,
         layers: deckLayersFrom(map._deckSpecs),
+        getTooltip: deckTooltip(tooltip),
       });
-      map.addControl(overlay);
-      map._deOverlay = overlay;
-      return;
+      map.addControl(map._deOverlay);
+    },
+    setDeckLayers,
+    addMapboxDraw(map, options, position, shapes) {
+      map._deDraw = new global.MapboxDraw(options || {});
+      map.addControl(map._deDraw, position);
+      if (shapes) map._deDraw.add(shapes);
+    },
+  };
+
+  // Do one recorded call: a handler of our own, else the map's method of that name. A name that is neither is
+  // refused, so a call this page cannot honour stops it instead of being lost.
+  function applyCall(map, call) {
+    const [name, args] = [call[0], call[1] || []];
+    if (Object.prototype.hasOwnProperty.call(CALLS, name)) {
+      CALLS[name](map, ...args);
+    } else if (typeof map[name] === "function") {
+      map[name](...args);
+    } else {
+      throw new Error("de_maplibre: unknown call " + name);
     }
-    if (name === "setDeckLayers") {
-      if (!map._deOverlay) {
-        throw new Error(
-          "de_maplibre: setDeckLayers with no deck overlay on the map (addDeckOverlay must come first)"
-        );
-      }
-      map._deckSpecs = args[0] || [];
-      map._deOverlay.setProps({ layers: deckLayersFrom(map._deckSpecs) });
-      return;
-    }
-    if (name === "addMapboxDraw") {
-      const draw = new global.MapboxDraw(args[0] || {});
-      map.addControl(draw);
-      map._deDraw = draw;
-      return;
-    }
-    if (UNSUPPORTED[name]) {
-      throw new Error(
-        "de_maplibre: the standalone export does not support " +
-          UNSUPPORTED[name] +
-          " yet (call " +
-          name +
-          ")"
-      );
-    }
-    // Anything else mirrors py-maplibregl's own contract: a serialized call is a method name on the
-    // maplibre Map, so it is invoked directly. This is a general pass-through, not a curated allowlist
-    // — any call whose name is a Map method is executed, which is what lets new widget calls work here
-    // without a code change. The loud refusal below therefore only catches a name that is NOT a Map
-    // method; a call that needs bespoke handling but collides with a method name is handled ahead of
-    // here (the special cases above) or listed in UNSUPPORTED, not caught by this fall-through.
-    if (typeof map[name] === "function") {
-      map[name].apply(map, args);
-      return;
-    }
-    throw new Error("de_maplibre: unknown call " + name);
   }
 
   function replay(map, calls) {
@@ -538,6 +541,9 @@
     return map;
   };
 
+  DE.calls = CALLS;
+  DE.replay = replay;
+  DE.renderTemplate = renderTemplate;
   DE.DELayerSwitcher = DELayerSwitcher;
   DE.DEInfoBox = DEInfoBox;
   // Exposed so a test can check popup content is HTML-escaped without having to fire a map event.
