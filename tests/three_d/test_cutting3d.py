@@ -124,7 +124,8 @@ class TestTheWindow:
             styles.append(
                 scene.plotter.iren.interactor.GetInteractorStyle().GetClassName()
             )
-        assert "Flight" in styles[1] and len(set(styles)) == 3
+        assert "Flight" in styles[1]
+        assert len(set(styles)) == 3
         with pytest.raises(ValueError, match="did you mean 'terrain'"):
             scene.navigation("terain")
 
@@ -255,7 +256,8 @@ class TestOpacity:
                 scene.restyle_volume("v", opacity=curve)
             left, right = self._ink(scene)
             # Half a cell either side of the step holds the values between the two.
-            assert left <= right / 4 and right > 500
+            assert left <= right / 4
+            assert right > 500
 
     def test_it_survives_being_written_down(self):
         """As numbers."""

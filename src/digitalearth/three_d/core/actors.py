@@ -77,23 +77,27 @@ def solid_parts(renderer: Any) -> Iterator[tuple[Any, Any]]:
         while (path := prop.GetNextPath()) is not None:
             node = path.GetLastNode()
             part = node.GetViewProp()
-            if not (part.IsA("vtkActor") or part.IsA("vtkVolume")):
-                continue
-            mapper = part.GetMapper()
-            if (
-                mapper is None
-                or not part.GetVisibility()
-                or mapper.GetInputAlgorithm() is None
-            ):
-                continue
-            # A mapper has nothing to show for itself until its input is asked for, which a first render would do.
-            mapper.GetInputAlgorithm().Update()
-            data = mapper.GetInputDataObject(0, 0)
-            if data is None or not data.GetNumberOfElements(0):
-                continue
-            matrix = vtk.vtkMatrix4x4()
-            matrix.DeepCopy(node.GetMatrix() or part.GetMatrix())
-            yield part, matrix
+            if _holds_something(part):
+                matrix = vtk.vtkMatrix4x4()
+                matrix.DeepCopy(node.GetMatrix() or part.GetMatrix())
+                yield part, matrix
+
+
+def _holds_something(part: Any) -> bool:
+    """Return whether a part of a model is a visible surface or volume with something in it.
+
+    Args:
+        part: The part.
+    """
+    if not part.GetVisibility() or not (part.IsA("vtkActor") or part.IsA("vtkVolume")):
+        return False
+    mapper = part.GetMapper()
+    if mapper is None or mapper.GetInputAlgorithm() is None:
+        return False
+    # A mapper has nothing to show for itself until its input is asked for, which a first render would do.
+    mapper.GetInputAlgorithm().Update()
+    data = mapper.GetInputDataObject(0, 0)
+    return data is not None and bool(data.GetNumberOfElements(0))
 
 
 def frozen(part: Any, matrix: Any) -> Any:

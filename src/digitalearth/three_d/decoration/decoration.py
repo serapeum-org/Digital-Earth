@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING, Any, Self
 import numpy as np
 
 from digitalearth.base.crs import is_geographic
+from digitalearth.base.guards import above_zero
 from digitalearth.base.profile import Profile
 from digitalearth.base.spec import LayerSpec
 from digitalearth.base.spec._serial import crs_to_json
@@ -1244,6 +1245,53 @@ def _draw_graticule_labels(
     scene.renderer.accompany(layer, labels)
 
 
+def _warn_if_not_degrees(box: tuple[float, float, float, float], crs: Any) -> None:
+    """Say so when a scene without a CRS is framed in degrees and its extent cannot be degrees.
+
+    The data is almost certainly projected and undeclared, so the grid and its labels are in the wrong units.
+
+    Args:
+        box: The drawn extent, taken as `crs` coordinates.
+        crs: The graticule's CRS.
+    """
+    if is_geographic(crs) and max(map(abs, box)) > 360.0:
+        logger.warning(
+            "graticule: the scene declares no display CRS and its extent %r lies far outside the %r degree "
+            "range; the grid is drawn as if that extent were degrees — pass crs= for the data's CRS, or bbox=",
+            box,
+            crs,
+        )
+
+
+def _graticule_values(
+    box: tuple[float, float, float, float],
+    lon_step: float | None,
+    lat_step: float | None,
+    globe: bool,
+) -> tuple[list[float], list[float]]:
+    """Return the longitudes and the latitudes a graticule has lines at.
+
+    Args:
+        box: The `(west, south, east, north)` it covers.
+        lon_step: The distance between meridians, or `None` to choose a round one.
+        lat_step: The same between parallels.
+        globe: Whether it is drawn on a globe.
+    """
+    west, south, east, north = box
+    if lon_step is None:
+        lon_step = _nice_graticule_step(east - west)
+    if lat_step is None:
+        lat_step = _nice_graticule_step(north - south)
+    lons = _grid_values(west, east, float(lon_step))
+    lats = _grid_values(south, north, float(lat_step))
+    if globe:
+        # A parallel at a pole is a single point, and 180 W is the same line as 180 E.
+        lats = [lat for lat in lats if abs(lat) < 90]
+        if west <= -180 and east >= 180:
+            lons = [lon for lon in lons if lon < 180]
+    return lons, lats
+
+
 def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
     """Draw the meridian/parallel grid a `graticule` layer describes (lat/lon lines + edge labels).
 
@@ -1294,34 +1342,9 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
         )
         return None
     west, south, east, north = box
-    # No display CRS means `box` is the raw drawn extent taken as `crs` coordinates. If `crs` is geographic yet
-    # the extent is far outside the degree range, the data is almost certainly projected-but-undeclared, so the
-    # grid (and its degree labels) would be drawn in the wrong units — say so rather than fail silently.
-    if (
-        bbox is None
-        and scene.display_crs is None
-        and is_geographic(crs)
-        and max(abs(west), abs(south), abs(east), abs(north)) > 360.0
-    ):
-        logger.warning(
-            "graticule: the scene declares no display CRS and its extent %r lies far outside the %r degree "
-            "range; the grid is drawn as if that extent were degrees — pass crs= for the data's CRS, or bbox=",
-            (west, south, east, north),
-            crs,
-        )
-    lon_spacing = (
-        float(lon_step) if lon_step is not None else _nice_graticule_step(east - west)
-    )
-    lat_spacing = (
-        float(lat_step) if lat_step is not None else _nice_graticule_step(north - south)
-    )
-    lon_values = _grid_values(west, east, lon_spacing)
-    lat_values = _grid_values(south, north, lat_spacing)
-    if globe:
-        # A parallel at a pole is a single point, and 180 W is the same line as 180 E.
-        lat_values = [lat for lat in lat_values if abs(lat) < 90]
-        if west <= -180 and east >= 180:
-            lon_values = [lon for lon in lon_values if lon < 180]
+    if bbox is None and display is None:
+        _warn_if_not_degrees(box, crs)
+    lon_values, lat_values = _graticule_values(box, lon_step, lat_step, globe)
     if not lon_values and not lat_values:
         scene._skip_empty(layer.kind, "the box spans less than one grid step")
         return None
@@ -2020,7 +2043,7 @@ class DecorationMixin(_MixinBase):
             raise TypeError(
                 "text() needs the string to draw; pass it as the third argument"
             )
-        if solid and (letter_height is None or not float(letter_height) > 0):
+        if solid and (letter_height is None or not above_zero(float(letter_height))):
             raise ValueError(
                 f"{call} solid text needs letter_height=, above 0; got {letter_height!r}"
             )
@@ -2973,8 +2996,8 @@ class DecorationMixin(_MixinBase):
         re-applied on each plotter the scene is dressed with; ``chart(None)`` removes it.
 
         Args:
-            figure: A matplotlib ``Figure`` to embed, or a :class:`~digitalearth.base.profile.Profile` to plot.
-                ``None`` (the default) removes the chart.
+            figure: A matplotlib `Figure` to embed, or a :class:`~digitalearth.base.profile.Profile` to plot.
+                `None` (the default) removes the chart.
             size: The chart's size as a fraction of the window, ``(width, height)``.
             loc: The chart's lower-left corner as a fraction of the window, ``(x, y)``.
 

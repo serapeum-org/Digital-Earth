@@ -49,7 +49,8 @@ class TestTheFlight:
     def test_a_loop_ends_where_it_began(self):
         """With one more leg."""
         path = CameraPath.through([_camera(0, 0), _camera(90, 0)], [1, 2], loop=True)
-        assert path.duration == 3 and path.at(3) == path.at(0)
+        assert path.duration == 3
+        assert path.at(3) == path.at(0)
 
     @pytest.mark.parametrize(
         "count, legs, message",

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Self
 import numpy as np
 
 from digitalearth.base.camera_path import CameraPath, orientation, oriented
-from digitalearth.base.guards import did_you_mean
+from digitalearth.base.guards import above_zero, did_you_mean
 from digitalearth.base.spec import Camera
 from digitalearth.three_d.core.placement import vertical_unit_scale
 
@@ -165,44 +165,72 @@ def _camera_over(
     """
     from digitalearth.three_d.decoration.decoration import _display_point
 
-    if distance is not None and not distance > 0:
+    if distance is not None and not above_zero(distance):
         raise ValueError(f"a camera stands some distance away, got {distance!r}")
     place = None
     if center is not None:
         place = _display_point(scene, float(center[0]), float(center[1]), crs)
         if place is None:
             raise ValueError(f"{tuple(center)} is nowhere in the scene's CRS")
-    azimuth, elevation, roll = orientation(camera)
     if scene.renderer.on_globe:
-        if pitch:
-            raise ValueError(
-                f"a globe is seen from straight above, so pitch={pitch!r} has no meaning on it"
-            )
-        if place is not None:
-            azimuth, elevation = 90.0 - place[0], place[1]
-        around = np.allclose(camera.focal_point, 0.0)
-        if distance is None:
-            distance = camera.distance - 1.0 if around else _GLOBE_DISTANCE
-        turned = (roll if around else 0.0) if bearing is None else bearing
-        return oriented(
-            camera, (0.0, 0.0, 0.0), 1.0 + distance, azimuth, elevation, turned
+        return _over_globe(camera, place, distance, bearing, pitch)
+    return _over_map(scene, camera, place, distance, bearing, pitch)
+
+
+def _over_globe(
+    camera: Camera,
+    place: Any,
+    distance: float | None,
+    bearing: float | None,
+    pitch: float | None,
+) -> Camera:
+    """Return a camera moved over a place on a globe. The arguments are those of :func:`_camera_over`.
+
+    Raises:
+        ValueError: for a tilt, which a globe has no use for.
+    """
+    if pitch:
+        raise ValueError(
+            f"a globe is seen from straight above, so pitch={pitch!r} has no meaning on it"
         )
+    azimuth, elevation, roll = orientation(camera)
+    if place is not None:
+        azimuth, elevation = 90.0 - place[0], place[1]
+    if not np.allclose(camera.focal_point, 0.0):
+        # It looked at something else, so nothing of how it stood says how to stand over the globe.
+        roll, height = 0.0, _GLOBE_DISTANCE
+    else:
+        height = camera.distance - 1.0
+    away = 1.0 + (height if distance is None else distance)
+    turned = roll if bearing is None else bearing
+    return oriented(camera, (0.0, 0.0, 0.0), away, azimuth, elevation, turned)
+
+
+def _over_map(
+    scene: Any,
+    camera: Camera,
+    place: Any,
+    distance: float | None,
+    bearing: float | None,
+    pitch: float | None,
+) -> Camera:
+    """Return a camera moved over a place on a map. The arguments are those of :func:`_camera_over`.
+
+    Raises:
+        ValueError: for a tilt out of range.
+    """
+    azimuth, elevation, _ = orientation(camera)
     if pitch is not None:
         if not 0 <= pitch <= 180:
             raise ValueError(f"pitch is from 0 to 180 degrees, got {pitch!r}")
         elevation = 90.0 - pitch
     if bearing is not None:
         azimuth = bearing + 180.0
-    away = (
-        camera.distance
-        if distance is None
-        else distance * vertical_unit_scale(scene.display_crs)
-    )
-    focus = (
-        camera.focal_point
-        if place is None
-        else (*place, scene.renderer.ground_height(*place))
-    )
+    away, focus = camera.distance, camera.focal_point
+    if distance is not None:
+        away = distance * vertical_unit_scale(scene.display_crs)
+    if place is not None:
+        focus = (*place, scene.renderer.ground_height(*place))
     return oriented(camera, focus, away, azimuth, elevation)
 
 
@@ -227,27 +255,37 @@ def camera_path(
     """
     camera, cameras, legs = scene.camera, [], []
     for keyframe in keyframes:
-        said: dict[str, Any] = {}
+        seconds = _LEG_MILLISECONDS / 1000.0
         if isinstance(keyframe, Camera):
             camera = keyframe
-        elif isinstance(keyframe, Mapping):
-            said = dict(keyframe)
-            if "zoom" in said:
-                raise ValueError(
-                    "a 3-D tour has no zoom levels; say how far away to stand with 'distance'"
-                )
-            for field in said:
-                if field not in _KEYFRAME_FIELDS:
-                    raise ValueError(
-                        did_you_mean("keyframe field", field, _KEYFRAME_FIELDS)
-                    )
-            moves = {k: v for k, v in said.items() if k != "duration"}
-            camera = _camera_over(scene, camera, crs=crs, **moves)
         else:
-            raise ValueError(
-                f"a keyframe is a Camera or a mapping, got {type(keyframe).__name__}"
-            )
+            moves = _keyframe_fields(keyframe)
+            seconds = float(moves.pop("duration", _LEG_MILLISECONDS)) / 1000.0
+            camera = _camera_over(scene, camera, crs=crs, **moves)
         cameras.append(camera)
-        legs.append(float(said.get("duration", _LEG_MILLISECONDS)) / 1000.0)
+        legs.append(seconds)
     # The first keyframe is where the flight starts, so its duration is that of the way back to it.
     return CameraPath.through(cameras, legs[1:] + (legs[:1] if loop else []), loop=loop)
+
+
+def _keyframe_fields(keyframe: Any) -> dict[str, Any]:
+    """Return what a keyframe says, once every word of it is known.
+
+    Args:
+        keyframe: The mapping.
+
+    Raises:
+        ValueError: when it is no mapping, or says something else.
+    """
+    if not isinstance(keyframe, Mapping):
+        raise ValueError(
+            f"a keyframe is a Camera or a mapping, got {type(keyframe).__name__}"
+        )
+    if "zoom" in keyframe:
+        raise ValueError(
+            "a 3-D tour has no zoom levels; say how far away to stand with 'distance'"
+        )
+    for field in keyframe:
+        if field not in _KEYFRAME_FIELDS:
+            raise ValueError(did_you_mean("keyframe field", field, _KEYFRAME_FIELDS))
+    return dict(keyframe)

@@ -1,5 +1,7 @@
 """TrajectoryMixin — paths through space: boreholes and flight tracks as tubes, and things that move along a path."""
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from dataclasses import replace as with_fields
 from typing import TYPE_CHECKING, Any, Self
 
@@ -231,6 +233,32 @@ def _along(
     return held
 
 
+def _measured_lines(
+    parts: Sequence[Any], measured: Any, column: str | None, metres: float
+) -> list[Any]:
+    """Return the lines of one path, carrying what was measured along it.
+
+    Args:
+        parts: The vertices of each of its parts.
+        measured: A value for each vertex of all of them, one part after another, or `None`.
+        column: What the values are called.
+        metres: What a height is multiplied by to draw it.
+    """
+    lines, start = [], 0
+    for part in parts:
+        points = np.array(_polyline(part).points)
+        points[:, 2] *= metres
+        # A tube cannot turn on a step of no length.
+        moved = np.append(True, np.any(np.diff(points, axis=0) != 0, axis=1))
+        if moved.sum() > 1:
+            line = _polyline(points[moved])
+            if measured is not None:
+                line.point_data[column] = measured[start : start + len(part)][moved]
+            lines.append(line)
+        start += len(part)
+    return lines
+
+
 def draw_trajectories(
     scene: Any, data: Any, layer: LayerSpec
 ) -> tuple[Any, Any] | None:
@@ -259,26 +287,12 @@ def draw_trajectories(
     lines = []
     for index, geometry in enumerate(placed.geometry):
         parts = [] if geometry is None else list(_line_parts(geometry))
-        vertices = sum(map(len, parts))
-        measured = (
-            None
-            if column is None or not parts
-            else _along(placed[column].iloc[index], vertices, column)
-        )
-        start = 0
-        for part in parts:
-            line = _polyline(part)
-            line.points[:, 2] *= metres
-            if measured is not None:
-                line.point_data[column] = measured[start : start + len(part)]
-            start += len(part)
-            # A tube cannot turn on a step of no length.
-            moved = np.append(True, np.any(np.diff(line.points, axis=0) != 0, axis=1))
-            if moved.sum() > 1:
-                kept = _polyline(np.asarray(line.points)[moved])
-                if measured is not None:
-                    kept.point_data[column] = np.asarray(line[column])[moved]
-                lines.append(kept)
+        if parts:
+            measured = None
+            if column is not None:
+                count = sum(map(len, parts))
+                measured = _along(placed[column].iloc[index], count, column)
+            lines += _measured_lines(parts, measured, column, metres)
     if not lines:
         scene._skip_empty("trajectories", "there are no paths to draw")
         return None
@@ -293,6 +307,68 @@ def draw_trajectories(
             props["color"] = color
         return tubes, scene.plotter.add_mesh(tubes, scalars=None, **props)
     return tubes, scene.plotter.add_mesh(tubes, scalars=column, cmap=cmap, **props)
+
+
+@dataclass(frozen=True)
+class _Trip:
+    """One path and when it was where.
+
+    Attributes:
+        path: Its `(N, 3)` vertices.
+        times: The moment at each of them.
+    """
+
+    path: np.ndarray
+    times: np.ndarray
+
+    @classmethod
+    def along(cls, geometry: Any, times: Any, column: str) -> "_Trip":
+        """Read a trip off a feature.
+
+        Args:
+            geometry: The feature's line.
+            times: What its `column` holds.
+            column: The column of times, for the refusal.
+        """
+        path = _polyline(np.vstack(list(_line_parts(geometry)))).points
+        held = _along(times, len(path), column, "trips(timestamps=")
+        return cls(np.array(path, dtype="float64"), held)
+
+    def at(
+        self, now: float, trail: float, placement: Any, metres: float
+    ) -> tuple[Any, np.ndarray | None]:
+        """Return the trail behind the trip at a moment, and where it is.
+
+        Args:
+            now: The moment.
+            trail: How long before it the trail starts.
+            placement: How the scene lays the path.
+            metres: What a height is multiplied by first.
+
+        Returns:
+            The trail's line, with its `strength` from 0 to 1, and the place. Either is `None` when there is none.
+        """
+        start, end = max(now - trail, self.times[0]), min(now, self.times[-1])
+        if start > end:
+            return None, None
+        inside = self.times[(self.times > start) & (self.times < end)]
+        moments = np.unique(
+            np.concatenate([np.linspace(start, end, _TRAIL_STEPS), inside])
+        )
+        place = np.column_stack(
+            [np.interp(moments, self.times, axis) for axis in self.path.T]
+        )
+        place[:, 2] *= metres
+        points = placement.points(place)
+        standing = np.isfinite(points).all(axis=1)
+        line = None
+        if standing.sum() > 1:
+            line = _polyline(points[standing])
+            # Full strength at the head, nothing at the far end of the trail.
+            line.point_data["strength"] = np.clip(
+                1.0 - (now - moments[standing]) / trail, 0.0, 1.0
+            )
+        return line, points[-1] if now <= self.times[-1] and standing[-1] else None
 
 
 def draw_trips(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
@@ -318,44 +394,24 @@ def draw_trips(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | Non
             f"trips(): {column!r} is not a property of the features; it has {sorted(placed.columns)}"
         )
     placement = scene.renderer.placement_for(layer)
-    paths = []
-    for index, geometry in enumerate(placed.geometry):
-        if geometry is None or geometry.is_empty:
-            continue
-        path = _polyline(np.vstack(list(_line_parts(geometry)))).points
-        times = _along(
-            placed[column].iloc[index], len(path), column, "trips(timestamps="
-        )
-        paths.append((np.array(path, dtype="float64"), times))
-    if not paths:
+    trips = [
+        _Trip.along(geometry, moments, column)
+        for geometry, moments in zip(placed.geometry, placed[column], strict=True)
+        if geometry is not None and not geometry.is_empty
+    ]
+    if not trips:
         scene._skip_empty("trips", "there are no paths to follow")
         return None
     if now is None:
-        now = max(times[-1] for _, times in paths)
-    metres = vertical_unit_scale(scene.display_crs)
+        now = max(trip.times[-1] for trip in trips)
+    # On a globe and on a terrain, the placement turns metres into the scene's own units.
+    flat = isinstance(placement, FlatPlacement)
+    metres = vertical_unit_scale(scene.display_crs) if flat else 1.0
     trails, heads = [], []
-    for path, times in paths:
-        start, end = max(now - trail, times[0]), min(now, times[-1])
-        if start > end:
-            continue
-        inside = times[(times > start) & (times < end)]
-        moments = np.unique(
-            np.concatenate([np.linspace(start, end, _TRAIL_STEPS), inside])
-        )
-        place = np.column_stack([np.interp(moments, times, axis) for axis in path.T])
-        if isinstance(placement, FlatPlacement):
-            place[:, 2] *= metres
-        points = placement.points(place)
-        standing = np.isfinite(points).all(axis=1)
-        if standing.sum() > 1:
-            line = _polyline(points[standing])
-            # Full strength at the head, nothing at the far end of the trail.
-            line.point_data["strength"] = np.clip(
-                1.0 - (now - moments[standing]) / trail, 0.0, 1.0
-            )
-            trails.append(line)
-        if now <= times[-1] and standing[-1]:
-            heads.append(points[-1])
+    for trip in trips:
+        line, head = trip.at(now, trail, placement, metres)
+        trails += [] if line is None else [line]
+        heads += [] if head is None else [head]
     solid = props.pop("opacity", 1.0)
 
     def _marked() -> Any:
@@ -374,7 +430,7 @@ def draw_trips(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | Non
         return pv.PolyData(np.array(heads)), _marked()
     if not trails:
         # Nobody is under way. The layer stays, holding a point nobody sees, so that a later moment can show them.
-        nowhere = pv.PolyData(placement.points(paths[0][0][:1]))
+        nowhere = pv.PolyData(placement.points(trips[0].path[:1]))
         return nowhere, scene.plotter.add_mesh(nowhere, opacity=0.0, color=color)
     drawn = pv.merge(trails, merge_points=False)
     if heads:

@@ -235,7 +235,7 @@ def test_every_geographic_spelling_rescales(spelling):
 def test_geographic_dem_is_not_an_invisible_needle():
     """A geographic DEM (degrees x/y, metre z) builds relief comparable to its footprint, not a spike.
 
-    Regression guard via the exact math terrain() composes (``vertical_unit_scale`` x ``_terrain_mesh``): left
+    Regression guard via the exact math terrain() composes (`vertical_unit_scale` x `_terrain_mesh`): left
     unscaled the metre elevation dwarfs the ~degree-wide footprint ~100 000:1, so the surface is an invisible
     vertical needle. The geographic rescale must bring the relief into the footprint's order of magnitude.
     """

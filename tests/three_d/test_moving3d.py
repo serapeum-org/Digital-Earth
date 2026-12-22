@@ -2,6 +2,7 @@
 
 import base64
 import json
+import logging
 import re
 
 import numpy as np
@@ -10,8 +11,9 @@ from pyramids.dataset import Dataset, GeoReference
 
 from digitalearth.base.spec import FigureSpec
 from digitalearth.three_d import Scene3D
+from digitalearth.three_d.render import animated_page
 
-pytest.importorskip("pyvista")
+pv = pytest.importorskip("pyvista")
 
 
 def _raster(values, epsg=32631):
@@ -34,7 +36,8 @@ class TestFlowTexture:
             scene.view("top")
             seen = scene.plotter.screenshot(None, return_img=True)[..., 0].astype(int)
         inside = seen[60:140, 60:140]
-        assert inside[:30, :30].mean() > 240 and inside[50:, 50:].mean() < 15
+        assert inside[:30, :30].mean() > 240
+        assert inside[50:, 50:].mean() < 15
 
     def test_it_lies_on_a_relief_and_carries_other_layers(self):
         """At the heights of the relief."""
@@ -199,7 +202,8 @@ class TestAnimatedPage:
         page = open(file, encoding="utf-8").read()
         shows = json.loads(re.search(r"shows = (\[.*?\]), labels", page).group(1))
         assert sorted(shows) == [[0], [0, 1, 2], [1], [2]]
-        assert "wait = 250" in page and page.count("</b>") == 0
+        assert "wait = 250" in page
+        assert page.count("</b>") == 0
         assert page.rstrip().endswith("</html>")
 
     def test_a_frame_that_only_hides_a_layer(self, tmp_path):
@@ -212,7 +216,8 @@ class TestAnimatedPage:
                 update=lambda s, on: s.set_visible("relief", on),
             )
         page = open(file, encoding="utf-8").read()
-        assert "shows = [[0, 2]], labels" in page and '"3 of 3"' in page
+        assert "shows = [[0, 2]], labels" in page
+        assert '"3 of 3"' in page
 
     @pytest.mark.parametrize(
         "asked",
@@ -273,3 +278,31 @@ class TestAnimatedPage:
                 tmp_path / "p.html", frames=[1, 2, 3], update=_change
             )
         assert sorted(self._shows(file)) == [[0], [1], [2]]
+
+    def test_a_heavy_page_is_reported(self, tmp_path, monkeypatch, caplog):
+        """With what would make it lighter."""
+        monkeypatch.setattr(animated_page, "_HEAVY", 10)
+        with caplog.at_level(logging.WARNING), Scene3D(off_screen=True) as scene:
+            self._grow(scene, 1)
+            scene.export_html(tmp_path / "p.html", frames=[1], update=self._grow)
+        assert "coarser layer make a lighter page" in caplog.text
+
+
+class TestMovingWhatCannotMove:
+    """Refused before the layer changes."""
+
+    def test_a_place_that_is_no_matrix(self, tmp_path):
+        """Or is not finite."""
+        pv.Sphere().save(tmp_path / "ball.stl")
+        with Scene3D(off_screen=True) as scene:
+            scene.import_model(tmp_path / "ball.stl", name="ball")
+            turn = np.eye(3)
+            with pytest.raises(ValueError, match="4 by 4 matrix"):
+                scene.place_model("ball", turn)
+            assert "transform" not in scene.get_layer("ball").symbology.props
+
+    def test_a_model_that_is_not_there(self, tmp_path):
+        """Named, rather than drawn as nothing."""
+        with Scene3D(off_screen=True) as scene:
+            with pytest.raises(FileNotFoundError, match="gone.glb"):
+                scene.import_model(tmp_path / "gone.glb")

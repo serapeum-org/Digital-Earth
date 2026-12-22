@@ -324,7 +324,7 @@ class InteractionMixin(_MixinBase):
                 PyVista's default handler, which labels the pick on the scene. For a rectangle it is called with the
                 features caught, by layer id, as
                 :meth:`~digitalearth.three_d.app.selection.SelectionMixin.features_in` returns them.
-            mode: ``"point"``, ``"cell"``, ``"mesh"`` or ``"rectangle"`` — which gesture to enable. A rectangle is
+            mode: `"point"`, `"cell"`, `"mesh"` or `"rectangle"` — which gesture to enable. A rectangle is
                 dragged after pressing R.
             **kwargs: Forwarded to the matching ``pyvista.Plotter.enable_*_picking``.
 
@@ -332,7 +332,7 @@ class InteractionMixin(_MixinBase):
             Whatever the PyVista enabler returns.
 
         Raises:
-            ValueError: if ``mode`` is not one of these.
+            ValueError: if `mode` is not one of these.
         """
         if mode not in _PICKERS:
             raise ValueError(

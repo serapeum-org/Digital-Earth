@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
+from digitalearth.base.guards import above_zero
 from digitalearth.base.spec import Encoding, LayerSpec
 from digitalearth.three_d.builders.vector import (
     FEATURE,
@@ -130,7 +131,7 @@ class GlyphMixin(_MixinBase):
 
                 ```
         """
-        if not radius > 0 or sides < 3:
+        if not above_zero(radius) or sides < 3:
             raise ValueError(
                 f"columns() needs a radius above 0 and at least 3 sides, got radius={radius!r}, sides={sides!r}"
             )

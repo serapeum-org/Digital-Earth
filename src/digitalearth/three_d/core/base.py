@@ -30,6 +30,7 @@ from digitalearth.base.crs import OffLimbError, declared_crs, reproject
 from digitalearth.base.custom import custom_kind
 from digitalearth.base.display import auto_cmap, needs_reproject
 from digitalearth.base.engines import supports
+from digitalearth.base.guards import above_zero
 from digitalearth.base.options import get_option
 from digitalearth.base.registry import (
     forget_namespace,
@@ -74,7 +75,7 @@ IMAGE_SUFFIXES: tuple[str, ...] = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".ti
 HTML_SUFFIX: str = ".html"
 
 #: Suffixes :meth:`Scene3DBase.save` writes geometry to, with the object that writes each
-#: (:mod:`digitalearth.three_d.render.exporters`). ``.html`` is dispatched separately because it routes through
+#: (:mod:`digitalearth.three_d.render.exporters`). `.html` is dispatched separately because it routes through
 #: :meth:`Scene3DBase.export_html`, which normalises the suffix and guards the VTK build.
 SCENE_EXPORTERS: Mapping[str, Exporter] = EXPORTERS
 
@@ -2526,7 +2527,7 @@ class Scene3DBase:
             raise ValueError("an animated page needs frames= and update=, and a frame")
         names = [f"{n} of {len(steps)}" for n in range(1, len(steps) + 1)]
         names = names if labels is None else list(labels)
-        if len(names) != len(steps) or not fps > 0:
+        if len(names) != len(steps) or not above_zero(fps):
             raise ValueError(
                 f"an animated page needs one label per frame and a rate above 0, got {len(names)} labels for "
                 f"{len(steps)} frames and fps={fps!r}"
@@ -2615,10 +2616,10 @@ class Scene3DBase:
         - :data:`IMAGE_SUFFIXES` (``.png`` ``.jpg`` ``.jpeg`` ``.bmp`` ``.tif`` ``.tiff``) →
           :meth:`screenshot`, a rendered raster frame **in the format the suffix names** — ``.tif`` writes a
           TIFF, not a PNG.
-        - :data:`SCENE_EXPORTERS` (``.glb`` ``.gltf`` ``.obj`` ``.vrml`` ``.wrl`` ``.vtksz``) → an exporter that
+        - :data:`SCENE_EXPORTERS` (`.glb` `.gltf` `.obj` `.vrml` `.wrl` `.vtksz`) → an exporter that
           writes the geometry of the whole scene rather than a picture of it.
-        - ``.stl`` ``.ply`` ``.vtp`` → the surface of one layer, named with ``layer=`` when there are several.
-          ``.ply`` keeps its colours, ``.vtp`` its values, and ``.stl`` neither.
+        - `.stl` `.ply` `.vtp` → the surface of one layer, named with `layer=` when there are several.
+          `.ply` keeps its colours, `.vtp` its values, and `.stl` neither.
         - :data:`VECTOR_SUFFIXES` (``.svg`` ``.pdf`` ``.eps`` ``.ps`` ``.tex``) → :meth:`export_vector`, a
           vector graphic of the view (GL2PS), with textured surfaces embedded as raster insets. These take
           **no** ``**kwargs`` — passing any with a vector suffix is refused rather than dropped.

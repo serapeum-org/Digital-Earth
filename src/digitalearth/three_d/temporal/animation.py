@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from digitalearth.base.animation import DEFAULT_FPS
+from digitalearth.base.guards import above_zero
 
 # `DEFAULT_FPS` is imported above rather than declared here: the rate every tier's animation entry point
 # defaults to lives in `digitalearth.base.animation`, so one `fps` means one speed whichever backend rendered
@@ -477,7 +478,7 @@ class AnimationMixin(_MixinBase):
         """
         from digitalearth.three_d.view.navigation import camera_path
 
-        if not fps > 0:
+        if not above_zero(fps):
             raise ValueError(f"tour() needs a frame rate above 0, got {fps!r}")
         flight = camera_path(self, keyframes, loop=loop, crs=crs)
         _open_writer(self.plotter, path, fps, export_options=export_options)

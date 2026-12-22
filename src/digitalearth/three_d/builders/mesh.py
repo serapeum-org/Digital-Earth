@@ -1000,6 +1000,40 @@ def draw_trimesh(scene: Any, data: Any, layer: Any) -> Any:
     return surface, actor
 
 
+def _import_model(plotter: Any, path: str) -> tuple[list[Any], Any]:
+    """Read a model onto a plotter with the reader for its file ending.
+
+    Args:
+        plotter: The plotter.
+        path: The model's file. A `.gltf` or `.glb` keeps its materials; OBJ, VRML and 3DS have readers of their own.
+
+    Returns:
+        The actors it added, and the reader of a glTF model, which can move its parts (`None` for the others).
+
+    Raises:
+        FileNotFoundError: when a glTF file is not there.
+    """
+    import os
+
+    before = {id(actor) for actor in plotter.renderer.actors.values()}
+    name = _MODEL_IMPORTERS.get(os.path.splitext(path)[1].lower(), "import_gltf")
+    importer = None
+    if name == "import_gltf":
+        # PyVista's own import throws away the reader, which is what can move the parts of an animated model.
+        from vtkmodules.vtkIOImport import vtkGLTFImporter
+
+        if not os.path.isfile(path):
+            raise FileNotFoundError(path)
+        importer = vtkGLTFImporter()
+        importer.SetFileName(path)
+        importer.SetRenderWindow(plotter.render_window)
+        importer.Update()
+    else:
+        getattr(plotter, name)(path)
+    actors = plotter.renderer.actors.values()
+    return [actor for actor in actors if id(actor) not in before], importer
+
+
 def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
     """Import a textured glTF / GLB model onto the plotter as one grouped layer (CM-8).
 
@@ -1045,26 +1079,7 @@ def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
             put_model(actor, transform)
         return mesh, actor
     renderer = plotter.renderer
-    before = {id(actor) for actor in renderer.actors.values()}
-    # Dispatch on suffix: glTF/GLB through import_gltf (keeping PBR materials, set_camera off), OBJ/VRML/3DS
-    # through their own importers (which take only the path). Defaults to glTF for the import_gltf() entry point.
-    importer_name = _MODEL_IMPORTERS.get(
-        os.path.splitext(path)[1].lower(), "import_gltf"
-    )
-    importer = None
-    if importer_name == "import_gltf":
-        # PyVista's own import throws away the reader, which is what can move the parts of an animated model.
-        from vtkmodules.vtkIOImport import vtkGLTFImporter
-
-        if not os.path.isfile(path):
-            raise FileNotFoundError(path)
-        importer = vtkGLTFImporter()
-        importer.SetFileName(path)
-        importer.SetRenderWindow(plotter.render_window)
-        importer.Update()
-    else:
-        getattr(plotter, importer_name)(path)
-    imported = [actor for actor in renderer.actors.values() if id(actor) not in before]
+    imported, importer = _import_model(plotter, path)
     if not imported:
         scene._skip_empty(
             "gltf",

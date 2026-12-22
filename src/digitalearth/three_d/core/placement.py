@@ -54,11 +54,11 @@ def vertical_unit_scale(crs: Any) -> float:
     """Return the factor that converts metre-valued elevation into the horizontal coordinate units.
 
     For a **projected** CRS the horizontal coordinates are already metres, so elevation needs no rescaling
-    (``1.0``). For a **geographic** CRS the coordinates are degrees while elevation is metres — left unscaled the
+    (`1.0`). For a **geographic** CRS the coordinates are degrees while elevation is metres — left unscaled the
     surface is ~100 000× taller than it is wide (an invisible vertical needle), so elevation is divided by the
     mean metres-per-degree (:data:`_METRES_PER_DEGREE`). CRS interpretation goes through pyramids (the GIS engine,
-    via :func:`~digitalearth.base.crs.is_geographic`, which reads every spelling the ``Source``
-    contract allows); an unknown/unparseable CRS falls back to ``1.0``
+    via :func:`~digitalearth.base.crs.is_geographic`, which reads every spelling the `Source`
+    contract allows); an unknown/unparseable CRS falls back to `1.0`
     (treat as already-consistent units).
 
     This is a **unit conversion**, not vertical exaggeration: it is baked into the mesh because it is a property
@@ -66,11 +66,11 @@ def vertical_unit_scale(crs: Any) -> float:
     (:attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`).
 
     Args:
-        crs: The :class:`~digitalearth.base.sources.Source` CRS — an EPSG int, an ``"EPSG:<code>"``
+        crs: The :class:`~digitalearth.base.sources.Source` CRS — an EPSG int, an `"EPSG:<code>"`
             string, or a proj4/WKT definition.
 
     Returns:
-        float: ``1 / _METRES_PER_DEGREE`` for a geographic CRS, else ``1.0``.
+        float: `1 / _METRES_PER_DEGREE` for a geographic CRS, else `1.0`.
     """
     return 1.0 / _METRES_PER_DEGREE if is_geographic(crs) else 1.0
 

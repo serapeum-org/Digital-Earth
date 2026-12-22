@@ -68,7 +68,11 @@ class TestLayersOnAGlobe:
             if not globe_first:
                 scene.globe(_world(), coastlines=False)
             radii = _radii(scene, layer_id)
-            assert radii.min() > 0.999 and radii.max() < 1.01, (
+            assert radii.min() > 0.999, (
+                radii.min(),
+                radii.max(),
+            )
+            assert radii.max() < 1.01, (
                 radii.min(),
                 radii.max(),
             )

@@ -170,7 +170,8 @@ class TestSlices:
             scene.slices(ROCK, along=path, count=2, name="s")
             points = scene.mesh_of("s").points
             assert np.unique(points[:, 0].round(4)).tolist() == [1, 3]
-            assert np.ptp(points[:, 1]) == 3 and np.ptp(points[:, 2]) == 2
+            assert np.ptp(points[:, 1]) == 3
+            assert np.ptp(points[:, 2]) == 2
 
     @pytest.mark.parametrize(
         "asked", [{"axis": "t"}, {"count": 0}, {"at": [1], "along": [(0, 0), (1, 1)]}]
@@ -198,8 +199,10 @@ class TestCurtain:
                 tuple(p): v
                 for p, v in zip(mesh.points.round(3).tolist(), mesh["section"])
             }
-            assert value[0, 0, 10] == 0 and value[300, 300, 10] == 3
-            assert value[0, 0, -90] == 8 and value[300, 300, -90] == 11
+            assert value[0, 0, 10] == 0
+            assert value[300, 300, 10] == 3
+            assert value[0, 0, -90] == 8
+            assert value[300, 300, -90] == 11
             assert value[300, 0, 10] == pytest.approx(1.5)
 
     def test_an_edge_can_follow_the_ground(self):
@@ -225,7 +228,8 @@ class TestCurtain:
             )
         red = np.argwhere((seen[..., 0] > 200) & (seen[..., 1] < 60))
         middle = np.array(seen.shape[:2]) / 2
-        assert len(red) and (red.mean(axis=0) < middle).all()
+        assert len(red)
+        assert (red.mean(axis=0) < middle).all()
 
     def test_a_path_in_another_crs_is_reprojected(self):
         """Into the CRS of the scene it joins."""
@@ -265,3 +269,15 @@ def test_a_picture_can_be_given_as_a_path(tmp_path):
     with Scene3D() as scene:
         scene.curtain([(0, 0), (9, 0)], file, top=5, name="c")
         assert scene.get_layer("c").symbology.props["section"] == str(file)
+
+
+@pytest.mark.parametrize("shape", [(1, 4), (4, 1), (1, 1)])
+def test_a_section_of_one_row_or_column_hangs_like_any_other(shape):
+    """And a path in degrees gives its CRS to a scene that has none."""
+    with Scene3D() as scene:
+        scene.curtain(
+            [(5, 50), (6, 50)], np.ones(shape), top=1000, path_crs=4326, name="c"
+        )
+        assert scene.display_crs == 4326
+        assert (scene.mesh_of("c")["section"] == 1).all()
+        assert scene.mesh_of("c").bounds[:2] == (5, 6)

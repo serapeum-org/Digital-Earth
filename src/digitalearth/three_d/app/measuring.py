@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Self
 import numpy as np
 
 from digitalearth.base.crs import is_geographic
+from digitalearth.base.guards import above_zero
 from digitalearth.base.map_path import MapPath
 from digitalearth.base.measure import Measurement
 from digitalearth.base.profile import Profile
@@ -92,7 +93,7 @@ class MeasureMixin(_MixinBase):
         lines = []
         for end in (a, c):
             to = _between(self, b, end, crs)
-            if not to.slope_distance > 0:
+            if not above_zero(to.slope_distance):
                 raise ValueError("measure_angle() needs three different places")
             turn = math.radians(to.bearing)
             lines.append(
@@ -183,7 +184,7 @@ class MeasureMixin(_MixinBase):
         analysis = getattr(source, "analysis", None)
         if hasattr(analysis, "transect") and source.epsg is not None:
             return _raster_profile(self, source, layer, coords, crs, n)
-        if mesh is None or not getattr(mesh, "area", 0.0) > 0:
+        if mesh is None or getattr(mesh, "area", 0.0) <= 0:
             raise ValueError(f"layer {layer_id!r} has no surface to read a profile off")
         path = reprojected_path(self, coords, crs)
         return _drawn_profile(self, mesh, layer_id, path, n)

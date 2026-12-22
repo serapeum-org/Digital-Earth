@@ -51,7 +51,8 @@ class TestWindow:
         before, old = scene.camera, scene.plotter
         drawn = {name: scene.mesh_of(name).bounds for name in scene.layer_ids}
         assert scene.window(title="A hill") is scene
-        assert scene.plotter is not old and toolkit[0]["title"] == "A hill"
+        assert scene.plotter is not old
+        assert toolkit[0]["title"] == "A hill"
         assert {name: scene.mesh_of(name).bounds for name in scene.layer_ids} == drawn
         assert all(
             scene.actor_of(name) in scene.plotter.actors.values() for name in drawn
@@ -74,7 +75,8 @@ class TestWindow:
     def test_a_scene_nobody_has_drawn_opens_too(self, toolkit):
         """With no window before it to close."""
         scene = Scene3D().window()
-        assert not scene.layer_ids and len(toolkit) == 1
+        assert not scene.layer_ids
+        assert len(toolkit) == 1
         scene.close()
 
     def test_without_the_extra_it_says_what_to_install(self, monkeypatch):

@@ -15,6 +15,7 @@ non-uniform spacing. The one subtlety VTK imposes: scalars/elevation attach in *
 """
 
 import os
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
@@ -637,75 +638,124 @@ def draw_flow_texture(
     Returns:
         The `(surface, actor)` pair, or `None` when the flow has no value and the scene is not `strict`.
     """
-    from matplotlib import colormaps
-
-    from digitalearth.base.flow_texture import flow_texture
-
     props = drawing_props(layer.symbology.props)
-    northward, elevation = props.pop("v"), props.pop("elevation", None)
-    cmap, clim = props.pop("cmap", "viridis"), props.pop("clim", None)
-    contrast, length = props.pop("contrast", 0.6), props.pop("length", 24)
-    detail = props.pop("detail", None)
-    # Turned to another CRS, east would no longer be to the right, so a flow is only drawn where it is.
-    if (
-        scene.display_crs is not None
-        and declared_crs(data) is not None
-        and needs_reproject(data, scene.display_crs)
-    ):
-        raise ValueError(
-            "flow_texture() draws a flow in its own CRS, and this scene is in another; reproject the flow's parts "
-            "first, or draw it in a scene of its own"
-        )
-    placed = scene._place(data, layer="flow_texture")
-    source = placed if isinstance(placed, Source) else get_source(placed)
-    u, v, heights = (
-        None if part is None else _grid_of(part)
-        for part in (source, northward, elevation)
-    )
-    assert (
-        u is not None
-        and v is not None
-        and source.x is not None
-        and source.y is not None
-    )
-    if v.shape != u.shape or (heights is not None and heights.shape != u.shape):
-        raise ValueError(
-            f"flow_texture() needs its parts and its relief on one grid, got {u.shape}, {v.shape}"
-            + ("" if heights is None else f" and {heights.shape}")
-        )
-    speed = np.hypot(u, v)
-    if not np.isfinite(speed).any():
+    flow = _Flow.on(scene, data, props.pop("v"), props.pop("elevation", None))
+    look = {
+        "cmap": props.pop("cmap", "viridis"),
+        "clim": props.pop("clim", None),
+        "contrast": props.pop("contrast", 0.6),
+        "length": props.pop("length", 24),
+        "detail": props.pop("detail", None),
+    }
+    if not np.isfinite(flow.speed).any():
         scene._skip_empty("flow_texture", "the flow has no value anywhere")
         return None
-    if detail is None:
-        detail = int(np.clip(_FLOW_PIXELS // max(u.shape), 1, 8))
-    # Rows run south in a raster and may run north in a bare array; the texture is worked out as it will be seen.
-    y = np.asarray(source.y.values, dtype="float64")
-    south = 1.0 if y[0] > y[-1] else -1.0
-    grain = flow_texture(u, south * v, detail=detail, length=length)
-    low, high = clim or (np.nanmin(speed), np.nanmax(speed))
-    share = np.clip((np.nan_to_num(speed) - low) / ((high - low) or 1.0), 0, 1)
-    table = colormaps[cmap] if isinstance(cmap, str) else cmap
-    colours = table(np.repeat(np.repeat(share, detail, axis=0), detail, axis=1))[
-        ..., :3
-    ]
-    shade = 1.0 + contrast * (np.nan_to_num(grain, nan=0.5) * 2 - 1)
-    picture = np.clip(colours * shade[..., None], 0, 1)
-    if south < 0:
-        picture = picture[::-1]
-    ground = np.zeros_like(u) if heights is None else heights
-    units_crs = source.crs if scene.display_crs is None else scene.display_crs
+    units_crs = flow.crs if scene.display_crs is None else scene.display_crs
+    ground = np.zeros_like(flow.u) if flow.heights is None else flow.heights
     surface = _terrain_mesh(
-        np.where(np.isfinite(speed), ground, np.nan),
-        source.x.values,
-        y,
+        np.where(np.isfinite(flow.speed), ground, np.nan),
+        flow.x,
+        flow.y,
         vertical_unit_scale(units_crs),
     )
     _drape_uv(surface)
     # The grain and the colours are the picture; light would only muddy them, unless there is a relief to show.
-    props.setdefault("lighting", heights is not None)
-    texture = _as_texture((picture * 255).astype("uint8"))
+    props.setdefault("lighting", flow.heights is not None)
+    texture = _as_texture((flow.picture(**look) * 255).astype("uint8"))
     return surface, scene.plotter.add_mesh(surface, texture=texture, **props)
+
+
+@dataclass(frozen=True)
+class _Flow:
+    """A flow on one grid, and the relief it runs over.
+
+    Attributes:
+        u: How fast it goes east.
+        v: How fast it goes north.
+        heights: The relief, or `None` for a flat map.
+        x: The columns' coordinates.
+        y: The rows' coordinates.
+        crs: What they are in.
+    """
+
+    u: np.ndarray
+    v: np.ndarray
+    heights: np.ndarray | None
+    x: np.ndarray
+    y: np.ndarray
+    crs: Any
+
+    @classmethod
+    def on(cls, scene: Any, eastward: Any, northward: Any, relief: Any) -> "_Flow":
+        """Read a flow for a scene.
+
+        Args:
+            scene: The scene.
+            eastward: The raster of its part to the east.
+            northward: The one of its part to the north.
+            relief: The raster of heights, or `None`.
+
+        Raises:
+            ValueError: when the flow is in another CRS than the scene, or the rasters are not on one grid.
+        """
+        # Turned to another CRS, east would no longer be to the right, so a flow is only drawn where it is.
+        placeable = scene.display_crs is None or declared_crs(eastward) is None
+        if not placeable and needs_reproject(eastward, scene.display_crs):
+            raise ValueError(
+                "flow_texture() draws a flow in its own CRS, and this scene is in another; reproject the flow's "
+                "parts first, or draw it in a scene of its own"
+            )
+        placed = scene._place(eastward, layer="flow_texture")
+        source = placed if isinstance(placed, Source) else get_source(placed)
+        assert source.x is not None  # a raster always has coordinates
+        assert source.y is not None
+        u, v = _grid_of(source), _grid_of(northward)
+        heights = None if relief is None else _grid_of(relief)
+        shapes = [grid.shape for grid in (u, v, heights) if grid is not None]
+        if len(set(shapes)) > 1:
+            raise ValueError(
+                "flow_texture() needs its parts and its relief on one grid, got "
+                + ", ".join(map(str, shapes))
+            )
+        x, y = (np.asarray(d.values, dtype="float64") for d in (source.x, source.y))
+        return cls(u, v, heights, x, y, source.crs)
+
+    @property
+    def speed(self) -> np.ndarray:
+        """How fast it goes, NaN where it has no value."""
+        return np.asarray(np.hypot(self.u, self.v))
+
+    def picture(
+        self, *, cmap: Any, clim: Any, contrast: float, length: int, detail: int | None
+    ) -> np.ndarray:
+        """Return the flow as a picture: its speed in colour, its direction as grain.
+
+        Args:
+            cmap: The colours, slow to fast.
+            clim: The speeds at both ends of them, or `None` for the slowest and the fastest.
+            contrast: How much the grain darkens and lightens them.
+            length: How far the grain is drawn out.
+            detail: How many pixels a cell gets on each side, or `None` to choose.
+
+        Returns:
+            The `(rows, columns, 3)` picture, from 0 to 1.
+        """
+        from matplotlib import colormaps
+
+        from digitalearth.base.flow_texture import flow_texture
+
+        if detail is None:
+            detail = int(np.clip(_FLOW_PIXELS // max(self.u.shape), 1, 8))
+        # Rows run south in a raster and may run north in a bare array; the texture is worked out as it will be seen.
+        south = 1.0 if self.y[0] > self.y[-1] else -1.0
+        grain = flow_texture(self.u, south * self.v, detail=detail, length=length)
+        low, high = clim or (np.nanmin(self.speed), np.nanmax(self.speed))
+        share = np.clip((np.nan_to_num(self.speed) - low) / ((high - low) or 1.0), 0, 1)
+        table = colormaps[cmap] if isinstance(cmap, str) else cmap
+        fine = np.repeat(np.repeat(share, detail, axis=0), detail, axis=1)
+        shade = 1.0 + contrast * (np.nan_to_num(grain, nan=0.5) * 2 - 1)
+        picture = np.clip(table(fine)[..., :3] * shade[..., None], 0, 1)
+        return np.asarray(picture if south > 0 else picture[::-1])
 
 
 def _grid_of(data: Any) -> np.ndarray:

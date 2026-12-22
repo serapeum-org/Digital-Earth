@@ -38,7 +38,8 @@ def test_missing_cells_stay_missing_and_stop_the_grain():
     u[5:10, 5:10] = np.nan
     image = flow_texture(u, np.ones((20, 20)), detail=3)
     assert image.shape == (60, 60)
-    assert np.isnan(image[15:30, 15:30]).all() and np.isnan(image).sum() == 15 * 15
+    assert np.isnan(image[15:30, 15:30]).all()
+    assert np.isnan(image).sum() == 15 * 15
 
 
 def test_the_same_seed_gives_the_same_picture():

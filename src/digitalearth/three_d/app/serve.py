@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from digitalearth.base.animation import DEFAULT_FPS
-from digitalearth.base.guards import did_you_mean
+from digitalearth.base.guards import above_zero, did_you_mean
 from digitalearth.three_d.app.controls import (
     ControlPage,
     DashboardControl,
@@ -365,7 +365,7 @@ def _check_playing(
     Raises:
         ValueError: naming what is wrong.
     """
-    if not fps > 0:
+    if not above_zero(fps):
         raise ValueError(f"dashboard() needs a frame rate above 0, got fps={fps!r}")
     if ("tour" in controls) != (tour is not None):
         raise ValueError(

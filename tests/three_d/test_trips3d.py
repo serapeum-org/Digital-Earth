@@ -41,7 +41,8 @@ class TestTrips:
             mesh = scene.mesh_of("t")
             order = np.argsort(mesh.points[:, 0])
             strength = mesh["strength"][order]
-            assert strength[0] == pytest.approx(0) and strength[-1] == pytest.approx(1)
+            assert strength[0] == pytest.approx(0)
+            assert strength[-1] == pytest.approx(1)
             assert (np.diff(strength) > 0).all()
 
     def test_the_head_stops_at_the_end_and_the_trail_runs_out(self):
@@ -54,7 +55,8 @@ class TestTrips:
             assert len(scene.plotter.actors) == with_head - 1
             assert scene.mesh_of("t").bounds[1] == 900
             scene.set_time(500)
-            assert "t" in scene.layer_ids and scene.mesh_of("t").n_points == 1
+            assert "t" in scene.layer_ids
+            assert scene.mesh_of("t").n_points == 1
             scene.set_time(30)
             assert scene.mesh_of("t").bounds[1] == 300
 
@@ -120,3 +122,27 @@ class TestTrips:
                 a for a in scene.plotter.actors.values() if a.prop.opacity == 0.5
             ]
             assert len(markers) == 1
+
+    def test_a_feature_without_a_path_is_left_out(self):
+        """Missing or empty, beside one that has a way to go."""
+        trips = gpd.GeoDataFrame(
+            {"t": [[0, 9], [0, 9], [0, 9]]},
+            geometry=[None, LineString(), LineString([(0, 0), (9, 0)])],
+        )
+        with Scene3D() as scene:
+            scene.points(np.array([[0, 0]]), name="stop")
+            scene.trips(trips, timestamps="t", time=3, name="t").set_time(6)
+            assert scene.mesh_of("t").bounds[1] == pytest.approx(6)
+
+    def test_paths_in_one_colour_that_stand_still_in_places(self):
+        """A step of no length is passed over, and a path of none is left out."""
+        paths = gpd.GeoDataFrame(
+            geometry=[
+                LineString([(0, 0, 0), (0, 0, 0), (9, 0, 0)]),
+                LineString([(50, 0, 0), (50, 0, 0)]),
+            ]
+        )
+        with Scene3D() as scene:
+            scene.trajectories(paths, color="red", radius=1, name="p")
+            assert scene.mesh_of("p").bounds[1] == pytest.approx(9)
+            assert scene.actor_of("p").prop.color.name == "red"
