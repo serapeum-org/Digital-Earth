@@ -5,7 +5,9 @@ page, the state and the change callbacks are therefore the real ones; only the b
 "moved" by writing the state variable the browser would write.
 """
 
+import asyncio
 import re
+import time
 from uuid import uuid4
 
 import numpy as np
@@ -203,7 +205,7 @@ class TestExaggeration:
 
     def test_the_camera_is_put_back_when_setting_the_scale_fails(self, scene):
         """An error partway through a move still leaves the camera where the viewer had it."""
-        from digitalearth.three_d.app.serve import _camera_kept
+        from digitalearth.three_d.app.controls import _camera_kept
 
         camera = scene.plotter.camera
         camera.position = (4.0, 4.5, 10.0)
@@ -417,3 +419,123 @@ class TestRefusals:
         with pytest.raises(ValueError, match=message):
             scene.dashboard(**keywords)
         assert launched == []
+
+
+async def _until(true, seconds=5.0):
+    """Wait for something to become true.
+
+    Args:
+        true: Answers whether it is.
+        seconds: How long to give it.
+    """
+    for _ in range(int(seconds / 0.01)):
+        if true():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("it did not happen in time")
+
+
+class TestPlaying:
+    """The play button of the time slider and of the tour."""
+
+    STOPS = [
+        {"center": [1, 1], "distance": 9, "pitch": 0, "bearing": 0},
+        {"center": [3, 3], "distance": 4, "duration": 300},
+    ]
+
+    @staticmethod
+    def _play(page, kind, until, after=None):
+        """Press play, wait, and press pause.
+
+        Args:
+            page: The page.
+            kind: `"time"` or `"tour"`.
+            until: Answers whether to press pause.
+            after: Called while still playing, before pause is pressed.
+        """
+        playing = next(
+            k for k in page.state.to_dict() if k.endswith(f"_{kind}_playing")
+        )
+
+        async def _press():
+            page.move(playing, True)
+            await _until(until)
+            if after is not None:
+                after()
+            page.move(playing, False)
+            await asyncio.sleep(0.05)
+
+        asyncio.run(_press())
+        return playing
+
+    def test_it_steps_through_the_frames_and_starts_again(self, scene, launched):
+        """Drawing each in turn, and none after pause."""
+        drawn = []
+        page = scene.dashboard(
+            controls=["time"],
+            frames="abc",
+            update=lambda s, frame: drawn.append(frame),
+            fps=100,
+        )
+        self._play(page, "time", lambda: len(drawn) >= 5)
+        assert "".join(drawn).startswith("abcab")
+        assert page.state[page.keys("time")[0]] == "abc".index(drawn[-1])
+
+    def test_the_button_says_what_it_does(self, scene, launched):
+        """To a screen reader, which cannot see the icon."""
+        page = scene.dashboard(controls=["tour"], tour=self.STOPS)
+        assert re.search(
+            r""":aria-label="[^"]*'Pause ' : 'Play '[^"]*'tour'\"""", page.html
+        )
+
+    def test_a_chosen_speed_multiplies_the_rate(self, scene, launched):
+        """Four times as fast covers a second of frames in a quarter of one."""
+        times = []
+        page = scene.dashboard(
+            controls=["time"],
+            frames=range(50),
+            update=lambda s, frame: times.append(time.perf_counter()),
+            fps=5,
+        )
+        speed = next(k for k in page.state.to_dict() if k.endswith("_time_speed"))
+        page.move(speed, 4)
+        self._play(page, "time", lambda: len(times) >= 6)
+        steps = np.diff(times[1:])
+        assert 0.04 < np.median(steps) < 0.12
+
+    def test_it_stops_when_the_viewer_leaves(self, scene, launched):
+        """A closed page has nobody to press pause."""
+        drawn = []
+        page = scene.dashboard(
+            controls=["time"], frames="ab", update=lambda s, f: drawn.append(f), fps=100
+        )
+        leave = page.viewer.server.controller.on_client_exited
+        playing = self._play(page, "time", lambda: len(drawn) > 3, after=leave)
+        assert page.state[playing] is False
+
+    def test_the_tour_flies_the_camera_and_sends_it_to_the_browser(
+        self, scene, launched
+    ):
+        """Which renders with a camera of its own."""
+        page = scene.dashboard(controls=["tour"], tour=self.STOPS)
+        pushed = []
+        page.viewer.push_camera = lambda **k: pushed.append(scene.camera.focal_point)
+        page.move(page.keys("tour")[0], 3)
+        assert scene.camera.focal_point[:2] == pytest.approx((3, 3))
+        assert scene.camera.distance == pytest.approx(4)
+        self._play(page, "tour", lambda: len(pushed) > 3)
+        assert len({tuple(p) for p in pushed}) > 2
+
+    @pytest.mark.parametrize(
+        "wrong",
+        [
+            {"controls": ["tour"]},
+            {"controls": ["layers"], "tour": STOPS},
+            {"controls": ["layers"], "fps": 0},
+        ],
+    )
+    def test_what_is_refused(self, scene, launched, wrong):
+        """Before a page is opened."""
+        with pytest.raises(ValueError, match="tour|frame rate"):
+            scene.dashboard(**wrong)
+        assert not launched
