@@ -261,6 +261,17 @@ class TestTime:
         assert scene.actor_of("relief").GetVisibility()
         assert page.state[page.keys("layer")[0]] is True
 
+    def test_a_frame_may_remove_a_layer(self, scene, launched):
+        """The page still refreshes when a frame removes a layer that has a checkbox."""
+        page = scene.dashboard(
+            controls=["layers", "time"],
+            frames=[False, True],
+            update=lambda drawn, gone: drawn.remove_layer("relief") if gone else None,
+        )
+        page.move(page.keys("time")[0], 1)
+        assert scene.layer_ids == []
+        assert page.refreshes == 1
+
     def test_the_exaggeration_slider_follows_the_frame(self, scene, launched):
         """A frame that sets the exaggeration moves the slider with it."""
         page = scene.dashboard(
