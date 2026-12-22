@@ -2663,7 +2663,7 @@ class DecorationMixin(_MixinBase):
 
         Args:
             fields: Attribute column names to show. ``None``/empty shows the feature's raw properties; a
-                single field uses ``prop=``; several use an HTML ``template=`` with ``{field}`` placeholders.
+                single field uses ``prop=``; several use an HTML ``template=`` with mustache ``{{ field }}`` tags.
 
         Returns:
             A kwargs dict for ``add_popup``/``add_tooltip`` (``{}``, ``{"prop": ...}`` or ``{"template": ...}``).
@@ -2672,7 +2672,9 @@ class DecorationMixin(_MixinBase):
             return {}
         if len(fields) == 1:
             return {"prop": fields[0]}
-        template = "".join(f"<b>{f}</b>: {{{f}}}<br>" for f in fields)
+        # The widget fills this in with mustache, whose tag is doubled: `{a}` is plain text to it, and the
+        # page showed exactly that. Four braces in an f-string write the two that reach the page.
+        template = "".join(f"<b>{f}</b>: {{{{ {f} }}}}<br>" for f in fields)
         return {"template": template}
 
     def popup(

@@ -6,6 +6,8 @@ deps). The builders that construct ``maplibre`` layers ``importorskip`` maplibre
 build → render → save path, so the lean dev env stays green while the ``web`` env runs everything.
 """
 
+import re
+
 import numpy as np
 import pytest
 
@@ -390,9 +392,16 @@ class TestAttributeTemplate:
 
     def test_multiple_fields_build_html_template(self):
         out = WebMap()._attribute_template(["a", "b"])
-        assert "template" in out
-        assert "{a}" in out["template"]
-        assert "{b}" in out["template"]
+        assert out == {"template": "<b>a</b>: {{ a }}<br><b>b</b>: {{ b }}<br>"}, out
+
+    def test_every_placeholder_is_a_mustache_tag(self):
+        """A single-braced ``{a}`` is not a tag to mustache, so the page showed it as text.
+
+        Test scenario:
+            The widget renders the template with mustache, which only replaces ``{{ a }}``.
+        """
+        template = WebMap()._attribute_template(["a", "b"])["template"]
+        assert re.findall(r"(?<!\{)\{(?!\{)", template) == [], template
 
 
 class TestVectorBuilderRasterGuard:
