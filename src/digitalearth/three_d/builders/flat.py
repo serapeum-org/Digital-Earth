@@ -35,6 +35,7 @@ from digitalearth.three_d.builders.vector import (
 )
 from digitalearth.three_d.core.base import classified_scalars
 from digitalearth.three_d.core.layer import drawing_props
+from digitalearth.three_d.core.placement import placement_props
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
@@ -78,6 +79,8 @@ class FlatMixin(_MixinBase):
         cmap: str = "viridis",
         size: float = 5.0,
         opacity: float | None = None,
+        drape: bool | str = False,
+        offset: float | None = None,
         visible: bool = True,
         **kwargs: Any,
     ) -> Any:
@@ -95,6 +98,10 @@ class FlatMixin(_MixinBase):
             cmap: Colormap used when colouring by ``column``.
             size: Marker size in pixels.
             opacity: Marker opacity in ``[0, 1]``; ``None`` leaves the engine default.
+            drape: `True` to lay the markers on the last terrain or mesh added, or the id of the one to follow. They are
+                drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
+            offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
+                terrain or a globe, and none on a flat map.
             visible: Whether the layer is drawn when added.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_points`.
 
@@ -113,6 +120,7 @@ class FlatMixin(_MixinBase):
             cmap=cmap,
             size=size,
             opacity=opacity,
+            **placement_props(drape, offset),
             **kwargs,
         )
 
@@ -126,6 +134,8 @@ class FlatMixin(_MixinBase):
         k: int = 5,
         cmap: str = "viridis",
         opacity: float | None = None,
+        drape: bool | str = False,
+        offset: float | None = None,
         visible: bool = True,
         **kwargs: Any,
     ) -> Any:
@@ -143,6 +153,10 @@ class FlatMixin(_MixinBase):
             k: Number of classes for a graduated ``scheme``.
             cmap: Colormap used when colouring by ``column``.
             opacity: Fill opacity; ``None`` leaves the engine default.
+            drape: `True` to lay the polygons on the last terrain or mesh added, or the id of the one to follow. They are
+                drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
+            offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
+                terrain or a globe, and none on a flat map.
             visible: Whether the layer is drawn when added.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
 
@@ -165,6 +179,7 @@ class FlatMixin(_MixinBase):
             k=k,
             cmap=cmap,
             opacity=opacity,
+            **placement_props(drape, offset),
             **kwargs,
         )
 
@@ -178,6 +193,8 @@ class FlatMixin(_MixinBase):
         k: int = 5,
         cmap: str = "viridis",
         opacity: float | None = None,
+        drape: bool | str = False,
+        offset: float | None = None,
         visible: bool = True,
         **kwargs: Any,
     ) -> Any:
@@ -197,6 +214,10 @@ class FlatMixin(_MixinBase):
             k: Number of classes for a graduated ``scheme``.
             cmap: Colormap for the classes.
             opacity: Fill opacity; ``None`` leaves the engine default.
+            drape: `True` to lay the polygons on the last terrain or mesh added, or the id of the one to follow. They are
+                drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
+            offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
+                terrain or a globe, and none on a flat map.
             visible: Whether the layer is drawn when added.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
 
@@ -223,6 +244,7 @@ class FlatMixin(_MixinBase):
             k=k,
             cmap=cmap,
             opacity=opacity,
+            **placement_props(drape, offset),
             **kwargs,
         )
 

@@ -5,8 +5,8 @@ On a flat map they are the window's own axes. On a globe they are a longitude an
 terrain they are a spot whose height has to be looked up. Each case is one class here with the same three methods, so
 a drawer hands over its geometry and never asks which kind of scene it is in.
 
-`offset` lifts a layer off whatever it lies on, in the scene's own units. On a globe that unit is the radius, so 0.05
-floats a layer five per cent of the way out.
+`offset` lifts a layer off whatever it lies on. A placement takes it in the scene's own units; the caller gives metres,
+or radii on a globe, where 0.05 floats a layer five per cent of the way out.
 """
 
 import logging
@@ -15,10 +15,19 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 
+from digitalearth.base.crs import is_geographic
+
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     import pyvista as pv
 
-__all__ = ["DrapePlacement", "FlatPlacement", "Placement", "SpherePlacement"]
+__all__ = [
+    "DrapePlacement",
+    "FlatPlacement",
+    "Placement",
+    "SpherePlacement",
+    "placement_props",
+    "vertical_unit_scale",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +42,65 @@ _GLOBE_LIFT = 0.001
 _DRAPE_LIFT = 0.01
 #: The most triangles a draped fill is cut into. Beyond it the triangles are larger than the terrain's own cells.
 _DRAPE_TRIANGLES = 200_000
+
+
+#: Mean metres per degree of latitude (WGS84) — used to bring a geographic DEM's metre-valued
+#: elevation into the same (degree) units as its lon/lat coordinates, so the surface isn't a needle.
+_METRES_PER_DEGREE = 111_320.0
+
+
+def vertical_unit_scale(crs: Any) -> float:
+    """Return the factor that converts metre-valued elevation into the horizontal coordinate units.
+
+    For a **projected** CRS the horizontal coordinates are already metres, so elevation needs no rescaling
+    (``1.0``). For a **geographic** CRS the coordinates are degrees while elevation is metres — left unscaled the
+    surface is ~100 000× taller than it is wide (an invisible vertical needle), so elevation is divided by the
+    mean metres-per-degree (:data:`_METRES_PER_DEGREE`). CRS interpretation goes through pyramids (the GIS engine,
+    via :func:`~digitalearth.base.crs.is_geographic`, which reads every spelling the ``Source``
+    contract allows); an unknown/unparseable CRS falls back to ``1.0``
+    (treat as already-consistent units).
+
+    This is a **unit conversion**, not vertical exaggeration: it is baked into the mesh because it is a property
+    of that layer's CRS, whereas exaggeration is a property of the view
+    (:attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`).
+
+    Args:
+        crs: The :class:`~digitalearth.base.sources.Source` CRS — an EPSG int, an ``"EPSG:<code>"``
+            string, or a proj4/WKT definition.
+
+    Returns:
+        float: ``1 / _METRES_PER_DEGREE`` for a geographic CRS, else ``1.0``.
+    """
+    return 1.0 / _METRES_PER_DEGREE if is_geographic(crs) else 1.0
+
+
+def placement_props(drape: bool | str, offset: float | None) -> dict[str, Any]:
+    """Return the properties that record where a layer lies, leaving out the ones that were not asked for.
+
+    Args:
+        drape: Whether the layer follows a terrain, or the id of the layer it follows.
+        offset: How far above its ground the layer is drawn.
+
+    Returns:
+        The properties to store on the layer.
+
+    Examples:
+        - A layer that asks for nothing stores nothing:
+            ```python
+            >>> from digitalearth.three_d.core.placement import placement_props
+            >>> placement_props(False, None)
+            {}
+            >>> placement_props(True, 20.0)
+            {'drape': True, 'offset': 20.0}
+
+            ```
+    """
+    asked: dict[str, Any] = {}
+    if drape:
+        asked["drape"] = drape
+    if offset is not None:
+        asked["offset"] = float(offset)
+    return asked
 
 
 def _with_height(coordinates: np.ndarray) -> np.ndarray:
@@ -73,7 +141,8 @@ def _triangles(mesh: Any, longest: float) -> "pv.PolyData":
         longest: The longest edge to leave.
     """
     surface = mesh.extract_surface(algorithm="dataset_surface").triangulate()
-    cut = surface.subdivide_adaptive(max_edge_len=longest)
+    # The filter also has a largest area, 1.0 unless it is told otherwise, which on a map in metres is far too fine.
+    cut = surface.subdivide_adaptive(max_edge_len=longest, max_tri_area=longest**2)
     for name in ("vtkOriginalCellIds", "vtkOriginalPointIds"):
         cut.cell_data.pop(name, None)
         cut.point_data.pop(name, None)

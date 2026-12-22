@@ -33,6 +33,7 @@ from digitalearth.three_d.core.placement import (
     FlatPlacement,
     Placement,
     SpherePlacement,
+    vertical_unit_scale,
 )
 from digitalearth.three_d.render.kinds import KINDS, Ground
 
@@ -165,6 +166,8 @@ class Renderer3D:
         # (not grouped into it — a shaded layer's main actor carries the scalar mapper the colorbar reads, so an
         # assembly would hide it). Keyed by layer id; the entry rides with the layer through hide and remove.
         self._silhouettes: dict[str, Any] = {}
+        #: Whatever else was drawn for a layer beside its main actor, such as the labels of a graticule.
+        self._companions: dict[str, list[Any]] = {}
         #: The figure being drawn, which says whether the scene is a globe.
         self._figure: FigureSpec | None = None
         #: What each drawn layer lies on, so it can be moved when that changes: `_GLOBE`, a surface's id or `None`.
@@ -222,14 +225,20 @@ class Renderer3D:
         self._drawn[layer_id] = drawn
         self._draw_outline(layer, layer_id, drawn[0])
         if not figure.layers.is_visible(layer_id):
-            _set_visible(drawn[1], False)
-            silhouette = self._silhouettes.get(layer_id)
-            if silhouette is not None:
-                _set_visible(silhouette, False)
+            self.set_visible(layer_id, False)
         self._lies_on[layer_id] = self._ground_under(figure, layer)
         self._warn_if_buried(figure, layer)
         self._settle_ground(figure, moved=layer_id)
         return drawn[1]
+
+    def accompany(self, layer: LayerSpec, actor: Any) -> None:
+        """Record a second actor drawn for a layer, so it is hidden and removed with it.
+
+        Args:
+            layer: The layer being drawn.
+            actor: The actor beside its main one.
+        """
+        self._companions.setdefault(layer.id, []).append(actor)
 
     def placement_for(self, layer: LayerSpec) -> Placement:
         """Return what turns a layer's map coordinates into scene coordinates.
@@ -258,9 +267,38 @@ class Renderer3D:
                     "the layer off the globe"
                 )
             return SpherePlacement(None if offset is None else float(offset), level)
+        # The heights of a terrain are metres, drawn as degrees on a geographic map, so an offset is too.
+        if offset is not None:
+            offset = float(offset) * vertical_unit_scale(self.scene.display_crs)
         if ground is not None:
             return DrapePlacement.on(self._drawn[ground][0], offset, level)
-        return FlatPlacement(float(offset or 0.0))
+        self._warn_if_undraped(layer)
+        return FlatPlacement(offset or 0.0)
+
+    def _warn_if_undraped(self, layer: LayerSpec) -> None:
+        """Say so when a layer asks for a terrain that is not there.
+
+        Args:
+            layer: The layer being drawn flat.
+
+        Raises:
+            ValueError: when it names a layer that nothing can be draped on.
+        """
+        drape = layer.symbology.props.get("drape", False)
+        if not drape:
+            return
+        if drape in self._drawn:
+            raise ValueError(
+                f"{layer.kind}(drape={drape!r}): only a terrain or a mesh can be draped on, and {drape!r} is neither"
+            )
+        logger.warning(
+            "%s(drape=%r): %s, so the layer is drawn at height 0 until there is one",
+            layer.kind,
+            drape,
+            "the scene has no terrain yet"
+            if drape is True
+            else "no layer has that name",
+        )
 
     def _ground_under(self, figure: FigureSpec, layer: LayerSpec) -> Any:
         """Return what a layer lies on: `_GLOBE`, the id of the surface it is draped on, or `None` for the flat map.
@@ -478,6 +516,7 @@ class Renderer3D:
         """
         drawn = self._drawn.pop(layer_id, None)
         silhouette = self._silhouettes.pop(layer_id, None)
+        companions = self._companions.pop(layer_id, [])
         if drawn is None:
             return
         # Only through the plotter the scene already has: asking for `scene.plotter` here would build one for
@@ -490,6 +529,8 @@ class Renderer3D:
             if silhouette is not None:
                 # The layer's outline (PV3) goes off with it, so a removed layer leaves no orphan silhouette.
                 plotter.remove_actor(silhouette, render=False)
+            for actor in companions:
+                plotter.remove_actor(actor, render=False)
 
     def set_visible(self, layer_id: str, visible: bool) -> None:
         """Show or hide what was drawn for a layer.
@@ -507,6 +548,8 @@ class Renderer3D:
             if silhouette is not None:
                 # A layer's outline (PV3) shows and hides with it, so a hidden layer shows no stray silhouette.
                 _set_visible(silhouette, visible)
+            for actor in self._companions.get(layer_id, []):
+                _set_visible(actor, visible)
 
     def is_visible(self, layer_id: str) -> bool:
         """Whether the plotter is currently drawing the actor this renderer holds for a layer.

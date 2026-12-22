@@ -6,7 +6,7 @@ surface. Built from the uniform :class:`~digitalearth.base.sources.Source` (nump
 baked into those points: it is a scene-wide view scale
 (:attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`), so layers cannot disagree about it and
 it can be changed without rebuilding a mesh. The only vertical factor the geometry carries is the CRS unit
-conversion (:func:`_vertical_unit_scale`).
+conversion (:func:`vertical_unit_scale`).
 
 Using a ``StructuredGrid`` from pyramids' real x/y cell-centre coordinates (rather than an axis-aligned
 ``ImageData``) keeps the surface correctly oriented for north→south-descending rasters and naturally supports
@@ -19,43 +19,14 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from digitalearth.base.crs import is_geographic
 from digitalearth.base.sources import Source, get_source
 from digitalearth.base.spec import DEFAULT_BAND, Encoding, LayerSpec, Selection
 from digitalearth.three_d.builders.bigdata import DEFAULT_CELL_BUDGET, reduce_surface
 from digitalearth.three_d.core.layer import drawing_props
+from digitalearth.three_d.core.placement import vertical_unit_scale
 
 #: Attribute name the elevation scalar is stored under on the generated mesh.
 ELEVATION = "elevation"
-
-#: Mean metres per degree of latitude (WGS84) — used to bring a geographic DEM's metre-valued
-#: elevation into the same (degree) units as its lon/lat coordinates, so the surface isn't a needle.
-_METRES_PER_DEGREE = 111_320.0
-
-
-def _vertical_unit_scale(crs: Any) -> float:
-    """Return the factor that converts metre-valued elevation into the horizontal coordinate units.
-
-    For a **projected** CRS the horizontal coordinates are already metres, so elevation needs no rescaling
-    (``1.0``). For a **geographic** CRS the coordinates are degrees while elevation is metres — left unscaled the
-    surface is ~100 000× taller than it is wide (an invisible vertical needle), so elevation is divided by the
-    mean metres-per-degree (:data:`_METRES_PER_DEGREE`). CRS interpretation goes through pyramids (the GIS engine,
-    via :func:`~digitalearth.base.crs.is_geographic`, which reads every spelling the ``Source``
-    contract allows); an unknown/unparseable CRS falls back to ``1.0``
-    (treat as already-consistent units).
-
-    This is a **unit conversion**, not vertical exaggeration: it is baked into the mesh because it is a property
-    of that layer's CRS, whereas exaggeration is a property of the view
-    (:attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`).
-
-    Args:
-        crs: The :class:`~digitalearth.base.sources.Source` CRS — an EPSG int, an ``"EPSG:<code>"``
-            string, or a proj4/WKT definition.
-
-    Returns:
-        float: ``1 / _METRES_PER_DEGREE`` for a geographic CRS, else ``1.0``.
-    """
-    return 1.0 / _METRES_PER_DEGREE if is_geographic(crs) else 1.0
 
 
 def _terrain_mesh(
@@ -68,7 +39,7 @@ def _terrain_mesh(
         x: 1-D x/longitude cell-centre coordinates, length ``nx``.
         y: 1-D y/latitude cell-centre coordinates, length ``ny`` (descending for north→south rasters is fine).
         vertical_scale: Unit conversion applied to the elevation before it becomes geometry — see
-            :func:`_vertical_unit_scale`. Vertical *exaggeration* is not applied here: it is a view scale
+            :func:`vertical_unit_scale`. Vertical *exaggeration* is not applied here: it is a view scale
             (:attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`), so the points keep the
             elevation the data actually carries.
 
@@ -536,7 +507,7 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
     # layer's own only when the scene has none; exaggeration is the view scale, kept on the camera.
     units_crs = src.crs if scene.display_crs is None else scene.display_crs
     surface = _terrain_mesh(
-        src.z.values, src.x.values, src.y.values, _vertical_unit_scale(units_crs)
+        src.z.values, src.x.values, src.y.values, vertical_unit_scale(units_crs)
     )
     if texture is not None:
         # Attach the planar UV before the big-data reduction, so a reduced surface still carries its texture

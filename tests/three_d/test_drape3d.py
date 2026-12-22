@@ -1,0 +1,189 @@
+"""Flat layers laid on a terrain: they follow the drawn surface, and say so when a terrain hides them."""
+
+import logging
+
+import geopandas as gpd
+import numpy as np
+import pytest
+from pyramids.dataset import Dataset, GeoReference
+from shapely.geometry import LineString, Point, Polygon
+
+from digitalearth.three_d import Scene3D
+
+FIELD = Polygon([(120, 220), (620, 260), (560, 710), (140, 640)])
+
+
+def _hill(height=100.0, shift=0.0):
+    """Return a 1 km terrain that rises to the east and starts `height` metres up."""
+    x = np.arange(20) * 50.0
+    return Dataset.from_array(
+        np.tile(height + shift + x / 5, (20, 1)).astype("float32"),
+        geo_ref=GeoReference(geo=(0.0, 50.0, 0.0, 1000.0, 0.0, -50.0), epsg=32631),
+    )
+
+
+def _slope(x):
+    """Return the terrain's height at `x`, between the cell centres it is drawn from."""
+    return 100 + (np.asarray(x) - 25) / 5
+
+
+def _frame(*geometries):
+    """Return features on the terrain, with a value and a name."""
+    count = len(geometries)
+    return gpd.GeoDataFrame(
+        {"v": np.arange(count, dtype=float), "name": [f"n{i}" for i in range(count)]},
+        geometry=list(geometries),
+        crs=32631,
+    )
+
+
+LAYERS = {
+    "points": lambda s, **k: s.points(_frame(Point(300, 400), Point(710, 520)), **k),
+    "lines": lambda s, **k: s.lines(_frame(LineString([(100, 100), (900, 800)])), **k),
+    "polygons": lambda s, **k: s.polygons(_frame(FIELD), **k),
+    "choropleth": lambda s, **k: s.choropleth(_frame(FIELD), column="v", **k),
+    "labels": lambda s, **k: s.labels(_frame(Point(300, 400)), column="name", **k),
+    "text": lambda s, **k: s.text(300, 400, "here", crs=32631, **k),
+}
+
+
+def _points(scene, layer_id):
+    """Return a drawn layer's vertices."""
+    return np.asarray(scene.mesh_of(layer_id).points)
+
+
+class TestDraping:
+    """`drape=` and `offset=`."""
+
+    @pytest.mark.parametrize("name", LAYERS)
+    @pytest.mark.parametrize("terrain_first", [True, False])
+    def test_every_vertex_lies_on_the_slope(self, name, terrain_first):
+        """At the height of the terrain under it plus the offset, whichever was added first."""
+        with Scene3D() as scene:
+            if terrain_first:
+                scene.terrain(_hill())
+            LAYERS[name](scene, drape=True, offset=7.0, name="flat")
+            if not terrain_first:
+                scene.terrain(_hill())
+            points = _points(scene, "flat")
+            assert np.allclose(points[:, 2], _slope(points[:, 0]) + 7, atol=0.01)
+
+    def test_a_draped_field_is_cut_no_finer_than_the_terrain(self):
+        """A field of 20 ha over 50 m cells needs a few hundred triangles, not half a million."""
+        with Scene3D() as scene:
+            scene.terrain(_hill())
+            LAYERS["polygons"](scene, drape=True, name="field")
+            assert 20 < scene.mesh_of("field").n_cells < 1000
+
+    def test_a_layer_follows_a_terrain_that_is_replaced(self):
+        """As it is on each frame of an animation."""
+        with Scene3D() as scene:
+            scene.terrain(_hill(), name="dem")
+            LAYERS["points"](scene, drape="dem", offset=0.0, name="flat")
+            before = _points(scene, "flat")[:, 2].copy()
+            scene.remove_layer("dem")
+            assert _points(scene, "flat")[:, 2].tolist() == [0, 0]
+            scene.terrain(_hill(shift=500.0), name="dem")
+            assert np.allclose(_points(scene, "flat")[:, 2] - before, 500)
+
+    def test_the_named_terrain_is_the_one_followed(self):
+        """Not the last one added."""
+        with Scene3D() as scene:
+            scene.terrain(_hill(), name="ground")
+            scene.terrain(_hill(1000.0), name="roof")
+            LAYERS["points"](scene, drape="ground", offset=0.0, name="low")
+            LAYERS["points"](scene, drape=True, offset=0.0, name="high")
+            gap = _points(scene, "high")[:, 2] - _points(scene, "low")[:, 2]
+            assert np.allclose(gap, 900)
+
+    def test_what_lies_outside_the_terrain_is_left_out(self):
+        """A marker off the edge has no height, and a line stops where the terrain does."""
+        with Scene3D() as scene:
+            scene.terrain(_hill())
+            scene.points(
+                _frame(Point(300, 400), Point(5000, 400)), drape=True, name="p"
+            )
+            scene.lines(
+                _frame(LineString([(500, 500), (5000, 500)])), drape=True, name="l"
+            )
+            assert len(_points(scene, "p")) == 1
+            assert 900 < _points(scene, "l")[:, 0].max() <= 975
+
+    def test_an_offset_is_in_metres_on_a_geographic_map(self):
+        """The terrain's metres are drawn as degrees there, and the offset with them."""
+        flat = Dataset.from_array(
+            np.full((10, 10), 1000.0, "float32"),
+            geo_ref=GeoReference(geo=(5.0, 0.1, 0.0, 50.0, 0.0, -0.1), epsg=4326),
+        )
+        point = gpd.GeoDataFrame(geometry=[Point(5.5, 49.5)], crs=4326)
+        with Scene3D() as scene:
+            scene.terrain(flat)
+            scene.points(point, drape=True, offset=500.0, name="p")
+            assert _points(scene, "p")[0, 2] == pytest.approx(1500 / 111_320, rel=1e-4)
+
+    def test_a_layer_that_is_no_ground_is_refused(self):
+        """A layer of points has no surface to lie on."""
+        with Scene3D() as scene:
+            LAYERS["points"](scene, name="p")
+            with pytest.raises(ValueError, match="only a terrain or a mesh"):
+                LAYERS["lines"](scene, drape="p")
+
+
+class TestHiddenUnderATerrain:
+    """What a scene says when the relief hides a flat layer."""
+
+    @pytest.mark.parametrize("terrain_first", [True, False])
+    def test_it_is_reported_once(self, terrain_first, caplog):
+        """By name, with the keyword that fixes it."""
+        with caplog.at_level(logging.WARNING), Scene3D() as scene:
+            if terrain_first:
+                scene.terrain(_hill())
+            LAYERS["lines"](scene, name="roads")
+            if not terrain_first:
+                scene.terrain(_hill())
+            scene.set_visible("roads", False)
+            scene.set_visible("roads", True)
+        told = [
+            r.getMessage() for r in caplog.records if "drape=True" in r.getMessage()
+        ]
+        assert len(told) == 1 and "'roads'" in told[0]
+
+    @pytest.mark.parametrize("how", ["draped", "above", "beside"])
+    def test_a_layer_that_can_be_seen_is_not_reported(self, how, caplog):
+        """Draped, lifted over the relief, or away from it."""
+        with caplog.at_level(logging.WARNING), Scene3D() as scene:
+            scene.terrain(_hill())
+            if how == "beside":
+                scene.points(_frame(Point(5000, 5000)))
+            else:
+                LAYERS["points"](
+                    scene, **{"drape": True} if how == "draped" else {"offset": 900.0}
+                )
+        assert not [r for r in caplog.records if "drape" in r.getMessage()]
+
+
+class TestPoles:
+    """`labels(pole=True)`."""
+
+    def test_a_pole_joins_the_label_to_the_ground(self):
+        """And goes when the label does."""
+        with Scene3D() as scene:
+            scene.terrain(_hill())
+            before = len(scene.plotter.actors)
+            LAYERS["labels"](scene, drape=True, offset=80.0, pole=True, name="towns")
+            pole = list(scene.plotter.actors.values())[-1]
+            low, high = pole.bounds[4:6]
+            assert (low, high) == pytest.approx(
+                (_slope(300), _slope(300) + 80), abs=0.01
+            )
+            scene.set_visible("towns", False)
+            assert not pole.GetVisibility()
+            scene.remove_layer("towns")
+            assert len(scene.plotter.actors) == before
+
+    def test_removing_a_graticule_takes_its_labels(self):
+        """They used to stay behind."""
+        with Scene3D() as scene:
+            scene.graticule(bbox=(0, 0, 10, 10), name="grid")
+            scene.remove_layer("grid")
+            assert not scene.plotter.actors

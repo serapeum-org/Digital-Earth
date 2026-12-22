@@ -14,10 +14,12 @@ from digitalearth.base.autostyle import auto_style
 from digitalearth.base.sources import get_source
 from digitalearth.three_d import Scene3D
 from digitalearth.three_d.builders.terrain import (
-    _METRES_PER_DEGREE,
     ELEVATION,
     _terrain_mesh,
-    _vertical_unit_scale,
+)
+from digitalearth.three_d.core.placement import (  # noqa: E402
+    _METRES_PER_DEGREE,
+    vertical_unit_scale,
 )
 
 
@@ -201,13 +203,13 @@ def test_terrain_nodata_is_a_gap_not_fabricated_ground():
     assert np.isfinite(elevation[~nodata]).all()
 
 
-def test_vertical_unit_scale_geographic_vs_projected():
+def testvertical_unit_scale_geographic_vs_projected():
     """A geographic CRS rescales metre elevation into degrees; a projected CRS leaves it alone."""
-    assert _vertical_unit_scale(4326) == pytest.approx(
+    assert vertical_unit_scale(4326) == pytest.approx(
         1.0 / _METRES_PER_DEGREE
     )  # WGS84 lon/lat
-    assert _vertical_unit_scale(3857) == 1.0  # Web Mercator (metres)
-    assert _vertical_unit_scale(None) == 1.0  # unknown CRS → no rescaling
+    assert vertical_unit_scale(3857) == 1.0  # Web Mercator (metres)
+    assert vertical_unit_scale(None) == 1.0  # unknown CRS → no rescaling
 
 
 @pytest.mark.parametrize(
@@ -225,7 +227,7 @@ def test_every_geographic_spelling_rescales(spelling):
         "unknown", and fell back to ``1.0`` — a ~111 000x vertical error that renders the DEM as the invisible
         needle this very module documents. A geographic CRS must rescale however it is spelled.
     """
-    assert _vertical_unit_scale(spelling) == pytest.approx(1.0 / _METRES_PER_DEGREE), (
+    assert vertical_unit_scale(spelling) == pytest.approx(1.0 / _METRES_PER_DEGREE), (
         f"{spelling!r} is geographic, so metre elevation must be divided by metres-per-degree"
     )
 
@@ -233,7 +235,7 @@ def test_every_geographic_spelling_rescales(spelling):
 def test_geographic_dem_is_not_an_invisible_needle():
     """A geographic DEM (degrees x/y, metre z) builds relief comparable to its footprint, not a spike.
 
-    Regression guard via the exact math terrain() composes (``_vertical_unit_scale`` x ``_terrain_mesh``): left
+    Regression guard via the exact math terrain() composes (``vertical_unit_scale`` x ``_terrain_mesh``): left
     unscaled the metre elevation dwarfs the ~degree-wide footprint ~100 000:1, so the surface is an invisible
     vertical needle. The geographic rescale must bring the relief into the footprint's order of magnitude.
     """
@@ -242,7 +244,7 @@ def test_geographic_dem_is_not_an_invisible_needle():
     y = np.linspace(38.8, 38.7, 16)
     dem = np.add.outer(np.linspace(0.0, 1000.0, 16), np.zeros(16))
 
-    scaled = _vertical_unit_scale(
+    scaled = vertical_unit_scale(
         4326
     )  # the geographic CRS unit conversion terrain() bakes in
     mesh = _terrain_mesh(dem, x, y, vertical_scale=scaled)

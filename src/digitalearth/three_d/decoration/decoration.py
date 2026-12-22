@@ -54,7 +54,11 @@ from digitalearth.base.spec import LayerSpec
 from digitalearth.base.spec._serial import crs_to_json
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.three_d.core.layer import drawing_props
-from digitalearth.three_d.core.placement import Placement, SpherePlacement
+from digitalearth.three_d.core.placement import (
+    Placement,
+    SpherePlacement,
+    placement_props,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1110,7 +1114,7 @@ def _draw_graticule_labels(
     placement: Placement,
     z: float,
     label_step: int,
-    name: str,
+    layer: LayerSpec,
 ) -> None:
     """Label the graticule's meridians along the south edge and its parallels along the west edge.
 
@@ -1124,7 +1128,7 @@ def _draw_graticule_labels(
         placement: What turns the anchors into scene coordinates.
         z: The height the labels are drawn at.
         label_step: Label every `label_step`-th line, so a dense grid is not labelled on every line.
-        name: The actor name the labels are filed under, so a redraw replaces rather than stacks them.
+        layer: The graticule's layer, which the labels are hidden and removed with.
     """
     west, south, _east, _north = box
     geographic = bool(is_geographic(crs))
@@ -1147,7 +1151,8 @@ def _draw_graticule_labels(
     import pyvista as pv
 
     anchors = pv.PolyData(placement.points(np.asarray(points, dtype="float64"), z))
-    _add_labels(scene, anchors, texts, show_points=False, font_size=10, name=name)
+    labels = _add_labels(scene, anchors, texts, show_points=False, font_size=10)
+    scene.renderer.accompany(layer, labels)
 
 
 def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
@@ -1171,11 +1176,6 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
 
     Raises:
         OffLimbError: when there is nothing to draw and the scene is `strict`.
-
-    Note:
-        The edge labels are a second actor, filed under a name derived from the layer id so a redraw of the
-        same scene replaces them. :meth:`DecorationMixin.graticule` documents that `remove_layer` takes the
-        grid lines off and leaves the labels, the same auxiliary-actor shape the globe's coastline keeps.
     """
     props = drawing_props(layer.symbology.props)
     crs = props.pop("crs", 4326)
@@ -1265,7 +1265,7 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
             placement,
             z,
             int(label_step) if label_step else 1,
-            f"{layer.id}-graticule-labels",
+            layer,
         )
     return merged, actor
 
@@ -1490,6 +1490,7 @@ def draw_labels(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | No
     occlude = bool(props.pop("occlude", True))
     z = float(props.pop("z", 0.0))
     crs = props.pop("crs", None)
+    pole = bool(props.pop("pole", False))
 
     gdf = data
     # The Core `crs` keyword names what a collection declaring none is measured in — the one case pyramids
@@ -1514,10 +1515,11 @@ def draw_labels(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | No
 
     points, kept = _label_anchors(xs, ys, values)
     if points:
-        placed_points = scene.renderer.placement_for(layer).points(
-            np.asarray(points, dtype="float64"), z
-        )
+        placement = scene.renderer.placement_for(layer)
+        ground = with_fields(placement, offset=0.0).points(np.asarray(points))
+        placed_points = placement.points(np.asarray(points), z)
         standing = np.isfinite(placed_points).all(axis=1)
+        ground = ground[standing]
         points = placed_points[standing].tolist()
         kept = [text for text, stands in zip(kept, standing, strict=True) if stands]
     if not points:
@@ -1554,6 +1556,12 @@ def draw_labels(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | No
     drawn = _add_labels(
         scene, anchors, kept, always_visible=not occlude, **style, **props
     )
+    if pole:
+        ends = np.column_stack([ground, np.asarray(points)]).reshape(-1, 3)
+        poles = scene.plotter.add_mesh(
+            pv.line_segments_from_points(ends), color=color or "black", line_width=1
+        )
+        scene.renderer.accompany(layer, poles)
     return anchors, drawn
 
 
@@ -1794,6 +1802,8 @@ class DecorationMixin(_MixinBase):
         crs: Any = 4326,
         text_size: float = 14.0,
         color: Any = None,
+        drape: bool | str = False,
+        offset: float | None = None,
         name: Any = None,
         **kwargs: Any,
     ) -> Self:
@@ -1821,6 +1831,9 @@ class DecorationMixin(_MixinBase):
                 a marker and nothing else (contract C3).
             color: Text colour. `None` leaves PyVista's theme colour, so a label matches the scene it is drawn
                 on.
+            drape: `True` to put the text on the last terrain or mesh added, or the id of the one to follow. Without it
+                `z` is measured from height 0, where a terrain can hide the text.
+            offset: How far above the ground to draw it: metres, or radii on a globe.
             name: The caller's name for the layer, used as its id; `None` numbers it by kind (`text-1`), and a
                 name already on the scene is suffixed.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_point_labels` — `bold`, `italic`, `shape`,
@@ -1881,6 +1894,7 @@ class DecorationMixin(_MixinBase):
             crs=crs_to_json(crs, f"{call} crs="),
             text_size=_finite(text_size, "text_size", call),
             color=color,
+            **placement_props(drape, offset),
             **kwargs,
         )
         return self
@@ -2885,9 +2899,8 @@ class DecorationMixin(_MixinBase):
                 a step is not positive.
 
         Note:
-            The edge labels are an auxiliary actor. :meth:`remove_layer` takes the grid lines off; the labels
-            are re-applied (and so replaced) on every redraw of the scene, the same shape the globe's coastline
-            keeps beside its sphere.
+            On a globe, a graticule with no `bbox` covers the whole sphere every 30 degrees, with the meridians
+            labelled along the equator.
 
         Examples:
             - A grid over an explicit box is a layer with an id like any other:
@@ -2946,6 +2959,9 @@ class DecorationMixin(_MixinBase):
         occlude: bool = True,
         z: float = 0.0,
         crs: Any = None,
+        pole: bool = False,
+        drape: bool | str = False,
+        offset: float | None = None,
         name: Any = None,
         visible: bool = True,
         **kwargs: Any,
@@ -2978,6 +2994,12 @@ class DecorationMixin(_MixinBase):
             z: The height the labels are anchored at, in the scene's vertical units. ``0.0`` is the ground.
             crs: What the features are in when they carry no CRS of their own — the one case pyramids cannot
                 reproject. ``None`` leaves a self-describing collection alone (matches the static/web tiers).
+            pole: Whether to draw a line from each label down to the ground, which shows the spot a raised label
+                belongs to.
+            drape: `True` to lay the labels on the last terrain or mesh added, or the id of the one to follow. They are
+                drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
+            offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
+                terrain or a globe, and none on a flat map.
             name: The layer id; ``None`` numbers it ``labels``.
             visible: Whether the layer is drawn when added.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_point_labels` — `bold`, `italic`, `margin`, ….
@@ -3024,6 +3046,8 @@ class DecorationMixin(_MixinBase):
             occlude=bool(occlude),
             z=_finite(z, "z", call),
             crs=crs,
+            **({"pole": True} if pole else {}),
+            **placement_props(drape, offset),
             **kwargs,
         )
         return self

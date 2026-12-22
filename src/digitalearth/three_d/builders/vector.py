@@ -26,6 +26,7 @@ from digitalearth.base.spec import Encoding, LayerSpec, Scale
 from digitalearth.base.triangulation import triangulate_surface
 from digitalearth.three_d.core.base import classified_scalars
 from digitalearth.three_d.core.layer import drawing_props
+from digitalearth.three_d.core.placement import placement_props
 
 #: Attribute name the vector array is stored under for glyph orientation/scaling.
 VECTORS = "vectors"
@@ -425,6 +426,8 @@ class VectorMixin(_MixinBase):
         width: float | None = None,
         color: Any = None,
         opacity: float | None = None,
+        drape: bool | str = False,
+        offset: float | None = None,
         visible: bool = True,
         **kwargs: Any,
     ) -> Any:
@@ -449,6 +452,10 @@ class VectorMixin(_MixinBase):
                 wide, so a wider ``width`` is usually wanted to read a 3-D line against relief.
             color: Flat colour for every line when ``column`` is not given; ignored when it is.
             opacity: Line opacity in ``[0, 1]``; ``None`` leaves the engine default.
+            drape: `True` to lay the lines on the last terrain or mesh added, or the id of the one to follow. They are
+                drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
+            offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
+                terrain or a globe, and none on a flat map.
             visible: Whether the layer is drawn when added (``False`` adds it hidden but addressable).
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`. A classified layer derives ``clim`` and
                 ``n_colors`` from the classes it cut, so passing one of those *and* a ``scheme`` is a
@@ -501,6 +508,7 @@ class VectorMixin(_MixinBase):
             width=width,
             color=color,
             opacity=opacity,
+            **placement_props(drape, offset),
             **kwargs,
         )
 
