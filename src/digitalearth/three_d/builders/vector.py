@@ -341,6 +341,10 @@ def _finite_height(heights: np.ndarray | None, height: Any, index: int) -> float
     )
 
 
+#: The shapes :meth:`VectorMixin.vectors` draws.
+_GLYPHS = ("arrow", "cone", "disc", "plane")
+
+
 class VectorMixin(_MixinBase):
     """Adds :meth:`vectors` and :meth:`extruded_polygons` to a :class:`Scene3D`.
 
@@ -365,16 +369,19 @@ class VectorMixin(_MixinBase):
         vectors: np.ndarray,
         *,
         name: Any = None,
+        glyph: str = "arrow",
         factor: float = 1.0,
         cmap: str = "viridis",
         **kwargs: Any,
     ) -> Any:
-        """Render a 3-D vector field as arrow glyphs (oriented + scaled by magnitude) and register it.
+        """Render a 3-D vector field as glyphs (oriented + scaled by magnitude) and register it.
 
         Args:
             points: ``(N, 3)`` glyph anchor positions.
             vectors: ``(N, 3)`` ``(u, v, w)`` vectors at each point.
-            factor: Overall arrow length scale.
+            glyph: The shape drawn: `"arrow"` or `"cone"`, which point along the vector, or `"disc"` or `"plane"`, which
+                face along it. A measured rock surface is a disc whose vector is its normal.
+            factor: Overall glyph length scale.
             cmap: Colormap applied to the arrow magnitudes.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
 
@@ -383,7 +390,8 @@ class VectorMixin(_MixinBase):
             to place a glyph at (see ``strict`` on :class:`~digitalearth.three_d.core.base.Scene3DBase`).
 
         Raises:
-            ValueError: if ``points`` and ``vectors`` do not have the same shape. Also — only when the scene
+            ValueError: if ``points`` and ``vectors`` do not have the same shape, or for an unknown `glyph`. Also
+                — only when the scene
                 was built with ``strict=True`` — :class:`~digitalearth.base.crs.OffLimbError` for an empty
                 field, which is otherwise skipped with a warning.
 
@@ -404,11 +412,14 @@ class VectorMixin(_MixinBase):
 
                 ```
         """
+        if glyph not in _GLYPHS:
+            raise ValueError(f"vectors(glyph=) is one of {_GLYPHS}, got {glyph!r}")
         return self._add_described_layer(
             kind="vectors",
             data=points,
             name=name,
             vectors=vectors,
+            **({} if glyph == "arrow" else {"glyph": glyph}),
             factor=factor,
             cmap=cmap,
             **kwargs,
@@ -858,6 +869,7 @@ def draw_vectors(scene: Any, data: Any, layer: LayerSpec) -> Any:
     """
     props = drawing_props(layer.symbology.props)
     factor = props.pop("factor", 1.0)
+    shape = props.pop("glyph", "arrow")
     pts = np.asarray(data, dtype="float64")
     vec = np.asarray(props.pop("vectors"), dtype="float64")
     if pts.shape != vec.shape:
@@ -872,7 +884,14 @@ def draw_vectors(scene: Any, data: Any, layer: LayerSpec) -> Any:
     cloud = pv.PolyData(pts)
     cloud[VECTORS] = vec
     cloud[MAGNITUDE] = np.linalg.norm(vec, axis=1)
-    glyph = cloud.glyph(orient=VECTORS, scale=MAGNITUDE, factor=factor)
+    # Each shape points or faces along x, which is the direction VTK turns onto the vector.
+    geometry = {
+        "arrow": lambda: None,
+        "cone": lambda: pv.Cone(center=(0.5, 0, 0), radius=0.25, resolution=16),
+        "disc": lambda: pv.Disc(inner=0, outer=0.5, normal=(1, 0, 0), c_res=24),
+        "plane": lambda: pv.Plane(direction=(1, 0, 0), i_resolution=1, j_resolution=1),
+    }[shape]()
+    glyph = cloud.glyph(orient=VECTORS, scale=MAGNITUDE, factor=factor, geom=geometry)
     return glyph, scene.plotter.add_mesh(glyph, scalars=MAGNITUDE, **props)
 
 

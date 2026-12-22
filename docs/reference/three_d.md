@@ -28,6 +28,7 @@ method below is listed on `Scene3D` itself whichever class defines it:
 | 3-D fields              | `volume`, `isosurface`                          | `VolumeMixin`     |
 | Lines, blocks, sections | `contours`, `blocks`, `slices`, `curtain`          | `SectionMixin`    |
 | Vectors and extrusions  | `vectors`, `extruded_polygons`                  | `VectorMixin`     |
+| Paths and solids        | `trajectories`, `columns`, `tensors`            | `TrajectoryMixin`, `GlyphMixin` |
 | Data on a sphere        | `globe`                                         | `GlobeMixin`      |
 | Decoration              | `set_title`, `text`, `axes`, `orientation_axes` | `DecorationMixin` |
 | Colour keys             | `colorbar`, `legend`                            | `GuideMixin`      |
@@ -37,15 +38,16 @@ method below is listed on `Scene3D` itself whichever class defines it:
 
 ## Flat layers on a terrain or a globe
 
-`points`, `lines`, `polygons`, `choropleth`, `labels` and `text` are flat map layers. Where they are drawn depends on the
-scene:
+`points`, `lines`, `polygons`, `choropleth`, `labels` and `text` are flat map layers. Where they are drawn depends
+on the scene:
 
 - **On their own**, at height 0.
-- **With a terrain**, still at height 0, where the relief usually hides them; the scene logs a warning when it does. Pass
-  `drape=True` to lay them on the terrain, or the terrain's name when there are several.
+- **With a terrain**, still at height 0, where the relief usually hides them; the scene logs a warning when it does.
+  Pass `drape=True` to lay them on the terrain, or the terrain's name when there are several.
 - **With a globe**, on the sphere.
 
-`offset=` lifts a layer off its ground: metres, or radii on a globe. `labels(pole=True)` joins each raised label to its spot.
+`offset=` lifts a layer off its ground: metres, or radii on a globe. `labels(pole=True)` joins each raised label to
+its spot.
 
 ```python
 with Scene3D() as scene:
@@ -77,6 +79,9 @@ its `figure_spec` taken — without a renderer, and `Scene3D.from_figure` draws 
         - curtain
         - vectors
         - extruded_polygons
+        - trajectories
+        - columns
+        - tensors
         - globe
         - set_title
         - text

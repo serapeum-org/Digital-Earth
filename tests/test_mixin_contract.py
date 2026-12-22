@@ -348,6 +348,8 @@ class TestComposedClassMro:
                     "VolumeMixin",
                     "SectionMixin",
                     "VectorMixin",
+                    "TrajectoryMixin",
+                    "GlyphMixin",
                     "GlobeMixin",
                     "DecorationMixin",
                     "GuideMixin",

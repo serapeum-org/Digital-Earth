@@ -14,6 +14,8 @@ verbs from mixins — exactly mirroring the 2-D ``Map(GeoLayerBase, RasterMixin,
 - :class:`~digitalearth.three_d.builders.sections.SectionMixin` → :meth:`contours` / :meth:`blocks` / :meth:`slices` /
   :meth:`curtain` (lines, cells and sheets that show what is on or inside the ground).
 - :class:`~digitalearth.three_d.builders.vector.VectorMixin` → :meth:`vectors` / :meth:`extruded_polygons`.
+- :class:`~digitalearth.three_d.builders.trajectories.TrajectoryMixin` → :meth:`trajectories` (paths as tubes).
+- :class:`~digitalearth.three_d.builders.glyphs.GlyphMixin` → :meth:`columns` / :meth:`tensors` (a solid per place).
 - :class:`~digitalearth.three_d.builders.globe.GlobeMixin` → :meth:`globe` (global field on a textured sphere, via the
   optional, lazily-imported geovista).
 - :class:`~digitalearth.three_d.decoration.decoration.DecorationMixin` → :meth:`set_title` / :meth:`text` / :meth:`axes` /
@@ -38,10 +40,12 @@ from digitalearth.three_d.app.interaction import InteractionMixin
 from digitalearth.three_d.app.serve import ServeMixin
 from digitalearth.three_d.builders.flat import FlatMixin
 from digitalearth.three_d.builders.globe import GlobeMixin
+from digitalearth.three_d.builders.glyphs import GlyphMixin
 from digitalearth.three_d.builders.mesh import MeshMixin
 from digitalearth.three_d.builders.point_cloud import PointCloudMixin
 from digitalearth.three_d.builders.sections import SectionMixin
 from digitalearth.three_d.builders.terrain import TerrainMixin
+from digitalearth.three_d.builders.trajectories import TrajectoryMixin
 from digitalearth.three_d.builders.vector import VectorMixin
 from digitalearth.three_d.builders.volume import VolumeMixin
 from digitalearth.three_d.core.base import Scene3DBase, house_theme
@@ -61,6 +65,8 @@ class Scene3D(
     VolumeMixin,
     SectionMixin,
     VectorMixin,
+    TrajectoryMixin,
+    GlyphMixin,
     GlobeMixin,
     DecorationMixin,
     GuideMixin,

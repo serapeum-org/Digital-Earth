@@ -62,6 +62,9 @@ DRAWS_WITH_KWARGS = {
     "contours": "`add_mesh(lines, scalars=ELEVATION, **props)` — Python's duplicate-keyword TypeError",
     "blocks": "`add_mesh(blocks, scalars=FIELD, **style, **props)` — Python's duplicate-keyword TypeError",
     "slices": "`add_mesh(merged, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
+    "trajectories": "`add_mesh(tubes, scalars=column, **props)` — Python's duplicate-keyword TypeError",
+    "columns": "`add_mesh(mesh, scalars=VALUE, **style, **props)` — Python's duplicate-keyword TypeError",
+    "tensors": "`add_mesh(mesh, scalars=VALUE, **props)` — Python's duplicate-keyword TypeError",
     "curtain": "`add_mesh(curtain, scalars=SECTION, **props)` — Python's duplicate-keyword TypeError",
     "globe": "geovista's own `add_mesh` call, reached with `scalars` already pinned",
     "geodesic_line": (
@@ -263,6 +266,11 @@ def _draw(scene, builder: str, extra: dict):
         "contours": lambda: scene.contours(_dem(), cmap="viridis", **extra),
         "blocks": lambda: scene.blocks(_cube(), scheme=None, **extra),
         "slices": lambda: scene.slices(_cube(), **extra),
+        "trajectories": lambda: scene.trajectories(_lines(), values="flow", **extra),
+        "columns": lambda: scene.columns(
+            _point_gdf(), height=1.0, radius=0.1, column="pop", **extra
+        ),
+        "tensors": lambda: scene.tensors(np.zeros((1, 3)), [np.eye(3)], **extra),
         "curtain": lambda: scene.curtain([(0, 0), (9, 0)], _cube()[0], top=5, **extra),
         "globe": lambda: scene.globe(_dem(), coastlines=False, **extra),
         "geodesic_line": lambda: scene.geodesic_line([0.0, 40.0], [0.0, 40.0], **extra),

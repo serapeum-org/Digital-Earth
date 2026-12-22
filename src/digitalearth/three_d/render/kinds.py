@@ -187,6 +187,33 @@ _DECLARED: tuple[LayerKind3D, ...] = (
         ),
     ),
     LayerKind3D(
+        "trajectories",
+        "digitalearth.three_d.builders.trajectories:draw_trajectories",
+        Ground.FLAT,
+        unreduced=(
+            "a tube has as many rings as its path has vertices, and decimate_pro would flatten its round "
+            "sides; fewer sides= makes a lighter one"
+        ),
+    ),
+    LayerKind3D(
+        "columns",
+        "digitalearth.three_d.builders.glyphs:draw_columns",
+        Ground.EITHER,
+        unreduced=(
+            "columns are one small solid per feature, which simplifying would merge or cave in; fewer sides= "
+            "makes lighter ones"
+        ),
+    ),
+    LayerKind3D(
+        "tensors",
+        "digitalearth.three_d.builders.glyphs:draw_tensors",
+        Ground.FLAT,
+        unreduced=(
+            "ellipsoids are one small solid per point, which simplifying would turn into other shapes; pass "
+            "fewer points"
+        ),
+    ),
+    LayerKind3D(
         "extrusion",
         "digitalearth.three_d.builders.vector:draw_extruded_polygons",
         Ground.FLAT,

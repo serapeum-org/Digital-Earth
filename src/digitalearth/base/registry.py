@@ -1210,6 +1210,24 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "trajectories",
+        "lines",
+        "3-D paths drawn as tubes, coloured along their length — 3-D trajectories",
+        "data",
+    ),
+    (
+        "columns",
+        "points",
+        "a column at each point, as tall as its value — 3-D columns",
+        "data",
+    ),
+    (
+        "tensors",
+        "points",
+        "an ellipsoid at each point showing a symmetric tensor — 3-D tensors",
+        "data",
+    ),
+    (
         "curtain",
         "none",
         "a section hung along a path — 3-D curtain",

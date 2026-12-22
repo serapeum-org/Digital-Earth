@@ -49,6 +49,7 @@ only what their extra adds:
 | `choropleth` | ✓ | ✓ | ✓ | ✓ |
 | `clusters` | — | ✓ | — | — |
 | `coastlines` | ✓ | — | ✓ | ✓ |
+| `columns` | — | — | — | ✓ |
 | `contours` | ✓ | ✓ | ✓ | ✓ |
 | `cross_section` | — | — | — | ✓ |
 | `curtain` | — | — | — | ✓ |
@@ -96,9 +97,11 @@ only what their extra adds:
 | `slices` | — | — | — | ✓ |
 | `states` | — | — | ✓ | — |
 | `streamlines` | ✓ | — | ✓ | ✓ |
+| `tensors` | — | — | — | ✓ |
 | `terrain` | — | ✓ | — | ✓ |
 | `text` | ✓ | ✓ | ✓ | ✓ |
 | `tissot` | ✓ | — | ✓ | — |
+| `trajectories` | — | — | — | ✓ |
 | `unstructured` | ✓ | — | ✓ | — |
 | `vector_tiles` | — | ✓ | — | — |
 | `vectors` | ✓ | — | ✓ | ✓ |
