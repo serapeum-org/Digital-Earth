@@ -94,6 +94,22 @@ def row_numbers(values: Any) -> list[float | None]:
     return [None if is_null(value) else float(value) for value in values]
 
 
+def _row_value(value: Any) -> Any:
+    """Return an attribute as JSON can hold it.
+
+    Args:
+        value: One value of a column, in Python's own types.
+
+    Returns:
+        `None` for a missing value, a date or a time as ISO text, and text for whatever else JSON has no word for.
+    """
+    if is_null(value):
+        return None
+    if isinstance(value, (str, int, float)):
+        return value
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+
 def with_hover_rows(deck_layer: dict, layer: LayerSpec, placed: Any) -> dict:
     """Return a deck.gl layer whose rows carry what its tooltip reads.
 
@@ -119,8 +135,7 @@ def with_hover_rows(deck_layer: dict, layer: LayerSpec, placed: Any) -> dict:
             {
                 **row,
                 "properties": {
-                    name: None if is_null(value) else value
-                    for name, value in zip(names, values)
+                    name: _row_value(value) for name, value in zip(names, values)
                 },
             }
             for row, values in zip(rows, zip(*columns))

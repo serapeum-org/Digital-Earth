@@ -3,7 +3,11 @@
 The whole file `importorskip`s maplibre, so it SKIPs under `-e dev` and RUNs under `-e web`.
 """
 
+import datetime
+from decimal import Decimal
+
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 import pytest
 from shapely.geometry import LineString, Point, Polygon
@@ -170,6 +174,33 @@ class TestCells:
         with pytest.raises(error, match=message):
             web_map.cells(table, **kwargs)
         assert web_map.layer_ids == []
+
+
+class TestHoverRows:
+    """What a tooltip adds to each row has to be written into a page."""
+
+    def test_values_json_has_no_word_for_are_written_out(self):
+        """A plain table keeps its own types; dates are written as GeoJSON writes them."""
+        table = pd.DataFrame(
+            {
+                "h3": H3[:2],
+                "seen": pd.to_datetime(["2026-01-31 14:30", None]),
+                "day": [datetime.date(2026, 1, 31), None],
+                "share": [Decimal("0.5"), None],
+                "count": np.array([3, 4], dtype="int32"),
+            }
+        )
+        web_map = WebMap().cells(table, name="c").tooltip()
+        rows = web_map.to_deck_spec()["layers"][0]["data"]
+        assert rows[0]["properties"] == {
+            "h3": H3[0],
+            "seen": "2026-01-31T14:30:00",
+            "day": "2026-01-31",
+            "share": "0.5",
+            "count": 3,
+        }
+        assert rows[1]["properties"]["seen"] is None
+        assert "2026-01-31T14:30:00" in web_map.to_html()
 
 
 class TestColumns:
