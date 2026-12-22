@@ -15,6 +15,7 @@ import pytest
 from digitalearth.web import WebMap
 from digitalearth.web.output.export import (
     _TRIPS_LOOP_SECONDS,
+    _advance_trips_frame,
     _camera_easeto_calls,
     _trip_phase,
     _trip_time_range,
@@ -68,6 +69,31 @@ class TestFrameHelpers:
             2.0,
             2.0,
         ]  # next leg after 1000ms = 10 frames
+
+    def test_advance_moves_only_the_trips_layer(self):
+        """Another deck layer in the same overlay is left untouched while the trips layer advances."""
+        layers = [{"id": "dots"}, {"id": "j", "currentTime": 0.0}]
+        trips = [{"layerId": "j", "duration": None, "loop": True}]
+        _advance_trips_frame(layers, trips, {"j": (10.0, 30.0)}, 50, 10.0)
+        assert layers == [{"id": "dots"}, {"id": "j", "currentTime": 20.0}]
+
+    def test_advance_skips_a_layer_without_timestamps(self):
+        """A trips layer with no known time span keeps its baseline, and the next one still advances."""
+        layers = [{"id": "empty", "currentTime": 0.0}, {"id": "j", "currentTime": 0.0}]
+        trips = [
+            {"layerId": "empty", "duration": None, "loop": True},
+            {"layerId": "j", "duration": None, "loop": True},
+        ]
+        ranges = {"empty": None, "j": (10.0, 30.0)}
+        _advance_trips_frame(layers, trips, ranges, 50, 10.0)
+        assert [layer["currentTime"] for layer in layers] == [0.0, 20.0]
+
+    def test_advance_sweeps_a_unit_span_when_all_times_are_equal(self):
+        """Identical timestamps give a zero-length span, which falls back to one time unit."""
+        layers = [{"id": "j", "currentTime": 0.0}]
+        trips = [{"layerId": "j", "duration": None, "loop": True}]
+        _advance_trips_frame(layers, trips, {"j": (7.0, 7.0)}, 50, 10.0)
+        assert layers[0]["currentTime"] == pytest.approx(7.5)
 
 
 class TestPlay:
