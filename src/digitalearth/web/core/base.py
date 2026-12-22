@@ -3875,7 +3875,7 @@ class WebMapBase:
         Returns:
             One template per layer id, or ``None`` when no layer shows anything on hover.
         """
-        from digitalearth.web.builders.bigdata import deck_tooltip
+        from digitalearth.web.builders.deckrows import deck_tooltip
 
         ids = [item.get("id") for item in deck if isinstance(item, dict)]
         found = {

@@ -19,7 +19,6 @@ separate widget, and would re-declare it.
 Builders that colour by value reuse the base ``_color_expr`` helpers; numpy/maplibre are imported lazily.
 """
 
-import html
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Self
 
@@ -28,9 +27,8 @@ from loguru import logger
 from digitalearth.base.ask import UNSET, Ask, Maybe
 from digitalearth.base.bigdata import validate_big_data_threshold
 from digitalearth.base.spec import LayerSpec, Scale, Symbology
-from digitalearth.base.symbology import is_null
+from digitalearth.web.builders.deckrows import deck_drawn
 from digitalearth.web.core.base import _require_layer_api, as_finite, placed_features
-from digitalearth.web.decoration.details import recorded_details
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.web.core.base import WebMapBase as _MixinBase
@@ -174,71 +172,6 @@ def draw_clusters(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     )
 
 
-#: The deck.gl kinds drawn from one row per feature, so a tooltip has attributes to show.
-FEATURE_DECK_KINDS: frozenset[str] = frozenset(
-    {"deck_scatter", "deck_polygons", "deck_arc", "deck_trips", "point_cloud"}
-)
-
-
-def with_hover_rows(deck_layer: dict, layer: LayerSpec, placed: Any) -> dict:
-    """Return a deck.gl layer whose rows carry what its tooltip reads.
-
-    A row holds only what the layer draws, because every attribute on it is sent once per feature. The columns a
-    tooltip shows are added when there is one, under ``properties``, where a GeoJSON row already keeps them.
-
-    Args:
-        deck_layer: The deck.gl JSON layer a drawer built, with its ``data``.
-        layer: The layer's description.
-        placed: The features the rows were built from, one per row and in the same order.
-
-    Returns:
-        The same layer when it has no tooltip, else a copy deck.gl can pick from.
-    """
-    details = recorded_details(layer).get("hover")
-    if details is None:
-        return deck_layer
-    rows = deck_layer["data"]
-    if isinstance(rows, list):
-        names = details.properties("hover")
-        columns = [placed[name].tolist() for name in names]
-        rows = [
-            {
-                **row,
-                "properties": {
-                    name: None if is_null(value) else value
-                    for name, value in zip(names, values)
-                },
-            }
-            for row, values in zip(rows, zip(*columns))
-        ]
-    return {**deck_layer, "data": rows, "pickable": True}
-
-
-def deck_tooltip(layer: LayerSpec) -> str | None:
-    """Return the template deck.gl fills in when one of this layer's rows is hovered.
-
-    Args:
-        layer: The layer's description.
-
-    Returns:
-        The template, or ``None`` when the layer has no tooltip.
-    """
-    props = layer.symbology.props
-    if layer.kind == "deck_hexbin" and "hover" in (props.get("interactions") or {}):
-        # A hexagon is not one of the caller's rows: deck.gl reports the points it holds and the value it is
-        # coloured by.
-        lines = "<b>count</b>: {{ points.length }}<br>"
-        if props.get("weight") is not None:
-            aggregate = str(props["deck"].get("colorAggregation", "SUM")).lower()
-            name = html.escape(f"{aggregate} of {props['weight']}")
-            lines += f"<b>{name}</b>: {{{{ colorValue }}}}<br>"
-        return lines
-    details = recorded_details(layer).get("hover")
-    if details is None or layer.kind not in FEATURE_DECK_KINDS:
-        return None
-    return details.template("hover", prefix="properties.")
-
-
 def draw_deck_geojson(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Build the deck.gl ``GeoJsonLayer`` a `deck_scatter` or `deck_polygons` layer describes.
 
@@ -268,21 +201,12 @@ def draw_deck_geojson(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     """
     from maplibre.sources import geopandas_to_geojson
 
-    from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
+    from digitalearth.web.render.renderer import required_props
 
     _require_layer_api()
     template = required_props(layer, "deck")["deck"]
     placed = placed_features(web_map, data, layer)
-    return DrawnLayer(
-        source_id=None,
-        source_spec=None,
-        layer=with_hover_rows(
-            {**template, "id": layer.id, "data": geopandas_to_geojson(placed)},
-            layer,
-            placed,
-        ),
-        route=DECK_ROUTE,
-    )
+    return deck_drawn(layer, template, geopandas_to_geojson(placed), placed)
 
 
 def draw_deck_arc(web_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -300,7 +224,7 @@ def draw_deck_arc(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     Returns:
         A :class:`~digitalearth.web.render.renderer.DrawnLayer` on the deck route.
     """
-    from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
+    from digitalearth.web.render.renderer import required_props
 
     _require_layer_api()
     template = required_props(layer, "deck")["deck"]
@@ -314,14 +238,7 @@ def draw_deck_arc(web_map: Any, data: Any, layer: LayerSpec) -> Any:
                 "target": [float(coords[-1][0]), float(coords[-1][1])],
             }
         )
-    return DrawnLayer(
-        source_id=None,
-        source_spec=None,
-        layer=with_hover_rows(
-            {**template, "id": layer.id, "data": rows}, layer, placed
-        ),
-        route=DECK_ROUTE,
-    )
+    return deck_drawn(layer, template, rows, placed)
 
 
 def draw_deck_aggregate(web_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -339,7 +256,7 @@ def draw_deck_aggregate(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     Returns:
         A :class:`~digitalearth.web.render.renderer.DrawnLayer` on the deck route.
     """
-    from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
+    from digitalearth.web.render.renderer import required_props
 
     _require_layer_api()
     props = required_props(layer, "deck", "weight")
@@ -353,12 +270,7 @@ def draw_deck_aggregate(web_map: Any, data: Any, layer: LayerSpec) -> Any:
         if weight is not None:
             record[weight] = float(row[weight])
         rows.append(record)
-    return DrawnLayer(
-        source_id=None,
-        source_spec=None,
-        layer={**template, "id": layer.id, "data": rows},
-        route=DECK_ROUTE,
-    )
+    return deck_drawn(layer, template, rows)
 
 
 def draw_deck_trips(web_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -381,7 +293,7 @@ def draw_deck_trips(web_map: Any, data: Any, layer: LayerSpec) -> Any:
         ValueError: when a trajectory's timestamp array does not match its vertex count — naming the layer,
             so a mis-built figure fails loudly rather than drawing a trail deck.gl cannot animate.
     """
-    from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
+    from digitalearth.web.render.renderer import required_props
 
     _require_layer_api()
     props = required_props(layer, "deck", "timestamps")
@@ -398,14 +310,7 @@ def draw_deck_trips(web_map: Any, data: Any, layer: LayerSpec) -> Any:
                 f"{len(times)} timestamp(s); each vertex needs exactly one timestamp"
             )
         rows.append({"path": path, "timestamps": times})
-    return DrawnLayer(
-        source_id=None,
-        source_spec=None,
-        layer=with_hover_rows(
-            {**template, "id": layer.id, "data": rows}, layer, placed
-        ),
-        route=DECK_ROUTE,
-    )
+    return deck_drawn(layer, template, rows, placed)
 
 
 class BigDataMixin(_MixinBase):

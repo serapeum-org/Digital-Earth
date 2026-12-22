@@ -2763,7 +2763,7 @@ class DecorationMixin(_MixinBase):
                 a format is asked for on values this map does not hold.
             KeyError: when a column this layer would have to serve is not one of its attributes.
         """
-        from digitalearth.web.builders.bigdata import FEATURE_DECK_KINDS
+        from digitalearth.web.builders.deckrows import FEATURE_DECK_KINDS
 
         deck = self._drawn_by_deck(layer_id)
         if deck:
