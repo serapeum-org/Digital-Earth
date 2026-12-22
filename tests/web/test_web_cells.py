@@ -10,10 +10,10 @@ from shapely.geometry import LineString, Point, Polygon
 
 pytest.importorskip("maplibre", reason="the web tier needs the web environment")
 
-from digitalearth.base.symbology import MISSING_COLOR  # noqa: E402
-from digitalearth.web import WebMap  # noqa: E402
-from digitalearth.web.builders.cells import CELL_SYSTEMS  # noqa: E402
-from digitalearth.web.builders.deckrows import row_colors  # noqa: E402
+from digitalearth.base.symbology import MISSING_COLOR
+from digitalearth.web import WebMap
+from digitalearth.web.builders.cells import CELL_SYSTEMS
+from digitalearth.web.builders.deckrows import row_colors
 
 H3 = ["8928308280fffff", "89283082803ffff", "8928308280bffff"]
 

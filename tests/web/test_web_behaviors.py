@@ -12,12 +12,12 @@ import pytest
 
 pytest.importorskip("maplibre", reason="the web tier needs the web environment")
 
-import geopandas as gpd  # noqa: E402
-from shapely.geometry import LineString, Point  # noqa: E402
+import geopandas as gpd
+from shapely.geometry import LineString, Point
 
-from digitalearth.web import WebMap  # noqa: E402
-from digitalearth.web.client.page import OWN_CALLS, PageWriter  # noqa: E402
-from digitalearth.web.output import htmldoc  # noqa: E402
+from digitalearth.web import WebMap
+from digitalearth.web.client.page import OWN_CALLS, PageWriter
+from digitalearth.web.output import htmldoc
 
 #: A map that records what is done to it, with one layer of each type an outline exists for.
 STAND_IN = """

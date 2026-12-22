@@ -21,7 +21,7 @@ maplibre = pytest.importorskip(
     "maplibre", reason="the web tier needs the web environment"
 )
 
-from digitalearth.web.output import htmldoc  # noqa: E402
+from digitalearth.web.output import htmldoc
 
 #: A map and an engine that record what is done to them, loaded before the runtime itself.
 STAND_INS = """

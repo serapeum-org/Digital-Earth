@@ -13,7 +13,7 @@ from shapely.geometry import LineString, Point
 
 pytest.importorskip("maplibre", reason="the web tier needs the web environment")
 
-from digitalearth.web import VectorTileSource, WebMap  # noqa: E402
+from digitalearth.web import VectorTileSource, WebMap
 
 
 @pytest.fixture

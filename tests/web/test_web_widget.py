@@ -14,9 +14,9 @@ import pytest
 
 pytest.importorskip("maplibre", reason="the web tier needs the web environment")
 
-from digitalearth.web import WebMap  # noqa: E402
-from digitalearth.web.client.widget import map_widget_class, widget_module  # noqa: E402
-from digitalearth.web.output import htmldoc  # noqa: E402
+from digitalearth.web import WebMap
+from digitalearth.web.client.widget import map_widget_class, widget_module
+from digitalearth.web.output import htmldoc
 
 
 def _node(script, *flags):

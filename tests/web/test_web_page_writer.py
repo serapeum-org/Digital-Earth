@@ -9,8 +9,8 @@ from shapely.geometry import LineString, Point
 
 pytest.importorskip("maplibre", reason="the web tier needs the web environment")
 
-from digitalearth.web import WebMap  # noqa: E402
-from digitalearth.web.client.page import PageWriter  # noqa: E402
+from digitalearth.web import WebMap
+from digitalearth.web.client.page import PageWriter
 
 #: What each script leaves on the page it draws.
 THEIRS, OURS = "pymaplibregl(data);", "window.DE.buildMap("
