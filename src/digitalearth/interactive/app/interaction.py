@@ -16,7 +16,11 @@ from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.crs import reproject
 from digitalearth.base.spec import DEFAULT_BAND
-from digitalearth.interactive.core.base import _require_holoviz, joined_tools
+from digitalearth.interactive.core.base import (
+    _require_holoviz,
+    held_props,
+    joined_tools,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.interactive.core.base import InteractiveMapBase as _MixinBase
@@ -80,16 +84,33 @@ class InteractionMixin(_MixinBase):
             )
         index = self._last_layer_index("hover") if layer is None else layer
         tool = HoverTool(tooltips=tooltips, formatters=formatters or {})
-        element = self.layers[index]
-        # Read off the element, not off `style_of`: `labels`, `segments` and `rectangles` apply their options
-        # directly, so the map holds no record of the tools they were given.
-        drawn_with = hv.Store.lookup_options("bokeh", element, "plot").kwargs.get(
-            "tools"
-        )
-        self.layers[index] = element.opts(
-            tools=joined_tools(drawn_with, [tool]), backend="bokeh"
+        self.layers[index] = self.layers[index].opts(
+            tools=joined_tools(self._asked_tools(index), [tool]), backend="bokeh"
         )
         return self
+
+    def _asked_tools(self, index: int) -> list:
+        """Return the Bokeh tools the caller gave one layer.
+
+        Read from the layer's description, which every builder writes the caller's options into. What the
+        layer is drawn as cannot answer: HoloViews reports no options for a `DynamicMap`, and the map's own
+        style table has no entry for a builder that styles its element directly. An element the caller built
+        and handed to `add_layer` has no described options, so that one is asked itself.
+
+        Args:
+            index: The layer's place in :attr:`layers`.
+
+        Returns:
+            The tools, by name or as Bokeh tool objects; empty when none were asked for.
+        """
+        _, hv = _require_holoviz()
+        layer = self.get_layer(self.layer_ids[index])
+        described = held_props(self, layer).get("opts")
+        if described is None:
+            described = hv.Store.lookup_options(
+                "bokeh", self.layers[index], "plot"
+            ).kwargs
+        return joined_tools(None, described.get("tools"))
 
     def on_tap(self, callback: Callable, *, source: Any = None) -> Any:
         """Wire a ``Tap`` stream to ``callback`` and return the resulting ``DynamicMap`` (DI.7).

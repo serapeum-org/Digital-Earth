@@ -7,6 +7,7 @@ gpd = pytest.importorskip("geopandas")
 
 from bokeh.models import HoverTool  # noqa: E402
 from loguru import logger  # noqa: E402
+from pyramids.dataset.collection import DatasetCollection  # noqa: E402
 from pyramids.feature import FeatureCollection  # noqa: E402
 from shapely.geometry import LineString, Point  # noqa: E402
 
@@ -98,6 +99,35 @@ class TestPlainFramePlacement:
         assert "EPSG:EPSG" not in messages[0]
 
 
+def _boxes(m, kind):
+    """Add one segment or rectangle layer, with a tap tool, in display coordinates."""
+    frame = gpd.pd.DataFrame({"x0": [0.0], "y0": [0.0], "x1": [9.0], "y1": [9.0]})
+    return getattr(m, kind)(frame, tools=["tap"])
+
+
+#: One call per way this tier draws a layer, each asking for the tap tool.
+WITH_TOOLS = {
+    "points": lambda m, g, d: m.points(g, tools=["tap"]),
+    "labels": lambda m, g, d: m.labels(g, column="depth", tools=["tap"]),
+    "segments": lambda m, g, d: _boxes(m, "segments"),
+    "rectangles": lambda m, g, d: _boxes(m, "rectangles"),
+    "field": lambda m, g, d: m.field(d, tools=["tap"]),
+    "large_image": lambda m, g, d: m.large_image(d, tools=["tap"]),
+    "rasterize": lambda m, g, d: m.rasterize(g, tools=["tap"]),
+    "datashade": lambda m, g, d: m.datashade(g, dynamic=True, tools=["tap"]),
+    "trajectory": lambda m, g, d: m.trajectory(g, tools=["tap"]),
+    "timecube": lambda m, g, d: m.timecube(
+        DatasetCollection.from_files(["examples/data/acc4000.tif"] * 2), tools=["tap"]
+    ),
+    "live": lambda m, g, d: m.live(
+        data=[(0.0, 0.0), (1.0, 1.0)], name="feed", tools=["tap"]
+    ),
+    "add_layer": lambda m, g, d: m.add_layer(
+        hv.Points([(0.0, 0.0)]).opts(tools=["tap"])
+    ),
+}
+
+
 def _tools(interactive_map):
     """Return the tools the last layer is drawn with."""
     element = interactive_map.layers[-1]
@@ -141,18 +171,16 @@ class TestCallersTools:
         assert tools[0] == "tap"
         assert [type(tool) for tool in tools[1:]] == [HoverTool]
 
-    @pytest.mark.parametrize("kind", ["labels", "segments", "rectangles"])
-    def test_hover_keeps_them_on_layers_styled_directly(self, wells, kind):
-        """These builders apply their options without the shared styling step."""
-        boxes = gpd.pd.DataFrame({"a": [0.0], "b": [0.0], "c": [9.0], "d": [9.0]})
-        corners = {"x0": "a", "y0": "b", "x1": "c", "y1": "d"}
-        m = InteractiveMap()
-        if kind == "labels":
-            m.labels(wells, column="depth", tools=["tap"])
-        else:
-            getattr(m, kind)(boxes, **corners, tools=["tap"])
-        m.hover(tooltips=[("depth", "@depth")])
-        assert "tap" in _tools(m)
+    @pytest.mark.parametrize("name", WITH_TOOLS)
+    def test_hover_keeps_them_whichever_way_the_layer_is_drawn(
+        self, wells, dataset, name
+    ):
+        """Styled, styled directly, drawn per viewport or handed in: the drawn figure still has both tools."""
+        m = WITH_TOOLS[name](InteractiveMap(), wells, dataset)
+        m.hover(tooltips=[("depth", "@depth")]).hover(tooltips=[("again", "@depth")])
+        drawn = [type(tool).__name__ for tool in hv.render(m.render()).toolbar.tools]
+        assert "TapTool" in drawn, drawn
+        assert drawn.count("HoverTool") == 1, drawn
 
     def test_one_tool_may_be_given_as_a_string(self, wells):
         """`tools="tap"` means the one tool, not its letters."""
