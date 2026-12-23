@@ -1083,7 +1083,7 @@ class InsetMixin(_MixinBase):
         ring = box_patch.get_xy()
         xmin, ymin = float(ring[:, 0].min()), float(ring[:, 1].min())
         xmax, ymax = float(ring[:, 0].max()), float(ring[:, 1].max())
-        style = {"color": "0.4", "linewidth": 0.6, "zorder": 4.0}
+        style: dict[str, Any] = {"color": "0.4", "linewidth": 0.6, "zorder": 4.0}
         connectors: list[ConnectionPatch] = []
         for (bx, by), (fx, fy) in (
             ((xmin, ymin), (0.0, 0.0)),

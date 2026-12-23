@@ -4159,8 +4159,8 @@ class DecorationMixin(_MixinBase):
             return 0.0
         x0, x1 = self.ax.get_xlim()
         y0, y1 = self.ax.get_ylim()
-        return projections.true_north_rotation(
-            self.crs, (x0 + x1) / 2.0, (y0 + y1) / 2.0
+        return float(
+            projections.true_north_rotation(self.crs, (x0 + x1) / 2.0, (y0 + y1) / 2.0)
         )
 
     def _describe_basemap(
