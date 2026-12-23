@@ -309,6 +309,7 @@
         "deck_scatter",
         "deck_trips",
         "extrusion",
+        "feature_charts",
         "filled_contours",
         "graticule",
         "heatmap",

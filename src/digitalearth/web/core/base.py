@@ -4000,7 +4000,7 @@ class WebMapBase:
                 widget.set_terrain(built.layer["source"], built.layer["exaggeration"])
             return
         for image in built.images:
-            widget.add_call("addImage", *image.call())
+            widget.add_call(image.method, *image.call())
         widget.add_layer(built.layer)
         for extra in built.extra_layers:
             widget.add_layer(extra)

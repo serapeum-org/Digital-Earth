@@ -1400,6 +1400,12 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "feature_charts",
+        "points",
+        "a pie, a ring or bars on each feature, comparing several columns — web feature_charts",
+        "data",
+    ),
+    (
         "bivariate",
         "raster",
         "two rasters encoded as one colour from an n×n matrix — 3-D bivariate",

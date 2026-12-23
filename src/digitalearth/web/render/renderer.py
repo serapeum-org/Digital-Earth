@@ -49,7 +49,7 @@ from digitalearth.base.spec._serial import thawed_value
 from digitalearth.base.spec.style import asked_constants
 from digitalearth.base.textlayers import text_place, text_style
 from digitalearth.web.capabilities import CAPABILITIES
-from digitalearth.web.render.images import MapImage
+from digitalearth.web.render.images import PageImages
 
 #: A drawing the widget takes as a MapLibre style layer: ``add_source``, then ``add_layer``. Every kind but
 #: those below, which MapLibre does not draw as style layers at all.
@@ -136,7 +136,7 @@ class DrawnLayer:
     layer: Any
     extra_layers: tuple[Any, ...] = field(default=())
     route: str = STYLE_ROUTE
-    images: tuple[MapImage, ...] = field(default=())
+    images: tuple[PageImages, ...] = field(default=())
 
 
 #: The layer kinds this tier draws **from its description**. Names only, so what is drawable can be asked —
@@ -173,6 +173,7 @@ DRAWN_KINDS: tuple[str, ...] = (
     "polygons",
     "choropleth",
     "bivariate_choropleth",
+    "feature_charts",
     "labels",
     "contours",
     "filled_contours",
@@ -707,7 +708,15 @@ def drawer_for(kind: str) -> Any:
         )
     # Imported here rather than at module level: every builder module imports the map, so a module-level
     # import would close a cycle, and a map that draws nothing should not pay for loading all of them.
-    from digitalearth.web.builders import bigdata, cells, mesh, raster, threed, vector
+    from digitalearth.web.builders import (
+        bigdata,
+        cells,
+        mesh,
+        raster,
+        symbols,
+        threed,
+        vector,
+    )
     from digitalearth.web.decoration import decoration
 
     drawers = {
@@ -728,6 +737,7 @@ def drawer_for(kind: str) -> Any:
         "polygons": vector.draw_vector,
         "choropleth": vector.draw_vector,
         "bivariate_choropleth": vector.draw_vector,
+        "feature_charts": symbols.draw_feature_charts,
         "labels": vector.draw_vector,
         # A traced contour is a GeoJSON source and one line or fill layer, recorded with its paint like
         # the vector kinds above, so the same drawer rebuilds it.

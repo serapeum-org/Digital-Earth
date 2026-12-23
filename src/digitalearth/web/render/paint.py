@@ -60,6 +60,7 @@ def columns_read(layer: LayerSpec) -> list[str]:
     named = [encoding.field for encoding in layer.symbology.encodings.values()]
     named += [props.get(key) for key in _ROW_COLUMNS]
     named += [held["column"] for held in props.get("viewer_filters") or ()]
+    named += (props.get("charts") or {}).get("columns", ())
     expressions = (
         props.get("paint"),
         props.get("layout"),

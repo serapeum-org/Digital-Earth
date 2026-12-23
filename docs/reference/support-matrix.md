@@ -68,6 +68,7 @@ only what their extra adds:
 | `deck_scatter` | — | ✓ | — | — |
 | `deck_trips` | — | ✓ | — | — |
 | `extrusion` | — | ✓ | — | ✓ |
+| `feature_charts` | — | ✓ | — | — |
 | `filled_contours` | ✓ | ✓ | ✓ | — |
 | `flow` | ✓ | — | ✓ | — |
 | `flow_texture` | — | — | — | ✓ |

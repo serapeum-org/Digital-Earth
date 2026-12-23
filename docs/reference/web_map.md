@@ -203,6 +203,10 @@ once however many steps there are.
 
 - `bivariate(gdf, "income", "age")` colours polygons by two columns at once, and `bivariate_legend()` explains the
   square of colours.
+- `dot_density(areas, ["cattle", "pigs"], per_dot=1000)` draws a dot for every thousand, placed at random in the area
+  they were counted in. `legend()` says what a dot stands for.
+- `feature_charts(areas, ["cattle", "pigs"], kind="donut")` draws a small ring, pie (`"pie"`) or bars (`"bar"`) on every
+  feature.
 - `field(raster, scheme="worldcover")` draws a land-cover raster in the colours it is published in, and `legend()`
   names its classes. The other maps it knows are `nlcd`, `corine`, `igbp` and `dynamic_world`.
 - `labels()` takes a `DetailField` for a unit or a number format, and a `LabelPlacement` for text along a line or a
@@ -269,6 +273,8 @@ means anything on it.
         - group
         - bivariate
         - bivariate_legend
+        - dot_density
+        - feature_charts
         - wms
         - nightshade
         - video_overlay

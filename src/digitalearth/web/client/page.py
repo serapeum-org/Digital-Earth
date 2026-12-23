@@ -17,6 +17,7 @@ __all__ = ["OWN_CALLS", "PageWriter"]
 #: stops at a call it does not know, so a map that records one of these is drawn by ours.
 OWN_CALLS = frozenset(
     {
+        "addChartImages",
         "addCursorPosition",
         "addFilterControl",
         "addLayerPanel",

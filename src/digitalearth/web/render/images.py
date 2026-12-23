@@ -5,11 +5,11 @@ to be given the pixels. They are worked out here, so a map needs no image file a
 """
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar, Protocol
 
 import numpy as np
 
-__all__ = ["PATTERNS", "MapImage", "arrow_image", "pattern_image"]
+__all__ = ["PATTERNS", "MapImage", "PageImages", "arrow_image", "pattern_image"]
 
 #: The fills `pattern_image` can draw.
 PATTERNS: tuple[str, ...] = ("stripes", "cross", "dots")
@@ -18,6 +18,17 @@ PATTERNS: tuple[str, ...] = ("stripes", "cross", "dots")
 #: range, and the value falls to nothing this many pixels outside it.
 _FIELD_EDGE = 0.75
 _FIELD_REACH = 8.0
+
+
+class PageImages(Protocol):
+    """Pictures a layer draws with, which the page is given by a call before the layer is added."""
+
+    #: The call that takes them.
+    method: ClassVar[str]
+
+    def call(self) -> tuple[Any, ...]:
+        """Return the arguments of the call."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -30,6 +41,8 @@ class MapImage:
         recolored: Whether the layer paints it in a colour of its own. Such an image holds a distance field in its
             alpha channel, not a picture.
     """
+
+    method: ClassVar[str] = "addImage"
 
     id: str
     pixels: np.ndarray
