@@ -702,7 +702,7 @@ def draw_graticule(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     )
 
 
-def _column_names(source: Any) -> list[str] | None:
+def column_names(source: Any) -> list[str] | None:
     """Return the attribute columns of what a layer is drawn from.
 
     Args:
@@ -2721,9 +2721,9 @@ class DecorationMixin(_MixinBase):
             # A deck.gl row holds only what the layer draws, so its attributes are read off the caller's data.
             source_id = self._layer_tree.get(owner).source_id
             reference = None if source_id is None else self._sources.get(source_id)
-            names = None if reference is None else _column_names(reference.open())
+            names = None if reference is None else column_names(reference.open())
             return names or []
-        return _column_names(self._renderer.drawn[owner].source_spec)
+        return column_names(self._renderer.drawn[owner].source_spec)
 
     def _owner_of(self, layer_id: str) -> str | None:
         """Return the described layer that draws `layer_id`.

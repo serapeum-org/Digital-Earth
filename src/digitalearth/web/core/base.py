@@ -2474,47 +2474,78 @@ class WebMapBase:
                 f"layer {layer_id!r} draws from no data source, so there is nothing to replace; set_data "
                 f"applies to a data layer such as points / polygons / field"
             )
-        self._require_shown_columns(layer, data)
-        # The figure and the sources as they are drawn, taken before either changes: compared with itself, the new
-        # figure has nothing to redraw.
-        before, held = self.figure_spec, dict(self._sources)
+        self._require_read_columns(layer, data)
         self._data_revision += 1
-        self._sources[layer.source_id] = DataRef.of(
-            data, name=f"{self._objects_ns}:{layer.source_id}:{self._data_revision}"
-        )
+        name = f"{self._objects_ns}:{layer.source_id}:{self._data_revision}"
+        held, view = self._sources[layer.source_id], self._data_bounds
         try:
-            self._change(self._figure_with(self._layer_tree), before=before)
+            self._draw_from(layer.source_id, DataRef.of(data, name=name))
+            declined = layer_id not in self._renderer.drawn
         except BaseException:
-            self._sources = held
+            self._sources[layer.source_id], self._data_bounds = held, view
+            forget_object(name)
             raise
+        if declined:
+            # The drawer has warned that nothing of the data can be placed, and skipped it. The figure would name data
+            # the page does not draw.
+            self._data_bounds = view
+            self._draw_from(layer.source_id, held)
+            forget_object(name)
         return self
 
-    @staticmethod
-    def _require_shown_columns(layer: LayerSpec, data: Any) -> None:
-        """Refuse new data without a column the layer's popup or tooltip has to work out.
+    def _draw_from(self, source_id: str, reference: DataRef) -> None:
+        """Point a source at other data, and draw the layers that read it again.
 
-        Asked before the data is taken: the text is written when the layer is next drawn, which may be many calls on.
+        Args:
+            source_id: The source, which the figure names already.
+            reference: The data to read.
+        """
+        figure = self.figure_spec
+        # A layer is drawn again when its source changed, and the same path is the same reference whatever its file
+        # holds by now. So the figure it is compared with names something else.
+        sources = {**figure.sources, source_id: DataRef("object:replaced")}
+        self._sources[source_id] = reference
+        self._change(
+            self._figure_with(self._layer_tree),
+            before=replace_fields(figure, sources=sources),
+        )
+
+    def _require_read_columns(self, layer: LayerSpec, data: Any) -> None:
+        """Refuse new data without a column the layer is drawn from, or shows in a popup or tooltip.
+
+        A builder refuses such a table. Drawn from one, a layer would lose its colours, sizes or text and say nothing.
 
         Args:
             layer: The layer's description.
-            data: The features, or a path or URL to them.
+            data: The features, or a path or URL to them. A path is read here only for a layer that reads a column.
 
         Raises:
             KeyError: when a column is missing, naming the layer and the column.
         """
+        from digitalearth.web.decoration.decoration import column_names
         from digitalearth.web.decoration.details import recorded_details
+        from digitalearth.web.render.paint import columns_read
 
-        shown = recorded_details(layer).values()
-        if not shown:
+        shown = [n for d in recorded_details(layer).values() for n in d.names]
+        wanted = [*columns_read(layer), *shown]
+        held = data
+        if wanted and not hasattr(data, "columns"):
+            held = DataRef.of(data).open()
+        labels = getattr(held, "columns", None)
+        if labels is None or isinstance(labels, int):
+            # Not a table, and a raster's `columns` is how many it has: the drawer says what the layer takes.
             return
-        held = data if hasattr(data, "columns") else DataRef.of(data).open()
-        columns = [str(column) for column in getattr(held, "columns", ())]
-        for name in (name for details in shown for name in details.names):
-            if name not in columns:
-                raise KeyError(
-                    f"WebMap.set_data(): layer {layer.id!r} shows {name!r} in its popup or tooltip, and the new data "
-                    f"has no such column; it has {columns}"
-                )
+        columns = [str(column) for column in labels]
+        missing = [name for name in wanted if name not in columns]
+        if missing and layer.id in self._renderer.drawn:
+            # A caller's own expression may get a property that the first data did not have either.
+            before = column_names(self._renderer.drawn[layer.id].source_spec)
+            missing = [name for name in missing if before is None or name in before]
+        if missing:
+            raise KeyError(
+                f"WebMap.set_data(): layer {layer.id!r} reads the column {missing[0]!r}, and the new data has no such "
+                f"column; it has {columns}"
+            )
 
     def colorbar(
         self,

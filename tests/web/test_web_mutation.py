@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from shapely.geometry import Point
 
+from digitalearth.base import registry
 from digitalearth.web import DetailField, WebMap
 
 
@@ -67,15 +68,29 @@ def _drawn(web_map):
     return [feature["geometry"]["coordinates"] for feature in features]
 
 
-def _raster(corner):
+def _raster(corner, *, corner_at=0.0, epsg=4326):
     """Return a two by two raster whose last cell is `corner`."""
     from pyramids.dataset import Dataset, GeoReference
 
     return Dataset.from_array(
         arr=np.array([[0, 1], [2, corner]], dtype="float32"),
-        geo_ref=GeoReference(geo=(0.0, 1.0, 0.0, 2.0, 0.0, -1.0), epsg=4326),
+        geo_ref=GeoReference(
+            geo=(corner_at, 1.0, 0.0, corner_at + 2.0, 0.0, -1.0), epsg=epsg
+        ),
         no_data_value=-9999.0,
     )
+
+
+#: A layer of each way a column is read: by an encoding, inside a MapLibre expression, and off a deck.gl row.
+READS_V = {
+    "colour": lambda m, table: m.points(table, column="v"),
+    "size": lambda m, table: m.points(table, size_column="v"),
+    "text": lambda m, table: m.labels(table, "v"),
+    "weight": lambda m, table: m.heatmap(table, weight="v"),
+    "extrusion": lambda m, table: m.extrusion(table, height="v"),
+    "deck height": lambda m, table: m.columns(table, "v"),
+    "deck weight": lambda m, table: m.hexbin(table, weight="v"),
+}
 
 
 class TestRestyle:
@@ -268,6 +283,55 @@ class TestSetData:
         taken = web_map.figure_spec
         web_map.set_data("obs", moved)
         assert _drawn(WebMap.from_figure(taken)) == [[4.9, 52.4], [5.0, 52.5]]
+
+    def test_a_file_written_again_is_read_again(self, tmp_path, points, moved):
+        """A model run that writes its result over the last one is given by the same path."""
+        path = _as_given("path", points, tmp_path / "result.geojson")
+        web_map = WebMap().points(path, name="obs")
+        _as_given("path", moved, path)
+        assert _drawn(web_map.set_data("obs", path)) == [[6.0, 53.0]]
+
+    @pytest.mark.parametrize("form", ["path", "memory"])
+    @pytest.mark.parametrize("build", sorted(READS_V))
+    def test_data_without_a_column_the_layer_reads_is_refused(
+        self, tmp_path, points, build, form
+    ):
+        """The builder refuses such a table; drawn from it, the layer lost its colours, sizes or text."""
+        table = points.assign(v=[1.0, 2.0])
+        if build == "extrusion":
+            table = table.set_geometry(table.to_crs(3857).buffer(1e3).to_crs(4326))
+        web_map = READS_V[build](WebMap(), table)
+        (layer_id,) = web_map.layer_ids
+        held = web_map.figure_spec.sources[layer_id]
+        poorer = _as_given(form, table.drop(columns="v"), tmp_path / "b.geojson")
+        with pytest.raises(KeyError, match=f"{layer_id!r}.*'v'"):
+            web_map.set_data(layer_id, poorer)
+        assert web_map.figure_spec.sources[layer_id] == held
+
+    def test_a_name_the_first_data_did_not_have_is_not_asked_for(self, points, moved):
+        """A caller's own expression may look for a property that is only sometimes there."""
+        web_map = WebMap().points(points, name="obs")
+        web_map.restyle("obs", circle_opacity=["coalesce", ["get", "faded"], 1])
+        assert _drawn(web_map.set_data("obs", moved)) == [[6.0, 53.0]]
+
+    def test_data_that_cannot_be_placed_leaves_the_layer_as_it_was(self):
+        """It is warned about and skipped, as a builder skips it, and the map still draws what it names."""
+        web_map = WebMap().field(_raster(3), name="r")
+        before, held = _source(web_map)["url"], web_map.figure_spec.sources["r"]
+        web_map.set_data("r", _raster(99, corner_at=1e9, epsg=3857))
+        assert _source(web_map)["url"] == before
+        assert web_map.figure_spec.sources["r"] == held
+
+    def test_refused_data_leaves_nothing_behind(self, points, moved):
+        """Neither a view that takes it in, nor the table itself, which no figure can name."""
+        web_map = WebMap().columns(points.assign(v=[1.0, 2.0]), "v", name="obs")
+        view = _calls(web_map, "fitBounds")
+        registered = set(registry._OBJECTS)
+        texts = moved.assign(v=["tall"])
+        with pytest.raises(ValueError):
+            web_map.set_data("obs", texts)
+        assert _calls(web_map, "fitBounds") == view
+        assert set(registry._OBJECTS) == registered
 
     def test_the_colours_stay_those_of_the_first_data(self, points, moved):
         """Two results can then be read off one key."""

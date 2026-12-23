@@ -6,13 +6,72 @@ the channels that are magnitudes — size and width. Colour has its own, in
 :class:`~digitalearth.web.builders.vector.VectorMixin`, because a colour has to be sampled from a colormap first.
 """
 
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 import numpy as np
 
-from digitalearth.base.spec import Encoding, Scale
+from digitalearth.base.spec import Encoding, LayerSpec, Scale
 
-__all__ = ["numeric_encoding", "numeric_expression"]
+__all__ = ["columns_read", "numeric_encoding", "numeric_expression"]
+
+#: The values a deck.gl builder records that name a column of its rows.
+_ROW_COLUMNS = ("column", "height", "ids", "timestamps", "weight")
+
+
+def columns_read(layer: LayerSpec) -> list[str]:
+    """Return the names a layer's drawing looks up in each feature.
+
+    Args:
+        layer: The layer's description.
+
+    Returns:
+        Each name once: the columns that drive an encoding, those a MapLibre expression gets, and those a deck.gl
+        layer's rows are built from. An expression may also get a property that is only sometimes there.
+
+    Examples:
+        - A label names its column in the text expression, and nowhere else:
+            ```python
+            >>> import geopandas as gpd
+            >>> from shapely.geometry import Point
+            >>> from digitalearth.web import WebMap
+            >>> from digitalearth.web.render.paint import columns_read
+            >>> towns = gpd.GeoDataFrame({"town": ["Edam"]}, geometry=[Point(5.05, 52.51)], crs=4326)
+            >>> m = WebMap().labels(towns, "town", name="names")
+            >>> columns_read(m.get_layer("names"))
+            ['town']
+
+            ```
+    """
+    props = layer.symbology.props
+    named = [encoding.field for encoding in layer.symbology.encodings.values()]
+    named += [props.get(key) for key in _ROW_COLUMNS]
+    expressions = (props.get("paint"), props.get("layout"))
+    return list(
+        dict.fromkeys(
+            name for name in (*named, *_gotten(expressions)) if isinstance(name, str)
+        )
+    )
+
+
+def _gotten(value: Any) -> Iterator[str]:
+    """Yield the name of every `["get", name]` inside a MapLibre value.
+
+    Args:
+        value: A paint or layout mapping, an expression, or anything one holds.
+
+    Yields:
+        The names, in the order they are met.
+    """
+    if isinstance(value, Mapping):
+        value = tuple(value.values())
+    if not isinstance(value, (list, tuple)):
+        return
+    if len(value) == 2 and value[0] == "get" and isinstance(value[1], str):
+        yield value[1]
+        return
+    for part in value:
+        yield from _gotten(part)
 
 
 def numeric_encoding(
