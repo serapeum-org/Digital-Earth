@@ -18,9 +18,15 @@ from __future__ import annotations
 import warnings
 from typing import TYPE_CHECKING, Any, Self
 
+from loguru import logger
+
 from digitalearth.static.builders.animation import AnimationMixin
 from digitalearth.static.builders.base import GeoLayerBase
-from digitalearth.static.builders.decoration import DecorationMixin, draw_furniture
+from digitalearth.static.builders.decoration import (
+    DecorationMixin,
+    draw_furniture,
+    draws_furniture,
+)
 from digitalearth.static.builders.inset import InsetMixin
 from digitalearth.static.builders.projection import ProjectionMixin
 from digitalearth.static.builders.raster import RasterMixin
@@ -290,6 +296,11 @@ class Map(
         self._furniture = []
         self._furniture_artists = {}
         for item in figure.panels[0].furniture:
+            if not draws_furniture(item):
+                # Another tier's control, or its scale bar, which measures itself in the page: this tier's needs a
+                # length. The map is still worth drawing without it.
+                logger.warning(f"the static tier leaves out the figure's {item.kind!r}")
+                continue
             self._record_furniture(item, draw_furniture(self.ax, item))
         # The layer diff does not re-read either title, so both are set here — each into the slot it was
         # described from. This tier describes two: the **panel's** title, which `set_title` paints on the

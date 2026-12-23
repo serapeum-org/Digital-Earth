@@ -17,6 +17,7 @@ builder/render method without it raises an actionable ``ImportError``
 (``pip install 'digitalearth[interactive]'``).
 """
 
+from digitalearth.interactive.app.dashboardspec import DashboardSpec
 from digitalearth.interactive.app.layout import (
     accordion,
     card,
@@ -25,13 +26,28 @@ from digitalearth.interactive.app.layout import (
     linked_views,
     modal,
     panels,
+    share_clicks,
     swipe,
     tabs,
 )
+from digitalearth.interactive.app.viewcontrols import (
+    CategoryControl,
+    ColumnControl,
+    RangeControl,
+    SearchControl,
+)
+from digitalearth.interactive.builders.sizes import GroundRadius, SizeBy
 from digitalearth.interactive.map import InteractiveMap
 
 __all__ = [
+    "CategoryControl",
+    "ColumnControl",
+    "DashboardSpec",
+    "GroundRadius",
     "InteractiveMap",
+    "RangeControl",
+    "SearchControl",
+    "SizeBy",
     "accordion",
     "card",
     "grid",
@@ -39,6 +55,7 @@ __all__ = [
     "linked_views",
     "modal",
     "panels",
+    "share_clicks",
     "swipe",
     "tabs",
 ]

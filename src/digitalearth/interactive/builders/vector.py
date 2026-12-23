@@ -1,8 +1,7 @@
 """VectorMixin — vector builders for :class:`~digitalearth.interactive.map.InteractiveMap`.
 
 Owns ``points`` / ``lines`` / ``polygons`` / ``choropleth`` (DI.1b) and the u/v vector fields
-``vectorfield`` / ``streamlines`` / ``barbs`` (DI.5, recipe I6); meshes/density (DI.6) and graphs
-(DI.15) land later.
+``vectorfield`` / ``streamlines`` / ``barbs`` (DI.5, recipe I6), the densities (DI.6) and graphs (DI.15).
 
 Vector layers come straight from the GeoDataFrame pyramids hands over (``FeatureCollection`` *is a*
 GeoDataFrame) — GeoViews reads the geometry column natively, so **no shapely/geopandas import** is ever
@@ -17,22 +16,32 @@ producing an empty Bokeh layer.
 
 import os
 import warnings
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.bigdata import refuse_complex_polygons
 from digitalearth.base.crs import reproject
 from digitalearth.base.guards import reject_raster, require_vector
-from digitalearth.base.points import PointArrays
 from digitalearth.base.spec import (
     DEFAULT_BAND,
-    DataRef,
     Encoding,
     LayerSpec,
-    Scale,
     Symbology,
 )
-from digitalearth.base.symbology import sample_cmap
+from digitalearth.interactive.builders.colour import (
+    ColourRequest,
+    _as_labels,
+    _classifiable,
+)
+from digitalearth.interactive.builders.sizes import (
+    PIXELS,
+    GroundRadius,
+    SizeBy,
+    size_channel,
+    size_options,
+    sized_frame,
+)
 from digitalearth.interactive.core.base import (
     _masked_to_nan,
     _require_holoviz,
@@ -50,55 +59,6 @@ if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at r
     from digitalearth.interactive.core.base import InteractiveMapBase as _MixinBase
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
     _MixinBase = object
-
-
-def _classifiable(features: Any) -> Any:
-    """Return the frame a column is classified from, opening a path the way the drawer opens one.
-
-    Every builder on this tier takes a path as well as an opened object, and a path is the only input a
-    figure can be *written* with: `DataRef.of` records a path as a path and anything else as an `object:`
-    reference, which `FigureSpec.to_dict` refuses. The unclassified branches never had to read the data
-    themselves — they hand the caller's argument to `add_layer` and the renderer opens it at draw time —
-    but classifying is different: the class edges or the distinct values have to be known before the layer
-    is described, because they are part of the description. Indexing the argument itself answered
-    `TypeError: string indices must be integers` for the one input that yields a storable figure
-    (review M8).
-
-    Opened through the same reference the layer is registered under, so a path is read by exactly the
-    resolver that will read it again at draw time. Only the classification reads this frame; the caller's
-    own argument stays the layer's source, so the figure still records the path rather than an object.
-
-    Args:
-        features: The caller's argument — a `FeatureCollection`, a GeoDataFrame, or a path or URL to one.
-
-    Returns:
-        A frame whose columns can be read. An object is handed back untouched, so the common case opens
-        nothing.
-    """
-    if isinstance(features, (str, os.PathLike)):
-        return DataRef.of(features).open()
-    return features
-
-
-def _as_labels(gdf: Any, column: str, missing: str) -> Any:
-    """Return a copy of `gdf` with one column read as discrete labels.
-
-    Bokeh colours a numeric column by interpolating the palette; a categorical layer wants one colour per
-    value, which it gets by the column arriving as strings. Missing rows take a label of their own so the
-    palette can give them the neutral colour rather than a category's.
-
-    Args:
-        gdf: The frame to relabel.
-        column: The column drawn as categories.
-        missing: The label missing rows take.
-
-    Returns:
-        A copy of the frame with `column` as strings.
-    """
-    gdf = gdf.copy()
-    absent = gdf[column].isna()
-    gdf[column] = gdf[column].astype(str).mask(absent, missing)
-    return gdf
 
 
 #: How a point layer names itself in a refusal. The big-data threshold's resolution and the refusal of an
@@ -128,60 +88,6 @@ def apply_opacity(opacity: float | None, opts: dict) -> None:
     """
     if opacity is not None:
         opts["alpha"] = opacity
-
-
-def _categorical_scale(styling: dict, categories: list, labels: dict) -> Scale:
-    """Return the categorical :class:`~digitalearth.base.spec.scale.Scale` a distinct-value fill was drawn with.
-
-    Built from the very options the element is styled with rather than from a second pass over the column, so
-    a swatch cannot disagree with the polygon beside it — which is the guarantee
-    :mod:`digitalearth.base.spec.legend` exists for and the one ``last_breaks`` could only maintain by hand.
-
-    The categories are the **string** form of the caller's values, because that is what this tier colours by:
-    :meth:`VectorMixin._categorical_style` relabels the column to `str(value)` and hands HoloViews a
-    ``{label: colour}`` map, so the strings are the categories the picture actually has. It is also what lets
-    the scale be written into a figure at all — a value with no JSON form (a timestamp, a tuple) would make
-    `Symbology.to_dict` refuse a layer that draws perfectly well. ``last_breaks`` keeps the caller's own
-    values, which is the one thing it still says that the scale does not.
-
-    Args:
-        styling: What :meth:`VectorMixin._categorical_style` returned as the element's options; its ``cmap``
-            is the ``{label: colour}`` map.
-        categories: The caller's distinct values, in classifier order.
-        labels: The relabelling that method returned, whose ``missing`` is the sentinel label the neutral
-            fallback colour is filed under.
-
-    Returns:
-        The scale, one colour per category, carrying the missing colour when the column had gaps.
-    """
-    palette = dict(styling["cmap"])
-    return Scale.categorical(
-        [str(category) for category in categories],
-        [palette[str(category)] for category in categories],
-        missing=palette.get(labels["missing"]),
-    )
-
-
-def _graduated_scale(classified: dict, scheme: Any) -> Scale:
-    """Return the classified :class:`~digitalearth.base.spec.scale.Scale` a graduated fill was drawn with.
-
-    The same derivation as :func:`_categorical_scale`, for the other classified shape: the class edges the
-    element's ``color_levels`` carry *are* the scale's breaks, so the key and the fill cut at one set of
-    numbers rather than two that agree while nobody edits either.
-
-    Args:
-        classified: What :meth:`VectorMixin._graduated_style` returned, whose ``color_levels`` are the edges.
-        scheme: The scheme the caller asked for — a name, or an explicit sequence of edges. Taken as an
-            argument because the options dict does not carry it and the call site does.
-
-    Returns:
-        The scale: the edges' own ends as the domain, the scheme, and the edges as its breaks.
-    """
-    edges = [float(edge) for edge in classified["color_levels"]]
-    # Through `from_limits`, so the one degenerate case a classifier can still hand over — every edge equal —
-    # is widened by the shared rule rather than raising out of a builder that has already styled its element.
-    domain = Scale.from_limits(edges[0], edges[-1])
-    return Scale(domain.vmin, domain.vmax, scheme=scheme, breaks=tuple(edges))
 
 
 #: The ``geoviews.operation.resample_geometry`` parameters DG-3 exposes, keyed exactly as geoviews names them.
@@ -227,11 +133,12 @@ def _vector_symbology(
     hv_type: str,
     vdims: Any,
     common: dict,
-    labels: dict | None = None,
+    labels: Mapping[str, Any] | None = None,
     opts: dict | None = None,
     asked: tuple[str, ...] = (),
     color: Encoding | None = None,
     resample: dict | None = None,
+    palette: Any = None,
 ) -> Symbology:
     """Return the description a vector layer is drawn from.
 
@@ -257,6 +164,7 @@ def _vector_symbology(
             publishes no colour encoding at all and so refuses a colour key rather than drawing an empty box
             (order 24). This is a *binding*, not style the builder resolved: it says what the layer **is**,
             which is why an unstyled classified layer still carries it while publishing no constant.
+        palette: The colormap a classified layer was asked for (:func:`_palette`).
 
     Returns:
         The symbology. Written by a helper rather than inline at five call sites, so the five kinds cannot
@@ -273,8 +181,22 @@ def _vector_symbology(
             "opts": dict(opts or {}),
             **asked_record(asked),
             **(resample or {}),
+            **({"palette": palette} if palette is not None else {}),
         },
     )
+
+
+def _palette(scheme: Any, cmap: Any) -> Any:
+    """Return the colormap a classified layer was asked for, as a figure can hold it, or `None`.
+
+    The layer is styled with one colour a class, which does not say what they were taken from; a dashboard that cuts
+    another column into other classes has to know.
+    """
+    if scheme is None:
+        return None
+    if isinstance(cmap, (list, tuple)):
+        return list(cmap)
+    return cmap if isinstance(cmap, str) else cmap_name(cmap)
 
 
 #: The HoloViews element each vector kind is built as, so a figure another tier described — which carries the
@@ -303,33 +225,53 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     Returns:
         A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
     """
+    from digitalearth.interactive.app.selection import (
+        SOURCE_ROW,
+        own_columns_only,
+        popup_hook,
+        rows_hook,
+    )
     from digitalearth.interactive.render.renderer import DrawnLayer
 
     props = held_props(interactive_map, layer)
     gdf = interactive_map._display_gdf(data, method=layer.kind)
+    hv_type = props.get("hv_type") or _HV_TYPE_FOR_KIND[layer.kind]
+    # The size is read before the relabelling below, which turns a column into text.
+    gdf, size = sized_frame(gdf, size_channel(layer, hv_type))
     labels = props.get("labels")
     if labels:
         gdf = _as_labels(gdf, labels["column"], labels["missing"])
     # A same-tier figure carries `hv_type`; a figure another tier described carries only the kind, so the
     # element type is derived from it (:data:`_HV_TYPE_FOR_KIND`). The builder's resolved style is likewise
     # absent and falls back to the tier defaults below (`common`/`opts` are `.get`).
-    hv_type = props.get("hv_type") or _HV_TYPE_FOR_KIND[layer.kind]
     if hv_type == "Polygons":
         # Refuse a layer too complex for GeoViews to tessellate without hanging, before the element is built
         # (#625). Only polygon layers pay the per-part cost; points/lines do not, so the guard is keyed on
         # the element type.
         refuse_complex_polygons(gdf.geometry, caller=f"InteractiveMap.{layer.kind}()")
-    element = interactive_map._vector_element(
-        hv_type,
-        gdf,
-        # Already a list: `held_props` thaws the described half once, for every key, so this drawer no
-        # longer names the ones HoloViews refuses as a tuple (`vdims`, `cmap`, `color_levels`).
-        vdims=props.get("vdims"),
-    )
+    # Already a list: `held_props` thaws the described half once, for every key, so this drawer no longer names
+    # the ones HoloViews refuses as a tuple (`vdims`, `cmap`, `color_levels`).
+    popup = props.get("popup")
+    vdims = _carried(props.get("vdims"), gdf, popup, size)
+    element = interactive_map._vector_element(hv_type, gdf, vdims=vdims)
     # The builder's own resolved style, then the caller's raw keywords over it — the precedence the
     # builder applied before the two were split (the description carries the first, the map the second).
     common = dict(props.get("common") or {})
     common.update(dict(props.get("opts") or {}))
+    bokeh: dict[str, Any] = {"tools": ["hover"], **own_columns_only(element, common)}
+    if size is not None:
+        bokeh.update(size_options(common, size, key=props.get("size_key", True)))
+    added = []
+    if SOURCE_ROW in gdf.columns:
+        added.append(rows_hook(interactive_map._drawn_rows, layer.id))
+    if popup:
+        added.append(popup_hook(popup))
+    hatch = {name: common.pop(name) for name in HATCH_OPTIONS if name in common}
+    if hatch:
+        added.append(hatch_hook(hatch, hv_type))
+    if added:
+        own = bokeh.get("hooks") or common.pop("hooks", None) or []
+        bokeh["hooks"] = [*own, *added]
     # Viewport-aware decluttering (DG-3): re-simplify the geometry to the current RangeXY on pan/zoom, keeping
     # it as vector geometry so hover/selection survive — unlike datashade, which rasterizes to pixels.
     # geoviews' operation builds the DynamicMap + RangeXY itself (dynamic=True, its default); _styled then
@@ -341,10 +283,69 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         element = resample_geometry(
             element, **dict(props.get("resample_options") or {})
         )
-    element = interactive_map._styled(
-        element, common=common or None, bokeh={"tools": ["hover"]}
-    )
+    element = interactive_map._styled(element, common=common or None, bokeh=bokeh)
     return DrawnLayer(element=element, style=common)
+
+
+#: The hatching a polygon layer takes among its style options. Bokeh draws it, and HoloViews has no option for it.
+HATCH_OPTIONS = (
+    "hatch_pattern",
+    "hatch_color",
+    "hatch_alpha",
+    "hatch_scale",
+    "hatch_weight",
+)
+
+
+def _carried(
+    vdims: Any, gdf: Any, popup: list[str] | None, size: Encoding | None
+) -> list[str] | None:
+    """Return the columns a layer's element carries.
+
+    Args:
+        vdims: The ones its builder named, or `None` for every column there is.
+        gdf: The layer's table.
+        popup: The columns its popup shows.
+        size: What sizes its markers.
+
+    Returns:
+        The named columns with the ones the popup, the size and the selection read; `None` stays `None`.
+    """
+    from digitalearth.interactive.app.selection import SOURCE_ROW
+
+    if not vdims:
+        return None
+    sized = [] if size is None else [str(size.field), PIXELS]
+    rows = [SOURCE_ROW] if SOURCE_ROW in gdf.columns else []
+    return list(dict.fromkeys([*vdims, *(popup or []), *rows, *sized]))
+
+
+def hatch_hook(options: Mapping[str, Any], hv_type: str) -> Any:
+    """Return the HoloViews hook that hatches a layer's polygons.
+
+    Args:
+        options: Some of :data:`HATCH_OPTIONS`.
+        hv_type: What the layer is drawn as.
+
+    Returns:
+        A hook, as `.opts(hooks=[...])` takes.
+
+    Raises:
+        ValueError: when the layer has no area to hatch.
+    """
+    if hv_type != "Polygons":
+        raise ValueError(
+            f"{sorted(options)} fills an area; {hv_type.lower()} have none"
+        )
+
+    def draw(plot: Any, _element: Any) -> None:
+        """Set the hatching on the glyph, and on the fainter one Bokeh draws beside a selection."""
+        steps = plot.handles["glyph_renderer"]
+        for glyph in (steps.glyph, steps.nonselection_glyph):
+            if hasattr(glyph, "hatch_pattern"):
+                glyph.update(**options)
+
+    return draw
 
 
 def draw_box_coords(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -610,43 +611,6 @@ def draw_graph(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     return DrawnLayer(element=element, style=common)
 
 
-def draw_trimesh(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
-    """Build the triangular mesh a described mesh layer asks for.
-
-    Args:
-        interactive_map: The map being drawn.
-        data: The layer's source — a UGRID mesh, or the points to triangulate.
-        layer: The layer's description.
-
-    Returns:
-        A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
-    """
-    from digitalearth.interactive.render.renderer import DrawnLayer
-
-    gv, _ = _require_holoviz()
-    props = held_props(interactive_map, layer)
-    value_column = props.get("value_column")
-    # The builder had to build this mesh to count its faces, and hands it over while its own call is still
-    # running. Taken only when it was built from this very object and column, so a figure drawn from its
-    # description alone — by the renderer, or on another map — builds its own.
-    handed = getattr(interactive_map, "_built_mesh", None)
-    if handed is not None and handed[0] is data and handed[1] == value_column:
-        nodes, simplices, vdims = handed[2]
-    else:
-        nodes, simplices, vdims = interactive_map._mesh_inputs(data, value_column)
-    trimesh = gv.TriMesh(
-        (simplices, nodes), crs=gv.util.process_crs(interactive_map.crs)
-    )
-    opts = dict(props.get("opts") or {})
-    # The colormap is only meaningful when the mesh carries a value to colour by; an unvalued mesh draws
-    # its wireframe, and a `cmap` on it would be a style nothing reads.
-    common = {"cmap": props.get("cmap"), **opts} if vdims else opts
-    element = interactive_map._styled(
-        trimesh, common=common or None, bokeh={"tools": ["hover"]}
-    )
-    return DrawnLayer(element=element, style=common)
-
-
 class VectorMixin(_MixinBase):
     """Vector builders (DI.1b): point, line and polygon layers with hover tooltips.
 
@@ -710,8 +674,9 @@ class VectorMixin(_MixinBase):
         """Reproject ``features`` to the display CRS through pyramids and return the GeoDataFrame.
 
         Args:
-            features: A pyramids ``FeatureCollection`` (or any GeoDataFrame-like with
-                ``epsg``/``to_crs``); plain GeoDataFrames already in the display CRS pass through.
+            features: A pyramids `FeatureCollection` or a plain `GeoDataFrame`, in any CRS. A plain frame that
+                declares no CRS cannot be placed, so it is taken to be in the display CRS and a warning is
+                logged. A `FeatureCollection` that declares none is refused by the reprojection.
             method: The calling builder's name, quoted in :meth:`_require_vector`'s error. The drawers that
                 reach this choke point pass the layer's kind, so a raster that was never build-guarded
                 (``lines``/``hexbin``/``kde``/``graph`` record their source and open it here) is still turned
@@ -730,11 +695,22 @@ class VectorMixin(_MixinBase):
                 before the reprojection so a raster cannot reach ``to_crs``.
         """
         self._require_vector(features, method)
-        if (
-            hasattr(features, "epsg")
-            and hasattr(features, "to_crs")
-            and self._needs_reproject(features)
-        ):
+        # Only pyramids' `FeatureCollection` carries `epsg`. Reprojecting on that attribute instead of on the CRS
+        # drew every plain lon/lat `GeoDataFrame` as if its degrees were metres (#739).
+        plain = not hasattr(features, "epsg")
+        if plain and getattr(features, "crs", None) is None:
+            from loguru import logger
+
+            logger.warning(
+                f"{method}: the GeoDataFrame declares no CRS, so its coordinates are taken to be in the "
+                f"map's own CRS, {self.crs}; call set_crs() on it if they are not"
+            )
+            return features
+        if self._needs_reproject(features):
+            if plain:
+                from pyramids.feature import FeatureCollection
+
+                features = FeatureCollection(features)
             features = reproject(features, self.crs)
         return features
 
@@ -775,7 +751,7 @@ class VectorMixin(_MixinBase):
         column: str | None = None,
         scheme: Any | None = None,
         k: int = 5,
-        size: Maybe[float] = UNSET,
+        size: Maybe[float | str | SizeBy | GroundRadius] = UNSET,
         cmap: str = "viridis",
         opacity: float | None = None,
         rasterize: Any = "auto",
@@ -809,7 +785,10 @@ class VectorMixin(_MixinBase):
                 than ignored.
             k: Number of classes a named ``scheme`` is cut into; ignored when ``scheme`` is ``None`` or
                 ``"categorical"``.
-            size: Marker size in screen pixels — the one thing ``size`` ever means on any tier (#251).
+            size: Marker size in screen pixels — the one thing a number ever means here, on any tier (#251).
+                :class:`~digitalearth.interactive.SizeBy` sizes each marker by a column, with a key beside the
+                map, and a column name alone is short for it. :class:`~digitalearth.interactive.GroundRadius`
+                draws circles of that radius on the ground instead of markers.
             cmap: Colormap used when ``column`` is given.
             rasterize: ``"auto"`` (default) routes through Datashader above
                 ``big_data_threshold`` rows — logged, never silent; ``True``/``False`` force it.
@@ -893,39 +872,8 @@ class VectorMixin(_MixinBase):
             return self.rasterize(
                 features, aggregator=aggregator, column=column, cmap=cmap, **opts
             )
-        styling: dict = {}
-        labels: dict | None = None
-        # What the layer's colour varies with, published beside the engine's own spelling of it so a colour
-        # key can hang on the layer rather than on the tier's most recent classification (order 24). `None`
-        # while no `column` was given: those points are one flat colour, and a key over them would label
-        # nothing.
-        colour: Encoding | None = None
-        if column and isinstance(scheme, str) and scheme.lower() == "categorical":
-            # Categorical colouring works off the string form of the value, so it has to relabel the frame
-            # before the element is built — and it is the same relabelling `_categorical_polygons` does, so
-            # a point layer and a polygon layer key an unordered column identically (review M3).
-            styling, categories, labels = self._categorical_style(
-                features, column, cmap=cmap
-            )
-            self.last_breaks = categories
-            colour = Encoding.by_field(
-                "color", column, scale=_categorical_scale(styling, categories, labels)
-            )
-        elif column and scheme is not None:
-            styling = self._graduated_style(
-                features, column, scheme=scheme, k=k, cmap=cmap
-            )
-            self.last_breaks = list(styling["color_levels"])
-            colour = Encoding.by_field(
-                "color", column, scale=_graduated_scale(styling, scheme)
-            )
-        elif column:
-            styling = {"color": column, "cmap": cmap, "colorbar": True}
-            # A continuous ramp over the column, with no limits the builder holds: HoloViews measures them
-            # from the data at render time unless the caller wrote a `clim` of their own.
-            colour = Encoding.by_field(
-                "color", column, scale=limits_scale(opts.get("clim"))
-            )
+        plan = ColourRequest(column, scheme, k, cmap, opts.get("clim")).plan(features)
+        self.last_breaks = plan.breaks
         # The caller's `**opts` are split per value: `describe_opts` writes the JSON-safe half into the
         # description and puts the rest in `held` (review M3). Either way the drawer merges them over
         # this, which keeps the precedence: an explicit style the caller wrote outranks the one
@@ -935,7 +883,23 @@ class VectorMixin(_MixinBase):
         # Resolved here rather than at the top of the method, so the aggregating route above — which forwards
         # `**opts` to `rasterize` and never draws a marker — is reached with the keyword untouched.
         ask = Ask()
-        common: dict = {"size": ask("size", size, POINT_SIZE), **styling}
+        if isinstance(size, str):
+            size = SizeBy(size)
+        common: dict = dict(plan.styling)
+        if not isinstance(size, (SizeBy, GroundRadius)):
+            common = {"size": ask("size", size, POINT_SIZE), **plan.styling}
+        symbology = _vector_symbology(
+            "Points",
+            [column] if column else None,
+            describe_style(held, common),
+            plan.labels,
+            described_opts,
+            tuple(ask.named),
+            plan.encoding,
+            palette=_palette(scheme, cmap),
+        )
+        if isinstance(size, (SizeBy, GroundRadius)):
+            symbology = size.described(symbology, _classifiable(features))
         return self.add_layer(
             None,
             name=name,
@@ -943,15 +907,7 @@ class VectorMixin(_MixinBase):
             kind="points",
             source=features,
             held=held,
-            symbology=_vector_symbology(
-                "Points",
-                [column] if column else None,
-                describe_style(held, common),
-                labels,
-                described_opts,
-                tuple(ask.named),
-                colour,
-            ),
+            symbology=symbology,
         )
 
     @_skips_off_limb
@@ -1039,40 +995,11 @@ class VectorMixin(_MixinBase):
                 f"{_LINES_CALLER}: scheme= classifies column=, which was not given; "
                 "name the column to classify, or drop scheme="
             )
-        styling: dict = {}
-        labels: dict | None = None
-        # What the layer's colour varies with, published beside the engine's own spelling of it so a colour
-        # key can hang on the layer (order 24). `None` while no `column` was given: those lines are one flat
-        # colour, and a key over them would label nothing.
-        colour: Encoding | None = None
-        # Clear any breaks a prior categorical call recorded, as `choropleth` does: only the categorical and
-        # graduated branches below record class edges, so a flat or continuous layer must not keep reporting
-        # stale ones on the legacy `last_breaks` accessor (#332 L3).
-        self.last_breaks = None
-        if column and isinstance(scheme, str) and scheme.lower() == "categorical":
-            styling, categories, labels = self._categorical_style(
-                features, column, cmap=cmap
-            )
-            self.last_breaks = categories
-            colour = Encoding.by_field(
-                "color", column, scale=_categorical_scale(styling, categories, labels)
-            )
-        elif column and scheme is not None:
-            styling = self._graduated_style(
-                features, column, scheme=scheme, k=k, cmap=cmap
-            )
-            self.last_breaks = list(styling["color_levels"])
-            colour = Encoding.by_field(
-                "color", column, scale=_graduated_scale(styling, scheme)
-            )
-        elif column:
-            styling = {"color": column, "cmap": cmap, "colorbar": True}
-            colour = Encoding.by_field(
-                "color", column, scale=limits_scale(opts.get("clim"))
-            )
+        plan = ColourRequest(column, scheme, k, cmap, opts.get("clim")).plan(features)
+        # Also when there are none: a flat layer must not keep reporting an earlier layer's breaks (#332 L3).
+        self.last_breaks = plan.breaks
         held: dict[str, Any] = {}
         described_opts = describe_opts(held, opts)
-        common: dict = {**styling}
         return self.add_layer(
             None,
             name=name,
@@ -1083,11 +1010,12 @@ class VectorMixin(_MixinBase):
             symbology=_vector_symbology(
                 "Path",
                 [column] if column else None,
-                describe_style(held, common),
-                labels,
+                describe_style(held, dict(plan.styling)),
+                plan.labels,
                 described_opts,
                 (),
-                colour,
+                plan.encoding,
+                palette=_palette(scheme, cmap),
                 resample=_resample_props(resample, resample_options),
             ),
         )
@@ -1256,7 +1184,9 @@ class VectorMixin(_MixinBase):
             visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
                 hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the
                 element while the figure went on calling it visible (#327).
-            **opts: Extra HoloViews style options applied to the element.
+            **opts: Extra HoloViews style options applied to the element. Also ``hatch_pattern`` with
+                ``hatch_color``, ``hatch_scale``, ``hatch_weight`` and ``hatch_alpha``, which Bokeh draws over the
+                fill; a ``.png``, which matplotlib writes, leaves the hatching out.
 
         Note:
             ``rasterize="auto"`` counts the **rows**, whether ``features`` is a loaded collection or a path.
@@ -1621,10 +1551,8 @@ class VectorMixin(_MixinBase):
         Returns:
             The same map instance, so builder calls chain.
         """
-        styling, categories, labels = self._categorical_style(
-            features, column, cmap=cmap
-        )
-        self.last_breaks = categories
+        plan = ColourRequest(column, "categorical", cmap=cmap).plan(features)
+        self.last_breaks = plan.breaks
         held: dict[str, Any] = {}
         described_opts = describe_opts(held, opts)
         return self.add_layer(
@@ -1637,131 +1565,15 @@ class VectorMixin(_MixinBase):
             symbology=_vector_symbology(
                 "Polygons",
                 [column],
-                describe_style(held, styling),
-                labels,
+                describe_style(held, dict(plan.styling)),
+                plan.labels,
                 described_opts,
                 (),
-                Encoding.by_field(
-                    "color",
-                    column,
-                    scale=_categorical_scale(styling, categories, labels),
-                ),
+                plan.encoding,
+                palette=_palette("categorical", cmap),
                 resample=resample,
             ),
         )
-
-    def _categorical_style(self, gdf: Any, column: str, *, cmap: str) -> tuple:
-        """Relabel ``column`` as discrete strings and return the options that colour one per value.
-
-        The one distinct-value colouring path in this tier, shared by :meth:`points` and
-        :meth:`_categorical_polygons`, so an unordered column keys a point layer and a polygon layer
-        identically. Splitting it out is what let ``points(scheme="categorical")`` work at all: it used to
-        fall through to :meth:`_graduated_style`, whose classifier coerces the column to ``float`` and so
-        died with "could not convert string to float" on the very columns categorical colouring is for
-        (review M3).
-
-        Args:
-            gdf: The frame carrying ``column`` — the caller's own, unwarped: a column's values are the same
-                in any CRS, so the drawer's warp is the only one the layer needs (never mutated — a copy is
-                relabelled and returned). A path or URL is opened first, by :func:`_classifiable`, because
-                a path is the only input a figure can be written with (review M8).
-            column: The attribute to colour by (any hashable value; assumed single-dtype — see
-                :meth:`_categorical_polygons` on the string-keyed collapse).
-            cmap: A qualitative colormap name, already resolved by the caller's default.
-
-        Returns:
-            tuple: ``(options, categories, labels)`` — the ``color``/``cmap``/``colorbar`` options for the
-            element, the original values in classifier order (what ``last_breaks`` records), and the
-            relabelling the drawer applies: the column to read as discrete strings and the sentinel label
-            missing rows take, as :func:`_as_labels` reads them.
-        """
-        from digitalearth.base.symbology import (
-            MISSING_COLOR,
-            categorical_colors,
-            resolve_categorical_cmap,
-        )
-
-        gdf = _classifiable(gdf)
-        categories, colors = categorical_colors(
-            gdf[column], resolve_categorical_cmap(cmap)
-        )
-        cmap_by_label = {
-            str(category): color for category, color in zip(categories, colors)
-        }
-        # The column is drawn as discrete labels, each mapped to its own colour, so Bokeh colours it
-        # categorically (a numeric column would map continuously and interpolate the palette). The
-        # relabelling itself belongs to the drawer — :func:`_as_labels` — because a frame built here would
-        # not survive into the description the layer is rebuilt from.
-        missing = gdf[column].isna()
-        # A sentinel label for missing rows that is guaranteed not to collide with a real category (which
-        # could itself stringify to "n/a"/"nan"), so a genuine category is never overwritten by the fallback.
-        sentinel = "n/a"
-        while sentinel in cmap_by_label:
-            sentinel += "_"
-        if missing.any():
-            # Missing values get an explicit neutral fallback, shared with the web and static tiers.
-            cmap_by_label[sentinel] = MISSING_COLOR
-        options = {"color": column, "cmap": cmap_by_label, "colorbar": False}
-        return options, list(categories), {"column": column, "missing": sentinel}
-
-    def _graduated_style(
-        self, gdf: Any, column: str, *, scheme: Any, k: int, cmap: str
-    ) -> dict:
-        """Classify ``column`` and return the HoloViews options that draw it as flat classes.
-
-        The one classification path in this tier, shared by :meth:`points` and :meth:`choropleth`, so a
-        classified point layer and a classified polygon layer cannot land on different class edges. It is a
-        thin adapter over :meth:`~digitalearth.base.spec.scale.Scale.breaks_of` — the **same** class edges
-        the web and static tiers cut, through the one classifier seam — whose edges become HoloViews
-        ``color_levels`` alongside a per-class ``cmap`` list, which is what makes Bokeh draw flat classes
-        instead of interpolating the ramp.
-
-        Args:
-            gdf: The frame carrying ``column`` — the caller's own, unwarped: a column's values are the same
-                in any CRS, so the drawer's warp is the only one the layer needs. A path or URL is opened
-                first, by :func:`_classifiable`, because a path is the only input a figure can be written
-                with (review M8).
-            column: The numeric attribute to classify and colour by.
-            scheme: A named scheme or an explicit sequence of class edges.
-            k: Number of classes for a named scheme.
-            cmap: Colormap sampled once per class, or an explicit sequence of colours — which is taken as
-                given, so it must carry exactly one colour per class. A shorter list is **refused**, not
-                recycled: the renderer clamps the extra classes onto the last colour it was given, so they
-                would render identically and the classification would silently lose classes (review M5).
-
-        Returns:
-            dict: the ``color`` / ``cmap`` / ``color_levels`` / ``colorbar`` options for the element.
-
-        Raises:
-            ValueError: when the column cannot be classified (unknown scheme, no spread, ``k < 1``, …),
-                wrapped with the column/scheme/``k`` context exactly as the web tier's ``_color_expr`` does;
-                and when an explicit ``cmap`` sequence carries a different number of colours than the
-                scheme produced classes — see the note above.
-        """
-        gdf = _classifiable(gdf)
-        try:
-            edges = Scale.breaks_of(gdf[column].to_numpy(), scheme, k)
-        except ValueError as err:  # constant column, unknown scheme, k < 1, …
-            # Scale's own message already names the scheme and `k`; this adds the one fact it cannot
-            # know, the column. Repeating scheme/k here printed both twice in a row.
-            raise ValueError(f"cannot classify column {column!r}: {err}") from err
-        n_classes = len(edges) - 1
-        colours = sample_cmap(cmap, n_classes)
-        if len(colours) != n_classes:
-            # A colormap *name* is sampled to fit; an explicit sequence is taken as given, so a short one
-            # leaves classes sharing the last colour and a long one leaves colours unused — either way the
-            # picture no longer shows the classification it claims (review M5).
-            raise ValueError(
-                f"cannot classify column {column!r}: cmap has "
-                f"{len(colours)} colours for {n_classes} classes; pass one colour per class, or a "
-                "colormap name to sample"
-            )
-        return {
-            "color": column,
-            "cmap": colours,
-            "color_levels": [float(edge) for edge in edges],
-            "colorbar": True,
-        }
 
     def _graduated_polygons(
         self,
@@ -1806,10 +1618,8 @@ class VectorMixin(_MixinBase):
             ValueError: when the column cannot be classified (unknown scheme, no spread, ``k < 1``, …),
                 wrapped with the column/scheme/``k`` context exactly as the web tier's ``_color_expr`` does.
         """
-        classified = self._graduated_style(
-            features, column, scheme=scheme, k=k, cmap=cmap
-        )
-        self.last_breaks = list(classified["color_levels"])
+        plan = ColourRequest(column, scheme, k, cmap).plan(features)
+        self.last_breaks = plan.breaks
         held: dict[str, Any] = {}
         described_opts = describe_opts(held, opts)
         return self.add_layer(
@@ -1822,13 +1632,12 @@ class VectorMixin(_MixinBase):
             symbology=_vector_symbology(
                 "Polygons",
                 [column],
-                describe_style(held, classified),
+                describe_style(held, dict(plan.styling)),
                 None,
                 described_opts,
                 (),
-                Encoding.by_field(
-                    "color", column, scale=_graduated_scale(classified, scheme)
-                ),
+                plan.encoding,
+                palette=_palette(scheme, cmap),
                 resample=resample,
             ),
         )
@@ -2177,191 +1986,6 @@ class VectorMixin(_MixinBase):
                 }
             ),
         )
-
-    @_skips_off_limb
-    def trimesh(
-        self,
-        data: Any,
-        *,
-        value_column: str | None = None,
-        rasterize: Any = "auto",
-        big_data_threshold: int | None = None,
-        cmap: str = "viridis",
-        name: str | None = None,
-        visible: bool = True,
-        **opts: Any,
-    ) -> Self:
-        """Add an unstructured triangular mesh (parity with ``Map.tricontour``/``tripcolor``, recipe I7).
-
-        Connectivity comes from one of two sources, both pyramids-fed:
-
-        - a **true UGRID mesh** (``pyramids.netcdf.ugrid.Mesh2d`` — anything exposing ``node_x`` /
-          ``node_y`` / ``fan_triangles``): nodes + triangles are taken straight off it, no
-          triangulation needed;
-        - a **point** ``FeatureCollection``: Delaunay-triangulated locally with ``matplotlib.tri``
-          (matplotlib is not a forbidden GIS engine), mirroring the static ``tri*`` path.
-
-        Above ``big_data_threshold`` faces the mesh auto-``rasterize``s to a density image (logged).
-
-        Args:
-            data: A UGRID-mesh object or a point ``FeatureCollection`` (reprojected via pyramids).
-            value_column: Node-value column (for the FeatureCollection path) driving the colour.
-            rasterize: ``"auto"`` (default) rasterizes above the threshold; ``True``/``False`` force it.
-            big_data_threshold: Face count above which ``"auto"`` rasterizes; ``None`` (default) uses
-                the map's ``big_data_threshold`` attribute (#250).
-            cmap: Colormap name.
-            name: The caller's own name for the layer, used as its id and its label; ``None``
-                (default) generates one from the kind, and a name already on the map is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
-                hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the
-                element while the figure went on calling it visible (#327).
-            **opts: Extra HoloViews style options applied to the element.
-
-        Returns:
-            The same map instance, so builder calls chain.
-
-        Raises:
-            TypeError: when ``data`` is a pyramids raster. ``trimesh`` takes a UGRID mesh or a point
-                collection, so it uses the raster-only guard (:meth:`_reject_raster`) — a mesh exposing
-                ``node_x``/``node_y`` rather than ``geometry`` passes, a raster is turned away naming the
-                builder and the raster entry points (#175).
-
-        Examples:
-            - Delaunay-triangulate scattered points; the nodes carry the value column:
-                ```python
-                >>> from pyramids.feature import FeatureCollection                # doctest: +SKIP
-                >>> from digitalearth.interactive import InteractiveMap           # doctest: +SKIP
-                >>> fc = FeatureCollection.read_file("tests/data/points.geojson")  # doctest: +SKIP
-                >>> m = InteractiveMap().trimesh(fc, value_column="fid")          # doctest: +SKIP
-                >>> len(m.layers[0].nodes) == len(fc)                             # doctest: +SKIP
-                True
-                >>> [d.name for d in m.layers[0].nodes.vdims]                     # doctest: +SKIP
-                ['fid']
-
-                ```
-            - A UGRID mesh brings its own connectivity, so nothing is triangulated locally — its
-              four nodes and two faces come through as they are:
-                ```python
-                >>> import numpy as np                                            # doctest: +SKIP
-                >>> from pyramids.netcdf.ugrid import Connectivity, Mesh2d        # doctest: +SKIP
-                >>> from digitalearth.interactive import InteractiveMap           # doctest: +SKIP
-                >>> mesh = Mesh2d(                                                # doctest: +SKIP
-                ...     node_x=np.array([0.0, 1.0, 0.5, 1.5]),
-                ...     node_y=np.array([0.0, 0.0, 1.0, 1.0]),
-                ...     face_node_connectivity=Connectivity(
-                ...         data=np.array([[0, 1, 2], [1, 3, 2]]),
-                ...         fill_value=-1,
-                ...         cf_role="face_node_connectivity",
-                ...         original_start_index=0,
-                ...     ),
-                ... )
-                >>> len(InteractiveMap().trimesh(mesh).layers[0].nodes)           # doctest: +SKIP
-                4
-
-                ```
-            - Lowering the cutoff routes the same mesh through Datashader instead, and the
-              density image is styled (and recorded) with the ``cmap`` that was asked for:
-                ```python
-                >>> from digitalearth.interactive import InteractiveMap           # doctest: +SKIP
-                >>> m = InteractiveMap()                                          # doctest: +SKIP
-                >>> m = m.trimesh(fc, big_data_threshold=1, cmap="magma")         # doctest: +SKIP
-                >>> m.layer_styles[0]["common"]["cmap"]                           # doctest: +SKIP
-                'magma'
-                >>> m.layer_styles[0]["common"]["colorbar"]                       # doctest: +SKIP
-                True
-
-                ```
-        """
-        self._reject_raster(data, "trimesh")
-        gv, _ = _require_holoviz()
-        threshold = self._resolve_big_data_threshold(
-            big_data_threshold, caller="InteractiveMap.trimesh()"
-        )
-        # The mesh is built here because the routing decision below is made on the face count, which only the
-        # built connectivity knows. The drawer would build the same one again from the same data, so the one
-        # built here is handed to it for the length of this call (review M8).
-        built = self._mesh_inputs(data, value_column)
-        nodes, simplices, _ = built
-        n_faces = len(simplices)
-        if rasterize is True or (rasterize == "auto" and n_faces > threshold):
-            from loguru import logger
-
-            if rasterize == "auto":
-                logger.info(
-                    f"trimesh: {n_faces:,} faces exceed big_data_threshold={threshold:,}"
-                    " — rasterizing the mesh to a density image"
-                )
-            trimesh = gv.TriMesh((simplices, nodes), crs=gv.util.process_crs(self.crs))
-            return self.rasterize(
-                trimesh, dynamic=True, cmap=cmap, name=name, visible=visible, **opts
-            )
-        self._built_mesh = (data, value_column, built)
-        try:
-            held: dict[str, Any] = {}
-            described_opts = describe_opts(held, opts)
-            return self.add_layer(
-                None,
-                name=name,
-                visible=visible,
-                kind="unstructured",
-                source=data,
-                held=held,
-                symbology=Symbology(
-                    props={
-                        "via": "trimesh",
-                        "value_column": value_column,
-                        "cmap": describe(held, "cmap", cmap, cmap_name(cmap)),
-                        "opts": described_opts,
-                    }
-                ),
-            )
-        finally:
-            # Released as soon as the layer is drawn: holding it would keep the mesh alive for as long as the
-            # map, and a later draw from the description must build its own.
-            self._built_mesh = None
-
-    def _mesh_inputs(self, data: Any, value_column: str | None) -> tuple:
-        """Return ``(nodes_points, simplices, vdims)`` for :meth:`trimesh`.
-
-        Args:
-            data: A UGRID-mesh object (``node_x``/``node_y``/``fan_triangles``) or a point
-                ``FeatureCollection``.
-            value_column: Node-value column for the FeatureCollection path.
-
-        Returns:
-            ``(gv.Points nodes, (n_faces, 3) simplices, vdims list)``.
-        """
-        import numpy as np
-
-        gv, _ = _require_holoviz()
-        crs = gv.util.process_crs(self.crs)
-        if all(hasattr(data, attr) for attr in ("node_x", "node_y", "fan_triangles")):
-            x = np.asarray(data.node_x)
-            y = np.asarray(data.node_y)
-            simplices = np.asarray(data.fan_triangles)
-            nodes = gv.Points((x, y), crs=crs)
-            return nodes, simplices, []
-        from matplotlib.tri import (
-            Triangulation,
-        )  # matplotlib, not a forbidden GIS engine
-
-        gdf = self._display_gdf(data, method="trimesh")
-        # The extraction and the non-finite drop are PointArrays' — and it keeps the value column in step
-        # with the points it removes, which this site was doing with a second application of the mask.
-        column = gdf[value_column].to_numpy() if value_column else None
-        # centroids=False preserves the error this site raised before: a Delaunay mesh over polygon
-        # centroids is exactly the caller whose maths is only meaningful on real points.
-        points, (column,) = PointArrays.from_features(gdf, centroids=False).finite(
-            column
-        )
-        x, y = points.x, points.y
-        simplices = Triangulation(x, y).triangles
-        if value_column:
-            z = column
-            nodes = gv.Points((x, y, z), vdims=[value_column], crs=crs)
-            return nodes, simplices, [value_column]
-        return gv.Points((x, y), crs=crs), simplices, []
 
     @_skips_off_limb
     def hexbin(

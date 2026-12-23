@@ -15,12 +15,14 @@ Alongside the fixed ``panels`` / ``tabs`` / ``swipe`` / ``grid`` / ``linked_view
 ``gridstack`` / ``accordion`` / ``card`` / ``modal`` functions give runtime-rearrangeable Panel layouts (#683).
 """
 
+from collections.abc import Callable
 from typing import Any
 
 from digitalearth.interactive.core.base import _require_holoviz
 
 __all__ = [
     "panels",
+    "share_clicks",
     "tabs",
     "swipe",
     "linked_views",
@@ -215,6 +217,51 @@ def linked_views(detail: Any, overview: Any, *, axes: str = "both") -> Any:
     overview_obj = _rendered(overview)
     RangeToolLink(overview_obj, detail_obj, axes=_LINK_AXES[axes])
     return detail_obj + overview_obj
+
+
+def share_clicks(*maps: Any, callback: Callable[[float, float], Any]) -> Any:
+    """Answer a click on any of several maps with one result, such as the values of each at that place.
+
+    Works across the maps, which is why it is not a method of one. It needs a live kernel or a served app.
+
+    Args:
+        *maps: Two or more `InteractiveMap`s in one CRS, each with a layer.
+        callback: Called with the `x` and `y` of the last click, in that CRS; it returns a HoloViews element.
+
+    Returns:
+        A `DynamicMap` of what the callback returned, to put beside the maps. It is called with the middle of nothing,
+        `None` and `None`, before the first click.
+
+    Raises:
+        ValueError: for fewer than two maps, maps in different CRSs, or a map without a layer.
+
+    Examples:
+        - The height in two years at the place clicked on either map:
+            ```python
+            >>> from digitalearth.interactive import share_clicks             # doctest: +SKIP
+            >>> both = share_clicks(before, after, callback=heights_at)       # doctest: +SKIP
+
+            ```
+    """
+    _, hv = _require_holoviz()
+    from holoviews.streams import Tap
+
+    from digitalearth.base.spec.bounds import same_crs
+
+    if len(maps) < 2:
+        raise ValueError("share_clicks() needs two maps or more")
+    for one in maps:
+        if not one.layers:
+            raise ValueError("share_clicks() needs a layer on every map to click on")
+        if not same_crs(one.crs, maps[0].crs):
+            raise ValueError(
+                f"share_clicks() needs maps in one CRS; got {maps[0].crs!r} and {one.crs!r}"
+            )
+    shared = Tap(x=None, y=None)
+    for one in maps:
+        tap = Tap(source=one.layers[-1], x=None, y=None)
+        tap.add_subscriber(lambda x, y: shared.event(x=x, y=y))
+    return hv.DynamicMap(lambda x, y: callback(x, y), streams=[shared])
 
 
 def grid(*maps: Any, cols: int = 2) -> Any:

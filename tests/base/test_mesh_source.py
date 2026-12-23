@@ -173,3 +173,69 @@ class TestMeshSource:
         floats = np.array([[0.0, 1.0, 2.0]])
         with pytest.raises(ValueError, match="integer node indices"):
             MeshSource(None, x, y, triangles=floats, location="node")
+
+
+class TestTheMeshIsPlaced:
+    """`to_crs` moves the nodes and keeps the values on their own triangles."""
+
+    def _mesh(self, x, location="face", values=(1.0, 2.0), crs=4326):
+        """Return two triangles over four nodes, the second one using the last node."""
+        return MeshSource(
+            DimensionInfo(np.array(values), "depth", "m"),
+            DimensionInfo(np.array(x, dtype=float), "x"),
+            DimensionInfo(np.array([0.0, 0.0, 1.0, 1.0]), "y"),
+            triangles=np.array([[0, 1, 2], [1, 3, 2]]),
+            location=location,
+            crs=crs,
+            metadata={"variable": "depth"},
+            units="m",
+        )
+
+    def test_the_nodes_move_and_the_rest_travels(self):
+        """The CRS, the name and the units come along."""
+        moved = self._mesh([0, 1, 0, 1]).to_crs(3857)
+        assert moved.x.values[1] == pytest.approx(111319.49, abs=0.01)
+        assert (moved.crs, moved.units, moved.z.units) == (3857, "m", "m")
+        assert moved.metadata("variable") == "depth"
+
+    @pytest.mark.parametrize("crs, target", [(None, 3857), (3857, "EPSG:3857")])
+    def test_a_mesh_already_there_is_handed_back(self, crs, target):
+        """So is one that declares no CRS, which nothing can move."""
+        mesh = self._mesh([0, 1, 0, 1], crs=crs)
+        assert mesh.to_crs(target) is mesh
+
+    @pytest.mark.parametrize(
+        "location, values, kept",
+        [("face", (1.0, 2.0), [1.0]), ("node", (1.0, 2.0, 3.0, 9.0), [1.0, 2.0, 3.0])],
+    )
+    def test_a_triangle_with_an_unplaced_node_goes(self, location, values, kept):
+        """With its node and its value, and the nodes left are renumbered."""
+        moved = self._mesh([0, 1, 0, np.inf], location, values).to_crs(3857)
+        assert moved.triangles.tolist() == [[0, 1, 2]]
+        assert moved.z.values.tolist() == kept
+        assert np.isfinite(moved.x.values).all()
+
+    def test_a_mesh_placed_nowhere_says_so(self):
+        """The error every tier reads as a layer to skip."""
+        from digitalearth.base.crs import OffLimbError
+
+        mesh = self._mesh([np.inf] * 4)
+        with pytest.raises(OffLimbError, match="none of the mesh"):
+            mesh.to_crs(3857)
+
+    def test_a_geometry_alone_is_moved_too(self):
+        """Values are optional."""
+        x, y = _axes(3)
+        mesh = MeshSource(
+            None, x, y, triangles=np.array([[0, 1, 2]]), location="node", crs=4326
+        )
+        assert mesh.to_crs(3857).z is None
+        assert mesh.triangle_values is None
+
+    def test_an_empty_mesh_has_no_triangle_values(self):
+        """Whatever sits on its nodes."""
+        x, y = _axes(3)
+        z = DimensionInfo(np.arange(3.0), "z")
+        mesh = MeshSource(z, x, y, triangles=np.array([]), location="node", crs=4326)
+        assert mesh.triangle_values.size == 0
+        assert mesh.to_crs(3857) is mesh

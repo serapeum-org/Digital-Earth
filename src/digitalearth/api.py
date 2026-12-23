@@ -1862,14 +1862,13 @@ def _quickmap_interactive(
     data = _drop_undrawable_geometries(data)
     family = _input_kind(data, "quickplot")
     if family == "mesh":
-        # The `trimesh` builder (and the tier's declared `mesh` kind) already existed; this routes a
-        # MeshDataset to it, unwrapped to its `Mesh2d`, closing #544.
+        # Handed over whole, not unwrapped to its `Mesh2d` (#544): the values and the CRS are on the wrapper.
         if kind not in ("auto", "trimesh"):
             raise ValueError(
                 f"kind={kind!r} is not a renderer for a mesh on backend='interactive'; it draws a mesh "
                 f"with 'trimesh', which shades each face"
             )
-        scene.trimesh(_mesh_of(data), **kwargs)
+        scene.trimesh(data, **kwargs)
     elif family == "raster":
         _draw_interactive_raster(scene, data, kind, kwargs)
     elif family == "polygons":

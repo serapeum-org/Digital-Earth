@@ -522,11 +522,16 @@ class TestConstructionDefaults:
             The MRO must contain every mixin the architecture promises, so later DI tasks
             can land methods on them without touching the composition.
         """
+        from digitalearth.interactive.app.annotations import AnnotationMixin
+        from digitalearth.interactive.app.companion import CompanionMixin
         from digitalearth.interactive.app.dashboard import DashboardMixin
         from digitalearth.interactive.app.interaction import InteractionMixin
         from digitalearth.interactive.app.live import LiveMixin
+        from digitalearth.interactive.app.selection import SelectionMixin
         from digitalearth.interactive.builders.bigdata import BigDataMixin
+        from digitalearth.interactive.builders.mesh import MeshMixin
         from digitalearth.interactive.builders.raster import RasterMixin
+        from digitalearth.interactive.builders.tracks import TrackMixin
         from digitalearth.interactive.builders.vector import VectorMixin
         from digitalearth.interactive.core.base import InteractiveMapBase
         from digitalearth.interactive.decoration.decoration import DecorationMixin
@@ -540,11 +545,16 @@ class TestConstructionDefaults:
             InteractiveMapBase,
             RasterMixin,
             VectorMixin,
+            MeshMixin,
+            TrackMixin,
             BigDataMixin,
             TemporalMixin,
             DecorationMixin,
             LegendMixin,
             InteractionMixin,
+            SelectionMixin,
+            AnnotationMixin,
+            CompanionMixin,
             LiveMixin,
             ProjectionMixin,
             AnimationMixin,

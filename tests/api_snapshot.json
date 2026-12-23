@@ -85,12 +85,10 @@
         "attribution",
         "domain",
         "export_vector",
-        "fullscreen",
         "height",
         "measure",
         "navigation",
-        "north_arrow",
-        "scale_bar"
+        "north_arrow"
       ],
       "backend": "interactive",
       "channels": [
@@ -102,7 +100,8 @@
         "width"
       ],
       "data_driven": [
-        "color"
+        "color",
+        "size"
       ],
       "features": [
         "animation",
@@ -111,9 +110,12 @@
         "display_crs",
         "export_html",
         "export_image",
+        "fullscreen",
+        "geocoder",
         "layer_switcher",
         "legend",
         "raster_renderer",
+        "scale_bar",
         "time_slider"
       ],
       "kinds": [
