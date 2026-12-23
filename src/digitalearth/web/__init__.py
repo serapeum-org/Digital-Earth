@@ -37,6 +37,7 @@ from digitalearth.web.builders.raster import TileRoute
 from digitalearth.web.builders.vector import ContourInterval, VectorTileSource
 from digitalearth.web.decoration.details import DetailField, FeatureDetails
 from digitalearth.web.doctor import WidgetStackReport, doctor
+from digitalearth.web.layout import MapLayout, panels, swipe
 from digitalearth.web.map import WebMap
 from digitalearth.web.output.export import (
     measure_html,
@@ -52,10 +53,13 @@ __all__ = [
     "ContourInterval",
     "DetailField",
     "FeatureDetails",
+    "MapLayout",
     "TileRoute",
     "VectorTileSource",
     "doctor",
     "WidgetStackReport",
+    "panels",
+    "swipe",
     "swipe_html",
     "save_swipe",
     "minimap_html",

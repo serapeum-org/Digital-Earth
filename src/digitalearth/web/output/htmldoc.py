@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import html
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -75,6 +75,7 @@ RUNTIME_SCRIPTS = (
     "de_filters.js",
     "de_select.js",
     "de_layers.js",
+    "de_layout.js",
 )
 
 _SRCJS = Path(__file__).parent / "srcjs"
@@ -196,6 +197,51 @@ class HtmlDocument:
             body_html=body,
             bootstrap_js=bootstrap,
             feature_js=True,
+        )
+
+    @classmethod
+    def side_by_side(
+        cls,
+        states: Sequence[dict],
+        animations: Sequence[Mapping[str, Any] | None],
+        *,
+        cols: int,
+        height: int = 600,
+        group: str | None = None,
+    ) -> HtmlDocument:
+        """Build the document for maps laid out in a grid.
+
+        Args:
+            states: Each map's ``to_dict()`` state, in reading order.
+            animations: What each map plays by itself, or ``None``.
+            cols: How many maps are in a row.
+            height: The height of each map in CSS pixels.
+            group: The name under which the maps' cameras are linked; ``None`` lets each move on its own.
+
+        Returns:
+            The :class:`HtmlDocument` for the page.
+        """
+        panels = tuple(
+            MapPanel(f"de-map-{index}", state) for index, state in enumerate(states)
+        )
+        boxes = "".join(
+            f'<div class="de-panel" style="height:{int(height)}px">'
+            f'<div id="{panel.container_id}" style="width:100%;height:100%"></div></div>'
+            for panel in panels
+        )
+        link = f"window.DE.calls.linkCamera(m,{json.dumps(group)});" if group else ""
+        # One after another: a map that joins the group takes the camera of the first.
+        builds = "".join(
+            f'window.DE.buildMap("{panel.container_id}",{_embed_json(panel.data)},function(m){{'
+            f"{link}window.DE.startAnimation(m,{_embed_json(animation)});}});"
+            for panel, animation in zip(panels, animations)
+        )
+        columns = f"grid-template-columns:repeat({int(cols)},minmax(0,1fr))"
+        return cls(
+            panels=panels,
+            body_html=f'<div class="de-panels" style="{columns}">{boxes}</div>',
+            bootstrap_js=builds,
+            feature_js=False,
         )
 
     @classmethod

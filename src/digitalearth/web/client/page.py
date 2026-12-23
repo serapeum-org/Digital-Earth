@@ -19,7 +19,9 @@ OWN_CALLS = frozenset(
         "addFilterControl",
         "addLayerPanel",
         "highlightLayer",
+        "linkCamera",
         "selectLayer",
+        "swipeOver",
     }
 )
 

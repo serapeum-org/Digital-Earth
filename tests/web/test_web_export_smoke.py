@@ -949,3 +949,84 @@ class TestTheViewersControls:
         assert (circles, off, deck_on) == (0.45, ["none", "none"], False)
         assert 0 < dots <= 0.5
         assert [label.strip() for label in labels] == ["obs", "deck"]
+
+
+class TestSeveralMaps:
+    """Maps that move together, on a page and in a notebook."""
+
+    BLANK = {"version": 8, "sources": {}, "layers": []}
+
+    #: Wait until both maps are drawn; `look()` says where a map looks.
+    READY = """
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      const until = async (ready) => { for (let i = 0; i < 100 && !ready(); i++) await pause(50); };
+      const look = (map) => [Math.round(map.getCenter().lng), Math.round(map.getCenter().lat), map.getZoom()];
+    """
+
+    def _map(self, **options):
+        """Return a map without a basemap."""
+        return WebMap(style=self.BLANK, **options)
+
+    def test_panels_on_a_page_move_together(self, tmp_path):
+        """They open where the first does, and it does not matter which one is moved."""
+        from digitalearth.web import panels
+
+        places = [(5, 52), (0, 0), (9, 9)]
+        maps = [self._map(center=place, zoom=4) for place in places]
+        page = panels(*maps, cols=2).save(tmp_path / "m.html")
+        page_errors, _, seen = _render_and_probe(
+            page.as_uri(),
+            f"""async () => {{ {self.READY}
+              await until(() => DE.groups && [...DE.groups.values()][0]?.maps.length === 3);
+              const maps = Object.values(DE.maps);
+              const opened = maps.map(look);
+              maps[2].jumpTo({{ center: [20, 10], zoom: 6 }});
+              const tops = [...document.querySelectorAll(".de-panel")].map((e) => e.getBoundingClientRect().top);
+              return [opened, maps.map(look), new Set(tops).size];
+            }}""",
+            settle_ms=0,
+        )
+        assert page_errors == []
+        assert seen == [[[5, 52, 4]] * 3, [[20, 10, 6]] * 3, 2]
+
+    def test_a_swipe_in_a_notebook(self, tmp_path):
+        """Each map is a widget, and both lie in one cell. Each half of it belongs to one map."""
+        from digitalearth.web import swipe
+
+        layout = swipe(self._map(center=(5, 52), zoom=4), self._map())
+        layout.render()
+        cells, scripts = "", ""
+        for index, web_map in enumerate(layout.maps):
+            # What `render()` told the widget, on the page a notebook makes of it.
+            web_map.render = lambda shown=web_map._widget: shown
+            page = _notebook_page(web_map).replace('id="cell"', f'id="cell{index}"')
+            page = page.replace(
+                'getElementById("cell")', f'getElementById("cell{index}")'
+            )
+            style, script = page.split("<style>", 1)[1].split("</style>", 1)
+            cells += f'<div id="cell{index}" style="grid-area: 1 / 1 / 2 / 2"></div>'
+            scripts += script.replace("</body></html>", "")
+        path = tmp_path / "nb.html"
+        path.write_text(
+            f'<!DOCTYPE html><html><body><style>{style}</style><div style="display: grid">{cells}</div>{scripts}'
+            "</body></html>",
+            encoding="utf-8",
+        )
+        page_errors, _, seen = _render_and_probe(
+            path.as_uri(),
+            f"""async () => {{ {self.READY}
+              await until(() => DE.groups && [...DE.groups.values()][0]?.maps.length === 2);
+              await until(() => document.querySelector(".de-swipe-divider"));
+              const maps = [...DE.groups.values()][0].maps;
+              const edge = document.querySelector("#cell0").getBoundingClientRect();
+              const over = (share) => {{
+                const hit = document.elementFromPoint(edge.left + edge.width * share, edge.top + 200);
+                return hit.closest("[id^=cell]").id;
+              }};
+              return [maps.map(look), over(0.25), over(0.75), !!document.querySelector(".de-live-problem")];
+            }}""",
+            settle_ms=0,
+        )
+        assert page_errors == []
+        assert seen[0][0] == seen[0][1]
+        assert seen[1:] == ["cell0", "cell1", False]

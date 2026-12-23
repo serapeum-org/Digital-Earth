@@ -209,3 +209,13 @@
 .de-layer-members {
   padding-left: 14px;
 }
+
+/* Maps side by side. */
+.de-panels {
+  display: grid;
+  gap: 8px;
+}
+.de-panel {
+  position: relative;
+  min-width: 0;
+}
