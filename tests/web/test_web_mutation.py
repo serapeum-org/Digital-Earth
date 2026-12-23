@@ -49,10 +49,16 @@ def _as_given(form, table, path):
     return str(path)
 
 
+def _calls(web_map, name):
+    """Return the arguments of every recorded call of one name."""
+    return [
+        args for method, args in web_map.render().to_dict()["calls"] if method == name
+    ]
+
+
 def _source(web_map):
     """Return the first source the page is given."""
-    calls = web_map.render().to_dict()["calls"]
-    return next(args[1] for name, args in calls if name == "addSource")
+    return _calls(web_map, "addSource")[0][1]
 
 
 def _drawn(web_map):
@@ -238,13 +244,19 @@ class TestSetData:
         (feature,) = _source(web_map)["data"]["features"]
         assert feature["properties"]["de:click:0"] == "class c"
 
-    def test_refused_data_leaves_the_layer_as_it_was(self, tmp_path, points):
-        """Drawn, and named in the figure."""
+    @pytest.mark.parametrize(
+        ("refused", "error"),
+        [("missing.geojson", FileNotFoundError), ("raster", TypeError)],
+    )
+    def test_refused_data_leaves_the_layer_as_it_was(
+        self, tmp_path, points, refused, error
+    ):
+        """Drawn, and named in the figure, whether the data is unreadable or of the wrong kind."""
         web_map = WebMap().points(points, name="obs")
         held = web_map.figure_spec.sources["obs"]
-        missing = str(tmp_path / "missing.geojson")
-        with pytest.raises(FileNotFoundError):
-            web_map.set_data("obs", missing)
+        data = _raster(3) if refused == "raster" else str(tmp_path / refused)
+        with pytest.raises(error):
+            web_map.set_data("obs", data)
         assert _drawn(web_map) == [[4.9, 52.4], [5.0, 52.5]]
         assert web_map.figure_spec.sources["obs"] == held
 
@@ -256,6 +268,22 @@ class TestSetData:
         taken = web_map.figure_spec
         web_map.set_data("obs", moved)
         assert _drawn(WebMap.from_figure(taken)) == [[4.9, 52.4], [5.0, 52.5]]
+
+    def test_the_colours_stay_those_of_the_first_data(self, points, moved):
+        """Two results can then be read off one key."""
+        web_map = WebMap().points(points.assign(v=[1.0, 2.0]), name="obs", column="v")
+        before = _calls(web_map, "addLayer")
+        web_map.set_data("obs", moved.assign(v=[90.0]))
+        assert _calls(web_map, "addLayer") == before
+
+    @pytest.mark.parametrize("chosen", [None, [4.0, 52.0, 5.0, 53.0]])
+    def test_the_view_takes_in_both_unless_it_is_fixed(self, points, moved, chosen):
+        """The new data is on screen without losing sight of the old."""
+        web_map = WebMap().points(points, name="obs")
+        if chosen:
+            web_map.set_bounds(chosen)
+        ((bounds, *_),) = _calls(web_map.set_data("obs", moved), "fitBounds")
+        assert list(bounds) == (chosen or [4.9, 52.4, 6.0, 53.0])
 
     def test_closing_the_map_lets_every_table_go(self, points, moved):
         """Not only the one it drew last."""
