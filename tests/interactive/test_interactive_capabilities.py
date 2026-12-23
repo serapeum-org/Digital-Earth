@@ -20,7 +20,9 @@ import pytest
 from digitalearth.base.capabilities import Capabilities
 from digitalearth.base.sources import get_source
 
-pytest.importorskip("holoviews")
+hv = pytest.importorskip("holoviews")
+
+from bokeh import models  # noqa: E402
 
 from digitalearth.interactive import InteractiveMap  # noqa: E402
 from digitalearth.interactive.capabilities import CAPABILITIES  # noqa: E402
@@ -54,6 +56,23 @@ class TestTheDeclaration:
     def test_the_channel_holoviews_cannot_express_says_so(self):
         """`height` has no HoloViews option at all, and the declaration gives that as the reason."""
         assert "z-height" in CAPABILITIES.reason("height"), CAPABILITIES.absent
+
+    @pytest.mark.parametrize(
+        "feature, option, drawn",
+        [
+            ("scale_bar", {"scalebar": True}, "ScaleBar"),
+            ("fullscreen", {"tools": ["fullscreen"]}, "FullscreenTool"),
+        ],
+    )
+    def test_a_reason_names_the_layer_option_that_does_draw_it(
+        self, feature, option, drawn
+    ):
+        """Neither has a method here, but Bokeh has both, and the reason says how to reach it."""
+        m = InteractiveMap().field(_dem(), **option)
+        assert hv.render(m.render()).select({"type": getattr(models, drawn)})
+        name, value = next(iter(option.items()))
+        spelled = f"{name}={value}".replace("'", '"')
+        assert spelled in CAPABILITIES.reason(feature), CAPABILITIES.reason(feature)
 
     def test_a_text_layer_is_drawn_even_though_the_text_channel_does_not_fold(self):
         """One name cannot be both claimed and disclaimed: the kind is declared, the channel is not.
