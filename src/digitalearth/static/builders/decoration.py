@@ -3998,18 +3998,23 @@ class DecorationMixin(_MixinBase):
         return self
 
     def north_arrow(
-        self, rotation: float = 0.0, *, anchor: str | None = None, **spec: Any
+        self, rotation: float | None = None, *, anchor: str | None = None, **spec: Any
     ) -> Self:
         """Draw a north arrow, recorded as panel furniture so it survives a figure round trip.
 
         A thin wrapper over cleopatra's ``add_north_arrow``. ``rotation`` is the grid convergence in degrees
-        (clockwise from up) — cleopatra owns no CRS and never derives it, so a map whose north is not up passes
-        the convergence here. Like :meth:`scale_bar` the arrow is **frame furniture**: reached through
+        (clockwise from up) — cleopatra owns no CRS and never derives it, so a map whose north is not up needs
+        the convergence. ``rotation=None`` (the default) computes it automatically as the **true-north**
+        convergence of the display CRS at the frame centre (PAR-F1), via
+        :func:`~digitalearth.static.view.projections.true_north_rotation`; pass an explicit ``rotation`` to
+        override it (``0`` keeps the arrow straight up). The resolved number is what travels, so a stored
+        figure redraws the same arrow. Like :meth:`scale_bar` the arrow is **frame furniture**: reached through
         :meth:`~digitalearth.static.core.scene.Scene.furniture_artist`, recorded on the panel, and best drawn
         after the data layers.
 
         Args:
-            rotation: Degrees clockwise from up to rotate the arrow. Defaults to ``0``.
+            rotation: Degrees clockwise from up to rotate the arrow. ``None`` (default) auto-computes the
+                true-north convergence from the display CRS at the frame centre; a number overrides it.
             anchor: The corner the arrow sits in, one of
                 :data:`~digitalearth.base.registry.FURNITURE_ANCHORS`. It both records the corner on the panel
                 **and** positions the drawn arrow: when given without a ``location`` in ``**spec`` it derives
@@ -4045,6 +4050,8 @@ class DecorationMixin(_MixinBase):
 
                 ```
         """
+        if rotation is None:
+            rotation = self._auto_true_north()
         spec, resolved_anchor = _furniture_placement("north_arrow", anchor, spec)
         item = Furniture(
             "north_arrow",
@@ -4053,6 +4060,20 @@ class DecorationMixin(_MixinBase):
         )
         self._record_furniture(item, draw_furniture(self.ax, item))
         return self
+
+    def _auto_true_north(self) -> float:
+        """The display CRS's grid convergence at the frame centre, degrees clockwise from up (PAR-F1).
+
+        Reads the current axes extent for the frame centre and asks
+        :func:`~digitalearth.static.view.projections.true_north_rotation` for the convergence there. Returns
+        ``0.0`` when there is no display CRS to convey a convergence (``self.crs is None``) or the centre is
+        off the projection's domain — a straight-up arrow, the old default.
+        """
+        if self.crs is None:
+            return 0.0
+        x0, x1 = self.ax.get_xlim()
+        y0, y1 = self.ax.get_ylim()
+        return projections.true_north_rotation(self.crs, (x0 + x1) / 2.0, (y0 + y1) / 2.0)
 
     def _describe_basemap(
         self,

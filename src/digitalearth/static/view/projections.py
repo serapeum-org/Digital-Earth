@@ -41,6 +41,7 @@ __all__ = [
     "lambert_conformal",
     "sinusoidal",
     "equal_earth",
+    "true_north_rotation",
 ]
 
 #: Nominal geostationary satellite height above the ellipsoid, metres (≈ the GOES/Meteosat orbit).
@@ -207,6 +208,62 @@ def get(name: str, **kwargs) -> Any:
     if key not in PROJECTIONS:
         raise KeyError(f"unknown projection {name!r}; known: {sorted(PROJECTIONS)}")
     return PROJECTIONS[key](**kwargs)
+
+
+# ---------------------------------------------------------------- grid convergence (true north)
+
+
+def true_north_rotation(crs: Any, cx: float, cy: float, *, step_deg: float = 0.1) -> float:
+    """Grid convergence at ``(cx, cy)`` — degrees clockwise from grid-up to **true** north (PAR-F1).
+
+    A north arrow points to grid north (straight up) unless told otherwise, but on most projections grid
+    north and true north diverge away from the central meridian — the *grid convergence*. This computes it at
+    a projected point so a north arrow can be rotated to true north automatically: the point is converted to
+    lon/lat, a short meridian step is taken either side of it (a central difference, so the projection's
+    curvature cancels), both ends are reprojected, and the angle of that north-pointing segment from vertical
+    is the convergence. cleopatra owns no CRS, so this lives here and the value is passed to its north arrow.
+
+    Args:
+        crs: The display CRS the point is in (EPSG int or proj string) — anything pyramids reprojects.
+        cx: The point's x coordinate in ``crs`` (typically the frame centre).
+        cy: The point's y coordinate in ``crs``.
+        step_deg: Half the meridian step, degrees; the default is ample and robust away from the poles.
+
+    Returns:
+        The convergence in degrees clockwise from up, rounded to 0.01°, so a conformal cylindrical CRS whose
+        meridians are exactly vertical (Web Mercator) reads ``0.0`` rather than float noise. ``0.0`` when the
+        point or its reprojection is non-finite (off the projection's domain).
+
+    Examples:
+        - Web Mercator's meridians are vertical, so the convergence is zero everywhere:
+            ```python
+            >>> from digitalearth.static.view.projections import true_north_rotation
+            >>> true_north_rotation(3857, 1.0e6, 6.0e6)
+            0.0
+
+            ```
+        - A Lambert conformal conic off its central meridian has a real, non-zero convergence:
+            ```python
+            >>> from digitalearth.static.view.projections import lambert_conformal, true_north_rotation
+            >>> crs = lambert_conformal(lat_1=33, lat_2=45, lon_0=-100)
+            >>> abs(true_north_rotation(crs, -8.0e5, 5.0e6)) > 1.0
+            True
+
+            ```
+    """
+    lon, lat = reproject_coordinates([cx], [cy], from_crs=crs, to_crs=4326)
+    lon0, lat0 = float(lon[0]), float(lat[0])
+    if not (np.isfinite(lon0) and np.isfinite(lat0)):
+        return 0.0
+    north = min(lat0 + step_deg, 90.0 - 1e-6)
+    south = max(lat0 - step_deg, -90.0 + 1e-6)
+    (nx, sx), (ny, sy) = reproject_coordinates(
+        [lon0, lon0], [north, south], from_crs=4326, to_crs=crs
+    )
+    dx, dy = float(nx) - float(sx), float(ny) - float(sy)
+    if not (np.isfinite(dx) and np.isfinite(dy)) or (dx == 0.0 and dy == 0.0):
+        return 0.0
+    return round(float(np.degrees(np.arctan2(dx, dy))), 2) + 0.0
 
 
 # ---------------------------------------------------------------- geometry helpers
