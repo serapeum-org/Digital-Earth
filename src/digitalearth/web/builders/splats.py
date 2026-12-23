@@ -30,12 +30,16 @@ class PageLayer:
         method: The call that adds it.
         options: What the call is given after the id.
         layout: Whether the layer is shown, where a MapLibre layer says it.
+        paint: Nothing: the script has the colours.
+        type: What MapLibre calls a layer it does not draw itself.
     """
 
     id: str
     method: str
     options: dict[str, Any]
     layout: dict[str, Any] | None = None
+    paint: dict[str, Any] | None = None
+    type: str = "custom"
 
     def __call__(self, widget: Any) -> None:
         """Add the layer to a widget.
