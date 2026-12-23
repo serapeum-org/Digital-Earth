@@ -57,6 +57,18 @@ class TestLocate:
         assert m.locate("Paris, France") is m
         m.close()
 
+    def test_reprojects_to_a_conic_crs(self, no_network):
+        """On a conic CRS the box is reprojected via all four corners (not just two)."""
+        crs = "+proj=lcc +lat_1=44 +lat_2=49 +lat_0=46 +lon_0=3 +datum=WGS84 +units=m +no_defs"
+        m = Map(crs=crs)
+        m.locate("Paris, France", margin=0.0)
+        west, east = m.ax.get_xlim()
+        south, north = m.ax.get_ylim()
+        # a sane projected frame near the LCC origin: metre-scale, west<east, south<north
+        assert west < east and south < north, (west, east, south, north)
+        assert abs(west) < 5.0e6 and abs(east) < 5.0e6, (west, east)
+        m.close()
+
     def test_basemap_true_adds_a_layer(self, no_network, monkeypatch):
         """basemap=True adds a basemap layer (basemap drawing itself stubbed to avoid fetching tiles)."""
         added = []

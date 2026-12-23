@@ -26,6 +26,12 @@ class TestAxisScale:
         axis_scale(ax, yscale="symlog")
         assert ax.get_yscale() == "symlog", ax.get_yscale()
 
+    def test_logit_scale(self):
+        """A logit scale (values in (0, 1)) is accepted and applied."""
+        ax = line([0, 1, 2], [0.1, 0.5, 0.9])
+        axis_scale(ax, yscale="logit")
+        assert ax.get_yscale() == "logit", ax.get_yscale()
+
     def test_xincrease_false_flips_x(self):
         """xincrease=False inverts the x axis (descending left-to-right)."""
         ax = line([0, 1, 2], [0, 1, 2])

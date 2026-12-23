@@ -46,6 +46,17 @@ class TestSetBoundary:
         assert any(isinstance(p, PathPatch) for p in m.ax.patches)
         m.close()
 
+    def test_explicit_center_is_used(self):
+        """An explicit center= places the circle there instead of the frame midpoint."""
+        m = _framed_polar()
+        m.set_boundary(radius=1.0e6, center=(5.0e5, -5.0e5))
+        ring, _ = m._custom_boundary
+        # bbox midpoint of the sampled circle is its centre to within the sampling resolution (~r/n).
+        cx = (ring[:, 0].min() + ring[:, 0].max()) / 2.0
+        cy = (ring[:, 1].min() + ring[:, 1].max()) / 2.0
+        assert abs(cx - 5.0e5) < 1.0e3 and abs(cy + 5.0e5) < 1.0e3, (cx, cy)
+        m.close()
+
     def test_globe_refused(self):
         """A globe map already clips to its limb, so set_boundary is refused."""
         m = Map(
