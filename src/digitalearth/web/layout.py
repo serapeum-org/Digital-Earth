@@ -78,7 +78,9 @@ class MapLayout:
         Returns:
             The calls, each with its arguments.
         """
-        calls: list[tuple] = [("linkCamera", self._group)] if self.link else []
+        calls: list[tuple] = (
+            [("linkCamera", self._group, index == 0)] if self.link else []
+        )
         if self.cols is None and index == 1:
             calls.append(("swipeOver",))
         return calls
@@ -150,12 +152,18 @@ class MapLayout:
         states = [
             each._build_map_widget(base_dir=base_dir).to_dict() for each in self.maps
         ]
+        animations = [each._animation_spec() for each in self.maps]
+        touring = [held for held in animations if held and held.get("camera")]
+        if self.link:
+            # Linked cameras are one camera: a second tour would pull it away from the first, over and over.
+            for held in touring[1:]:
+                held["camera"] = None
         if self.cols is None:
-            document = HtmlDocument.swipe(*states, height=height)
+            document = HtmlDocument.swipe(*states, height=height, animations=animations)
         else:
             document = HtmlDocument.side_by_side(
                 states,
-                [each._animation_spec() for each in self.maps],
+                animations,
                 cols=self.cols,
                 height=height,
                 group=self._group if self.link else None,
@@ -233,8 +241,7 @@ def panels(*maps: Any, cols: int | None = None, link: bool = True) -> MapLayout:
 def swipe(before: Any, after: Any) -> MapLayout:
     """Lay one map over another, with a divider to drag between them.
 
-    For two states of one place: before and after an event, two dates, two basemaps. A saved page does not play the
-    `trips()` or the `tour()` of a map laid out this way.
+    For two states of one place: before and after an event, two dates, two basemaps.
 
     Args:
         before: The map to the left of the divider.

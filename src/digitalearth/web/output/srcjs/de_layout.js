@@ -23,12 +23,15 @@
   const copyCamera = (from, to) =>
     to.jumpTo({ center: from.getCenter(), zoom: from.getZoom(), bearing: from.getBearing(), pitch: from.getPitch() });
 
-  // A map that joins looks where the group looks, and from then on a move of one is a move of all. `moving` stops the
-  // followers' own moves from coming back. MapLibre tells of a move inside `jumpTo`, before it returns, so it is still
-  // set when they do.
-  function linkCamera(map, name) {
+  // The first map of a layout leads: the others open where it does, whichever of them is loaded first. From then on a
+  // move of one is a move of all. `moving` stops the followers' own moves from coming back. MapLibre tells of a move
+  // inside `jumpTo`, before it returns, so it is still set when they do.
+  function linkCamera(map, name, leads) {
     const group = join(map, name);
-    if (group.maps.length > 1) copyCamera(group.maps[0], map);
+    if (leads) {
+      group.leader = map;
+      for (const other of group.maps) if (other !== map) copyCamera(map, other);
+    } else if (group.leader) copyCamera(group.leader, map);
     map.on("move", () => {
       if (group.moving) return;
       group.moving = true;

@@ -22,9 +22,10 @@ pytest.importorskip("maplibre", reason="the web tier needs the web environment")
 from pyramids.dataset import Dataset, GeoReference
 from pyramids.dataset.cog import Tiling
 
-from digitalearth.web import TileRoute, WebMap
+from digitalearth.web import TileRoute, WebMap, panels
 from digitalearth.web.builders.raster import _coloured_png, _composed_rgb
 from digitalearth.web.output import htmldoc
+from digitalearth.web.render.paint import cog_colors
 
 DEM = "examples/data/real_dem_mont_blanc.tif"
 
@@ -81,7 +82,10 @@ def server(tmp_path_factory):
     ramp = np.arange(64 * 64, dtype="uint8").reshape(64, 64)
     picture = np.stack([ramp, ramp.T, np.full_like(ramp, 90)])
     for name, values in {"photo": picture, "bands": picture.astype("float32")}.items():
-        _raster(values).cog.to_cog(folder / f"{name}.tif", tiling=mercator)
+        raster = _raster(values)
+        if name == "photo":
+            raster.bands.band_color = {0: "red", 1: "green", 2: "blue"}
+        raster.cog.to_cog(folder / f"{name}.tif", tiling=mercator)
     handler = functools.partial(_Ranges, directory=str(folder))
     running = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=running.serve_forever, daemon=True).start()
@@ -162,6 +166,15 @@ class TestTheWrittenFile:
         assert np.abs(painted[:, :3] - expected).max() <= 1, (painted, expected)
         assert set(painted[:, 3]) == {255}
 
+    def test_a_band_of_one_value_is_painted_as_the_inline_route_does(self):
+        """Its limits are the same number, which is no range to divide by."""
+        from PIL import Image
+
+        colors = cog_colors({"cmap": "terrain", "vmin": 5, "vmax": 5, "band": 1})
+        inline = _coloured_png(np.array([[5.0]]), "terrain", vmin=5, vmax=5)
+        expected = np.asarray(Image.open(io.BytesIO(inline)))[0].tolist()
+        assert _painted(colors, [[5.0]]) == expected
+
     def test_a_missing_value_is_transparent(self):
         """A 32-bit band holds the missing value rounded, and the file names it as text."""
         colors = {"bands": [1], "ranges": [[0, 1]], "table": [[9, 9, 9, 255]] * 4}
@@ -184,7 +197,8 @@ class TestCog:
         encoding = m.get_layer(m.layer_ids[-1]).symbology.encodings["color"]
         assert tuple(encoding.scale.as_limits()) == (300.0, 4800.0)
         west, south, east, north = source["bounds"]
-        assert west < 6.86 < east and south < 45.83 < north
+        assert west < 6.86 < east
+        assert south < 45.83 < north
 
     def test_the_limits_are_measured_when_none_are_given(self, server):
         """From an overview, not from the whole file."""
@@ -215,9 +229,14 @@ class TestCog:
             ("photo.tif", {"bands": 9}, "band 9: the file has"),
             ("photo.tif", {"bands": (1, 2)}, "one band, or three"),
             ("photo.tif", {"bands": True}, "one band, or three"),
+            ("photo.tif", {"bands": ()}, "one band, or three"),
+            ("photo.tif", {"bands": 0}, "band 0: the file has"),
+            ("photo.tif", {"bands": (1, 2, 9)}, "band 9: the file has"),
             ("photo.tif", {"cmap": "gray"}, "single band"),
             ("dem.tif", {"rescale": (5, 5)}, "lower first"),
             ("dem.tif", {"rescale": 5}, "lower first"),
+            ("dem.tif", {"rescale": (0, float("inf"))}, "two finite numbers"),
+            ("dem.tif", {"rescale": (float("nan"), 1)}, "two finite numbers"),
         ],
     )
     def test_what_the_page_cannot_draw_is_refused(self, server, file, options, message):
@@ -256,6 +275,26 @@ class TestThePage:
         assert f"cog://{server}/dem.tif" in text
         assert htmldoc._COG_JS not in WebMap().to_html()
 
+    def test_a_layout_with_a_file_in_one_map_loads_the_reader(self, tmp_path):
+        """Whichever of its maps it is in."""
+        route = TileRoute("cog", tmp_path / "d.tif")
+        with_file = WebMap().field(Dataset.read_file(DEM), tiles=route)
+        text = panels(WebMap(), with_file).save(tmp_path / "m.html").read_text("utf-8")
+        assert text.count(f'src="{htmldoc._COG_JS}"') == 1
+        assert '"cog://d.tif"' in text
+
+    def test_a_signed_address_keeps_its_signature(self):
+        """Also when the file is drawn a second time, under another spelling of its address."""
+        address = "https://data.example.org/a/d.tif?sig=a%2Fb"
+        source = json.dumps({"type": "raster", "url": f"cog://{address}"})
+        drawn = _run(
+            f"for (const id of ['a', 'b']) DE.calls.addSource(map, id, {source});"
+        )
+        assert [each["url"] for each in drawn] == [
+            f"cog://{address}",
+            "cog://https://data.example.org/./a/d.tif?sig=a%2Fb",
+        ]
+
     def test_a_file_drawn_twice_keeps_both_ways_of_colouring(self):
         """The library holds one per address, so the second gets another spelling of the same address."""
         source = {
@@ -286,6 +325,18 @@ class TestThePage:
         box, message = logged[1]
         assert box == "box"
         assert message.startswith("dem.tif: Request failed."), message
+
+    def test_a_page_opened_from_disk_names_the_file_it_cannot_read(self):
+        """The browser gives no reason there, and the address has no server in it."""
+        source, (_, message) = _run(
+            "globalThis.location = { href: 'file:///C:/maps/m.html' };"
+            "DE.showProblem = (box, error) => log.push([box, error.message]);"
+            "DE.calls.addSource(map, 'a', { type: 'raster', url: 'cog://dem.tif' });"
+            "heard.error({ sourceId: 'a' });"
+        )
+        assert source["url"] == "cog://file:///C:/maps/dem.tif"
+        assert message.startswith("dem.tif: it could not be read."), message
+        assert "web server" in message
 
     def test_packed_colours_are_not_stretched_as_if_they_were_red_green_and_blue(self):
         """A JPEG file stores brightness and two colour differences."""

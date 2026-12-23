@@ -3,12 +3,19 @@
 The page reads the pixels and Python never does, so a mistake that Python does not catch shows as an empty map.
 """
 
+import math
+from collections.abc import Iterable, Sequence
+from numbers import Integral
 from typing import Any
 
-__all__ = ["READER_CRS", "chosen_bands", "value_range"]
+__all__ = ["READER_CRS", "chosen_bands", "names_its_colors", "packing", "value_range"]
 
 #: The CRS the page's reader takes. It places tiles and does not reproject.
 READER_CRS = 3857
+
+#: How many bits "opaque" fills in a band of transparency that is not made of bytes: GDAL writes 32767 for signed 16-bit
+#: numbers, and 255 for everything wider.
+_OPAQUE_BITS = {"int16": 15}
 
 
 def value_range(rescale: Any, call: str) -> tuple[float, float]:
@@ -28,11 +35,50 @@ def value_range(rescale: Any, call: str) -> tuple[float, float]:
         low, high = (float(value) for value in rescale)
     except (TypeError, ValueError):
         low = high = float("nan")
-    if not low < high or low == float("-inf") or high == float("inf"):
+    if not (math.isfinite(low) and math.isfinite(high)) or low >= high:
         raise ValueError(
             f"{call} needs rescale as two finite numbers, the lower first; got {rescale!r}"
         )
     return low, high
+
+
+def names_its_colors(dataset: Any) -> bool:
+    """Whether a file says which of its bands are red, green and blue, so the page can draw it as it describes itself.
+
+    Args:
+        dataset: The opened file.
+
+    Returns:
+        `False` when the first three bands are not marked with those colours, in that order.
+    """
+    colors = dataset.bands.band_color
+    return [colors.get(place) for place in range(3)] == ["red", "green", "blue"]
+
+
+def packing(dataset: Any, bands: Sequence[int]) -> dict[str, Any]:
+    """Return what the page has to know about how a file stores its numbers.
+
+    Args:
+        dataset: The opened file.
+        bands: The 1-based bands that are drawn.
+
+    Returns:
+        `unpack`, each band's scale and offset, unless every band holds its values as they are. And `opaque_bits`, how
+        many bits "opaque" fills in the band of transparency GDAL adds to a file without a missing value, unless that
+        is all of them.
+    """
+    kind = str(dataset.dtype[0])
+    opaque = (
+        {}
+        if kind in {"uint8", "uint16"}
+        else {"opaque_bits": _OPAQUE_BITS.get(kind, 8)}
+    )
+    pairs = [
+        (float(dataset.bands.scale[band - 1]), float(dataset.bands.offset[band - 1]))
+        for band in bands
+    ]
+    plain = all(pair == (1.0, 0.0) for pair in pairs)
+    return opaque if plain else {"unpack": pairs, **opaque}
 
 
 def chosen_bands(dataset: Any, bands: Any, *, call: str) -> tuple[int, ...]:
@@ -51,12 +97,17 @@ def chosen_bands(dataset: Any, bands: Any, *, call: str) -> tuple[int, ...]:
     """
     held = int(dataset.band_count)
     if bands is None:
-        picture = held >= 3 and all(str(kind) == "uint8" for kind in dataset.dtype[:3])
+        # A fourth band is transparency. More of them are measurements, whatever they are stored as.
+        picture = held in {3, 4} and all(
+            str(kind) == "uint8" for kind in dataset.dtype[:3]
+        )
         return (1, 2, 3) if picture else (1,)
-    chosen = (bands,) if isinstance(bands, int) else tuple(bands)
-    whole = all(isinstance(b, int) and not isinstance(b, bool) for b in chosen)
-    if not whole or len(chosen) not in {1, 3}:
+    several = isinstance(bands, Iterable) and not isinstance(bands, str)
+    named = tuple(bands) if several else (bands,)
+    whole = all(isinstance(b, Integral) and not isinstance(b, bool) for b in named)
+    if not whole or len(named) not in {1, 3}:
         raise ValueError(f"{call} takes one band, or three; got {bands!r}")
+    chosen = tuple(int(band) for band in named)
     outside = [band for band in chosen if not 1 <= band <= held]
     if outside:
         raise ValueError(

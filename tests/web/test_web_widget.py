@@ -97,6 +97,11 @@ class TestTheModule:
                 {},
                 ["pmtiles"],
             ),
+            (
+                [["addSource", ["s", {"type": "raster", "url": "cog://a.tif"}]]],
+                {},
+                ["cog"],
+            ),
             ([["addSource", ["s", {"type": "geojson", "data": {}}]]], {}, []),
             ([], {"style": {"sources": {"s": {"url": "pmtiles://a"}}}}, ["pmtiles"]),
             (None, None, []),
@@ -109,3 +114,37 @@ class TestTheModule:
         )
         script = f"{source}\nconsole.log(JSON.stringify(librariesFor({json.dumps(calls)}, {json.dumps(options)})));"
         assert _node(script) == names
+
+    def test_a_selection_is_reported_under_the_name_python_reads(self):
+        """The two halves share nothing but that name and its two keys."""
+        source = htmldoc._asset("de_widget.js").replace(
+            "export default { render };", ""
+        )
+        script = f"""{source}
+        const heard = {{}}, held = {{}};
+        const map = {{ on: (event, run) => (heard[event] = run), once: () => {{}} }};
+        reportTo({{ set: (name, value) => (held[name] = value), save_changes: () => {{}} }}, map);
+        heard["de.select"]({{ type: "de.select", selected: {{ wells: [2] }}, bounds: null }});
+        console.log(JSON.stringify(held));"""
+        reported = _node(script)
+        assert reported == {"selected": {"selected": {"wells": [2]}, "bounds": None}}
+        web_map = WebMap()
+        assert web_map.render().has_trait(*reported)
+
+    def test_the_reader_of_raster_files_is_registered_once(self):
+        """MapLibre asks it for every `cog://` address, on however many maps."""
+        source = htmldoc._asset("de_widget.js").replace(
+            "export default { render };", ""
+        )
+        script = f"""globalThis.DE = {{}};
+        const said = [];
+        const LIBRARIES = {{ cog: {{ script: "cog.js" }} }};
+        globalThis.maplibregl = {{ addProtocol: (name, read) => said.push([name, read]) }};
+        DE.cogProtocol = "reads it";
+        globalThis.document = {{
+          createElement: () => ({{}}),
+          head: {{ appendChild: (script) => {{ said.push(script.src); script.onload(); }} }},
+        }};
+        {source}
+        Promise.all([loadLibraries(["cog"]), loadLibraries(["cog"])]).then(() => console.log(JSON.stringify(said)));"""
+        assert _node(script) == ["cog.js", ["cog", "reads it"]]

@@ -1,0 +1,330 @@
+"""Where the viewer's tools meet data and maps that are out of the ordinary.
+
+Packed rasters, maps that are turned, layers placed by a CRS their data does not carry, values that would end a script.
+The whole file `importorskip`s maplibre, so it SKIPs under `-e dev` and RUNs under `-e web`.
+"""
+
+import json
+import shutil
+import subprocess
+
+import numpy as np
+import pytest
+
+pytest.importorskip("maplibre", reason="the web tier needs the web environment")
+
+import geopandas as gpd
+import pandas as pd
+from pyramids.dataset import Dataset, GeoReference
+from shapely.geometry import Point, box
+
+from digitalearth.web import (
+    DetailField,
+    LabelPlacement,
+    TileRoute,
+    WebMap,
+    panels,
+    swipe,
+)
+from digitalearth.web.builders.cog import chosen_bands, names_its_colors
+from digitalearth.web.builders.vector import label_expression
+from digitalearth.web.client.page import PageWriter
+from digitalearth.web.interaction.filters import ViewerFilter
+from digitalearth.web.output import htmldoc
+
+PLACE = GeoReference(geo=(6.0, 0.01, 0.0, 46.0, 0.0, -0.01), epsg=4326)
+
+
+def _raster(values):
+    """Return bands of values as a raster, with no missing value."""
+    return Dataset.from_array(arr=values, geo_ref=PLACE, no_data_value=None)
+
+
+def _node(script):
+    """Run a script after the page's own; return what it logged."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    scripts = [htmldoc._asset(name) for name in htmldoc.RUNTIME_SCRIPTS]
+    code = "\n".join(
+        [
+            "globalThis.window = globalThis; const log = [];",
+            *scripts,
+            script,
+            "console.log(JSON.stringify(log));",
+        ]
+    )
+    result = subprocess.run(
+        [node, "-"], input=code, capture_output=True, encoding="utf-8", check=False
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+class TestAValueCannotEndTheScript:
+    """A saved page holds the map's state in a script."""
+
+    HOSTILE = "</script><script>pwned()</script>"
+
+    @pytest.mark.parametrize("own", [False, True])
+    def test_neither_data_nor_a_panel_nor_a_title_can(self, own):
+        """Whichever script draws the page. The value is still there, as text."""
+        data = gpd.GeoDataFrame({"n": [self.HOSTILE]}, geometry=[Point(0, 0)], crs=4326)
+        m = WebMap().points(data).panel(self.HOSTILE)
+        if own:
+            m.cursor_position()
+        page = m.to_html(title="</title><script>pwned()</script>")
+        assert "<script>pwned()" not in page
+        assert "pwned()" in page
+
+    def test_a_page_with_nothing_to_escape_is_the_librarys(self):
+        """Byte for byte."""
+        widget = WebMap()._build_map_widget()
+        assert PageWriter(widget).html(title="t") == widget.to_html(title="t")
+
+
+class TestPackedRasters:
+    """A file that stores 0.5 as 5000, with a scale of 0.0001."""
+
+    @pytest.fixture
+    def packed(self):
+        """Return three packed bands, the last with an offset."""
+        raster = _raster(np.arange(192, dtype="int16").reshape(3, 8, 8) * np.int16(50))
+        raster.bands.scale = [0.0001, 0.0001, 0.01]
+        raster.bands.offset = [0.0, 0.0, -10.0]
+        return raster
+
+    def test_the_page_unpacks_what_it_colours(self, packed, tmp_path):
+        """The limits are in what the numbers stand for."""
+        route = TileRoute("cog", tmp_path / "a.tif")
+        m = WebMap().field(packed, band=3, cmap="gray", vmin=0, vmax=10, tiles=route)
+        colors = m._renderer.drawn[m.layer_ids[0]].source_spec["colors"]
+        assert colors["unpack"] == [[0.01, -10.0]]
+        painted = _node(
+            f"const paint = DE.cogPainter({json.dumps(colors)});"
+            "for (const stored of [1000, 1500, 2000]) {"
+            "  const color = new Uint8ClampedArray(4); paint([0, 0, stored], color, {}); log.push(color[0]); }"
+        )
+        assert painted == [0, 128, 255]
+
+    def test_three_bands_are_unpacked_each_by_its_own_scale(self, packed, tmp_path):
+        """And bands that are not packed say nothing."""
+        limits = [(0, 1), (0, 1), (0, 10)]
+        route = TileRoute("cog", tmp_path / "a.tif")
+        m = WebMap().rgb_composite(packed, (1, 2, 3), limits=limits, tiles=route)
+        colors = m._renderer.drawn[m.layer_ids[0]].source_spec["colors"]
+        painted = _node(
+            f"const color = new Uint8ClampedArray(4); DE.cogPainter({json.dumps(colors)})"
+            "([10000, 5000, 1500], color, {}); log.push([...color]);"
+        )
+        assert painted == [[255, 128, 128, 255]]
+        plain = WebMap().field(
+            _raster(np.eye(8)), tiles=TileRoute("cog", tmp_path / "b.tif")
+        )
+        held = plain._renderer.drawn[plain.layer_ids[0]].source_spec["colors"]
+        assert "unpack" not in held
+
+
+class TestWhichBandsAreAPicture:
+    """`cog(bands=None)`."""
+
+    @pytest.mark.parametrize(
+        ("count", "kind", "drawn"),
+        [
+            (1, "uint8", (1,)),
+            (3, "uint8", (1, 2, 3)),
+            (4, "uint8", (1, 2, 3)),
+            (5, "uint8", (1,)),
+            (3, "uint16", (1,)),
+        ],
+    )
+    def test_three_or_four_bands_of_bytes_are(self, count, kind, drawn):
+        """More of them are measurements, whatever they are stored as."""
+        raster = _raster(np.zeros((count, 8, 8), dtype=kind))
+        assert chosen_bands(raster, None, call="cog()") == drawn
+
+    def test_a_file_that_does_not_name_its_colours_is_not_left_to_the_page(self):
+        """The page would draw it in greys."""
+        assert not names_its_colors(_raster(np.zeros((3, 8, 8), dtype="uint8")))
+
+    def test_a_band_number_may_come_from_numpy(self):
+        """And a fraction is refused as what it is."""
+        raster = _raster(np.zeros((3, 8, 8), dtype="uint8"))
+        assert chosen_bands(raster, np.int64(2), call="cog()") == (2,)
+        assert chosen_bands(raster, np.array([3, 2, 1]), call="cog()") == (3, 2, 1)
+        with pytest.raises(ValueError, match="one band, or three"):
+            chosen_bands(raster, 1.5, call="cog()")
+
+
+class TestLayouts:
+    """Maps that share a camera."""
+
+    @staticmethod
+    def _tour():
+        """Return a map that flies between two places."""
+        return WebMap().tour([{"center": (0, 0)}, {"center": (9, 9)}])
+
+    def test_the_first_map_leads_whichever_is_loaded_first(self):
+        """The slow first map joins last here."""
+        logged = _node(
+            """const make = (name) => ({ name, on() {}, once() {}, getCenter: () => name, getZoom: () => 1,
+                 getBearing: () => 0, getPitch: () => 0, jumpTo: ({ center }) => log.push([name, center]) });
+            DE.calls.linkCamera(make("second"), "g", false);
+            DE.calls.linkCamera(make("third"), "g", false);
+            log.push("first");
+            DE.calls.linkCamera(make("first"), "g", true);"""
+        )
+        assert logged == ["first", ["second", "first"], ["third", "first"]]
+
+    def test_linked_maps_play_one_tour(self):
+        """Two would pull the shared camera between them. Maps that are not linked play their own."""
+        assert panels(self._tour(), self._tour()).to_html().count('"keyframes"') == 1
+        apart = panels(self._tour(), self._tour(), link=False)
+        assert apart.to_html().count('"keyframes"') == 2
+
+    def test_a_swipe_plays_what_its_maps_do(self):
+        """As maps side by side do."""
+        assert swipe(WebMap(), self._tour()).to_html().count('"keyframes"') == 1
+        assert '"keyframes"' not in swipe(WebMap(), WebMap()).to_html()
+
+
+class TestSelecting:
+    """`selectable()`, `features_within()` and a dragged box."""
+
+    def test_a_cluster_is_not_a_row(self):
+        """A bubble is several of them."""
+        data = gpd.GeoDataFrame(geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+        m = WebMap().cluster(data)
+        (clusters,) = m.layer_ids
+        with pytest.raises(ValueError, match="holds no whole features"):
+            m.selectable(clusters)
+        with pytest.raises(ValueError, match="no layer to select in"):
+            m.on_select(print)
+
+    def test_a_drawn_shape_finds_what_the_layer_placed(self):
+        """The data has no CRS of its own; the layer was told it."""
+        amersfoort = gpd.GeoDataFrame(
+            {"n": ["here", "far"]},
+            geometry=[Point(155_000, 463_000), Point(0, 300_000)],
+        )
+        m = WebMap().labels(amersfoort, "n", crs=28992, name="l").measure()
+        shape = gpd.GeoSeries([box(5.3, 52.1, 5.5, 52.2)]).__geo_interface__[
+            "features"
+        ][0]
+        m.render().draw_feature_collection_all = {"features": [shape]}
+        assert list(m.features_within("l")["n"]) == ["here"]
+
+    def test_the_box_of_a_turned_map_is_whole(self):
+        """Turned by a quarter, the corners swap their degrees."""
+        logged = _node(
+            """globalThis.document = { createElement: () => ({ style: {}, remove() {} }),
+              addEventListener: (event, run) => (heard[event] = run), removeEventListener() {} };
+            const heard = {};
+            const map = { boxZoom: { disable() {} }, on: (event, run) => (heard[event] = run),
+              fire: (_event, said) => log.push(said.bounds), getLayer: () => ({ type: "circle", source: "s" }),
+              getPaintProperty: () => 1, getFilter() {}, getStyle: () => ({ layers: [{ id: "a" }] }), addLayer() {},
+              queryRenderedFeatures: () => [], getContainer: () => ({ appendChild() {} }),
+              getCanvasContainer: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0 }) }),
+              unproject: ([x, y]) => ({ lng: x + y, lat: x - y }) };
+            DE.calls.selectLayer(map, "a", { color: "red", width: 1 });
+            const keys = { shiftKey: true, button: 0 };
+            heard.mousedown({ point: { x: 0, y: 0 }, originalEvent: keys, preventDefault() {} });
+            heard.mouseup({ clientX: 10, clientY: 20 });"""
+        )
+        assert logged == [[0, -20, 30, 10]]
+
+
+class TestSkewedColumns:
+    """`bivariate()` of a column that is mostly one value, which the default cut makes one class of."""
+
+    @pytest.mark.parametrize("skewed", ["a", "b", "both"])
+    def test_the_expression_has_no_step_without_an_edge(self, skewed):
+        """MapLibre refuses one, and the layer was then missing from the map."""
+        flat, spread = [0] * 9 + [1, 2, 3], list(range(12))
+        data = gpd.GeoDataFrame(
+            {
+                "a": flat if skewed != "b" else spread,
+                "b": flat if skewed != "a" else spread,
+            },
+            geometry=[box(i, 0, i + 1, 1) for i in range(12)],
+            crs=4326,
+        )
+        m = WebMap().bivariate(data, "a", "b", name="t")
+
+        def steps(part):
+            """Yield every `step` inside an expression."""
+            if isinstance(part, (list, tuple)):
+                if part and part[0] == "step":
+                    yield part
+                for each in part:
+                    yield from steps(each)
+
+        paint = m.get_layer("t").symbology.props["paint"]["fill-color"]
+        assert all(len(step) >= 5 for step in steps(paint)), paint
+
+
+class TestControls:
+    """What a control offers, and stops doing."""
+
+    def test_the_shape_is_not_a_column_to_choose_from(self):
+        """The page could not be written with it."""
+        data = gpd.GeoDataFrame(
+            {"v": [1, 2]}, geometry=[Point(0, 0), Point(1, 1)], crs=4326
+        )
+        m = WebMap().points(data, name="p")
+        with pytest.raises(KeyError, match="no column 'geometry'"):
+            m.filter_control("p", "geometry")
+
+    def test_a_layer_the_page_could_not_draw_stops_nothing(self):
+        """The rest of the map is drawn, without a control for what is not there."""
+        logged = _node(
+            """const map = { getLayer: () => undefined, addControl: () => log.push("panel") };
+            DE.calls.addFilterControl(map, "top-left", ["gone"], { column: "a", kind: "choice", choices: [1] });
+            log.push("next");"""
+        )
+        assert logged == ["next"]
+
+    def test_labels_of_points_have_no_line_to_follow(self):
+        """MapLibre would draw none of them."""
+        data = gpd.GeoDataFrame({"n": ["a"]}, geometry=[Point(0, 0)], crs=4326)
+        m, along = WebMap(), LabelPlacement(along_line=True)
+        with pytest.raises(ValueError, match="every feature is a point"):
+            m.labels(data, "n", placement=along)
+
+    def test_numbers_are_listed_in_their_own_order(self):
+        """Not as text, where 10 comes before 2."""
+        listed = ViewerFilter("c", "choice").control(pd.Series([10, 2, 1]))
+        assert listed["choices"] == [1, 2, 10]
+
+    @pytest.mark.parametrize(("kind", "advised"), [("range", True), ("window", False)])
+    def test_a_refusal_advises_only_what_can_be_done(self, kind, advised):
+        """A time line has no other kind to try."""
+        months = pd.Series(["Jan", "Feb"])
+        chosen = ViewerFilter("month", kind)
+        with pytest.raises(ValueError) as refused:
+            chosen.control(months)
+        assert ('kind="choice"' in str(refused.value)) is advised
+
+    def test_a_number_keeps_its_decimals_unless_told(self):
+        """As it does in a popup."""
+        text = label_expression(DetailField("v", kind="number"), caller="labels()")
+        assert text[2][2][2]["max-fraction-digits"] == 20
+
+    @pytest.mark.parametrize("asked", ["FALSE", False])
+    def test_a_service_is_told_what_was_asked(self, asked):
+        """Text that says false is not true, and `styles` may be given either way."""
+        m = WebMap().wms(
+            "https://ows.example/wms",
+            "a",
+            parameters={"transparent": asked, "styles": "dark"},
+            name="w",
+        )
+        (template,) = m._renderer.drawn["w"].source_spec["tiles"]
+        assert "transparent=FALSE" in template
+        assert "styles=dark" in template
+
+    def test_corners_that_are_not_pairs_are_refused_by_name(self):
+        """Rather than by what Python cannot do with them."""
+        m = WebMap()
+        with pytest.raises(ValueError, match=r"video_overlay\(corners"):
+            m.video_overlay("a.mp4", [1, 2, 3, 4])

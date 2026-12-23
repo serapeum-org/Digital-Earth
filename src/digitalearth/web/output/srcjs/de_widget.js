@@ -60,7 +60,7 @@ function loadLibraries(names) {
       if (name === "pmtiles") {
         globalThis.maplibregl.addProtocol("pmtiles", new globalThis.pmtiles.Protocol().tile);
       }
-      if (name === "cog") globalThis.maplibregl.addProtocol("cog", globalThis.MaplibreCOGProtocol.cogProtocol);
+      if (name === "cog") globalThis.maplibregl.addProtocol("cog", DE.cogProtocol);
     });
     // A failed load is reported to the map that asked, and may be tried again by the next one.
     DE.lastLoad = DE.libraries[name].catch(() => {

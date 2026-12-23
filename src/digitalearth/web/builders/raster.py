@@ -63,7 +63,13 @@ from digitalearth.base.spec import (
     Symbology,
 )
 from digitalearth.base.stretch import DEFAULT_COMPOSITE_BANDS, require_three_bands
-from digitalearth.web.builders.cog import READER_CRS, chosen_bands, value_range
+from digitalearth.web.builders.cog import (
+    READER_CRS,
+    chosen_bands,
+    names_its_colors,
+    packing,
+    value_range,
+)
 from digitalearth.web.core.base import _require_layer_api, as_finite
 from digitalearth.web.render.paint import cog_colors
 
@@ -1442,6 +1448,21 @@ def draw_image_overlay(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     return _image_layer(web_map, layer, str(props["url"]), props["coordinates"])
 
 
+def _class_names(classes: BandClasses | None) -> dict[str, Any]:
+    """Return the prop that names a classified band's classes in its key.
+
+    Args:
+        classes: The band's classes, or `None`.
+
+    Returns:
+        The prop; empty when the classes have no names.
+    """
+    from digitalearth.web.decoration.decoration import CLASS_NAMES
+
+    named = classes is not None and classes.labels
+    return {CLASS_NAMES: named} if named else {}
+
+
 def draw_video_overlay(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     """Build a MapLibre ``video`` source + raster layer for a georeferenced video.
 
@@ -1477,13 +1498,16 @@ def _four_corners(corners: Any, call: str) -> list[list[float]]:
     Raises:
         ValueError: when they are not four pairs.
     """
-    pairs = list(corners)
-    if len(pairs) != 4 or any(len(list(corner)) != 2 for corner in pairs):
+    try:
+        pairs = [[float(value) for value in corner] for corner in corners]
+    except (TypeError, ValueError):
+        pairs = []
+    if len(pairs) != 4 or any(len(corner) != 2 for corner in pairs):
         raise ValueError(
             f"{call}(corners=...) takes four [lon, lat] corners clockwise from the north-west; "
             f"got {corners!r}"
         )
-    return [[float(corner[0]), float(corner[1])] for corner in pairs]
+    return pairs
 
 
 def draw_field(web_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -1982,8 +2006,6 @@ class RasterMixin(_MixinBase):
                 f"{_FIELD_CALLER} classifies a band with scheme= only on the inline route; a tiles= route "
                 "colours each tile from averaged overviews and never reads the whole band to cut classes from"
             )
-        from digitalearth.web.decoration.decoration import CLASS_NAMES
-
         _require_layer_api()
         if route is not None:
             return self._tiled_field(
@@ -2065,11 +2087,7 @@ class RasterMixin(_MixinBase):
                     ),
                     "k": k,
                     **ask.record,
-                    **(
-                        {CLASS_NAMES: classes.labels}
-                        if classes is not None and classes.labels
-                        else {}
-                    ),
+                    **_class_names(classes),
                 },
             ),
         ):
@@ -2158,6 +2176,7 @@ class RasterMixin(_MixinBase):
             "opacity": float(opacity),
             "band": band,
             **asked_record(asked),
+            **(packing(dataset, [band]) if route == "cog" else {}),
         }
         props.update(
             _tiled_reference(
@@ -2217,10 +2236,10 @@ class RasterMixin(_MixinBase):
 
         Args:
             url: The file's `http(s)` address. It has to be in Web Mercator (EPSG:3857).
-            bands: The 1-based band to colour, or three for red, green and blue. `None` takes the first three of a file
-                that starts with three byte bands, and band 1 of any other.
-            rescale: The two values the colours span, for every band. `None` measures them from a small overview, but
-                paints a picture as the file describes itself when `bands` is `None` too.
+            bands: The 1-based band to colour, or three for red, green and blue. `None` draws a file of three or
+                four byte bands as a picture, and otherwise colours band 1.
+            rescale: The two values the colours span, for every band, in what the numbers stand for and not as a packed
+                file stores them. `None` measures them from a small overview; a picture is not stretched.
             cmap: The colormap for a single band; `None` takes the one the band's name suggests.
             units: The band's units, for `colorbar()`.
             opacity: Layer opacity from 0 to 1.
@@ -2288,24 +2307,19 @@ with tiles=TileRoute("cog", path)
             "tiles_size": 256,
             "tiles_zooms": None,
         }
-        encodings: dict = {}
         if len(chosen) == 1:
-            band = chosen[0]
-            styling = _styling_source(dataset, band)
-            low, high = limits or _scan_limits(dataset, band, vmin=None, vmax=None)
-            ramp = self._auto_cmap(styling, cmap)
-            props.update(cmap=ramp, vmin=low, vmax=high, band=band)
-            self.last_units = self._auto_units(styling, units)
-            encodings = self._band_colour(
-                dataset, band=band, cmap=ramp, limits=(low, high)
-            )
+            style, encodings = self._cog_band(dataset, chosen[0], limits, cmap, units)
         else:
-            props.update(via="rgb_composite", bands=chosen, mask_nodata=True)
-            if bands is None and limits is None:
-                props.update(limits=None, as_stored=True)
+            style, encodings = {"via": "rgb_composite", "mask_nodata": True}, {}
+            if bands is None and limits is None and names_its_colors(dataset):
+                style.update(limits=None, as_stored=True)
             else:
-                spans = [limits] * 3 if limits else _composite_limits(dataset, chosen)
-                props["limits"] = _recorded_limits(spans)
+                # Bytes nobody chose are colours already, so they are not stretched.
+                span = limits or ((0.0, 255.0) if bands is None else None)
+                spans = [span] * 3 if span else _composite_limits(dataset, chosen)
+                style.update(limits=_recorded_limits(spans), **packing(dataset, chosen))
+            style["bands"] = chosen
+        props.update(style)
         kind = "raster" if len(chosen) == 1 else "rgb"
         layer_id = self._layer_id(kind, name)
         if self._index_layer(
@@ -2317,6 +2331,34 @@ with tiles=TileRoute("cog", path)
         ):
             self._last_layer_id = layer_id
         return self
+
+    def _cog_band(
+        self,
+        dataset: Any,
+        band: int,
+        limits: tuple[float, float] | None,
+        cmap: str | None,
+        units: str | None,
+    ) -> tuple[dict[str, Any], dict]:
+        """Work out how one band of a file the page reads is coloured, and what its key says.
+
+        Args:
+            dataset: The opened file.
+            band: The 1-based band.
+            limits: The caller's `rescale=`, or `None` to measure the band.
+            cmap: The caller's colormap, or `None`.
+            units: The caller's units, or `None`.
+
+        Returns:
+            The props the page paints it by, and the layer's colour encoding.
+        """
+        styling = _styling_source(dataset, band)
+        low, high = limits or _scan_limits(dataset, band, vmin=None, vmax=None)
+        ramp = self._auto_cmap(styling, cmap)
+        self.last_units = self._auto_units(styling, units)
+        encodings = self._band_colour(dataset, band=band, cmap=ramp, limits=(low, high))
+        style = {"cmap": ramp, "vmin": low, "vmax": high, "band": band}
+        return {**style, **packing(dataset, [band])}, encodings
 
     def hillshade(
         self,
@@ -2853,6 +2895,7 @@ with tiles=TileRoute("cog", path)
             "opacity": float(opacity),
             "mask_nodata": bool(mask_nodata),
             **asked_record(asked),
+            **(packing(opened, channels) if route == "cog" else {}),
         }
         props.update(
             _tiled_reference(

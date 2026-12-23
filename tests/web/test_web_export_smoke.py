@@ -768,6 +768,7 @@ class TestARasterFileReadByThePage:
       const map = MAP;
       const drawn = () => map.loaded() && map.areTilesLoaded();
       for (let i = 0; i < 80 && !drawn(); i++) await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 400)); // a tile fades in, and is half there meanwhile
       const pixel = await new Promise((done) => {
         map.once("render", () => {
           const gl = map.getCanvas().getContext("webgl2") || map.getCanvas().getContext("webgl");
@@ -791,6 +792,37 @@ class TestARasterFileReadByThePage:
         )
         assert page_errors == []
         assert seen == {"pixel": [0, 0, 255, 255], "note": None}
+
+    @pytest.mark.parametrize("kind", ["int16", "int32", "float32", "uint16"])
+    def test_a_packed_file_is_drawn_in_what_it_stands_for(self, folder, kind):
+        """Stored as 5000 with a scale of 0.0001, 0.5 is halfway between the limits.
+
+        It has no missing value, so the file gets a band of transparency, whose "opaque" depends on the kind of number.
+        """
+        import numpy as np
+        from pyramids.dataset import Dataset, GeoReference
+
+        from digitalearth.web import TileRoute
+
+        path, address = folder
+        place = GeoReference(geo=(-1.0, 0.1, 0.0, 1.0, 0.0, -0.1), epsg=4326)
+        raster = Dataset.from_array(
+            arr=np.full((20, 20), 5000, dtype=kind),
+            geo_ref=place,
+            no_data_value=None,
+        )
+        raster.bands.scale = [0.0001]
+        blank = {"version": 8, "sources": {}, "layers": []}
+        m = WebMap(center=(0, 0), zoom=7, style=blank)
+        tiles = TileRoute("cog", path / "packed.tif")
+        m.field(raster, cmap="gray", vmin=0, vmax=1, tiles=tiles)
+        m.save(path / "m.html")
+        probe = self.PROBE.replace("MAP", "Object.values(DE.maps)[0]")
+        page_errors, _, seen = _render_and_probe(
+            f"{address}/m.html", probe, settle_ms=500
+        )
+        assert page_errors == []
+        assert seen == {"pixel": [128, 128, 128, 255], "note": None}
 
     def test_a_page_opened_from_disk_says_why_it_is_empty(self, folder):
         """The browser does not let such a page read the file beside it."""
@@ -1078,3 +1110,24 @@ class TestThematicExpressions:
             "2": [204, 204, 204],
             "3": [255, 255, 255],
         }
+
+
+class TestAValueInAPage:
+    """What is in the data is shown, never run."""
+
+    def test_a_value_that_ends_a_script_does_not_run(self, tmp_path):
+        """On the page a plain map is written to. It ran when the page was opened."""
+        import geopandas as gpd
+        from shapely.geometry import Point
+
+        hostile = "</script><script>window.pwned = true</script>"
+        data = gpd.GeoDataFrame({"n": [hostile]}, geometry=[Point(0, 0)], crs=4326)
+        m = WebMap(style={"version": 8, "sources": {}, "layers": []}).points(data)
+        page = m.save(tmp_path / "m.html")
+        page_errors, _, seen = _render_and_probe(
+            page.as_uri(),
+            "() => [window.pwned === true, document.querySelectorAll('canvas').length]",
+            settle_ms=500,
+        )
+        assert page_errors == []
+        assert seen == [False, 1]

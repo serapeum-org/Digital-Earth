@@ -566,7 +566,7 @@ class LabelPlacement:
         Raises:
             ValueError: when `spacing` is below 1.
         """
-        if not self.spacing >= 1:
+        if not math.isfinite(self.spacing) or self.spacing < 1:
             raise ValueError(
                 f"LabelPlacement spacing must be 1 pixel or more; got {self.spacing!r}"
             )
@@ -632,8 +632,9 @@ def label_expression(text: DetailField, *, caller: str) -> Any:
         )
     shown = value
     if text.kind == "number":
+        # Unasked, a number keeps the decimals it has, as in a popup. The browser would stop at three.
         digits = (
-            {}
+            {"max-fraction-digits": 20}
             if text.digits is None
             else {
                 "min-fraction-digits": text.digits,
@@ -996,6 +997,10 @@ class VectorMixin(_MixinBase):
                     f"labels({argument}={wanted!r}) is not a property of these features; available: "
                     f"{sorted(c for c in getattr(gdf, 'columns', []) if c != 'geometry')}"
                 )
+        if placed.along_line and (gdf.geom_type == "Point").all():
+            raise ValueError(
+                f"{call} cannot write along a line here: every feature is a point"
+            )
         layout: dict = {
             "text-field": label_expression(read, caller=call),
             "text-size": float(text_size),

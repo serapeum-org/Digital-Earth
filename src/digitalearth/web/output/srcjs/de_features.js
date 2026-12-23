@@ -24,7 +24,7 @@
     if (!before || !after || !wrap || !afterEl) {
       throw new Error("de_maplibre: swipe needs two built maps in a wrapper");
     }
-    for (const map of [before, after]) DE.calls.linkCamera(map, wrapId);
+    for (const map of [before, after]) DE.calls.linkCamera(map, wrapId, map === before);
     const handle = DE.wipe(wrap, afterEl);
     (DE.swipes = DE.swipes || {})[wrapId] = handle;
     return handle;

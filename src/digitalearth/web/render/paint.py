@@ -266,14 +266,15 @@ def bivariate_expression(
     """
     first, second = columns
 
-    def steps(column: str, inner: Sequence[Any], cut: Any) -> list[Any]:
+    def steps(column: str, inner: Sequence[Any], cut: Any) -> Any:
         """Pick one of `inner` by the class of a column's value."""
         rest = [
             part
             for edge, value in zip(cut[1:-1], inner[1:])
             for part in (float(edge), value)
         ]
-        return ["step", ["get", column], inner[0], *rest]
+        # A column of mostly one value has one class, and MapLibre refuses steps without an edge between them.
+        return ["step", ["get", column], inner[0], *rest] if rest else inner[0]
 
     rows = [steps(second, list(row), edges[1]) for row in matrix]
     numbers = [["==", ["typeof", ["get", column]], "number"] for column in columns]
@@ -313,6 +314,12 @@ def cog_colors(props: Mapping[str, Any]) -> dict[str, Any] | None:
     """
     if props.get("as_stored"):
         return None
+    packed = props.get("unpack")
+    stored: dict[str, Any] = {}
+    if packed is not None:
+        stored["unpack"] = [list(pair) for pair in packed]
+    if props.get("opaque_bits") is not None:
+        stored["opaque_bits"] = int(props["opaque_bits"])
     if props.get("via") is not None:
         # A band with nothing to measure has no value to stretch either; the page draws those cells transparent.
         spans = [
@@ -323,6 +330,7 @@ def cog_colors(props: Mapping[str, Any]) -> dict[str, Any] | None:
             "bands": [int(band) for band in props["bands"]],
             "ranges": spans,
             "recipe": "hsv" if props["via"] == _HSV else "rgb",
+            **stored,
         }
     from digitalearth.base.symbology import as_colormap
 
@@ -332,4 +340,5 @@ def cog_colors(props: Mapping[str, Any]) -> dict[str, Any] | None:
         "bands": [int(props.get("band", 1))],
         "ranges": [[float(props["vmin"]), float(props["vmax"])]],
         "table": np.asarray(ramp(np.array(entries), bytes=True)).tolist(),
+        **stored,
     }

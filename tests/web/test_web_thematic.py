@@ -70,6 +70,14 @@ class TestBivariate:
         ]
         assert [_color(paint, row) for _, row in towns.iterrows()] == expected
 
+    def test_whole_numbers_with_a_gap_are_numbers(self, towns):
+        """As pandas reads them from a file with an empty cell."""
+        whole = towns["a"].round().astype("Int64")
+        whole[2] = None
+        m = WebMap().bivariate(towns.assign(a=whole), "a", "b", name="t")
+        lowest, *_, highest = m.get_layer("t").symbology.props["bivariate"]["edges"][0]
+        assert (lowest, highest) == (whole.min(), whole.max())
+
     def test_new_data_is_coloured_by_the_first_datas_classes(self, towns):
         """So two results can be compared, and data without the columns or the numbers is refused."""
         m = WebMap().bivariate(towns, "a", "b", name="t")
@@ -123,6 +131,28 @@ class TestBivariateLegend:
         assert "bivariate_legend" not in m.bivariate_legend(visible=False)._panels
         assert "bivariate_legend" not in m.bivariate_legend().remove_layer("t")._panels
 
+    def test_the_layer_that_is_seen_is_explained(self, towns):
+        """Unless another is named, whose key shows once it is seen."""
+        m = WebMap().bivariate(towns, "a", "b", name="low")
+        m.bivariate(towns.rename(columns={"a": "c"}), "c", "b", name="top")
+        m.set_visible("top", False).bivariate_legend()
+        assert "a →" in m._panels["bivariate_legend"][0]
+        m.bivariate_legend("top", title="Top")
+        assert "Top" not in m._panels["bivariate_legend"][0]
+        assert "Top" in m.set_visible("top", True)._panels["bivariate_legend"][0]
+
+    def test_a_square_of_the_callers_own_is_kept_with_the_figure(self, towns, tmp_path):
+        """Its size, its colours and its key."""
+        path = tmp_path / "towns.geojson"
+        towns.to_file(path)
+        m = WebMap().bivariate(str(path), "a", "b", n=2, matrix=[["#111", "#222"]] * 2)
+        m.bivariate_legend(labels=("Income", "Age"))
+        again = WebMap.from_figure(
+            type(m.figure_spec).from_dict(m.figure_spec.to_dict())
+        )
+        assert m._panels["bivariate_legend"][0].count("<rect") == 4
+        assert again._panels["bivariate_legend"] == m._panels["bivariate_legend"]
+
     def test_text_from_the_data_is_text(self, towns):
         """A column's name is not markup."""
         named = towns.rename(columns={"a": "<b>a</b>"})
@@ -159,7 +189,8 @@ class TestLandCover:
         """In the map's own colours, and a caller's names win."""
         m = WebMap().field(cover, scheme="worldcover", name="lc").legend()
         content, _ = m._panels["legend"]
-        assert "Tree cover" in content and "#0064c8" in content
+        assert "Tree cover" in content
+        assert "#0064c8" in content
         m.legend(labels=["Trees", "Town", "Water"])
         assert "Tree cover" not in m._panels["legend"][0]
         assert "Tree cover" in m.legend()._panels["legend"][0]
@@ -195,7 +226,7 @@ class TestLabels:
         """No more on the page than was asked for."""
         layout = _layout(WebMap().labels(rivers, "name"))
         assert layout["text-field"] == ["get", "name"]
-        assert "symbol-placement" not in layout and "symbol-sort-key" not in layout
+        assert not {"symbol-placement", "symbol-sort-key"} & set(layout)
 
     def test_labels_follow_the_line_and_the_longest_stays(self, rivers):
         """MapLibre keeps the lowest key, so the value is turned round. One without a value goes first."""
@@ -240,7 +271,7 @@ class TestLabels:
     def test_a_field_says_how_the_text_reads(self, rivers, field, shown):
         """And a feature without a value gets no label, not a bare unit."""
         text = _layout(WebMap().labels(rivers, field))["text-field"]
-        assert text[0] == "case" and text[2] == shown and text[3] == ""
+        assert (text[0], text[2], text[3]) == ("case", shown, "")
 
     def test_new_data_needs_the_columns_too(self, rivers):
         """The label's and the priority's."""

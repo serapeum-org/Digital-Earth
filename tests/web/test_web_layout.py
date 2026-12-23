@@ -87,6 +87,23 @@ class TestOnAPage:
         assert text.count("window.DE.calls.linkCamera(m,") == 2
         assert "linkCamera(m," not in panels(WebMap(), WebMap(), link=False).to_html()
 
+    def test_each_map_keeps_its_own_controls(self):
+        """A filter, a selection and a layer panel are the map's, whatever it is laid out with."""
+        wells = gpd.GeoDataFrame(
+            {"depth": [1, 2]}, geometry=[Point(0, 0), Point(1, 1)], crs=4326
+        )
+        m = (
+            WebMap()
+            .points(wells, name="w")
+            .filter_control("w", "depth")
+            .selectable("w")
+        )
+        m.layer_control()
+        for layout in (panels(m, WebMap()), swipe(WebMap(), m)):
+            text = layout.to_html()
+            for call in ("addFilterControl", "selectLayer", "addLayerPanel"):
+                assert text.count(f'"{call}", [') == 1, call
+
     def test_a_swipe_is_the_page_save_swipe_writes(self):
         """One feature, whichever way it is asked for."""
         assert 'window.DE.swipe("de-swipe"' in swipe(WebMap(), WebMap()).to_html()
@@ -127,11 +144,18 @@ class TestWhatIsRefused:
         assert panels(*pair, cols=9).cols == 2
 
     def test_a_map_with_something_around_it_is_not_swiped(self):
-        """The two would not lie over each other."""
-        picker = WebMap().basemap_picker()
+        """The two would not lie over each other. A time line the page draws on the map itself is no such thing."""
+        visits = gpd.GeoDataFrame(
+            {"time": [1, 2]}, geometry=[Point(0, 0), Point(1, 1)], crs=4326
+        )
+        picker, timed = WebMap().basemap_picker(), WebMap().timeslider(visits)
         plain = WebMap()
         with pytest.raises(ValueError, match="the after map"):
             swipe(plain, picker)
+        with pytest.raises(ValueError, match="the before map"):
+            swipe(timed, plain)
+        moving = WebMap().timeslider(visits, mode="cumulative")
+        assert swipe(moving, plain).maps == (moving, plain)
 
     def test_a_layout_is_a_value(self):
         """It holds the maps in the order they were given."""
@@ -140,11 +164,63 @@ class TestWhatIsRefused:
         assert swipe(one, two).maps == (one, two)
 
 
-def test_the_script_links_every_map_and_forgets_a_closed_one():
-    """`de_layout.js` itself: one move is one move of each other map, with nothing coming back."""
+def _run(stand_in, script):
+    """Run `script` after a stand-in and the page's scripts; return what it logged."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
+    scripts = [htmldoc._asset(name) for name in htmldoc.RUNTIME_SCRIPTS]
+    code = "\n".join([stand_in, *scripts, script, "console.log(JSON.stringify(log));"])
+    result = subprocess.run(
+        [node, "-"], input=code, capture_output=True, encoding="utf-8", check=False
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+@pytest.mark.parametrize(
+    ("press", "drag", "release"),
+    [
+        ("mousedown", "mousemove", "mouseup"),
+        ("touchstart", "touchmove", "touchend"),
+    ],
+)
+def test_the_divider_is_dragged_by_mouse_or_finger(press, drag, release):
+    """It stays on the map when the pointer leaves it, and lets go of the page afterwards."""
+    stand_in = """
+    globalThis.window = globalThis;
+    const log = [], page = {}, held = {};
+    globalThis.addEventListener = (event, run) => (page[event] = run);
+    globalThis.removeEventListener = (event) => delete page[event];
+    const divider = { style: {}, setAttribute() {}, addEventListener: (event, run) => (held[event] = run) };
+    globalThis.document = { createElement: () => divider };
+    const wrap = { style: {}, appendChild() {}, getBoundingClientRect: () => ({ left: 100, width: 200 }) };
+    const cover = { style: {}, parentNode: wrap };
+    const map = { getContainer: () => cover };
+    const at = (x) => ({ clientX: x, touches: undefined, preventDefault() {} });
+    const finger = (x) => ({ touches: [{ clientX: x }], preventDefault() {} });
+    """
+    point = "finger" if press.startswith("touch") else "at"
+    script = f"""
+    DE.calls.swipeOver(map);
+    log.push([divider.style.left, wrap.style.pointerEvents, cover.style.pointerEvents]);
+    held.{press}({point}(150));
+    log.push(divider.style.left);
+    page.{drag}({point}(900));
+    log.push([divider.style.left, cover.style.clipPath]);
+    page.{release}();
+    log.push(Object.keys(page));
+    """
+    assert _run(stand_in, script) == [
+        ["50%", "none", "auto"],
+        "25%",
+        ["100%", "inset(0 0 0 100%)"],
+        [],
+    ]
+
+
+def test_the_script_links_every_map_and_forgets_a_closed_one():
+    """`de_layout.js` itself: one move is one move of each other map, with nothing coming back."""
     stand_in = """
     globalThis.window = globalThis;
     const log = [];
@@ -158,18 +234,12 @@ def test_the_script_links_every_map_and_forgets_a_closed_one():
     """
     script = """
     const [a, b, c] = ["a", "b", "c"].map(make);
-    for (const map of [a, b, c]) DE.calls.linkCamera(map, "g");
+    for (const map of [a, b, c]) DE.calls.linkCamera(map, "g", map === a);
     log.push("moved"); b.at = "far"; b.heard.move();
     c.heard.remove();
     log.push("closed"); a.at = "near"; a.heard.move();
     """
-    scripts = [htmldoc._asset(name) for name in htmldoc.RUNTIME_SCRIPTS]
-    code = "\n".join([stand_in, *scripts, script, "console.log(JSON.stringify(log));"])
-    result = subprocess.run(
-        [node, "-"], input=code, capture_output=True, encoding="utf-8", check=False
-    )
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == [
+    assert _run(stand_in, script) == [
         ["b", "a"],
         ["c", "a"],
         "moved",

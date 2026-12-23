@@ -164,6 +164,7 @@ class HtmlDocument:
         after: dict,
         *,
         height: int = 600,
+        animations: Sequence[Mapping[str, Any] | None] = (None, None),
     ) -> HtmlDocument:
         """Build the document for a WB-13 swipe between two maps.
 
@@ -174,6 +175,7 @@ class HtmlDocument:
             before: The left/under map's ``to_dict()`` state (shows on the left of the divider).
             after: The right/over map's ``to_dict()`` state (clipped to the right of the divider).
             height: The map height in CSS pixels.
+            animations: What the two maps play by themselves, or ``None``.
 
         Returns:
             The :class:`HtmlDocument` for the swipe page.
@@ -185,9 +187,14 @@ class HtmlDocument:
             f'<div id="{right}" class="de-swipe-map"></div>'
             f"</div>"
         )
+        played = [
+            f"window.DE.startAnimation(window.DE.maps[{json.dumps(each)}],{_embed_json(animation)});"
+            for each, animation in zip((left, right), animations)
+            if animation
+        ]
         bootstrap = (
             "(function(){var ready=0;function go(){if(++ready===2){"
-            f'window.DE.swipe("{wrap}","{left}","{right}");}}}}'
+            f'window.DE.swipe("{wrap}","{left}","{right}");{"".join(played)}}}}}'
             f'window.DE.buildMap("{left}",{_embed_json(before)},go);'
             f'window.DE.buildMap("{right}",{_embed_json(after)},go);'
             "})();"
@@ -229,12 +236,16 @@ class HtmlDocument:
             f'<div id="{panel.container_id}" style="width:100%;height:100%"></div></div>'
             for panel in panels
         )
-        link = f"window.DE.calls.linkCamera(m,{json.dumps(group)});" if group else ""
-        # One after another: a map that joins the group takes the camera of the first.
+        links = [
+            f"window.DE.calls.linkCamera(m,{json.dumps(group)},{json.dumps(index == 0)});"
+            if group
+            else ""
+            for index in range(len(panels))
+        ]
         builds = "".join(
             f'window.DE.buildMap("{panel.container_id}",{_embed_json(panel.data)},function(m){{'
             f"{link}window.DE.startAnimation(m,{_embed_json(animation)});}});"
-            for panel, animation in zip(panels, animations)
+            for panel, link, animation in zip(panels, links, animations)
         )
         columns = f"grid-template-columns:repeat({int(cols)},minmax(0,1fr))"
         return cls(
@@ -477,14 +488,14 @@ class HtmlDocument:
         )
         cog_js = (
             f'<script src="{_COG_JS}"></script>\n'
-            '<script>maplibregl.addProtocol("cog", MaplibreCOGProtocol.cogProtocol);</script>\n'
+            '<script>maplibregl.addProtocol("cog", (...asked) => DE.cogProtocol(...asked));</script>\n'
             if self._reads(_COG_SCHEME)
             else ""
         )
         return (
             "<!DOCTYPE html>\n"
             '<html lang="en">\n<head>\n<meta charset="UTF-8">\n'
-            f"<title>{title}</title>\n"
+            f"<title>{html.escape(title, quote=False)}</title>\n"
             '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
             f'<link rel="stylesheet" href="{_MAPLIBRE_CSS}"/>\n'
             f"{draw_css}"

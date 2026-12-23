@@ -30,8 +30,14 @@
     !Number.isFinite(value) || (missing != null && (value === missing || value === Math.fround(missing)));
 
   // `table` runs from the colour below the range, through the range, to the colour above it.
-  function painter({ bands, ranges, table, recipe }) {
+  // `unpack` is the scale and offset of each band, for a file that stores its numbers packed: the ranges are in what
+  // the numbers stand for.
+  function painter({ bands, ranges, table, recipe, unpack }) {
     const places = bands.map((band) => band - 1);
+    const meant = (pixel, index) => {
+      const stored = pixel[places[index]];
+      return unpack ? stored * unpack[index][0] + unpack[index][1] : stored;
+    };
     const inside = table && table.length - 2;
     return (pixel, color, metadata) => {
       if (metadata.photometricInterpretation === YCBCR) {
@@ -43,18 +49,37 @@
       }
       if (table) {
         const [low, high] = ranges[0];
-        const share = (pixel[places[0]] - low) / (high - low || 1);
+        const share = (meant(pixel, 0) - low) / (high - low || 1);
         let entry = Math.min(inside - 1, Math.floor(share * inside)) + 1;
         if (share < 0) entry = 0;
         if (share > 1) entry = inside + 1;
         color.set(table[entry]);
         return;
       }
-      const channels = places.map((place, index) => unit(pixel[place], ranges[index]));
+      const channels = places.map((_place, index) => unit(meant(pixel, index), ranges[index]));
       const mixed = recipe === "hsv" ? fromHsv(channels) : channels;
       color.set([...mixed.map((share) => share * 255), 255]);
     };
   }
+
+  /* -------------------------------------------------------------------------------------------- a file's opacity */
+
+  // How many bits "opaque" fills in a file's band of transparency, by address. GDAL writes 255 there for every kind of
+  // number but the 16-bit ones, while the library takes the largest number the band could hold: a file of floats was
+  // drawn invisible. The library reads this from what it keeps about the file, so it is put right there before a tile
+  // is painted.
+  const opaqueBits = new Map();
+
+  DE.cogProtocol = async function (params, ...rest) {
+    const address = params.url.slice(SCHEME.length).replace(/\/\d+\/\d+\/\d+$/, "");
+    if (opaqueBits.has(address)) {
+      const about = await global.MaplibreCOGProtocol.getCogMetadata(address);
+      if (about.alphaBand !== undefined && about.bitsPerSample) {
+        about.bitsPerSample[about.alphaBand] = opaqueBits.get(address);
+      }
+    }
+    return global.MaplibreCOGProtocol.cogProtocol(params, ...rest);
+  };
 
   /* ------------------------------------------------------------------------------------------------- the source */
 
@@ -74,6 +99,7 @@
     const path = source.url.slice(SCHEME.length);
     const address = ownAddress(path);
     if (colors) global.MaplibreCOGProtocol.setColorFunction(address, painter(colors));
+    if (colors && colors.opaque_bits) opaqueBits.set(address, colors.opaque_bits);
     map.on("error", (event) => {
       if (event.sourceId !== id) return;
       const reason = (event.error && event.error.message) || "it could not be read";
