@@ -525,6 +525,7 @@ class TestConstructionDefaults:
         from digitalearth.interactive.app.dashboard import DashboardMixin
         from digitalearth.interactive.app.interaction import InteractionMixin
         from digitalearth.interactive.app.live import LiveMixin
+        from digitalearth.interactive.app.selection import SelectionMixin
         from digitalearth.interactive.builders.bigdata import BigDataMixin
         from digitalearth.interactive.builders.mesh import MeshMixin
         from digitalearth.interactive.builders.raster import RasterMixin
@@ -547,6 +548,7 @@ class TestConstructionDefaults:
             DecorationMixin,
             LegendMixin,
             InteractionMixin,
+            SelectionMixin,
             LiveMixin,
             ProjectionMixin,
             AnimationMixin,

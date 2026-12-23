@@ -339,6 +339,7 @@ def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     from pyramids.feature.geometry import create_polygon
 
     from digitalearth.base.points import PointArrays
+    from digitalearth.interactive.app.selection import popup_hook
     from digitalearth.interactive.builders.colour import _as_labels
     from digitalearth.interactive.render.renderer import DrawnLayer
 
@@ -399,7 +400,11 @@ def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # See-through, so circles that overlap can be told apart. As `alpha`, which `opacity=` and the dashboard's
     # slider set too.
     common = asked if {"alpha", "fill_alpha"} & set(asked) else {"alpha": 0.5, **asked}
-    element = interactive_map._styled(
-        element, common=common, bokeh={"tools": ["hover"]}
-    )
+    bokeh: dict[str, Any] = {"tools": ["hover"]}
+    if props.get("popup"):
+        bokeh["hooks"] = [
+            *(common.pop("hooks", None) or []),
+            popup_hook(props["popup"]),
+        ]
+    element = interactive_map._styled(element, common=common, bokeh=bokeh)
     return DrawnLayer(element=element, style=common)

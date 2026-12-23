@@ -378,6 +378,10 @@ module = "digitalearth.interactive.builders.bigdata"  # 3 errors at baseline
 disable_error_code = ["attr-defined"]
 
 [[tool.mypy.overrides]]
+module = "digitalearth.interactive.app.selection"  # HoloViews and shapely are untyped
+disable_error_code = ["no-any-return", "import-untyped"]
+
+[[tool.mypy.overrides]]
 module = "digitalearth.interactive.builders.mesh"  # the cross-mixin calls, as in its sibling builders
 disable_error_code = ["attr-defined", "no-any-return"]
 

@@ -17,6 +17,8 @@ They lost their leading underscore when they moved here: as module-private helpe
 already being imported by a second backend, so the shared surface is now spelled as public.
 """
 
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -24,7 +26,13 @@ import numpy as np
 from digitalearth.base.arrays import finite, read_masked_band
 from digitalearth.base.engines import supports
 
-__all__ = ["as_finite_array", "column_or_array", "field_values", "grouped_series"]
+__all__ = [
+    "SelectionSummary",
+    "as_finite_array",
+    "column_or_array",
+    "field_values",
+    "grouped_series",
+]
 
 
 def column_or_array(data: Any, value: Any) -> np.ndarray | None:
@@ -287,3 +295,64 @@ def as_finite_array(values: Any) -> np.ndarray:
     if supports(values, "read_array") and hasattr(values, "no_data_value"):
         return finite(read_masked_band(values, band=1))
     return np.asarray(values)
+
+
+@dataclass(frozen=True)
+class SelectionSummary:
+    """How many rows were picked, and what their numbers come to.
+
+    Attributes:
+        count: The number of rows.
+        columns: For each numeric column its `sum`, `mean`, `min` and `max`; missing values are left out.
+
+    Examples:
+        - Two wells:
+            ```python
+            >>> import pandas as pd
+            >>> from digitalearth.base.chartdata import SelectionSummary
+            >>> picked = SelectionSummary.of(pd.DataFrame({"depth": [10, 30], "name": ["a", "b"]}))
+            >>> picked.count, picked.columns["depth"]["mean"]
+            (2, 20.0)
+
+            ```
+    """
+
+    count: int
+    columns: Mapping[str, Mapping[str, float]]
+
+    @classmethod
+    def of(cls, frame: Any, columns: Sequence[str] | None = None) -> "SelectionSummary":
+        """Summarise a table.
+
+        Args:
+            frame: The rows.
+            columns: The columns to summarise; `None` takes every numeric one.
+
+        Returns:
+            The summary.
+
+        Raises:
+            KeyError: when the table has no such column.
+            ValueError: when a named column holds no numbers.
+        """
+        numeric = [name for name in frame.columns if frame[name].dtype.kind in "iuf"]
+        wanted = numeric if columns is None else list(columns)
+        for name in wanted:
+            if name not in frame.columns:
+                raise KeyError(f"no column {name!r}; there are {list(frame.columns)}")
+            if name not in numeric:
+                raise ValueError(f"column {name!r} holds no numbers to summarise")
+        measures = ("sum", "mean", "min", "max")
+        return cls(
+            len(frame),
+            {
+                name: {what: float(getattr(frame[name], what)()) for what in measures}
+                for name in wanted
+            },
+        )
+
+    def to_frame(self) -> Any:
+        """Return the numbers as a table, a row per column summarised."""
+        import pandas as pd
+
+        return pd.DataFrame.from_dict(dict(self.columns), orient="index")

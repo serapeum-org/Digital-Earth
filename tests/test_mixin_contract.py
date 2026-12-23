@@ -311,6 +311,7 @@ class TestComposedClassMro:
                     "DecorationMixin",
                     "LegendMixin",
                     "InteractionMixin",
+                    "SelectionMixin",
                     "LiveMixin",
                     "ProjectionMixin",
                     "AnimationMixin",

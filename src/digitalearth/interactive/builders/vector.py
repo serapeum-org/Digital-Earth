@@ -209,6 +209,7 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     Returns:
         A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
     """
+    from digitalearth.interactive.app.selection import popup_hook
     from digitalearth.interactive.render.renderer import DrawnLayer
 
     props = held_props(interactive_map, layer)
@@ -230,6 +231,9 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # Already a list: `held_props` thaws the described half once, for every key, so this drawer no longer names
     # the ones HoloViews refuses as a tuple (`vdims`, `cmap`, `color_levels`).
     vdims = props.get("vdims")
+    popup = props.get("popup")
+    if popup and vdims:
+        vdims = list(dict.fromkeys([*vdims, *popup]))
     if size is not None and vdims:
         vdims = list(dict.fromkeys([*vdims, size.field, PIXELS]))
     element = interactive_map._vector_element(hv_type, gdf, vdims=vdims)
@@ -245,6 +249,11 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         bokeh.update(
             size_options(element, common, size, key=props.get("size_key", True))
         )
+    if popup:
+        bokeh["hooks"] = [
+            *(bokeh.get("hooks") or common.pop("hooks", None) or []),
+            popup_hook(popup),
+        ]
     # Viewport-aware decluttering (DG-3): re-simplify the geometry to the current RangeXY on pan/zoom, keeping
     # it as vector geometry so hover/selection survive — unlike datashade, which rasterizes to pixels.
     # geoviews' operation builds the DynamicMap + RangeXY itself (dynamic=True, its default); _styled then
