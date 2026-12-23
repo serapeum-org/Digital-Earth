@@ -127,9 +127,6 @@ class TrajectoryMixin(_MixinBase):
         bottom: str = "bottom",
         collar: str | None = None,
         column: str | None = None,
-        scheme: Any | None = "categorical",
-        k: int = 5,
-        cmap: Any = "viridis",
         radius: float | str | None = None,
         factor: float = 1.0,
         sides: int = 16,
@@ -151,10 +148,6 @@ class TrajectoryMixin(_MixinBase):
             collar: The column holding the height of the mouth of the well. `top` and `bottom` are then depths below it.
                 Without it, or `drape`, they are heights.
             column: The column to colour by, such as a rock type.
-            scheme: How `column` is classified: `"categorical"` gives each name its own colour, the same in every well.
-                `None` is a ramp over numbers.
-            k: Number of classes for a graduated `scheme`.
-            cmap: Colormap used when colouring by `column`.
             radius: How thick a cylinder is from its middle to its edge, in metres, or the column that says so, such as
                 a grain size. `None` picks one that can be seen.
             factor: What a `radius` read from a column is multiplied by.
@@ -164,7 +157,10 @@ class TrajectoryMixin(_MixinBase):
             offset: How far above its place to draw the wells, in metres.
             name: The layer's name; `None` numbers it by kind.
             visible: Whether the layer is drawn when added.
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
+            **kwargs: `scheme` is how `column` is classified: `"categorical"`, the default, gives each name its own
+                colour, the same in every well, and `None` is a ramp over numbers. `k` is the number of classes for a
+                graduated `scheme`, 5 unless given. `cmap` is the colormap, `"viridis"` unless given. The rest is
+                forwarded to :meth:`pyvista.Plotter.add_mesh`.
 
         Returns:
             This scene.
@@ -206,6 +202,9 @@ class TrajectoryMixin(_MixinBase):
             raise ValueError(f"boreholes(factor=) must be above 0, got {factor!r}")
         if sides < 3:
             raise ValueError(f"boreholes(sides=) is at least 3, got {sides!r}")
+        scheme = kwargs.pop("scheme", "categorical")
+        k = kwargs.pop("k", 5)
+        cmap = kwargs.pop("cmap", "viridis")
         self._add_described_layer(
             kind="boreholes",
             data=features,

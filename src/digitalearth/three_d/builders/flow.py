@@ -165,9 +165,6 @@ class FlowMixin(_MixinBase):
         along: Any = None,
         along_crs: Any = None,
         density: int = 20,
-        glyph: str = "arrow",
-        factor: float | None = None,
-        cmap: Any = "viridis",
         origin: tuple[float | None, ...] | None = None,
         spacing: tuple[float | None, ...] | None = None,
         levels: Any = None,
@@ -188,15 +185,15 @@ class FlowMixin(_MixinBase):
             along: A path to stand the slices across, as :meth:`slices`.
             along_crs: What the coordinates of `along` are in, when it does not say.
             density: How many arrows fit along the longer side of the map.
-            glyph: The shape drawn, as :meth:`vectors`.
-            factor: How long an arrow is for each unit of speed, in metres. `None` makes the longest reach the next one.
-            cmap: The colormap the arrows are coloured by, by their speed.
             origin: World `(x, y, z)` of the cube's south-west-bottom corner, as :meth:`volume`.
             spacing: World size `(dx, dy, dz)` of a cell, as :meth:`volume`.
             levels: Where the levels are, in metres, when they are not evenly spaced, as :meth:`volume`.
             name: The layer's name; `None` numbers it by kind.
             visible: Whether the layer is drawn when added.
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
+            **kwargs: How the arrows look. `glyph` is the shape drawn, as :meth:`vectors`, `"arrow"` unless given.
+                `factor` is how long an arrow is for each unit of speed, in metres; without it the longest reaches the
+                next one. `cmap` is the colormap they are coloured by, by their speed, `"viridis"` unless given. The
+                rest is forwarded to :meth:`pyvista.Plotter.add_mesh`.
 
         Returns:
             This scene.
@@ -223,6 +220,9 @@ class FlowMixin(_MixinBase):
         See Also:
             digitalearth.three_d.builders.sections.SectionMixin.slices: The same slices of a field without a direction.
         """
+        glyph = kwargs.pop("glyph", "arrow")
+        factor = kwargs.pop("factor", None)
+        cmap = kwargs.pop("cmap", "viridis")
         cuts = written_cuts("vector_slices", axis, count, at, along, along_crs)
         if density < 1:
             raise ValueError(f"vector_slices(density=) is at least 1, got {density!r}")

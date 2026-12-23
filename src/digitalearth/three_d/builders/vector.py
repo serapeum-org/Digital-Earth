@@ -477,7 +477,6 @@ class VectorMixin(_MixinBase):
         cmap: str = "viridis",
         width: float | None = None,
         color: Any = None,
-        dash: Sequence[float] | bool | None = None,
         opacity: float | None = None,
         drape: bool | str = False,
         offset: float | None = None,
@@ -504,17 +503,17 @@ class VectorMixin(_MixinBase):
                 other tiers' ``width`` is; ``None`` leaves the engine default. A raw polyline is one pixel
                 wide, so a wider ``width`` is usually wanted to read a 3-D line against relief.
             color: Flat colour for every line when ``column`` is not given; ignored when it is.
-            dash: Draw the lines dashed: `True`, or the lengths of the strokes and gaps in turn, such as `(400, 200)`,
-                in metres. The lines are cut on the map, so the dashes grow as the camera comes closer.
             opacity: Line opacity in ``[0, 1]``; ``None`` leaves the engine default.
             drape: `True` to lay the lines on the last terrain or mesh added, or the id of the one to follow. They are
                 drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
             offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
                 terrain or a globe, and none on a flat map.
             visible: Whether the layer is drawn when added (``False`` adds it hidden but addressable).
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`. A classified layer derives ``clim`` and
-                ``n_colors`` from the classes it cut, so passing one of those *and* a ``scheme`` is a
-                ``TypeError`` naming the keyword.
+            **kwargs: `dash` draws the lines dashed: `True`, or the lengths of the strokes and gaps in turn, such as
+                `(400, 200)`, in metres. The lines are cut on the map, so the dashes grow as the camera comes closer.
+                The rest is forwarded to :meth:`pyvista.Plotter.add_mesh`. A classified layer derives `clim` and
+                `n_colors` from the classes it cut, so passing one of those *and* a `scheme` is a `TypeError` naming
+                the keyword.
 
         Returns:
             The registered :class:`pyvista.Actor` for the merged polyline mesh, or ``None`` when there were no
@@ -547,6 +546,7 @@ class VectorMixin(_MixinBase):
 
                 ```
         """
+        dash = kwargs.pop("dash", None)
         return self._add_described_layer(
             kind="lines",
             data=features,

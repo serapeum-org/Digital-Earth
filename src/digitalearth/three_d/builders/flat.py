@@ -91,9 +91,6 @@ class FlatMixin(_MixinBase):
         k: int = 5,
         cmap: str = "viridis",
         size: float = 5.0,
-        symbol: Any = None,
-        symbol_size: float | None = None,
-        size_column: Any = None,
         opacity: float | None = None,
         drape: bool | str = False,
         offset: float | None = None,
@@ -113,22 +110,25 @@ class FlatMixin(_MixinBase):
             k: Number of classes for a graduated ``scheme``.
             cmap: Colormap used when colouring by ``column``.
             size: Marker size in pixels.
-            symbol: Draw a solid shape at each point instead of a marker: `"sphere"`, `"cube"`, `"cone"` or
-                `"cylinder"`, which stand on the ground, or a model of your own, as a PyVista mesh or the path of a
-                file PyVista reads. A model stands with z up and its origin on the point, and is drawn in one colour.
-            symbol_size: How wide a named shape is, in metres, or radii on a globe. For a model of your own, how many
-                times larger to draw it. With `size_column`, what each value is multiplied by. `None` picks a size that
-                can be seen, or a model's own.
-            size_column: The column that says how big each symbol is, such as a magnitude, or one number per point. A
-                point whose size is missing, 0 or less is left out. Without a `symbol` it draws spheres.
             opacity: Marker opacity in ``[0, 1]``; ``None`` leaves the engine default.
             drape: `True` to lay the markers on the last terrain or mesh added, or the id of the one to follow. They are
                 drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
             offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
                 terrain or a globe, and none on a flat map.
             visible: Whether the layer is drawn when added.
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_points`, or to :meth:`pyvista.Plotter.add_mesh` for
-                symbols.
+            **kwargs: The symbols, if any. The rest is forwarded to :meth:`pyvista.Plotter.add_points`, or to
+                :meth:`pyvista.Plotter.add_mesh` for symbols.
+
+                `symbol` draws a solid shape at each point instead of a marker: `"sphere"`, `"cube"`, `"cone"` or
+                `"cylinder"`, which stand on the ground, or a model of your own, as a PyVista mesh or the path of a
+                file PyVista reads. A model stands with z up and its origin on the point, and is drawn in one colour.
+
+                `symbol_size` is how wide a named shape is, in metres, or radii on a globe. For a model of your own,
+                it is how many times larger to draw it. With `size_column`, it is what each value is multiplied by.
+                `None` picks a size that can be seen, or a model's own.
+
+                `size_column` is the column that says how big each symbol is, such as a magnitude, or one number per
+                point. A point whose size is missing, 0 or less is left out. Without a `symbol` it draws spheres.
 
         Returns:
             The registered actor, or ``None`` when there were no points (see ``strict``).
@@ -153,6 +153,9 @@ class FlatMixin(_MixinBase):
 
                 ```
         """
+        symbol = kwargs.pop("symbol", None)
+        symbol_size = kwargs.pop("symbol_size", None)
+        size_column = kwargs.pop("size_column", None)
         return self._add_described_layer(
             kind="points",
             data=features,

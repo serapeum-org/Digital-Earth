@@ -275,8 +275,6 @@ class PointCloudMixin(_MixinBase):
         value_column: str | None = None,
         read_options: Mapping[str, Any] | None = None,
         size: float = 5.0,
-        symbol_size: float | None = None,
-        size_column: Any = None,
         scheme: Any | None = None,
         k: int = 5,
         render_points_as_spheres: bool = True,
@@ -309,11 +307,6 @@ class PointCloudMixin(_MixinBase):
                 ``None`` reads the whole file.
             size: Marker size in pixels (default ``5.0``). Named ``size`` on every tier, so one number means
                 one visual marker size whichever backend drew it.
-            symbol_size: What each value of `size_column` is multiplied by to give the width of its sphere, in metres.
-                `None` picks widths that can be seen.
-            size_column: The column that says how big each point is, such as an earthquake's magnitude, or one number
-                per point. The points are drawn as spheres of that size, centred where they are, and `size` is not
-                used. A point whose size is missing, 0 or less is left out.
             scheme: How the colour values are classified, when the cloud is coloured at all. ``None`` (the
                 default) is a continuous ramp over the raw values; ``"categorical"`` gives every distinct
                 value its own colour; any other ``cleopatra.styling.styles.classify`` scheme name
@@ -328,10 +321,16 @@ class PointCloudMixin(_MixinBase):
                 :attr:`~digitalearth.three_d.core.base.Scene3DBase.big_data_threshold`; a cloud at or under the
                 budget keeps every point. The subsample is deterministic, so the render repeats, and the
                 colour scalar is carried through.
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_points`. A coloured cloud derives ``scalars``,
-                ``clim`` and ``n_colors``, so pinning one of those beside ``values=``/``value_column=`` is a
-                ``TypeError`` naming the keyword. ``nan_color`` is honoured instead of refused: the colour
-                missing data is drawn in is a choice the colouring only fills a default for.
+            **kwargs: `size_column` is the column that says how big each point is, such as an earthquake's magnitude,
+                or one number per point. The points are drawn as spheres of that size, centred where they are, and
+                `size` is not used. A point whose size is missing, 0 or less is left out. `symbol_size` is what each
+                value of it is multiplied by to give the width of its sphere, in metres. `None` picks widths that can
+                be seen.
+
+                The rest is forwarded to :meth:`pyvista.Plotter.add_points`. A coloured cloud derives `scalars`,
+                `clim` and `n_colors`, so pinning one of those beside `values=`/`value_column=` is a `TypeError`
+                naming the keyword. `nan_color` is honoured instead of refused: the colour missing data is drawn in
+                is a choice the colouring only fills a default for.
 
         Returns:
             The registered :class:`pyvista.Actor` for the point cloud, or ``None`` when the cloud held no
@@ -413,6 +412,8 @@ class PointCloudMixin(_MixinBase):
                 # since the lookup itself is case-insensitive (N2).
                 if value_column is not None:
                     value_column = value_column.lower()
+        symbol_size = kwargs.pop("symbol_size", None)
+        size_column = kwargs.pop("size_column", None)
         return self._add_described_layer(
             kind="point_cloud",
             data=data,
