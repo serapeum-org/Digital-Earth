@@ -3,6 +3,7 @@
 Both are held in the scene's decoration, like the sun and the title, and put on every plotter the scene is given.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Self
 
@@ -11,6 +12,7 @@ import numpy as np
 from digitalearth.base.guards import above_zero, did_you_mean
 from digitalearth.three_d.core.actors import frozen, solid_parts
 from digitalearth.three_d.core.placement import vertical_unit_scale
+from digitalearth.three_d.core.spread import settle_spread
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
@@ -31,7 +33,8 @@ _MARGIN = 0.02
 
 
 class LookMixin(_MixinBase):
-    """Adds :meth:`light` and :meth:`inset` to a :class:`~digitalearth.three_d.scene3d.Scene3D`."""
+    """Adds :meth:`light`, :meth:`spread_layers` and :meth:`inset` to a
+    :class:`~digitalearth.three_d.scene3d.Scene3D`."""
 
     def light(
         self,
@@ -97,6 +100,61 @@ class LookMixin(_MixinBase):
         if self._plotter is not None:
             place_lights(self)
             self._plotter.render()
+        return self
+
+    def spread_layers(
+        self, gap: float | None, *, layers: Sequence[str] | None = None
+    ) -> Self:
+        """Draw the layers apart from each other, one above the next, to see what lies between them.
+
+        This is the exploded view of a drawing: the lowest layer stays, and each one above it is lifted by one more gap.
+        What is draped on a layer goes with it. Only the picture changes. The data, what is measured on it, and the
+        heights shown by hovering stay as they are.
+
+        Args:
+            gap: How far to draw them apart, in metres. `None` or 0 puts them back.
+            layers: The layers to spread, from the bottom up. The others stay. `None` takes all of them, by their
+                height, and makes room for the ones added later.
+
+        Returns:
+            This scene.
+
+        Raises:
+            ValueError: for a `gap` below 0, or on a globe, where `offset=` raises a layer.
+            KeyError: when no layer has one of the names.
+
+        Examples:
+            - Two beds 10 m apart, drawn 500 m apart:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(np.full((4, 4), 0.0), name="clay")
+                >>> _ = scene.terrain(np.full((4, 4), 10.0), name="sand")
+                >>> _ = scene.spread_layers(490)
+                >>> scene.actor_of("sand").GetBounds()[4]
+                500.0
+                >>> scene.close()
+
+                ```
+        """
+        if gap is not None and (np.isnan(gap) or gap < 0):
+            raise ValueError(f"spread_layers(gap=) is at least 0, got {gap!r}")
+        for name in layers or ():
+            self.get_layer(name)
+        if gap and self.renderer.on_globe:
+            raise ValueError(
+                "spread_layers() needs a flat map, and this scene is a globe; raise its layers with offset="
+            )
+        if gap:
+            self._decoration["spread"] = {
+                "gap": float(gap),
+                "layers": None if layers is None else list(layers),
+            }
+        else:
+            self._decoration.pop("spread", None)
+        settle_spread(self, self.renderer)
+        self.plotter.renderer.ResetCameraClippingRange()
         return self
 
     def inset(

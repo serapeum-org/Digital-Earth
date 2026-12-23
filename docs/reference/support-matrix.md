@@ -46,6 +46,7 @@ only what their extra adds:
 | `bivariate_choropleth` | — | ✓ | — | — |
 | `blocks` | — | — | — | ✓ |
 | `borders` | ✓ | — | ✓ | — |
+| `boreholes` | — | — | — | ✓ |
 | `buildings` | — | ✓ | — | ✓ |
 | `choropleth` | ✓ | ✓ | ✓ | ✓ |
 | `clusters` | — | ✓ | — | — |
@@ -70,6 +71,7 @@ only what their extra adds:
 | `filled_contours` | ✓ | ✓ | ✓ | — |
 | `flow` | ✓ | — | ✓ | — |
 | `flow_texture` | — | — | — | ✓ |
+| `gaussian_splats` | — | — | — | ✓ |
 | `geodesic_line` | — | — | — | ✓ |
 | `globe_base` | — | — | — | ✓ |
 | `globe_mesh` | — | — | — | ✓ |
@@ -109,6 +111,7 @@ only what their extra adds:
 | `trajectories` | — | — | — | ✓ |
 | `trips` | — | — | — | ✓ |
 | `unstructured` | ✓ | — | ✓ | — |
+| `vector_slices` | — | — | — | ✓ |
 | `vector_tiles` | — | ✓ | — | — |
 | `vectors` | ✓ | — | ✓ | ✓ |
 | `video_overlay` | — | ✓ | — | — |

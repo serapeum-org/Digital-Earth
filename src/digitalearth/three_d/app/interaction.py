@@ -45,11 +45,13 @@ class InteractionMixin(_MixinBase):
         digitalearth.three_d.scene3d.Scene3D: the composition that supplies the state these methods use.
     """
 
-    def _widget_mesh(self, layer_id: str) -> Any:
+    def _widget_mesh(self, layer_id: str, lift: float | None = None) -> Any:
         """Return a drawn layer's mesh and hide its plain actor, so a widget's copy is the only draw.
 
         Args:
             layer_id: The layer whose mesh the widget acts on.
+            lift: How far to raise the mesh. `None` raises it to where the layer is drawn, in a scene whose layers are
+                apart.
 
         Returns:
             The PyVista mesh the layer drew.
@@ -66,7 +68,9 @@ class InteractionMixin(_MixinBase):
         # The plain layer is already on the plotter; the widget adds its own (clipped/sliced) copy, so hide the
         # original or the two overdraw. The layer keeps its id and description — only its actor is hidden.
         self.set_visible(layer_id, False)
-        return mesh
+        return _where_seen(
+            mesh, self.renderer.lift_of(layer_id) if lift is None else lift
+        )
 
     def _unlit_if_volume(self, layer_id: str, kwargs: dict[str, Any]) -> None:
         """Default a widget over a ``volume`` layer to an unlit draw, in place on ``kwargs``.
@@ -103,8 +107,11 @@ class InteractionMixin(_MixinBase):
             The clipped-mesh actor PyVista produced.
         """
         self._unlit_if_volume(layer_id, kwargs)
-        return self.plotter.add_mesh_clip_plane(
+        actor = self.plotter.add_mesh_clip_plane(
             self._widget_mesh(layer_id), normal=normal, **kwargs
+        )
+        return self.renderer.follow(
+            layer_id, None, actor, self.renderer.lift_of(layer_id)
         )
 
     def slice_planes(self, layer_id: str, *, normal: Any = "x", **kwargs: Any) -> Any:
@@ -122,8 +129,11 @@ class InteractionMixin(_MixinBase):
             The slice actor PyVista produced.
         """
         self._unlit_if_volume(layer_id, kwargs)
-        return self.plotter.add_mesh_slice(
+        actor = self.plotter.add_mesh_slice(
             self._widget_mesh(layer_id), normal=normal, **kwargs
+        )
+        return self.renderer.follow(
+            layer_id, None, actor, self.renderer.lift_of(layer_id)
         )
 
     def clip_box(self, layer_id: str, **kwargs: Any) -> Any:
@@ -140,7 +150,10 @@ class InteractionMixin(_MixinBase):
             The clipped-mesh actor PyVista produced.
         """
         self._unlit_if_volume(layer_id, kwargs)
-        return self.plotter.add_mesh_clip_box(self._widget_mesh(layer_id), **kwargs)
+        actor = self.plotter.add_mesh_clip_box(self._widget_mesh(layer_id), **kwargs)
+        return self.renderer.follow(
+            layer_id, None, actor, self.renderer.lift_of(layer_id)
+        )
 
     def threshold(self, layer_id: str, **kwargs: Any) -> Any:
         """Add an interactive threshold widget over a layer's mesh and return its actor.
@@ -156,7 +169,10 @@ class InteractionMixin(_MixinBase):
             The thresholded-mesh actor PyVista produced.
         """
         self._unlit_if_volume(layer_id, kwargs)
-        return self.plotter.add_mesh_threshold(self._widget_mesh(layer_id), **kwargs)
+        actor = self.plotter.add_mesh_threshold(self._widget_mesh(layer_id), **kwargs)
+        return self.renderer.follow(
+            layer_id, None, actor, self.renderer.lift_of(layer_id)
+        )
 
     def isovalue(self, layer_id: str, **kwargs: Any) -> Any:
         """Add an interactive isovalue (contour) widget over a layer's mesh and return its actor.
@@ -173,7 +189,10 @@ class InteractionMixin(_MixinBase):
         Returns:
             The contour actor PyVista produced.
         """
-        return self.plotter.add_mesh_isovalue(self._widget_mesh(layer_id), **kwargs)
+        actor = self.plotter.add_mesh_isovalue(self._widget_mesh(layer_id), **kwargs)
+        return self.renderer.follow(
+            layer_id, None, actor, self.renderer.lift_of(layer_id)
+        )
 
     def slider(
         self,
@@ -433,3 +452,13 @@ class InteractionMixin(_MixinBase):
             callback(self._surface_of_pick(picked), picked)
 
         return self.enable_picking(_on_pick, mode="cell", **kwargs)
+
+
+def _where_seen(mesh: Any, lift: float) -> Any:
+    """Return a mesh at the height its layer is drawn, so that a tool lies on what the viewer sees.
+
+    Args:
+        mesh: The layer's mesh, at its own height.
+        lift: How far above it the layer is drawn, in the scene's units.
+    """
+    return mesh.translate((0.0, 0.0, lift)) if lift else mesh

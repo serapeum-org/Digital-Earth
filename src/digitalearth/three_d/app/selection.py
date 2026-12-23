@@ -179,6 +179,7 @@ class SelectionMixin(_MixinBase):
         if actor is None or layer_id is None or cell < 0:
             return {}
         point = np.array(picker.GetPickPosition()) / [1, 1, self.vertical_exaggeration]
+        point[2] -= self.renderer.lift_of(layer_id)
         place = _on_map(self, point)
         found: dict[str, Any] = {
             "layer": layer_id,

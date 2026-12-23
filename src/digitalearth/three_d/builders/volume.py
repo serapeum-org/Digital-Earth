@@ -16,14 +16,21 @@ from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
+from digitalearth.base.compare import compared
 from digitalearth.base.opacity import OpacityCurve
 from digitalearth.base.spec import Encoding
 from digitalearth.three_d.builders.bigdata import (
     DEFAULT_CELL_BUDGET,
+    reduce_cube,
     reduce_surface,
     reduce_volume,
 )
-from digitalearth.three_d.builders.cubes import FIELD, FieldCube
+from digitalearth.three_d.builders.cubes import (
+    FIELD,
+    FieldCube,
+    in_scene_crs,
+    written_levels,
+)
 
 #: The blending modes :meth:`pyvista.Plotter.add_volume` accepts — how samples along a ray are combined.
 #: ``"composite"`` is front-to-back alpha compositing (the default); ``"maximum"``/``"minimum"`` are
@@ -32,6 +39,10 @@ from digitalearth.three_d.builders.cubes import FIELD, FieldCube
 VOLUME_BLENDING: frozenset[str] = frozenset(
     {"composite", "maximum", "minimum", "average", "additive"}
 )
+
+
+#: How far apart two cubes may be and still cover the same cells, as a share of a cell.
+_SAME_PLACE = 0.01
 
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
@@ -74,6 +85,7 @@ class VolumeMixin(_MixinBase):
         shade: bool = False,
         origin: tuple[float, float, float] | None = None,
         spacing: tuple[float, float, float] | None = None,
+        levels: Any = None,
         big_data_threshold: int | None = None,
         **kwargs: Any,
     ) -> Any:
@@ -101,6 +113,9 @@ class VolumeMixin(_MixinBase):
             spacing: World cell size `(dx, dy, dz)`, derived the same way. A geotransform says nothing about
                 levels, so a level is as thick as a cell is wide unless you give it:
                 `spacing=(None, None, 50.0)`.
+            levels: Where the levels are, in metres, when they are not evenly spaced: the height of each one's middle,
+                or of the boundaries between them, of which there is one more. Give one number per level, or a height
+                for every cell of each when the levels follow the ground. Depths are negative.
             big_data_threshold: Voxels above which the cube is resampled to fewer per axis before it is
                 ray-cast (#207). ``None`` (the default) uses the scene's
                 :attr:`~digitalearth.three_d.core.base.Scene3DBase.big_data_threshold`; a cube at or under the budget
@@ -150,11 +165,87 @@ class VolumeMixin(_MixinBase):
             shade=shade,
             origin=origin,
             spacing=spacing,
+            levels=written_levels(levels),
             big_data_threshold=self._resolve_big_data_threshold(
                 big_data_threshold, caller="Scene3D.volume()"
             ),
             **kwargs,
         )
+
+    def compare_volumes(
+        self,
+        first: Any,
+        second: Any,
+        *,
+        mode: str = "checkerboard",
+        share: float = 0.5,
+        tiles: int = 4,
+        origin: tuple[float, float, float] | None = None,
+        spacing: tuple[float, float, float] | None = None,
+        levels: Any = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Draw two volumes as one, to see where they differ: two model runs, or a model and what was measured.
+
+        Args:
+            first: The first cube, as :meth:`volume` takes it.
+            second: The second, with the same cells.
+            mode: `"checkerboard"` shows them in turns, block by block, so an edge that does not run on is a difference;
+                `"blend"` mixes them; `"difference"` draws the second less the first, in colours centred on 0.
+            share: How much of a blend is the second, from 0 to 1.
+            tiles: How many blocks a checkerboard has along each axis.
+            origin: World `(x, y, z)` of the cubes' corner, as :meth:`volume`.
+            spacing: World cell size `(dx, dy, dz)`, as :meth:`volume`.
+            levels: Where the levels are, in metres, when they are not evenly spaced, as :meth:`volume`.
+            **kwargs: Anything else :meth:`volume` takes, such as `name`, `cmap` and `opacity`.
+
+        Returns:
+            The registered volume actor.
+
+        Raises:
+            ValueError: for cubes that do not cover the same cells, another mode, a `share` outside 0 to 1, or fewer
+                than 1 tile.
+
+        Examples:
+            - What changed between two runs:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.three_d import Scene3D
+                >>> before, after = np.zeros((4, 4, 4)), np.full((4, 4, 4), 3.0)
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.compare_volumes(before, after, mode="difference", name="change")
+                >>> [float(v) for v in scene.actor_of("change").mapper.lookup_table.scalar_range]
+                [-3.0, 3.0]
+                >>> scene.close()
+
+                ```
+        """
+        cubes = [
+            FieldCube.of(
+                in_scene_crs(self, data, "compare_volumes", levels),
+                origin=origin,
+                spacing=spacing,
+                levels=levels,
+            )
+            for data in (first, second)
+        ]
+        values = compared(
+            cubes[0].values, cubes[1].values, mode, share=share, tiles=int(tiles)
+        )
+        cell = np.array(cubes[0].spacing)
+        apart = np.subtract(cubes[0].origin, cubes[1].origin) / cell
+        # How far the last cells have drifted from each other, for cells that are not quite the same size.
+        drift = (np.array(cubes[1].spacing) / cell - 1) * values.shape[::-1]
+        if np.abs([apart, drift]).max() > _SAME_PLACE:
+            raise ValueError(
+                "compare_volumes() needs two cubes in the same place with the same cells; align one to the other in "
+                f"pyramids first. They have origins {cubes[0].origin} and {cubes[1].origin}, and cells of "
+                f"{cubes[0].spacing} and {cubes[1].spacing}"
+            )
+        if mode == "difference":
+            most = float(np.nanmax(np.abs(values), initial=0.0)) or 1.0
+            kwargs = {"cmap": "RdBu_r", "clim": (-most, most), **kwargs}
+        return self.volume(with_fields(cubes[0], values=values), **kwargs)
 
     def restyle_volume(
         self, layer_id: str, *, opacity: Any = None, cmap: Any = None
@@ -218,6 +309,7 @@ class VolumeMixin(_MixinBase):
         cmap: str = "viridis",
         origin: tuple[float, float, float] | None = None,
         spacing: tuple[float, float, float] | None = None,
+        levels: Any = None,
         big_data_threshold: int | None = None,
         **kwargs: Any,
     ) -> Any:
@@ -229,6 +321,7 @@ class VolumeMixin(_MixinBase):
             cmap: Colormap for the extracted surfaces.
             origin: World `(x, y, z)` of the cube's south-west-bottom corner, as :meth:`volume`.
             spacing: World cell size `(dx, dy, dz)`, as :meth:`volume`.
+            levels: Where the levels are, in metres, when they are not evenly spaced, as :meth:`volume`.
             big_data_threshold: Cells above which the extracted shells are simplified with ``decimate_pro``
                 before they are drawn (#207). ``None`` (the default) uses the scene's
                 :attr:`~digitalearth.three_d.core.base.Scene3DBase.big_data_threshold`. The budget applies to the
@@ -270,6 +363,7 @@ class VolumeMixin(_MixinBase):
             cmap=cmap,
             origin=origin,
             spacing=spacing,
+            levels=written_levels(levels),
             big_data_threshold=self._resolve_big_data_threshold(
                 big_data_threshold, caller="Scene3D.isosurface()"
             ),
@@ -287,6 +381,7 @@ class VolumeMixin(_MixinBase):
         resolution: int = 100,
         origin: tuple[float, float, float] | None = None,
         spacing: tuple[float, float, float] | None = None,
+        levels: Any = None,
         **kwargs: Any,
     ) -> Any:
         """Slice a 3-D field along a transect and draw the vertical cross-section as a layer (PV7).
@@ -309,6 +404,7 @@ class VolumeMixin(_MixinBase):
             resolution: How many points the transect is sampled into before slicing.
             origin: World `(x, y, z)` of the cube's corner, as :meth:`volume`.
             spacing: World cell size `(dx, dy, dz)`, as :meth:`volume`.
+            levels: Where the levels are, in metres, when they are not evenly spaced, as :meth:`volume`.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
 
         Returns:
@@ -347,6 +443,7 @@ class VolumeMixin(_MixinBase):
             resolution=resolution,
             origin=origin,
             spacing=spacing,
+            levels=written_levels(levels),
             **kwargs,
         )
 
@@ -431,17 +528,18 @@ def draw_volume(scene: Any, data: Any, layer: LayerSpec) -> Any:
     budget = int(props.pop("big_data_threshold", DEFAULT_CELL_BUDGET))
     props.pop("origin", None)
     props.pop("spacing", None)
+    props.pop("levels", None)
     # SSAA (the house theme's anti-aliasing) supersamples the frame, which washes a ray-cast volume out to
     # near-invisibility; disable AA so the volume renders at full intensity (geometry layers keep their AA
     # on other scenes — this only affects a plotter that's actually showing a volume).
     scene.plotter.disable_anti_aliasing()
-    grid = reduce_volume(
-        FieldCube.for_layer(scene, data, layer).cells(),
-        budget,
-        kind="volume",
-        scalars=FIELD,
-        preference="cell",
-    )
+    cube = FieldCube.for_layer(scene, data, layer)
+    if cube.levels is None:
+        grid = reduce_volume(
+            cube.cells(), budget, kind="volume", scalars=FIELD, preference="cell"
+        )
+    else:
+        grid = reduce_cube(cube, budget).cells()
     curve = props.get("opacity")
     if isinstance(curve, Mapping):
         props["opacity"] = "linear"
@@ -467,6 +565,7 @@ def draw_isosurface(scene: Any, data: Any, layer: LayerSpec) -> Any:
     budget = int(props.pop("big_data_threshold", DEFAULT_CELL_BUDGET))
     props.pop("origin", None)
     props.pop("spacing", None)
+    props.pop("levels", None)
     grid = FieldCube.for_layer(scene, data, layer).nodes()
     contour_kwargs = {} if isosurfaces is None else {"isosurfaces": list(isosurfaces)}
     mesh = reduce_surface(
@@ -554,6 +653,7 @@ def draw_cross_section(scene: Any, data: Any, layer: LayerSpec) -> Any:
     resolution = int(props.pop("resolution", 100))
     props.pop("origin", None)
     props.pop("spacing", None)
+    props.pop("levels", None)
     cmap = props.pop("cmap", "viridis")
     grid = FieldCube.for_layer(scene, data, layer).nodes()
     polyline = _transect_polyline(scene, grid, coords, line_crs, resolution)

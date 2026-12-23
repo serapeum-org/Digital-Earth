@@ -139,17 +139,26 @@ class MeasureMixin(_MixinBase):
         return self
 
     def profile(
-        self, layer_id: str, line: Any, *, n: int = 200, line_crs: Any = None
+        self,
+        layer_id: str,
+        line: Any,
+        *,
+        n: int = 200,
+        line_crs: Any = None,
+        height: float | None = None,
     ) -> Profile:
         """Read a layer's values along a line.
 
-        A raster is read by pyramids, from the data. Any other surface is read as it is drawn, which gives its heights.
+        A raster is read by pyramids, from the data. A volume is read as it is drawn, along a line through it. Any other
+        surface is read as it is drawn, which gives its heights.
 
         Args:
             layer_id: The layer to read, such as a terrain.
-            line: `(N, 2)` coordinates, or a `FeatureCollection` whose first feature is the line.
+            line: `(N, 2)` coordinates, or a `FeatureCollection` whose first feature is the line. Through a volume the
+                coordinates can have a height in metres too, which lets the line climb, or go straight down a well.
             n: How many places to read.
             line_crs: What the coordinates are in, when the line does not say. `None` is the scene's CRS.
+            height: How high to read a volume, in metres, for a line without heights. `None` is the middle of it.
 
         Returns:
             The values against distance. Pass it to :meth:`chart` to show it.
@@ -184,6 +193,8 @@ class MeasureMixin(_MixinBase):
         analysis = getattr(source, "analysis", None)
         if hasattr(analysis, "transect") and source.epsg is not None:
             return _raster_profile(self, source, layer, coords, crs, n)
+        if layer.kind == "volume" and mesh is not None:
+            return _volume_profile(self, mesh, layer_id, coords, crs, n, height)
         if mesh is None or getattr(mesh, "area", 0.0) <= 0:
             raise ValueError(f"layer {layer_id!r} has no surface to read a profile off")
         path = reprojected_path(self, coords, crs)
@@ -439,6 +450,54 @@ def _drawn_profile(
     return Profile(
         _walked(points, crs), heights / vertical_unit_scale(crs), points, name
     )
+
+
+def _volume_profile(
+    scene: Any,
+    mesh: Any,
+    name: str,
+    coords: np.ndarray,
+    crs: Any,
+    n: int,
+    height: float | None,
+) -> Profile:
+    """Read a cube along a line through it.
+
+    Args:
+        scene: The scene.
+        mesh: The cube as it is drawn.
+        name: The layer's id.
+        coords: The line's corners, with heights in metres where they have them.
+        crs: What the corners are in, or `None`.
+        n: How many places to read.
+        height: The height of a line without any, in metres, or `None` for the middle of the cube.
+    """
+    import pyvista as pv
+
+    from digitalearth.three_d.builders.volume import reprojected_path
+
+    metres = vertical_unit_scale(scene.display_crs)
+    if height is None and coords.shape[1] > 2:
+        heights = coords[:, 2] * metres
+    else:
+        level = mesh.center[2] if height is None else height * metres
+        heights = np.full(len(coords), level)
+    corners = np.column_stack([reprojected_path(scene, coords, crs), heights])
+    steps = np.linalg.norm(np.diff(corners, axis=0), axis=1)
+    share = np.concatenate([[0.0], np.cumsum(steps)]) / (steps.sum() or 1.0)
+    points = np.column_stack(
+        [np.interp(np.linspace(0, 1, n), share, axis) for axis in corners.T]
+    )
+    found = pv.PolyData(points).sample(mesh)
+    values = np.where(
+        np.asarray(found["vtkValidPointMask"], dtype=bool),
+        np.asarray(found[mesh.active_scalars_name], dtype="float64"),
+        np.nan,
+    )
+    along = np.diff(_walked(points[:, :2], scene.display_crs))
+    climbed = np.diff(points[:, 2]) / metres
+    distance = np.concatenate([[0.0], np.cumsum(np.hypot(along, climbed))])
+    return Profile(distance, values, points[:, :2], name)
 
 
 def _walked(points: np.ndarray, crs: Any) -> np.ndarray:

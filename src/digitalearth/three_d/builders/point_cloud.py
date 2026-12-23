@@ -21,6 +21,12 @@ import numpy as np
 
 from digitalearth.base.points import PointArrays
 from digitalearth.three_d.builders.bigdata import DEFAULT_CELL_BUDGET, reduce_points
+from digitalearth.three_d.builders.symbols import (
+    asked_symbols,
+    draw_symbols,
+    sizes_for,
+    symbol_props,
+)
 from digitalearth.three_d.core.base import classified_scalars
 
 #: Attribute name the per-point colour scalar is stored under on the generated cloud.
@@ -315,10 +321,16 @@ class PointCloudMixin(_MixinBase):
                 :attr:`~digitalearth.three_d.core.base.Scene3DBase.big_data_threshold`; a cloud at or under the
                 budget keeps every point. The subsample is deterministic, so the render repeats, and the
                 colour scalar is carried through.
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_points`. A coloured cloud derives ``scalars``,
-                ``clim`` and ``n_colors``, so pinning one of those beside ``values=``/``value_column=`` is a
-                ``TypeError`` naming the keyword. ``nan_color`` is honoured instead of refused: the colour
-                missing data is drawn in is a choice the colouring only fills a default for.
+            **kwargs: `size_column` is the column that says how big each point is, such as an earthquake's magnitude,
+                or one number per point. The points are drawn as spheres of that size, centred where they are, and
+                `size` is not used. A point whose size is missing, 0 or less is left out. `symbol_size` is what each
+                value of it is multiplied by to give the width of its sphere, in metres. `None` picks widths that can
+                be seen.
+
+                The rest is forwarded to :meth:`pyvista.Plotter.add_points`. A coloured cloud derives `scalars`,
+                `clim` and `n_colors`, so pinning one of those beside `values=`/`value_column=` is a `TypeError`
+                naming the keyword. `nan_color` is honoured instead of refused: the colour missing data is drawn in
+                is a choice the colouring only fills a default for.
 
         Returns:
             The registered :class:`pyvista.Actor` for the point cloud, or ``None`` when the cloud held no
@@ -400,6 +412,8 @@ class PointCloudMixin(_MixinBase):
                 # since the lookup itself is case-insensitive (N2).
                 if value_column is not None:
                     value_column = value_column.lower()
+        symbol_size = kwargs.pop("symbol_size", None)
+        size_column = kwargs.pop("size_column", None)
         return self._add_described_layer(
             kind="point_cloud",
             data=data,
@@ -408,6 +422,7 @@ class PointCloudMixin(_MixinBase):
             values=values,
             value_column=value_column,
             size=size,
+            **symbol_props(None, symbol_size, size_column),
             scheme=scheme,
             k=k,
             render_points_as_spheres=render_points_as_spheres,
@@ -632,6 +647,7 @@ def draw_point_cloud(scene: Any, data: Any, layer: LayerSpec) -> Any:
     points, gdf_values = _placed_coords(placed, value_column)
 
     scalar = np.asarray(values) if values is not None else gdf_values
+    asked = asked_symbols(props)
     if len(points) == 0:
         # Validate the scalar length first so an empty cloud paired with values is still a caller error,
         # not a silently skipped layer.
@@ -672,6 +688,10 @@ def draw_point_cloud(scene: Any, data: Any, layer: LayerSpec) -> Any:
             style["nan_color"] = chosen_nan_color
         props.update(scalars=SCALAR, **style)
 
+    if asked:
+        sizes = sizes_for(placed, asked.get("size_column"), len(points))
+        return _draw_balls(scene, asked, cloud, sizes, {**props, "budget": budget})
+
     # Thin the cloud to the budget last, once its colour scalar is attached, so `extract_points` carries the
     # scalar through and the subsample is of the finished cloud rather than of bare coordinates (#207).
     cloud = reduce_points(cloud, budget, kind="point_cloud")
@@ -679,3 +699,34 @@ def draw_point_cloud(scene: Any, data: Any, layer: LayerSpec) -> Any:
     if eye_dome_lighting:
         scene.plotter.enable_eye_dome_lighting()
     return cloud, actor
+
+
+def _draw_balls(
+    scene: Any,
+    asked: dict[str, Any],
+    cloud: Any,
+    sizes: np.ndarray,
+    props: dict[str, Any],
+) -> Any:
+    """Draw a cloud as balls of different sizes, centred on its points.
+
+    Args:
+        scene: The scene being drawn into.
+        asked: What the layer says about its symbols.
+        cloud: The points, with what they are coloured by.
+        sizes: How big each is.
+        props: The layer's drawing properties, some of which only markers have, and the size budget.
+
+    Returns:
+        The `(mesh, actor)` pair, or `None` when no point has a size and the scene is not `strict`.
+    """
+    for marker in ("point_size", "render_points_as_spheres", "scalars"):
+        props.pop(marker, None)
+    colours = cloud.point_data.get(SCALAR)
+    style = None if colours is None else {"scalars": colours}
+    drawn = draw_symbols(
+        scene, asked, np.asarray(cloud.points), sizes, style=style, **props
+    )
+    if drawn is None:
+        scene._skip_empty("point_cloud", "no point has a size above 0")
+    return drawn

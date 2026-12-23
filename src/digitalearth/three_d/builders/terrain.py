@@ -218,6 +218,8 @@ class TerrainMixin(_MixinBase):
         cmap: str | None = None,
         scalars: str | None = ELEVATION,
         bands: int | None = None,
+        base: float | None = None,
+        base_color: Any = "#9a8f80",
         texture: Any = None,
         big_data_threshold: int | None = None,
         **kwargs: Any,
@@ -264,6 +266,10 @@ class TerrainMixin(_MixinBase):
                 (default) draws the smooth ramp. Must be a positive count, and cannot be combined with `texture`
                 (a draped image colours the surface instead of the band scalar); both are refused with a
                 `ValueError` naming `bands`.
+            base: Close the terrain down to this height, in metres, so it reads as a solid block of ground from the side
+                rather than a sheet. It must be below all of the terrain. A missing cell is a shaft through the block.
+            base_color: The colour of the block's sides and bottom. They are as see-through as the terrain, so an
+                `opacity=` lets what is in the ground show from the side as well.
             texture: Imagery to drape over the relief (#202) — a path to an image file, a numpy
                 ``(H, W, 3|4)`` RGB(A) array, or a band-first ``(3|4, H, W)`` array as a pyramids RGB raster's
                 ``values``. The image is mapped orthographically from the surface's own x/y extent (planar
@@ -357,6 +363,7 @@ class TerrainMixin(_MixinBase):
             cmap=cmap,
             scalars=scalars,
             bands=bands,
+            **({} if base is None else {"base": float(base), "base_color": base_color}),
             texture=texture,
             big_data_threshold=self._resolve_big_data_threshold(
                 big_data_threshold, caller="Scene3D.terrain()"
@@ -578,6 +585,65 @@ def draw_bivariate(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] |
     return plane, scene.plotter.add_mesh(plane, texture=_as_texture(image), **props)
 
 
+def _stand_on(
+    scene: Any,
+    layer: LayerSpec,
+    relief: Any,
+    base: float,
+    metres: float,
+    look: dict[str, Any],
+) -> None:
+    """Close a relief down to a flat base, as a second mesh that comes and goes with it.
+
+    The relief stays a surface of its own, so that its colours, and what is draped on it, are not changed.
+
+    Args:
+        scene: The scene being drawn into.
+        layer: The terrain's layer.
+        relief: Its mesh.
+        base: The height of the base, in metres.
+        metres: What a height is multiplied by to draw it.
+        look: The colour of the sides and the bottom, and how solid they are.
+
+    Raises:
+        ValueError: when the base is not below the relief.
+    """
+    import pyvista as pv
+
+    ground = without_gaps(relief).extract_surface(algorithm="dataset_surface")
+    if not ground.n_cells:
+        return
+    floor = base * metres
+    if floor >= ground.bounds[4]:
+        raise ValueError(
+            f"terrain(base={base:g}) must be below the terrain, whose lowest point is at {ground.bounds[4] / metres:g}"
+        )
+    ground.clear_data()
+    edge = ground.extract_feature_edges(
+        boundary_edges=True,
+        feature_edges=False,
+        manifold_edges=False,
+        non_manifold_edges=False,
+    )
+    top = np.asarray(edge.points, dtype="float64")
+    foot = np.column_stack([top[:, :2], np.full(len(top), floor)])
+    ends = edge.lines.reshape(-1, 3)[:, 1:]
+    walls = pv.PolyData.from_regular_faces(
+        np.vstack([top, foot]), np.hstack([ends, ends[:, ::-1] + len(top)])
+    )
+    bottom = ground.copy()
+    bottom.points = np.column_stack(
+        [
+            np.asarray(ground.points, dtype="float64")[:, :2],
+            np.full(ground.n_points, floor),
+        ]
+    )
+    actor = scene.plotter.add_mesh(
+        pv.merge([walls, bottom]), pickable=False, **look, reset_camera=False
+    )
+    scene.renderer.accompany(layer, actor)
+
+
 def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
     """Build the surface a `terrain` layer describes and add it to the scene's plotter.
 
@@ -600,6 +666,7 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
     cmap = props.pop("cmap", None)
     texture = props.pop("texture", None)
     bands = props.pop("bands", None)
+    base, base_color = props.pop("base", None), props.pop("base_color", None)
     budget = int(props.pop("big_data_threshold", DEFAULT_CELL_BUDGET))
     band = layer.selection.band[0] if layer.selection.band else 1
     placed = scene._place(data, layer="terrain")
@@ -624,6 +691,9 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
         # surface, so the elevation scalar is dropped.
         _drape_uv(surface)
     mesh = reduce_surface(surface, budget, kind="terrain")
+    if base is not None:
+        look = {"color": base_color, "opacity": props.get("opacity")}
+        _stand_on(scene, layer, mesh, base, vertical_unit_scale(units_crs), look)
     if texture is not None:
         props.pop("scalars", None)
         return mesh, scene.plotter.add_mesh(mesh, texture=_as_texture(texture), **props)

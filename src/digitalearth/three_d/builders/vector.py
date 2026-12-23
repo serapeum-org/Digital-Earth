@@ -15,19 +15,29 @@ Polygons come from the GeoDataFrame pyramids returns (a ``FeatureCollection``, w
 """
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from digitalearth.base.bigdata import refuse_complex_polygons
 from digitalearth.base.crs import WEB_MERCATOR_WORLD, is_web_mercator
+from digitalearth.base.dashes import dashed
+from digitalearth.base.guards import above_zero
 from digitalearth.base.spec import Encoding, LayerSpec, Scale
 from digitalearth.base.triangulation import triangulate_surface
 from digitalearth.three_d.core.base import classified_scalars
 from digitalearth.three_d.core.layer import drawing_props
-from digitalearth.three_d.core.placement import placement_props
+from digitalearth.three_d.core.placement import (
+    _with_height,
+    placement_props,
+    vertical_unit_scale,
+)
 
+#: How long a gap is when no length is given, as a share of the layer's extent.
+_DASH = 0.01
+#: The radius of the earth in metres, which a globe draws as 1.
+_EARTH_RADIUS = 6_371_000.0
 #: Attribute name the vector array is stored under for glyph orientation/scaling.
 VECTORS = "vectors"
 #: Attribute name the magnitude / per-prism value scalar is stored under.
@@ -255,6 +265,23 @@ def _polyline(coords: np.ndarray) -> "pv.PolyData":
     return pv.PolyData(points, lines=np.hstack([[count], range(count)]).astype("int64"))
 
 
+def _polylines(parts: Sequence[np.ndarray]) -> "pv.PolyData":
+    """Build one mesh of many lines, one cell each, in their order.
+
+    Args:
+        parts: The `(M, 2)` or `(M, 3)` vertices of each line.
+    """
+    import pyvista as pv
+
+    held = [_with_height(part) for part in parts]
+    counts = [len(part) for part in held]
+    cells, start = [], 0
+    for count in counts:
+        cells.append(np.concatenate([[count], np.arange(start, start + count)]))
+        start += count
+    return pv.PolyData(np.vstack(held), lines=np.concatenate(cells).astype("int64"))
+
+
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     import pyvista as pv
 
@@ -355,7 +382,7 @@ def _finite_height(heights: np.ndarray | None, height: Any, index: int) -> float
 
 
 #: The shapes :meth:`VectorMixin.vectors` draws.
-_GLYPHS = ("arrow", "cone", "disc", "plane")
+GLYPHS = ("arrow", "cone", "disc", "plane")
 
 
 class VectorMixin(_MixinBase):
@@ -425,8 +452,8 @@ class VectorMixin(_MixinBase):
 
                 ```
         """
-        if glyph not in _GLYPHS:
-            raise ValueError(f"vectors(glyph=) is one of {_GLYPHS}, got {glyph!r}")
+        if glyph not in GLYPHS:
+            raise ValueError(f"vectors(glyph=) is one of {GLYPHS}, got {glyph!r}")
         shape: dict[str, Any] = {} if glyph == "arrow" else {"glyph": glyph}
         return self._add_described_layer(
             kind="vectors",
@@ -482,17 +509,19 @@ class VectorMixin(_MixinBase):
             offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
                 terrain or a globe, and none on a flat map.
             visible: Whether the layer is drawn when added (``False`` adds it hidden but addressable).
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`. A classified layer derives ``clim`` and
-                ``n_colors`` from the classes it cut, so passing one of those *and* a ``scheme`` is a
-                ``TypeError`` naming the keyword.
+            **kwargs: `dash` draws the lines dashed: `True`, or the lengths of the strokes and gaps in turn, such as
+                `(400, 200)`, in metres. The lines are cut on the map, so the dashes grow as the camera comes closer.
+                The rest is forwarded to :meth:`pyvista.Plotter.add_mesh`. A classified layer derives `clim` and
+                `n_colors` from the classes it cut, so passing one of those *and* a `scheme` is a `TypeError` naming
+                the keyword.
 
         Returns:
             The registered :class:`pyvista.Actor` for the merged polyline mesh, or ``None`` when there were no
             line geometries to draw (see ``strict`` on :class:`~digitalearth.three_d.core.base.Scene3DBase`).
 
         Raises:
-            ValueError: if ``scheme`` cannot classify ``column``. Also — only under ``strict=True`` —
-                :class:`~digitalearth.base.crs.OffLimbError` when there were no lines, otherwise skipped
+            ValueError: if `scheme` cannot classify `column`, or for dashes not all above 0. Also, only under
+                `strict=True`, :class:`~digitalearth.base.crs.OffLimbError` when there were no lines, otherwise skipped
                 with a warning.
             TypeError: if the geometries are not lines, or if ``scheme`` is combined with a colour keyword it
                 sets (``clim`` / ``n_colors``).
@@ -517,6 +546,7 @@ class VectorMixin(_MixinBase):
 
                 ```
         """
+        dash = kwargs.pop("dash", None)
         return self._add_described_layer(
             kind="lines",
             data=features,
@@ -532,79 +562,9 @@ class VectorMixin(_MixinBase):
             cmap=cmap,
             width=width,
             color=color,
+            **_dash_props(dash),
             opacity=opacity,
             **placement_props(drape, offset),
-            **kwargs,
-        )
-
-    def streamlines(
-        self,
-        field: np.ndarray,
-        *,
-        name: Any = None,
-        n_points: int = 100,
-        source_center: tuple[float, float, float] | None = None,
-        source_radius: float | None = None,
-        max_length: float | None = None,
-        tube_radius: float | None = None,
-        cmap: str = "viridis",
-        **kwargs: Any,
-    ) -> Any:
-        """Trace streamlines through a 3-D vector field and register them as one layer.
-
-        Flow visualization: seed a sphere of points in the field and integrate the paths a massless particle
-        would follow, coloured by speed. This is the 3-D counterpart of a 2-D streamplot — the scientific half
-        of the tier, distinct from :meth:`vectors`, which draws a fixed arrow at each sample rather than
-        following the flow.
-
-        Args:
-            field: A ``(nz, ny, nx, 3)`` array of ``(u, v, w)`` vectors on a regular grid — the same
-                ``(level, y, x)`` axis order the volume builders use, with the three components last.
-            n_points: How many seed points to integrate from (placed on the source sphere).
-            source_center: World ``(x, y, z)`` centre of the seed sphere; ``None`` uses the grid's centre.
-            source_radius: Radius of the seed sphere; ``None`` uses a quarter of the grid's diagonal, which
-                seeds the interior rather than a single point.
-            max_length: Maximum integration length per streamline; ``None`` lets VTK choose from the grid size.
-            tube_radius: If given, render each streamline as a tube of this radius (world units) so it reads
-                against the scene; ``None`` draws one-pixel polylines.
-            cmap: Colormap for the speed (vector magnitude) the streamlines are coloured by.
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
-
-        Returns:
-            The registered :class:`pyvista.Actor` for the streamline mesh, or ``None`` when the field seeded
-            no streamlines (see ``strict`` on :class:`~digitalearth.three_d.core.base.Scene3DBase`).
-
-        Raises:
-            ValueError: if ``field`` is not a ``(nz, ny, nx, 3)`` array. Also — only under ``strict=True`` —
-                :class:`~digitalearth.base.crs.OffLimbError` when nothing integrated, otherwise skipped with a
-                warning.
-
-        Examples:
-            - Trace a simple rotational field:
-                ```python
-                >>> import numpy as np
-                >>> from digitalearth.three_d import Scene3D
-                >>> ax = np.linspace(-1, 1, 10)
-                >>> x, y, z = np.meshgrid(ax, ax, ax, indexing="ij")
-                >>> field = np.stack([-y, x, np.zeros_like(z)], axis=-1)
-                >>> scene = Scene3D(off_screen=True)
-                >>> _ = scene.streamlines(field, n_points=40, tube_radius=0.02)
-                >>> len(scene.layers)
-                1
-                >>> scene.close()
-
-                ```
-        """
-        return self._add_described_layer(
-            kind="streamlines",
-            data=field,
-            name=name,
-            n_points=n_points,
-            source_center=source_center,
-            source_radius=source_radius,
-            max_length=max_length,
-            tube_radius=tube_radius,
-            cmap=cmap,
             **kwargs,
         )
 
@@ -866,6 +826,24 @@ def _color_encoding(
     }
 
 
+def glyph_shape(name: str) -> Any:
+    """Return the shape drawn at each vector, or `None` for PyVista's own arrow.
+
+    Each points or faces along x, which is the direction VTK turns onto the vector.
+
+    Args:
+        name: One of :data:`GLYPHS`.
+    """
+    import pyvista as pv
+
+    return {
+        "arrow": lambda: None,
+        "cone": lambda: pv.Cone(center=(0.5, 0, 0), radius=0.25, resolution=16),
+        "disc": lambda: pv.Disc(inner=0, outer=0.5, normal=(1, 0, 0), c_res=24),
+        "plane": lambda: pv.Plane(direction=(1, 0, 0), i_resolution=1, j_resolution=1),
+    }[name]()
+
+
 def draw_vectors(scene: Any, data: Any, layer: LayerSpec) -> Any:
     """Build the arrow glyphs a `vectors` layer describes.
 
@@ -898,14 +876,9 @@ def draw_vectors(scene: Any, data: Any, layer: LayerSpec) -> Any:
     cloud = pv.PolyData(pts)
     cloud[VECTORS] = vec
     cloud[MAGNITUDE] = np.linalg.norm(vec, axis=1)
-    # Each shape points or faces along x, which is the direction VTK turns onto the vector.
-    geometry = {
-        "arrow": lambda: None,
-        "cone": lambda: pv.Cone(center=(0.5, 0, 0), radius=0.25, resolution=16),
-        "disc": lambda: pv.Disc(inner=0, outer=0.5, normal=(1, 0, 0), c_res=24),
-        "plane": lambda: pv.Plane(direction=(1, 0, 0), i_resolution=1, j_resolution=1),
-    }[shape]()
-    glyph = cloud.glyph(orient=VECTORS, scale=MAGNITUDE, factor=factor, geom=geometry)
+    glyph = cloud.glyph(
+        orient=VECTORS, scale=MAGNITUDE, factor=factor, geom=glyph_shape(shape)
+    )
     return glyph, scene.plotter.add_mesh(glyph, scalars=MAGNITUDE, **props)
 
 
@@ -1148,73 +1121,44 @@ def draw_buildings(scene: Any, data: Any, layer: LayerSpec) -> Any:
     return mesh, scene.plotter.add_mesh(mesh, scalars=VALUE, **style, **props)
 
 
-#: The point-data array name the vector field is attached to the streamline grid under.
-_FLOW = "vectors"
-#: The scalar name the per-point speed is stored under for colouring the streamlines.
-_SPEED = "speed"
+def _dash_props(dash: Any) -> dict[str, Any]:
+    """Return the property that records a dashed line, or nothing for a solid one.
+
+    Args:
+        dash: `True`, the lengths of the strokes and gaps, or `None` or `False`.
+
+    Raises:
+        ValueError: when a length is not above 0.
+    """
+    if dash is None or dash is False:
+        return {}
+    if dash is True:
+        return {"dash": True}
+    lengths = [dash] if np.ndim(dash) == 0 else list(dash)
+    if not lengths or not all(above_zero(length) for length in lengths):
+        raise ValueError(
+            f"lines(dash=) is True or the lengths of the strokes and gaps, such as (400, 200); got {dash!r}"
+        )
+    return {"dash": [float(length) for length in lengths]}
 
 
-def draw_streamlines(scene: Any, data: Any, layer: LayerSpec) -> Any:
-    """Integrate the streamlines a `streamlines` layer describes through its vector field.
+def _dash_lengths(scene: Any, dash: Any, parts: Sequence[np.ndarray]) -> np.ndarray:
+    """Return the lengths of a layer's strokes and gaps in the scene's units.
 
     Args:
         scene: The scene being drawn into.
-        data: The layer's source object: the ``(nz, ny, nx, 3)`` vector field.
-        layer: The layer's description, whose props carry the seeding, the tube radius and the colormap.
-
-    Returns:
-        The `(mesh, actor)` pair, or `None` when nothing integrated and the scene is not `strict`.
-
-    Raises:
-        ValueError: if the field is not a ``(nz, ny, nx, 3)`` array.
-        OffLimbError: when nothing integrated and the scene is `strict`.
+        dash: What the layer stores.
+        parts: The layer's lines, as they are drawn.
     """
-    props = drawing_props(layer.symbology.props)
-    n_points = int(props.pop("n_points", 100))
-    source_center = props.pop("source_center", None)
-    source_radius = props.pop("source_radius", None)
-    max_length = props.pop("max_length", None)
-    tube_radius = props.pop("tube_radius", None)
-    cmap = props.pop("cmap", "viridis")
-
-    field = np.asarray(data, dtype="float64")
-    if field.ndim != 4 or field.shape[3] != 3:
-        raise ValueError(
-            f"streamlines expects a (nz, ny, nx, 3) vector field, got shape {field.shape}"
-        )
-    nz, ny, nx, _ = field.shape
-
-    import pyvista as pv
-
-    # Dimensions (nx, ny, nz) put lon→X, lat→Y, level→Z, matching the volume builders; a C-order ravel of a
-    # [z, y, x] array varies x fastest, which is exactly VTK's point order for that grid, so the vectors line
-    # up with the points without a transpose.
-    grid = pv.ImageData(dimensions=(nx, ny, nz))
-    grid.point_data[_FLOW] = field.reshape(-1, 3)
-    seed = {
-        "n_points": n_points,
-        "source_center": tuple(source_center)
-        if source_center is not None
-        else grid.center,
-        # A quarter of the diagonal seeds the interior; VTK's own default radius can collapse to a point and
-        # integrate nothing on a small grid.
-        "source_radius": float(source_radius)
-        if source_radius is not None
-        else float(grid.length) / 4.0,
-    }
-    if max_length is not None:
-        seed["max_length"] = float(max_length)
-    streams = grid.streamlines(_FLOW, **seed)
-
-    if streams.n_points == 0:
-        scene._skip_empty(
-            "streamlines", "no streamlines were integrated from the field"
-        )
-        return None
-
-    streams[_SPEED] = np.linalg.norm(np.asarray(streams[_FLOW]), axis=1)
-    mesh = streams.tube(radius=float(tube_radius)) if tube_radius else streams
-    return mesh, scene.plotter.add_mesh(mesh, scalars=_SPEED, cmap=cmap, **props)
+    if dash is True:
+        extent = np.linalg.norm(np.ptp(np.vstack(list(parts)), axis=0))
+        return np.array([2.0, 1.0]) * float(extent) * _DASH
+    metres = (
+        1.0 / _EARTH_RADIUS
+        if scene.renderer.on_globe
+        else vertical_unit_scale(scene.display_crs)
+    )
+    return np.asarray(dash, dtype="float64") * metres
 
 
 def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> Any:
@@ -1242,6 +1186,7 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> Any:
     width = props.pop("width", None)
     color = props.pop("color", None)
     opacity = props.pop("opacity", None)
+    dash = props.pop("dash", None)
     gdf = scene._place(data, layer="lines")
     geoms = gdf.geometry
     colours = gdf[column].to_numpy() if column else None
@@ -1259,20 +1204,17 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> Any:
         caller="lines",
     )
 
-    import pyvista as pv
-
     placement = scene.renderer.placement_for(layer)
     parts = [(i, held) for i, geom in enumerate(geoms) for held in _line_parts(geom)]
-    polylines: list[pv.PolyData] = []
-    for i, line in (
-        (i, _polyline(part)) for i, held in parts for part in placement.line(held)
-    ):
-        line.cell_data[FEATURE] = np.full(line.n_cells, i)
-        if scalars is not None:
-            line.cell_data[VALUE] = np.full(line.n_cells, scalars[i])
-        polylines.append(line)
-
-    if not polylines:
+    laid = [(i, part) for i, held in parts for part in placement.line(held)]
+    if dash is not None and laid:
+        lengths = _dash_lengths(scene, dash, [part for _, part in laid])
+        laid = [
+            (i, stroke)
+            for i, part in laid
+            for stroke in dashed(_polyline(part).points, lengths)
+        ]
+    if not laid:
         scene._skip_empty(
             "lines",
             "no line lies over the terrain it is draped on"
@@ -1288,7 +1230,11 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> Any:
         extra["line_width"] = float(width)
     if opacity is not None:
         extra["opacity"] = float(opacity)
-    merged = pv.MultiBlock(polylines).combine()
+    merged = _polylines([part for _, part in laid])
+    rows = np.array([i for i, _ in laid])
+    merged.cell_data[FEATURE] = rows
+    if scalars is not None:
+        merged.cell_data[VALUE] = np.asarray(scalars, dtype="float64")[rows]
     if colours is None:
         if color is not None:
             extra["color"] = color

@@ -19,7 +19,7 @@ recorded but not applied: VTK composites by depth, not by the order actors were 
 """
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import suppress
 from dataclasses import replace as with_fields
 from typing import Any
@@ -37,6 +37,7 @@ from digitalearth.three_d.core.placement import (
     SpherePlacement,
     vertical_unit_scale,
 )
+from digitalearth.three_d.core.spread import settle_spread
 from digitalearth.three_d.render.kinds import KINDS, Ground
 
 __all__ = ["Renderer3D", "drawer_for"]
@@ -182,6 +183,11 @@ class Renderer3D:
         self._missed: set[str] = set()
         #: Whether layers are being drawn again because their ground changed.
         self._settling = False
+        #: What was cut from a layer and is drawn in its place, by the layer and the name of the copy, with the lift
+        #: that is already in it.
+        self._copies: dict[tuple[str, str], tuple[Any, float]] = {}
+        #: How far each layer is drawn above its place, for a scene whose layers are spread apart.
+        self._lifts: dict[str, float] = {}
         #: The layers already reported as hidden under a terrain.
         self._told_buried: set[str] = set()
 
@@ -243,7 +249,92 @@ class Renderer3D:
         from digitalearth.three_d.decoration.look import settle_lights
 
         settle_lights(self.scene, _is_globe(figure))
+        settle_spread(self.scene, self)
         return drawn[1]
+
+    @property
+    def lifted(self) -> bool:
+        """Whether any layer is drawn away from its place."""
+        return any(self._lifts.values())
+
+    def lift_of(self, layer_id: str) -> float:
+        """Return how far a layer is drawn above its place, in the scene's units.
+
+        Args:
+            layer_id: The layer.
+        """
+        return self._lifts.get(layer_id, 0.0)
+
+    def settle_lifts(self, figure: FigureSpec) -> None:
+        """Put every layer where the figure and the scene's spread say, after a model was given another place.
+
+        Args:
+            figure: The figure as it is now.
+        """
+        self._figure = figure
+        settle_spread(self.scene, self)
+
+    def lift(self, lifts: Mapping[str, float]) -> None:
+        """Remember how far each layer is lifted, and move their labels, which no matrix applies to.
+
+        Args:
+            lifts: The distance for each layer.
+        """
+        self._lifts = dict(lifts)
+        self.stretch_labels()
+
+    def follow(
+        self, layer_id: str, name: str | None, actor: Any, lifted: float = 0.0
+    ) -> Any:
+        """Keep a cut copy of a layer where the layer is drawn, also when the layers are spread apart later.
+
+        Args:
+            layer_id: The layer it was cut from.
+            name: What the copy is called, if it is replaced by the next one of that name. `None` for one that stays.
+            actor: The copy, or `None` when nothing was left.
+            lifted: How far above the layer's place the copy was made, in the scene's units.
+
+        Returns:
+            The actor.
+        """
+        key = (layer_id, name or f"copy-{id(actor)}")
+        self._copies.pop(key, None)
+        if hasattr(actor, "SetUserMatrix"):
+            self._copies[key] = (actor, lifted)
+            settle_spread(self.scene, self)
+        return actor
+
+    def carrier_of(self, layer_id: str) -> str | None:
+        """Return the layer another is draped on, or `None`.
+
+        Args:
+            layer_id: The layer on top.
+        """
+        ground = self._lies_on.get(layer_id)
+        return ground if isinstance(ground, str) and ground in self._drawn else None
+
+    def placed_parts(self) -> Iterator[tuple[str, Any, Any]]:
+        """Yield everything drawn for each layer that can be moved, with the matrix that puts it in its place.
+
+        Yields:
+            The layer's id, an actor, and the matrix of an imported model, or `None`.
+        """
+        for name, (_, actor) in self._drawn.items():
+            place = (
+                None
+                if self._figure is None or name not in self._figure.layers.ids
+                else self._figure.layers.get(name).symbology.props.get("transform")
+            )
+            beside = [*self._companions.get(name, ()), self._silhouettes.get(name)]
+            for part, matrix in [(actor, place), *((held, None) for held in beside)]:
+                if hasattr(part, "SetUserMatrix"):
+                    yield name, part, matrix
+        stretch = float(self.scene.vertical_exaggeration)
+        for (name, _), (copy, lifted) in self._copies.items():
+            if name in self._drawn:
+                place = np.eye(4)
+                place[2, 3] = -lifted * stretch
+                yield name, copy, place
 
     @property
     def on_globe(self) -> bool:
@@ -305,9 +396,11 @@ class Renderer3D:
 
     def stretch_labels(self) -> None:
         """Move every label to the height the scene's vertical exaggeration gives it."""
-        for hung, heights in (pair for held in self._anchors.values() for pair in held):
-            hung.points[:, 2] = heights * self.scene.vertical_exaggeration
-            hung.Modified()
+        for name, held in self._anchors.items():
+            for hung, heights in held:
+                shown = heights + self.lift_of(name)
+                hung.points[:, 2] = shown * self.scene.vertical_exaggeration
+                hung.Modified()
 
     def placement_for(self, layer: LayerSpec) -> Placement:
         """Return what turns a layer's map coordinates into scene coordinates.
@@ -376,7 +469,7 @@ class Renderer3D:
             figure: The figure being drawn.
             layer: The layer in question.
         """
-        if KINDS[layer.kind].ground is not Ground.EITHER:
+        if not KINDS[layer.kind].drapes:
             return None
         if _is_globe(figure):
             return _GLOBE
@@ -538,6 +631,7 @@ class Renderer3D:
         for layer_id in change.hidden:
             self.set_visible(layer_id, False)
         self._settle_ground(after)
+        settle_spread(self.scene, self)
         # Last, and for every change rather than only a restyle: a colour key follows its layer, so a layer
         # added, removed, hidden, shown, moved or restyled all change what keys the scene should be showing —
         # and this is the one place all six funnel through, and the only one where the actors a scalar bar
@@ -597,6 +691,7 @@ class Renderer3D:
         silhouette = self._silhouettes.pop(layer_id, None)
         companions = self._companions.pop(layer_id, [])
         self._anchors.pop(layer_id, None)
+        self._lifts.pop(layer_id, None)
         if drawn is None:
             return
         # Only through the plotter the scene already has: asking for `scene.plotter` here would build one for

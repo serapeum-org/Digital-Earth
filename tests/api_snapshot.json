@@ -42,6 +42,7 @@
         "basemap",
         "bivariate",
         "blocks",
+        "boreholes",
         "buildings",
         "choropleth",
         "coastlines",
@@ -52,6 +53,7 @@
         "custom:pyvista",
         "extrusion",
         "flow_texture",
+        "gaussian_splats",
         "geodesic_line",
         "globe_base",
         "globe_mesh",
@@ -75,6 +77,7 @@
         "text",
         "trajectories",
         "trips",
+        "vector_slices",
         "vectors",
         "volume"
       ],

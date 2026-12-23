@@ -56,6 +56,8 @@ DRAWS_WITH_KWARGS = {
     ),
     "lines": "`add_mesh(merged, scalars=VALUE, **style, **props)` — Python's duplicate-keyword TypeError",
     "streamlines": "`add_mesh(mesh, scalars=_SPEED, **props)` — Python's duplicate-keyword TypeError",
+    "boreholes": "`add_mesh(mesh, scalars=VALUE, **style, **props)` — Python's duplicate-keyword TypeError",
+    "vector_slices": "`add_mesh(mesh, scalars=_SPEED, **props)` — Python's duplicate-keyword TypeError",
     "volume": "the caller's array name is honoured; VTK refuses one the grid does not carry",
     "isosurface": "`add_mesh(mesh, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
     "cross_section": "`add_mesh(section, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
@@ -125,6 +127,7 @@ NOT_A_DRAWING_CALL = {
         "grids a cloud and forwards to terrain(); it derives no style itself, so the duplicate-keyword clash "
         "is terrain's and is tested there"
     ),
+    "compare_volumes": "puts two cubes into one and forwards to volume(), whose keywords are tested there",
     "backdrop": "decoration: its keywords reach add_background_image, a backdrop that derives nothing from data",
     "logo": "decoration: its keywords reach add_logo_widget, an overlay that derives nothing from data",
     "feature_edges": "overlays a drawn layer's edges; its keywords reach add_mesh, not a derived style",
@@ -289,6 +292,10 @@ def _draw(scene, builder: str, extra: dict):
         "columns": lambda: scene.columns(
             _point_gdf(), height=1.0, radius=0.1, column="pop", **extra
         ),
+        "boreholes": lambda: scene.boreholes(
+            _point_gdf().assign(top=5.0, bottom=1.0), column="pop", scheme=None, **extra
+        ),
+        "vector_slices": lambda: scene.vector_slices(_flow_field(), **extra),
         "tensors": lambda: scene.tensors(np.zeros((1, 3)), [np.eye(3)], **extra),
         "curtain": lambda: scene.curtain([(0, 0), (9, 0)], _cube()[0], top=5, **extra),
         "globe": lambda: scene.globe(_dem(), coastlines=False, **extra),

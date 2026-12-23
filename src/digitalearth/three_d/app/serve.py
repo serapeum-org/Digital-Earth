@@ -31,17 +31,30 @@ from digitalearth.three_d.app.controls import (
     TimeControl,
     TourControl,
 )
+from digitalearth.three_d.app.cut_controls import (
+    ClipControl,
+    SlicesControl,
+    ThresholdControl,
+    cuttable,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
     _MixinBase = object
 
+#: The controls that cut into a layer, by name.
+_CUTTING: dict[str, type[DashboardControl]] = {
+    control.name: control for control in (ThresholdControl, ClipControl, SlicesControl)
+}
 #: The controls :meth:`ServeMixin.dashboard` can put on the page.
 _DASHBOARD_CONTROLS: tuple[str, ...] = (
     "layers",
     "exaggeration",
     "opacity",
+    "threshold",
+    "clip",
+    "slices",
     "time",
     "tour",
 )
@@ -137,6 +150,9 @@ class ServeMixin(_MixinBase):
         # served, and importing it eagerly would load the trame stack for every scene that only renders a frame.
         from pyvista.trame.jupyter import show_trame
 
+        if mode == "client":
+            scene: Any = self
+            scene.name_what_no_page_shows()
         view = show_trame(self.plotter, mode=mode, **kwargs)
         # A frozen `mode="html"` page has no viewer, because nothing on it reports back.
         viewer = getattr(view, "viewer", None)
@@ -175,6 +191,11 @@ class ServeMixin(_MixinBase):
                   camera there, so the ground moves in the view instead.
                 - `"opacity"` — for the scene's last volume, a slider for how solid each of five values is, and a
                   choice of colours.
+                - `"threshold"` — for the last volume, or the last terrain or mesh, a slider with two ends for the
+                  values to show.
+                - `"clip"` — a slider with two ends for each axis, for the part of that layer to show.
+                - `"slices"` — a switch that shows that layer as three slices, and a slider to move each. These three
+                  work together: a viewer can slice what a threshold leaves.
                 - `"time"` — a slider over `frames`, with a button that plays them and a choice of speed.
                 - `"tour"` — a slider along the flight through `tour`, played the same way.
             frames: The states the time slider steps through, usually the slices of a time stack. The first is
@@ -280,9 +301,17 @@ class ServeMixin(_MixinBase):
             from digitalearth.three_d.view.navigation import camera_path
 
             return TourControl(page, camera_path(self, tour))
-        return {"layers": LayersControl, "exaggeration": ExaggerationControl}[name](
-            page
-        )
+        if name in _CUTTING and cuttable(self) is None:
+            raise ValueError(
+                f"the {name!r} control needs a volume, or a terrain or mesh coloured by its values, and the scene "
+                "has none"
+            )
+        plain: dict[str, type[DashboardControl]] = {
+            "layers": LayersControl,
+            "exaggeration": ExaggerationControl,
+            **_CUTTING,
+        }
+        return plain[name](page)
 
 
 def _check_dashboard(

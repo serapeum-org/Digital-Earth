@@ -24,6 +24,12 @@ from digitalearth.three_d.builders.point_cloud import (
 from digitalearth.three_d.builders.point_cloud import (
     _color_encoding as _point_encoding,
 )
+from digitalearth.three_d.builders.symbols import (
+    asked_symbols,
+    draw_symbols,
+    sizes_for,
+    symbol_props,
+)
 from digitalearth.three_d.builders.vector import (
     FEATURE,
     VALUE,
@@ -110,11 +116,46 @@ class FlatMixin(_MixinBase):
             offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
                 terrain or a globe, and none on a flat map.
             visible: Whether the layer is drawn when added.
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_points`.
+            **kwargs: The symbols, if any. The rest is forwarded to :meth:`pyvista.Plotter.add_points`, or to
+                :meth:`pyvista.Plotter.add_mesh` for symbols.
+
+                `symbol` draws a solid shape at each point instead of a marker: `"sphere"`, `"cube"`, `"cone"` or
+                `"cylinder"`, which stand on the ground, or a model of your own, as a PyVista mesh or the path of a
+                file PyVista reads. A model stands with z up and its origin on the point, and is drawn in one colour.
+
+                `symbol_size` is how wide a named shape is, in metres, or radii on a globe. For a model of your own,
+                it is how many times larger to draw it. With `size_column`, it is what each value is multiplied by.
+                `None` picks a size that can be seen, or a model's own.
+
+                `size_column` is the column that says how big each symbol is, such as a magnitude, or one number per
+                point. A point whose size is missing, 0 or less is left out. Without a `symbol` it draws spheres.
 
         Returns:
             The registered actor, or ``None`` when there were no points (see ``strict``).
+
+        Raises:
+            ValueError: for a shape there is not, a `symbol_size` that is not above 0 or has no symbol to size, or a
+                number of sizes other than one per point.
+            KeyError: when `size_column` is not a column of the features.
+
+        Examples:
+            - Earthquakes as spheres, twice as wide for twice the magnitude:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.three_d import Scene3D
+                >>> quakes = gpd.GeoDataFrame({"m": [2.0, 4.0]}, geometry=[Point(0, 0), Point(900, 0)])
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.points(quakes, size_column="m", symbol_size=10, name="quakes")
+                >>> [round(float(v)) for v in scene.mesh_of("quakes").bounds[4:]]
+                [0, 40]
+                >>> scene.close()
+
+                ```
         """
+        symbol = kwargs.pop("symbol", None)
+        symbol_size = kwargs.pop("symbol_size", None)
+        size_column = kwargs.pop("size_column", None)
         return self._add_described_layer(
             kind="points",
             data=features,
@@ -127,6 +168,7 @@ class FlatMixin(_MixinBase):
             cmap=cmap,
             size=size,
             opacity=opacity,
+            **symbol_props(symbol, symbol_size, size_column),
             **placement_props(drape, offset),
             **kwargs,
         )
@@ -290,21 +332,46 @@ def draw_points(scene: Any, data: Any, layer: LayerSpec) -> Any:
     opacity = props.pop("opacity", None)
     placed = scene._place(data, layer="points")
     if hasattr(placed, "geometry"):
-        points, values = _coords_from_geodataframe(placed, column)
+        points, _ = _coords_from_geodataframe(placed, None)
+        # As it is, so that a column of names can be classified.
+        values = placed[column].to_numpy() if column else None
     else:
         points, values = _coords_from_array(placed), None
     if len(points) == 0:
         scene._skip_empty("points", "the point table is empty")
         return None
+    asked = asked_symbols(props)
+    style = None
+    if values is not None:
+        encoding = layer.symbology.encoding("color")
+        scale = None if encoding is None else encoding.scale
+        style = classified_scalars(values, scheme=scheme, k=k, cmap=cmap, scale=scale)
+    placement = scene.renderer.placement_for(layer)
     # The input's own heights are dropped, which is what distinguishes this from point_cloud: a marker stands on
     # whatever the scene's ground is.
-    points = scene.renderer.placement_for(layer).points(points[:, :2])
+    flat = points[:, :2]
+    points = placement.points(flat)
     standing = np.isfinite(points).all(axis=1)
     if not standing.any():
         scene._skip_empty("points", "no point lies over the terrain it is draped on")
         return None
+    if asked:
+        drawn = draw_symbols(
+            scene,
+            asked,
+            points,
+            sizes_for(placed, asked.get("size_column"), len(points)),
+            up=placement.points(flat, 1.0) - points,
+            placement=placement,
+            style=style,
+            budget=scene.big_data_threshold,
+            **_only_when_given(opacity=opacity),
+            **props,
+        )
+        if drawn is None:
+            scene._skip_empty("points", "no point has a size above 0")
+        return drawn
     points = points[standing]
-    values = None if values is None else np.asarray(values)[standing]
     rows = np.flatnonzero(standing)
 
     import pyvista as pv
@@ -313,16 +380,8 @@ def draw_points(scene: Any, data: Any, layer: LayerSpec) -> Any:
     cloud.point_data[FEATURE] = rows
     extra = _only_when_given(opacity=opacity)
     extra["point_size"] = float(size)
-    if values is not None:
-        encoding = layer.symbology.encoding("color")
-        style = classified_scalars(
-            values,
-            scheme=scheme,
-            k=k,
-            cmap=cmap,
-            scale=None if encoding is None else encoding.scale,
-        )
-        cloud[SCALAR] = style.pop("scalars")
+    if style is not None:
+        cloud[SCALAR] = np.asarray(style.pop("scalars"))[standing]
         cloud = reduce_points(cloud, scene.big_data_threshold, kind="points")
         actor = scene.plotter.add_points(
             cloud, scalars=SCALAR, **style, **extra, **props

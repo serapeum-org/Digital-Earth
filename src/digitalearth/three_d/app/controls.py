@@ -88,6 +88,8 @@ class ControlPage:
         """Hold the scene until the page is built."""
         self.scene = scene
         self.controls: list[DashboardControl] = []
+        #: What the viewer cut off a layer, shared by the controls that cut.
+        self.cut: Any = None
         self._prefix = f"digitalearth_{uuid4().hex[:12]}"
         #: Each variable's last known value, so an echo of it is not taken for a move.
         self._values: dict[str, Any] = {}
@@ -140,6 +142,7 @@ class ControlPage:
                 return
             self._values[key] = values[key]
             moved(values[key])
+            self._settle()
             self._viewer.update()
 
         self.state.change(key)(_changed)
@@ -170,9 +173,17 @@ class ControlPage:
         """Let every control follow what was just drawn."""
         for control in self.controls:
             control.sync()
+        self._settle()
+
+    def _settle(self) -> None:
+        """Cut again what was just changed: the cut itself, or the layer it is made in."""
+        if self.cut is not None:
+            self.cut.settle()
 
     @staticmethod
-    def slider(key: str, caption: str, low: float, high: float, step: float) -> None:
+    def slider(
+        key: str, caption: str, low: float, high: float, step: float, ends: int = 1
+    ) -> None:
         """Add a captioned slider.
 
         Args:
@@ -181,11 +192,13 @@ class ControlPage:
             low: The smallest value.
             high: The largest.
             step: The distance between stops.
+            ends: 1 for a slider that picks a value, 2 for one that picks a range.
         """
         from trame.widgets import html, vuetify3
 
         html.Div(caption, classes="text-body-2 mt-2")
-        vuetify3.VSlider(
+        widget = vuetify3.VRangeSlider if ends == 2 else vuetify3.VSlider
+        widget(
             v_model=(key,),
             min=(low,),
             max=(high,),

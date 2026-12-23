@@ -1250,6 +1250,24 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "gaussian_splats",
+        "points",
+        "a scanned scene as soft coloured blobs — 3-D gaussian_splats",
+        "data",
+    ),
+    (
+        "boreholes",
+        "points",
+        "straight wells drawn from a table of their layers — 3-D boreholes",
+        "data",
+    ),
+    (
+        "vector_slices",
+        "volume",
+        "arrows on slices through a 3-D flow — 3-D vector_slices",
+        "data",
+    ),
+    (
         "curtain",
         "none",
         "a section hung along a path — 3-D curtain",

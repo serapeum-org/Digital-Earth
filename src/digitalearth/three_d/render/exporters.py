@@ -74,6 +74,8 @@ class PlotterExporter(Exporter):
                 f"the installed pyvista ({pv.__version__}) has no Plotter.{self.method}, so {path.suffix!r} cannot be "
                 "exported"
             )
+        if path.suffix.lower() == ".vtksz":
+            scene.name_what_no_page_shows()
         exporter(str(path), **kwargs)
 
 

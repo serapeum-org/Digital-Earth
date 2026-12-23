@@ -602,3 +602,146 @@ class TestOpacity:
         assert page.refreshes == 1
         page.move(page.keys("time")[0], 2)
         assert scene.actor_of("v").mapper.lookup_table.values[:, -1].max() == 0
+
+
+class TestCutting:
+    """The `"threshold"`, `"clip"` and `"slices"` controls, which work on one layer together."""
+
+    @pytest.fixture
+    def cube(self, scene):
+        """Return the scene with a volume whose values rise from 0 to 63."""
+        scene.volume(np.arange(64.0).reshape(4, 4, 4), name="v", cmap="magma")
+        return scene
+
+    @staticmethod
+    def _copy(scene):
+        """Return the mesh shown in place of the volume, or `None`."""
+        actor = scene.plotter.actors.get("v-dashboard-cut")
+        shown = actor is not None and actor.GetVisibility()
+        return actor.mapper.dataset if shown else None
+
+    def test_the_copy_is_changed_and_not_replaced(self, cube, launched):
+        """A page the browser draws loses the colours of a copy that is made again."""
+        page = cube.dashboard(controls=["threshold"])
+        key = page.keys("threshold")[0]
+        page.move(key, [10, 20])
+        first = cube.plotter.actors["v-dashboard-cut"]
+        table = first.mapper.lookup_table
+        page.move(key, [0, 63])
+        page.move(key, [30, 40])
+        assert cube.plotter.actors["v-dashboard-cut"] is first
+        assert first.mapper.lookup_table is table
+        assert sorted(self._copy(cube).cell_data["field"]) == list(range(30, 41))
+
+    def test_the_page_opens_on_the_whole_layer(self, cube, launched):
+        """Until something is moved."""
+        cube.dashboard(controls=["threshold", "clip", "slices"])
+        assert self._copy(cube) is None
+        assert cube.actor_of("v").GetVisibility()
+
+    def test_a_threshold_keeps_a_range_of_values(self, cube, launched):
+        """And hides the whole volume behind the rest."""
+        page = cube.dashboard(controls=["threshold"])
+        page.move(page.keys("threshold")[0], [10, 20])
+        copy = self._copy(cube)
+        assert sorted(copy.cell_data["field"]) == list(range(10, 21))
+        assert not cube.actor_of("v").GetVisibility()
+        assert page.refreshes == 1
+
+    def test_going_back_shows_the_whole_layer_again(self, cube, launched):
+        """As if nothing had been cut."""
+        page = cube.dashboard(controls=["threshold"])
+        key = page.keys("threshold")[0]
+        page.move(key, [10, 20])
+        page.move(key, [0, 63])
+        assert self._copy(cube) is None
+        assert cube.actor_of("v").GetVisibility()
+
+    def test_clipping_and_a_threshold_together(self, cube, launched):
+        """The western half, of the low values."""
+        page = cube.dashboard(controls=["threshold", "clip"])
+        page.move(page.keys("threshold")[0], [0, 15])
+        page.move(page.keys("clip")[0], [0, 50])
+        copy = self._copy(cube)
+        assert copy.bounds[:2] == pytest.approx((0, 2))
+        assert copy.bounds[4:] == pytest.approx((0, 1))
+
+    def test_slices_are_switched_on(self, cube, launched):
+        """Three planes, which move with their sliders."""
+        page = cube.dashboard(controls=["slices"])
+        shown, *places = page.keys("slices")
+        page.move(shown, True)
+        copy = self._copy(cube)
+        assert 2 in np.round(copy.points[:, 0], 6)
+        page.move(places[0], 25)
+        copy = self._copy(cube)
+        across = copy.points[np.isclose(copy.points[:, 0], 1)]
+        assert np.ptp(across[:, 1]) == 4
+        page.move(shown, False)
+        assert self._copy(cube) is None
+
+    def test_everything_cut_away(self, cube, launched):
+        """Leaves nothing to see, and no error."""
+        page = cube.dashboard(controls=["threshold", "clip"])
+        page.move(page.keys("threshold")[0], [60, 63])
+        page.move(page.keys("clip")[2], [0, 25])
+        assert self._copy(cube) is None
+        assert not cube.actor_of("v").GetVisibility()
+
+    def test_unticking_the_layer_hides_its_cut_copy(self, cube, launched):
+        """And ticking it shows the cut again."""
+        page = cube.dashboard(controls=["layers", "threshold"])
+        page.move(page.keys("threshold")[0], [10, 20])
+        page.move(page.keys("layer")[1], False)
+        assert self._copy(cube) is None
+        page.move(page.keys("layer")[1], True)
+        assert self._copy(cube) is not None
+        assert not cube.actor_of("v").GetVisibility()
+
+    def test_it_follows_new_colours_and_the_next_frame(self, scene, launched):
+        """What the viewer chose stays."""
+
+        def draw(scene, step):
+            if "v" in scene.layer_ids:
+                scene.remove_layer("v")
+            scene.volume(np.arange(64.0).reshape(4, 4, 4) + step, name="v")
+
+        page = scene.dashboard(
+            controls=["time", "threshold", "opacity"], frames=[0, 5], update=draw
+        )
+        page.move(page.keys("threshold")[0], [10, 20])
+        page.move(page.keys("opacity_cmap")[0], "magma")
+        page.move(page.keys("time")[0], 1)
+        copy = self._copy(scene)
+        assert sorted(copy.cell_data["field"]) == list(range(10, 21))
+        table = scene.plotter.actors["v-dashboard-cut"].mapper.lookup_table
+        assert table.values[128, 0] > table.values[128, 1]
+
+    def test_a_frame_without_the_layer(self, scene, launched):
+        """Shows no cut copy, and no error."""
+
+        def draw(scene, there):
+            if "v" in scene.layer_ids:
+                scene.remove_layer("v")
+            if there:
+                scene.volume(np.arange(64.0).reshape(4, 4, 4), name="v")
+
+        page = scene.dashboard(
+            controls=["time", "threshold"], frames=[True, False], update=draw
+        )
+        page.move(page.keys("threshold")[0], [10, 20])
+        page.move(page.keys("time")[0], 1)
+        assert self._copy(scene) is None
+
+    def test_a_terrain_can_be_cut_too(self, scene, launched):
+        """When there is no volume."""
+        scene.terrain(_dem(), name="v")
+        page = scene.dashboard(controls=["clip"])
+        page.move(page.keys("clip")[0], [50, 100])
+        assert self._copy(scene).bounds[:2] == pytest.approx((2, 4))
+
+    def test_there_has_to_be_something_to_cut(self, scene, launched):
+        """An empty scene has nothing."""
+        scene.remove_layer("relief")
+        with pytest.raises(ValueError, match="'clip' control needs"):
+            scene.dashboard(controls=["clip"])
