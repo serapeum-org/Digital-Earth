@@ -32,14 +32,14 @@ def _require_geopy() -> Any:
     """
     try:
         from geopy.geocoders import Nominatim
-    except (
-        ImportError
-    ) as error:  # pragma: no cover - exercised via monkeypatch in tests
+    except ImportError as error:
         raise ImportError(
             "place geocoding needs geopy, which is not installed; install the geocode extra: "
             "pip install 'digitalearth[geocode]'"
         ) from error
-    return Nominatim
+    # Reached only when the [geocode] extra is installed; the coverage-contributing CI envs do not install
+    # it (so the import above always raises there), which is why this one line is excluded.
+    return Nominatim  # pragma: no cover
 
 
 def geocode_bbox(
