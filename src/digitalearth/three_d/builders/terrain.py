@@ -74,6 +74,29 @@ def _terrain_mesh(
     return grid
 
 
+def _in_bands(surface: "pv.PolyData", scalar_name: str, bands: int) -> "pv.PolyData":
+    """Cut a surface into bands of equal height.
+
+    Args:
+        surface: The surface, without missing values: VTK's filter ends the Python process on a NaN.
+        scalar_name: The point array to cut by.
+        bands: How many bands.
+
+    Returns:
+        The surface with the lower edge of each cell's band in the cell array `Scalars`. A flat surface is one band.
+    """
+    # In the precision of the bands. Of values that are the same in it, the filter draws nothing, or only a part.
+    values = np.asarray(surface[scalar_name], dtype="float32")
+    if values.min() == values.max():
+        surface.cell_data["Scalars"] = np.full(surface.n_cells, values[0])
+        return surface
+    # `contour_banded` counts contour *lines*, which bound one fewer band than there are lines, so `bands` filled
+    # bands need `bands + 1` contours. This also keeps `bands=1` valid: it asks for two contours and one band, where
+    # `n_contours=1` would yield zero bands and crash PyVista with a cryptic reduction error.
+    banded, _edges = surface.contour_banded(bands + 1, scalars=scalar_name)
+    return banded
+
+
 def _as_texture(image: Any) -> "pv.Texture":
     """Turn an image into a :class:`pyvista.Texture` to drape on the relief (#202).
 
@@ -237,8 +260,8 @@ class TerrainMixin(_MixinBase):
                 when ``texture`` is given — a draped image colours the surface instead of a scalar ramp.
             bands: Cut the surface into this many filled elevation bands with ``PolyData.contour_banded`` — the
                 3-D filled-contour relief, so the DEM reads as discrete stepped bands rather than a continuous
-                ramp. A missing cell leaves the same hole as in the ramp. ``None`` (default) draws the smooth ramp.
-                Must be a positive count, and cannot be combined with ``texture`` (a draped image colours the
+                ramp. A missing cell leaves the same hole as in the ramp, and a flat raster is one band. ``None``
+                (default) draws the smooth ramp. Must be a positive count, and cannot be combined with ``texture`` (a draped image colours the
                 surface instead of the band scalar); both are refused with a ``ValueError`` naming ``bands``.
             texture: Imagery to drape over the relief (#202) — a path to an image file, a numpy
                 ``(H, W, 3|4)`` RGB(A) array, or a band-first ``(3|4, H, W)`` array as a pyramids RGB raster's
@@ -614,10 +637,7 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
         if known.n_cells == 0:
             scene._skip_empty("terrain", "every cell touches a missing elevation")
             return None
-        # `contour_banded` counts contour *lines*, which bound one fewer band than there are lines, so `bands`
-        # filled bands need `bands + 1` contours. This also keeps `bands=1` valid: it asks for two contours and
-        # one band, where `n_contours=1` would yield zero bands and crash PyVista with a cryptic reduction error.
-        banded, _edges = known.contour_banded(bands + 1, scalars=scalar_name)
+        banded = _in_bands(known, scalar_name, bands)
         return banded, scene.plotter.add_mesh(
             banded,
             scalars="Scalars",

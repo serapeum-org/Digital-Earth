@@ -107,6 +107,28 @@ class TestBandedTerrain:
             scene.terrain(dem, bands=0)
 
 
+class TestBandsOfAFlatRaster:
+    """A raster of one elevation is one band. It used to raise a `ValueError` about an empty array."""
+
+    @pytest.mark.parametrize("bands", [1, 4])
+    @pytest.mark.parametrize("noise", [0.0, 1e-15])
+    def test_it_is_drawn_whole(self, scene, bands, noise):
+        """Also when the elevations differ by no more than rounding, which left holes."""
+        values = np.full((5, 5), 2.0)
+        values[2:] += noise
+        scene.terrain(get_source(values), bands=bands)
+        banded = scene.layers[0][0]
+        assert banded.area == pytest.approx(16)
+        assert set(banded.cell_data["Scalars"]) == {2.0}
+
+    def test_its_missing_cells_stay_out(self, scene):
+        """The four squares round the gap."""
+        values = np.zeros((5, 5))
+        values[2, 2] = np.nan
+        scene.terrain(get_source(values), bands=4)
+        assert scene.layers[0][0].area == pytest.approx(12)
+
+
 class TestBandsAroundMissingCells:
     """A missing cell is left out of the bands. It used to end the Python process (#829)."""
 
