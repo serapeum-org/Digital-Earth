@@ -213,22 +213,9 @@ class MeshMixin(_MixinBase):
                 "relief averages each face's value onto the nodes"
             )
         if values is not None:
-            import numpy as np
-
-            # Validate the shading length here, before the layer is built — and so before `_mesh_surface`
-            # would adopt the mesh's CRS — so a wrong-length call leaves the scene untouched (review L4). The
-            # face count is the fan-triangle count the drawer masks over; the node count is the node count.
-            count = np.asarray(values).shape[0]
-            unit, expected = (
-                ("fan-triangle", len(mesh.fan_triangles))
-                if location == "face"
-                else ("node", len(mesh.node_x))
-            )
-            if count != expected:
-                raise ValueError(
-                    f"location={location!r} needs one value per {unit} ({expected}), got {count}; quickmap "
-                    f"spreads a MeshDataset's face values to triangles, so a direct call must match too"
-                )
+            # Before the layer is built, and so before `_mesh_surface` would adopt the mesh's CRS, so a
+            # wrong-length call leaves the scene untouched (review L4).
+            check_mesh_values(mesh, values, location)
         if relief and node_z is None:
             import numpy as np
 
@@ -339,7 +326,9 @@ class MeshMixin(_MixinBase):
 
         Args:
             path: A filesystem path whose suffix is one of ``.gltf``, ``.glb``, ``.obj``, ``.wrl``, ``.vrml``,
-                ``.3ds`` (scene importers), ``.stl`` / ``.ply`` (single-mesh reads), or `.fbx`, `.dae` and `.3mf`.
+                ``.3ds`` (scene importers), ``.stl`` / ``.ply`` (single-mesh reads), `.fbx`, `.dae` and `.3mf`, or one
+                of VTK's own files: `.vtk`, `.vtp`, `.vtu`, `.vts`, `.vti`, `.vtr` or `.vtm`. Those are drawn by the
+                values they hold.
             name: The layer's name; ``None`` numbers it by kind.
             visible: Whether the layer is drawn when it is added.
 
@@ -559,7 +548,42 @@ _MODEL_IMPORTERS = {
 #: Single-mesh file suffixes :meth:`MeshMixin.import_model` reads with :func:`pyvista.read` → ``add_mesh``
 #: rather than a VTK scene importer: STL and PLY carry one mesh and no scene graph, so there is nothing to
 #: group into an assembly — the read mesh is the layer's one actor (PX3).
-_MESH_READERS = {".stl", ".ply"}
+_MESH_READERS = {
+    ".stl",
+    ".ply",
+    # VTK's own files, as other VTK programs write them. They are drawn by the values they hold.
+    ".vtk",
+    ".vtp",
+    ".vtu",
+    ".vts",
+    ".vti",
+    ".vtr",
+    ".vtm",
+}
+
+
+def check_mesh_values(mesh: Any, values: Any, location: str) -> None:
+    """Refuse values that do not fit a mesh.
+
+    Args:
+        mesh: The mesh.
+        values: One number per node, or per fan triangle.
+        location: `"node"` or `"face"`: which of the two they are.
+
+    Raises:
+        ValueError: when there is another number of them.
+    """
+    count = np.asarray(values).shape[0]
+    unit, expected = (
+        ("fan-triangle", len(mesh.fan_triangles))
+        if location == "face"
+        else ("node", len(mesh.node_x))
+    )
+    if count != expected:
+        raise ValueError(
+            f"location={location!r} needs one value per {unit} ({expected}), got {count}; quickmap "
+            f"spreads a MeshDataset's face values to triangles, so a direct call must match too"
+        )
 
 
 def _validate_warp(mesh: Any, warp_by: Any, warp_vector: Any) -> None:
@@ -1084,6 +1108,8 @@ def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
         import pyvista as pv
 
         mesh = pv.read(path)
+        if isinstance(mesh, pv.MultiBlock):
+            mesh = mesh.combine()
         if mesh.n_points == 0:
             scene._skip_empty(
                 "gltf",

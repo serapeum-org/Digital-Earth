@@ -25,6 +25,7 @@ from digitalearth.three_d.builders.terrain import (
     _as_texture,
     _terrain_mesh,
 )
+from digitalearth.three_d.builders.vector import VALUE
 from digitalearth.three_d.builders.volume import _transect_coords, reprojected_path
 from digitalearth.three_d.core.base import classified_scalars
 from digitalearth.three_d.core.layer import drawing_props
@@ -60,6 +61,9 @@ class SectionMixin(_MixinBase):
         interval: float | None = None,
         filled: bool = False,
         band: int = DEFAULT_BAND,
+        values: Any = None,
+        location: str = "node",
+        source_crs: Any = None,
         labels: bool = False,
         text_size: float = 11.0,
         color: Any = "#333333",
@@ -71,17 +75,21 @@ class SectionMixin(_MixinBase):
         visible: bool = True,
         **kwargs: Any,
     ) -> Self:
-        """Trace lines of equal value through a raster, at the height of their value.
+        """Trace lines of equal value through a raster or a mesh, at the height of their value.
 
         Contours of an elevation raster therefore lie on its relief. For a quantity that is not a height, such as
         rainfall, pass `drape=True` to lay the lines on the terrain instead.
 
         Args:
-            dataset: A pyramids `Dataset`, a path to one, a `Source` or a 2-D array.
+            dataset: A pyramids `Dataset`, a path to one, a `Source`, a 2-D array, or a UGRID `Mesh2d` with `values`.
             levels: The values to trace, or how many to space evenly over the range. `None` is ten.
             interval: Trace every multiple of this value instead.
             filled: Not offered here: `terrain(bands=)` fills between levels on a relief.
             band: The 1-based band to trace.
+            values: What to trace on a mesh: one number per node, or per triangle with `location="face"`, as
+                :meth:`trimesh` takes them.
+            location: Where the `values` sit, `"node"` or `"face"`. Those of faces are taken to the nodes first.
+            source_crs: The CRS of the mesh, when it does not say.
             labels: Whether to write each level's value on its longest line.
             text_size: Size of those labels, in points.
             color: Colour of the lines and labels. Not used for the lines when `cmap` is given.
@@ -97,7 +105,8 @@ class SectionMixin(_MixinBase):
             This scene.
 
         Raises:
-            ValueError: for `filled=True`, for both `levels` and `interval`, or for an interval that crosses no level.
+            ValueError: for a mesh without `values`, or `values` with a raster; for `filled=True`, for both `levels` and
+                `interval`, or for an interval that crosses no level.
 
         Examples:
             - Trace a slope every 2 units:
@@ -116,6 +125,11 @@ class SectionMixin(_MixinBase):
             raise ValueError(
                 "contours(filled=True) is not drawn in 3-D; terrain(bands=n) fills between levels on a relief"
             )
+        is_mesh = hasattr(dataset, "fan_triangles")
+        if is_mesh != (values is not None):
+            raise ValueError(
+                "contours() needs values= to trace on a mesh, and takes none for a raster, which has its own"
+            )
         if levels is not None and interval is not None:
             raise ValueError(
                 f"contours() takes at most one of levels= or interval=; got levels={levels!r}, interval={interval!r}"
@@ -133,6 +147,11 @@ class SectionMixin(_MixinBase):
             if levels is None or isinstance(levels, int)
             else [float(v) for v in levels],
             interval=interval,
+            **(
+                {"values": values, "location": location, "source_crs": source_crs}
+                if is_mesh
+                else {}
+            ),
             labels=bool(labels),
             text_size=float(text_size),
             color=color,
@@ -425,6 +444,54 @@ def _level_labels(lines: Any) -> tuple[np.ndarray, list[str]]:
     return np.asarray(anchors, dtype="float64"), [f"{level:g}" for level in longest]
 
 
+def _raster_relief(scene: Any, data: Any, band: int) -> Any:
+    """Return a raster as the surface its contours are traced on, or `None` when it holds no value.
+
+    Args:
+        scene: The scene being drawn into.
+        data: The raster.
+        band: The 1-based band to trace.
+    """
+    placed = scene._place(data, layer="contours")
+    src = placed if isinstance(placed, Source) else get_source(placed, band=band)
+    assert src.z is not None  # a raster always has values
+    values = np.asarray(src.z.values, dtype="float64")
+    if not np.isfinite(values).any():
+        return None
+    units_crs = src.crs if scene.display_crs is None else scene.display_crs
+    return _terrain_mesh(
+        values, src.x.values, src.y.values, vertical_unit_scale(units_crs)
+    ).extract_surface(algorithm="dataset_surface")
+
+
+def _mesh_relief(scene: Any, mesh: Any, props: dict[str, Any]) -> Any:
+    """Return a mesh lifted to its values, as `trimesh(relief=True)` draws it, or `None` when no triangle has any.
+
+    Args:
+        scene: The scene being drawn into.
+        mesh: The mesh.
+        props: The layer's properties, out of which the values are taken.
+
+    Raises:
+        ValueError: when there is another number of values than nodes or triangles.
+    """
+    from digitalearth.three_d.builders.mesh import (
+        _face_values_to_nodes,
+        _mesh_surface,
+        check_mesh_values,
+    )
+
+    values = np.asarray(props.pop("values"), dtype="float64")
+    location, crs = props.pop("location"), props.pop("source_crs")
+    check_mesh_values(mesh, values, location)
+    if location == "face":
+        values = _face_values_to_nodes(mesh, values)
+    surface = _mesh_surface(scene, mesh, values, values, "node", crs)
+    if surface is not None:
+        surface.point_data[ELEVATION] = surface.point_data.pop(VALUE)
+    return surface
+
+
 def draw_contours(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
     """Trace the lines a `contours` layer describes and draw them.
 
@@ -446,17 +513,15 @@ def draw_contours(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | 
     color, cmap = props.pop("color", None), props.pop("cmap", None)
     width = props.pop("width", 1.5)
     band = layer.selection.band[0] if layer.selection.band else 1
-    placed = scene._place(data, layer="contours")
-    src = placed if isinstance(placed, Source) else get_source(placed, band=band)
-    assert src.z is not None  # a raster always has values
-    values = np.asarray(src.z.values, dtype="float64")
-    if not np.isfinite(values).any():
-        scene._skip_empty("contours", "the raster holds no finite value")
+    relief = (
+        _raster_relief(scene, data, band)
+        if "values" not in props
+        else _mesh_relief(scene, data, props)
+    )
+    if relief is None:
+        scene._skip_empty("contours", "there is no finite value to trace")
         return None
-    units_crs = src.crs if scene.display_crs is None else scene.display_crs
-    relief = _terrain_mesh(
-        values, src.x.values, src.y.values, vertical_unit_scale(units_crs)
-    ).extract_surface(algorithm="dataset_surface")
+    values = np.asarray(relief[ELEVATION], dtype="float64")
     lines = relief.contour(_contour_levels(values, levels, interval), scalars=ELEVATION)
     if lines.n_points:
         placement = scene.renderer.placement_for(layer)
