@@ -513,6 +513,7 @@ def _wms_provider_from_catalog(name: str) -> WMSProvider:
     spec = get_wms_service(name)
     return WMSProvider(spec["url"], spec["layers"], version=spec["version"])
 
+
 #: The OGC provider field a figure never records. ``extra_params`` is documented as where a service's token
 #: goes, so it is held beside the layer with the object itself — the same rule that keeps an ``xyzservices``
 #: ``apikey`` out of a figure.
@@ -3983,7 +3984,12 @@ class DecorationMixin(_MixinBase):
         west, south, east, north = geocode_bbox(place, user_agent=user_agent)
         if margin:
             pad_x, pad_y = (east - west) * margin, (north - south) * margin
-            west, south, east, north = west - pad_x, south - pad_y, east + pad_x, north + pad_y
+            west, south, east, north = (
+                west - pad_x,
+                south - pad_y,
+                east + pad_x,
+                north + pad_y,
+            )
         self.set_bounds(self._bbox_to_display_crs(west, south, east, north))
         if basemap is not None and basemap is not False:
             provider = None if basemap is True else basemap
@@ -4153,7 +4159,9 @@ class DecorationMixin(_MixinBase):
             return 0.0
         x0, x1 = self.ax.get_xlim()
         y0, y1 = self.ax.get_ylim()
-        return projections.true_north_rotation(self.crs, (x0 + x1) / 2.0, (y0 + y1) / 2.0)
+        return projections.true_north_rotation(
+            self.crs, (x0 + x1) / 2.0, (y0 + y1) / 2.0
+        )
 
     def _describe_basemap(
         self,

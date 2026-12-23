@@ -375,7 +375,9 @@ def categorical_colors(
     return categories, colors
 
 
-def categorical_cmap_from_mapping(values: Any, colour_by_category: Mapping[Any, Any]) -> Any:
+def categorical_cmap_from_mapping(
+    values: Any, colour_by_category: Mapping[Any, Any]
+) -> Any:
     """Build a `ListedColormap` from an explicit ``{category: colour}`` mapping (PAR-A4).
 
     A caller who wants a specific colour per category — ``{"water": "navy", "urban": "firebrick"}`` — passes
@@ -419,7 +421,9 @@ def categorical_cmap_from_mapping(values: Any, colour_by_category: Mapping[Any, 
     categories = _categories(values)
     if not categories:
         raise ValueError("no non-null values to colour categorically")
-    missing = [category for category in categories if category not in colour_by_category]
+    missing = [
+        category for category in categories if category not in colour_by_category
+    ]
     if missing:
         named = ", ".join(repr(category) for category in missing)
         raise ValueError(f"no colour given for category: {named}")

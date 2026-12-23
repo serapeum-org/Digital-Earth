@@ -32,7 +32,9 @@ def _require_geopy() -> Any:
     """
     try:
         from geopy.geocoders import Nominatim
-    except ImportError as error:  # pragma: no cover - exercised via monkeypatch in tests
+    except (
+        ImportError
+    ) as error:  # pragma: no cover - exercised via monkeypatch in tests
         raise ImportError(
             "place geocoding needs geopy, which is not installed; install the geocode extra: "
             "pip install 'digitalearth[geocode]'"

@@ -2128,12 +2128,17 @@ class ProjectionMixin(_MixinBase):
                 center = ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
             angles = np.linspace(0.0, 2.0 * np.pi, n, endpoint=True)
             ring = np.column_stack(
-                [center[0] + radius * np.cos(angles), center[1] + radius * np.sin(angles)]
+                [
+                    center[0] + radius * np.cos(angles),
+                    center[1] + radius * np.sin(angles),
+                ]
             )
         else:
             ring = np.asarray(vertices, dtype=float)
             if ring.ndim != 2 or ring.shape[1] != 2 or len(ring) < 3:
-                raise ValueError("set_boundary vertices must be an (N, 2) ring with N >= 3")
+                raise ValueError(
+                    "set_boundary vertices must be an (N, 2) ring with N >= 3"
+                )
             if not np.allclose(ring[0], ring[-1]):
                 ring = np.vstack([ring, ring[:1]])
         self._custom_boundary = (ring, dict(boundary_kw))

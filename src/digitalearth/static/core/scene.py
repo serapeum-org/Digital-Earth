@@ -44,6 +44,7 @@ from cleopatra.styling.watermark import WatermarkMixin
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
+from digitalearth.base.captions import format_metadata
 from digitalearth.base.custom import custom_kind, is_custom
 from digitalearth.base.registry import (
     KIND_BANDS,
@@ -52,6 +53,7 @@ from digitalearth.base.registry import (
     kind_info,
     object_namespace,
 )
+from digitalearth.base.sources import Source, get_source
 from digitalearth.base.spec import (
     DataRef,
     Encoding,
@@ -65,8 +67,6 @@ from digitalearth.base.spec import (
     Viewport,
     free_layer_id,
 )
-from digitalearth.base.captions import format_metadata
-from digitalearth.base.sources import Source, get_source
 from digitalearth.base.spec._serial import thawed_value, travels_in_a_figure
 from digitalearth.base.spec.layer import layer_name
 from digitalearth.static.capabilities import CAPABILITIES

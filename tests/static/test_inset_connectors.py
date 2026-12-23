@@ -4,7 +4,6 @@ import matplotlib
 
 matplotlib.use("Agg")
 
-import numpy as np
 from matplotlib.patches import ConnectionPatch
 
 from digitalearth.static import Map
@@ -35,7 +34,9 @@ class TestInsetConnectors:
         """connectors=True adds two ConnectionPatch detail-indicator lines."""
         m = self._framed()
         m.inset(connectors=True)
-        assert len(_connectors(m)) == 2, f"expected 2 connectors, got {len(_connectors(m))}"
+        assert len(_connectors(m)) == 2, (
+            f"expected 2 connectors, got {len(_connectors(m))}"
+        )
         m.close()
 
     def test_returns_self(self):
@@ -57,7 +58,9 @@ class TestInsetConnectors:
         from digitalearth.static.view import projections
 
         m = Map(crs=projections.orthographic(0, 0))
-        m.set_bounds([2.0e7, 2.0e7, 3.0e7, 3.0e7])  # far off the limb -> box has no image
+        m.set_bounds(
+            [2.0e7, 2.0e7, 3.0e7, 3.0e7]
+        )  # far off the limb -> box has no image
         m.inset(crs=4326, connectors=True)
         assert _connectors(m) == []
         m.close()

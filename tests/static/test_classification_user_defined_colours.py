@@ -81,6 +81,8 @@ class TestCategoryColourMapping:
     def test_choropleth_accepts_colour_dict(self, polys):
         """choropleth(scheme='categorical', cmap={cat: colour}) draws without the old unhashable-dict error."""
         m = Map(crs=4326)
-        m.choropleth(polys, "kind", scheme="categorical", cmap={"a": "red", "b": "blue"})
+        m.choropleth(
+            polys, "kind", scheme="categorical", cmap={"a": "red", "b": "blue"}
+        )
         assert m.artist() is not None
         m.close()

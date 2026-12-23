@@ -81,7 +81,9 @@ def mollweide(lon: float = 0.0) -> str:
     return f"+proj=moll +lon_0={lon} +datum=WGS84 +units=m +no_defs"
 
 
-def geostationary(lon: float = 0.0, height: float = _GEO_HEIGHT_M, sweep: str = "y") -> str:
+def geostationary(
+    lon: float = 0.0, height: float = _GEO_HEIGHT_M, sweep: str = "y"
+) -> str:
     """Geostationary satellite view — a proj4 string for a sub-point at ``lon``.
 
     Args:
@@ -95,7 +97,9 @@ def geostationary(lon: float = 0.0, height: float = _GEO_HEIGHT_M, sweep: str = 
     )
 
 
-def nearside_perspective(lon: float = 0.0, lat: float = 0.0, height: float = _GEO_HEIGHT_M) -> str:
+def nearside_perspective(
+    lon: float = 0.0, lat: float = 0.0, height: float = _GEO_HEIGHT_M
+) -> str:
     """Near-sided perspective ('view from height ``height``') centred on ``(lon, lat)`` — a proj4 string."""
     return (
         f"+proj=nsper +h={height:.0f} +lat_0={lat} +lon_0={lon} "
@@ -213,7 +217,9 @@ def get(name: str, **kwargs) -> Any:
 # ---------------------------------------------------------------- grid convergence (true north)
 
 
-def true_north_rotation(crs: Any, cx: float, cy: float, *, step_deg: float = 0.1) -> float:
+def true_north_rotation(
+    crs: Any, cx: float, cy: float, *, step_deg: float = 0.1
+) -> float:
     """Grid convergence at ``(cx, cy)`` — degrees clockwise from grid-up to **true** north (PAR-F1).
 
     A north arrow points to grid north (straight up) unless told otherwise, but on most projections grid

@@ -567,7 +567,9 @@ def _resolve_user_defined(scheme: Any, opts: dict[str, Any]) -> Any:
 
             ```
     """
-    normalised = isinstance(scheme, str) and scheme.strip().lower().replace("_", "").replace("-", "")
+    normalised = isinstance(scheme, str) and scheme.strip().lower().replace(
+        "_", ""
+    ).replace("-", "")
     if normalised == "userdefined":
         bins = opts.pop("bins", None)
         if bins is None:

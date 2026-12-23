@@ -5,7 +5,6 @@ import matplotlib
 matplotlib.use("Agg")
 
 import numpy as np
-import pytest
 from pyramids.dataset import Dataset, GeoReference
 
 from digitalearth.static import Map
@@ -51,7 +50,9 @@ class TestNorthArrowAuto:
         arr = np.arange(48, dtype="float32").reshape(6, 8)
         return Dataset.from_array(
             arr=arr,
-            geo_ref=GeoReference(geo=(-9.0e5, 2.0e4, 0.0, 5.2e6, 0.0, -2.0e4), epsg=epsg),
+            geo_ref=GeoReference(
+                geo=(-9.0e5, 2.0e4, 0.0, 5.2e6, 0.0, -2.0e4), epsg=epsg
+            ),
         )
 
     def test_auto_zero_on_mercator(self):

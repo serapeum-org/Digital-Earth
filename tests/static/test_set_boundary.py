@@ -4,7 +4,6 @@ import matplotlib
 
 matplotlib.use("Agg")
 
-import numpy as np
 import pytest
 from matplotlib.patches import PathPatch
 
@@ -49,7 +48,10 @@ class TestSetBoundary:
 
     def test_globe_refused(self):
         """A globe map already clips to its limb, so set_boundary is refused."""
-        m = Map(crs="+proj=ortho +lat_0=90 +lon_0=0 +datum=WGS84 +units=m +no_defs", globe=True)
+        m = Map(
+            crs="+proj=ortho +lat_0=90 +lon_0=0 +datum=WGS84 +units=m +no_defs",
+            globe=True,
+        )
         with pytest.raises(ValueError, match="globe"):
             m.set_boundary(radius=6.0e6)
         m.close()

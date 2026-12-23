@@ -776,7 +776,9 @@ def axis_scale(
         if scale is None:
             continue
         if scale not in _AXIS_SCALES:
-            raise ValueError(f"unknown {name} axis scale {scale!r}; choose from {_AXIS_SCALES}")
+            raise ValueError(
+                f"unknown {name} axis scale {scale!r}; choose from {_AXIS_SCALES}"
+            )
         (ax.set_xscale if name == "x" else ax.set_yscale)(scale)
     if not xincrease and not ax.xaxis_inverted():
         ax.invert_xaxis()

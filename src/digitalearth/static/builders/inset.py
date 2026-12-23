@@ -1085,7 +1085,10 @@ class InsetMixin(_MixinBase):
         xmax, ymax = float(ring[:, 0].max()), float(ring[:, 1].max())
         style = {"color": "0.4", "linewidth": 0.6, "zorder": 4.0}
         connectors: list[ConnectionPatch] = []
-        for (bx, by), (fx, fy) in (((xmin, ymin), (0.0, 0.0)), ((xmax, ymax), (1.0, 1.0))):
+        for (bx, by), (fx, fy) in (
+            ((xmin, ymin), (0.0, 0.0)),
+            ((xmax, ymax), (1.0, 1.0)),
+        ):
             patch = ConnectionPatch(
                 xyA=(bx, by),
                 coordsA=locator.ax.transData,

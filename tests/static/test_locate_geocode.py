@@ -60,7 +60,9 @@ class TestLocate:
     def test_basemap_true_adds_a_layer(self, no_network, monkeypatch):
         """basemap=True adds a basemap layer (basemap drawing itself stubbed to avoid fetching tiles)."""
         added = []
-        monkeypatch.setattr(Map, "basemap", lambda self, *a, **k: added.append((a, k)) or self)
+        monkeypatch.setattr(
+            Map, "basemap", lambda self, *a, **k: added.append((a, k)) or self
+        )
         m = Map(crs=3857)
         m.locate("Paris, France", basemap=True)
         assert added, "basemap=True should call basemap()"
