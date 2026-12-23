@@ -902,8 +902,8 @@ def draw_shaded_points(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     Raises:
         OffLimbError: when the warp places none of the geometry in the display CRS.
         KeyError: when ``column`` names no feature attribute (from :func:`_require_column`).
-        ValueError: when the collection carries no points to aggregate, or when ``column`` names a
-            non-numeric attribute for a value reduction (a count ignores the column and never reaches this).
+        ValueError: when ``column`` names a non-numeric attribute for a value reduction (a count ignores the
+            column and never reaches this). An empty collection is refused earlier, by ``_vector_input``.
         ImportError: when the ``[datashade]`` extra is not installed (from
             :func:`~digitalearth.static.render.datashade.shade_points`).
     """
@@ -913,12 +913,12 @@ def draw_shaded_points(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
 
     props = thawed_value(dict(layer.symbology.props))
     opts = drawing_style(scene, layer)
+    # _vector_input refuses an empty collection ("points got an empty FeatureCollection"), so x/y are
+    # non-empty here and np.nanmin/nanmax below always have a value.
     fc = scene._vector_input(data, name="points")
     src = get_source(fc)
     x = np.asarray(src.x.values, dtype=float)
     y = np.asarray(src.y.values, dtype=float)
-    if x.size == 0:
-        raise ValueError(f"{_POINTS_CALLER}: shade=True has no points to aggregate")
     column = props.get("column")
     values: np.ndarray | None = None
     if column is not None:
