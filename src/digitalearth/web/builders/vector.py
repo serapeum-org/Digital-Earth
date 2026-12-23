@@ -532,19 +532,24 @@ def draw_vector_tiles(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     )
 
 
+#: The kinds of shape in a table that has no line in it for a label to follow. An empty table says nothing about that.
+_ONLY_POINTS = ({"Point"}, {"MultiPoint"}, {"Point", "MultiPoint"})
+
+
 @dataclass(frozen=True)
 class LabelPlacement:
     """Where labels go, and which stay when there is no room for all.
 
     Attributes:
-        along_line: Whether the text follows a line, or a polygon's edge, repeated along it. Points have no line to
-            follow, so they get no label then. Otherwise it stands upright at one place.
+        along_line: Whether the text follows a line, or a polygon's edge, repeated along it. A point among them has no
+            line to follow and gets no label, and `labels()` refuses features that are all points. Otherwise the text
+            stands upright at one place.
         spacing: With `along_line`, how far apart the repeats are, in pixels.
         priority: A column of numbers: the labels with the highest stay, and those of features without a number are
             dropped first. `None` leaves it to the order of the features.
 
     Raises:
-        ValueError: when `spacing` is below 1.
+        ValueError: when `spacing` is below 1 or not a finite number.
 
     Examples:
         - River names along the rivers, the longest first:
@@ -564,7 +569,7 @@ class LabelPlacement:
         """Refuse a spacing MapLibre does.
 
         Raises:
-            ValueError: when `spacing` is below 1.
+            ValueError: when `spacing` is below 1 or not a finite number.
         """
         if not math.isfinite(self.spacing) or self.spacing < 1:
             raise ValueError(
@@ -949,8 +954,8 @@ class VectorMixin(_MixinBase):
             offset: ``(x, y)`` offset in ems, e.g. ``(0, -1.2)`` to lift a label off its point.
             allow_overlap: Whether labels may overlap. ``False`` (the default) lets MapLibre drop labels
                 that collide, which is what keeps a dense layer readable.
-            placement: A :class:`LabelPlacement`, for text that follows a line, or to say which labels stay when
-                there is no room for all.
+            placement: A :class:`LabelPlacement`, for text that follows a line or a polygon's edge, or to say which
+                labels stay when there is no room for all.
             crs: The CRS the features are in when they carry none themselves — used to place a frame that
                 has no CRS, which would otherwise be taken as lon/lat (EPSG:4326). ``None`` (the default)
                 leaves a self-describing frame alone. Matches the static tier's ``labels(crs=)`` (#265).
@@ -967,8 +972,8 @@ class VectorMixin(_MixinBase):
                 placement's `priority` is not one, or when
                 ``features`` is a URL with no resolver registered for its scheme.
             ValueError: when ``text_size`` or ``halo_width`` is not a finite number, refused at this call
-                because a figure holding NaN or infinity could not be written down; or when the text is asked to be a
-                link or a picture.
+                because a figure holding NaN or infinity could not be written down; when the text is asked to be a
+                link or a picture; or when the placement follows a line and every feature is a point.
             FileNotFoundError: when ``features`` is a path that names nothing.
 
         Examples:
@@ -997,7 +1002,7 @@ class VectorMixin(_MixinBase):
                     f"labels({argument}={wanted!r}) is not a property of these features; available: "
                     f"{sorted(c for c in getattr(gdf, 'columns', []) if c != 'geometry')}"
                 )
-        if placed.along_line and (gdf.geom_type == "Point").all():
+        if placed.along_line and set(gdf.geom_type.dropna()) in _ONLY_POINTS:
             raise ValueError(
                 f"{call} cannot write along a line here: every feature is a point"
             )
@@ -2078,8 +2083,9 @@ class VectorMixin(_MixinBase):
     ) -> Self:
         """Colour polygons by two columns at once, to show where they are high together and where they part.
 
-        Each column is cut into `n` classes, and the pair of classes picks a colour from a square of `n` by `n`. Explain
-        it with `bivariate_legend()`.
+        Each column is cut into `n` classes, and the pair of classes picks a colour from a square of `n` by `n`. A
+        column that is mostly one value may be cut into fewer, which take the square's first colours. Explain the map
+        with `bivariate_legend()`.
 
         Args:
             features: A pyramids polygon `FeatureCollection`, a GeoDataFrame, or a path or URL to one.

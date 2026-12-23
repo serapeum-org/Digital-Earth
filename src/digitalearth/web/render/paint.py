@@ -286,11 +286,12 @@ def cog_colors(props: Mapping[str, Any]) -> dict[str, Any] | None:
 
     Args:
         props: A raster layer's recorded props: a colormap and its limits for one band, or a composite's bands and the
-            limits of each.
+            limits of each, and how the file stores its numbers.
 
     Returns:
         The `bands` to read, the `ranges` they span, and either a `table` of colours or the `recipe` that mixes three
-        bands. The table's first and last entries are for values below and above the range. `None` when the file is
+        bands. The table's first and last entries are for values below and above the range. With them go `unpack` and
+        `opaque_bits`, when :func:`~digitalearth.web.builders.cog.packing` recorded them. `None` when the file is
         painted as it describes itself.
 
     Examples:

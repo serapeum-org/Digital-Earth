@@ -725,12 +725,14 @@ def swipe_html(
     Returns:
         The standalone HTML document as a string.
     """
+    from digitalearth.web.layout import played
     from digitalearth.web.output.htmldoc import HtmlDocument
 
     document = HtmlDocument.swipe(
         before._build_map_widget().to_dict(),
         after._build_map_widget().to_dict(),
         height=height,
+        animations=played((before, after), linked=True),
     )
     return document.render(title=title)
 

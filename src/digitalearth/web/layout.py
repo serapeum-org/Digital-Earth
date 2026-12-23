@@ -7,6 +7,7 @@ maps are kept together by the page, so a saved page moves them together too.
 
 import pathlib
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -23,7 +24,8 @@ class MapLayout:
     Attributes:
         maps: The maps, in reading order.
         cols: How many are in a row. `None` puts the second over the first, with a divider between them.
-        link: Whether moving one map moves the others.
+        link: Whether moving one map moves the others. Linked maps share one camera, so of several with a `tour()` a
+            saved page plays only the first one's.
 
     Examples:
         - A layout knows its maps, and writes them as one page:
@@ -159,12 +161,7 @@ class MapLayout:
         states = [
             each._build_map_widget(base_dir=base_dir).to_dict() for each in self.maps
         ]
-        animations = [each._animation_spec() for each in self.maps]
-        touring = [held for held in animations if held and held.get("camera")]
-        if self.link:
-            # Linked cameras are one camera: a second tour would pull it away from the first, over and over.
-            for held in touring[1:]:
-                held["camera"] = None
+        animations = played(self.maps, linked=self.link)
         if self.cols is None:
             document = HtmlDocument.swipe(
                 *states, height=height, animations=animations, named=named
@@ -207,13 +204,33 @@ class MapLayout:
         return (data, *metadata) if metadata else data
 
 
+def played(maps: Sequence[Any], *, linked: bool) -> list[dict[str, Any] | None]:
+    """Return what each map of a page plays by itself.
+
+    Args:
+        maps: The maps.
+        linked: Whether they share a camera. Then only the first tour is played: a second one would pull the camera
+            away from it, over and over.
+
+    Returns:
+        An animation per map, or `None`.
+    """
+    animations = [each._animation_spec() for each in maps]
+    touring = [held for held in animations if held and held.get("camera")]
+    if linked:
+        for held in touring[1:]:
+            held["camera"] = None
+    return animations
+
+
 def panels(*maps: Any, cols: int | None = None, link: bool = True) -> MapLayout:
     """Show several maps side by side, moving together.
 
     Args:
         *maps: Two or more :class:`~digitalearth.web.map.WebMap`.
         cols: How many are in a row; the rest go below. `None` puts all of them in one row.
-        link: Whether panning, zooming or tilting one map does the same to the others. They open where the first does.
+        link: Whether panning, zooming or tilting one map does the same to the others. They open where the first does,
+            and of several with a `tour()` a saved page plays only the first one's.
 
     Returns:
         The layout. A notebook shows it, and `save()` writes one page.
@@ -250,7 +267,8 @@ def panels(*maps: Any, cols: int | None = None, link: bool = True) -> MapLayout:
 def swipe(before: Any, after: Any) -> MapLayout:
     """Lay one map over another, with a divider to drag between them.
 
-    For two states of one place: before and after an event, two dates, two basemaps.
+    For two states of one place: before and after an event, two dates, two basemaps. The two maps move together. A saved
+    page plays their `trips()`, and the `tour()` of the first that has one.
 
     Args:
         before: The map to the left of the divider.

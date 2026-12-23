@@ -64,10 +64,10 @@
 
   /* -------------------------------------------------------------------------------------------- a file's opacity */
 
-  // How many bits "opaque" fills in a file's band of transparency, by address. GDAL writes 255 there for every kind of
-  // number but the 16-bit ones, while the library takes the largest number the band could hold: a file of floats was
-  // drawn invisible. The library reads this from what it keeps about the file, so it is put right there before a tile
-  // is painted.
+  // How many bits "opaque" fills in a file's band of transparency, by address. GDAL writes 32767 there for signed
+  // 16-bit numbers and 255 for wider ones, while the library takes the largest number the band could hold: a file of
+  // floats was drawn invisible. The library reads this from what it keeps about the file, so it is put right there
+  // before a tile is painted.
   const opaqueBits = new Map();
 
   DE.cogProtocol = async function (params, ...rest) {

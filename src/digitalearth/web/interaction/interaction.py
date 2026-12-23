@@ -290,7 +290,8 @@ class InteractionMixin(_MixinBase):
 
         Raises:
             KeyError: when no layer has that id.
-            ValueError: when `width` is not above zero, or the browser holds no whole features for the layer.
+            ValueError: when `width` is not above zero, when the browser holds no whole features for the layer, or when
+                a layer to select in draws clusters, which are not rows of its data.
         """
         call = f"WebMap.{what}()"
         layer = self.get_layer(layer_id)
@@ -337,11 +338,11 @@ class InteractionMixin(_MixinBase):
             The same map instance, so builder calls chain.
 
         Raises:
-            KeyError: when no layer has that id, or its data has no such column.
+            KeyError: when no layer has that id, or its data has no such column. The shape of a feature is not one.
             ValueError: when `kind` or `position` is not one of those named; when the page does not hold the layer's
                 features: an image, clusters, vector tiles, or a layer deck.gl draws; or when the column holds nothing
-                to choose from: for a range, fewer than two values or values that are neither numbers nor dates, and
-                for a choice, no value or more than 40.
+                to choose from: for a range, fewer than two finite values or values that are neither numbers nor
+                dates, and for a choice, no value or more than 40.
 
         Examples:
             - What the viewer may choose is read from the data:
@@ -411,8 +412,9 @@ class InteractionMixin(_MixinBase):
 
         Raises:
             KeyError: when no layer has that id.
-            ValueError: when `width` is not above zero, or when the browser holds no whole features for the layer: an
-                image, labels, a heat map, a deck.gl layer, extruded polygons, or vector tiles.
+            ValueError: when `width` is not above zero, or when the browser does not hold the layer's features one by
+                one, in a shape it can outline: an image, labels, a heat map, clusters, a deck.gl layer, extruded
+                polygons, or vector tiles.
 
         Examples:
             - The layer's description records it:
@@ -446,8 +448,9 @@ class InteractionMixin(_MixinBase):
         Args:
             callback: With `kind="index"`, called with the row numbers of the selected features in the layer's data,
                 counted from 0; an empty list when the selection was cleared. With `kind="box"`, called with each box
-                that is dragged, whatever it touches, as `(west, south, east, north)` in degrees. `east` is above 180
-                when the box crosses the 180° meridian.
+                that is dragged, whatever it touches, as `(west, south, east, north)` in degrees. On a turned or tilted
+                map these are the outermost degrees of its four corners. `east` is above 180 when the box crosses the
+                180° meridian.
             kind: `"index"` or `"box"`.
             layer_id: The layer to select in. `None` takes the topmost one that is `selectable()`, or the topmost that
                 can be made so when none is.
@@ -535,8 +538,9 @@ class InteractionMixin(_MixinBase):
     def features_within(self, layer_id: str, *, whole: bool = False) -> Any:
         """Return the features of a layer that the shapes drawn on the map touch or contain.
 
-        The viewer draws the shapes with the control `measure()` adds. The shapes are taken to the data's own CRS and
-        compared there; data without one is read as lon/lat. Features a filter hides are returned too.
+        The viewer draws the shapes with the control `measure()` adds. They are compared with the features where the map
+        drew those, so data without a CRS counts as lon/lat, or as what `labels(crs=)` said it is in. Features a filter
+        hides are returned too.
 
         Args:
             layer_id: A layer drawn from a table. It does not have to be selectable.
@@ -686,7 +690,9 @@ class InteractionMixin(_MixinBase):
                 f"{self.get_layer(layer_id).kind!r} layer one by one. It does for points, lines, polygons and labels "
                 "drawn from a table; big=False keeps a large one there"
             )
-        held = [str(name) for name in table.columns if name != table.geometry.name]
+        # A page finds a value by a name, so a column that is a number is none it could look up.
+        shape = table.geometry.name
+        held = [n for n in table.columns if isinstance(n, str) and n != shape]
         if column not in held:
             raise KeyError(
                 f"{call}: layer {layer_id!r} has no column {column!r}; it has {held}"

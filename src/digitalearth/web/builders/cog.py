@@ -22,7 +22,7 @@ READER_CRS = 3857
 
 #: How many bits "opaque" fills in a band of transparency that is not made of bytes: GDAL writes 32767 for signed 16-bit
 #: numbers, and 255 for everything wider.
-_OPAQUE_BITS = {"int16": 15}
+_OPAQUE_BITS = {"int8": 7, "int16": 15}
 
 
 def value_range(rescale: Any, call: str) -> tuple[float, float]:
@@ -60,6 +60,7 @@ def opened_file(address: str, *, call: str) -> Any:
         The pyramids dataset, of which only the header has been read.
 
     Raises:
+        RuntimeError: when the file cannot be opened at that address.
         ValueError: when it is not an `http(s)` address, or the file is not in Web Mercator.
     """
     if not address.lower().startswith(("http://", "https://")):

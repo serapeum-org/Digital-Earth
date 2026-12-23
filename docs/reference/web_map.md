@@ -62,7 +62,8 @@ A builder that draws several MapLibre layers — `cluster` (bubbles, counts, loo
 main layer. `remove_layer` takes the whole group, and one row of the layer switcher hides it all.
 
 `group("Roads", ["motorways", "tracks"])` lists layers together under one box in the switcher, and
-`layer_control(controls=["visibility", "opacity"])` gives every row a slider that dims its layer.
+`layer_control(controls=["visibility", "opacity"])` gives every row a slider that dims its layer. Shaded relief has no
+opacity, so its row gets none.
 
 ## Showing what a feature is
 
@@ -122,16 +123,18 @@ the control.
 `selectable("wells")` lets the viewer select features: a click selects, Shift or Ctrl adds and takes away, and
 dragging with Shift held selects what the box touches. In a notebook `selected_features()` returns the rows of your
 own data, and `on_select(callback)` calls you with their row numbers. `features_within("wells")` returns those the
-shapes drawn with `measure()` touch.
+shapes drawn with `measure()` touch, for any layer drawn from a table.
 
-These controls need the features in the page. A layer that deck.gl draws, clusters, an image and vector tiles are
-refused; pass `big=False` to keep a large layer out of deck.gl.
+`filter_control()` and `selectable()` need the features in the page. A layer that deck.gl draws, clusters, an image and
+vector tiles are refused; pass `big=False` to keep a large layer out of deck.gl. `selectable()` also refuses labels,
+heat maps and extruded polygons, which it cannot outline.
 
 ## Several maps together
 
 `panels(first, second, cols=2)` shows maps side by side and `swipe(before, after)` puts one over the other with a
 divider to drag. Both show themselves in a notebook and write one page with `save()`. The maps move together there
-as well.
+as well, and open where the first one does. The page plays their `trips()`, but one `tour()` only, because maps that
+move together have one camera.
 
 ```python
 from digitalearth.web import WebMap, swipe
@@ -175,6 +178,9 @@ shows, so its size does not matter:
 WebMap().cog("https://example.org/dem.tif", cmap="terrain", rescale=(0, 3000)).colorbar()
 ```
 
+A file of three or four byte bands is drawn as the picture it is, and any other by its first band; `bands=` chooses.
+`rescale` is in the values the file stands for, also when it stores them packed with a scale and an offset.
+
 The file has to be in Web Mercator, because the page does not reproject, and its server has to let other sites read
 it (CORS). When the page cannot read the file, the map says so in its corner.
 
@@ -199,8 +205,8 @@ once however many steps there are.
   square of colours.
 - `field(raster, scheme="worldcover")` draws a land-cover raster in the colours it is published in, and `legend()`
   names its classes. The other maps it knows are `nlcd`, `corine`, `igbp` and `dynamic_world`.
-- `labels()` takes a `DetailField` for a unit or a number format, and a `LabelPlacement` for text along a line or
-  for which labels stay when there is no room for all:
+- `labels()` takes a `DetailField` for a unit or a number format, and a `LabelPlacement` for text along a line or a
+  polygon's edge, or for which labels stay when there is no room for all:
 
 ```python
 from digitalearth.web import DetailField, LabelPlacement

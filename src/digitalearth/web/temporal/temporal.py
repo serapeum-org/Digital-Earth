@@ -687,8 +687,9 @@ class TemporalMixin(_MixinBase):
         """Return the callable that reveals one time step on ``widget`` by toggling layer visibility.
 
         Both series forms build one layer per step, so stepping is the same for each: hide the step that
-        was showing and show the selected one. Only two layers change per move, so a series of N steps does
-        not send O(N) widget messages on every slider move.
+        was showing and show the selected one, each with the outlines `highlight()` and `selectable()` give it.
+        Only two steps change per move, so a series of N steps does not send O(N) widget messages on every
+        slider move.
 
         Args:
             widget: The built MapLibre ``MapWidget``.

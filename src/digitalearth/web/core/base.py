@@ -4584,8 +4584,8 @@ class WebMapBase:
         front-end with no working widget manager renders the map instead of "model not found". The default
         ``"auto"`` picks ``"static"`` only when the stack is detectably broken, else ``"widget"``.
 
-        Either way a self-contained ``text/html`` map — the standalone page wrapped in an isolating ``<iframe
-        srcdoc>`` — is embedded (honouring ``include``/``exclude``), so the map still renders in a notebook
+        Either way a self-contained ``text/html`` map — the standalone page, its element named for this cell — is
+        embedded (honouring ``include``/``exclude``), so the map still renders in a notebook
         saved/exported without live widget state (``nbconvert --execute``, ``mkdocs-jupyter`` with
         ``execute: false``) and so ``"static"`` mode has a map to show. If that export is unavailable in static
         mode, the live widget-view is restored as a last resort so the cell is never emptier than widget mode.

@@ -983,8 +983,40 @@ def _decimated(dataset: Any, band: int) -> Any:
     )
 
 
+def _scanned(dataset: Any, band: int, *, opaque_only: bool = False) -> Any:
+    """Read one band small, to measure it.
+
+    Args:
+        dataset: A pyramids ``Dataset``.
+        band: The 1-based band.
+        opaque_only: Whether to leave out what the file's band of transparency hides. A file written on a grid of tiles
+            is padded with zeros under one, which are no values of the raster.
+
+    Returns:
+        The values as floats, NaN where there is none.
+    """
+    import numpy as np
+
+    values = np.asarray(_decimated(dataset, band).z.values, dtype=float)
+    hidden = [
+        place + 1
+        for place, color in dataset.bands.band_color.items()
+        if color == "alpha"
+    ]
+    if opaque_only and hidden:
+        seen = np.asarray(_decimated(dataset, hidden[0]).z.values, dtype=float)
+        # At the edge a small copy mixes values with padding, and is partly transparent there.
+        values[seen < np.nanmax(seen)] = np.nan
+    return values
+
+
 def _scan_limits(
-    dataset: Any, band: int, *, vmin: float | None, vmax: float | None
+    dataset: Any,
+    band: int,
+    *,
+    vmin: float | None,
+    vmax: float | None,
+    opaque_only: bool = False,
 ) -> tuple[float, float]:
     """Resolve the colour limits every tile of a pyramid is coloured on.
 
@@ -993,6 +1025,7 @@ def _scan_limits(
         band: The 1-based band.
         vmin: The caller's lower limit, or ``None`` to measure one.
         vmax: The caller's upper limit, or ``None``.
+        opaque_only: As :func:`_scanned` takes it.
 
     Returns:
         The ``(lo, hi)`` pair. A limit the caller named is used as it is; a missing one is measured from a
@@ -1004,7 +1037,7 @@ def _scan_limits(
         return float(vmin), float(vmax)
     import numpy as np
 
-    values = np.asarray(_decimated(dataset, band).z.values, dtype=float)
+    values = _scanned(dataset, band, opaque_only=opaque_only)
     return Scale.from_finite(
         values[np.isfinite(values)], vmin=vmin, vmax=vmax
     ).as_limits()
@@ -1080,12 +1113,15 @@ def _tile_stack(
     return np.stack(channels, axis=-1)
 
 
-def _composite_limits(dataset: Any, bands: Sequence[int]) -> Any:
+def _composite_limits(
+    dataset: Any, bands: Sequence[int], *, opaque_only: bool = False
+) -> Any:
     """Measure one set of per-channel stretch bounds for a whole pyramid.
 
     Args:
         dataset: A pyramids ``Dataset``.
         bands: The three 1-based band numbers.
+        opaque_only: As :func:`_scanned` takes it.
 
     Returns:
         One ``(lo, hi)`` pair per channel, from a decimated read of each band — not from the full stack,
@@ -1097,9 +1133,7 @@ def _composite_limits(dataset: Any, bands: Sequence[int]) -> Any:
 
     from digitalearth.base.stretch import channel_limits
 
-    scans = [
-        np.asarray(_decimated(dataset, band).z.values, dtype=float) for band in bands
-    ]
+    scans = [_scanned(dataset, band, opaque_only=opaque_only) for band in bands]
     return channel_limits(np.stack(scans, axis=-1))
 
 
@@ -1488,7 +1522,7 @@ def _cog_picture(
     }
     if as_stored:
         return {**style, "as_stored": True}
-    spans = [span] * 3 if span else _composite_limits(dataset, bands)
+    spans = [span] * 3 if span else _composite_limits(dataset, bands, opaque_only=True)
     return {**style, "limits": _recorded_limits(spans), **packing(dataset, bands)}
 
 
@@ -1525,13 +1559,14 @@ def _four_corners(corners: Any, call: str) -> list[list[float]]:
         The corners as `[lon, lat]` pairs.
 
     Raises:
-        ValueError: when they are not four pairs.
+        ValueError: when they are not four pairs of numbers.
     """
     try:
         pairs = [[float(value) for value in corner] for corner in corners]
     except (TypeError, ValueError):
         pairs = []
-    if len(pairs) != 4 or any(len(corner) != 2 for corner in pairs):
+    whole = all(len(corner) == 2 for corner in pairs)
+    if len(pairs) != 4 or not whole or not all(map(math.isfinite, sum(pairs, []))):
         raise ValueError(
             f"{call}(corners=...) takes four [lon, lat] corners clockwise from the north-west; "
             f"got {corners!r}"
@@ -2268,7 +2303,8 @@ class RasterMixin(_MixinBase):
             bands: The 1-based band to colour, or three for red, green and blue. `None` draws a file of three or
                 four byte bands as a picture, and otherwise colours band 1.
             rescale: The two values the colours span, for every band, in what the numbers stand for and not as a packed
-                file stores them. `None` measures them from a small overview; a picture is not stretched.
+                file stores them. `None` measures them from a small overview, except that a picture drawn with
+                `bands=None` keeps its colours as they are.
             cmap: The colormap for a single band; `None` takes the one the band's name suggests.
             units: The band's units, for `colorbar()`.
             opacity: Layer opacity from 0 to 1.
@@ -2363,7 +2399,9 @@ with tiles=TileRoute("cog", path)
             The props the page paints it by, and the layer's colour encoding.
         """
         styling = _styling_source(dataset, band)
-        low, high = limits or _scan_limits(dataset, band, vmin=None, vmax=None)
+        low, high = limits or _scan_limits(
+            dataset, band, vmin=None, vmax=None, opaque_only=True
+        )
         ramp = self._auto_cmap(styling, cmap)
         self.last_units = self._auto_units(styling, units)
         encodings = self._band_colour(dataset, band=band, cmap=ramp, limits=(low, high))

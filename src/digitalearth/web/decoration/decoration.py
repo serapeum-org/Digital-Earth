@@ -104,8 +104,8 @@ _BASEMAP_DISPLAY_NAMES = {
 _SWITCHER_THEMES = frozenset({"default", "simple"})
 
 #: What this tier's ``layer_control`` can build, which is every control there is. ``"visibility"`` is one row per
-#: data layer, ``"opacity"`` a slider on each row, and ``"basemap"`` (WB-14) adds the map's basemap layers, so a
-#: viewer can switch the ground among them.
+#: data layer, ``"opacity"`` a slider on each row that has an opacity, and ``"basemap"`` (WB-14) adds the map's
+#: basemap layers, so a viewer can switch the ground among them.
 _OFFERED_CONTROLS = ("visibility", "opacity", "basemap")
 
 #: The controls built when the caller names none. A basemap is the ground, so it is offered only when the
@@ -986,7 +986,8 @@ class DecorationMixin(_MixinBase):
             layers: The layer's name on the server, or a list to draw as one picture.
             styles: A style per layer; empty takes the server's own.
             image_format: The picture format asked for. A PNG has no background, so what is under it shows through.
-            parameters: Anything else the server reads, such as `{"time": "2024-01-01"}`.
+            parameters: Anything else the server reads, such as `{"time": "2024-01-01"}`. A `styles`, `format` or
+                `transparent` in it is sent in place of the usual one.
             attribution: The credit shown in the map's corner.
             opacity: Raster opacity from 0 to 1.
             bounds: `(west, south, east, north)` in lon/lat that the service covers; see :meth:`tiles`.
@@ -1280,9 +1281,9 @@ class DecorationMixin(_MixinBase):
                 :data:`~digitalearth.base.controls.LAYER_CONTROLS`. ``None`` (the default) offers
                 ``("visibility",)`` — a row per data layer. ``"basemap"`` may be added
                 (``["visibility", "basemap"]``) to list the basemap layers in the same switcher (WB-14), so
-                the ground is switchable. ``"opacity"`` adds a slider to each row; use ``opacity=`` for a
-                one-time dim. Name `"visibility"` beside them: a panel without it is refused. What the shared
-                resolver answers is recorded on the switcher's furniture.
+                the ground is switchable. ``"opacity"`` adds a slider to each row that can be dimmed; use
+                ``opacity=`` for a one-time dim. Name `"visibility"` beside them: a panel without it is refused. What
+                the shared resolver answers is recorded on the switcher's furniture.
             theme: ``"default"`` or ``"simple"`` — py-maplibregl's two switcher styles. This tier's own
                 keyword: it styles the switcher rather than choosing what the switcher contains.
             opacity: A mapping of layer id to opacity in ``[0, 1]``, applied **now** by rewriting each named

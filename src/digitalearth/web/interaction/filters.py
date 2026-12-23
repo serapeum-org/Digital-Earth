@@ -98,8 +98,8 @@ class ViewerFilter:
 
         Raises:
             ValueError: when the column holds nothing this kind of control can offer: no value or more than
-                :data:`MOST_CHOICES` for a choice, and for the rest fewer than two values, or values that are neither
-                numbers nor dates.
+                :data:`MOST_CHOICES` for a choice, and for the rest fewer than two finite values, or values that are
+                neither numbers nor dates.
         """
         held = _encoded(values).dropna()
         offered = _plain(held.unique())

@@ -291,6 +291,21 @@ def codes_of(values: Any, scheme: Any) -> list[int]:
 
     Raises:
         ValueError: as :func:`raster_categories` does.
+
+    Examples:
+        - A band with all 44 classes of a map is keyed by its name, and is too much for nameless codes:
+            ```python
+            >>> from digitalearth.base.landcover import land_cover
+            >>> from digitalearth.base.raster_classes import codes_of
+            >>> band = list(land_cover("corine").classes)
+            >>> len(codes_of(band, "corine"))
+            44
+            >>> codes_of(band, "categorical")  # doctest: +ELLIPSIS
+            Traceback (most recent call last):
+                ...
+            ValueError: ...
+
+            ```
     """
     cover = land_cover(scheme)
     known = 0 if cover is None else len(cover.classes)
@@ -344,11 +359,11 @@ def classify_band(
             own colours), or the
             colormap graduated classes are sampled from — a name, a ``Colormap`` or a list of colours
             (``None`` takes :data:`DEFAULT_CLASS_CMAP`).
-        categories: Only for ``"categorical"`` — the class codes to key on, given outright instead of read
-            from this band. A caller colouring several bands by one shared scale (a ``facet``) pools the
-            codes over the stack and passes them here, so every band records the same categorical scale and
-            the gap-filling codes get the same colour on each; ``None`` (default) reads the codes from
-            ``values`` (a single band classes itself).
+        categories: Only for codes (``"categorical"`` or a land-cover map) — the class codes to key on,
+            given outright instead of read from this band. A caller colouring several bands by one shared
+            scale (a ``facet``) pools the codes over the stack and passes them here, so every band records
+            the same categorical scale and the gap-filling codes get the same colour on each; ``None``
+            (default) reads the codes from ``values`` (a single band classes itself).
         clip: An optional ``(vmin, vmax)`` window a **graduated** scheme is pinned to (#378): the classes
             span exactly the window, a cell outside it lands in an end class instead of stretching the
             classes, and the recorded scale's domain is the window — so two bands given the same window share
