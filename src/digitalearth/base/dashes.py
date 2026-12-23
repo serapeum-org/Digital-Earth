@@ -48,13 +48,19 @@ def dashed(path: np.ndarray, pattern: Sequence[float] | np.ndarray) -> list[np.n
     repeats = int(np.ceil(length / lengths.sum()))
     ends = np.cumsum(np.tile(lengths, max(repeats, 1)))
     starts = np.concatenate([[0.0], ends[:-1]])
-    strokes = []
-    for begin, end in zip(starts[::2], np.minimum(ends[::2], length), strict=True):
-        if begin >= length or end <= begin:
-            continue
-        within = (walked > begin) & (walked < end)
-        at = np.concatenate([[begin], walked[within], [end]])
-        strokes.append(
-            np.column_stack([np.interp(at, walked, axis) for axis in points.T])
-        )
-    return strokes
+    begins, finishes = starts[::2], np.minimum(ends[::2], length)
+    drawn = finishes > begins
+    begins, finishes = begins[drawn], finishes[drawn]
+    # The ends of every stroke and the corners it goes round, in order, found for all of them at once.
+    first = np.searchsorted(walked, begins, side="right")
+    last = np.maximum(np.searchsorted(walked, finishes, side="left"), first)
+    counts = last - first + 2
+    at = np.empty(counts.sum())
+    stops = np.cumsum(counts)
+    corners = np.ones(len(at), dtype=bool)
+    corners[stops - counts] = corners[stops - 1] = False
+    at[stops - counts], at[stops - 1] = begins, finishes
+    skipped = np.repeat(first - (stops - counts) - 1, counts)
+    at[corners] = walked[(np.arange(len(at)) + skipped)[corners]]
+    placed = np.column_stack([np.interp(at, walked, axis) for axis in points.T])
+    return np.split(placed, stops[:-1]) if len(stops) else []
