@@ -291,6 +291,7 @@
       ],
       "kinds": [
         "basemap",
+        "bivariate_choropleth",
         "buildings",
         "choropleth",
         "clusters",

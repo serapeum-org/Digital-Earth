@@ -171,6 +171,7 @@ DRAWN_KINDS: tuple[str, ...] = (
     "lines",
     "polygons",
     "choropleth",
+    "bivariate_choropleth",
     "labels",
     "contours",
     "filled_contours",
@@ -725,6 +726,7 @@ def drawer_for(kind: str) -> Any:
         "lines": vector.draw_vector,
         "polygons": vector.draw_vector,
         "choropleth": vector.draw_vector,
+        "bivariate_choropleth": vector.draw_vector,
         "labels": vector.draw_vector,
         # A traced contour is a GeoJSON source and one line or fill layer, recorded with its paint like
         # the vector kinds above, so the same drawer rebuilds it.

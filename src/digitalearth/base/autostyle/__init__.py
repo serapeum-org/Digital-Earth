@@ -35,6 +35,10 @@ __all__ = [
 
 _LIBRARY_DIR = Path(__file__).parent / "library"
 
+#: The files beside the variables' styles that are read elsewhere: the Magics operational library, by
+#: `load_magics_library()`, and the classes of land-cover maps, by `digitalearth.base.landcover`.
+_OTHER_LIBRARIES = frozenset({"magics.yml", "landcover.yml"})
+
 #: Per-variable style groups contributed by installed ``digitalearth.styles`` plugins, merged into the library
 #: after the bundled YAML so a plugin can add a group or override one. Populated by
 #: :func:`register_style_library`, which the package's plugin wiring
@@ -54,8 +58,8 @@ def _bundled_library() -> dict[str, dict]:
     """
     library: dict[str, dict] = {}
     for path in sorted(_LIBRARY_DIR.glob("*.yml")):
-        if path.name == "magics.yml":
-            continue  # the Magics operational library is loaded separately via load_magics_library()
+        if path.name in _OTHER_LIBRARIES:
+            continue
         loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         library.update(loaded)
     return library

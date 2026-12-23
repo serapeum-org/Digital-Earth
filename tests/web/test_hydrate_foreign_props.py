@@ -29,7 +29,14 @@ from digitalearth.web.render.renderer import (  # noqa: E402
 #: ``paint`` (a label's text field, a contour's levels) and are uncommon cross-tier, so a foreign figure of one
 #: raises inside the drawer, as :func:`digitalearth.api.to_backend` documents. Listed so a *new* ``draw_vector``
 #: kind forces a choice rather than silently losing cross-tier support.
-_NOT_HYDRATED = frozenset({"labels", "contours", "filled_contours"})
+_NOT_HYDRATED = frozenset(
+    {
+        "bivariate_choropleth",  # no other tier draws it
+        "labels",
+        "contours",
+        "filled_contours",
+    }
+)
 
 
 def test_the_foreign_default_tables_match_the_web_drawers():

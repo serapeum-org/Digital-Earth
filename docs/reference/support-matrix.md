@@ -43,6 +43,7 @@ only what their extra adds:
 | --- | --- | --- | --- | --- |
 | `basemap` | ✓ | ✓ | ✓ | ✓ |
 | `bivariate` | — | — | — | ✓ |
+| `bivariate_choropleth` | — | ✓ | — | — |
 | `blocks` | — | — | — | ✓ |
 | `borders` | ✓ | — | ✓ | — |
 | `buildings` | — | ✓ | — | ✓ |

@@ -41,6 +41,7 @@ CAPABILITIES = Capabilities(
             "lines",
             "polygons",
             "choropleth",
+            "bivariate_choropleth",
             "labels",
             "vector_tiles",
             "heatmap",

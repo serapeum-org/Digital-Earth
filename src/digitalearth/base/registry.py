@@ -1376,6 +1376,12 @@ _BUILT_IN_KINDS = (
         "underlay",
     ),
     (
+        "bivariate_choropleth",
+        "polygons",
+        "polygons coloured by two columns at once from an n×n matrix — web bivariate",
+        "data",
+    ),
+    (
         "bivariate",
         "raster",
         "two rasters encoded as one colour from an n×n matrix — 3-D bivariate",

@@ -1842,7 +1842,9 @@ class RasterMixin(_MixinBase):
             opacity: Raster layer opacity in ``[0, 1]``.
             vmin: Lower colour limit; ``None`` uses the band's finite minimum.
             vmax: Upper colour limit; ``None`` uses the band's finite maximum.
-            scheme: Colour the band class by class rather than along a ramp. A named graduated scheme
+            scheme: Colour the band class by class rather than along a ramp. The name of a land-cover map
+                (``"worldcover"``, ``"nlcd"``, ``"corine"``, ``"igbp"``, ``"dynamic_world"``) draws its codes in the
+                colours it is published in, and its key names them. A named graduated scheme
                 (``"quantiles"``, ``"equal_interval"``, ``"fisher_jenks"``, …) or an explicit list of edges cuts
                 classes coloured from ``cmap``; ``"categorical"`` gives each integer code a class of its own,
                 coloured from the shared categorical palette (``cmap`` picks another). The classes are cut by
@@ -1978,6 +1980,8 @@ class RasterMixin(_MixinBase):
                 f"{_FIELD_CALLER} classifies a band with scheme= only on the inline route; a tiles= route "
                 "colours each tile from averaged overviews and never reads the whole band to cut classes from"
             )
+        from digitalearth.web.decoration.decoration import CLASS_NAMES
+
         _require_layer_api()
         if route is not None:
             return self._tiled_field(
@@ -2059,6 +2063,11 @@ class RasterMixin(_MixinBase):
                     ),
                     "k": k,
                     **ask.record,
+                    **(
+                        {CLASS_NAMES: classes.labels}
+                        if classes is not None and classes.labels
+                        else {}
+                    ),
                 },
             ),
         ):

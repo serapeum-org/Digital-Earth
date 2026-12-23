@@ -252,6 +252,9 @@ DEFAULT_KEY_ANCHOR = "bottom-right"
 #: survive on the layer rather than in the panel that was built once.
 LEGEND_LABELS = "legend_labels"
 
+#: The prop a layer records what its classes are called under, which its key shows unless the caller named the rows.
+CLASS_NAMES = "class_names"
+
 
 def keyable_layer_ids(web_map: Any) -> list[str]:
     """Return the live layers a colour key could describe, bottom-first.
@@ -366,10 +369,12 @@ def refresh_keys(web_map: Any) -> None:
     Args:
         web_map: The map whose panels to rebuild.
     """
+    from digitalearth.web.legends.bivariatekey import refresh_bivariate_panel
     from digitalearth.web.legends.sizekey import refresh_size_panel
 
     refresh_legend_panel(web_map)
     refresh_size_panel(web_map)
+    refresh_bivariate_panel(web_map)
 
 
 def refresh_legend_panel(web_map: Any) -> None:
@@ -401,7 +406,8 @@ def refresh_legend_panel(web_map: Any) -> None:
     web_map._panels["legend"] = _legend_panel(
         web_map._legends[layer_id],
         layer.symbology.guide(),
-        layer.symbology.props.get(LEGEND_LABELS),
+        layer.symbology.props.get(LEGEND_LABELS)
+        or layer.symbology.props.get(CLASS_NAMES),
     )
 
 

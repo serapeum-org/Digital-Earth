@@ -6,7 +6,7 @@ the channels that are magnitudes — size and width. Colour has its own, in
 :class:`~digitalearth.web.builders.vector.VectorMixin`, because a colour has to be sampled from a colormap first.
 """
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -14,6 +14,7 @@ import numpy as np
 from digitalearth.base.spec import Encoding, LayerSpec, Scale
 
 __all__ = [
+    "bivariate_expression",
     "cog_colors",
     "columns_read",
     "numeric_encoding",
@@ -111,6 +112,7 @@ def require_numbers(layer: LayerSpec, table: Any, *, caller: str) -> None:
         return
     ramps = [*_gotten(props.get("cluster_properties"))]
     ramps += _gotten((props.get("paint") or {}).get("heatmap-weight"))
+    ramps += (props.get("bivariate") or {}).get("columns", ())
     for channel, encoding in layer.symbology.encodings.items():
         name, scale = encoding.field, encoding.scale
         if name not in columns or scale is None or scale.is_categorical:
@@ -231,6 +233,51 @@ def numeric_expression(encoding: Encoding, *, missing: float) -> Any:
         small, large = encoding.output_range
         body = ["interpolate", ["linear"], value, lowest, small, highest, large]
     return ["case", ["==", ["typeof", value], "number"], body, missing]
+
+
+def bivariate_expression(
+    columns: tuple[str, str],
+    edges: tuple[Any, Any],
+    matrix: Any,
+    missing: str,
+) -> list[Any]:
+    """Compile two classified columns into the MapLibre expression that picks a colour from a square of them.
+
+    Args:
+        columns: The two columns.
+        edges: The class edges of each.
+        matrix: The colours, by the first column's class and then the second's.
+        missing: The colour of a feature without a number in one of the columns.
+
+    Returns:
+        The expression. A value on an edge belongs to the class above it, and one outside all classes to the nearest,
+        as :func:`~digitalearth.base.raster_classes.class_index` puts them.
+
+    Examples:
+        - Two classes a side:
+            ```python
+            >>> from digitalearth.web.render.paint import bivariate_expression
+            >>> square = (("#00f", "#0f0"), ("#f00", "#fff"))
+            >>> steps = bivariate_expression(("a", "b"), ((0, 1, 2), (0, 5, 9)), square, "#ccc")[2]
+            >>> steps[2], steps[3], steps[4]
+            (['step', ['get', 'b'], '#00f', 5.0, '#0f0'], 1.0, ['step', ['get', 'b'], '#f00', 5.0, '#fff'])
+
+            ```
+    """
+    first, second = columns
+
+    def steps(column: str, inner: Sequence[Any], cut: Any) -> list[Any]:
+        """Pick one of `inner` by the class of a column's value."""
+        rest = [
+            part
+            for edge, value in zip(cut[1:-1], inner[1:])
+            for part in (float(edge), value)
+        ]
+        return ["step", ["get", column], inner[0], *rest]
+
+    rows = [steps(second, list(row), edges[1]) for row in matrix]
+    numbers = [["==", ["typeof", ["get", column]], "number"] for column in columns]
+    return ["case", ["all", *numbers], steps(first, rows, edges[0]), missing]
 
 
 def cog_colors(props: Mapping[str, Any]) -> dict[str, Any] | None:

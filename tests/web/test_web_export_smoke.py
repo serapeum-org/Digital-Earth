@@ -1030,3 +1030,51 @@ class TestSeveralMaps:
         assert page_errors == []
         assert seen[0][0] == seen[0][1]
         assert seen[1:] == ["cell0", "cell1", False]
+
+
+class TestThematicExpressions:
+    """MapLibre reports an expression it cannot read as an event, and draws nothing."""
+
+    def test_the_page_reads_what_is_written(self, tmp_path):
+        """Two columns in one colour, and formatted labels in order of a column."""
+        import geopandas as gpd
+        from shapely.geometry import box
+
+        from digitalearth.web import DetailField, LabelPlacement
+
+        cells = gpd.GeoDataFrame(
+            {"a": [1.0, 2.0, 3.0], "b": [3.0, None, 9.0], "n": [1200, 5, 70]},
+            geometry=[box(i, 0, i + 1, 1) for i in (-2, 0, 2)],
+            crs=4326,
+        )
+        fonts = "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf"
+        style = {"version": 8, "glyphs": fonts, "sources": {}, "layers": []}
+        square = [["#ff0000", "#0000ff"], ["#00ff00", "#ffffff"]]
+        m = WebMap(center=(0.5, 0.5), zoom=5, style=style).cursor_position()
+        m.bivariate(cells, "a", "b", name="cells", n=2, matrix=square)
+        text = DetailField("n", kind="number", digits=0, suffix=" people")
+        m.labels(cells, text, name="names", placement=LabelPlacement(priority="n"))
+        page = m.save(tmp_path / "m.html")
+        page_errors, console, seen = _render_and_probe(
+            page.as_uri(),
+            """() => {
+              const map = Object.values(DE.maps)[0];
+              const colors = {};
+              for (const { properties, layer } of map.queryRenderedFeatures({ layers: ["cells"] })) {
+                const { r, g, b } = layer.paint["fill-color"];
+                colors[properties.a] = [r, g, b].map((part) => Math.round(part * 255));
+              }
+              return { colors, names: !!map.getLayer("names") };
+            }""",
+            settle_ms=1500,
+        )
+        assert page_errors == []
+        assert [line for line in console if "layers." in line] == []
+        assert seen["names"] is True, (
+            "a layer with an expression it cannot read is left out"
+        )
+        assert seen["colors"] == {
+            "1": [255, 0, 0],
+            "2": [204, 204, 204],
+            "3": [255, 255, 255],
+        }

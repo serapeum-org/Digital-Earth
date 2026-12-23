@@ -200,6 +200,13 @@ DESCRIBED_AND_DRAWN = {
         "https://example.org/loop.mp4",
         [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
     ),
+    "bivariate_choropleth": lambda m: m.bivariate(
+        _polygons(),
+        "value",
+        "storeys",
+        n=2,
+        matrix=(("#eee", "#00f"), ("#f00", "#808")),
+    ),
     "nightshade": lambda m: m.nightshade("2026-06-21T12:00"),
     "extrusion": lambda m: m.extrusion(_polygons(), height=30.0),
     # Semantic 3-D city-model surfaces (Polygon Z) as a deck.gl SimpleMeshLayer, coloured by surface_type (CM-6).

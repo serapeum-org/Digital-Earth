@@ -34,7 +34,11 @@ JupyterLab is served.
 """
 
 from digitalearth.web.builders.raster import TileRoute
-from digitalearth.web.builders.vector import ContourInterval, VectorTileSource
+from digitalearth.web.builders.vector import (
+    ContourInterval,
+    LabelPlacement,
+    VectorTileSource,
+)
 from digitalearth.web.decoration.details import DetailField, FeatureDetails
 from digitalearth.web.doctor import WidgetStackReport, doctor
 from digitalearth.web.layout import MapLayout, panels, swipe
@@ -53,6 +57,7 @@ __all__ = [
     "ContourInterval",
     "DetailField",
     "FeatureDetails",
+    "LabelPlacement",
     "MapLayout",
     "TileRoute",
     "VectorTileSource",
