@@ -407,6 +407,20 @@ class TestTheScript:
         seen = [filter[2] for _, filter in logged]
         assert [(low[2], high[2]) for _, low, high in seen] == spans
 
+    def test_a_map_that_is_closed_stops_playing(self):
+        """Or it would go on filtering a map that is gone."""
+        spec = {"column": "y", "kind": "cumulative", "label": "y", "stops": [1, 2, 3]}
+        logged = _run(
+            _add(spec)
+            + """panel().find("button")[0].heard.click();
+            timers[0]();
+            const told = log.length;
+            panel().find("input")[0].isConnected = false;
+            timers[0]();
+            log.push([log.length - told, timers[0]]);"""
+        )
+        assert logged[-1] == [0, None]
+
     def test_moving_the_slider_stops_the_play(self):
         """The viewer who takes hold of it wants to look at that step."""
         spec = {

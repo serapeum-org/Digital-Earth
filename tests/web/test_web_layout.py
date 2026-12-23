@@ -194,6 +194,25 @@ def _run(stand_in, script):
     return json.loads(result.stdout)
 
 
+def test_the_page_of_a_swipe_opens_where_the_first_map_does():
+    """`DE.swipe` itself: the upper map takes the camera of the one under it."""
+    stand_in = """
+    globalThis.window = globalThis;
+    const log = [];
+    const divider = { style: {}, setAttribute() {}, addEventListener() {} };
+    const boxes = { wrap: { appendChild() {} }, b: { style: {} } };
+    globalThis.document = { createElement: () => divider, getElementById: (id) => boxes[id] };
+    const make = (name) => ({ on() {}, once() {}, getCenter: () => name, getZoom: () => 1, getBearing: () => 0,
+      getPitch: () => 0, jumpTo: ({ center }) => log.push([name, center]) });
+    """
+    script = f"""{htmldoc._asset("de_features.js")}
+    Object.assign(DE.maps, {{ b: make("after"), a: make("before") }});
+    DE.swipe("wrap", "a", "b");
+    log.push(boxes.b.style.clipPath);
+    """
+    assert _run(stand_in, script) == [["after", "before"], "inset(0 0 0 50%)"]
+
+
 @pytest.mark.parametrize(
     ("press", "drag", "release"),
     [

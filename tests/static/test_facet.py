@@ -913,3 +913,24 @@ class TestLandCoverFacet:
             scale = layer.symbology.encodings["color"].scale
             assert scale.categories == (10, 50, 80)
             assert scale.color_for(50) == "#fa0000"
+
+    def test_the_frames_may_hold_more_codes_than_a_nameless_key(self):
+        """The readers of a land-cover map know its key, however long it is."""
+        import numpy as np
+        from pyramids.dataset import Dataset, GeoReference
+
+        from digitalearth.base.landcover import land_cover
+
+        codes = np.array(list(land_cover("corine").classes), dtype=float)
+        place = GeoReference(geo=(5.0, 0.1, 0.0, 52.0, 0.0, -0.1), epsg=4326)
+        frames = [
+            Dataset.from_array(arr=half, geo_ref=place, no_data_value=None)
+            for half in codes.reshape(2, 2, 11)
+        ]
+        _, maps = facet(frames, crs=4326, scheme="corine")
+        for panel in maps:
+            (layer,) = panel.figure_spec.layers
+            scale = layer.symbology.encodings["color"].scale
+            assert scale.categories == tuple(codes)
+        with pytest.raises(ValueError, match="44"):
+            facet(frames, crs=4326, scheme="categorical")

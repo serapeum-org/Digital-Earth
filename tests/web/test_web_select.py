@@ -314,6 +314,13 @@ class TestFeaturesWithin:
         widget.draw_feature_collection_all = {"features": [self.SQUARE]}
         assert list(m.features_within("wells")["name"]) == ["one", "two"]
 
+    def test_a_shape_finds_the_points_of_a_cluster(self, wells):
+        """The page holds bubbles, and the answer is rows."""
+        m = WebMap().cluster(wells).measure()
+        (clusters,) = m.layer_ids
+        m.render().draw_feature_collection_all = {"features": [self.SQUARE]}
+        assert list(m.features_within(clusters)["name"]) == ["one", "two"]
+
     def test_whole_leaves_out_what_sticks_out(self, wells):
         """A feature that is cut by the shape's edge is only touched."""
         areas = wells.set_geometry(wells.buffer([70_000, 10_000, 10_000]))

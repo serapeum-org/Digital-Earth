@@ -16,7 +16,7 @@ pytest.importorskip("maplibre", reason="the web tier needs the web environment")
 import geopandas as gpd
 import pandas as pd
 from pyramids.dataset import Dataset, GeoReference
-from shapely.geometry import Point, box
+from shapely.geometry import MultiPoint, Point, box
 
 from digitalearth.web import (
     DetailField,
@@ -25,8 +25,10 @@ from digitalearth.web import (
     WebMap,
     panels,
     swipe,
+    swipe_html,
 )
 from digitalearth.web.builders.cog import chosen_bands, names_its_colors
+from digitalearth.web.builders.raster import _composite_limits, _scan_limits
 from digitalearth.web.builders.vector import label_expression
 from digitalearth.web.client.page import PageWriter
 from digitalearth.web.interaction.filters import ViewerFilter
@@ -124,6 +126,40 @@ class TestPackedRasters:
         held = plain._renderer.drawn[plain.layer_ids[0]].source_spec["colors"]
         assert "unpack" not in held
 
+    @pytest.mark.parametrize("kind", ["int8", "int16", "uint16", "int32", "float32"])
+    def test_the_page_is_told_what_opaque_is_in_the_file(self, kind, tmp_path):
+        """A number too high would draw the file half transparent, or not at all."""
+        path = tmp_path / "a.tif"
+        raster = _raster(np.full((20, 20), 5, dtype=kind))
+        m = WebMap().field(raster, vmin=0, vmax=9, tiles=TileRoute("cog", path))
+        colors = m._renderer.drawn[m.layer_ids[0]].source_spec["colors"]
+        bits = colors.get("opaque_bits", np.dtype(kind).itemsize * 8)
+        assert Dataset.read_file(str(path)).io.read_array()[-1].max() == 2**bits - 1
+
+
+class TestTheLimitsOfAPaddedFile:
+    """A file on a grid of tiles is padded with zeros, under a band of transparency."""
+
+    @pytest.fixture
+    def padded(self, tmp_path):
+        """Return a file as GDAL writes it: three bands from 2000 to 3000, without a missing value."""
+        from pyramids.dataset.cog import Tiling
+
+        heights = np.linspace(2000, 3000, 400, dtype="float32").reshape(20, 20)
+        path = tmp_path / "padded.tif"
+        _raster(np.stack([heights] * 3)).cog.to_cog(
+            path, tiling=Tiling(scheme="GoogleMapsCompatible")
+        )
+        return Dataset.read_file(str(path))
+
+    def test_the_padding_is_not_measured(self, padded):
+        """It pulled the lower limit to 0, and the relief lost its colours."""
+        low, high = _scan_limits(padded, 1, vmin=None, vmax=None, opaque_only=True)
+        assert 1990 < low < 2050
+        assert 2950 < high < 3010
+        for low, high in _composite_limits(padded, (1, 2, 3), opaque_only=True):
+            assert 1990 < low < high < 3010
+
 
 class TestWhichBandsAreAPicture:
     """`cog(bands=None)`."""
@@ -182,10 +218,23 @@ class TestLayouts:
         apart = panels(self._tour(), self._tour(), link=False)
         assert apart.to_html().count('"keyframes"') == 2
 
+    def test_a_map_keeps_what_its_layout_does_not_play(self, trajectories):
+        """Its moving trips are played beside the one tour, and on a page of its own it flies again."""
+        second = self._tour().trips(trajectories)
+        together = panels(self._tour(), second).to_html()
+        assert together.count('"keyframes"') == 1
+        assert together.count('"layerId"') == 1
+        assert second.to_html().count('"keyframes"') == 1
+
     def test_a_swipe_plays_what_its_maps_do(self):
         """As maps side by side do."""
         assert swipe(WebMap(), self._tour()).to_html().count('"keyframes"') == 1
         assert '"keyframes"' not in swipe(WebMap(), WebMap()).to_html()
+
+    def test_the_older_way_to_write_a_swipe_plays_them_too(self):
+        """One tour, because the maps share a camera."""
+        page = swipe_html(self._tour(), self._tour())
+        assert page.count('"keyframes"') == 1
 
 
 class TestSelecting:
@@ -305,6 +354,14 @@ class TestControls:
         with pytest.raises(KeyError, match="no column 'geometry'"):
             m.filter_control("p", "geometry")
 
+    @pytest.mark.parametrize("asked", [5, "5"])
+    def test_a_column_named_by_a_number_is_refused_by_name(self, asked):
+        """The page looks a value up by text, and the table by the number."""
+        data = gpd.GeoDataFrame({5: [1, 2]}, geometry=[Point(0, 0)] * 2, crs=4326)
+        m = WebMap().points(data, name="p")
+        with pytest.raises(KeyError, match="layer 'p' has no column"):
+            m.filter_control("p", asked)
+
     def test_a_layer_the_page_could_not_draw_stops_nothing(self):
         """The rest of the map is drawn, without a control for what is not there."""
         logged = _node(
@@ -314,12 +371,19 @@ class TestControls:
         )
         assert logged == ["next"]
 
-    def test_labels_of_points_have_no_line_to_follow(self):
+    @pytest.mark.parametrize("shape", [Point(0, 0), MultiPoint([(0, 0), (1, 1)])])
+    def test_labels_of_points_have_no_line_to_follow(self, shape):
         """MapLibre would draw none of them."""
-        data = gpd.GeoDataFrame({"n": ["a"]}, geometry=[Point(0, 0)], crs=4326)
+        data = gpd.GeoDataFrame({"n": ["a"]}, geometry=[shape], crs=4326)
         m, along = WebMap(), LabelPlacement(along_line=True)
         with pytest.raises(ValueError, match="every feature is a point"):
             m.labels(data, "n", placement=along)
+
+    def test_a_table_without_rows_has_no_points_to_refuse(self):
+        """Such as the rivers of an area that has none."""
+        none = gpd.GeoDataFrame({"n": []}, geometry=[], crs=4326)
+        m = WebMap().labels(none, "n", placement=LabelPlacement(along_line=True))
+        assert len(m.layer_ids) == 1
 
     def test_numbers_are_listed_in_their_own_order(self):
         """Not as text, where 10 comes before 2."""
@@ -340,7 +404,7 @@ class TestControls:
         text = label_expression(DetailField("v", kind="number"), caller="labels()")
         assert text[2][2][2]["max-fraction-digits"] == 20
 
-    @pytest.mark.parametrize("asked", ["FALSE", False])
+    @pytest.mark.parametrize("asked", ["FALSE", False, 0])
     def test_a_service_is_told_what_was_asked(self, asked):
         """Text that says false is not true, and `styles` may be given either way."""
         m = WebMap().wms(
@@ -353,8 +417,11 @@ class TestControls:
         assert "transparent=FALSE" in template
         assert "styles=dark" in template
 
-    def test_corners_that_are_not_pairs_are_refused_by_name(self):
-        """Rather than by what Python cannot do with them."""
+    @pytest.mark.parametrize(
+        "corners", [[1, 2, 3, 4], [[0, 1], [1, 1], [1, 0], [0, float("nan")]]]
+    )
+    def test_corners_that_are_not_pairs_are_refused_by_name(self, corners):
+        """Rather than by what Python cannot do with them, or by a map that shows nothing."""
         m = WebMap()
         with pytest.raises(ValueError, match=r"video_overlay\(corners"):
-            m.video_overlay("a.mp4", [1, 2, 3, 4])
+            m.video_overlay("a.mp4", corners)

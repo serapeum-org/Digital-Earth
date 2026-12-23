@@ -86,6 +86,10 @@ def server(tmp_path_factory):
         if name == "photo":
             raster.bands.band_color = {0: "red", 1: "green", 2: "blue"}
         raster.cog.to_cog(folder / f"{name}.tif", tiling=mercator)
+    _raster(picture).cog.to_cog(folder / "unnamed.tif", tiling=mercator)
+    packed = _raster(np.arange(64 * 64, dtype="int16").reshape(64, 64))
+    packed.bands.scale, packed.bands.offset = [0.001], [-2.0]
+    packed.cog.to_cog(folder / "packed.tif", tiling=mercator)
     handler = functools.partial(_Ranges, directory=str(folder))
     running = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=running.serve_forever, daemon=True).start()
@@ -211,6 +215,21 @@ class TestCog:
         assert "colors" not in _source(m)
         assert m.get_layer(m.layer_ids[-1]).kind == "rgb"
 
+    def test_a_picture_that_names_no_colours_is_mixed_as_it_is(self, server):
+        """Left to the page it would be grey, and stretched it would change its colours."""
+        colors = _source(WebMap().cog(f"{server}/unnamed.tif"))["colors"]
+        assert colors["bands"] == [1, 2, 3]
+        assert colors["ranges"] == [[0.0, 255.0]] * 3
+
+    def test_a_packed_file_is_measured_in_what_it_stands_for(self, server):
+        """Its numbers run from 0 to 4095, and stand for -2 to 2.095."""
+        colors = _source(WebMap().cog(f"{server}/packed.tif"))["colors"]
+        ((low, high),) = colors["ranges"]
+        assert -2 <= low < -1.5
+        assert 1.5 < high <= 2.095
+        assert colors["unpack"] == [[0.001, -2.0]]
+        assert colors["opaque_bits"] == 15
+
     def test_three_bands_can_be_chosen_and_stretched(self, server):
         """In the caller's order, over the caller's range or one measured per band."""
         colors = _source(WebMap().cog(f"{server}/bands.tif", bands=(3, 1, 2)))["colors"]
@@ -294,6 +313,44 @@ class TestThePage:
             f"cog://{address}",
             "cog://https://data.example.org/./a/d.tif?sig=a%2Fb",
         ]
+
+    def test_a_file_is_found_beside_a_page_inside_another(self):
+        """Such a page has no address of its own."""
+        (source,) = _run(
+            "globalThis.location = { href: 'about:srcdoc' };"
+            "globalThis.document = { baseURI: 'https://maps.example.org/nb/n.html' };"
+            "DE.calls.addSource(map, 'a', { type: 'raster', url: 'cog://dem.tif' });"
+        )
+        assert source["url"] == "cog://https://maps.example.org/nb/dem.tif"
+
+    @pytest.mark.parametrize(
+        ("bits", "about", "corrected"),
+        [
+            (8, {"alphaBand": 1, "bitsPerSample": [32, 32]}, [32, 8]),
+            (8, {"bitsPerSample": [32]}, [32]),
+            (None, {"alphaBand": 1, "bitsPerSample": [16, 16]}, [16, 16]),
+        ],
+        ids=["told", "no transparency", "not told"],
+    )
+    def test_opaque_is_what_the_file_was_written_with(self, bits, about, corrected):
+        """Put right before a tile is painted, under the signed address the file was added by."""
+        colors = {"bands": [1], "ranges": [[0, 1]], "table": [], "opaque_bits": bits}
+        source = {"type": "raster", "url": "cog://a/d.tif?sig=a%2Fb", "colors": colors}
+        _, painted = _run(
+            f"""const about = {json.dumps(about)}, tile = {{ data: "tile" }};
+            Object.assign(MaplibreCOGProtocol, {{
+              getCogMetadata: async (address) => (address in painters ? about : {{}}),
+              cogProtocol: async (asked, stop) => (log.push([about.bitsPerSample, asked.url, stop]), tile),
+            }});
+            DE.calls.addSource(map, "a", {json.dumps(source)});
+            const said = console.log;
+            console.log = () => {{}};
+            DE.cogProtocol({{ url: log[0].url + "/7/63/45" }}, "stop").then((got) => {{
+              if (got === tile) said(JSON.stringify(log));
+            }});"""
+        )
+        address = "cog://https://maps.example.org/pages/a/d.tif?sig=a%2Fb"
+        assert painted == [corrected, f"{address}/7/63/45", "stop"]
 
     def test_a_file_drawn_twice_keeps_both_ways_of_colouring(self):
         """The library holds one per address, so the second gets another spelling of the same address."""
