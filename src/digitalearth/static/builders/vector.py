@@ -819,7 +819,9 @@ def draw_shaded_points(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
 
     Raises:
         OffLimbError: when the warp places none of the geometry in the display CRS.
-        ValueError: when the collection carries no points to aggregate.
+        KeyError: when ``column`` names no feature attribute (from :func:`_require_column`).
+        ValueError: when the collection carries no points to aggregate, or when ``column`` names a
+            non-numeric attribute for a value reduction (a count ignores the column and never reaches this).
         ImportError: when the ``[datashade]`` extra is not installed (from
             :func:`~digitalearth.static.render.datashade.shade_points`).
     """
@@ -839,7 +841,18 @@ def draw_shaded_points(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     values: np.ndarray | None = None
     if column is not None:
         _require_column(fc, column, "column", _POINTS_CALLER)
-        values = np.asarray(fc[column], dtype=float)
+        raw = np.asarray(fc[column])
+        if raw.dtype.kind not in "biufc":
+            # A value reduction aggregates numbers; a string column coerced to float died with a bare
+            # "could not convert string to float", naming neither the call nor the column — the same gap
+            # draw_scatter closes with _require_numeric_ramp (review R2-M1). count never reaches here (the
+            # builder refuses column= with count), so the remedy points at agg, not scheme="categorical".
+            raise ValueError(
+                f"{_POINTS_CALLER}: a shade value reduction aggregates numbers, but column={column!r} holds "
+                f"{raw.dtype} values that are not numbers; name a numeric column, or use the default "
+                "agg='count'"
+            )
+        values = raw.astype(float)
     xmin, xmax = float(np.nanmin(x)), float(np.nanmax(x))
     ymin, ymax = float(np.nanmin(y)), float(np.nanmax(y))
     grid = shade_points(

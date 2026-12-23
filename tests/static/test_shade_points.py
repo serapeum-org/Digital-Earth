@@ -21,11 +21,12 @@ from digitalearth.static.render import datashade
 
 @pytest.fixture
 def points_path(tmp_path):
-    """A path-backed, EPSG:4326 point collection with bounds (0, 0, 2, 1) and a value column."""
+    """A path-backed, EPSG:4326 point collection with bounds (0, 0, 2, 1), a numeric and a string column."""
     path = tmp_path / "pts.geojson"
     gpd.GeoDataFrame(
         {
             "pop": [10.0, 50.0, 90.0],
+            "label": ["a", "b", "c"],
             "geometry": [Point(0, 0), Point(1, 1), Point(2, 0)],
         },
         crs="EPSG:4326",
@@ -193,6 +194,17 @@ class TestPointsShadeDraw:
         # cmap is reported by the image; opacity reaches the artist the same way field() applies it (not via
         # AxesImage.get_alpha, which reads None for a field too), so only cmap is asserted here.
         assert m.artist().get_cmap().name == "viridis", m.artist().get_cmap().name
+        m.close()
+
+    def test_non_numeric_column_is_refused_by_name(self, points_path, fake_shade):
+        """A value reduction over a string column is refused by name, not left to crash in the aggregator.
+
+        Mirrors draw_scatter's `_require_numeric_ramp` guard (review R2-M1): without it the column coerced to
+        float and died with a bare "could not convert string to float".
+        """
+        m = Map(crs=4326)
+        with pytest.raises(ValueError, match="column='label' holds"):
+            m.points(points_path, column="label", shade=True, agg="mean")
         m.close()
 
     def test_round_trip_preserves_the_shade_recipe(self, points_path, fake_shade):
