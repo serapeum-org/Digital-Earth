@@ -72,19 +72,27 @@ class CuttingMixin(_MixinBase):
     def clip_to(
         self,
         layer_id: str,
-        area: Any,
+        area: Any = None,
         *,
         inside: bool = True,
         area_crs: Any = None,
+        surface: str | None = None,
+        keep: str = "below",
         **kwargs: Any,
     ) -> Any:
-        """Cut a layer along the outline of a map polygon, such as a catchment or a country, straight down.
+        """Cut a layer along the outline of a map polygon, straight down, or along a terrain.
+
+        The outline can be that of a catchment or a country. A terrain takes away the part of a volume that sticks out
+        of the ground.
 
         Args:
             layer_id: The layer to cut.
             area: The polygon: a `FeatureCollection`, all of whose features are used, or the `(N, 2)` corners of one.
             inside: Whether to keep what is inside the outline rather than what is outside.
             area_crs: What the corners are in, when the area does not say. `None` is the scene's CRS.
+            surface: The id of the terrain or mesh to cut along instead of an area. What lies beside it is cut away,
+                since nothing says how high the ground is there.
+            keep: Which side of the surface to keep: `"below"` or `"above"`.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh` for the cut copy.
 
         Returns:
@@ -92,7 +100,8 @@ class CuttingMixin(_MixinBase):
 
         Raises:
             KeyError: when no layer has that id.
-            ValueError: when the layer drew nothing, the area has no polygon, or the scene is a globe.
+            ValueError: when the layer or the surface drew nothing, the area has no polygon, the scene is a globe, there
+                is not one of `area` and `surface`, or `keep` is neither side.
 
         Examples:
             - Keep the left half of a relief:
@@ -113,6 +122,10 @@ class CuttingMixin(_MixinBase):
 
         if self.renderer.on_globe:
             raise ValueError("clip_to() cuts a flat map, and this scene is a globe")
+        if (area is None) == (surface is None):
+            raise ValueError("clip_to() cuts along an area or a surface, and needs one")
+        if surface is not None:
+            return self._clip_to_surface(layer_id, surface, keep, kwargs)
         if hasattr(area, "geometry"):
             placed = self._place(area, layer="clip_to")
             parts = [
@@ -137,6 +150,45 @@ class CuttingMixin(_MixinBase):
         cut = whole.clip_scalar(scalars="away", value=0.0, invert=inside)
         name = f"{layer_id}-clip-to"
         self._draw_cut(cut, mesh, name, kwargs)
+        return self.plotter.actors.get(name)
+
+    def _clip_to_surface(
+        self, layer_id: str, surface: str, keep: str, style: dict[str, Any]
+    ) -> Any:
+        """Cut a layer along another one that is a surface.
+
+        Args:
+            layer_id: The layer to cut.
+            surface: The layer it is cut along.
+            keep: The side to keep.
+            style: The cut copy's keywords.
+
+        Raises:
+            ValueError: for a side there is not, or a surface that drew nothing.
+        """
+        from digitalearth.three_d.core.placement import DrapePlacement
+
+        if keep not in ("below", "above"):
+            raise ValueError(f"clip_to(keep=) is 'below' or 'above', got {keep!r}")
+        ground = self.mesh_of(surface)
+        if ground is None or getattr(ground, "area", 0.0) <= 0:
+            raise ValueError(f"layer {surface!r} has no surface to cut along")
+        mesh = without_gaps(self._cut_mesh(layer_id, style))
+        points = np.asarray(mesh.points, dtype="float64")
+        level = DrapePlacement.on(ground, 0.0).points(points)[:, 2]
+        known = np.isfinite(level)
+        whole = mesh.cell_data_to_point_data(pass_cell_data=True)
+        side = 1.0 if keep == "below" else -1.0
+        whole.point_data["away"] = np.where(known, side * (points[:, 2] - level), 0.0)
+        if not known.all():
+            whole = whole.extract_points(known, adjacent_cells=False)
+        name = f"{layer_id}-clip-to"
+        cut = (
+            whole.clip_scalar(scalars="away", value=0.0, invert=True)
+            if whole.n_cells
+            else whole
+        )
+        self._draw_cut(cut, mesh, name, style)
         return self.plotter.actors.get(name)
 
     def slice_path(self, layer_id: str, **kwargs: Any) -> Any:
