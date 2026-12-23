@@ -7,7 +7,7 @@ vector field (quiver/barbs/streamplot/quiverkey) — all wired onto the matching
 
 import logging
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import wraps
 from math import isfinite
@@ -43,6 +43,7 @@ from digitalearth.base.symbology import (
     DEFAULT_LABEL_HALO_WIDTH,
     DEFAULT_LABEL_TEXT_SIZE,
     MISSING_COLOR,
+    categorical_cmap_from_mapping,
     is_null,
     nulls_to_none,
     resolve_categorical_cmap,
@@ -520,13 +521,62 @@ def _categorical_fill(
     if not categorical:
         return values, False
     opts["scheme"] = "categorical"
-    opts["cmap"] = resolve_categorical_cmap(opts.get("cmap"))
+    cmap = opts.get("cmap")
+    if isinstance(cmap, Mapping):
+        # An explicit {category: colour} mapping (PAR-A4): compile it to a ListedColormap ordered to match
+        # the category codes, so a raw dict — which cleopatra cannot hash as a cmap — becomes one it draws.
+        opts["cmap"] = categorical_cmap_from_mapping(values, cmap)
+    else:
+        opts["cmap"] = resolve_categorical_cmap(cmap)
     return (None if values is None else nulls_to_none(values)), True
 
 
 def _is_categorical_scheme(scheme: Any) -> bool:
     """Return whether ``scheme`` asks for the categorical fill (case-insensitive ``"categorical"``)."""
     return isinstance(scheme, str) and scheme.lower() == "categorical"
+
+
+def _resolve_user_defined(scheme: Any, opts: dict[str, Any]) -> Any:
+    """Translate the mapclassify ``"UserDefined"`` scheme name + ``bins=`` into digitalearth's edge list (PAR-A1).
+
+    Caller-supplied class edges already work as ``scheme=[edge, ...]`` (resolved through
+    :meth:`~digitalearth.base.spec.scale.Scale.breaks_of`). This also accepts the mapclassify-familiar spelling
+    ``scheme="UserDefined"`` (case- and separator-insensitive: ``"user_defined"``, ``"user-defined"``) paired
+    with a ``bins=`` sequence in ``opts``, returning those bins as the edge list so both forms land on the one
+    path. A ``scheme`` that is not the UserDefined name is returned unchanged.
+
+    Args:
+        scheme: The scheme the caller passed — a name, an edge list, or ``None``.
+        opts: The glyph options; a ``bins`` entry is consumed (popped) when the UserDefined name is used.
+
+    Returns:
+        The edge list when ``scheme`` named UserDefined, else ``scheme`` unchanged.
+
+    Raises:
+        ValueError: when ``scheme`` names UserDefined but no ``bins=`` was given.
+
+    Examples:
+        - The named form + bins becomes the edge list; another scheme is untouched:
+            ```python
+            >>> from digitalearth.static.builders.vector import _resolve_user_defined
+            >>> opts = {"bins": [0, 10, 20]}
+            >>> _resolve_user_defined("user_defined", opts), opts
+            ([0, 10, 20], {})
+            >>> _resolve_user_defined("quantiles", {})
+            'quantiles'
+
+            ```
+    """
+    normalised = isinstance(scheme, str) and scheme.strip().lower().replace("_", "").replace("-", "")
+    if normalised == "userdefined":
+        bins = opts.pop("bins", None)
+        if bins is None:
+            raise ValueError(
+                "scheme='UserDefined' needs bins=[edge, ...] (the mapclassify UserDefined form); "
+                "or pass the edges directly as scheme=[edge, ...]"
+            )
+        return list(bins)
+    return scheme
 
 
 #: The ``points`` size-scaling options whose value is a sequence — the data-driven proportional-symbol knobs
@@ -2157,6 +2207,7 @@ class VectorMixin(_MixinBase):
                 refused rather than dropped.
 
         """
+        scheme = _resolve_user_defined(scheme, opts)
         if scheme is not None and not column:
             # A scheme classifies a column, so one with no column to classify is a dropped styling request —
             # the silent-ignore this package has removed everywhere else, and the refusal the interactive
@@ -3273,6 +3324,7 @@ class VectorMixin(_MixinBase):
 
                 ```
         """
+        scheme = _resolve_user_defined(scheme, opts)
         if cmap is not None:
             # Straight back into the caller's keywords: this is where `cmap=` has always travelled, so
             # naming it in the signature documents the keyword without moving it.

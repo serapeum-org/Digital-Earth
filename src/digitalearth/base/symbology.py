@@ -31,6 +31,7 @@ This module has four distinct jobs, with **different scopes** — do not conflat
    not in ``__all__``; ``digitalearth.web.builders.raster`` imports it by name.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
@@ -43,6 +44,7 @@ __all__ = [
     "DEFAULT_LABEL_TEXT_SIZE",
     "MISSING_COLOR",
     "categorical_colors",
+    "categorical_cmap_from_mapping",
     "is_null",
     "nulls_to_none",
     "resolve_categorical_cmap",
@@ -371,6 +373,57 @@ def categorical_colors(
     base_colors = _palette(cmap, n)
     colors = [to_hex(base_colors[i % len(base_colors)]) for i in range(n)]
     return categories, colors
+
+
+def categorical_cmap_from_mapping(values: Any, colour_by_category: Mapping[Any, Any]) -> Any:
+    """Build a `ListedColormap` from an explicit ``{category: colour}`` mapping (PAR-A4).
+
+    A caller who wants a specific colour per category — ``{"water": "navy", "urban": "firebrick"}`` — passes
+    the mapping, and this turns it into a colormap whose entries are in the **same order** categorical colouring
+    assigns the categories (:func:`_categories`: sorted when sortable, else first-seen). That ordering rule is
+    the one cleopatra's categorical path reimplements, so a `ListedColormap` built here lines its colours up
+    with the class codes cleopatra assigns — no cleopatra change needed.
+
+    Args:
+        values: The per-feature category labels being coloured (nulls ignored, as for :func:`categorical_colors`).
+        colour_by_category: A mapping of each distinct category to a matplotlib colour.
+
+    Returns:
+        A `matplotlib.colors.ListedColormap` with one colour per category, ordered to match the class codes.
+
+    Raises:
+        ValueError: when ``values`` has no non-null categories, or a category present in the data is missing
+            from the mapping (named, so the caller can add it).
+
+    Examples:
+        - The mapping is ordered to match the sorted categories ('a' sorts first, so code 0 is red):
+            ```python
+            >>> from digitalearth.base.symbology import categorical_cmap_from_mapping
+            >>> cmap = categorical_cmap_from_mapping(["b", "a", "b"], {"a": "red", "b": "blue"})
+            >>> tuple(float(c) for c in cmap(0)), tuple(float(c) for c in cmap(1))
+            ((1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0))
+
+            ```
+        - A category the data holds but the mapping omits is refused by name:
+            ```python
+            >>> from digitalearth.base.symbology import categorical_cmap_from_mapping
+            >>> categorical_cmap_from_mapping(["a", "c"], {"a": "red"})
+            Traceback (most recent call last):
+                ...
+            ValueError: no colour given for category: 'c'
+
+            ```
+    """
+    from matplotlib.colors import ListedColormap
+
+    categories = _categories(values)
+    if not categories:
+        raise ValueError("no non-null values to colour categorically")
+    missing = [category for category in categories if category not in colour_by_category]
+    if missing:
+        named = ", ".join(repr(category) for category in missing)
+        raise ValueError(f"no colour given for category: {named}")
+    return ListedColormap([colour_by_category[category] for category in categories])
 
 
 def _palette(cmap: Any, n: int) -> list[Any]:
