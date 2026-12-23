@@ -285,8 +285,9 @@ class TerrainMixin(_MixinBase):
 
         Raises:
             OffLimbError: only when the scene was built with ``strict=True`` and the raster is empty or
-                entirely nodata, or ``bands`` is given and every cell touches a missing one; by default that layer is skipped with a warning instead, so one blank tile
-                does not cost a composed scene its other layers.
+                entirely nodata, or ``bands`` is given and every cell touches a missing one; by default that layer
+                is skipped with a warning instead, so one blank tile does not cost a composed scene its other
+                layers.
             ValueError: if `data` is a `Source` in a CRS other than the scene's — extracted coordinates cannot be
                 reprojected; or if ``big_data_threshold`` is negative or not a whole number of cells.
 
