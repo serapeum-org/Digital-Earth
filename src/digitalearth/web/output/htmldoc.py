@@ -76,6 +76,7 @@ RUNTIME_SCRIPTS = (
     "de_select.js",
     "de_layers.js",
     "de_charts.js",
+    "de_blend.js",
     "de_layout.js",
 )
 

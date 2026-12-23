@@ -207,6 +207,8 @@ once however many steps there are.
   they were counted in. `legend()` says what a dot stands for.
 - `feature_charts(areas, ["cattle", "pigs"], kind="donut")` draws a small ring, pie (`"pie"`) or bars (`"bar"`) on every
   feature.
+- `blend("areas", "multiply")` mixes a layer with what lies under it, so a hillshade shows through the colours. The other
+  modes are `"screen"` and `"add"`.
 - `field(raster, scheme="worldcover")` draws a land-cover raster in the colours it is published in, and `legend()`
   names its classes. The other maps it knows are `nlcd`, `corine`, `igbp` and `dynamic_world`.
 - `labels()` takes a `DetailField` for a unit or a number format, and a `LabelPlacement` for text along a line or a
@@ -261,6 +263,7 @@ means anything on it.
         - value_at
         - size_legend
         - zoom_range
+        - blend
         - cells
         - columns
         - gridbin

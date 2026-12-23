@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 import numpy as np
 
@@ -13,8 +13,7 @@ from digitalearth.base.symbology import categorical_colors
 from digitalearth.web.core.base import _require_layer_api, as_finite, placed_features
 
 if TYPE_CHECKING:
-    # The dots are drawn by `points`, so the typing base is the mixin that has it.
-    from digitalearth.web.builders.vector import VectorMixin as _MixinBase
+    from digitalearth.web.core.base import WebMapBase as _MixinBase
 else:
     _MixinBase = object
 
@@ -277,7 +276,8 @@ class SymbolsMixin(_MixinBase):
         title = f"1 dot = {per_dot:,g}"
         # The columns take their colours in the order given, and a categorical scale takes them sorted.
         order = categorical_colors(dots["counted"], "tab10")[0]
-        return self.points(
+        # `points` is a sibling mixin's, which the type of this one does not show.
+        cast(Any, self).points(
             dots.rename(columns={"counted": title}),
             column=title,
             scheme="categorical",
@@ -287,6 +287,7 @@ class SymbolsMixin(_MixinBase):
             name=name,
             visible=visible,
         )
+        return self
 
     def feature_charts(
         self,
