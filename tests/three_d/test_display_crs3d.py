@@ -190,7 +190,17 @@ class TestTheGlobe:
     def test_a_globe_in_a_scene_drawn_in_another_crs_is_refused(
         self, scene, dem, field
     ):
-        """A sphere cannot share a scene with a UTM surface; the message names both CRSs."""
+        """A sphere cannot share a scene with a UTM surface; the message names what is in the way."""
         scene.terrain(dem)
-        with pytest.raises(ValueError, match=r"globe\(\) draws in EPSG:4326.*32618"):
+        with pytest.raises(
+            ValueError, match="'terrain-1'.*only be drawn on a flat map"
+        ):
             scene.globe(field, coastlines=False)
+
+    def test_a_globe_in_an_empty_scene_of_another_crs_is_refused(self, field):
+        """With nothing in the way yet, the message names both CRSs."""
+        with Scene3D(off_screen=True, crs=32618) as scene:
+            with pytest.raises(
+                ValueError, match=r"globe\(\) draws in EPSG:4326.*32618"
+            ):
+                scene.globe(field, coastlines=False)

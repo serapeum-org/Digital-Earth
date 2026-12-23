@@ -219,6 +219,18 @@ BUILDERS = {
     "cross_section": lambda scene: scene.cross_section(
         _cube(), [[0.0, 5.0], [11.0, 5.0]]
     ),
+    "contours": lambda scene: scene.contours(_dem()),
+    "flow_texture": lambda scene: scene.flow_texture(np.ones((5, 5)), np.ones((5, 5))),
+    "blocks": lambda scene: scene.blocks(np.arange(8).reshape(2, 2, 2)),
+    "slices": lambda scene: scene.slices(_cube()),
+    "trajectories": lambda scene: scene.trajectories(_lines()),
+    "trips": lambda scene: scene.trips(
+        _lines().assign(t=[list(range(len(g.coords))) for g in _lines().geometry]),
+        timestamps="t",
+    ),
+    "columns": lambda scene: scene.columns(_polygons(), height="value", radius=0.1),
+    "tensors": lambda scene: scene.tensors(np.zeros((1, 3)), [np.eye(3)]),
+    "curtain": lambda scene: scene.curtain([(0, 0), (9, 0)], _cube()[0], top=5),
     "vectors": lambda scene: scene.vectors(np.zeros((2, 3)), np.ones((2, 3))),
     "extrusion": lambda scene: scene.extruded_polygons(_polygons(), height=10.0),
     "buildings": lambda scene: scene.buildings(_building_surfaces()),

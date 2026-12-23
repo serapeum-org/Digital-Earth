@@ -10,7 +10,7 @@ import pytest
 pv = pytest.importorskip("pyvista")
 
 from digitalearth.three_d import Scene3D
-from digitalearth.three_d.builders.volume import FIELD, _cube, _grid_geo
+from digitalearth.three_d.builders.cubes import FIELD, FieldCube
 
 
 class _GeoCube:
@@ -70,17 +70,17 @@ def test_volume_derives_placement_from_a_geotransform():
     scene.volume(geo)
     grid = scene.layers[0][0]
     assert tuple(grid.origin) == (10.0, 16.0, 0.0)
-    assert tuple(grid.spacing) == (2.0, 4.0, 1.0)
+    assert tuple(grid.spacing) == (2.0, 4.0, 3.0)  # a level is as thick as a cell
     scene.close()
 
 
-def test_grid_geo_explicit_overrides_the_geotransform():
+def test_an_explicit_origin_overrides_the_geotransform():
     """An explicit origin/spacing wins over a geotransform, each side independently."""
     cube = _gaussian_cube(6)
     geo = _GeoCube(cube, (10.0, 2.0, 0.0, 40.0, 0.0, -4.0))
-    origin, spacing = _grid_geo(geo, cube, (0.0, 0.0, 0.0), None)
-    assert origin == (0.0, 0.0, 0.0)  # explicit origin wins
-    assert spacing == (2.0, 4.0, 1.0)  # spacing still derived
+    placed = FieldCube.of(geo, origin=(0.0, 0.0, 0.0))
+    assert placed.origin == (0.0, 0.0, 0.0)  # explicit origin wins
+    assert placed.spacing == (2.0, 4.0, 3.0)  # spacing still derived
 
 
 def test_isosurface_takes_explicit_placement():
@@ -145,7 +145,7 @@ def test_cube_reads_datasetcollection_values():
     class _FakeCollection:
         values = _gaussian_cube(8)
 
-    cube = _cube(_FakeCollection())
+    cube = FieldCube.of(_FakeCollection()).values
     assert cube.shape == (8, 8, 8)
 
 
@@ -153,7 +153,7 @@ def test_non_3d_input_raises():
     """A 2-D array is rejected (volume needs a cube)."""
     zeros = np.zeros((4, 4))
     with pytest.raises(ValueError):
-        _cube(zeros)
+        FieldCube.of(zeros)
 
 
 def test_isosurface_auto_levels():
@@ -170,11 +170,9 @@ def test_cube_axes_map_lon_to_world_x():
     Guards L1: a feature placed only at the max-lon / max-lat cell must land at the high-x / high-y corner of
     the point grid, not on the vertical (z) axis.
     """
-    from digitalearth.three_d.builders.volume import _point_grid
-
     cube = np.zeros((2, 3, 5))  # (nz=level, ny=lat, nx=lon)
     cube[:, 2, 4] = 1.0  # max lat (idx 2) and max lon (idx 4)
-    grid = _point_grid(cube)
+    grid = FieldCube.of(cube).nodes()
     feature = grid.points[grid.point_data["field"] > 0.5]
     assert set(feature[:, 0]) == {4.0}  # lon → world X
     assert set(feature[:, 1]) == {2.0}  # lat → world Y

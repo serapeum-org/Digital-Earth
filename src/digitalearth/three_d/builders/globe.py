@@ -133,6 +133,7 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
 
 from digitalearth.base.spec import DEFAULT_BAND, LayerSpec, Selection  # noqa: E402
 from digitalearth.three_d.core.layer import drawing_props  # noqa: E402
+from digitalearth.three_d.core.placement import placement_props  # noqa: E402
 
 
 class GlobeMixin(_MixinBase):
@@ -210,6 +211,7 @@ class GlobeMixin(_MixinBase):
         coastlines: bool = True,
         coastline_resolution: str = "110m",
         coastline_color: str = "black",
+        offset: float | None = None,
         **kwargs: Any,
     ) -> Any:
         """Drape a global field onto a 3-D sphere and register it as a layer.
@@ -248,6 +250,8 @@ class GlobeMixin(_MixinBase):
             coastlines: Overlay Natural-Earth coastlines on the globe.
             coastline_resolution: Coastline detail (``"110m"``, ``"50m"``, ``"10m"``).
             coastline_color: Colour of the coastline lines.
+            offset: How far above the globe to draw it, in radii, which stacks several levels of an atmosphere
+                or an ocean over one another. `None` is on the surface.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh` for the field sphere.
 
         Returns:
@@ -288,6 +292,7 @@ class GlobeMixin(_MixinBase):
             selection=Selection(band=(band,)),
             cmap=cmap,
             region=region,
+            **placement_props(False, offset),
             **kwargs,
         )
         if imagery is not None:
@@ -313,6 +318,7 @@ class GlobeMixin(_MixinBase):
         close: bool = False,
         npts: int | None = None,
         color: Any = "black",
+        offset: float | None = None,
         **kwargs: Any,
     ) -> Any:
         """Draw a great-circle (geodesic) polyline on the globe sphere and register it as a layer.
@@ -329,6 +335,8 @@ class GlobeMixin(_MixinBase):
             close: Join the final vertex back to the first, framing a closed region.
             npts: How many points each great-circle segment is sampled into; ``None`` uses geovista's default.
             color: Line colour — any PyVista colour.
+            offset: How far above the globe to draw it, in radii, which stacks several levels of an atmosphere
+                or an ocean over one another. `None` is on the surface.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
 
         Returns:
@@ -365,6 +373,7 @@ class GlobeMixin(_MixinBase):
             close=bool(close),
             npts=npts,
             color=color,
+            **placement_props(False, offset),
             **kwargs,
         )
 
@@ -376,6 +385,7 @@ class GlobeMixin(_MixinBase):
         name: Any = None,
         values: Any = None,
         cmap: str | None = None,
+        offset: float | None = None,
         **kwargs: Any,
     ) -> Any:
         """Drape point markers on the globe sphere and register them as a layer.
@@ -391,6 +401,8 @@ class GlobeMixin(_MixinBase):
             name: The layer's name; ``None`` numbers it by kind.
             values: One value per point to colour the markers by; ``None`` draws plain markers.
             cmap: Colormap for ``values``; ignored when ``values`` is ``None``.
+            offset: How far above the globe to draw it, in radii, which stacks several levels of an atmosphere
+                or an ocean over one another. `None` is on the surface.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh` (e.g. ``point_size``, ``color``).
 
         Returns:
@@ -426,6 +438,7 @@ class GlobeMixin(_MixinBase):
             lats=lats_a,
             values=None if values is None else np.asarray(values, dtype="float64"),
             cmap=cmap,
+            **placement_props(False, offset),
             **kwargs,
         )
 
@@ -437,6 +450,7 @@ class GlobeMixin(_MixinBase):
         values: Any = None,
         source_crs: Any = None,
         cmap: str | None = None,
+        offset: float | None = None,
         **kwargs: Any,
     ) -> Any:
         """Drape an unstructured UGRID mesh on the globe sphere and register it as a layer.
@@ -457,6 +471,8 @@ class GlobeMixin(_MixinBase):
                 :meth:`~digitalearth.three_d.builders.mesh.MeshMixin.trimesh` takes ``source_crs``. ``None``
                 falls back to the mesh's own ``crs`` and, failing that, treats the nodes as already lon/lat.
             cmap: Colormap for ``values``; ignored when ``values`` is ``None``.
+            offset: How far above the globe to draw it, in radii, which stacks several levels of an atmosphere
+                or an ocean over one another. `None` is on the surface.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
 
         Returns:
@@ -473,6 +489,7 @@ class GlobeMixin(_MixinBase):
             values=None if values is None else np.asarray(values, dtype="float64"),
             source_crs=source_crs,
             cmap=cmap,
+            **placement_props(False, offset),
             **kwargs,
         )
 
@@ -484,6 +501,7 @@ class GlobeMixin(_MixinBase):
         *,
         name: Any = None,
         cmap: str | None = None,
+        offset: float | None = None,
         **kwargs: Any,
     ) -> Any:
         """Drape a curvilinear (2-D coordinate) grid on the globe sphere and register it as a layer.
@@ -501,6 +519,8 @@ class GlobeMixin(_MixinBase):
             field: 2-D field to drape, the same shape as ``lon2d`` / ``lat2d``.
             name: The layer's name; ``None`` numbers it by kind.
             cmap: Colormap for the field.
+            offset: How far above the globe to draw it, in radii, which stacks several levels of an atmosphere
+                or an ocean over one another. `None` is on the surface.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
 
         Returns:
@@ -526,8 +546,22 @@ class GlobeMixin(_MixinBase):
             lat2d=lat_a,
             field=field_a,
             cmap=cmap,
+            **placement_props(False, offset),
             **kwargs,
         )
+
+
+def _raised(mesh: Any, layer: LayerSpec) -> Any:
+    """Return a mesh on the globe moved out to the height its layer asks for.
+
+    Args:
+        mesh: The mesh, on a globe of radius 1.
+        layer: The layer, whose props may hold an `offset` in radii.
+    """
+    offset = layer.symbology.props.get("offset")
+    if offset:
+        mesh.points *= 1.0 + float(offset)
+    return mesh
 
 
 def draw_globe(scene: Any, data: Any, layer: LayerSpec) -> Any:
@@ -568,6 +602,7 @@ def draw_globe(scene: Any, data: Any, layer: LayerSpec) -> Any:
         # Keep only the cells inside the geodesic region (great-circle bbox / wedge / cubed-sphere panel). A pure
         # PolyData op on the existing plain plotter — no GeoPlotter — so the clipped sphere draws like any mesh.
         mesh = _geodesic_region(region).enclosed(mesh)
+    mesh = _raised(mesh, layer)
     # Colour by whatever scalar geovista set active, so the binding tracks geovista rather than a hardcoded
     # array name; fall back to the documented constant only if no active scalar is present.
     scalars = mesh.active_scalars_name or _GEOVISTA_DATA
@@ -671,7 +706,7 @@ def draw_geodesic_line(scene: Any, _data: Any, layer: LayerSpec) -> Any:
     npts = props.pop("npts", None)
     if npts is not None:
         line_kwargs["npts"] = int(npts)
-    mesh = _geodesic_line(lons, lats, **line_kwargs)
+    mesh = _raised(_geodesic_line(lons, lats, **line_kwargs), layer)
     return mesh, scene.plotter.add_mesh(mesh, **props)
 
 
@@ -708,7 +743,7 @@ def draw_globe_points(scene: Any, _data: Any, layer: LayerSpec) -> Any:
     values = props.pop("values", None)
     cmap = props.pop("cmap", None)
     data = None if values is None else np.asarray(values, dtype="float64")
-    mesh = gv.Transform.from_points(lons, lats, data=data)
+    mesh = _raised(gv.Transform.from_points(lons, lats, data=data), layer)
     if data is None:
         return mesh, scene.plotter.add_mesh(mesh, **props)
     scalars = mesh.active_scalars_name or _GEOVISTA_DATA
@@ -836,6 +871,7 @@ def draw_globe_mesh(scene: Any, data: Any, layer: LayerSpec) -> Any:
             connectivity=np.asarray(data.fan_triangles),
             data=None if values is None else np.asarray(values, dtype="float64"),
         )
+    mesh = _raised(mesh, layer)
     scalars = mesh.active_scalars_name
     if scalars is None:
         return mesh, scene.plotter.add_mesh(mesh, **props)

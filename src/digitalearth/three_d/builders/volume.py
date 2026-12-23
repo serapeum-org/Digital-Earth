@@ -6,29 +6,24 @@ pyramids — a ``DatasetCollection`` (its ``.values`` stack) or a 3-D array read
 **never** xarray (the HARD RULE / ``test_no_competitor_imports`` guard); a ``DatasetCollection`` is duck-typed via
 ``hasattr(data, "values")`` so nothing GIS is imported.
 
-**Axis convention.** A cube indexed ``(nz, ny, nx)`` — i.e. ``(level/time, lat/y, lon/x)`` — is laid out so that
-**lon → world X, lat → world Y, level → world Z**. This requires reversing the dimensions for VTK (which orders
-``dimensions`` as ``(X, Y, Z)``) and transposing the cube to match: the grid is sized ``shape[::-1]`` (``+1`` for
-the cell-data volume grid) and the scalar attaches as ``cube.transpose(2, 1, 0).ravel(order="F")`` (VTK fills a
-uniform grid in Fortran order). Without this, the first cube axis would land on X and lon would render vertically.
-Volume rendering uses ``cell_data`` on a grid sized ``shape[::-1] + 1`` (one more point than cells per axis);
-isosurfacing uses ``point_data`` on a grid sized ``shape[::-1]``.
+Where the cube lands on the map, and which way round its rows go, is worked out by
+:class:`~digitalearth.three_d.builders.cubes.FieldCube`.
 """
 
-from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping, Sequence
+from dataclasses import replace as with_fields
+from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
+from digitalearth.base.opacity import OpacityCurve
 from digitalearth.base.spec import Encoding
 from digitalearth.three_d.builders.bigdata import (
     DEFAULT_CELL_BUDGET,
     reduce_surface,
     reduce_volume,
 )
-
-#: Attribute name the field scalar is stored under on the generated grids.
-FIELD = "field"
+from digitalearth.three_d.builders.cubes import FIELD, FieldCube
 
 #: The blending modes :meth:`pyvista.Plotter.add_volume` accepts — how samples along a ray are combined.
 #: ``"composite"`` is front-to-back alpha compositing (the default); ``"maximum"``/``"minimum"`` are
@@ -39,132 +34,7 @@ VOLUME_BLENDING: frozenset[str] = frozenset(
 )
 
 
-def _cube(data: Any) -> np.ndarray:
-    """Coerce ``data`` to a 3-D float numpy cube (reading ``DatasetCollection.values`` when present).
-
-    Args:
-        data: A 3-D array-like, or a pyramids ``DatasetCollection`` exposing a 3-D ``.values`` stack.
-
-    Returns:
-        numpy.ndarray: the ``(nz, ny, nx)`` float cube.
-
-    Raises:
-        ValueError: if the resolved array is not 3-dimensional.
-    """
-    arr = data.values if hasattr(data, "values") else data
-    arr = np.asarray(arr, dtype="float64")
-    if arr.ndim != 3:
-        raise ValueError(f"volume expects a 3-D cube, got shape {arr.shape}")
-    return arr
-
-
-def _to_vtk_axes(cube: np.ndarray) -> np.ndarray:
-    """Reorder a ``(nz, ny, nx)`` cube to VTK's Fortran-ravelled ``(nx, ny, nz)`` scalar.
-
-    Returns:
-        The ravelled scalars, with lon on X, lat on Y and level on Z.
-    """
-    return cube.transpose(2, 1, 0).ravel(order="F")
-
-
-#: The identity placement — origin at the world origin, one unit per cell — a cube with no georeferencing
-#: (and no explicit ``origin``/``spacing``) is drawn at. Named so the default reads as a decision rather than
-#: three magic triples.
-_UNIT_ORIGIN: tuple[float, float, float] = (0.0, 0.0, 0.0)
-_UNIT_SPACING: tuple[float, float, float] = (1.0, 1.0, 1.0)
-
-
-def _grid_geo(
-    data: Any,
-    cube: np.ndarray,
-    origin: Any,
-    spacing: Any,
-) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
-    """Resolve the ``(origin, spacing)`` an ``ImageData`` is placed at (#198).
-
-    A volume used to be built with neither, so it always sat at ``(0, 0, 0)`` with unit spacing and could not
-    share a scene with a terrain in real-world coordinates. Now the placement is resolved, in order:
-
-    1. explicit ``origin`` / ``spacing`` the caller passed (each side independent);
-    2. otherwise, derived from a pyramids ``geotransform`` on ``data`` when it carries one — the horizontal
-       cell size and the lower-left corner, so the cube's footprint lands where the raster's does (the z axis
-       keeps unit spacing, since a GDAL geotransform describes only x/y);
-    3. otherwise the identity placement (:data:`_UNIT_ORIGIN` / :data:`_UNIT_SPACING`), so a bare numpy cube
-       renders exactly as it always did.
-
-    Args:
-        data: The layer's source object, read (duck-typed) for a 6-tuple ``geotransform``; never required to
-            have one.
-        cube: The ``(nz, ny, nx)`` cube, whose ``ny`` sets where the lower-left corner falls.
-        origin: The caller's explicit ``(x, y, z)`` origin, or ``None``.
-        spacing: The caller's explicit ``(dx, dy, dz)`` spacing, or ``None``.
-
-    Returns:
-        The ``(origin, spacing)`` to build the grid with, each a float triple in VTK's ``(x, y, z)`` order.
-    """
-    resolved_origin = (
-        _UNIT_ORIGIN if origin is None else tuple(float(v) for v in origin)
-    )
-    resolved_spacing = (
-        _UNIT_SPACING if spacing is None else tuple(float(v) for v in spacing)
-    )
-    geotransform = getattr(data, "geotransform", None)
-    if (
-        geotransform is not None
-        and len(tuple(geotransform)) == 6
-        and (origin is None or spacing is None)
-    ):
-        x0, dx, _, y0, _, dy = (float(v) for v in geotransform)
-        rows = int(cube.shape[1])
-        if origin is None:
-            # GDAL's y0 is the top edge and dy is negative for a north-up raster, so the lower-left corner
-            # VTK wants is y0 + dy * rows. z stays at 0 — the geotransform says nothing about level.
-            resolved_origin = (x0, y0 + dy * rows, 0.0)
-        if spacing is None:
-            resolved_spacing = (abs(dx), abs(dy), 1.0)
-    return resolved_origin, resolved_spacing  # type: ignore[return-value]
-
-
-def _volume_grid(
-    cube: np.ndarray,
-    origin: tuple[float, float, float] = _UNIT_ORIGIN,
-    spacing: tuple[float, float, float] = _UNIT_SPACING,
-) -> "pv.ImageData":
-    """Build a cell-data ``ImageData`` (dimensions ``shape[::-1] + 1``) for ray-cast volume rendering.
-
-    The cube ``(nz, ny, nx)`` maps to world ``(x=lon, y=lat, z=level)`` — see the module docstring's axis note.
-    ``origin`` and ``spacing`` place that grid in real-world coordinates (#198); the defaults are the identity
-    placement a bare numpy cube keeps.
-    """
-    import pyvista as pv
-
-    grid = pv.ImageData(
-        dimensions=np.array(cube.shape[::-1]) + 1, origin=origin, spacing=spacing
-    )
-    grid.cell_data[FIELD] = _to_vtk_axes(cube)
-    return grid
-
-
-def _point_grid(
-    cube: np.ndarray,
-    origin: tuple[float, float, float] = _UNIT_ORIGIN,
-    spacing: tuple[float, float, float] = _UNIT_SPACING,
-) -> "pv.ImageData":
-    """Build a point-data ``ImageData`` (dimensions ``shape[::-1]``) for isosurface extraction (lon→X, lat→Y).
-
-    ``origin`` and ``spacing`` place the grid in real-world coordinates (#198); the defaults are the identity
-    placement.
-    """
-    import pyvista as pv
-
-    grid = pv.ImageData(dimensions=cube.shape[::-1], origin=origin, spacing=spacing)
-    grid.point_data[FIELD] = _to_vtk_axes(cube)
-    return grid
-
-
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
-    import pyvista as pv
-
     from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
     _MixinBase = object
@@ -213,7 +83,8 @@ class VolumeMixin(_MixinBase):
             data: A 3-D numpy cube, or a pyramids ``DatasetCollection`` whose ``.values`` is a 3-D stack.
             cmap: Colormap for the field.
             opacity: Opacity transfer function — a named ramp (``"sigmoid"``, ``"linear"``, ``"geom"`` …), a
-                scalar, or an array. Controls how much of the field is see-through. A ray-cast volume with the
+                scalar, an array, or an :class:`~digitalearth.base.opacity.OpacityCurve` saying how solid each
+                value is. Controls how much of the field is see-through. A ray-cast volume with the
                 wrong ramp shows a fog bank or nothing, so this is the control that most decides whether the
                 render reads at all.
             blending: How samples along each ray are combined — one of :data:`VOLUME_BLENDING`:
@@ -224,12 +95,12 @@ class VolumeMixin(_MixinBase):
                 :meth:`~digitalearth.three_d.temporal.animation.AnimationMixin.record` so a time stack does not flicker.
             shade: Whether the volume is lit (gradient shading). Off by default — shading a smooth field can
                 read as noise — but on it gives solid-looking structure a surface-like relief.
-            origin: World ``(x, y, z)`` of the cube's lower-left-bottom corner (#198). ``None`` derives it
-                from the data's pyramids ``geotransform`` when it has one, else places the cube at the world
-                origin — so a volume given a georeferenced cube shares a scene with a terrain in the same CRS
-                instead of sitting at ``(0, 0, 0)``.
-            spacing: World cell size ``(dx, dy, dz)``. ``None`` derives the horizontal size from the data's
-                ``geotransform`` when it has one (the vertical stays one unit per level), else unit spacing.
+            origin: World `(x, y, z)` of the cube's south-west-bottom corner. `None` derives it from the data's
+                pyramids `geotransform`, or from a collection's first raster, so the cube shares a scene with a
+                terrain. A bare array is placed at the world origin. Any part may be `None` on its own.
+            spacing: World cell size `(dx, dy, dz)`, derived the same way. A geotransform says nothing about
+                levels, so a level is as thick as a cell is wide unless you give it:
+                `spacing=(None, None, 50.0)`.
             big_data_threshold: Voxels above which the cube is resampled to fewer per axis before it is
                 ray-cast (#207). ``None`` (the default) uses the scene's
                 :attr:`~digitalearth.three_d.core.base.Scene3DBase.big_data_threshold`; a cube at or under the budget
@@ -273,7 +144,7 @@ class VolumeMixin(_MixinBase):
             # the array's own range through its lookup table, which is what `scale=None` means.
             encodings={"color": Encoding.by_field("color", FIELD)},
             cmap=cmap,
-            opacity=opacity,
+            opacity=_written_opacity(opacity),
             blending=blending,
             clim=clim,
             shade=shade,
@@ -284,6 +155,59 @@ class VolumeMixin(_MixinBase):
             ),
             **kwargs,
         )
+
+    def restyle_volume(
+        self, layer_id: str, *, opacity: Any = None, cmap: Any = None
+    ) -> Self:
+        """Change how solid each value of a volume is, or its colours, without casting it again from the start.
+
+        Args:
+            layer_id: The volume.
+            opacity: The new :class:`~digitalearth.base.opacity.OpacityCurve`, or its points. `None` keeps the old one.
+            cmap: The new colormap. `None` keeps the old one.
+
+        Returns:
+            This scene.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when the layer is not a volume, or the curve is not one.
+
+        Examples:
+            - Show only the core of a cloud:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.volume(np.random.default_rng(0).random((5, 5, 5)), name="cloud")
+                >>> _ = scene.restyle_volume("cloud", opacity=[(0.7, 0.0), (1.0, 0.9)])
+                >>> scene.get_layer("cloud").symbology.props["opacity"]
+                {'curve': ((0.7, 0.0), (1.0, 0.9))}
+                >>> scene.close()
+
+                ```
+        """
+        layer = self.get_layer(layer_id)
+        if layer.kind != "volume":
+            raise ValueError(
+                f"restyle_volume() changes a volume, and layer {layer_id!r} is a {layer.kind!r}"
+            )
+        props = dict(layer.symbology.props)
+        if opacity is not None:
+            if not isinstance(opacity, OpacityCurve):
+                opacity = OpacityCurve(tuple(opacity))
+            props["opacity"] = _written_opacity(opacity)
+        if cmap is not None:
+            props["cmap"] = cmap
+        styled = with_fields(layer, symbology=with_fields(layer.symbology, props=props))
+        # Written down without the redraw a changed layer gets: the lookup table is all that differs.
+        self._figure = self._figure_with(layers=self._figure.layers.replace(styled))
+        actor = self.actor_of(layer_id)
+        if cmap is not None:
+            actor.mapper.lookup_table.cmap = cmap
+        _apply_opacity(actor, props["opacity"])
+        self.plotter.render()
+        return self
 
     def isosurface(
         self,
@@ -303,10 +227,8 @@ class VolumeMixin(_MixinBase):
             data: A 3-D numpy cube, or a pyramids ``DatasetCollection`` whose ``.values`` is a 3-D stack.
             isosurfaces: Iso-values to extract; ``None`` lets PyVista pick 10 levels across the data range.
             cmap: Colormap for the extracted surfaces.
-            origin: World ``(x, y, z)`` of the cube's lower-left-bottom corner (#198); ``None`` derives it
-                from the data's pyramids ``geotransform`` when it has one, else the world origin.
-            spacing: World cell size ``(dx, dy, dz)``; ``None`` derives the horizontal size from the data's
-                ``geotransform`` when it has one, else unit spacing.
+            origin: World `(x, y, z)` of the cube's south-west-bottom corner, as :meth:`volume`.
+            spacing: World cell size `(dx, dy, dz)`, as :meth:`volume`.
             big_data_threshold: Cells above which the extracted shells are simplified with ``decimate_pro``
                 before they are drawn (#207). ``None`` (the default) uses the scene's
                 :attr:`~digitalearth.three_d.core.base.Scene3DBase.big_data_threshold`. The budget applies to the
@@ -385,8 +307,8 @@ class VolumeMixin(_MixinBase):
                 pyramids). ``None`` takes a ``FeatureCollection``'s own CRS, or treats raw coordinates as already
                 in the field's placement.
             resolution: How many points the transect is sampled into before slicing.
-            origin: World ``(x, y, z)`` of the cube's corner, as :meth:`volume` (``None`` derives it).
-            spacing: World cell size ``(dx, dy, dz)``, as :meth:`volume` (``None`` derives it).
+            origin: World `(x, y, z)` of the cube's corner, as :meth:`volume`.
+            spacing: World cell size `(dx, dy, dz)`, as :meth:`volume`.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
 
         Returns:
@@ -429,13 +351,16 @@ class VolumeMixin(_MixinBase):
         )
 
 
-def _transect_coords(line: Any, line_crs: Any) -> tuple[np.ndarray, Any]:
+def _transect_coords(
+    line: Any, line_crs: Any, caller: str = "cross_section"
+) -> tuple[np.ndarray, Any]:
     """Resolve a transect's coordinates and CRS from coordinates or a ``FeatureCollection`` (PV7).
 
     Args:
         line: An ``(N, 2)``/``(N, 3)`` coordinate sequence, or a pyramids ``FeatureCollection`` whose first line
             geometry gives the path.
         line_crs: The caller's CRS override, or ``None``.
+        caller: The verb the line was given to, named in the refusal.
 
     Returns:
         A ``(coords, crs)`` pair: an ``(N, >=2)`` float array and the CRS to reproject it from (``line_crs``,
@@ -457,9 +382,38 @@ def _transect_coords(line: Any, line_crs: Any) -> tuple[np.ndarray, Any]:
     # geometry — are held to the same rule (a one-point Point / degenerate line is refused either way).
     if coords.ndim != 2 or coords.shape[1] < 2 or len(coords) < 2:
         raise ValueError(
-            f"cross_section line must be at least two points of (x, y); got shape {coords.shape}"
+            f"{caller} line must be at least two points of (x, y); got shape {coords.shape}"
         )
     return coords, crs
+
+
+def _written_opacity(opacity: Any) -> Any:
+    """Return an opacity as a layer stores it: a curve as its points, and anything else as it is.
+
+    Args:
+        opacity: What the caller gave.
+    """
+    if isinstance(opacity, OpacityCurve):
+        return {"curve": [list(point) for point in opacity.points]}
+    return opacity
+
+
+def _apply_opacity(actor: Any, opacity: Any) -> None:
+    """Set how solid a drawn volume's values are.
+
+    Args:
+        actor: The volume's actor.
+        opacity: The opacity, as :func:`_written_opacity` returns it.
+    """
+    table = actor.mapper.lookup_table
+    if isinstance(opacity, Mapping):
+        curve = OpacityCurve(tuple(map(tuple, opacity["curve"])))
+        low, high = (float(v) for v in table.scalar_range)
+        solid = curve.at(np.linspace(low, high, table.n_values))
+        table.values[:, -1] = np.round(solid * 255).astype("uint8")
+    else:
+        table.apply_opacity(opacity)
+    actor.prop.apply_lookup_table(table)
 
 
 def draw_volume(scene: Any, data: Any, layer: LayerSpec) -> Any:
@@ -475,22 +429,26 @@ def draw_volume(scene: Any, data: Any, layer: LayerSpec) -> Any:
     """
     props = drawing_props(layer.symbology.props)
     budget = int(props.pop("big_data_threshold", DEFAULT_CELL_BUDGET))
-    origin = props.pop("origin", None)
-    spacing = props.pop("spacing", None)
+    props.pop("origin", None)
+    props.pop("spacing", None)
     # SSAA (the house theme's anti-aliasing) supersamples the frame, which washes a ray-cast volume out to
     # near-invisibility; disable AA so the volume renders at full intensity (geometry layers keep their AA
     # on other scenes — this only affects a plotter that's actually showing a volume).
     scene.plotter.disable_anti_aliasing()
-    cube = _cube(data)
-    placed_origin, placed_spacing = _grid_geo(data, cube, origin, spacing)
     grid = reduce_volume(
-        _volume_grid(cube, placed_origin, placed_spacing),
+        FieldCube.for_layer(scene, data, layer).cells(),
         budget,
         kind="volume",
         scalars=FIELD,
         preference="cell",
     )
-    return grid, scene.plotter.add_volume(grid, **props)
+    curve = props.get("opacity")
+    if isinstance(curve, Mapping):
+        props["opacity"] = "linear"
+    actor = scene.plotter.add_volume(grid, **props)
+    if isinstance(curve, Mapping):
+        _apply_opacity(actor, curve)
+    return grid, actor
 
 
 def draw_isosurface(scene: Any, data: Any, layer: LayerSpec) -> Any:
@@ -507,16 +465,44 @@ def draw_isosurface(scene: Any, data: Any, layer: LayerSpec) -> Any:
     props = drawing_props(layer.symbology.props)
     isosurfaces = props.pop("isosurfaces", None)
     budget = int(props.pop("big_data_threshold", DEFAULT_CELL_BUDGET))
-    origin = props.pop("origin", None)
-    spacing = props.pop("spacing", None)
-    cube = _cube(data)
-    placed_origin, placed_spacing = _grid_geo(data, cube, origin, spacing)
-    grid = _point_grid(cube, placed_origin, placed_spacing)
+    props.pop("origin", None)
+    props.pop("spacing", None)
+    grid = FieldCube.for_layer(scene, data, layer).nodes()
     contour_kwargs = {} if isosurfaces is None else {"isosurfaces": list(isosurfaces)}
     mesh = reduce_surface(
         grid.contour(scalars=FIELD, **contour_kwargs), budget, kind="isosurface"
     )
     return mesh, scene.plotter.add_mesh(mesh, scalars=FIELD, **props)
+
+
+def reprojected_path(scene: Any, coords: np.ndarray, crs: Any) -> np.ndarray:
+    """Return a path's `(N, 2)` corners in the scene's CRS, reprojected through pyramids when they are in another.
+
+    Args:
+        scene: The scene being drawn into.
+        coords: The path's `(N, >=2)` coordinates.
+        crs: What they are in, or `None` to take them as already in the scene's CRS.
+
+    Returns:
+        The `(N, 2)` corners.
+    """
+    from digitalearth.base.spec.bounds import same_crs
+
+    xy = coords[:, :2]
+    if (
+        crs is not None
+        and scene.display_crs is not None
+        and not same_crs(crs, scene.display_crs)
+    ):
+        from pyramids.base.crs import reproject_coordinates
+
+        xs, ys = reproject_coordinates(
+            list(xy[:, 0]), list(xy[:, 1]), from_crs=crs, to_crs=scene.display_crs
+        )
+        xy = np.column_stack(
+            [np.asarray(xs, dtype="float64"), np.asarray(ys, dtype="float64")]
+        )
+    return xy
 
 
 def _transect_polyline(
@@ -540,22 +526,7 @@ def _transect_polyline(
     """
     import pyvista as pv
 
-    from digitalearth.base.spec.bounds import same_crs
-
-    xy = coords[:, :2]
-    if (
-        line_crs is not None
-        and scene.display_crs is not None
-        and not same_crs(line_crs, scene.display_crs)
-    ):
-        from pyramids.base.crs import reproject_coordinates
-
-        xs, ys = reproject_coordinates(
-            list(xy[:, 0]), list(xy[:, 1]), from_crs=line_crs, to_crs=scene.display_crs
-        )
-        xy = np.column_stack(
-            [np.asarray(xs, dtype="float64"), np.asarray(ys, dtype="float64")]
-        )
+    xy = reprojected_path(scene, coords, line_crs)
     z_mid = 0.5 * (grid.bounds[4] + grid.bounds[5])
     points = np.column_stack([xy[:, 0], xy[:, 1], np.full(len(xy), z_mid)])
     return pv.Spline(points, resolution)
@@ -581,12 +552,10 @@ def draw_cross_section(scene: Any, data: Any, layer: LayerSpec) -> Any:
     coords = np.asarray(props.pop("line"), dtype="float64")
     line_crs = props.pop("line_crs", None)
     resolution = int(props.pop("resolution", 100))
-    origin = props.pop("origin", None)
-    spacing = props.pop("spacing", None)
+    props.pop("origin", None)
+    props.pop("spacing", None)
     cmap = props.pop("cmap", "viridis")
-    cube = _cube(data)
-    placed_origin, placed_spacing = _grid_geo(data, cube, origin, spacing)
-    grid = _point_grid(cube, placed_origin, placed_spacing)
+    grid = FieldCube.for_layer(scene, data, layer).nodes()
     polyline = _transect_polyline(scene, grid, coords, line_crs, resolution)
     section = grid.slice_along_line(polyline)
     if section.n_points == 0:

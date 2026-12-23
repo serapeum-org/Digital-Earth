@@ -26,6 +26,7 @@ from digitalearth.base.spec import Encoding, LayerSpec, Scale
 from digitalearth.base.triangulation import triangulate_surface
 from digitalearth.three_d.core.base import classified_scalars
 from digitalearth.three_d.core.layer import drawing_props
+from digitalearth.three_d.core.placement import placement_props
 
 #: Attribute name the vector array is stored under for glyph orientation/scaling.
 VECTORS = "vectors"
@@ -35,6 +36,19 @@ VALUE = "value"
 #: Cell-data name tagging each building face with its source FeatureCollection row, so a cell pick maps back to
 #: that surface's attributes (surface_type / city_object_id / …). Carried for picking, never drawn (CM-7).
 FEATURE = "feature"
+
+
+def uncoloured(mesh: Any) -> Any:
+    """Return a mesh that is drawn in one colour, whatever arrays it carries.
+
+    PyVista takes `scalars=None` for "the active ones", and the first array a mesh is given becomes active. A layer that
+    only carries its row numbers would be coloured by them.
+
+    Args:
+        mesh: The mesh, changed in place.
+    """
+    mesh.set_active_scalars(None)
+    return mesh
 
 
 def _polygon_parts(
@@ -340,6 +354,10 @@ def _finite_height(heights: np.ndarray | None, height: Any, index: int) -> float
     )
 
 
+#: The shapes :meth:`VectorMixin.vectors` draws.
+_GLYPHS = ("arrow", "cone", "disc", "plane")
+
+
 class VectorMixin(_MixinBase):
     """Adds :meth:`vectors` and :meth:`extruded_polygons` to a :class:`Scene3D`.
 
@@ -364,16 +382,19 @@ class VectorMixin(_MixinBase):
         vectors: np.ndarray,
         *,
         name: Any = None,
+        glyph: str = "arrow",
         factor: float = 1.0,
         cmap: str = "viridis",
         **kwargs: Any,
     ) -> Any:
-        """Render a 3-D vector field as arrow glyphs (oriented + scaled by magnitude) and register it.
+        """Render a 3-D vector field as glyphs (oriented + scaled by magnitude) and register it.
 
         Args:
             points: ``(N, 3)`` glyph anchor positions.
             vectors: ``(N, 3)`` ``(u, v, w)`` vectors at each point.
-            factor: Overall arrow length scale.
+            glyph: The shape drawn: `"arrow"` or `"cone"`, which point along the vector, or `"disc"` or `"plane"`, which
+                face along it. A measured rock surface is a disc whose vector is its normal.
+            factor: Overall glyph length scale.
             cmap: Colormap applied to the arrow magnitudes.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
 
@@ -382,7 +403,8 @@ class VectorMixin(_MixinBase):
             to place a glyph at (see ``strict`` on :class:`~digitalearth.three_d.core.base.Scene3DBase`).
 
         Raises:
-            ValueError: if ``points`` and ``vectors`` do not have the same shape. Also — only when the scene
+            ValueError: if `points` and `vectors` do not have the same shape, or for an unknown `glyph`. Also
+                — only when the scene
                 was built with ``strict=True`` — :class:`~digitalearth.base.crs.OffLimbError` for an empty
                 field, which is otherwise skipped with a warning.
 
@@ -403,11 +425,15 @@ class VectorMixin(_MixinBase):
 
                 ```
         """
+        if glyph not in _GLYPHS:
+            raise ValueError(f"vectors(glyph=) is one of {_GLYPHS}, got {glyph!r}")
+        shape: dict[str, Any] = {} if glyph == "arrow" else {"glyph": glyph}
         return self._add_described_layer(
             kind="vectors",
             data=points,
             name=name,
             vectors=vectors,
+            **shape,
             factor=factor,
             cmap=cmap,
             **kwargs,
@@ -425,6 +451,8 @@ class VectorMixin(_MixinBase):
         width: float | None = None,
         color: Any = None,
         opacity: float | None = None,
+        drape: bool | str = False,
+        offset: float | None = None,
         visible: bool = True,
         **kwargs: Any,
     ) -> Any:
@@ -449,6 +477,10 @@ class VectorMixin(_MixinBase):
                 wide, so a wider ``width`` is usually wanted to read a 3-D line against relief.
             color: Flat colour for every line when ``column`` is not given; ignored when it is.
             opacity: Line opacity in ``[0, 1]``; ``None`` leaves the engine default.
+            drape: `True` to lay the lines on the last terrain or mesh added, or the id of the one to follow. They are
+                drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
+            offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
+                terrain or a globe, and none on a flat map.
             visible: Whether the layer is drawn when added (``False`` adds it hidden but addressable).
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`. A classified layer derives ``clim`` and
                 ``n_colors`` from the classes it cut, so passing one of those *and* a ``scheme`` is a
@@ -501,6 +533,7 @@ class VectorMixin(_MixinBase):
             width=width,
             color=color,
             opacity=opacity,
+            **placement_props(drape, offset),
             **kwargs,
         )
 
@@ -850,6 +883,7 @@ def draw_vectors(scene: Any, data: Any, layer: LayerSpec) -> Any:
     """
     props = drawing_props(layer.symbology.props)
     factor = props.pop("factor", 1.0)
+    shape = props.pop("glyph", "arrow")
     pts = np.asarray(data, dtype="float64")
     vec = np.asarray(props.pop("vectors"), dtype="float64")
     if pts.shape != vec.shape:
@@ -864,7 +898,14 @@ def draw_vectors(scene: Any, data: Any, layer: LayerSpec) -> Any:
     cloud = pv.PolyData(pts)
     cloud[VECTORS] = vec
     cloud[MAGNITUDE] = np.linalg.norm(vec, axis=1)
-    glyph = cloud.glyph(orient=VECTORS, scale=MAGNITUDE, factor=factor)
+    # Each shape points or faces along x, which is the direction VTK turns onto the vector.
+    geometry = {
+        "arrow": lambda: None,
+        "cone": lambda: pv.Cone(center=(0.5, 0, 0), radius=0.25, resolution=16),
+        "disc": lambda: pv.Disc(inner=0, outer=0.5, normal=(1, 0, 0), c_res=24),
+        "plane": lambda: pv.Plane(direction=(1, 0, 0), i_resolution=1, j_resolution=1),
+    }[shape]()
+    glyph = cloud.glyph(orient=VECTORS, scale=MAGNITUDE, factor=factor, geom=geometry)
     return glyph, scene.plotter.add_mesh(glyph, scalars=MAGNITUDE, **props)
 
 
@@ -928,6 +969,7 @@ def draw_extruded_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
                 if not interiors
                 else _extrude_polygon(exterior, interiors, h)
             )
+            prism.cell_data[FEATURE] = np.full(prism.n_cells, i)
             if scalars is not None:
                 prism.cell_data[VALUE] = np.full(prism.n_cells, scalars[i])
             prisms.append(prism)
@@ -945,7 +987,9 @@ def draw_extruded_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
     # (`setdefault`), so a caller who wants the lit look back can ask for it.
     props.setdefault("lighting", False)
     if colours is None:
-        return merged, scene.plotter.add_mesh(merged, scalars=None, cmap=cmap, **props)
+        return merged, scene.plotter.add_mesh(
+            uncoloured(merged), scalars=None, cmap=cmap, **props
+        )
     return merged, scene.plotter.add_mesh(merged, scalars=VALUE, **style, **props)
 
 
@@ -1097,7 +1141,7 @@ def draw_buildings(scene: Any, data: Any, layer: LayerSpec) -> Any:
     if scalars is None:
         # scalars=None is explicit: the FEATURE index is the mesh's last-written cell array, and we must not let
         # it be drawn as a colour — it is carried for picking only. A flat `color=` in props still wins.
-        return mesh, scene.plotter.add_mesh(mesh, scalars=None, **props)
+        return mesh, scene.plotter.add_mesh(uncoloured(mesh), scalars=None, **props)
     # Unlit flat shading so the mapped colour shows on every face and every GL, as the extrusion drawer does
     # (#538); a caller's own `lighting` still wins.
     props.setdefault("lighting", False)
@@ -1217,16 +1261,24 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> Any:
 
     import pyvista as pv
 
+    placement = scene.renderer.placement_for(layer)
+    parts = [(i, held) for i, geom in enumerate(geoms) for held in _line_parts(geom)]
     polylines: list[pv.PolyData] = []
-    for i, geom in enumerate(geoms):
-        for coords in _line_parts(geom):
-            line = _polyline(coords)
-            if scalars is not None:
-                line.cell_data[VALUE] = np.full(line.n_cells, scalars[i])
-            polylines.append(line)
+    for i, line in (
+        (i, _polyline(part)) for i, held in parts for part in placement.line(held)
+    ):
+        line.cell_data[FEATURE] = np.full(line.n_cells, i)
+        if scalars is not None:
+            line.cell_data[VALUE] = np.full(line.n_cells, scalars[i])
+        polylines.append(line)
 
     if not polylines:
-        scene._skip_empty("lines", "no line geometries to draw")
+        scene._skip_empty(
+            "lines",
+            "no line lies over the terrain it is draped on"
+            if parts
+            else "no line geometries to draw",
+        )
         return None
 
     # `width` is a screen measure (pixels), so it is `line_width`, not geometry; `color`/`opacity` are only
@@ -1241,7 +1293,7 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> Any:
         if color is not None:
             extra["color"] = color
         return merged, scene.plotter.add_mesh(
-            merged, scalars=None, cmap=cmap, **extra, **props
+            uncoloured(merged), scalars=None, cmap=cmap, **extra, **props
         )
     return merged, scene.plotter.add_mesh(
         merged, scalars=VALUE, **style, **extra, **props

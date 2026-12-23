@@ -25,21 +25,29 @@ from digitalearth.three_d.builders.point_cloud import (
     _color_encoding as _point_encoding,
 )
 from digitalearth.three_d.builders.vector import (
+    FEATURE,
     VALUE,
     _cap_with_holes,
     _classify_or_refuse,
     _polygon_parts,
+    uncoloured,
 )
 from digitalearth.three_d.builders.vector import (
     _color_encoding as _polygon_encoding,
 )
 from digitalearth.three_d.core.base import classified_scalars
 from digitalearth.three_d.core.layer import drawing_props
+from digitalearth.three_d.core.placement import placement_props
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
     _MixinBase = object
+
+
+#: How much nearer than its place a marker is drawn, in the smallest steps of depth VTK tells apart. On a steep slope 120
+#: is enough to see all of it, and at 10,000 it shows through a hill.
+_MARKER_OFFSET = -300
 
 
 def _only_when_given(**candidates: Any) -> dict[str, Any]:
@@ -78,6 +86,8 @@ class FlatMixin(_MixinBase):
         cmap: str = "viridis",
         size: float = 5.0,
         opacity: float | None = None,
+        drape: bool | str = False,
+        offset: float | None = None,
         visible: bool = True,
         **kwargs: Any,
     ) -> Any:
@@ -95,6 +105,10 @@ class FlatMixin(_MixinBase):
             cmap: Colormap used when colouring by ``column``.
             size: Marker size in pixels.
             opacity: Marker opacity in ``[0, 1]``; ``None`` leaves the engine default.
+            drape: `True` to lay the markers on the last terrain or mesh added, or the id of the one to follow. They are
+                drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
+            offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
+                terrain or a globe, and none on a flat map.
             visible: Whether the layer is drawn when added.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_points`.
 
@@ -113,6 +127,7 @@ class FlatMixin(_MixinBase):
             cmap=cmap,
             size=size,
             opacity=opacity,
+            **placement_props(drape, offset),
             **kwargs,
         )
 
@@ -126,6 +141,8 @@ class FlatMixin(_MixinBase):
         k: int = 5,
         cmap: str = "viridis",
         opacity: float | None = None,
+        drape: bool | str = False,
+        offset: float | None = None,
         visible: bool = True,
         **kwargs: Any,
     ) -> Any:
@@ -143,6 +160,10 @@ class FlatMixin(_MixinBase):
             k: Number of classes for a graduated ``scheme``.
             cmap: Colormap used when colouring by ``column``.
             opacity: Fill opacity; ``None`` leaves the engine default.
+            drape: `True` to lay the polygons on the last terrain or mesh added, or the id of the one to follow.
+                They are drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
+            offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
+                terrain or a globe, and none on a flat map.
             visible: Whether the layer is drawn when added.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
 
@@ -165,6 +186,7 @@ class FlatMixin(_MixinBase):
             k=k,
             cmap=cmap,
             opacity=opacity,
+            **placement_props(drape, offset),
             **kwargs,
         )
 
@@ -178,6 +200,8 @@ class FlatMixin(_MixinBase):
         k: int = 5,
         cmap: str = "viridis",
         opacity: float | None = None,
+        drape: bool | str = False,
+        offset: float | None = None,
         visible: bool = True,
         **kwargs: Any,
     ) -> Any:
@@ -197,6 +221,10 @@ class FlatMixin(_MixinBase):
             k: Number of classes for a graduated ``scheme``.
             cmap: Colormap for the classes.
             opacity: Fill opacity; ``None`` leaves the engine default.
+            drape: `True` to lay the polygons on the last terrain or mesh added, or the id of the one to follow.
+                They are drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
+            offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
+                terrain or a globe, and none on a flat map.
             visible: Whether the layer is drawn when added.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
 
@@ -223,8 +251,23 @@ class FlatMixin(_MixinBase):
             k=k,
             cmap=cmap,
             opacity=opacity,
+            **placement_props(drape, offset),
             **kwargs,
         )
+
+
+def _in_front(actor: Any) -> Any:
+    """Return a marker's actor, drawn a little nearer than it is.
+
+    A marker is a square of some pixels at one point of the ground, and ground that slopes towards the reader would cut
+    through it. What is well in front of it, such as a hill or the globe itself, still hides it.
+
+    Args:
+        actor: The markers' actor.
+    """
+    actor.mapper.SetResolveCoincidentTopologyToPolygonOffset()
+    actor.mapper.SetRelativeCoincidentTopologyPointOffsetParameter(_MARKER_OFFSET)
+    return actor
 
 
 def draw_points(scene: Any, data: Any, layer: LayerSpec) -> Any:
@@ -253,14 +296,21 @@ def draw_points(scene: Any, data: Any, layer: LayerSpec) -> Any:
     if len(points) == 0:
         scene._skip_empty("points", "the point table is empty")
         return None
-    # Flat: markers sit on the ground plane whatever z the input carried, which is what distinguishes this
-    # from point_cloud. Copy first so a caller's array is not mutated.
-    points = points.copy()
-    points[:, 2] = 0.0
+    # The input's own heights are dropped, which is what distinguishes this from point_cloud: a marker stands on
+    # whatever the scene's ground is.
+    points = scene.renderer.placement_for(layer).points(points[:, :2])
+    standing = np.isfinite(points).all(axis=1)
+    if not standing.any():
+        scene._skip_empty("points", "no point lies over the terrain it is draped on")
+        return None
+    points = points[standing]
+    values = None if values is None else np.asarray(values)[standing]
+    rows = np.flatnonzero(standing)
 
     import pyvista as pv
 
     cloud = pv.PolyData(points)
+    cloud.point_data[FEATURE] = rows
     extra = _only_when_given(opacity=opacity)
     extra["point_size"] = float(size)
     if values is not None:
@@ -274,11 +324,13 @@ def draw_points(scene: Any, data: Any, layer: LayerSpec) -> Any:
         )
         cloud[SCALAR] = style.pop("scalars")
         cloud = reduce_points(cloud, scene.big_data_threshold, kind="points")
-        return cloud, scene.plotter.add_points(
+        actor = scene.plotter.add_points(
             cloud, scalars=SCALAR, **style, **extra, **props
         )
+        return cloud, _in_front(actor)
     cloud = reduce_points(cloud, scene.big_data_threshold, kind="points")
-    return cloud, scene.plotter.add_points(cloud, cmap=cmap, **extra, **props)
+    actor = scene.plotter.add_points(uncoloured(cloud), cmap=cmap, **extra, **props)
+    return cloud, _in_front(actor)
 
 
 def draw_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
@@ -331,6 +383,7 @@ def draw_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
     for i, geom in enumerate(geoms):
         for exterior, interiors in _polygon_parts(geom, world):
             cap = _cap_with_holes(exterior, interiors)
+            cap.cell_data[FEATURE] = np.full(cap.n_cells, i)
             if scalars is not None:
                 cap.cell_data[VALUE] = np.full(cap.n_cells, scalars[i])
             caps.append(cap)
@@ -339,11 +392,16 @@ def draw_polygons(scene: Any, data: Any, layer: LayerSpec) -> Any:
         scene._skip_empty(layer.kind, "no polygon geometries to draw")
         return None
 
-    merged = pv.MultiBlock(caps).combine()
+    merged = scene.renderer.placement_for(layer).fill(pv.MultiBlock(caps).combine())
+    if merged.n_cells == 0:
+        scene._skip_empty(
+            layer.kind, "no polygon lies over the terrain it is draped on"
+        )
+        return None
     extra = _only_when_given(opacity=opacity)
     if colours is None:
         return merged, scene.plotter.add_mesh(
-            merged, scalars=None, cmap=cmap, **extra, **props
+            uncoloured(merged), scalars=None, cmap=cmap, **extra, **props
         )
     return merged, scene.plotter.add_mesh(
         merged, scalars=VALUE, **style, **extra, **props

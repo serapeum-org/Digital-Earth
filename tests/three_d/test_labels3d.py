@@ -7,6 +7,7 @@ round-trip.
 """
 
 import geopandas as gpd
+import numpy as np
 import pytest
 from shapely.geometry import Point, Polygon
 
@@ -232,3 +233,62 @@ class TestLabelsStrictAndRoundTrip:
             assert again.mesh_of("labels-1").n_points == 2, "both features redrawn"
         finally:
             again.close()
+
+
+class TestLabelsAreVisible:
+    """What a reader sees, since a label can be on the plotter and never reach the picture."""
+
+    @staticmethod
+    def _ink(above: bool, builder: str, **props) -> int:
+        """Return how many dark pixels a label over a pale square leaves, seen from above or from below."""
+        square = gpd.GeoDataFrame(geometry=[Point(0, 0).buffer(1)], crs=4326)
+        with Scene3D(off_screen=True) as scene:
+            scene.polygons(square, color="pink")
+            if builder == "text":
+                scene.text(0, 0, "LABEL", z=0.05, text_size=30, color="black", **props)
+            else:
+                named = gpd.GeoDataFrame(
+                    {"name": ["LABEL"]}, geometry=[Point(0, 0)], crs=4326
+                )
+                scene.labels(named, column="name", z=0.05, text_size=30, **props)
+            height = 5 if above else -5
+            scene.plotter.camera_position = [(0, 0, height), (0, 0, 0), (0, 1, 0)]
+            picture = scene.plotter.screenshot(None, return_img=True)
+        return int((picture[..., :3].sum(axis=2) < 60).sum())
+
+    @pytest.mark.parametrize("builder", ["text", "labels"])
+    def test_a_label_in_front_is_drawn_and_one_behind_is_not(self, builder):
+        """With the default settings: the house theme's anti-aliasing used to hide every label."""
+        assert self._ink(True, builder) > 100
+        assert self._ink(False, builder) == 0
+
+    @pytest.mark.parametrize("before", [True, False])
+    def test_a_label_stays_with_its_marker_when_the_relief_is_exaggerated(self, before):
+        """Whether the exaggeration is set before the label is drawn or after it."""
+        spot = gpd.GeoDataFrame({"name": ["LABEL"]}, geometry=[Point(0, 0)], crs=32631)
+        with Scene3D(off_screen=True) as scene:
+            if before:
+                scene.vertical_exaggeration = 5
+            scene.points(spot, color="red", offset=10, size=20)
+            scene.labels(
+                spot, "name", z=10, halo=False, color="black", text_size=30, name="l"
+            )
+            scene.vertical_exaggeration = 5
+            scene.plotter.camera_position = [(0, -200, 30), (0, 0, 30), (0, 0, 1)]
+            picture = scene.plotter.screenshot(None, return_img=True).astype(int)
+            assert scene.mesh_of("l").points[0, 2] == 10
+        red = np.argwhere((picture[..., 0] > 200) & (picture[..., 1] < 60))
+        ink = np.argwhere(picture[..., :3].sum(axis=2) < 60)
+        assert abs(red.mean(axis=0) - ink.mean(axis=0))[0] < 30
+
+    def test_a_label_on_a_marker_is_seen_from_every_side(self):
+        """The marker is drawn over the ground, and must not cover the name of its own place."""
+        spot = gpd.GeoDataFrame({"name": ["LABEL"]}, geometry=[Point(0, 0)], crs=32631)
+        for view in ("top", "front", "isometric"):
+            with Scene3D(off_screen=True) as scene:
+                scene.points(spot, color="red", size=20)
+                scene.labels(spot, "name", halo=False, color="black", text_size=30)
+                ground = gpd.GeoDataFrame(geometry=[Point(0, 0).buffer(40)], crs=32631)
+                scene.polygons(ground, color="pink", offset=-5)
+                picture = scene.view(view).screenshot().astype(int)
+            assert (picture[..., :3].sum(axis=2) < 60).sum() > 100, view

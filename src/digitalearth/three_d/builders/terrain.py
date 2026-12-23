@@ -6,7 +6,7 @@ surface. Built from the uniform :class:`~digitalearth.base.sources.Source` (nump
 baked into those points: it is a scene-wide view scale
 (:attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`), so layers cannot disagree about it and
 it can be changed without rebuilding a mesh. The only vertical factor the geometry carries is the CRS unit
-conversion (:func:`_vertical_unit_scale`).
+conversion (:func:`vertical_unit_scale`).
 
 Using a ``StructuredGrid`` from pyramids' real x/y cell-centre coordinates (rather than an axis-aligned
 ``ImageData``) keeps the surface correctly oriented for north→south-descending rasters and naturally supports
@@ -15,47 +15,21 @@ non-uniform spacing. The one subtlety VTK imposes: scalars/elevation attach in *
 """
 
 import os
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
-from digitalearth.base.crs import is_geographic
+from digitalearth.base.crs import declared_crs
+from digitalearth.base.display import needs_reproject
 from digitalearth.base.sources import Source, get_source
 from digitalearth.base.spec import DEFAULT_BAND, Encoding, LayerSpec, Selection
 from digitalearth.three_d.builders.bigdata import DEFAULT_CELL_BUDGET, reduce_surface
 from digitalearth.three_d.core.layer import drawing_props
+from digitalearth.three_d.core.placement import vertical_unit_scale
 
 #: Attribute name the elevation scalar is stored under on the generated mesh.
 ELEVATION = "elevation"
-
-#: Mean metres per degree of latitude (WGS84) — used to bring a geographic DEM's metre-valued
-#: elevation into the same (degree) units as its lon/lat coordinates, so the surface isn't a needle.
-_METRES_PER_DEGREE = 111_320.0
-
-
-def _vertical_unit_scale(crs: Any) -> float:
-    """Return the factor that converts metre-valued elevation into the horizontal coordinate units.
-
-    For a **projected** CRS the horizontal coordinates are already metres, so elevation needs no rescaling
-    (``1.0``). For a **geographic** CRS the coordinates are degrees while elevation is metres — left unscaled the
-    surface is ~100 000× taller than it is wide (an invisible vertical needle), so elevation is divided by the
-    mean metres-per-degree (:data:`_METRES_PER_DEGREE`). CRS interpretation goes through pyramids (the GIS engine,
-    via :func:`~digitalearth.base.crs.is_geographic`, which reads every spelling the ``Source``
-    contract allows); an unknown/unparseable CRS falls back to ``1.0``
-    (treat as already-consistent units).
-
-    This is a **unit conversion**, not vertical exaggeration: it is baked into the mesh because it is a property
-    of that layer's CRS, whereas exaggeration is a property of the view
-    (:attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`).
-
-    Args:
-        crs: The :class:`~digitalearth.base.sources.Source` CRS — an EPSG int, an ``"EPSG:<code>"``
-            string, or a proj4/WKT definition.
-
-    Returns:
-        float: ``1 / _METRES_PER_DEGREE`` for a geographic CRS, else ``1.0``.
-    """
-    return 1.0 / _METRES_PER_DEGREE if is_geographic(crs) else 1.0
 
 
 def _terrain_mesh(
@@ -68,7 +42,7 @@ def _terrain_mesh(
         x: 1-D x/longitude cell-centre coordinates, length ``nx``.
         y: 1-D y/latitude cell-centre coordinates, length ``ny`` (descending for north→south rasters is fine).
         vertical_scale: Unit conversion applied to the elevation before it becomes geometry — see
-            :func:`_vertical_unit_scale`. Vertical *exaggeration* is not applied here: it is a view scale
+            :func:`vertical_unit_scale`. Vertical *exaggeration* is not applied here: it is a view scale
             (:attr:`~digitalearth.three_d.core.base.Scene3DBase.vertical_exaggeration`), so the points keep the
             elevation the data actually carries.
 
@@ -178,6 +152,10 @@ def _color_encoding(scalars: Any, kwargs: dict[str, Any]) -> dict[str, Encoding]
     if scalars is not None or "color" in kwargs:
         return None
     return {"color": Encoding.by_field("color", ELEVATION)}
+
+
+#: About how many pixels wide a flow's texture is made, whatever the size of its grid.
+_FLOW_PIXELS = 1000
 
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
@@ -360,6 +338,82 @@ class TerrainMixin(_MixinBase):
             **kwargs,
         )
 
+    def flow_texture(
+        self,
+        u: Any,
+        v: Any,
+        *,
+        elevation: Any = None,
+        cmap: Any = "viridis",
+        clim: tuple[float, float] | None = None,
+        contrast: float = 0.6,
+        length: int = 24,
+        detail: int | None = None,
+        name: Any = None,
+        visible: bool = True,
+        **kwargs: Any,
+    ) -> Self:
+        """Show the direction of a flow everywhere at once, as a streaky grain on a surface coloured by its speed.
+
+        For wind, currents or water running over a relief, where arrows would have to be placed and would hide what is
+        under them.
+
+        Args:
+            u: The part of the flow to the east: a pyramids `Dataset`, a path, a `Source` or a 2-D array.
+            v: The part to the north, on the same grid.
+            elevation: The relief to paint, on the same grid. `None` paints flat ground.
+            cmap: Colours of the speed.
+            clim: The speeds the colours start and end at. `None` is the slowest and fastest.
+            contrast: How strong the grain is, from 0 to 1.
+            length: How many pixels a streak reaches each way.
+            detail: How many pixels to make of each cell. `None` picks a fine enough grain for the size of the grid.
+            name: The layer's name; `None` numbers it by kind.
+            visible: Whether the layer is drawn when added.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
+
+        Returns:
+            This scene.
+
+        Raises:
+            ValueError: when the grids differ, the flow is in another CRS than the scene, or `contrast` is out of range.
+
+        Examples:
+            - A whirl:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.three_d import Scene3D
+                >>> y, x = np.mgrid[-1:1:30j, -1:1:30j]
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.flow_texture(-y, x, name="whirl")
+                >>> scene.get_layer("whirl").kind
+                'flow_texture'
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            digitalearth.three_d.builders.vector.VectorMixin.vectors: Arrows, which show how strong it is at each place.
+        """
+        if not 0 <= contrast <= 1:
+            raise ValueError(
+                f"flow_texture(contrast=) is from 0 to 1, got {contrast!r}"
+            )
+        self._add_described_layer(
+            kind="flow_texture",
+            data=u,
+            name=name,
+            visible=visible,
+            v=v,
+            elevation=elevation,
+            cmap=cmap,
+            clim=None if clim is None else [float(part) for part in clim],
+            contrast=float(contrast),
+            length=int(length),
+            detail=detail,
+            **kwargs,
+        )
+        return self
+
     def bivariate(
         self,
         a: Any,
@@ -536,7 +590,7 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
     # layer's own only when the scene has none; exaggeration is the view scale, kept on the camera.
     units_crs = src.crs if scene.display_crs is None else scene.display_crs
     surface = _terrain_mesh(
-        src.z.values, src.x.values, src.y.values, _vertical_unit_scale(units_crs)
+        src.z.values, src.x.values, src.y.values, vertical_unit_scale(units_crs)
     )
     if texture is not None:
         # Attach the planar UV before the big-data reduction, so a reduced surface still carries its texture
@@ -569,3 +623,147 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
     return mesh, scene.plotter.add_mesh(
         mesh, cmap=scene._auto_cmap(src, cmap, fallback="terrain"), **props
     )
+
+
+def draw_flow_texture(
+    scene: Any, data: Any, layer: LayerSpec
+) -> tuple[Any, Any] | None:
+    """Paint the surface a `flow_texture` layer describes.
+
+    Args:
+        scene: The scene being drawn into.
+        data: The layer's source object: the part of the flow to the east.
+        layer: The layer's description, whose props carry the other part, the relief and the look.
+
+    Returns:
+        The `(surface, actor)` pair, or `None` when the flow has no value and the scene is not `strict`.
+    """
+    props = drawing_props(layer.symbology.props)
+    flow = _Flow.on(scene, data, props.pop("v"), props.pop("elevation", None))
+    look = {
+        "cmap": props.pop("cmap", "viridis"),
+        "clim": props.pop("clim", None),
+        "contrast": props.pop("contrast", 0.6),
+        "length": props.pop("length", 24),
+        "detail": props.pop("detail", None),
+    }
+    if not np.isfinite(flow.speed).any():
+        scene._skip_empty("flow_texture", "the flow has no value anywhere")
+        return None
+    units_crs = flow.crs if scene.display_crs is None else scene.display_crs
+    ground = np.zeros_like(flow.u) if flow.heights is None else flow.heights
+    surface = _terrain_mesh(
+        np.where(np.isfinite(flow.speed), ground, np.nan),
+        flow.x,
+        flow.y,
+        vertical_unit_scale(units_crs),
+    )
+    _drape_uv(surface)
+    # The grain and the colours are the picture; light would only muddy them, unless there is a relief to show.
+    props.setdefault("lighting", flow.heights is not None)
+    texture = _as_texture((flow.picture(**look) * 255).astype("uint8"))
+    return surface, scene.plotter.add_mesh(surface, texture=texture, **props)
+
+
+@dataclass(frozen=True)
+class _Flow:
+    """A flow on one grid, and the relief it runs over.
+
+    Attributes:
+        u: How fast it goes east.
+        v: How fast it goes north.
+        heights: The relief, or `None` for a flat map.
+        x: The columns' coordinates.
+        y: The rows' coordinates.
+        crs: What they are in.
+    """
+
+    u: np.ndarray
+    v: np.ndarray
+    heights: np.ndarray | None
+    x: np.ndarray
+    y: np.ndarray
+    crs: Any
+
+    @classmethod
+    def on(cls, scene: Any, eastward: Any, northward: Any, relief: Any) -> "_Flow":
+        """Read a flow for a scene.
+
+        Args:
+            scene: The scene.
+            eastward: The raster of its part to the east.
+            northward: The one of its part to the north.
+            relief: The raster of heights, or `None`.
+
+        Raises:
+            ValueError: when the flow is in another CRS than the scene, or the rasters are not on one grid.
+        """
+        # Turned to another CRS, east would no longer be to the right, so a flow is only drawn where it is.
+        placeable = scene.display_crs is None or declared_crs(eastward) is None
+        if not placeable and needs_reproject(eastward, scene.display_crs):
+            raise ValueError(
+                "flow_texture() draws a flow in its own CRS, and this scene is in another; reproject the flow's "
+                "parts first, or draw it in a scene of its own"
+            )
+        placed = scene._place(eastward, layer="flow_texture")
+        source = placed if isinstance(placed, Source) else get_source(placed)
+        assert source.x is not None  # a raster always has coordinates
+        assert source.y is not None
+        u, v = _grid_of(source), _grid_of(northward)
+        heights = None if relief is None else _grid_of(relief)
+        shapes = [grid.shape for grid in (u, v, heights) if grid is not None]
+        if len(set(shapes)) > 1:
+            raise ValueError(
+                "flow_texture() needs its parts and its relief on one grid, got "
+                + ", ".join(map(str, shapes))
+            )
+        x, y = (np.asarray(d.values, dtype="float64") for d in (source.x, source.y))
+        return cls(u, v, heights, x, y, source.crs)
+
+    @property
+    def speed(self) -> np.ndarray:
+        """How fast it goes, NaN where it has no value."""
+        return np.asarray(np.hypot(self.u, self.v))
+
+    def picture(
+        self, *, cmap: Any, clim: Any, contrast: float, length: int, detail: int | None
+    ) -> np.ndarray:
+        """Return the flow as a picture: its speed in colour, its direction as grain.
+
+        Args:
+            cmap: The colours, slow to fast.
+            clim: The speeds at both ends of them, or `None` for the slowest and the fastest.
+            contrast: How much the grain darkens and lightens them.
+            length: How far the grain is drawn out.
+            detail: How many pixels a cell gets on each side, or `None` to choose.
+
+        Returns:
+            The `(rows, columns, 3)` picture, from 0 to 1.
+        """
+        from matplotlib import colormaps
+
+        from digitalearth.base.flow_texture import flow_texture
+
+        if detail is None:
+            detail = int(np.clip(_FLOW_PIXELS // max(self.u.shape), 1, 8))
+        # Rows run south in a raster and may run north in a bare array; the texture is worked out as it will be seen.
+        south = 1.0 if self.y[0] > self.y[-1] else -1.0
+        grain = flow_texture(self.u, south * self.v, detail=detail, length=length)
+        low, high = clim or (np.nanmin(self.speed), np.nanmax(self.speed))
+        share = np.clip((np.nan_to_num(self.speed) - low) / ((high - low) or 1.0), 0, 1)
+        table = colormaps[cmap] if isinstance(cmap, str) else cmap
+        fine = np.repeat(np.repeat(share, detail, axis=0), detail, axis=1)
+        shade = 1.0 + contrast * (np.nan_to_num(grain, nan=0.5) * 2 - 1)
+        picture = np.clip(table(fine)[..., :3] * shade[..., None], 0, 1)
+        return np.asarray(picture if south > 0 else picture[::-1])
+
+
+def _grid_of(data: Any) -> np.ndarray:
+    """Return a raster's values as numbers, NaN where there are none.
+
+    Args:
+        data: A `Source`, or what one can be made from.
+    """
+    source = data if isinstance(data, Source) else get_source(data)
+    assert source.z is not None  # a raster always has values
+    return np.asarray(source.z.values, dtype="float64")

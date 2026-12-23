@@ -16,7 +16,7 @@ static-image path always renders off-screen on its own (#573).
 import logging
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import replace as with_fields
 from pathlib import Path
@@ -24,11 +24,13 @@ from typing import TYPE_CHECKING, Any, Self, Union
 
 import numpy as np
 
+from digitalearth.base.animation import DEFAULT_FPS
 from digitalearth.base.bigdata import validate_big_data_threshold
 from digitalearth.base.crs import OffLimbError, declared_crs, reproject
 from digitalearth.base.custom import custom_kind
 from digitalearth.base.display import auto_cmap, needs_reproject
 from digitalearth.base.engines import supports
+from digitalearth.base.guards import above_zero
 from digitalearth.base.options import get_option
 from digitalearth.base.registry import (
     forget_namespace,
@@ -50,6 +52,8 @@ from digitalearth.base.spec import (
 from digitalearth.three_d.builders.bigdata import DEFAULT_CELL_BUDGET
 from digitalearth.three_d.capabilities import CAPABILITIES
 from digitalearth.three_d.core.layer import next_layer_id, stored_props
+from digitalearth.three_d.render.animated_page import write_animated_page
+from digitalearth.three_d.render.exporters import EXPORTERS, Exporter
 from digitalearth.three_d.render.renderer import Renderer3D
 from digitalearth.three_d.view.views import named_view
 
@@ -70,17 +74,10 @@ IMAGE_SUFFIXES: tuple[str, ...] = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".ti
 #: VTK build. Named once so the dispatch, the normalisation and the help text cannot drift apart.
 HTML_SUFFIX: str = ".html"
 
-#: Suffixes :meth:`Scene3DBase.save` exports the *scene* to, mapped to the :class:`pyvista.Plotter` method that
-#: writes each. ``.html`` is dispatched separately because it routes through :meth:`Scene3DBase.export_html`,
-#: which normalises the suffix and guards the VTK build. ``.glb`` is deliberately absent: VTK's glTF exporter
-#: writes the JSON flavour, so a ``.glb`` name would promise a binary container it does not produce.
-SCENE_EXPORTERS: dict[str, str] = {
-    ".gltf": "export_gltf",
-    ".obj": "export_obj",
-    ".vrml": "export_vrml",
-    ".wrl": "export_vrml",
-    ".vtksz": "export_vtksz",
-}
+#: Suffixes :meth:`Scene3DBase.save` writes geometry to, with the object that writes each
+#: (:mod:`digitalearth.three_d.render.exporters`). `.html` is dispatched separately because it routes through
+#: :meth:`Scene3DBase.export_html`, which normalises the suffix and guards the VTK build.
+SCENE_EXPORTERS: Mapping[str, Exporter] = EXPORTERS
 
 #: Suffixes :meth:`Scene3DBase.save` / :meth:`Scene3DBase.export_vector` write as a vector graphic, through
 #: VTK's GL2PS exporter (:meth:`pyvista.Plotter.save_graphic`). GL2PS rasterises what it cannot draw as vectors —
@@ -750,6 +747,10 @@ class Scene3DBase:
         #: The vertical view scale, kept here so it survives a plotter that has not been built yet and so it
         #: can be written onto the figure's camera.
         self._vertical: float = 1.0
+        # What the viewer moves each imported model with, by layer id.
+        self._model_widgets: dict[str, Any] = {}
+        # What read each animated model, which is what can move its parts.
+        self._model_importers: dict[str, Any] = {}
         #: How the scene's figure furniture is drawn (#203), keyed by the method that asked for it — the
         #: title's size, colour and subtitle. Kept here, beside the view scale and the camera, for the same
         #: reason: it belongs to the scene rather than to whichever plotter happens to exist, so
@@ -992,6 +993,11 @@ class Scene3DBase:
         self._vertical = float(factor)
         if self._plotter is not None:
             self._plotter.set_scale(zscale=float(factor), render=False)
+        self._renderer.stretch_labels()
+        if self._plotter is not None and self._decoration.get("lights"):
+            from digitalearth.three_d.decoration.look import place_lights
+
+            place_lights(self)
 
     def _auto_cmap(
         self, source: Source, cmap: str | None, fallback: str = "viridis"
@@ -2360,6 +2366,9 @@ class Scene3DBase:
             # `pyvista.OFF_SCREEN` — without opening or disturbing the scene's live window.
             return self._offscreen_snapshot(path, **kwargs)
         self._apply_camera()
+        # PyVista hands back the last frame of a window it has drawn, which misses whatever was changed since.
+        if hasattr(self.plotter, "render"):
+            self.plotter.render()
         return self.plotter.screenshot(filename=path, return_img=True, **kwargs)
 
     def _effective_off_screen(self) -> bool:
@@ -2418,10 +2427,20 @@ class Scene3DBase:
             # Carry the raw add_mesh/add_volume objects the figure describes but does not hold, so a custom
             # layer is redrawn rather than silently skipped as a missing object (review H1).
             snapshot._custom.update(self._custom)
+            # The figure does not hold the axes, the lights or an inset either.
+            snapshot._decoration.update(self._decoration)
             snapshot.draw_figure(self.figure_spec)
             return snapshot.screenshot(path, **kwargs)
 
-    def export_html(self, path: Destination) -> str:
+    def export_html(
+        self,
+        path: Destination,
+        *,
+        frames: Iterable[Any] | None = None,
+        update: Callable[[Any, Any], Any] | None = None,
+        fps: float = DEFAULT_FPS,
+        labels: Sequence[str] | None = None,
+    ) -> str:
         """Export the scene to a self-contained interactive HTML page (via trame/vtk.js).
 
         The page embeds the whole mesh, so it grows with the geometry rather than with the rendered image: about
@@ -2429,6 +2448,11 @@ class Scene3DBase:
         4700x4700 DEM gives ~430 MB). Past a modest tile the result is technically interactive but too heavy to
         sit beside a notebook or in docs — prefer :meth:`digitalearth.three_d.Scene3D.orbit`, which writes a
         compact GIF/MP4 fly-through of the same scene.
+
+        With `frames` and `update`, which are those of
+        :meth:`~digitalearth.three_d.temporal.animation.AnimationMixin.record`, the page holds a whole animation, with
+        a slider and a play button, and can still be turned and zoomed while it plays. It holds the geometry of every
+        frame, so it grows with their number. Text and colour bars are those of the last frame.
 
         The destination is normalised to a ``.html`` suffix before writing, and that normalised path is what
         comes back. pyvista's own behaviour here differs by version — the ``trame-pyvista`` component used from
@@ -2442,11 +2466,17 @@ class Scene3DBase:
                 (``report.v2`` becomes ``report.html``). Note :meth:`save` dispatches only on a literal
                 ``.html`` suffix, so ``save(\"x.htm\")`` raises on the unknown suffix while
                 ``export_html(\"x.htm\")`` writes ``x.html``.
+            frames: The states of an animation, passed one at a time to `update`.
+            update: Draws one of them, as `update(scene, frame)`.
+            fps: How many frames a second the page plays.
+            labels: What to call each frame beside the slider. `None` counts them.
 
         Returns:
             The ``.html`` path written, as a string.
 
         Raises:
+            ValueError: for `frames` without `update` or the reverse, no frames, a different number of labels than
+                frames, or a rate that is not above 0.
             ImportError: If the trame/vtk.js export stack is missing. pyvista raises this itself and its message
                 names the package to install; the ``3d`` extra pulls the stack via ``pyvista[jupyter]``.
                 Note pyvista's registry turns a *failing* plugin import into a ``UserWarning`` and drops the
@@ -2486,10 +2516,23 @@ class Scene3DBase:
         destination = str(Path(path).with_suffix(HTML_SUFFIX))
         _require_one_vtk_build()
         component = getattr(self.plotter, "trame", None)
-        if component is None:
-            self.plotter.export_html(destination)
-        else:
-            component.export_html(destination)
+        export = (
+            self.plotter.export_html if component is None else component.export_html
+        )
+        if frames is None and update is None:
+            export(destination)
+            return destination
+        steps = None if frames is None else tuple(frames)
+        if not steps or update is None:
+            raise ValueError("an animated page needs frames= and update=, and a frame")
+        names = [f"{n} of {len(steps)}" for n in range(1, len(steps) + 1)]
+        names = names if labels is None else list(labels)
+        if len(names) != len(steps) or not above_zero(fps):
+            raise ValueError(
+                f"an animated page needs one label per frame and a rate above 0, got {len(names)} labels for "
+                f"{len(steps)} frames and fps={fps!r}"
+            )
+        write_animated_page(self, destination, steps, update, fps, names, export)
         return destination
 
     def export_vector(self, path: Destination) -> Path:
@@ -2573,9 +2616,10 @@ class Scene3DBase:
         - :data:`IMAGE_SUFFIXES` (``.png`` ``.jpg`` ``.jpeg`` ``.bmp`` ``.tif`` ``.tiff``) →
           :meth:`screenshot`, a rendered raster frame **in the format the suffix names** — ``.tif`` writes a
           TIFF, not a PNG.
-        - :data:`SCENE_EXPORTERS` (``.gltf`` ``.obj`` ``.vrml`` ``.wrl`` ``.vtksz``) → the matching
-          :class:`pyvista.Plotter` scene exporter, which writes the geometry itself rather than a picture of
-          it.
+        - :data:`SCENE_EXPORTERS` (`.glb` `.gltf` `.obj` `.vrml` `.wrl` `.vtksz`) → an exporter that
+          writes the geometry of the whole scene rather than a picture of it.
+        - `.stl` `.ply` `.vtp` → the surface of one layer, named with `layer=` when there are several.
+          `.ply` keeps its colours, `.vtp` its values, and `.stl` neither.
         - :data:`VECTOR_SUFFIXES` (``.svg`` ``.pdf`` ``.eps`` ``.ps`` ``.tex``) → :meth:`export_vector`, a
           vector graphic of the view (GL2PS), with textured surfaces embedded as raster insets. These take
           **no** ``**kwargs`` — passing any with a vector suffix is refused rather than dropped.
@@ -2683,19 +2727,9 @@ class Scene3DBase:
         if suffix in IMAGE_SUFFIXES:
             self.screenshot(path=path, **kwargs)
             return Path(str(path))
-        exporter_name = SCENE_EXPORTERS.get(suffix)
-        if exporter_name is not None:
-            # Guarded with getattr rather than assumed: the exporter set is a pyvista capability, and a
-            # version that lacks one must say so plainly instead of failing on a missing attribute.
-            exporter = getattr(self.plotter, exporter_name, None)
-            if exporter is None:
-                import pyvista as pv
-
-                raise ValueError(
-                    f"the installed pyvista ({pv.__version__}) has no Plotter.{exporter_name}, so {suffix!r} "
-                    f"cannot be exported; {supported_destinations()}"
-                )
-            exporter(str(path), **kwargs)
+        exporter = SCENE_EXPORTERS.get(suffix)
+        if exporter is not None:
+            exporter.write(self, Path(str(path)), **kwargs)
             return Path(str(path))
         if suffix in VECTOR_SUFFIXES:
             # A vector graphic routes through save_graphic, which takes none of save()'s **kwargs — so refuse
