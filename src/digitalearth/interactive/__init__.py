@@ -28,10 +28,13 @@ from digitalearth.interactive.app.layout import (
     swipe,
     tabs,
 )
+from digitalearth.interactive.builders.sizes import GroundRadius, SizeBy
 from digitalearth.interactive.map import InteractiveMap
 
 __all__ = [
+    "GroundRadius",
     "InteractiveMap",
+    "SizeBy",
     "accordion",
     "card",
     "grid",

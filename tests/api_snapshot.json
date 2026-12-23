@@ -100,7 +100,8 @@
         "width"
       ],
       "data_driven": [
-        "color"
+        "color",
+        "size"
       ],
       "features": [
         "animation",

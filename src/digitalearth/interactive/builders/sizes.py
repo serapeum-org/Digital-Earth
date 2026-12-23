@@ -1,0 +1,320 @@
+"""What a point's size can stand for: a column's value, or a distance on the ground.
+
+`points(size=6)` is a number of screen pixels, on every tier. The two value types here say something else on
+purpose, so a call reads as what it does: `size=SizeBy("population")` or `size=GroundRadius(500)`.
+"""
+
+from dataclasses import dataclass
+from typing import Any, cast
+
+import numpy as np
+
+from digitalearth.base.crs import is_web_mercator
+from digitalearth.base.spec import Encoding, LayerSpec, Scale
+from digitalearth.interactive.core.base import _require_holoviz, held_props
+
+__all__ = ["GroundRadius", "SizeBy"]
+
+#: The column of pixel sizes the drawer adds beside the caller's own. It is kept out of the tooltip.
+PIXELS = "marker size (px)"
+
+#: How far apart the same place is on the axis, one turn round a Web Mercator world.
+_MERCATOR_TURN = 2 * np.pi * 6378137.0
+
+
+@dataclass(frozen=True)
+class SizeBy:
+    """Size each marker by a column, stretched into a range of pixels.
+
+    Attributes:
+        column: The numeric column.
+        pixels: The smallest and the largest marker, as diameters in screen pixels.
+        legend: Whether a key beside the map shows which size means which value.
+
+    Raises:
+        ValueError: when `column` is empty, or `pixels` is not two positive numbers, the smaller one first.
+
+    Examples:
+        - The column's lowest value gets the smallest marker:
+            ```python
+            >>> from digitalearth.interactive import SizeBy
+            >>> encoding = SizeBy("population", pixels=(4, 24)).encoding([10.0, 20.0, 30.0])
+            >>> encoding.resolve([10.0, 20.0, 30.0])
+            [4.0, 14.0, 24.0]
+
+            ```
+    """
+
+    column: str
+    pixels: tuple[float, float] = (4.0, 24.0)
+    legend: bool = True
+
+    def __post_init__(self) -> None:
+        """Check the column and the range; see the class for what is refused."""
+        if not isinstance(self.column, str) or not self.column:
+            raise ValueError(f"SizeBy needs a column name; got {self.column!r}")
+        low, high = self.pixels
+        if not 0 < low < high:
+            raise ValueError(
+                f"SizeBy pixels must be (smallest, largest), both positive; got {self.pixels!r}"
+            )
+
+    def encoding(self, values: Any) -> Encoding:
+        """Return the size channel for a column that holds these values.
+
+        Args:
+            values: The column.
+
+        Returns:
+            The encoding every tier's size channel is described by: the column, its limits and the pixels.
+
+        Raises:
+            ValueError: when the column holds no finite number.
+        """
+        numbers = np.asarray(values, dtype="float64")
+        numbers = numbers[np.isfinite(numbers)]
+        if numbers.size == 0:
+            raise ValueError(f"column {self.column!r} holds no number to size by")
+        low, high = float(numbers.min()), float(numbers.max())
+        # One value throughout still needs a scale with some width, and then draws the smallest marker.
+        return Encoding.by_field(
+            "size",
+            self.column,
+            scale=Scale.from_limits(low, high if high > low else low + 1.0),
+            output_range=(float(self.pixels[0]), float(self.pixels[1])),
+        )
+
+
+@dataclass(frozen=True)
+class GroundRadius:
+    """Draw each point as a circle with this radius on the ground, so it grows as the map zooms in.
+
+    Attributes:
+        metres: One radius for every point, or the name of a column holding one each. A row whose radius is
+            missing or not positive is left out.
+
+    Raises:
+        ValueError: when `metres` is neither a positive number nor a column name.
+
+    Examples:
+        - A sampling radius of half a kilometre:
+            ```python
+            >>> from digitalearth.interactive import GroundRadius
+            >>> GroundRadius(500).metres
+            500
+
+            ```
+    """
+
+    metres: float | str
+
+    def __post_init__(self) -> None:
+        """Check the radius; see the class for what is refused."""
+        if isinstance(self.metres, str):
+            valid = bool(self.metres)
+        else:
+            valid = not isinstance(self.metres, bool) and np.isfinite(self.metres)
+            valid = valid and self.metres > 0
+        if not valid:
+            raise ValueError(
+                f"GroundRadius needs a positive number of metres or a column name; got {self.metres!r}"
+            )
+
+
+def ground_circles(
+    lon: np.ndarray, lat: np.ndarray, radii: np.ndarray, crs: Any
+) -> list[np.ndarray]:
+    """Return one circle per point as a ring in the display CRS.
+
+    Args:
+        lon: The centres' longitudes.
+        lat: The centres' latitudes.
+        radii: The radius of each, in metres.
+        crs: The display CRS.
+
+    Returns:
+        An `(n, 2)` ring per point, in the points' order. cleopatra builds the circles and pyramids moves them.
+    """
+    from cleopatra.basemap.solar import tissot_circles
+    from pyramids.base.crs import reproject_coordinates
+
+    rings: list[Any] = [None] * len(lon)
+    # cleopatra takes one radius per call, so the points are drawn a radius at a time.
+    for radius in np.unique(radii):
+        (rows,) = np.nonzero(radii == radius)
+        circles = tissot_circles(lon[rows], lat[rows], float(radius), n=65)
+        for row, circle in zip(rows, circles, strict=True):
+            rings[row] = circle
+    corners = np.concatenate(rings)
+    x, y = reproject_coordinates(
+        corners[:, 0].tolist(),
+        corners[:, 1].tolist(),
+        from_crs=4326,
+        to_crs=crs,
+        precision=None,
+    )
+    moved = np.column_stack([x, y]).reshape(len(rings), -1, 2)
+    if is_web_mercator(crs):
+        # A circle over the 180th meridian comes back with one half at each end of the world.
+        first = moved[:, :1, 0]
+        moved[:, :, 0] = (
+            first
+            + (moved[:, :, 0] - first + _MERCATOR_TURN / 2) % _MERCATOR_TURN
+            - _MERCATOR_TURN / 2
+        )
+    return list(moved)
+
+
+def sized_frame(gdf: Any, encoding: Encoding) -> tuple[Any, Encoding]:
+    """Add the pixel size of each marker to a frame.
+
+    Args:
+        gdf: The points, in the display CRS.
+        encoding: What drives the size.
+
+    Returns:
+        A copy of the frame with the :data:`PIXELS` column, and the encoding with its limits filled in, which a
+        figure from another tier may not carry.
+    """
+    values = gdf[encoding.field].to_numpy(dtype="float64")
+    if encoding.scale is None or encoding.output_range is None:
+        pixels = encoding.output_range or (4.0, 24.0)
+        encoding = SizeBy(str(encoding.field), pixels).encoding(values)
+    return gdf.assign(**{PIXELS: encoding.resolve(values)}), encoding
+
+
+def size_key_hook(encoding: Encoding) -> Any:
+    """Return the HoloViews hook that draws a key of marker sizes beside the map.
+
+    Args:
+        encoding: The size channel, with its limits and its range of pixels.
+
+    Returns:
+        A hook, as `.opts(hooks=[...])` takes.
+    """
+    title = str(encoding.field)
+    # `sized_frame` has filled both in.
+    scale = cast(Scale, encoding.scale)
+    pixels = cast(tuple[float, float], encoding.output_range)
+    smallest, largest = pixels[0] / 2, pixels[1] / 2
+    # Bokeh ends the key at the largest circle it is given, which cuts that sample in half; the key is 200 pixels
+    # long, so this much more leaves room for it.
+    end = largest + largest * (largest - smallest) / 200
+
+    def draw(plot: Any, _element: Any) -> None:
+        """Add the key once, however often the figure is drawn."""
+        from bokeh.models import (
+            Circle,
+            ColumnDataSource,
+            CustomJSTickFormatter,
+            SizeBar,
+        )
+
+        figure = plot.state
+        tag = f"size-key:{title}"
+        if tag in figure.tags:
+            return
+        nowhere = [float("nan")] * 2
+        # Bokeh's size bar reads a circle's radius and refuses the scatter marker the points are drawn with, so
+        # it is given circles of the same size in screen units, placed nowhere.
+        samples = figure.add_glyph(
+            ColumnDataSource({"x": nowhere, "y": nowhere, "radius": [smallest, end]}),
+            Circle(x="x", y="y", radius={"field": "radius", "units": "screen"}),
+        )
+        # It chooses which sizes to show; the label turns the radius back into the column's value.
+        value = CustomJSTickFormatter(
+            args={
+                "low": float(scale.vmin),
+                "span": float(scale.vmax) - float(scale.vmin),
+                "smallest": smallest,
+                "width": largest - smallest,
+            },
+            code="return String(Number((low + span * (tick - smallest) / width).toPrecision(3)))",
+        )
+        figure.add_layout(
+            SizeBar(renderer=samples, title=title, formatter=value), "right"
+        )
+        figure.tags = [*figure.tags, tag]
+
+    return draw
+
+
+def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
+    """Build the circles a point layer sized by :class:`GroundRadius` asks for.
+
+    Args:
+        interactive_map: The map being drawn.
+        data: The points.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.interactive.render.renderer.DrawnLayer` of polygons, each carrying its point's
+        attributes, so the tooltip and the colours work as they do for a marker.
+
+    Raises:
+        ValueError: when no point has a usable radius.
+    """
+    from pyramids.base.crs import reproject_coordinates
+
+    from digitalearth.base.points import PointArrays
+    from digitalearth.interactive.builders.vector import _as_labels
+    from digitalearth.interactive.render.renderer import DrawnLayer
+
+    gv, _ = _require_holoviz()
+    props = held_props(interactive_map, layer)
+    gdf = interactive_map._display_gdf(data, method=layer.kind)
+    labels = props.get("labels")
+    if labels:
+        gdf = _as_labels(gdf, labels["column"], labels["missing"])
+    metres = props["radius"]
+    radii = (
+        gdf[metres].to_numpy(dtype="float64")
+        if isinstance(metres, str)
+        else np.full(len(gdf), float(metres))
+    )
+    centres = PointArrays.from_features(gdf, centroids=False)
+    usable = np.isfinite(centres.x) & np.isfinite(centres.y) & (radii > 0)
+    if not usable.any():
+        raise ValueError(f"no point has a positive radius in {metres!r}")
+    if not usable.all():
+        from loguru import logger
+
+        logger.info(
+            f"points: {int((~usable).sum()):,} of {len(gdf):,} have no radius or no place, and are left out"
+        )
+    x, y = centres.x[usable], centres.y[usable]
+    lon, lat = reproject_coordinates(
+        x.tolist(),
+        y.tolist(),
+        from_crs=interactive_map.crs,
+        to_crs=4326,
+        precision=None,
+    )
+    # The largest first, so a small circle is drawn over a large one and stays visible.
+    order = np.argsort(-radii[usable], kind="stable")
+    rings = ground_circles(
+        np.asarray(lon)[order],
+        np.asarray(lat)[order],
+        radii[usable][order],
+        interactive_map.crs,
+    )
+    columns = [name for name in gdf.columns if name != gdf.geometry.name]
+    rows = gdf.loc[usable, columns].iloc[order].to_dict("records")
+    element = gv.Polygons(
+        [
+            {("Longitude", "Latitude"): ring, **row}
+            for ring, row in zip(rings, rows, strict=True)
+        ],
+        kdims=["Longitude", "Latitude"],
+        vdims=columns,
+        crs=gv.util.process_crs(interactive_map.crs),
+    )
+    common = {
+        "fill_alpha": 0.5,
+        **dict(props.get("common") or {}),
+        **dict(props.get("opts") or {}),
+    }
+    element = interactive_map._styled(
+        element, common=common, bokeh={"tools": ["hover"]}
+    )
+    return DrawnLayer(element=element, style=common)

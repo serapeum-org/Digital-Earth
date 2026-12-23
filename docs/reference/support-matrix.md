@@ -120,6 +120,7 @@ only what their extra adds:
 | --- | --- | --- | --- | --- |
 | `color` | — | ✓ | ✓ | ✓ |
 | `height` | — | ✓ | — | ✓ |
+| `size` | — | — | ✓ | — |
 | `text` | — | ✓ | — | — |
 
 ## Classification schemes

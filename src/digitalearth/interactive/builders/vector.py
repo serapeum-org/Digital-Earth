@@ -17,6 +17,7 @@ producing an empty Bokeh layer.
 
 import os
 import warnings
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
@@ -33,6 +34,13 @@ from digitalearth.base.spec import (
     Symbology,
 )
 from digitalearth.base.symbology import sample_cmap
+from digitalearth.interactive.builders.sizes import (
+    PIXELS,
+    GroundRadius,
+    SizeBy,
+    size_key_hook,
+    sized_frame,
+)
 from digitalearth.interactive.core.base import (
     _masked_to_nan,
     _require_holoviz,
@@ -319,17 +327,29 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         # (#625). Only polygon layers pay the per-part cost; points/lines do not, so the guard is keyed on
         # the element type.
         refuse_complex_polygons(gdf.geometry, caller=f"InteractiveMap.{layer.kind}()")
-    element = interactive_map._vector_element(
-        hv_type,
-        gdf,
-        # Already a list: `held_props` thaws the described half once, for every key, so this drawer no
-        # longer names the ones HoloViews refuses as a tuple (`vdims`, `cmap`, `color_levels`).
-        vdims=props.get("vdims"),
-    )
+    # Already a list: `held_props` thaws the described half once, for every key, so this drawer no longer names
+    # the ones HoloViews refuses as a tuple (`vdims`, `cmap`, `color_levels`).
+    vdims = props.get("vdims")
+    size = layer.symbology.encodings.get("size")
+    if hv_type != "Points" or size is None or size.field is None:
+        size = None  # a number, which is in the style already
+    else:
+        gdf, size = sized_frame(gdf, size)
+        if vdims:
+            vdims = list(dict.fromkeys([*vdims, size.field, PIXELS]))
+    element = interactive_map._vector_element(hv_type, gdf, vdims=vdims)
     # The builder's own resolved style, then the caller's raw keywords over it — the precedence the
     # builder applied before the two were split (the description carries the first, the map the second).
     common = dict(props.get("common") or {})
     common.update(dict(props.get("opts") or {}))
+    bokeh: dict[str, Any] = {"tools": ["hover"]}
+    if size is not None:
+        common.setdefault("size", PIXELS)
+        bokeh["hover_tooltips"] = [
+            dim.name for dim in element.dimensions() if dim.name != PIXELS
+        ]
+        if props.get("size_key", True):
+            bokeh["hooks"] = [*(common.pop("hooks", None) or []), size_key_hook(size)]
     # Viewport-aware decluttering (DG-3): re-simplify the geometry to the current RangeXY on pan/zoom, keeping
     # it as vector geometry so hover/selection survive — unlike datashade, which rasterizes to pixels.
     # geoviews' operation builds the DynamicMap + RangeXY itself (dynamic=True, its default); _styled then
@@ -341,9 +361,7 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         element = resample_geometry(
             element, **dict(props.get("resample_options") or {})
         )
-    element = interactive_map._styled(
-        element, common=common or None, bokeh={"tools": ["hover"]}
-    )
+    element = interactive_map._styled(element, common=common or None, bokeh=bokeh)
     return DrawnLayer(element=element, style=common)
 
 
@@ -775,7 +793,7 @@ class VectorMixin(_MixinBase):
         column: str | None = None,
         scheme: Any | None = None,
         k: int = 5,
-        size: Maybe[float] = UNSET,
+        size: Maybe[float | str | SizeBy | GroundRadius] = UNSET,
         cmap: str = "viridis",
         opacity: float | None = None,
         rasterize: Any = "auto",
@@ -809,7 +827,10 @@ class VectorMixin(_MixinBase):
                 than ignored.
             k: Number of classes a named ``scheme`` is cut into; ignored when ``scheme`` is ``None`` or
                 ``"categorical"``.
-            size: Marker size in screen pixels — the one thing ``size`` ever means on any tier (#251).
+            size: Marker size in screen pixels — the one thing a number ever means here, on any tier (#251).
+                :class:`~digitalearth.interactive.SizeBy` sizes each marker by a column, with a key beside the
+                map, and a column name alone is short for it. :class:`~digitalearth.interactive.GroundRadius`
+                draws circles of that radius on the ground instead of markers.
             cmap: Colormap used when ``column`` is given.
             rasterize: ``"auto"`` (default) routes through Datashader above
                 ``big_data_threshold`` rows — logged, never silent; ``True``/``False`` force it.
@@ -935,7 +956,30 @@ class VectorMixin(_MixinBase):
         # Resolved here rather than at the top of the method, so the aggregating route above — which forwards
         # `**opts` to `rasterize` and never draws a marker — is reached with the keyword untouched.
         ask = Ask()
-        common: dict = {"size": ask("size", size, POINT_SIZE), **styling}
+        if isinstance(size, str):
+            size = SizeBy(size)
+        common: dict = dict(styling)
+        if not isinstance(size, (SizeBy, GroundRadius)):
+            common = {"size": ask("size", size, POINT_SIZE), **styling}
+        symbology = _vector_symbology(
+            "Points",
+            [column] if column else None,
+            describe_style(held, common),
+            labels,
+            described_opts,
+            tuple(ask.named),
+            colour,
+        )
+        if isinstance(size, SizeBy):
+            by_column = size.encoding(_classifiable(features)[size.column])
+            symbology = replace(
+                symbology,
+                encodings={**symbology.encodings, "size": by_column},
+                props={**symbology.props, "size_key": size.legend},
+            )
+        elif isinstance(size, GroundRadius):
+            footprint = {"via": "footprint", "radius": size.metres}
+            symbology = replace(symbology, props={**symbology.props, **footprint})
         return self.add_layer(
             None,
             name=name,
@@ -943,15 +987,7 @@ class VectorMixin(_MixinBase):
             kind="points",
             source=features,
             held=held,
-            symbology=_vector_symbology(
-                "Points",
-                [column] if column else None,
-                describe_style(held, common),
-                labels,
-                described_opts,
-                tuple(ask.named),
-                colour,
-            ),
+            symbology=symbology,
         )
 
     @_skips_off_limb
