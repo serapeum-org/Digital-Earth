@@ -28,7 +28,11 @@ from digitalearth.base.spec import Encoding, LayerSpec, Scale
 from digitalearth.base.triangulation import triangulate_surface
 from digitalearth.three_d.core.base import classified_scalars
 from digitalearth.three_d.core.layer import drawing_props
-from digitalearth.three_d.core.placement import placement_props, vertical_unit_scale
+from digitalearth.three_d.core.placement import (
+    _with_height,
+    placement_props,
+    vertical_unit_scale,
+)
 
 #: How long a gap is when no length is given, as a share of the layer's extent.
 _DASH = 0.01
@@ -259,6 +263,23 @@ def _polyline(coords: np.ndarray) -> "pv.PolyData":
         points = np.column_stack([points, np.zeros(len(points))])
     count = len(points)
     return pv.PolyData(points, lines=np.hstack([[count], range(count)]).astype("int64"))
+
+
+def _polylines(parts: Sequence[np.ndarray]) -> "pv.PolyData":
+    """Build one mesh of many lines, one cell each, in their order.
+
+    Args:
+        parts: The `(M, 2)` or `(M, 3)` vertices of each line.
+    """
+    import pyvista as pv
+
+    held = [_with_height(part) for part in parts]
+    counts = [len(part) for part in held]
+    cells, start = [], 0
+    for count in counts:
+        cells.append(np.concatenate([[count], np.arange(start, start + count)]))
+        start += count
+    return pv.PolyData(np.vstack(held), lines=np.concatenate(cells).astype("int64"))
 
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
@@ -1183,8 +1204,6 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> Any:
         caller="lines",
     )
 
-    import pyvista as pv
-
     placement = scene.renderer.placement_for(layer)
     parts = [(i, held) for i, geom in enumerate(geoms) for held in _line_parts(geom)]
     laid = [(i, part) for i, held in parts for part in placement.line(held)]
@@ -1195,14 +1214,7 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> Any:
             for i, part in laid
             for stroke in dashed(_polyline(part).points, lengths)
         ]
-    polylines: list[pv.PolyData] = []
-    for i, line in ((i, _polyline(part)) for i, part in laid):
-        line.cell_data[FEATURE] = np.full(line.n_cells, i)
-        if scalars is not None:
-            line.cell_data[VALUE] = np.full(line.n_cells, scalars[i])
-        polylines.append(line)
-
-    if not polylines:
+    if not laid:
         scene._skip_empty(
             "lines",
             "no line lies over the terrain it is draped on"
@@ -1218,7 +1230,11 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> Any:
         extra["line_width"] = float(width)
     if opacity is not None:
         extra["opacity"] = float(opacity)
-    merged = pv.MultiBlock(polylines).combine()
+    merged = _polylines([part for _, part in laid])
+    rows = np.array([i for i, _ in laid])
+    merged.cell_data[FEATURE] = rows
+    if scalars is not None:
+        merged.cell_data[VALUE] = np.asarray(scalars, dtype="float64")[rows]
     if colours is None:
         if color is not None:
             extra["color"] = color

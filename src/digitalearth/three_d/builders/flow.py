@@ -68,9 +68,9 @@ class FlowMixin(_MixinBase):
 
         Args:
             field: A `(nz, ny, nx, 3)` array of `(u, v, w)` vectors, in the `(level, y, x)` axis order the volume
-                builders use, or its parts as `(u, v, w)`: three cubes, such as pyramids `DatasetCollection` objects,
-                which say where they are on the map. `w` may be `None` for a flow without a vertical part. A missing
-                value stops a line.
+                builders use, or its parts as a tuple `(u, v, w)`: three cubes, such as pyramids `DatasetCollection`
+                objects, which say where they are on the map. `w` may be `None` for a flow without a vertical part. A
+                missing value stops a line.
             name: The layer's name; `None` numbers it by kind.
             n_points: How many lines to start, from random places in a ball.
             source_center: World `(x, y, z)` centre of the ball; `None` uses the grid's centre.
@@ -259,7 +259,7 @@ def _components(field: Any, caller: str) -> list[Any]:
     Raises:
         ValueError: when it is neither.
     """
-    if isinstance(field, (tuple, list)) and len(field) in (2, 3):
+    if isinstance(field, tuple) and len(field) in (2, 3):
         return [*field, None][:3]
     values = np.asarray(field, dtype="float64")
     if values.ndim != 4 or values.shape[3] != 3:

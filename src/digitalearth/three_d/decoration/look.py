@@ -138,7 +138,7 @@ class LookMixin(_MixinBase):
 
                 ```
         """
-        if gap is not None and not gap >= 0:
+        if gap is not None and (np.isnan(gap) or gap < 0):
             raise ValueError(f"spread_layers(gap=) is at least 0, got {gap!r}")
         for name in layers or ():
             self.get_layer(name)
