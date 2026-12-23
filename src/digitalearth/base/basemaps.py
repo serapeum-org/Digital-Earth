@@ -702,3 +702,105 @@ def get_keyed_basemap(name: str, **kwargs: object) -> KeyedTileSource:
             f"{KEYED_BASEMAP_NAMES.get(name.lower(), name)}: {err}. Its keywords are {accepted}."
         ) from err
     return factory(**kwargs)
+
+
+# --------------------------------------------------------------- curated WMS science catalog (PAR-H2)
+
+#: A small curated catalog of well-known public OGC **WMS** science services, keyed by a display name. Each
+#: entry is **pure data** — endpoint, layer and WMS version — so it stays engine-neutral (``base`` imports no
+#: renderer); a tier turns an entry into its own WMS provider object (the static tier's
+#: ``cleopatra.basemap.ogc.WMSProvider``). The counterpart of :data:`KEYED_BASEMAPS` for OGC services rather
+#: than keyed XYZ tiles. A caller who needs a service not listed here passes their own provider instead.
+WMS_CATALOG: dict[str, dict[str, str]] = {
+    # NASA GIBS (Global Imagery Browse Services) — Blue Marble shaded relief (a static, time-free layer).
+    "nasa.gibs.bluemarble": {
+        "url": "https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi",
+        "layers": "BlueMarble_NextGeneration",
+        "version": "1.3.0",
+    },
+    # ESA WorldCover 2021 global 10 m land-cover map (Terrascope WMS).
+    "esa.worldcover": {
+        "url": "https://services.terrascope.be/wms/v2",
+        "layers": "WORLDCOVER_2021_MAP",
+        "version": "1.3.0",
+    },
+    # GEBCO global bathymetry / topography grid.
+    "gebco": {
+        "url": "https://wms.gebco.net/mapserv",
+        "layers": "GEBCO_LATEST",
+        "version": "1.3.0",
+    },
+    # EOX Sentinel-2 cloudless mosaic (2020).
+    "s2cloudless": {
+        "url": "https://tiles.maps.eox.at/wms",
+        "layers": "s2cloudless-2020_3857",
+        "version": "1.3.0",
+    },
+}
+
+#: How each catalog key is spelled back to the user, since the lookup key is lower-cased.
+WMS_SERVICE_NAMES: dict[str, str] = {
+    "nasa.gibs.bluemarble": "NASA.GIBS.BlueMarble",
+    "esa.worldcover": "ESA.WorldCover",
+    "gebco": "GEBCO",
+    "s2cloudless": "S2Cloudless",
+}
+
+
+def is_wms_service(name: object) -> bool:
+    """Whether ``name`` names a curated WMS service in :data:`WMS_CATALOG`.
+
+    Args:
+        name: The value a caller passed as a basemap; anything not a string is not a service name.
+
+    Returns:
+        ``True`` when :func:`get_wms_service` would resolve it.
+
+    Examples:
+        - A curated service name is matched case-insensitively; other values are not:
+            ```python
+            >>> from digitalearth.base.basemaps import is_wms_service
+            >>> [is_wms_service(v) for v in ("GEBCO", "gebco", "CartoDark", None)]
+            [True, True, False, False]
+
+            ```
+    """
+    return isinstance(name, str) and name.lower() in WMS_CATALOG
+
+
+def get_wms_service(name: str) -> dict[str, str]:
+    """Resolve a curated WMS service name to its ``url`` / ``layers`` / ``version`` spec.
+
+    Args:
+        name: A catalog key such as ``"ESA.WorldCover"`` (case-insensitive).
+
+    Returns:
+        A copy of the service's spec dict (so a caller cannot mutate the catalog).
+
+    Raises:
+        ValueError: when ``name`` is not a known service, listing the ones that are.
+
+    Examples:
+        - Resolve a service and read its endpoint and layer:
+            ```python
+            >>> from digitalearth.base.basemaps import get_wms_service
+            >>> spec = get_wms_service("ESA.WorldCover")
+            >>> spec["layers"]
+            'WORLDCOVER_2021_MAP'
+
+            ```
+        - An unknown name says what is available:
+            ```python
+            >>> from digitalearth.base.basemaps import get_wms_service
+            >>> get_wms_service("NASA.Nope")
+            Traceback (most recent call last):
+                ...
+            ValueError: unknown WMS service 'NASA.Nope'; available: ESA.WorldCover, GEBCO, NASA.GIBS.BlueMarble, S2Cloudless
+
+            ```
+    """
+    spec = WMS_CATALOG.get(name.lower())
+    if spec is None:
+        available = ", ".join(sorted(WMS_SERVICE_NAMES.get(k, k) for k in WMS_CATALOG))
+        raise ValueError(f"unknown WMS service {name!r}; available: {available}")
+    return dict(spec)

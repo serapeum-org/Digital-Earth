@@ -69,7 +69,9 @@ from digitalearth.base.basemaps import (
     PRESET_KEYWORDS,
     KeyedTileSource,
     get_keyed_basemap,
+    get_wms_service,
     is_keyed_basemap,
+    is_wms_service,
 )
 from digitalearth.base.domains import resolve_domain
 from digitalearth.base.registry import furniture_info
@@ -481,6 +483,34 @@ def _keyed_tile_provider(keyed: "KeyedTileSource", api_key: str | None) -> Any:
 #: cleopatra's OGC provider classes, under the ``"ogc"`` tag a figure records each one by. The tag is what
 #: a figure carries, so it is spelled here and not derived from the class name, which is free to change.
 _OGC_PROVIDERS: dict[str, type] = {"wms": WMSProvider, "wmts": WMTSProvider}
+
+
+def _wms_provider_from_catalog(name: str) -> WMSProvider:
+    """Build a cleopatra :class:`WMSProvider` from a curated WMS service name (PAR-H2).
+
+    The static tier's half of the engine-neutral catalog in :mod:`digitalearth.base.basemaps`: ``base`` holds
+    the service spec as plain data (endpoint, layer, version) and this turns one into the renderer's provider
+    object, which :meth:`DecorationMixin.basemap` then draws through its existing OGC path (so the layer
+    round-trips field by field like any other WMS basemap).
+
+    Args:
+        name: A catalog key such as ``"ESA.WorldCover"`` (case-insensitive).
+
+    Returns:
+        A :class:`WMSProvider` configured for the named service.
+
+    Examples:
+        - A service name resolves to a provider carrying its endpoint and layer:
+            ```python
+            >>> from digitalearth.static.builders.decoration import _wms_provider_from_catalog
+            >>> provider = _wms_provider_from_catalog("GEBCO")
+            >>> provider.layers
+            'GEBCO_LATEST'
+
+            ```
+    """
+    spec = get_wms_service(name)
+    return WMSProvider(spec["url"], spec["layers"], version=spec["version"])
 
 #: The OGC provider field a figure never records. ``extra_params`` is documented as where a service's token
 #: goes, so it is held beside the layer with the object itself — the same rule that keeps an ``xyzservices``
@@ -3789,7 +3819,10 @@ class DecorationMixin(_MixinBase):
             provider: A cleopatra/``xyzservices`` provider name, an ``xyzservices.TileProvider``, a
                 ``cleopatra.basemap.ogc`` ``WMSProvider``/``WMTSProvider``, one of the cross-tier names
                 (``"Esri.WorldGrayCanvas"``/``"CartoLight"``/``"CartoDark"``/``"CartoVoyager"``/``"OSM"``), a
-                keyed preset name such as ``"Planet.NICFI"``, or ``None`` for
+                keyed preset name such as ``"Planet.NICFI"``, a curated **WMS science-catalog** name
+                (:data:`~digitalearth.base.basemaps.WMS_CATALOG`: ``"NASA.GIBS.BlueMarble"``,
+                ``"ESA.WorldCover"``, ``"GEBCO"``, ``"S2Cloudless"``) resolved to a configured ``WMSProvider``,
+                or ``None`` for
                 :data:`~digitalearth.base.basemaps.DEFAULT_BASEMAP_PROVIDER`. An OGC provider is recorded in
                 the figure field by field, minus its ``extra_params``, so a figure read back through
                 ``Map.from_figure`` or ``to_backend(spec, "matplotlib")`` asks the same service —
@@ -3883,6 +3916,10 @@ class DecorationMixin(_MixinBase):
                 f"basemap() takes preset keywords in preset={{...}}, not loose; move {loose} into it — "
                 f"basemap({provider!r}, preset={{{loose[0]!r}: ...}})"
             )
+        if is_wms_service(provider):
+            # A curated WMS science-catalog name (PAR-H2) becomes a configured WMSProvider, which then flows
+            # through the ordinary OGC path below and is recorded field by field like any other WMS basemap.
+            provider = _wms_provider_from_catalog(provider)
         if not is_keyed_basemap(provider):
             if preset:
                 raise ValueError(
