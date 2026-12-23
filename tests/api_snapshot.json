@@ -311,6 +311,7 @@
         "extrusion",
         "feature_charts",
         "filled_contours",
+        "gaussian_splats",
         "graticule",
         "heatmap",
         "hillshade",

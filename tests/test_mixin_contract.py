@@ -335,6 +335,7 @@ class TestComposedClassMro:
                     "SymbolsMixin",
                     "MeshMixin",
                     "ThreeDMixin",
+                    "SplatMixin",
                     "TemporalMixin",
                     "DecorationMixin",
                     "LegendMixin",

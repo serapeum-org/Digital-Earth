@@ -72,7 +72,7 @@ only what their extra adds:
 | `filled_contours` | ✓ | ✓ | ✓ | — |
 | `flow` | ✓ | — | ✓ | — |
 | `flow_texture` | — | — | — | ✓ |
-| `gaussian_splats` | — | — | — | ✓ |
+| `gaussian_splats` | — | ✓ | — | ✓ |
 | `geodesic_line` | — | — | — | ✓ |
 | `globe_base` | — | — | — | ✓ |
 | `globe_mesh` | — | — | — | ✓ |

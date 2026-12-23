@@ -21,6 +21,7 @@ OWN_CALLS = frozenset(
         "addCursorPosition",
         "addFilterControl",
         "addLayerPanel",
+        "addSplats",
         "blendLayers",
         "highlightLayer",
         "linkCamera",

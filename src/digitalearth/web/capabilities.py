@@ -56,6 +56,7 @@ CAPABILITIES = Capabilities(
             "deck_columns",
             "deck_trips",
             "point_cloud",
+            "gaussian_splats",
             "extrusion",
             # Semantic 3-D city-model surfaces (Polygon Z, from pyramids-citymodels) as a deck.gl
             # SimpleMeshLayer — the browser sibling of the 3-D tier's `buildings`, coloured by `surface_type`

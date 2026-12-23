@@ -188,6 +188,7 @@ DESCRIBED_AND_DRAWN = {
     "deck_cells": lambda m: m.cells(
         _points().assign(h3="8928308280fffff"), value="value"
     ),
+    "gaussian_splats": lambda m: m.gaussian_splats([[0, 0, 0]], 1, at=(5, 52)),
     "feature_charts": lambda m: m.feature_charts(_points(), ["storeys"]),
     "deck_columns": lambda m: m.columns(_points(), "storeys"),
     # Time-stamped trajectories animated on the GPU, composed into the page's one deck overlay.

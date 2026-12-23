@@ -221,6 +221,12 @@ length = DetailField("km", kind="number", digits=0, suffix=" km")
 WebMap().labels(rivers, length, placement=LabelPlacement(along_line=True, priority="km"))
 ```
 
+## A scanned scene
+
+`gaussian_splats(centers, scales, at=(lon, lat))` draws a scan kept as Gaussian splats: soft blobs that together look
+like a photograph. The places and the sizes are in metres, east, north and up from `at`; `transform=` turns a scan with
+other axes. Give the map a `pitch` to see it from the side. The page carries every splat, about 4 MB for 100,000.
+
 ## Small additions
 
 `wms(url, layers)` adds a Web Map Service beneath the data. `nightshade(when)` shades the night side of the world,
@@ -278,6 +284,7 @@ means anything on it.
         - bivariate_legend
         - dot_density
         - feature_charts
+        - gaussian_splats
         - wms
         - nightshade
         - video_overlay

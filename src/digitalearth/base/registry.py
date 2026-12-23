@@ -1252,7 +1252,7 @@ _BUILT_IN_KINDS = (
     (
         "gaussian_splats",
         "points",
-        "a scanned scene as soft coloured blobs — 3-D gaussian_splats",
+        "a scanned scene as soft coloured blobs — 3-D and web gaussian_splats",
         "data",
     ),
     (
