@@ -96,7 +96,8 @@ class TestLocate:
         )
         m = Map(crs=3857)
         m.locate("Paris, France", basemap="OSM")
-        assert added and added[0][0] == ("OSM",), added
+        assert added, "a provider value should call basemap()"
+        assert added[0][0] == ("OSM",), added
         m.close()
 
 
