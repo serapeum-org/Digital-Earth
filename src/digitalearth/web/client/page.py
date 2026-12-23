@@ -5,6 +5,8 @@ animation, a highlight under the cursor — needs the tier's own runtime, becaus
 script beside it. Which of the two a map needs used to be decided in three places; it is decided here.
 """
 
+import html
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -101,9 +103,26 @@ class PageWriter:
             ).render(title=title)
         if height is not None:
             kwargs["style"] = f"height:{height}px;"
-        document: str = self.widget.to_html(title=title, **kwargs)
+        document = self._their_page(title=title, **kwargs)
         if container_id is None:
             return document
         from digitalearth.web.core.base import _with_unique_container
 
         return _with_unique_container(document, container_id)
+
+    def _their_page(self, *, title: str, **kwargs: Any) -> str:
+        """Return the document py-maplibregl writes, with no value of the map's able to end its script.
+
+        That library writes the map's state into a script as it is. A value holding `</script>` — an attribute of the
+        caller's data, or the HTML of a panel — ended the script there, and what followed it was read as markup and run.
+
+        Args:
+            title: The document's title.
+            **kwargs: Options of py-maplibregl's page.
+
+        Returns:
+            The document. One whose values hold no `<` is exactly what the library writes.
+        """
+        page: str = self.widget.to_html(title=html.escape(title, quote=False), **kwargs)
+        state = json.dumps(self.widget.to_dict())
+        return page.replace(state, state.replace("<", "\\u003c"))
