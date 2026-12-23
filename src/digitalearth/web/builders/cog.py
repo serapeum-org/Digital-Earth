@@ -8,7 +8,14 @@ from collections.abc import Iterable, Sequence
 from numbers import Integral
 from typing import Any
 
-__all__ = ["READER_CRS", "chosen_bands", "names_its_colors", "packing", "value_range"]
+__all__ = [
+    "READER_CRS",
+    "chosen_bands",
+    "names_its_colors",
+    "opened_file",
+    "packing",
+    "value_range",
+]
 
 #: The CRS the page's reader takes. It places tiles and does not reproject.
 READER_CRS = 3857
@@ -40,6 +47,36 @@ def value_range(rescale: Any, call: str) -> tuple[float, float]:
             f"{call} needs rescale as two finite numbers, the lower first; got {rescale!r}"
         )
     return low, high
+
+
+def opened_file(address: str, *, call: str) -> Any:
+    """Open a file on a server to look at it, refusing one the page could not draw.
+
+    Args:
+        address: The file's address.
+        call: The public method, for the messages.
+
+    Returns:
+        The pyramids dataset, of which only the header has been read.
+
+    Raises:
+        ValueError: when it is not an `http(s)` address, or the file is not in Web Mercator.
+    """
+    if not address.lower().startswith(("http://", "https://")):
+        raise ValueError(
+            f"{call} needs an http(s) address; got {address!r}. For a file of your own, use field() with "
+            'tiles=TileRoute("cog", path)'
+        )
+    from pyramids.dataset import Dataset
+
+    dataset = Dataset.read_file(address)
+    if dataset.epsg != READER_CRS:
+        raise ValueError(
+            f"{call} draws a file in Web Mercator (EPSG:{READER_CRS}) only, because the page does not reproject; "
+            f"{address} is in EPSG:{dataset.epsg}. Open it with pyramids and pass it to field(), whose "
+            'TileRoute("cog", path) writes one the page can read'
+        )
+    return dataset
 
 
 def names_its_colors(dataset: Any) -> bool:

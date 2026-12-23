@@ -64,9 +64,9 @@ from digitalearth.base.spec import (
 )
 from digitalearth.base.stretch import DEFAULT_COMPOSITE_BANDS, require_three_bands
 from digitalearth.web.builders.cog import (
-    READER_CRS,
     chosen_bands,
     names_its_colors,
+    opened_file,
     packing,
     value_range,
 )
@@ -1463,6 +1463,35 @@ def _class_names(classes: BandClasses | None) -> dict[str, Any]:
     return {CLASS_NAMES: named} if named else {}
 
 
+def _cog_picture(
+    dataset: Any,
+    bands: tuple[int, ...],
+    span: tuple[float, float] | None,
+    as_stored: bool,
+) -> dict[str, Any]:
+    """Work out how three bands of a file the page reads are mixed.
+
+    Args:
+        dataset: The opened file.
+        bands: The 1-based bands to read as red, green and blue.
+        span: The values each band's colours span, or `None` to measure every band.
+        as_stored: Whether the page draws the file as it describes itself.
+
+    Returns:
+        The props the page paints them by.
+    """
+    style: dict[str, Any] = {
+        "via": "rgb_composite",
+        "mask_nodata": True,
+        "bands": bands,
+        "limits": None,
+    }
+    if as_stored:
+        return {**style, "as_stored": True}
+    spans = [span] * 3 if span else _composite_limits(dataset, bands)
+    return {**style, "limits": _recorded_limits(spans), **packing(dataset, bands)}
+
+
 def draw_video_overlay(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     """Build a MapLibre ``video`` source + raster layer for a georeferenced video.
 
@@ -2272,25 +2301,11 @@ with tiles=TileRoute("cog", path)
             tiles: draws the tiles of a server that has already coloured them.
         """
         call = "WebMap.cog()"
-        address = str(url)
-        if not address.lower().startswith(("http://", "https://")):
-            raise ValueError(
-                f"{call} needs an http(s) address; got {address!r}. For a file of your own, use field() with "
-                'tiles=TileRoute("cog", path)'
-            )
         ask = Ask()
         alpha = as_finite(ask("opacity", opacity, RASTER_OPACITY), "opacity", call)
         limits = None if rescale is None else value_range(rescale, call)
         _require_layer_api()
-        from pyramids.dataset import Dataset
-
-        dataset = Dataset.read_file(address)
-        if dataset.epsg != READER_CRS:
-            raise ValueError(
-                f"{call} draws a file in Web Mercator (EPSG:{READER_CRS}) only, because the page does not "
-                f"reproject; {address} is in EPSG:{dataset.epsg}. Open it with pyramids and pass it to field(), whose "
-                'TileRoute("cog", path) writes one the page can read'
-            )
+        dataset = opened_file(str(url), call=call)
         chosen = chosen_bands(dataset, bands, call=call)
         if len(chosen) == 3 and cmap is not None:
             raise ValueError(
@@ -2300,7 +2315,7 @@ with tiles=TileRoute("cog", path)
             "opacity": alpha,
             **ask.record,
             "tiles": "cog",
-            "tiles_url": f"cog://{address}",
+            "tiles_url": f"cog://{url}",
             "tiles_bounds": tuple(
                 float(value) for value in _lonlat_bounds(dataset).as_bbox()
             ),
@@ -2310,15 +2325,10 @@ with tiles=TileRoute("cog", path)
         if len(chosen) == 1:
             style, encodings = self._cog_band(dataset, chosen[0], limits, cmap, units)
         else:
-            style, encodings = {"via": "rgb_composite", "mask_nodata": True}, {}
-            if bands is None and limits is None and names_its_colors(dataset):
-                style.update(limits=None, as_stored=True)
-            else:
-                # Bytes nobody chose are colours already, so they are not stretched.
-                span = limits or ((0.0, 255.0) if bands is None else None)
-                spans = [span] * 3 if span else _composite_limits(dataset, chosen)
-                style.update(limits=_recorded_limits(spans), **packing(dataset, chosen))
-            style["bands"] = chosen
+            # Bytes nobody chose are colours already, so they are not stretched.
+            span = limits or ((0.0, 255.0) if bands is None else None)
+            as_stored = bands is None and limits is None and names_its_colors(dataset)
+            style, encodings = _cog_picture(dataset, chosen, span, as_stored), {}
         props.update(style)
         kind = "raster" if len(chosen) == 1 else "rgb"
         layer_id = self._layer_id(kind, name)

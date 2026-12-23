@@ -5,6 +5,7 @@ so it needs no Python behind it. What the controls offer is read from the data t
 map is built, so new data brings new limits.
 """
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from typing import Any, Self
@@ -108,16 +109,7 @@ class ViewerFilter:
             "label": self.label or self.column,
         }
         if self.kind == "choice":
-            if len(offered) > MOST_CHOICES:
-                raise ValueError(
-                    f"column {self.column!r} has {len(offered)} different values, and a list of boxes to tick stops "
-                    f"being readable after {MOST_CHOICES}. Filter by a column with fewer, or by a range of numbers or "
-                    "dates"
-                )
-            if not offered:
-                raise ValueError(f"column {self.column!r} holds no value to choose")
-            numeric = all(isinstance(value, (int, float)) for value in offered)
-            return {**shared, "choices": sorted(offered, key=None if numeric else str)}
+            return {**shared, "choices": self._choices(offered)}
         numbers = all(
             isinstance(value, (int, float)) and not isinstance(value, bool)
             for value in offered
@@ -127,8 +119,9 @@ class ViewerFilter:
             raise ValueError(
                 f"column {self.column!r} holds neither numbers nor dates, so it has no order to slide along{instead}"
             )
-        finite = [v for v in offered if not numbers or abs(v) != float("inf")]
-        stops = sorted(finite)
+        stops = sorted(offered)
+        if numbers:
+            stops = [value for value in stops if math.isfinite(value)]
         if len(stops) < 2:
             raise ValueError(
                 f"column {self.column!r} holds {len(stops)} different values, and a slider needs two or more"
@@ -137,10 +130,29 @@ class ViewerFilter:
             return {**shared, "stops": stops, "width": self.width}
         if not numbers:
             return {**shared, "stops": _thinned(stops)}
-        low, high = stops[0], stops[-1]
-        whole = all(float(value).is_integer() for value in stops)
-        steps = int(high - low) if whole and high - low <= 200 else 200
-        return {**shared, "low": low, "high": high, "steps": steps}
+        return {**shared, **_span(stops)}
+
+    def _choices(self, offered: list[Any]) -> list[Any]:
+        """Order the values a viewer ticks.
+
+        Args:
+            offered: The column's different values.
+
+        Returns:
+            Numbers in their own order, anything else as text.
+
+        Raises:
+            ValueError: when there are none, or more than :data:`MOST_CHOICES`.
+        """
+        if len(offered) > MOST_CHOICES:
+            raise ValueError(
+                f"column {self.column!r} has {len(offered)} different values, and a list of boxes to tick stops "
+                f"being readable after {MOST_CHOICES}. Filter by a column with fewer, or by a range of numbers or dates"
+            )
+        if not offered:
+            raise ValueError(f"column {self.column!r} holds no value to choose")
+        numeric = all(isinstance(value, (int, float)) for value in offered)
+        return sorted(offered, key=None if numeric else str)
 
 
 def drawn_filters(props: Mapping[str, Any]) -> tuple[ViewerFilter, ...]:
@@ -197,6 +209,21 @@ def _plain(values: Any) -> list[Any]:
         The values.
     """
     return [value.item() if hasattr(value, "item") else value for value in values]
+
+
+def _span(stops: list[Any]) -> dict[str, Any]:
+    """Return the ends of a range of numbers, and how many steps a slider takes between them.
+
+    Args:
+        stops: The sorted numbers.
+
+    Returns:
+        The ends, with a step per whole number when they are whole and near each other, and 200 steps otherwise.
+    """
+    low, high = stops[0], stops[-1]
+    whole = all(float(value).is_integer() for value in stops)
+    steps = int(high - low) if whole and high - low <= 200 else 200
+    return {"low": low, "high": high, "steps": steps}
 
 
 def _thinned(stops: list[Any]) -> list[Any]:

@@ -602,7 +602,7 @@ def label_expression(text: DetailField, *, caller: str) -> Any:
 
     Returns:
         The expression. A feature without a value gets no label, not a bare unit, and neither does one whose value for
-        `kind="number"` is not a number. A number without `digits` is written with three decimal places at most.
+        `kind="number"` is not a number. A number without `digits` keeps the decimals it has.
 
     Raises:
         ValueError: when the text is asked to be a link or a picture.
@@ -936,8 +936,8 @@ class VectorMixin(_MixinBase):
                 figure records.
             column: The property to read the text from. A :class:`~digitalearth.web.decoration.details.DetailField`
                 also says how it reads: `DetailField("pop", kind="number", digits=0, suffix=" inh.")` writes
-                `12,345 inh.`, and `kind="date"` a date without its time. Without `digits` a number has three decimal
-                places at most. The field's own `label` is not written.
+                `12,345 inh.`, and `kind="date"` a date without its time. Without `digits` a number keeps the
+                decimals it has. The field's own `label` is not written.
             text_size: Text size in pixels. Named for the text rather than ``size``, which means the
                 visual size of a marker everywhere else.
             color: Text colour; not passed leaves
