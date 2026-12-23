@@ -33,7 +33,19 @@ __all__ = [
     "polar_north",
     "polar_south",
     "web_mercator",
+    "geostationary",
+    "nearside_perspective",
+    "utm",
+    "stereographic",
+    "albers_equal_area",
+    "lambert_conformal",
+    "sinusoidal",
+    "equal_earth",
+    "true_north_rotation",
 ]
+
+#: Nominal geostationary satellite height above the ellipsoid, metres (≈ the GOES/Meteosat orbit).
+_GEO_HEIGHT_M = 35785831.0
 
 
 # ---------------------------------------------------------------- named projections
@@ -69,6 +81,85 @@ def mollweide(lon: float = 0.0) -> str:
     return f"+proj=moll +lon_0={lon} +datum=WGS84 +units=m +no_defs"
 
 
+def geostationary(
+    lon: float = 0.0, height: float = _GEO_HEIGHT_M, sweep: str = "y"
+) -> str:
+    """Geostationary satellite view — a proj4 string for a sub-point at ``lon``.
+
+    Args:
+        lon: Sub-satellite longitude (the orbital slot), degrees.
+        height: Satellite height above the ellipsoid, metres (defaults to the nominal GEO orbit).
+        sweep: Scan-sweep axis, ``"y"`` (GOES/Meteosat) or ``"x"``.
+    """
+    return (
+        f"+proj=geos +h={height:.0f} +lon_0={lon} +sweep={sweep} "
+        "+datum=WGS84 +units=m +no_defs"
+    )
+
+
+def nearside_perspective(
+    lon: float = 0.0, lat: float = 0.0, height: float = _GEO_HEIGHT_M
+) -> str:
+    """Near-sided perspective ('view from height ``height``') centred on ``(lon, lat)`` — a proj4 string."""
+    return (
+        f"+proj=nsper +h={height:.0f} +lat_0={lat} +lon_0={lon} "
+        "+datum=WGS84 +units=m +no_defs"
+    )
+
+
+def utm(zone: int, south: bool = False) -> int:
+    """Universal Transverse Mercator (WGS84) — the EPSG code for ``zone`` (1–60).
+
+    Args:
+        zone: UTM zone number, 1–60.
+        south: ``True`` for the southern-hemisphere band (327zz), else the northern band (326zz).
+
+    Returns:
+        The EPSG integer code, e.g. ``32631`` for zone 31 north.
+
+    Raises:
+        ValueError: if ``zone`` is not in 1–60.
+    """
+    if not 1 <= int(zone) <= 60:
+        raise ValueError(f"UTM zone must be in 1..60, got {zone!r}")
+    return (32700 if south else 32600) + int(zone)
+
+
+def stereographic(lon: float = 0.0, lat: float = 0.0) -> str:
+    """Stereographic projection centred on ``(lon, lat)`` — a proj4 string."""
+    return f"+proj=stere +lat_0={lat} +lon_0={lon} +datum=WGS84 +units=m +no_defs"
+
+
+def albers_equal_area(
+    lat_1: float = 20.0, lat_2: float = 50.0, lat_0: float = 0.0, lon_0: float = 0.0
+) -> str:
+    """Albers equal-area conic between standard parallels ``lat_1``/``lat_2`` — a proj4 string."""
+    return (
+        f"+proj=aea +lat_1={lat_1} +lat_2={lat_2} +lat_0={lat_0} +lon_0={lon_0} "
+        "+datum=WGS84 +units=m +no_defs"
+    )
+
+
+def lambert_conformal(
+    lat_1: float = 33.0, lat_2: float = 45.0, lat_0: float = 0.0, lon_0: float = 0.0
+) -> str:
+    """Lambert conformal conic between standard parallels ``lat_1``/``lat_2`` — a proj4 string."""
+    return (
+        f"+proj=lcc +lat_1={lat_1} +lat_2={lat_2} +lat_0={lat_0} +lon_0={lon_0} "
+        "+datum=WGS84 +units=m +no_defs"
+    )
+
+
+def sinusoidal(lon: float = 0.0) -> str:
+    """Sinusoidal equal-area world projection centred on ``lon`` — a proj4 string."""
+    return f"+proj=sinu +lon_0={lon} +datum=WGS84 +units=m +no_defs"
+
+
+def equal_earth(lon: float = 0.0) -> str:
+    """Equal Earth equal-area world projection centred on ``lon`` — a proj4 string."""
+    return f"+proj=eqearth +lon_0={lon} +datum=WGS84 +units=m +no_defs"
+
+
 #: Registry of projection-name → factory. ``get(name, **kw)`` resolves a CRS spec.
 PROJECTIONS: dict[str, Callable[..., Any]] = {
     "web_mercator": web_mercator,
@@ -77,6 +168,14 @@ PROJECTIONS: dict[str, Callable[..., Any]] = {
     "orthographic": orthographic,
     "robinson": robinson,
     "mollweide": mollweide,
+    "geostationary": geostationary,
+    "nearside_perspective": nearside_perspective,
+    "utm": utm,
+    "stereographic": stereographic,
+    "albers_equal_area": albers_equal_area,
+    "lambert_conformal": lambert_conformal,
+    "sinusoidal": sinusoidal,
+    "equal_earth": equal_earth,
 }
 
 
@@ -113,6 +212,66 @@ def get(name: str, **kwargs) -> Any:
     if key not in PROJECTIONS:
         raise KeyError(f"unknown projection {name!r}; known: {sorted(PROJECTIONS)}")
     return PROJECTIONS[key](**kwargs)
+
+
+# ---------------------------------------------------------------- grid convergence (true north)
+
+
+def true_north_rotation(
+    crs: Any, cx: float, cy: float, *, step_deg: float = 0.1
+) -> float:
+    """Grid convergence at ``(cx, cy)`` — degrees clockwise from grid-up to **true** north (PAR-F1).
+
+    A north arrow points to grid north (straight up) unless told otherwise, but on most projections grid
+    north and true north diverge away from the central meridian — the *grid convergence*. This computes it at
+    a projected point so a north arrow can be rotated to true north automatically: the point is converted to
+    lon/lat, a short meridian step is taken either side of it (a central difference, so the projection's
+    curvature cancels), both ends are reprojected, and the angle of that north-pointing segment from vertical
+    is the convergence. cleopatra owns no CRS, so this lives here and the value is passed to its north arrow.
+
+    Args:
+        crs: The display CRS the point is in (EPSG int or proj string) — anything pyramids reprojects.
+        cx: The point's x coordinate in ``crs`` (typically the frame centre).
+        cy: The point's y coordinate in ``crs``.
+        step_deg: Half the meridian step, degrees; the default is ample and robust away from the poles.
+
+    Returns:
+        The convergence in degrees clockwise from up, rounded to 0.01°, so a conformal cylindrical CRS whose
+        meridians are exactly vertical (Web Mercator) reads ``0.0`` rather than float noise. ``0.0`` when the
+        point or its reprojection is non-finite (off the projection's domain).
+
+    Examples:
+        - Web Mercator's meridians are vertical, so the convergence is zero everywhere:
+            ```python
+            >>> from digitalearth.static.view.projections import true_north_rotation
+            >>> true_north_rotation(3857, 1.0e6, 6.0e6)
+            0.0
+
+            ```
+        - A Lambert conformal conic off its central meridian has a real, non-zero convergence:
+            ```python
+            >>> from digitalearth.static.view.projections import lambert_conformal, true_north_rotation
+            >>> crs = lambert_conformal(lat_1=33, lat_2=45, lon_0=-100)
+            >>> abs(true_north_rotation(crs, -8.0e5, 5.0e6)) > 1.0
+            True
+
+            ```
+    """
+    lon, lat = reproject_coordinates([cx], [cy], from_crs=crs, to_crs=4326)
+    lon0, lat0 = float(lon[0]), float(lat[0])
+    if not (np.isfinite(lon0) and np.isfinite(lat0)):
+        return 0.0
+    north = min(lat0 + step_deg, 90.0 - 1e-6)
+    south = max(lat0 - step_deg, -90.0 + 1e-6)
+    (nx, sx), (ny, sy) = reproject_coordinates(
+        [lon0, lon0], [north, south], from_crs=4326, to_crs=crs
+    )
+    dx, dy = float(nx) - float(sx), float(ny) - float(sy)
+    if not (np.isfinite(dx) and np.isfinite(dy)):
+        return 0.0
+    # A degenerate zero-length segment needs no special case: numpy.arctan2(0.0, 0.0) is 0.0, which rounds to
+    # the same 0.0 this returns — so there is no float-equality guard to trip over (SonarCloud S1244).
+    return round(float(np.degrees(np.arctan2(dx, dy))), 2) + 0.0
 
 
 # ---------------------------------------------------------------- geometry helpers

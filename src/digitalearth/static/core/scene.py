@@ -44,6 +44,7 @@ from cleopatra.styling.watermark import WatermarkMixin
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
+from digitalearth.base.captions import format_metadata
 from digitalearth.base.custom import custom_kind, is_custom
 from digitalearth.base.registry import (
     KIND_BANDS,
@@ -52,7 +53,9 @@ from digitalearth.base.registry import (
     kind_info,
     object_namespace,
 )
+from digitalearth.base.sources import Source, get_source
 from digitalearth.base.spec import (
+    DEFAULT_BAND,
     DataRef,
     Encoding,
     FigureSpec,
@@ -2578,6 +2581,62 @@ class Scene(WatermarkMixin):
         self.ax.set_title("" if recorded is None else recorded, **kwargs)
         self._title = recorded
         return self
+
+    def title_from(
+        self,
+        data: Any,
+        template: str,
+        *,
+        band: int = DEFAULT_BAND,
+        style_units: str | None = None,
+        **kwargs: Any,
+    ) -> Self:
+        """Set the panel title from a metadata template, filled against ``data``'s own metadata.
+
+        The earthkit ``LayerFormatter`` ergonomics for this tier: instead of hand-writing a heading, give a
+        ``str.format``-style template over a field's metadata — ``"{long_name} at {valid_time} [{units}]"`` —
+        and the data's own ``variable`` / ``standard_name`` / ``long_name`` / ``units`` / time keys fill it.
+        ``{name}`` is the most human name (long_name → standard_name → variable, else ``value``) and ``{units}``
+        the prettified units; any other ``{key}`` is read from the metadata, a missing one becoming ``""`` so a
+        template degrades cleanly on data that lacks a field. The **resolved** string is what is drawn and
+        recorded (via :meth:`set_title`), so it round-trips like any other title — the template itself does not
+        travel.
+
+        Args:
+            data: The field whose metadata fills the template — the same object passed to a data builder (a
+                pyramids ``Dataset`` / ``NetCDF`` / ``FeatureCollection`` or numpy array), or a ready
+                :class:`~digitalearth.base.sources.Source`.
+            template: A ``str.format`` template over the metadata keys, plus ``{name}`` and ``{units}``.
+            band: 1-based band to read for a multi-band raster/collection input (ignored for a ``Source``).
+            style_units: Units to use for ``{units}`` only when ``data`` names none itself.
+            **kwargs: Forwarded to :meth:`set_title` (and on to ``Axes.set_title``: ``loc``, ``fontsize``, …).
+
+        Returns:
+            This map, so figure decoration reads as one expression.
+
+        Examples:
+            - A template is filled from a field's metadata and drawn as the title:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import DimensionInfo, Source
+                >>> from digitalearth.static import Map
+                >>> src = Source(
+                ...     DimensionInfo(np.zeros((2, 2)), "z"),
+                ...     DimensionInfo(np.array([0.0, 1.0]), "x"),
+                ...     DimensionInfo(np.array([0.0, 1.0]), "y"),
+                ...     metadata={"long_name": "2 m temperature"},
+                ...     units="K",
+                ... )
+                >>> Map(globe=False).title_from(src, "{name} [{units}]").ax.get_title()
+                '2 m temperature [K]'
+
+                ```
+        """
+        source = data if isinstance(data, Source) else get_source(data, band=band)
+        heading = format_metadata(source, template, style_units=style_units)
+        return self.set_title(heading, **kwargs)
 
     def on_pick(self, callback: Callable[[Pick], Any]) -> Self:
         """Call `callback` with a :class:`Pick` whenever a layer on this figure is clicked (ST-25).

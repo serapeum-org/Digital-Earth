@@ -294,6 +294,7 @@ _LAZY_MODULES = {
     ),
     "digitalearth.static.view": ("projections",),
     "digitalearth.static.charts.charts": (
+        "axis_scale",
         "band",
         "bar",
         "bar_by",
@@ -355,6 +356,7 @@ if TYPE_CHECKING:
         shared_colorbars,
     )
     from digitalearth.static.charts.charts import (
+        axis_scale,
         band,
         bar,
         bar_by,
@@ -411,6 +413,7 @@ __all__ = [
     "pie",
     "band",
     "twin",
+    "axis_scale",
     "table",
     "envelope",
     "quantile_band",

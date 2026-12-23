@@ -42,6 +42,88 @@ class TestRegistry:
         assert "+lon_0=20" in spec
 
 
+class TestNewNamedProjections:
+    """Tests for PAR-E1 — the added named projection constructors."""
+
+    def test_geostationary(self):
+        """geostationary builds a geos proj4 string with the satellite height and sub-point longitude."""
+        spec = projections.get("geostationary", lon=-75)
+        assert "+proj=geos" in spec
+        assert "+lon_0=-75" in spec
+        assert "+h=" in spec
+
+    def test_nearside_perspective(self):
+        """nearside_perspective builds an nsper proj4 string centred on the viewpoint."""
+        spec = projections.get("nearside_perspective", lon=5, lat=40, height=2000000)
+        assert "+proj=nsper" in spec
+        assert "+lat_0=40" in spec
+        assert "+lon_0=5" in spec
+        assert "+h=2000000" in spec
+
+    def test_utm_north_epsg(self):
+        """A northern UTM zone resolves to its WGS84 EPSG code (326zz)."""
+        assert projections.get("utm", zone=31) == 32631
+        assert projections.utm(zone=1) == 32601
+
+    def test_utm_south_epsg(self):
+        """A southern UTM zone resolves to the 327zz band."""
+        assert projections.get("utm", zone=31, south=True) == 32731
+
+    def test_utm_rejects_bad_zone(self):
+        """A zone outside 1..60 is rejected before building a bogus code."""
+        with pytest.raises(ValueError, match="UTM zone"):
+            projections.utm(zone=0)
+
+    def test_stereographic(self):
+        """stereographic builds a stere proj4 string centred on (lon, lat)."""
+        spec = projections.get("stereographic", lon=10, lat=-70)
+        assert "+proj=stere" in spec
+        assert "+lat_0=-70" in spec
+        assert "+lon_0=10" in spec
+
+    def test_albers_equal_area(self):
+        """albers_equal_area carries both standard parallels and the origin."""
+        spec = projections.get("albers_equal_area", lat_1=29.5, lat_2=45.5, lon_0=-96)
+        assert "+proj=aea" in spec
+        assert "+lat_1=29.5" in spec
+        assert "+lat_2=45.5" in spec
+        assert "+lon_0=-96" in spec
+
+    def test_lambert_conformal(self):
+        """lambert_conformal carries both standard parallels."""
+        spec = projections.get("lambert_conformal", lat_1=33, lat_2=45, lon_0=-100)
+        assert "+proj=lcc" in spec
+        assert "+lat_1=33" in spec
+        assert "+lat_2=45" in spec
+
+    def test_sinusoidal(self):
+        """sinusoidal builds an equal-area sinu proj4 string centred on lon."""
+        spec = projections.get("sinusoidal", lon=15)
+        assert "+proj=sinu" in spec
+        assert "+lon_0=15" in spec
+
+    def test_equal_earth(self):
+        """equal_earth builds an eqearth proj4 string centred on lon."""
+        spec = projections.get("equal_earth", lon=-20)
+        assert "+proj=eqearth" in spec
+        assert "+lon_0=-20" in spec
+
+    def test_all_new_names_registered(self):
+        """Every new constructor is reachable through the registry and exported."""
+        for name in (
+            "geostationary",
+            "nearside_perspective",
+            "utm",
+            "stereographic",
+            "albers_equal_area",
+            "lambert_conformal",
+            "sinusoidal",
+            "equal_earth",
+        ):
+            assert name in projections.PROJECTIONS, name
+            assert name in projections.__all__, name
+
+
 class TestConvexHull:
     """Tests for the pure-numpy convex-hull helper (degenerate small-point cases)."""
 

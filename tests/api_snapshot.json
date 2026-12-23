@@ -702,6 +702,7 @@
     "Source",
     "TexturedGlobe",
     "TimeSeries",
+    "axis_scale",
     "band",
     "bar",
     "bar_by",

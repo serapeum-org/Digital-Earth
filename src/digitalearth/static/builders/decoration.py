@@ -69,9 +69,12 @@ from digitalearth.base.basemaps import (
     PRESET_KEYWORDS,
     KeyedTileSource,
     get_keyed_basemap,
+    get_wms_service,
     is_keyed_basemap,
+    is_wms_service,
 )
 from digitalearth.base.domains import resolve_domain
+from digitalearth.base.geocode import DEFAULT_USER_AGENT, geocode_bbox
 from digitalearth.base.registry import furniture_info
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
 from digitalearth.base.spec._serial import crs_to_json
@@ -481,6 +484,35 @@ def _keyed_tile_provider(keyed: "KeyedTileSource", api_key: str | None) -> Any:
 #: cleopatra's OGC provider classes, under the ``"ogc"`` tag a figure records each one by. The tag is what
 #: a figure carries, so it is spelled here and not derived from the class name, which is free to change.
 _OGC_PROVIDERS: dict[str, type] = {"wms": WMSProvider, "wmts": WMTSProvider}
+
+
+def _wms_provider_from_catalog(name: str) -> WMSProvider:
+    """Build a cleopatra :class:`WMSProvider` from a curated WMS service name (PAR-H2).
+
+    The static tier's half of the engine-neutral catalog in :mod:`digitalearth.base.basemaps`: ``base`` holds
+    the service spec as plain data (endpoint, layer, version) and this turns one into the renderer's provider
+    object, which :meth:`DecorationMixin.basemap` then draws through its existing OGC path (so the layer
+    round-trips field by field like any other WMS basemap).
+
+    Args:
+        name: A catalog key such as ``"ESA.WorldCover"`` (case-insensitive).
+
+    Returns:
+        A :class:`WMSProvider` configured for the named service.
+
+    Examples:
+        - A service name resolves to a provider carrying its endpoint and layer:
+            ```python
+            >>> from digitalearth.static.builders.decoration import _wms_provider_from_catalog
+            >>> provider = _wms_provider_from_catalog("GEBCO")
+            >>> provider.layers
+            'GEBCO_LATEST'
+
+            ```
+    """
+    spec = get_wms_service(name)
+    return WMSProvider(spec["url"], spec["layers"], version=spec["version"])
+
 
 #: The OGC provider field a figure never records. ``extra_params`` is documented as where a service's token
 #: goes, so it is held beside the layer with the object itself — the same rule that keeps an ``xyzservices``
@@ -3803,7 +3835,10 @@ class DecorationMixin(_MixinBase):
             provider: A cleopatra/``xyzservices`` provider name, an ``xyzservices.TileProvider``, a
                 ``cleopatra.basemap.ogc`` ``WMSProvider``/``WMTSProvider``, one of the cross-tier names
                 (``"Esri.WorldGrayCanvas"``/``"CartoLight"``/``"CartoDark"``/``"CartoVoyager"``/``"OSM"``), a
-                keyed preset name such as ``"Planet.NICFI"``, or ``None`` for
+                keyed preset name such as ``"Planet.NICFI"``, a curated **WMS science-catalog** name
+                (:data:`~digitalearth.base.basemaps.WMS_CATALOG`: ``"NASA.GIBS.BlueMarble"``,
+                ``"ESA.WorldCover"``, ``"GEBCO"``, ``"S2Cloudless"``) resolved to a configured ``WMSProvider``,
+                or ``None`` for
                 :data:`~digitalearth.base.basemaps.DEFAULT_BASEMAP_PROVIDER`. An OGC provider is recorded in
                 the figure field by field, minus its ``extra_params``, so a figure read back through
                 ``Map.from_figure`` or ``to_backend(spec, "matplotlib")`` asks the same service —
@@ -3897,6 +3932,10 @@ class DecorationMixin(_MixinBase):
                 f"basemap() takes preset keywords in preset={{...}}, not loose; move {loose} into it — "
                 f"basemap({provider!r}, preset={{{loose[0]!r}: ...}})"
             )
+        if is_wms_service(provider):
+            # A curated WMS science-catalog name (PAR-H2) becomes a configured WMSProvider, which then flows
+            # through the ordinary OGC path below and is recorded field by field like any other WMS basemap.
+            provider = _wms_provider_from_catalog(provider)
         if not is_keyed_basemap(provider):
             if preset:
                 raise ValueError(
@@ -3912,6 +3951,90 @@ class DecorationMixin(_MixinBase):
         return self._describe_basemap(
             provider, preset, api_key, kwargs, name=name, visible=visible
         )
+
+    def locate(
+        self,
+        place: str,
+        *,
+        margin: float = 0.05,
+        basemap: Any = None,
+        user_agent: str = DEFAULT_USER_AGENT,
+        **basemap_kwargs: Any,
+    ) -> Self:
+        """Frame the map on a named place (and optionally tile it) by geocoding the name (PAR-H1).
+
+        The contextily ``Place`` convenience for this tier: give a place name and the map is framed on its
+        bounding box — looked up through :func:`~digitalearth.base.geocode.geocode_bbox` (the optional
+        ``[geocode]`` extra, geopy → Nominatim) — reprojected into the display CRS. Pass ``basemap=`` to add a
+        tile basemap over it in the same call. The place name itself does not travel; the resolved frame
+        (via :meth:`~digitalearth.static.builders.projection.ProjectionMixin.set_bounds`) and any basemap layer
+        round-trip exactly as if they had been set by hand.
+
+        Args:
+            place: A place name or address, e.g. ``"Paris, France"`` or ``"Lake Victoria"``.
+            margin: Fraction of the box width/height to pad the frame by on each side, so the place is not
+                flush against the edge. Default ``0.05``; ``0`` frames the box exactly.
+            basemap: ``None`` (default) frames only; ``True`` adds the default basemap; a provider value
+                (a name, an ``xyzservices`` provider, a WMS catalog name) adds that basemap — forwarded to
+                :meth:`basemap`.
+            user_agent: The identifier sent to the geocoding service (Nominatim's policy asks for a real one).
+            **basemap_kwargs: Forwarded to :meth:`basemap` when a basemap is added.
+
+        Returns:
+            This map, so the call chains.
+
+        Raises:
+            ImportError: when the ``[geocode]`` extra (geopy) is not installed.
+            ValueError: when the service finds no place for ``place``.
+
+        Examples:
+            - Framing a place needs the network and the geocode extra, so the call is only sketched:
+                ```python
+                >>> from digitalearth import Map                                  # doctest: +SKIP
+                >>> Map(crs=3857).locate("Paris, France", basemap=True)           # doctest: +SKIP
+
+                ```
+        """
+        west, south, east, north = geocode_bbox(place, user_agent=user_agent)
+        if margin:
+            pad_x, pad_y = (east - west) * margin, (north - south) * margin
+            west, south, east, north = (
+                west - pad_x,
+                south - pad_y,
+                east + pad_x,
+                north + pad_y,
+            )
+        self.set_bounds(self._bbox_to_display_crs(west, south, east, north))
+        if basemap is not None and basemap is not False:
+            provider = None if basemap is True else basemap
+            self.basemap(provider, **basemap_kwargs)
+        return self
+
+    def _bbox_to_display_crs(
+        self, west: float, south: float, east: float, north: float
+    ) -> list[float]:
+        """Reproject a lon/lat bounding box into this map's display CRS, as ``[west, south, east, north]``.
+
+        The four corners are reprojected (not just two), so a box stays a box under a projection that curves
+        the edges; the display-CRS frame is their axis-aligned bounds. A geographic display CRS is the identity
+        case and the numbers come back unchanged.
+
+        Args:
+            west: Western longitude, degrees.
+            south: Southern latitude, degrees.
+            east: Eastern longitude, degrees.
+            north: Northern latitude, degrees.
+
+        Returns:
+            ``[west, south, east, north]`` in the display CRS, ready for
+            :meth:`~digitalearth.static.builders.projection.ProjectionMixin.set_bounds`.
+        """
+        lons = [west, east, east, west]
+        lats = [south, south, north, north]
+        xs, ys = reproject_coordinates(lons, lats, from_crs=4326, to_crs=self.crs)
+        xs = [float(value) for value in xs]
+        ys = [float(value) for value in ys]
+        return [min(xs), min(ys), max(xs), max(ys)]
 
     def scale_bar(
         self, length: float, *, anchor: str | None = None, **spec: Any
@@ -3975,18 +4098,23 @@ class DecorationMixin(_MixinBase):
         return self
 
     def north_arrow(
-        self, rotation: float = 0.0, *, anchor: str | None = None, **spec: Any
+        self, rotation: float | None = None, *, anchor: str | None = None, **spec: Any
     ) -> Self:
         """Draw a north arrow, recorded as panel furniture so it survives a figure round trip.
 
         A thin wrapper over cleopatra's ``add_north_arrow``. ``rotation`` is the grid convergence in degrees
-        (clockwise from up) — cleopatra owns no CRS and never derives it, so a map whose north is not up passes
-        the convergence here. Like :meth:`scale_bar` the arrow is **frame furniture**: reached through
+        (clockwise from up) — cleopatra owns no CRS and never derives it, so a map whose north is not up needs
+        the convergence. ``rotation=None`` (the default) computes it automatically as the **true-north**
+        convergence of the display CRS at the frame centre (PAR-F1), via
+        :func:`~digitalearth.static.view.projections.true_north_rotation`; pass an explicit ``rotation`` to
+        override it (``0`` keeps the arrow straight up). The resolved number is what travels, so a stored
+        figure redraws the same arrow. Like :meth:`scale_bar` the arrow is **frame furniture**: reached through
         :meth:`~digitalearth.static.core.scene.Scene.furniture_artist`, recorded on the panel, and best drawn
         after the data layers.
 
         Args:
-            rotation: Degrees clockwise from up to rotate the arrow. Defaults to ``0``.
+            rotation: Degrees clockwise from up to rotate the arrow. ``None`` (default) auto-computes the
+                true-north convergence from the display CRS at the frame centre; a number overrides it.
             anchor: The corner the arrow sits in, one of
                 :data:`~digitalearth.base.registry.FURNITURE_ANCHORS`. It both records the corner on the panel
                 **and** positions the drawn arrow: when given without a ``location`` in ``**spec`` it derives
@@ -4022,6 +4150,8 @@ class DecorationMixin(_MixinBase):
 
                 ```
         """
+        if rotation is None:
+            rotation = self._auto_true_north()
         spec, resolved_anchor = _furniture_placement("north_arrow", anchor, spec)
         item = Furniture(
             "north_arrow",
@@ -4030,6 +4160,22 @@ class DecorationMixin(_MixinBase):
         )
         self._record_furniture(item, draw_furniture(self.ax, item))
         return self
+
+    def _auto_true_north(self) -> float:
+        """The display CRS's grid convergence at the frame centre, degrees clockwise from up (PAR-F1).
+
+        Reads the current axes extent for the frame centre and asks
+        :func:`~digitalearth.static.view.projections.true_north_rotation` for the convergence there. Returns
+        ``0.0`` when there is no display CRS to convey a convergence (``self.crs is None``) or the centre is
+        off the projection's domain — a straight-up arrow, the old default.
+        """
+        if self.crs is None:
+            return 0.0
+        x0, x1 = self.ax.get_xlim()
+        y0, y1 = self.ax.get_ylim()
+        return float(
+            projections.true_north_rotation(self.crs, (x0 + x1) / 2.0, (y0 + y1) / 2.0)
+        )
 
     def _describe_basemap(
         self,
