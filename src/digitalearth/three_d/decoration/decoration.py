@@ -1346,12 +1346,10 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
 
     placement = scene.renderer.placement_for(layer)
     globe = isinstance(placement, SpherePlacement)
-    box: tuple[float, float, float, float] | None
     if globe and bbox is None:
-        box, crs = _WHOLE_GLOBE, 4326
+        bbox, crs = _WHOLE_GLOBE, 4326
         lon_step, lat_step = lon_step or 30.0, lat_step or 30.0
-    else:
-        box = _graticule_box(scene, bbox, crs)
+    box = _graticule_box(scene, bbox, crs)
     if box is None:
         scene._skip_empty(
             layer.kind,
