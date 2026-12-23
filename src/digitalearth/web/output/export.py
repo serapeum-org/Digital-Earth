@@ -27,6 +27,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.animation import DEFAULT_FPS
+from digitalearth.web.client.page import PageWriter
 from digitalearth.web.core.base import DEFAULT_TITLE
 
 # `DEFAULT_FPS` is imported above rather than declared here: the rate every tier's animation entry point
@@ -337,13 +338,7 @@ class ExportMixin(_MixinBase):
         # to_html has no page location on disk, so it assumes the page opens from the working directory and
         # expresses a tiled reference relative to it — never an absolute machine path (#628, review M1).
         widget = self._build_map_widget(base_dir=".")
-        # An animated map goes through the tier's own runtime (which hosts the animation clock); a plain map
-        # keeps py-maplibregl's own to_html so the non-animated path is unchanged.
-        spec = self._animation_spec()
-        if spec is not None:
-            html = self._animated_html(widget, spec, title=title)
-        else:
-            html = widget.to_html(title=title, **kwargs)
+        html = self._page_writer(widget).html(title=title, **kwargs)
         return self._inline_offline_assets(html) if offline else html
 
     @staticmethod
@@ -412,6 +407,7 @@ class ExportMixin(_MixinBase):
             if trips
             else []
         )
+        tooltip = self._deck_tooltips(layers)
         rate = _playback_fps(trips, fps)
         ranges = {t["layerId"]: _trip_time_range(layers, t["layerId"]) for t in trips}
         frames = max(1, int(round(seconds * rate)))
@@ -423,7 +419,7 @@ class ExportMixin(_MixinBase):
                 _advance_trips_frame(layers, trips, ranges, i, rate)
                 # Update the overlay render() added: add_deck_layers would stack another one every frame. Each
                 # frame is its own copy, because a widget not displayed yet queues the object, not its values.
-                widget.set_deck_layers([dict(layer) for layer in layers])
+                widget.set_deck_layers([dict(layer) for layer in layers], tooltip)
             for options in camera_calls.get(i, []):
                 widget.add_call("easeTo", options)
             time.sleep(1.0 / rate)
@@ -498,7 +494,8 @@ class ExportMixin(_MixinBase):
         widget = kwargs.pop("widget", None)
         kind = kwargs.pop("kind", "PNG")
         _ = kwargs
-        html = (widget or self._build_map_widget(with_controls=False)).to_html(
+        # No animation: a picture is one frame of it.
+        html = PageWriter(widget or self._build_map_widget(with_controls=False)).html(
             title=title
         )
         with tempfile.TemporaryDirectory() as tmp:

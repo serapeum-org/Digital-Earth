@@ -48,9 +48,10 @@ from digitalearth.base.spec import Encoding, FigureSpec, LayerSpec, Symbology
 from digitalearth.base.spec._serial import thawed_value
 from digitalearth.base.spec.style import asked_constants
 from digitalearth.web.capabilities import CAPABILITIES
+from digitalearth.web.render.images import MapImage
 
 #: A drawing the widget takes as a MapLibre style layer: ``add_source``, then ``add_layer``. Every kind but
-#: the three below, which MapLibre does not draw as style layers at all.
+#: those below, which MapLibre does not draw as style layers at all.
 STYLE_ROUTE = "style"
 
 #: A drawing the widget takes by turning terrain on: the DEM source, then ``set_terrain``. MapLibre reads
@@ -67,6 +68,14 @@ TERRAIN_ROUTE = "terrain"
 #: every style layer whatever the description said, and a `move_layer` across the two changed nothing on the
 #: page (review H6).
 DECK_ROUTE = "deck"
+
+#: A drawing that is a caller's own `apply(widget)` function, handed to `WebMap.add_layer`. It is run on the
+#: widget and wires its own sources and layers; the function itself never reaches the page.
+CALL_ROUTE = "call"
+
+
+class LayerSkippedError(Exception):
+    """A layer a change was made for was skipped, because nothing of its data can be placed."""
 
 
 @dataclass(frozen=True)
@@ -87,8 +96,11 @@ class DrawnLayer:
             addresses.
         extra_layers: Further layers drawn from the same source and owned by the same description, such as
             a graticule's degree labels. They follow `layer` and are removed with it.
+        images: Pixels the layers refer to by name — an arrowhead, a pattern's tile. The page is given them before
+            the layers.
         route: How the widget takes this drawing. :data:`STYLE_ROUTE` — the default, and what every MapLibre
-            style layer answers with — means ``add_source`` then ``add_layer``. The other two are the kinds
+            style layer answers with — means `add_source` then `add_layer`. :data:`CALL_ROUTE`'s `layer` is a
+            caller's function, which is run on the widget. The other two are the kinds
             MapLibre does not draw as style layers at all: :data:`TERRAIN_ROUTE` adds the DEM source and
             turns terrain on with ``set_terrain``, and :data:`DECK_ROUTE`'s `layer` is a deck.gl JSON layer
             that the page composes into its one deck overlay — interleaved, and carrying the style layer it
@@ -123,6 +135,7 @@ class DrawnLayer:
     layer: Any
     extra_layers: tuple[Any, ...] = field(default=())
     route: str = STYLE_ROUTE
+    images: tuple[MapImage, ...] = field(default=())
 
 
 #: The layer kinds this tier draws **from its description**. Names only, so what is drawable can be asked —
@@ -166,6 +179,9 @@ DRAWN_KINDS: tuple[str, ...] = (
     "deck_polygons",
     "deck_arc",
     "deck_hexbin",
+    "deck_grid",
+    "deck_cells",
+    "deck_columns",
     "deck_trips",
     "extrusion",
     # Semantic 3-D city-model surfaces as a deck.gl SimpleMeshLayer built from the mesh its builder recorded
@@ -250,6 +266,7 @@ DERIVED_SUFFIXES: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
         "graticule": ("-label",),
         "clusters": ("-count", "-unclustered"),
+        "lines": ("-arrows",),
     }
 )
 
@@ -492,6 +509,29 @@ def _show(drawn: DrawnLayer, visible: bool) -> None:
             layer.layout = {**(layer.layout or {}), "visibility": value}
 
 
+def zoom_limits(drawn: DrawnLayer, zooms: Any) -> list[tuple[str, float, float]]:
+    """Return the zoom levels every MapLibre layer of one drawing is shown between.
+
+    They are for the page to set, and are not written into the layers: a layer a caller handed to `add_layer` is theirs,
+    and py-maplibregl's own holds whole levels only.
+
+    Args:
+        drawn: What a drawer produced — its own layer and the extra layers the same description owns.
+        zooms: `(lowest, highest)`, either of them `None` to leave that end as the layer has it.
+
+    Returns:
+        `(layer id, lowest, highest)` for each layer.
+    """
+    lowest, highest = zooms
+    limits = []
+    for layer in (drawn.layer, *drawn.extra_layers):
+        spec = layer if isinstance(layer, dict) else layer.to_dict()
+        low = spec.get("minzoom", 0) if lowest is None else lowest
+        high = spec.get("maxzoom", 24) if highest is None else highest
+        limits.append((spec["id"], low, high))
+    return limits
+
+
 def _layout_of(layer: Any) -> Mapping[str, Any]:
     """Return the MapLibre `layout` one drawn layer carries, in whichever shape it was built.
 
@@ -663,7 +703,7 @@ def drawer_for(kind: str) -> Any:
         )
     # Imported here rather than at module level: every builder module imports the map, so a module-level
     # import would close a cycle, and a map that draws nothing should not pay for loading all of them.
-    from digitalearth.web.builders import bigdata, mesh, raster, threed, vector
+    from digitalearth.web.builders import bigdata, cells, mesh, raster, threed, vector
     from digitalearth.web.decoration import decoration
 
     drawers = {
@@ -700,6 +740,9 @@ def drawer_for(kind: str) -> Any:
         # array their builder's template addresses with `@@=` accessors (not GeoJSON like the pair above).
         "deck_arc": bigdata.draw_deck_arc,
         "deck_hexbin": bigdata.draw_deck_aggregate,
+        "deck_grid": bigdata.draw_deck_aggregate,
+        "deck_cells": cells.draw_deck_cells,
+        "deck_columns": cells.draw_deck_columns,
         # Time-stamped trajectories as a deck.gl TripsLayer, rebuilt from a row array (one path + timestamps per
         # line) the builder's template addresses with `@@=` accessors — animated by the page's currentTime clock.
         "deck_trips": bigdata.draw_deck_trips,
@@ -979,7 +1022,9 @@ class Renderer:
             return None
         return figure.sources[layer.source_id].open()
 
-    def apply(self, before: FigureSpec, after: FigureSpec) -> None:
+    def apply(
+        self, before: FigureSpec, after: FigureSpec, *, must_draw: str | None = None
+    ) -> None:
         """Bring what the page is built from one figure to another, or leave it as it was.
 
         **It reaches the queue, since order 23.** The widget is built by replaying `WebMap._queued`, and only
@@ -1003,8 +1048,11 @@ class Renderer:
         Args:
             before: The figure the record currently holds.
             after: The figure it should hold.
+            must_draw: A layer the change is for. Its drawer may skip data it cannot place, with a warning; the
+                record then goes back to what it was, instead of losing the layer.
 
         Raises:
+            LayerSkippedError: when `must_draw` was skipped. The record is rolled back first, as for the others.
             KeyError: when a layer names a kind this tier does not draw. The record is rolled back first, as
                 it is for the two below.
             ValueError: when a layer's description does not carry what its drawer needs.
@@ -1025,6 +1073,8 @@ class Renderer:
         bands = self._band_counts()
         try:
             self._reconcile(before, after)
+            if must_draw is not None and must_draw not in self._drawn:
+                raise LayerSkippedError(must_draw)
             # Inside the `try`, so the queue's restore below is a live path rather than a comment about one:
             # the arrangement writes the list and the three counts in two steps, and anything that stops it
             # between them would leave a count addressing a slot the list no longer has.

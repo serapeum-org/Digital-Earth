@@ -76,6 +76,9 @@ from digitalearth.base.spec.layer import (
 )
 from digitalearth.base.symbology import sample_cmap
 from digitalearth.web.capabilities import CAPABILITIES
+from digitalearth.web.client.page import PageWriter
+from digitalearth.web.client.widget import map_widget_class
+from digitalearth.web.interaction.events import MapEvents
 
 #: The document title an exported page gets when the caller names none. Shared by every export entry
 #: point, so a page, a PNG snapshot and an animation frame are titled alike.
@@ -225,14 +228,15 @@ def _patch_maplibre_html_encoding() -> None:
 
 
 def _require_maplibre() -> tuple:
-    """Import and return ``(MapOptions, MapWidget)``, raising an actionable error when absent.
+    """Import and return `(MapOptions, <the widget class>)`, raising an actionable error when absent.
 
     The single lazy-import choke point every engine-touching method calls first, so that
     ``import digitalearth.web`` itself never needs the optional ``web`` extra. Also silences ``maplibre``'s
     optional-``shiny`` warning and applies the UTF-8 HTML shim (:func:`_patch_maplibre_html_encoding`).
 
     Returns:
-        tuple: ``(maplibre.MapOptions, maplibre.ipywidget.MapWidget)``.
+        tuple: `(maplibre.MapOptions, LiveMap)` — the widget is the tier's own subclass of py-maplibregl's
+            (:func:`~digitalearth.web.client.widget.map_widget_class`).
 
     Raises:
         ImportError: when the ``web`` extra is not installed, with the install command in the message.
@@ -243,11 +247,12 @@ def _require_maplibre() -> tuple:
         # maplibre logs a warning at import when the optional `shiny` binding is absent; quiet it.
         logging.getLogger("maplibre").setLevel(logging.ERROR)
         from maplibre import MapOptions
-        from maplibre.ipywidget import MapWidget
+
+        widget_class = map_widget_class()
     except ImportError as err:
         raise ImportError(_INSTALL_HINT) from err
     _patch_maplibre_html_encoding()
-    return MapOptions, MapWidget
+    return MapOptions, widget_class
 
 
 def _is_missing(value: Any) -> bool:
@@ -537,7 +542,7 @@ def draw_custom(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
             answer every other unplaceable layer on this tier gets, so one ``except`` clause covers them.
     """
     from digitalearth.base.custom import MissingObject, held_object
-    from digitalearth.web.render.renderer import DrawnLayer
+    from digitalearth.web.render.renderer import CALL_ROUTE, STYLE_ROUTE, DrawnLayer
 
     try:
         obj = held_object(
@@ -558,7 +563,8 @@ def draw_custom(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
         # name in every mode (#320).
         web_map._skipped(layer.id, str(error))
         return None
-    return DrawnLayer(source_id=None, source_spec=None, layer=obj)
+    route = CALL_ROUTE if callable(obj) else STYLE_ROUTE
+    return DrawnLayer(source_id=None, source_spec=None, layer=obj, route=route)
 
 
 def _new_renderer(web_map: Any) -> Any:
@@ -657,6 +663,15 @@ def as_finite(value: Any, argument: str, caller: str) -> float:
     return number
 
 
+#: The kinds drawn from the cells of a raster, which a table cannot stand in for.
+_RASTER_KINDS = frozenset({"raster", "rgb"})
+
+#: The kinds whose builders take points only.
+_POINT_KINDS = frozenset(
+    {"heatmap", "clusters", "deck_hexbin", "deck_grid", "deck_columns"}
+)
+
+
 def placed_features(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Return a vector drawer's source placed in the display CRS, ready to serve as GeoJSON.
 
@@ -684,7 +699,11 @@ def placed_features(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     """
     if web_map is None:
         return data
-    return web_map._display_gdf(data, method=layer.kind)
+    frame = web_map._display_gdf(data, method=layer.kind)
+    # A popup or tooltip that formats a value reads the text from the feature, so it is served with it.
+    from digitalearth.web.decoration.details import with_shown_values
+
+    return with_shown_values(frame, layer)
 
 
 def _resolve_style(style: Any) -> Any:
@@ -929,6 +948,11 @@ class WebMapBase:
         #: This map's prefix in the process-global object registry. Every map restarts its layer numbering,
         #: so without one two maps in a session both wrote `circle-2` and the second won (review H2).
         self._objects_ns: str = object_namespace()
+        #: How many times `set_data` has replaced a source. It names each in-memory replacement, because a figure tells
+        #: two sources apart by their references alone.
+        self._data_revision = 0
+        #: The layer `set_data` is drawing from new data, while it does.
+        self._replacing: str | None = None
         #: The controls the map draws, as furniture on its panel (#292).
         self._furniture: list[Furniture] = []
         #: The panel's title, as `set_title()` set it.
@@ -964,6 +988,9 @@ class WebMapBase:
         #: repr — kept so :meth:`~digitalearth.web.decoration.decoration.DecorationMixin.drawn_features` can read what the
         #: user drew on it. ``None`` until the map is first rendered; :meth:`save` builds its own and leaves this.
         self._widget: Any = None
+        #: Who is told when the viewer clicks or moves the map. Held here and not on a widget, because every
+        #: `render` draws on a new one.
+        self._events = MapEvents()
 
     @staticmethod
     def _validate_display_crs(crs: Any) -> int:
@@ -1446,7 +1473,13 @@ class WebMapBase:
             },
         )
 
-    def _change(self, figure: FigureSpec) -> None:
+    def _change(
+        self,
+        figure: FigureSpec,
+        *,
+        before: FigureSpec | None = None,
+        must_draw: str | None = None,
+    ) -> None:
         """Move the map to another figure: reconcile what is drawn, then install the description.
 
         The one path every layer-management method goes through, and the 3-D scene's `_change` in this tier's
@@ -1460,14 +1493,20 @@ class WebMapBase:
         Args:
             figure: The figure the map should draw. Its panel is ignored — :meth:`_figure_with` derives one
                 from the tree — so a caller may hand in a tree wrapped by either.
+            before: The figure to compare with, which decides the layers that are drawn again. `None` reads the one
+                drawn now off the map, which is right unless the caller has already changed what a source id refers to,
+                or wants a layer drawn again whose description is the same.
+            must_draw: A layer the change is for, which may not be skipped.
 
         Raises:
+            LayerSkippedError: when `must_draw` was skipped, because nothing of its data can be placed.
             KeyError: when a layer names a kind this tier does not draw.
             ValueError: when a layer's description does not carry what its drawer needs.
             OffLimbError: when the map is `strict` and a layer cannot be placed.
         """
         candidate = self._figure_with(figure.layers)
-        self._renderer.apply(self.figure_spec, candidate)
+        drawn = self.figure_spec if before is None else before
+        self._renderer.apply(drawn, candidate, must_draw=must_draw)
         self._layer_tree = candidate.layers
         # The reference goes out of this map's figure and the object stays registered: a `figure_spec`
         # captured before the change still names it, and `close()` is where a map lets its data go — which is
@@ -1478,9 +1517,9 @@ class WebMapBase:
         # change it: `set_visible` hides the layer a key describes, `move_layer` changes which guided layer is
         # topmost, and `replace_layer` can take a guide off or put one on. Rebuilt here rather than in each of
         # the three, because this is the one path all of them go through.
-        from digitalearth.web.decoration.decoration import refresh_legend_panel
+        from digitalearth.web.decoration.decoration import refresh_keys
 
-        refresh_legend_panel(self)
+        refresh_keys(self)
 
     def draw_figure(self, figure: FigureSpec) -> Self:
         """Draw a figure into this map, bringing it from whatever it showed before.
@@ -2163,7 +2202,9 @@ class WebMapBase:
         forget_object(f"{self._objects_ns}:{layer_id}")
         self._custom.pop(layer_id, None)
         # The ids its drawer would have derived were reserved with it (review M5), and go back with it.
-        self._issued_ids.difference_update((layer_id, *derived))
+        self._issued_ids.difference_update(
+            {layer_id, *derived} - set(self._layer_tree.ids)
+        )
         self._forget_legend(layer_id)
 
     def _forget_legend(self, layer_id: str) -> None:
@@ -2331,39 +2372,131 @@ class WebMapBase:
         self._change(self._figure_with(self._layer_tree.replace(filtered)))
         return self
 
-    def set_data(self, layer_id: str, data: Any) -> Self:
-        """Replace the data a drawn layer reads, by id (WBT-1).
+    def zoom_range(
+        self,
+        layer_id: str,
+        lowest: float | None = None,
+        highest: float | None = None,
+    ) -> Self:
+        """Show a drawn layer only between two zoom levels, by id.
 
-        The layer keeps its id, kind and style; only the features it draws change. The new data is referenced
-        the way a builder references its own — a path or URL records as itself (and the figure stays savable),
-        an in-memory GeoDataFrame / ``FeatureCollection`` records as an ``object:`` reference (and, like any
-        in-memory source, cannot be written to a page). The figure is then redrawn through ``_change``.
+        Detail that is noise on a wide view and useful close up — labels, small streams — stays out of the way until
+        the viewer zooms in.
 
         Args:
-            layer_id: The layer whose data to replace.
-            data: A pyramids ``FeatureCollection`` / ``Dataset`` or GeoDataFrame, or a path / URL to one —
-                whatever the layer's builder accepts.
+            layer_id: The layer to limit.
+            lowest: The first zoom level that shows it; `None` leaves this end open.
+            highest: The zoom level it disappears at; `None` leaves this end open.
 
         Returns:
             This map (chainable).
 
         Raises:
             KeyError: if no layer has that id, naming the ids that do.
-            ValueError: if the layer draws from no data source (a graticule, a tile basemap), so there is no
-                source to replace.
+            ValueError: if the levels are not between 0 and 24 with `lowest` below `highest`, or if the layer is not
+                one MapLibre draws — a deck.gl layer, terrain, or a caller's own function.
 
         Examples:
-            - Swap a point layer's features; the layer keeps its id and source:
+            - Points that appear from zoom 8, and never disappear again:
                 ```python
                 >>> import geopandas as gpd
                 >>> from shapely.geometry import Point
                 >>> from digitalearth.web import WebMap
-                >>> one = gpd.GeoDataFrame(geometry=[Point(0, 0)], crs=4326)
-                >>> two = gpd.GeoDataFrame(geometry=[Point(1, 1)], crs=4326)
-                >>> WebMap().points(one, name="obs").set_data("obs", two).get_layer("obs").source_id
-                'obs'
+                >>> wells = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> m = WebMap().points(wells, name="wells").zoom_range("wells", 8)
+                >>> m.get_layer("wells").symbology.props["zooms"]
+                (8.0, None)
 
                 ```
+        """
+        from digitalearth.web.render.renderer import STYLE_ROUTE
+
+        self._require_layer(layer_id)
+        call = "WebMap.zoom_range()"
+        low = None if lowest is None else as_finite(lowest, "lowest", call)
+        high = None if highest is None else as_finite(highest, "highest", call)
+        start, end = 0.0 if low is None else low, 24.0 if high is None else high
+        if not 0 <= start < end <= 24:
+            raise ValueError(
+                f"{call} needs 0 <= lowest < highest <= 24; got lowest={lowest!r}, highest={highest!r}"
+            )
+        drawn = self._renderer.drawn.get(layer_id)
+        layer = self.get_layer(layer_id)
+        if drawn is not None and drawn.route != STYLE_ROUTE:
+            raise ValueError(
+                f"{call} cannot limit {layer_id!r}: a {layer.kind!r} layer is not drawn by MapLibre's own layers "
+                f"(deck.gl, terrain, or a caller's function), which are the only ones with a zoom range"
+            )
+        zooms = None if low is None and high is None else (low, high)
+        limited = replace_fields(
+            layer, symbology=layer.symbology.with_props(zooms=zooms)
+        )
+        self._change(self._figure_with(self._layer_tree.replace(limited)))
+        return self
+
+    def set_data(self, layer_id: str, data: Any) -> Self:
+        """Replace the data a drawn layer reads, by id.
+
+        The layer keeps its id, kind and style, and is drawn again from the new data. A path or a URL is recorded as
+        itself. A table or raster in memory can be written into a page, and a figure that names one cannot be stored,
+        as with the data a layer was first given.
+
+        The colour and size scales stay those of the first data, so two results can be compared on one key. A code that
+        a categorical raster did not have is drawn in the colour of missing data. A composite has no key, and is
+        stretched to the new raster unless it was given `limits`. The cells of `hexbin` and `gridbin` have none either,
+        and deck.gl colours them over the range of the new data.
+
+        The view widens to take in the new data beside the old, unless `set_bounds` or the map's `center` or `zoom` has
+        fixed it. Cells drawn from their ids do not widen it. A path given again is read again, so a file that was
+        rewritten is drawn as it is now.
+
+        Display the map again to see the change: a map already on screen does not follow it. Tables that were
+        replaced are held until :meth:`close`, because an earlier figure may still name them.
+
+        Args:
+            layer_id: The layer whose data to replace.
+            data: What the layer's builder accepts: a pyramids `FeatureCollection` or `Dataset`, a GeoDataFrame, or a
+                path or URL to one. A `contours` layer holds the lines it traced, so it takes lines and not a raster.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            KeyError: if no layer has that id, naming the ids that do; or if the data lacks a column that the layer is
+                drawn from, or that a deck.gl tooltip, or a popup or tooltip with a formatted value, shows.
+            ValueError: if the layer draws from no data source (a graticule, a tile basemap, a `field` written out as
+                tiles), so there is no source to replace. Also if a raster is too large to write into the page or
+                holds no value to draw, or if a column that has to hold numbers does not.
+            TypeError: if the data is a raster and the layer draws features, or the other way round, or if a heat map,
+                a cluster, bins or columns are given shapes other than points.
+            FileNotFoundError: if a path names no file. Data that is refused leaves the layer as it was. So does a
+                raster that cannot be placed, which is warned about, or raised when the map is `strict`.
+
+        Examples:
+            - The layer draws the new features under the same id:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> monday = gpd.GeoDataFrame(geometry=[Point(0, 0)], crs=4326)
+                >>> tuesday = gpd.GeoDataFrame(geometry=[Point(1, 1), Point(2, 2)], crs=4326)
+                >>> m = WebMap().points(monday, name="obs").set_data("obs", tuesday)
+                >>> m.layer_ids, len(m.figure_spec.sources["obs"].open())
+                (['obs'], 2)
+
+                ```
+            - A layer that draws from no data has none to replace:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap().graticule(name="grid").set_data("grid", "roads.geojson")
+                Traceback (most recent call last):
+                    ...
+                ValueError: layer 'grid' draws from no data source, so there is nothing to replace...
+
+                ```
+
+        See Also:
+            restyle: changes how the layer is drawn and keeps its data.
         """
         self._require_layer(layer_id)
         layer = self.get_layer(layer_id)
@@ -2372,11 +2505,117 @@ class WebMapBase:
                 f"layer {layer_id!r} draws from no data source, so there is nothing to replace; set_data "
                 f"applies to a data layer such as points / polygons / field"
             )
-        self._sources[layer.source_id] = DataRef.of(
-            data, name=f"{self._objects_ns}:{layer.source_id}"
-        )
-        self._change(self._figure_with(self._layer_tree))
+        from digitalearth.web.render.renderer import LayerSkippedError
+
+        self._require_drawable(layer, data)
+        self._data_revision += 1
+        name = f"{self._objects_ns}:{layer.source_id}:{self._data_revision}"
+        held, view = self._sources[layer.source_id], self._data_bounds
+        try:
+            self._draw_from(layer, DataRef.of(data, name=name))
+        except BaseException as refusal:
+            self._sources[layer.source_id], self._data_bounds = held, view
+            forget_object(name)
+            if not isinstance(refusal, LayerSkippedError):
+                raise
+            # Nothing of the data can be placed. The drawer has warned about it, as it does for a builder.
         return self
+
+    def _draw_from(self, layer: LayerSpec, reference: DataRef) -> None:
+        """Point a layer's source at other data, and draw it again.
+
+        Args:
+            layer: The layer, which draws from a source.
+            reference: The data to read.
+
+        Raises:
+            LayerSkippedError: when nothing of the data can be placed. What was drawn is still drawn.
+            ValueError: when a raster is too large to write into the page.
+        """
+        source_id = str(layer.source_id)
+        figure = self.figure_spec
+        # A layer is drawn again when its source changed, and the same path is the same reference whatever its file
+        # holds by now. So the figure it is compared with names something else.
+        sources = {**figure.sources, source_id: DataRef("object:replaced")}
+        self._sources[source_id] = reference
+        self._replacing = layer.id
+        try:
+            self._change(
+                self._figure_with(self._layer_tree),
+                before=replace_fields(figure, sources=sources),
+                must_draw=layer.id,
+            )
+        finally:
+            self._replacing = None
+
+    def _require_drawable(self, layer: LayerSpec, data: Any) -> None:
+        """Refuse new data of the wrong kind, shape or size for the layer, or without a column it reads.
+
+        A drawer does not ask what its builder has settled, so data like this was drawn wrongly, or failed with an error
+        that names neither the layer nor what is the matter.
+
+        Args:
+            layer: The layer's description.
+            data: The new data, or a path or URL to it, which is opened here to be looked at.
+
+        Raises:
+            KeyError: when a table lacks a column the layer is drawn from, or one its recorded popup or tooltip shows.
+            TypeError: when the data is a table and the layer draws a raster, or when a layer of a kind in
+                `_POINT_KINDS` is given other shapes.
+            ValueError: when a column that drives a size, a width, a colour ramp or a weight does not hold numbers.
+            FileNotFoundError: when a path names no file.
+        """
+        from digitalearth.web.builders.bigdata import BigDataMixin
+        from digitalearth.web.render.paint import require_numbers
+
+        call = "WebMap.set_data()"
+        # A reference is opened. Any other object is used as it is: registered here, nothing would let go of it.
+        named = isinstance(data, (str, os.PathLike, DataRef))
+        held = DataRef.of(data).open() if named else data
+        labels = getattr(held, "columns", None)
+        columns = None
+        # A raster has `columns` too: how many there are.
+        if labels is not None and not isinstance(labels, int):
+            columns = [str(label) for label in labels]
+        if layer.kind in _RASTER_KINDS:
+            if columns is not None:
+                raise TypeError(
+                    f"{call}: layer {layer.id!r} draws a raster; got {type(held).__name__}"
+                )
+        elif columns is not None:
+            self._require_read_columns(layer, columns)
+            if layer.kind in _POINT_KINDS and hasattr(held, "geometry"):
+                BigDataMixin._require_points(held, "WebMap.set_data")
+            require_numbers(layer, held, caller=call)
+
+    def _require_read_columns(self, layer: LayerSpec, columns: list[str]) -> None:
+        """Refuse a table without a column the layer is drawn from, or one its recorded popup or tooltip shows.
+
+        The first are those `columns_read` names. A MapLibre popup or tooltip is recorded only when it formats a value.
+        A column that the data drawn now lacks too is not asked for: a caller's own expression may get a property that
+        is only sometimes there.
+
+        Args:
+            layer: The layer's description.
+            columns: The table's columns.
+
+        Raises:
+            KeyError: when a column is missing, naming the layer and the column.
+        """
+        from digitalearth.web.decoration.decoration import column_names
+        from digitalearth.web.decoration.details import recorded_details
+        from digitalearth.web.render.paint import columns_read
+
+        shown = [n for d in recorded_details(layer).values() for n in d.names]
+        missing = [n for n in (*columns_read(layer), *shown) if n not in columns]
+        if missing and layer.id in self._renderer.drawn:
+            before = column_names(self._renderer.drawn[layer.id].source_spec)
+            missing = [name for name in missing if before is None or name in before]
+        if missing:
+            raise KeyError(
+                f"WebMap.set_data(): layer {layer.id!r} reads the column {missing[0]!r}, and the new data has no such "
+                f"column; it has {columns}"
+            )
 
     def colorbar(
         self,
@@ -2541,7 +2780,8 @@ class WebMapBase:
         # suffixes it (review R2-M8). The other three tiers evaluate the tree change inside the `_change(...)`
         # argument, which is what keeps the question in one place there.
         self._layer_tree = self._layer_tree.remove(layer_id)
-        self._issued_ids.difference_update(freed)
+        # An id another layer holds is not this one's to give back: a line drawn without arrowheads never took theirs.
+        self._issued_ids.difference_update(set(freed) - set(self._layer_tree.ids))
         # A caller's own object is matched by identity: a `maplibre` `Layer` is a model that refuses the marker
         # attribute the builders' closures carry, so there is nothing on it to compare by id.
         held = self._custom.pop(layer_id, None)
@@ -2602,9 +2842,9 @@ class WebMapBase:
         # The guide went with the layer's description, so the key is rebuilt from what is left. This is the
         # one layer-management method that does not go through `_change` — the tree is written above, in a
         # sequence that also frees ids and unqueues closures — so it asks for the rebuild itself.
-        from digitalearth.web.decoration.decoration import refresh_legend_panel
+        from digitalearth.web.decoration.decoration import refresh_keys
 
-        refresh_legend_panel(self)
+        refresh_keys(self)
         return self
 
     def _forget_temporal_step(self, layer_id: str) -> None:
@@ -3546,39 +3786,16 @@ class WebMapBase:
             return None
         return {"trips": trips, "camera": camera}
 
-    def _animated_html(
-        self,
-        widget: Any,
-        spec: dict,
-        *,
-        title: str,
-        height: int = 600,
-        container_id: str = "de-map-animated",
-    ) -> str:
-        """Render the standalone animated page for ``widget`` carrying this map's animation ``spec``.
-
-        Routes a saved single map through the tier's own ``de_maplibre.js`` runtime (via
-        :meth:`~digitalearth.web.output.htmldoc.HtmlDocument.animated`) rather than py-maplibregl's sealed
-        ``to_html``, because only our runtime hosts the ``requestAnimationFrame`` clock the trips/camera
-        animation needs. Used by both :meth:`save` and
-        :meth:`~digitalearth.web.output.export.ExportMixin.to_html` when :meth:`_animation_spec` is not ``None``.
+    def _page_writer(self, widget: Any) -> PageWriter:
+        """Return the writer that turns a built map into a standalone page.
 
         Args:
-            widget: The built map widget, whose ``to_dict()`` state the page replays.
-            spec: The animation spec from :meth:`_animation_spec` (never ``None`` on this path).
-            title: The document ``<title>``.
-            height: The map height in CSS pixels.
-            container_id: The id for the map's ``<div>``; the inline-export fallback passes a per-map unique id
-                so several animated maps on one exported page do not collide (#642).
+            widget: The built map widget.
 
         Returns:
-            The standalone HTML document as a string.
+            The writer, told what this map does by itself on the page.
         """
-        from digitalearth.web.output.htmldoc import HtmlDocument
-
-        return HtmlDocument.animated(
-            widget.to_dict(), spec, height=height, container_id=container_id
-        ).render(title=title)
+        return PageWriter(widget, animation=self._animation_spec())
 
     def _apply_layer(
         self,
@@ -3620,6 +3837,17 @@ class WebMapBase:
             if built is None:
                 return
             self._apply_drawn(widget, built, deck, anchor)
+            described = self._layer_tree.get(layer.layer_id)
+            zooms = described.symbology.props.get("zooms")
+            if zooms is not None:
+                from digitalearth.web.render.renderer import zoom_limits
+
+                for limits in zoom_limits(built, zooms):
+                    widget.add_call("setLayerZoomRange", *limits)
+            outline = described.symbology.props.get("highlight")
+            if outline:
+                # Straight after the layer, so the outline lies over it and under whatever is drawn next.
+                widget.add_call("highlightLayer", described.id, dict(outline))
         elif isinstance(layer, _DeckOverlay):
             self._collect_deck(widget, list(self._deck_layers or ()), deck, anchor)
         elif callable(layer):
@@ -3643,8 +3871,16 @@ class WebMapBase:
             anchor: The style layer a deck-routed drawing draws beneath, or ``None`` for the top of the
                 stack. Read by the deck route alone: a style layer is placed by when it is added.
         """
-        from digitalearth.web.render.renderer import DECK_ROUTE, TERRAIN_ROUTE, shown
+        from digitalearth.web.render.renderer import (
+            CALL_ROUTE,
+            DECK_ROUTE,
+            TERRAIN_ROUTE,
+            shown,
+        )
 
+        if built.route == CALL_ROUTE:
+            built.layer(widget)
+            return
         if built.route == DECK_ROUTE:
             self._collect_deck(widget, [built.layer], deck, anchor)
             return
@@ -3656,6 +3892,8 @@ class WebMapBase:
             if shown(built):
                 widget.set_terrain(built.layer["source"], built.layer["exaggeration"])
             return
+        for image in built.images:
+            widget.add_call("addImage", *image.call())
         widget.add_layer(built.layer)
         for extra in built.extra_layers:
             widget.add_layer(extra)
@@ -3787,6 +4025,28 @@ class WebMapBase:
         elif placed:
             widget.add_deck_layers(placed)
 
+    def _deck_tooltips(self, deck: list[Any]) -> dict[str, str] | None:
+        """Return the tooltip template of each deck.gl layer that has one.
+
+        Read off the descriptions, so a tooltip comes and goes with its layer.
+
+        Args:
+            deck: The deck.gl JSON layers of the page's overlay.
+
+        Returns:
+            One template per layer id, or `None` when no layer shows anything on hover.
+        """
+        from digitalearth.web.builders.deckrows import deck_tooltip
+
+        ids = [item.get("id") for item in deck if isinstance(item, dict)]
+        found = {
+            layer_id: template
+            for layer_id in ids
+            if layer_id in self._layer_tree.ids
+            and (template := deck_tooltip(self._layer_tree.get(layer_id))) is not None
+        }
+        return found or None
+
     def _deck_anchors(self) -> list[str | None]:
         """Return, per queue entry, the MapLibre style layer a deck layer queued there draws beneath.
 
@@ -3905,7 +4165,7 @@ class WebMapBase:
         for layer, anchor in zip(self._queued, self._deck_anchors()):
             self._apply_layer(widget, layer, deck, anchor)
         if deck:
-            widget.add_deck_layers(deck)
+            widget.add_deck_layers(deck, tooltip=self._deck_tooltips(deck))
         if self._panels:
             from maplibre.controls import InfoBoxControl
 
@@ -4064,6 +4324,7 @@ class WebMapBase:
         # directory, so a tiled reference is expressed relative to it — not as an absolute path (#628, review M1).
         widget = self._build_map_widget(base_dir=".")
         self._widget = widget
+        self._events.bind(widget)
         result: Any = widget
         wrap = getattr(self, "_wrap_temporal", None)
         if wrap is not None and self._temporal is not None:
@@ -4162,13 +4423,7 @@ class WebMapBase:
         # A tiled raster addresses its tiles relative to the page, so the build is told where the page lands —
         # a page saved into another directory than the one the pyramid was written in still points at it (#628).
         widget = self._build_map_widget(base_dir=str(out.parent))
-        # An animated map (a trips layer or a camera tour) is written through the tier's own runtime, which
-        # hosts the animation clock; a plain map keeps py-maplibregl's own to_html.
-        spec = self._animation_spec()
-        if spec is not None:
-            html = self._animated_html(widget, spec, title=title)
-        else:
-            html = widget.to_html(title=title, **kwargs)
+        html = self._page_writer(widget).html(title=title, **kwargs)
         if offline:
             html = self._inline_offline_assets(html)
         out.write_text(html, encoding="utf-8")
@@ -4465,14 +4720,7 @@ class WebMapBase:
         """
         height = int(self.height) if self.height is not None else _DEFAULT_HEIGHT
         unique = f"digitalearth-map-{uuid.uuid4().hex[:12]}"
-        # An animated map is a different page (the tier's own runtime, not pymaplibregl's), so it carries the
-        # height and the unique container id directly rather than through pymaplibregl's `style=` kwarg and the
-        # `pymaplibregl`-id rewrite — which a plain map still uses below.
-        spec = self._animation_spec()
-        if spec is not None:
-            widget = self._build_map_widget(base_dir=".")
-            return self._animated_html(
-                widget, spec, title=DEFAULT_TITLE, height=height, container_id=unique
-            )
-        document = self.to_html(style=f"height:{height}px;")
-        return _with_unique_container(document, unique)
+        widget = self._build_map_widget(base_dir=".")
+        return self._page_writer(widget).html(
+            title=DEFAULT_TITLE, height=height, container_id=unique
+        )

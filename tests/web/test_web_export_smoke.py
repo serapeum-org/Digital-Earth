@@ -19,7 +19,7 @@ pytest.importorskip("maplibre")
 from digitalearth.web import WebMap, swipe_html  # noqa: E402
 
 
-def _render_and_probe(uri: str, probe_js: str):
+def _render_and_probe(uri: str, probe_js: str, settle_ms: int = 4000):
     """Load ``uri`` in headless Chromium, run ``probe_js``, return ``(page_errors, console_errors, probe)``.
 
     Skips (not fails) when no Chromium binary is available, so the Playwright package without an
@@ -29,6 +29,7 @@ def _render_and_probe(uri: str, probe_js: str):
         uri: A ``file://`` URI of the page to load.
         probe_js: A zero-argument JS function (as a string) run after the maps render; its return
             value is handed back as ``probe``.
+        settle_ms: How long to let the maps draw before probing. A probe that waits for the map itself needs none.
 
     Returns:
         ``(page_errors, console_errors, probe)`` — JS exceptions, console errors, and whatever
@@ -58,7 +59,7 @@ def _render_and_probe(uri: str, probe_js: str):
             page.wait_for_selector("canvas", timeout=20000)
         except PWTimeout:
             pass
-        page.wait_for_timeout(4000)  # let both maps finish their first render
+        page.wait_for_timeout(settle_ms)  # let both maps finish their first render
         probe = page.evaluate(probe_js)
         browser.close()
     return page_errors, console_errors, probe
@@ -496,3 +497,210 @@ class TestRuntimeSafety:
         assert any("setDeckLayers" in e for e in page_errors), (
             f"setDeckLayers without an overlay must be refused, got {page_errors}"
         )
+
+
+#: A page that does what a notebook does with an anywidget: import its module, hand it a model, and pass messages.
+_NOTEBOOK = """<!DOCTYPE html><html><body><div id="cell"></div><style>%(style)s</style><script type="module">
+const state = %(state)s, waiting = (window.sent = %(calls)s), listeners = {};
+const model = (window.model = {
+  get: (name) => state[name],
+  set(name, value) {
+    const first = name === "_rendered" && value && !state._rendered;
+    state[name] = value;
+    if (first) this.send(waiting);
+  },
+  save_changes() {},
+  on: (name, run) => (listeners[name] = [...(listeners[name] || []), run]),
+  off: (name, run) => (listeners[name] = (listeners[name] || []).filter((held) => held !== run)),
+  send: (calls) => (listeners["msg:custom"] || []).forEach((run) => run({ calls })),
+});
+const address = URL.createObjectURL(new Blob([%(module)s], { type: "text/javascript" }));
+const widget = (await import(address)).default;
+window.close_widget = await widget.render({ model, el: document.getElementById("cell") });
+</script></body></html>"""
+
+
+def _notebook_page(web_map, before=""):
+    """Return a page that shows a map as a notebook would.
+
+    Args:
+        web_map: The map.
+        before: Markup placed ahead of the widget, such as a script that defines an AMD loader.
+
+    Returns:
+        The HTML.
+    """
+    import json
+
+    def text(value):
+        return json.dumps(value).replace("<", "\\u003c")
+
+    widget = web_map.render()
+    recorded = widget.to_dict()
+    state = {
+        "map_options": recorded["mapOptions"],
+        "calls": [],
+        "height": widget.height,
+        "client": getattr(widget, "client", {}),
+    }
+    page = _NOTEBOOK % {
+        "style": widget._css,
+        "state": text(state),
+        "calls": text(recorded["calls"]),
+        "module": text(widget._esm),
+    }
+    return page.replace("<body>", f"<body>{before}")
+
+
+def _show_in_notebook(web_map, tmp_path, probe_js, before=""):
+    """Show a map as a notebook would and probe the page.
+
+    Args:
+        web_map: The map.
+        tmp_path: Where the page is written.
+        probe_js: As :func:`_render_and_probe` takes it.
+        before: As :func:`_notebook_page` takes it.
+
+    Returns:
+        `(page_errors, console_errors, probe)`.
+    """
+    path = tmp_path / "notebook.html"
+    path.write_text(_notebook_page(web_map, before), encoding="utf-8")
+    return _render_and_probe(path.as_uri(), probe_js, settle_ms=0)
+
+
+class TestTheNotebookWidget:
+    """The widget's own script draws a map and reports back."""
+
+    #: What every map below is asked: is it drawn, is anything wrong, and what does Python hear?
+    PROBE = """async () => {
+        // Wait for the widget to say it has drawn its calls, not for a time that is enough on a fast day.
+        const until = async (ready) => {
+            for (let tries = 0; tries < 200 && !ready(); tries++) {
+                await new Promise((resolve) => setTimeout(resolve, 100));
+            }
+        };
+        await until(() => window.model.get("_rendered"));
+        const map = window.DE.live.at(-1);
+        // Being ready for calls is not having done them: deck.gl is fetched when the first one needs it.
+        const asked = window.sent.some((call) => call[0] === "addDeckOverlay");
+        await until(() => map.loaded() && (!asked || map._deOverlay || document.querySelector(".de-live-problem")));
+        const at = map.project([0, 0]);
+        const box = map.getCanvas().getBoundingClientRect();
+        const click = (type) => map.getCanvasContainer().dispatchEvent(new MouseEvent(type, {
+            bubbles: true, clientX: box.left + at.x, clientY: box.top + at.y }));
+        for (const type of ["mousedown", "mouseup", "click", "mousedown", "mouseup", "click"]) click(type);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return {
+            layers: map.getStyle().layers.map((layer) => layer.id),
+            problem: (document.querySelector(".de-live-problem") || {}).textContent || null,
+            clicked: window.model.get("clicked"),
+            view: window.model.get("view_state"),
+            popups: [...document.querySelectorAll(".maplibregl-popup-content")].map((e) => e.innerText),
+            deck: map._deOverlay ? map._deOverlay._deck.props.layers.map((layer) => layer.id) : [],
+        };
+    }"""
+
+    @pytest.fixture
+    def wells(self):
+        """Return one named point at the origin."""
+        gpd = pytest.importorskip("geopandas")
+        from shapely.geometry import Point
+
+        return gpd.GeoDataFrame(
+            {"name": ["A&B"], "v": [1.0]}, geometry=[Point(0, 0)], crs=4326
+        )
+
+    def test_a_map_is_drawn_and_a_click_is_reported(self, wells, tmp_path):
+        """Layers, a popup, a marker and a control, and two clicks on one place counted apart."""
+        web_map = (
+            WebMap(center=(0, 0), zoom=6)
+            .points(wells, name="wells", size=20)
+            .popup(["name"])
+            .markers(wells.assign(geometry=wells.translate(3, 3)))
+            .navigation()
+        )
+        page_errors, _, probe = _show_in_notebook(web_map, tmp_path, self.PROBE)
+        assert page_errors == [], page_errors
+        assert probe["problem"] is None, probe
+        assert "wells" in probe["layers"], probe
+        assert probe["popups"] == ["A&B"], probe
+        assert probe["clicked"]["count"] == 2, probe
+        assert probe["clicked"]["lng"] == pytest.approx(0, abs=0.01)
+        assert probe["view"]["zoom"] == pytest.approx(6)
+
+    def test_a_deck_layer_loads_its_libraries(self, wells, tmp_path):
+        """They are fetched when a call needs them, and not before."""
+        web_map = WebMap(center=(0, 0), zoom=6).deck_scatter(wells, name="gpu")
+        page_errors, _, probe = _show_in_notebook(web_map, tmp_path, self.PROBE)
+        assert page_errors == [], page_errors
+        assert probe["problem"] is None, probe
+        assert probe["deck"] == ["gpu"], probe
+
+    def test_an_amd_loader_on_the_page_does_not_take_the_libraries(
+        self, wells, tmp_path
+    ):
+        """A classic notebook and Voila have one, and it would keep each library from the script."""
+        loader = "<script>window.define = Object.assign(() => {}, { amd: { jQuery: true } });</script>"
+        web_map = WebMap(center=(0, 0), zoom=6).deck_scatter(wells, name="gpu")
+        page_errors, _, probe = _show_in_notebook(web_map, tmp_path, self.PROBE, loader)
+        assert page_errors == [], page_errors
+        assert probe["deck"] == ["gpu"], probe
+
+    def test_a_call_that_fails_is_shown_and_the_rest_still_run(self, wells, tmp_path):
+        """The map says what is wrong where its reader looks."""
+        web_map = WebMap(center=(0, 0), zoom=6)
+        web_map._queue(lambda widget: widget.add_call("noSuchCall"))
+        web_map.points(wells, name="after")
+        _, _, probe = _show_in_notebook(web_map, tmp_path, self.PROBE)
+        assert "noSuchCall" in probe["problem"], probe
+        assert "after" in probe["layers"], probe
+
+
+class TestWhatFollowsTheCursor:
+    """The position under the cursor and the outlined feature, hovered with a real pointer event."""
+
+    #: Move onto the point at the origin, look at the map, move off it, and look again.
+    PROBE = """async () => {
+        const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const find = () => window.DE && ((window.DE.live || []).at(-1) || Object.values(window.DE.maps || {})[0]);
+        const drawn = () => { const map = find(); return map && map.getLayer("wells-highlight") && map.loaded(); };
+        for (let tries = 0; tries < 200 && !drawn(); tries++) await tick(100);
+        const map = find();
+        const look = async (lngLat) => {
+            const at = map.project(lngLat), box = map.getCanvas().getBoundingClientRect();
+            map.getCanvasContainer().dispatchEvent(new MouseEvent("mousemove", {
+                bubbles: true, clientX: box.left + at.x, clientY: box.top + at.y }));
+            await tick(300);
+            const outlined = map.queryRenderedFeatures({ layers: ["wells-highlight"] })
+                .filter((each) => Object.values(each.state).includes(true)).map((each) => each.properties.name);
+            return { outlined, position: document.querySelector(".de-cursor-position").textContent };
+        };
+        return { on: await look([0, 0]), off: await look([2, 1]) };
+    }"""
+
+    @pytest.mark.parametrize("where", ["notebook", "saved page"])
+    def test_hovering_a_feature(self, tmp_path, where):
+        """The same map does the same in both places: one point outlined, then none."""
+        gpd = pytest.importorskip("geopandas")
+        from shapely.geometry import Point
+
+        wells = gpd.GeoDataFrame(
+            {"name": ["A", "B"]}, geometry=[Point(0, 0), Point(-2, -1)], crs=4326
+        )
+        web_map = (
+            WebMap(center=(0, 0), zoom=6)
+            .points(wells, name="wells", size=20)
+            .highlight("wells")
+            .cursor_position(digits=0)
+        )
+        if where == "notebook":
+            page_errors, _, probe = _show_in_notebook(web_map, tmp_path, self.PROBE)
+        else:
+            page = web_map.save(tmp_path / "map.html")
+            page_errors, _, probe = _render_and_probe(
+                page.as_uri(), self.PROBE, settle_ms=0
+            )
+        assert page_errors == [], page_errors
+        assert probe["on"]["outlined"] == ["A"], probe
+        assert probe["off"] == {"outlined": [], "position": "1° N, 2° E"}, probe

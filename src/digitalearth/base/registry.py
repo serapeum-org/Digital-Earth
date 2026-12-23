@@ -1123,6 +1123,11 @@ _BUILT_IN_FURNITURE = (
         "top-right",
         "a toggle for 3-D terrain from a DEM source — web terrain_control",
     ),
+    (
+        "cursor_position",
+        "bottom-right",
+        "the longitude and latitude under the cursor — web cursor_position",
+    ),
 )
 
 for _name, _anchor, _doc in _BUILT_IN_FURNITURE:
@@ -1441,6 +1446,24 @@ _BUILT_IN_KINDS = (
         "deck_hexbin",
         "points",
         "point density binned into hexagons on the GPU as a deck.gl HexagonLayer — web hexbin",
+        "data",
+    ),
+    (
+        "deck_grid",
+        "points",
+        "point density binned into squares on the GPU as a deck.gl GridLayer — web gridbin",
+        "data",
+    ),
+    (
+        "deck_cells",
+        "polygons",
+        "cells of a discrete global grid drawn from their ids by deck.gl — web cells",
+        "data",
+    ),
+    (
+        "deck_columns",
+        "points",
+        "a column standing on each point as a deck.gl ColumnLayer — web columns",
         "data",
     ),
     (
