@@ -2415,12 +2415,11 @@ class WebMapBase:
         return self
 
     def set_data(self, layer_id: str, data: Any) -> Self:
-        """Replace the data a drawn layer reads, by id (WBT-1).
+        """Replace the data a drawn layer reads, by id.
 
-        The layer keeps its id, kind and style; only the features it draws change. The new data is referenced
-        the way a builder references its own — a path or URL records as itself (and the figure stays savable),
-        an in-memory GeoDataFrame / ``FeatureCollection`` records as an ``object:`` reference (and, like any
-        in-memory source, cannot be written to a page). The layer is then drawn from it.
+        The layer keeps its id, kind and style, and is drawn again from the new data. A path or a URL is recorded as
+        itself. A table or raster in memory can be written into a page, and a figure that names one cannot be stored,
+        as with the data a layer was first given.
 
         The colour and size scales stay those of the first data, so two results can be compared on one key. The view
         widens to take in the new data beside the old, unless `set_bounds` has fixed it. A map already on screen is
@@ -2428,8 +2427,8 @@ class WebMapBase:
 
         Args:
             layer_id: The layer whose data to replace.
-            data: A pyramids ``FeatureCollection`` / ``Dataset`` or GeoDataFrame, or a path / URL to one —
-                whatever the layer's builder accepts.
+            data: What the layer's builder accepts: a pyramids `FeatureCollection` or `Dataset`, a GeoDataFrame, or a
+                path or URL to one.
 
         Returns:
             This map (chainable).
@@ -2439,19 +2438,34 @@ class WebMapBase:
                 popup or tooltip with a formatted value shows.
             ValueError: if the layer draws from no data source (a graticule, a tile basemap), so there is no
                 source to replace.
+            TypeError: if the data is of another kind than the layer draws, such as a raster for a point layer.
+            FileNotFoundError: if a path names no file. Data that is refused leaves the layer as it was.
 
         Examples:
-            - Swap a point layer's features; the layer keeps its id and source:
+            - The layer draws the new features under the same id:
                 ```python
                 >>> import geopandas as gpd
                 >>> from shapely.geometry import Point
                 >>> from digitalearth.web import WebMap
-                >>> one = gpd.GeoDataFrame(geometry=[Point(0, 0)], crs=4326)
-                >>> two = gpd.GeoDataFrame(geometry=[Point(1, 1)], crs=4326)
-                >>> WebMap().points(one, name="obs").set_data("obs", two).get_layer("obs").source_id
-                'obs'
+                >>> monday = gpd.GeoDataFrame(geometry=[Point(0, 0)], crs=4326)
+                >>> tuesday = gpd.GeoDataFrame(geometry=[Point(1, 1), Point(2, 2)], crs=4326)
+                >>> m = WebMap().points(monday, name="obs").set_data("obs", tuesday)
+                >>> m.layer_ids, len(m.figure_spec.sources["obs"].open())
+                (['obs'], 2)
 
                 ```
+            - A layer that draws from no data has none to replace:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap().graticule(name="grid").set_data("grid", "roads.geojson")
+                Traceback (most recent call last):
+                    ...
+                ValueError: layer 'grid' draws from no data source, so there is nothing to replace...
+
+                ```
+
+        See Also:
+            restyle: changes how the layer is drawn and keeps its data.
         """
         self._require_layer(layer_id)
         layer = self.get_layer(layer_id)
