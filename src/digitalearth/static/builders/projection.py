@@ -1236,6 +1236,13 @@ class ProjectionMixin(_MixinBase):
     #: answer rather than that square.
     _frame_bounds: Bounds | None = None
 
+    #: A caller-set custom frame boundary (PAR-D2) as ``(ring, boundary_kw)`` — an ``(N, 2)`` closed ring in
+    #: display-CRS coordinates and the patch style to draw it with — or ``None`` for the default rectangular
+    #: (or globe-limb) frame. Like :meth:`inset`, this is an imperative view manipulation applied at render
+    #: and **not** carried in the declarative figure, so a stored figure reloads with the default frame.
+    #: Declared on the class for the same reason as :attr:`_frame_bounds` — the mixin owns no ``__init__``.
+    _custom_boundary: tuple[Any, dict[str, Any]] | None = None
+
     @property
     def viewport(self) -> Viewport:
         """Where the map is looking, as a value — including the region it has been framed on.
@@ -2053,6 +2060,86 @@ class ProjectionMixin(_MixinBase):
         # four values are re-ordered here rather than handed over in the order they arrived.
         return self.set_bounds([xlim[0], ylim[0], xlim[1], ylim[1]])
 
+    def set_boundary(
+        self,
+        vertices: Any = None,
+        *,
+        radius: float | None = None,
+        center: tuple[float, float] | None = None,
+        n: int = 256,
+        **boundary_kw: Any,
+    ) -> Self:
+        """Clip the map to a custom, non-rectangular frame boundary (PAR-D2).
+
+        The cartopy ``GeoAxes.set_boundary`` capability for this tier: give a closed ring (``vertices``) or a
+        ``radius`` for a circle, and at render time the data layers are clipped to that shape, the boundary is
+        drawn as its outline, and the rectangular spines are turned off — the way a circular Arctic/Antarctic
+        map is made on a polar-stereographic CRS. It reuses the same frame machinery the globe limb uses
+        (``cleopatra.basemap.apply_projection_frame``).
+
+        Like :meth:`inset`, this is an **imperative** view manipulation: it is applied when the figure is
+        rendered/saved/shown and is **not** part of the declarative figure, so a map rebuilt from a stored
+        figure comes back with the ordinary frame. It is refused on a globe map, which already clips to its
+        limb.
+
+        Args:
+            vertices: A closed ring of ``(x, y)`` vertices in the display CRS's coordinates, or ``None`` to
+                use ``radius`` instead. Exactly one of ``vertices`` / ``radius`` must be given.
+            radius: Radius of a circular boundary in display-CRS units; ``None`` to use ``vertices``.
+            center: Circle centre ``(x, y)`` in display-CRS units; ``None`` (default) uses the current frame
+                centre (the midpoint of the axes limits), so frame the map first.
+            n: Number of vertices to sample a circular boundary with.
+            **boundary_kw: Patch keywords for the drawn outline (``edgecolor``, ``linewidth``, ``facecolor``…).
+
+        Returns:
+            This map, so the call chains.
+
+        Raises:
+            ValueError: on a globe map, when neither or both of ``vertices`` / ``radius`` are given, or when a
+                ring has fewer than three vertices.
+
+        Examples:
+            - A circular boundary on a polar map is recorded and the call chains:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=3413)
+                >>> _ = m.set_bounds([-3.0e6, -3.0e6, 3.0e6, 3.0e6])
+                >>> m.set_boundary(radius=3.0e6) is m
+                True
+                >>> m.render()
+                >>> m.ax.axison
+                False
+                >>> m.close()
+
+                ```
+        """
+        if self.globe:
+            raise ValueError(
+                "set_boundary is for a flat projected map; a globe already clips to its limb"
+            )
+        if (vertices is None) == (radius is None):
+            raise ValueError("set_boundary needs exactly one of vertices= or radius=")
+        if radius is not None:
+            if center is None:
+                x0, x1 = self.ax.get_xlim()
+                y0, y1 = self.ax.get_ylim()
+                center = ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
+            angles = np.linspace(0.0, 2.0 * np.pi, n, endpoint=True)
+            ring = np.column_stack(
+                [center[0] + radius * np.cos(angles), center[1] + radius * np.sin(angles)]
+            )
+        else:
+            ring = np.asarray(vertices, dtype=float)
+            if ring.ndim != 2 or ring.shape[1] != 2 or len(ring) < 3:
+                raise ValueError("set_boundary vertices must be an (N, 2) ring with N >= 3")
+            if not np.allclose(ring[0], ring[-1]):
+                ring = np.vstack([ring, ring[:1]])
+        self._custom_boundary = (ring, dict(boundary_kw))
+        self._framed = False  # a new boundary re-frames at the next render
+        return self
+
     def _apply_frame(self) -> Any:
         """Draw the projection boundary + graticule and clip the layers to it (once, at render time).
 
@@ -2065,16 +2152,30 @@ class ProjectionMixin(_MixinBase):
             map is flat, or the frame has already been applied. It is idempotent for that reason: a scene
             that is rendered, saved and shown frames itself once.
         """
-        if not self.globe or self._framed:
+        if self._framed:
             return None
-        boundary, xlim, ylim = self._frame()
+        if self.globe:
+            boundary, xlim, ylim = self._frame()
+            graticule_lines = self._graticule_lines
+            boundary_kw: dict[str, Any] | None = None
+        elif self._custom_boundary is not None:
+            # A flat map with a caller-set custom boundary (PAR-D2): clip to the ring and draw it, reusing the
+            # same frame helper as the globe limb. The limits are the ring's own bounding box, and there is no
+            # projection graticule to hand over (a flat map draws its grid at describe time, not here).
+            boundary, boundary_kw = self._custom_boundary
+            xlim = (float(boundary[:, 0].min()), float(boundary[:, 0].max()))
+            ylim = (float(boundary[:, 1].min()), float(boundary[:, 1].max()))
+            graticule_lines = None
+        else:
+            return None
         with artists_added(self.ax) as drawn_by_frame:
             patch = apply_projection_frame(
                 self.ax,
                 boundary_xy=boundary,
                 xlim=xlim,
                 ylim=ylim,
-                graticule_lines=self._graticule_lines,
+                graticule_lines=graticule_lines,
+                boundary_kw=boundary_kw,
             )
         self._framed = True
         # Everything but the patch: `apply_projection_frame` adds the boundary and then one line per
