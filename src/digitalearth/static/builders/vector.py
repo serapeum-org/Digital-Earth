@@ -904,8 +904,6 @@ def draw_shaded_points(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         KeyError: when ``column`` names no feature attribute (from :func:`_require_column`).
         ValueError: when ``column`` names a non-numeric attribute for a value reduction (a count ignores the
             column and never reaches this). An empty collection is refused earlier, by ``_vector_input``.
-        ImportError: when the ``[datashade]`` extra is not installed (from
-            :func:`~digitalearth.static.render.datashade.shade_points`).
     """
     # Imported inside the drawer to reuse the field path's SMF-3 scale-norm helper without a module-level
     # dependency on the raster builder (which does not import this module, so this keeps the one-way edge).
@@ -2362,10 +2360,9 @@ class VectorMixin(_MixinBase):
                 takes ``scale="log"`` for a logarithmic density. By default it counts points per bin; pass
                 ``agg="mean"`` (or ``sum``/``min``/``max``/``std``/``var``) with a ``column`` to reduce that
                 column instead, and ``shade_width=`` / ``shade_height=`` to size the aggregation canvas
-                (default 800x600). Needs the optional ``[datashade]`` extra (``pip install
-                'digitalearth[datashade]'``); it is refused together with the per-marker channels
-                ``scheme=`` / ``size=`` / ``size_column=``, which a density image has no markers to apply.
-                Defaults to ``False``.
+                (default 800x600). It is refused together with the per-marker channels ``scheme=`` /
+                ``size=`` / ``size_column=``, which a density image has no markers to apply. Defaults to
+                ``False``.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from the kind, and a name already on the figure is suffixed
                 ``-2``, ``-3``, … (#321).

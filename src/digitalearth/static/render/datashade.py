@@ -8,9 +8,9 @@ one small grid as an image. Cost then scales with the pixel grid, not with the n
 The aggregation is `datashader`'s job — a density renderer, not a GIS or matplotlib engine, so it touches none
 of the pyramids/cleopatra boundaries — and it lives **here in the static tier, not in** ``base`` (which bans
 every rendering engine, datashader included, in :mod:`tests.test_base_is_engine_neutral`) and **not in cleopatra**
-(whose ``SCOPE.md`` excludes datashader as a non-matplotlib engine — cleopatra#431). datashader is imported lazily
-through :func:`_require_datashader`, behind the optional ``[datashade]`` extra, so the rest of the static tier
-works without it; the import error names the extra, the ``_require_*`` pattern the other optional deps use.
+(whose ``SCOPE.md`` excludes datashader as a non-matplotlib engine — cleopatra#431). datashader is a core
+dependency, so shading is always available; it is imported **lazily inside** :func:`shade_points`, so
+``import digitalearth`` does not pay for the numba/llvmlite stack until a shaded layer is actually drawn.
 
 The output is a **2-D aggregation grid**, not a pre-shaded RGBA image: a static figure then colour-maps it the
 same way it colour-maps any field, so it keeps a colorbar, a ``cmap`` and a ``scale="log"`` norm — which a
@@ -42,35 +42,12 @@ DEFAULT_SHADE_HEIGHT = 600
 _VALUE_AGGS = ("mean", "sum", "min", "max", "std", "var")
 
 
-def _require_datashader() -> Any:
-    """Return the ``datashader`` module, or raise an error naming the extra to install.
-
-    Returns:
-        The imported ``datashader`` module (its ``Canvas`` and reductions).
-
-    Raises:
-        ImportError: when ``datashader`` is not installed, naming the ``[datashade]`` extra (the ``_require_*``
-            pattern the geocode and 3-D optional-dependency guards use).
-    """
-    try:
-        import datashader as ds
-    except ImportError as error:
-        raise ImportError(
-            "big-data shading needs datashader, which is not installed; install the datashade extra: "
-            "pip install 'digitalearth[datashade]'"
-        ) from error
-    # Reached only when the [datashade] extra is installed; the coverage-contributing CI envs do not install it
-    # (so the import above always raises there), which is why this one line is excluded — the geocode guard's
-    # `return Nominatim` is excluded for the same reason.
-    return ds  # pragma: no cover
-
-
 def _resolve_agg(agg: str, has_values: bool) -> None:
     """Validate a shade aggregation name, naming the choices and what each needs.
 
     The one rule the caller's ``agg=`` must pass, checked without importing datashader so a bad name is
-    refused even where the extra is absent: ``"count"`` always works, a value reduction must be one of
-    :data:`_VALUE_AGGS` and needs a value column, and anything else is unknown.
+    refused cheaply (before the numba-backed import): ``"count"`` always works, a value reduction must be one
+    of :data:`_VALUE_AGGS` and needs a value column, and anything else is unknown.
 
     Args:
         agg: The reduction the caller asked for.
@@ -195,37 +172,38 @@ def shade_points(
         A north-up ``(height, width)`` ``float`` grid; empty bins are ``NaN``.
 
     Raises:
-        ImportError: when ``datashader`` is not installed (see :func:`_require_datashader`).
         ValueError: when ``agg`` is not a known reduction, or names a value reduction with no ``values``.
 
     Examples:
-        - The aggregation needs the ``[datashade]`` extra, so the call is only sketched:
+        - A seeded cloud aggregates to a grid the size of the canvas:
             ```python
             >>> import numpy as np
             >>> from digitalearth.static.render.datashade import shade_points
             >>> x, y = np.random.default_rng(0).normal(size=(2, 1000))
-            >>> grid = shade_points(                           # doctest: +SKIP
-            ...     x, y, x_range=(x.min(), x.max()), y_range=(y.min(), y.max())
+            >>> grid = shade_points(
+            ...     x, y, width=80, height=60, x_range=(x.min(), x.max()), y_range=(y.min(), y.max())
             ... )
+            >>> grid.shape
+            (60, 80)
 
             ```
     """
     _resolve_agg(agg, has_values=values is not None)
-    ds = _require_datashader()  # pragma: no cover
-    import pandas as pd  # pragma: no cover
+    # Imported here, not at module top, so `import digitalearth` does not load datashader's numba/llvmlite
+    # stack until a shaded layer is actually drawn. datashader is a core dependency, so the import succeeds.
+    import datashader as ds
+    import pandas as pd
 
     frame = pd.DataFrame(
         {"x": np.asarray(x, dtype=float), "y": np.asarray(y, dtype=float)}
-    )  # pragma: no cover
-    if agg == "count":  # pragma: no cover
+    )
+    if agg == "count":
         reduction = ds.count()
-    else:  # pragma: no cover
+    else:
         frame["value"] = np.asarray(values, dtype=float)
         reduction = getattr(ds, agg)("value")
-    canvas = ds.Canvas(  # pragma: no cover
+    canvas = ds.Canvas(
         plot_width=int(width), plot_height=int(height), x_range=x_range, y_range=y_range
     )
-    aggregated = canvas.points(frame, "x", "y", reduction)  # pragma: no cover
-    return _finalize_grid(
-        aggregated.to_numpy(), mask_empty=(agg == "count")
-    )  # pragma: no cover
+    aggregated = canvas.points(frame, "x", "y", reduction)
+    return _finalize_grid(aggregated.to_numpy(), mask_empty=(agg == "count"))

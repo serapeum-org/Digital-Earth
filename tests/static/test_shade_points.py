@@ -1,8 +1,9 @@
-"""Tests for PAR-H3 big-data density shading — the datashader aggregation module.
+"""Tests for PAR-H3 big-data density shading.
 
-The datashader call itself is not installed in the coverage CI envs (it rides the optional ``[datashade]``
-extra), so these cover the parts that do not need it: the north-up/empty-mask grid finalisation, the aggregation
-validator, and the lazy-import guard (which, with datashader absent, takes its real error path here).
+datashader is a core dependency, so the real aggregation runs here: the grid finalisation (north-up flip,
+empty-bin masking), the aggregation-name validator, a real ``shade_points`` count, and the end-to-end
+``points(shade=True)`` draw. The drawer-wiring tests mock ``shade_points`` so the extent/round-trip assertions
+stay deterministic regardless of datashader's exact binning.
 """
 
 import matplotlib
@@ -90,20 +91,26 @@ class TestResolveAgg:
             datashade._resolve_agg("median", has_values=True)
 
 
-class TestRequireDatashader:
-    """Tests for the lazy-import guard — datashader is absent in this env, so the error path is real."""
+class TestShadePoints:
+    """Tests for the public shade_points aggregation (datashader is a core dependency, so it runs for real)."""
 
-    def test_missing_datashader_names_the_extra(self):
-        """With datashader not installed, the guard raises an ImportError naming the [datashade] extra."""
-        with pytest.raises(ImportError, match="digitalearth\\[datashade\\]"):
-            datashade._require_datashader()
-
-    def test_shade_points_validates_agg_before_touching_datashader(self):
-        """A bad agg is refused by the validator before the (missing) datashader import is reached."""
+    def test_rejects_an_unknown_agg_before_importing_datashader(self):
+        """A bad agg is refused by the validator before the (numba-backed) datashader import is reached."""
         with pytest.raises(ValueError, match="unknown shade agg"):
             datashade.shade_points(
                 [0.0], [0.0], agg="median", x_range=(0.0, 1.0), y_range=(0.0, 1.0)
             )
+
+    def test_counts_a_cloud_into_a_grid_of_the_canvas_size(self):
+        """A real aggregation returns a grid sized to the canvas, with the populated bins counted."""
+        x = np.array([0.0, 0.0, 1.0])
+        y = np.array([0.0, 0.0, 1.0])
+        grid = datashade.shade_points(
+            x, y, width=4, height=4, x_range=(0.0, 1.0), y_range=(0.0, 1.0)
+        )
+        assert grid.shape == (4, 4), grid.shape
+        assert np.nansum(grid) == 3.0, grid  # three points counted
+        assert np.isnan(grid).any(), "empty bins are NaN"
 
 
 class TestPointsShadeBuilder:
@@ -196,24 +203,6 @@ class TestPointsShadeDraw:
         assert m.artist().get_cmap().name == "viridis", m.artist().get_cmap().name
         m.close()
 
-    def test_missing_extra_surfaces_end_to_end(self, points_path):
-        """points(shade=True) surfaces the actionable [datashade] ImportError when datashader is absent.
-
-        Exercises the headline path end-to-end (builder -> drawer -> shade_points -> _require_datashader),
-        not just the guard in isolation (review R2-M2). Unmocked, so it needs datashader absent — the
-        coverage/dev envs it runs in; skipped where the extra is installed.
-        """
-        import importlib.util
-
-        if importlib.util.find_spec("datashader") is not None:
-            pytest.skip(
-                "datashader is installed; the missing-extra path cannot be exercised here"
-            )
-        m = Map(crs=4326)
-        with pytest.raises(ImportError, match="digitalearth\\[datashade\\]"):
-            m.points(points_path, shade=True)
-        m.close()
-
     def test_non_numeric_column_is_refused_by_name(self, points_path, fake_shade):
         """A value reduction over a string column is refused by name, not left to crash in the aggregator.
 
@@ -243,11 +232,10 @@ class TestPointsShadeDraw:
 
 
 class TestPointsShadeRealDatashader:
-    """End-to-end with the real datashader (skipped unless the [datashade] extra is installed)."""
+    """End-to-end with the real datashader (a core dependency, so this always runs)."""
 
     def test_aggregates_a_real_cloud_to_an_image(self, points_path):
-        """With datashader present, a real aggregation draws an AxesImage at the point bounds."""
-        pytest.importorskip("datashader")
+        """A real datashader aggregation draws an AxesImage at the point bounds, no mock."""
         m = Map(crs=4326)
         m.points(points_path, shade=True, shade_width=64, shade_height=64)
         assert list(m.artist().get_extent()) == [0.0, 2.0, 0.0, 1.0], (

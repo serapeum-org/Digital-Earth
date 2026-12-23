@@ -103,8 +103,8 @@ CAPABILITIES = Capabilities(
             "export_vector",
             "scale_bar",
             "north_arrow",
-            # points(shade=True): aggregate a large point cloud into a density image (PAR-H3), behind the
-            # optional [datashade] extra.
+            # points(shade=True): aggregate a large point cloud into a density image (PAR-H3), via datashader
+            # (a core dependency).
             "density_shading",
         }
     ),

@@ -32,7 +32,7 @@ What each tier requires — `static`'s are the package's core dependencies, the 
 only what their extra adds:
 
 - **static** — `numpy`, `pandas`, `matplotlib`, `geopandas`, `cleopatra`, `xyzservices`, `pyramids-core`, `loguru`,
-  `pyyaml`
+  `pyyaml`, `datashader`
 - **web** — `maplibre`, `ipywidgets`, `jupyterlab_widgets`, `anywidget`
 - **interactive** — `geoviews`, `holoviews`, `hvplot`, `datashader`, `panel`, `cartopy`
 - **3d** — `pyvista`, `geovista`, `pointclouds`, `imageio`, `imageio-ffmpeg`

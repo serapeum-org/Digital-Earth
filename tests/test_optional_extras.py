@@ -133,32 +133,22 @@ def test_no_dependency_table_hand_lists_the_trame_stack():
     )
 
 
-def test_datashade_extra_pins_datashader_and_reaches_all():
-    """The `datashade` extra declares datashader, and `digitalearth[all]` pulls it in.
+def test_datashader_is_a_core_dependency():
+    """datashader is a core dependency so big-data density shading is always available.
 
-    Big-data density shading on the static tier aggregates with datashader behind this optional extra, so a
-    default install stays light (no numba/llvmlite). The pin matches the floor the `interactive` extra already
-    carries, and `all` lists `datashade` so `pip install digitalearth[all]` gets shading without the caller
-    naming it. A missing pin or an `all` that forgot it would surface only as a runtime ImportError.
+    `points(shade=True)` aggregates with datashader; it is declared in `[project].dependencies` (not an extra)
+    so every install can shade. It is imported lazily inside `static/render/datashade.py`, so a plain
+    `import digitalearth` still does not load the numba/llvmlite stack until a shaded layer is drawn.
     """
-    datashader = [
-        req
-        for req in _requirements("datashade")
-        if canonicalize_name(req.name) == "datashader"
+    from packaging.requirements import Requirement
+
+    core = [
+        Requirement(spec)
+        for spec in _pyproject()["project"]["dependencies"]
+        if canonicalize_name(Requirement(spec).name) == "datashader"
     ]
-    assert datashader, "the `datashade` extra must declare datashader"
-    interactive_datashader = [
-        req
-        for req in _requirements("interactive")
-        if canonicalize_name(req.name) == "datashader"
-    ]
-    assert str(datashader[0].specifier) == str(interactive_datashader[0].specifier), (
-        "the `datashade` floor must match the `interactive` extra's datashader floor so a figure shades the "
-        "same way whichever extra installed it"
-    )
-    all_extra = _pyproject()["project"]["optional-dependencies"]["all"]
-    assert any("datashade" in spec for spec in all_extra), (
-        "the `all` extra must include `datashade` so digitalearth[all] can shade"
+    assert core, (
+        "datashader must be a core [project].dependencies entry for shading to always work"
     )
 
 
