@@ -32,7 +32,7 @@ from digitalearth.base.basemaps import (
     get_keyed_basemap,
     is_keyed_basemap,
 )
-from digitalearth.base.spec import LayerSpec, Symbology
+from digitalearth.base.spec import Furniture, LayerSpec, Symbology
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.interactive.core.base import (
     _require_holoviz,
@@ -523,6 +523,68 @@ class DecorationMixin(_MixinBase):
         digitalearth.interactive.map.InteractiveMap: the composition that supplies the state these methods use.
         digitalearth.interactive.core.base.InteractiveMapBase: the typing-only base declared above the class.
     """
+
+    def scale_bar(self, *, position: str = "bottom-left", unit: str = "metric") -> Self:
+        """Add a scale bar that measures the ground, not the axis.
+
+        Web Mercator stretches distances away from the equator: at 60° north, one kilometre on the axis is half a
+        kilometre on the ground. The bar is corrected for the latitude at the middle of the view, and corrected
+        again in the page as the map is panned, so it needs no server. On a map tall enough to span many degrees
+        it is right for the middle only.
+
+        Args:
+            position: The corner: `"top-left"`, `"top-right"`, `"bottom-left"` or `"bottom-right"`.
+            unit: `"metric"`, `"imperial"` or `"nautical"`.
+
+        Returns:
+            The same map instance, so builder calls chain. A second call replaces the first bar.
+
+        Raises:
+            ValueError: for an unknown `position` or `unit`, or when the map is drawn in degrees, where a
+                distance has no single length.
+
+        Note:
+            It is drawn by Bokeh, so a `.png`, which matplotlib writes, leaves it out and says so.
+
+        Examples:
+            - The bar is recorded on the map's panel, so it survives saving the figure:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().scale_bar(unit="nautical")
+                >>> [(item.kind, item.anchor) for item in m.figure_spec.panels[0].furniture]
+                [('scale_bar', 'bottom-left')]
+
+                ```
+        """
+        from digitalearth.interactive.decoration.furniture import (
+            SCALE_BAR_UNITS,
+            metres_per_unit,
+        )
+
+        if unit not in SCALE_BAR_UNITS:
+            raise ValueError(f"unit={unit!r} is not one of {list(SCALE_BAR_UNITS)}")
+        metres_per_unit(self.crs)  # called for its refusal of a map in degrees
+        return self._record_furniture(
+            Furniture("scale_bar", anchor=position, options={"unit": unit})
+        )
+
+    def fullscreen(self) -> Self:
+        """Add a toolbar button that fills the screen with the map.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Examples:
+            - The button is recorded on the map's panel:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().fullscreen()
+                >>> [item.kind for item in m.figure_spec.panels[0].furniture]
+                ['fullscreen']
+
+                ```
+        """
+        return self._record_furniture(Furniture("fullscreen"))
 
     def basemap(
         self,

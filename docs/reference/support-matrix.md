@@ -149,7 +149,7 @@ only what their extra adds:
 | `export_html` | — | ✓ | ✓ | ✓ |
 | `export_image` | ✓ | ✓ | ✓ | ✓ |
 | `export_vector` | ✓ | — | — | ✓ |
-| `fullscreen` | — | ✓ | — | — |
+| `fullscreen` | — | ✓ | ✓ | — |
 | `geocoder` | — | ✓ | — | — |
 | `geolocate` | — | ✓ | — | — |
 | `globe_control` | — | ✓ | — | — |
@@ -161,7 +161,7 @@ only what their extra adds:
 | `north_arrow` | ✓ | — | — | ✓ |
 | `order_independent_transparency` | — | — | — | ✓ |
 | `raster_renderer` | ✓ | — | ✓ | — |
-| `scale_bar` | ✓ | ✓ | — | ✓ |
+| `scale_bar` | ✓ | ✓ | ✓ | ✓ |
 | `scene_bundle` | — | — | — | ✓ |
 | `stereo` | — | — | — | ✓ |
 | `terrain_control` | — | ✓ | — | — |
@@ -221,12 +221,10 @@ omissions with no positive counterpart on any backend, so they appear only in th
 - **`domain`** — no domain= on the constructor: a region is asked for with set_bounds(), which frames the map on
   a rectangle or on its own data, and the viewer pans on from there
 - **`export_vector`** — the figure is a Bokeh canvas; a vector export is the static tier's
-- **`fullscreen`** — a notebook cell or a served page is sized by its host, not by a control in the figure
 - **`height`** — HoloViews has no z-height option: an extrusion is a 3-D or web layer (measured in #298)
 - **`measure`** — there is no measurement tool in Bokeh's toolbar; a distance is drawn as a layer
 - **`navigation`** — Bokeh's own toolbar pans and zooms, so a second set of buttons would duplicate it
 - **`north_arrow`** — a Bokeh frame is drawn north-up, so an arrow would say only what the axes say
-- **`scale_bar`** — Bokeh has no scale-bar tool; the axes carry the coordinates instead
 
 ### 3d
 
