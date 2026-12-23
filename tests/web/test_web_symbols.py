@@ -50,6 +50,12 @@ class TestDotDensity:
             "pigs": "#ff0000",
         }
 
+    def test_a_large_step_is_written_out(self, areas):
+        """A million is not `1e+06` to a reader."""
+        many = areas.assign(cows=[3e7, 9e7, 0])
+        m = WebMap().dot_density(many, "cows", per_dot=1e6)
+        assert m.last_legend["column"] == "1 dot = 1,000,000"
+
     def test_one_column_may_be_named_alone(self, areas):
         """Thirty and ninety are twelve dots of ten."""
         m = WebMap().dot_density(areas, "cows", per_dot=10, name="dots")

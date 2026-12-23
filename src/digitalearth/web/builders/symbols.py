@@ -273,7 +273,7 @@ class SymbolsMixin(_MixinBase):
         palette = self._column_colors(named, colors)
         areas = self._display_gdf(features, method="dot_density")
         dots, per_dot = dots_for(areas, named, per_dot=per_dot, seed=seed, caller=call)
-        title = f"1 dot = {per_dot:,g}"
+        title = f"1 dot = {per_dot:,.12g}"
         # The columns take their colours in the order given, and a categorical scale takes them sorted.
         order = categorical_colors(dots["counted"], "tab10")[0]
         # `points` is a sibling mixin's, which the type of this one does not show.

@@ -82,6 +82,7 @@ from digitalearth.web.client.page import PageWriter
 from digitalearth.web.client.widget import map_widget_class
 from digitalearth.web.interaction.events import MapEvents
 from digitalearth.web.interaction.filters import drawn_filters
+from digitalearth.web.interaction.linked import drawn_charts
 
 #: The document title an exported page gets when the caller names none. Shared by every export entry
 #: point, so a page, a PNG snapshot and an animation frame are titled alike.
@@ -2734,12 +2735,13 @@ class WebMapBase:
             if layer.kind in _POINT_KINDS and hasattr(held, "geometry"):
                 BigDataMixin._require_points(held, "WebMap.set_data")
             require_numbers(layer, held, caller=call)
-            for chosen in drawn_filters(layer.symbology.props):
+            props = layer.symbology.props
+            for chosen in (*drawn_filters(props), *drawn_charts(props)):
                 try:
                     chosen.control(held[chosen.column])
                 except ValueError as refusal:
                     raise ValueError(
-                        f"{call}: layer {layer.id!r} has a filter control, and in the new data {refusal}"
+                        f"{call}: layer {layer.id!r} has {chosen.named}, and in the new data {refusal}"
                     ) from None
 
     def _require_read_columns(self, layer: LayerSpec, columns: list[str]) -> None:
@@ -4026,6 +4028,23 @@ class WebMapBase:
         picked = described.symbology.props.get("selectable")
         if picked:
             widget.add_call("selectLayer", described.id, dict(picked))
+        for charted in drawn_charts(described.symbology.props):
+            widget.add_call(
+                "addLinkedChart",
+                charted.position,
+                [each.id for each in (built.layer, *built.extra_layers)],
+                charted.control(built.source_spec[charted.column]),
+            )
+        listed = described.symbology.props.get("table")
+        if listed:
+            options = dict(listed)
+            corner = options.pop("position")
+            options["columns"] = list(options["columns"])
+            widget.add_call("addAttributeTable", corner, described.id, options)
+        followed = described.symbology.props.get("follow")
+        if followed:
+            # Last, so that what goes with the layer is there when its first features come in.
+            widget.add_call("followData", built.source_id, dict(followed))
         for chosen in drawn_filters(described.symbology.props):
             widget.add_call(
                 "addFilterControl",

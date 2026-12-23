@@ -570,6 +570,8 @@
     note.textContent = error.message;
   };
 
+  DE.clearProblem = (box) => box.querySelector(".de-live-problem")?.remove();
+
   DE.calls = CALLS;
   DE.replay = replay;
   DE.renderTemplate = renderTemplate;

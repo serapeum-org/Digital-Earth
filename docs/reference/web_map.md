@@ -129,6 +129,27 @@ shapes drawn with `measure()` touch, for any layer drawn from a table.
 vector tiles are refused; pass `big=False` to keep a large layer out of deck.gl. `selectable()` also refuses labels,
 heat maps and extruded polygons, which it cannot outline.
 
+## A table and charts beside the map
+
+```python
+m = WebMap().points(wells, name="wells")
+m.attribute_table("wells", ["name", "depth"])
+m.linked_chart("wells", "depth", bins=8)  # numbers: by range
+m.linked_chart("wells", "use", position="top-right")  # names: one bar each
+```
+
+All of them follow the map, on a saved page too. The table lists the features the map shows now: a click on a row selects
+the feature on the map, and one selected on the map is marked in the table. The coloured part of a bar counts what the
+map shows, and the grey part the whole layer. A click on a bar filters the layer to it.
+
+## Live data
+
+`follow("buses", "https://example.org/buses.geojson", every=10)` keeps a layer up to date from an address that serves
+GeoJSON. The page reads it itself, so a saved page stays live with no Python behind it. The layer keeps the colours it
+was drawn with, so start it with features that have the same columns.
+
+In a notebook, `set_data()` replaces a layer's data from Python, from any source `pyramids` reads.
+
 ## Several maps together
 
 `panels(first, second, cols=2)` shows maps side by side and `swipe(before, after)` puts one over the other with a
@@ -276,6 +297,9 @@ means anything on it.
         - cog
         - filter_control
         - selectable
+        - attribute_table
+        - linked_chart
+        - follow
         - on_select
         - selected_features
         - features_within

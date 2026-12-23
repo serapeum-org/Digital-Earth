@@ -37,7 +37,7 @@ def columns_read(layer: LayerSpec) -> list[str]:
 
     Returns:
         Each name once: those that drive an encoding, those a paint, layout, cluster or filter expression gets, those
-        the rows of a deck.gl layer are built from, and those a viewer filters it by. An expression may also get a
+        the rows of a deck.gl layer are built from, and those a viewer filters, lists or counts it by. An expression may also get a
         property that is only sometimes there. A `field` names its band.
 
     Examples:
@@ -61,6 +61,8 @@ def columns_read(layer: LayerSpec) -> list[str]:
     named += [props.get(key) for key in _ROW_COLUMNS]
     named += [held["column"] for held in props.get("viewer_filters") or ()]
     named += (props.get("charts") or {}).get("columns", ())
+    named += (props.get("table") or {}).get("columns", ())
+    named += [held["column"] for held in props.get("linked_charts") or ()]
     expressions = (
         props.get("paint"),
         props.get("layout"),

@@ -7,7 +7,7 @@ What the page does by itself — naming the position under the cursor, outlining
 """
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace as replace_fields
 from typing import TYPE_CHECKING, Any, Self
 
@@ -15,6 +15,7 @@ from digitalearth.base.spec import Viewport
 from digitalearth.web.core.base import _require_maplibre, as_finite
 from digitalearth.web.interaction.events import view_from_state, whole_turns
 from digitalearth.web.interaction.filters import ViewerFilter, drawn_filters
+from digitalearth.web.interaction.linked import LinkedChart, drawn_charts
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.web.core.base import WebMapBase as _MixinBase
@@ -434,6 +435,223 @@ class InteractionMixin(_MixinBase):
         """
         return self._outlined(layer_id, "selectable", color, width)
 
+    def attribute_table(
+        self,
+        layer_id: str,
+        columns: Sequence[str] | None = None,
+        *,
+        title: str | None = None,
+        rows: int = 200,
+        position: str = "bottom-left",
+        visible: bool = True,
+    ) -> Self:
+        """List the features of a layer in a table that goes with the map.
+
+        The table lists what the map shows now, so it follows the view and the viewer's filters. A click on a row selects
+        the feature on the map, and one selected on the map is marked in the table. A click on a heading sorts by that
+        column. It works in a notebook and on a saved page, which needs no Python behind it.
+
+        Args:
+            layer_id: A layer of points, lines or polygons. It is made `selectable()` when it is not.
+            columns: The columns to list. `None` lists them all.
+            title: The heading over the table. `None` shows the layer's name.
+            rows: The most rows listed. The table says how many features there are.
+            position: Corner placement (`"top-right"`/`"top-left"`/`"bottom-right"`/`"bottom-left"`).
+            visible: `False` takes the table off again. The layer stays selectable.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            KeyError: when no layer has that id, or its data has no such column.
+            ValueError: when `position` is not one of those named, `rows` is below one, or the browser does not hold the
+                layer's features one by one in a shape it can outline.
+
+        Note:
+            An area too small to be drawn at the present zoom is not on the map, and so not in the table.
+
+        Examples:
+            - The layer's description records it:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame({"depth": [3, 12]}, geometry=[Point(5, 52), Point(5, 53)], crs=4326)
+                >>> m = WebMap().points(wells, name="wells").attribute_table("wells")
+                >>> m.get_layer("wells").symbology.props["table"]["columns"]
+                ('depth',)
+
+                ```
+
+        See Also:
+            linked_chart: counts the features in bars.
+            on_select: tells Python which features are selected.
+        """
+        from digitalearth.web.decoration.decoration import _check_position
+
+        call = "WebMap.attribute_table()"
+        layer = self.get_layer(layer_id)
+        _check_position(position)
+        if not visible:
+            self._describe(layer, table=None)
+            return self
+        if rows < 1:
+            raise ValueError(f"{call} needs rows of one or more; got {rows!r}")
+        if not layer.symbology.props.get("selectable"):
+            self.selectable(layer_id)
+            layer = self.get_layer(layer_id)
+        held = self._page_columns(self._page_rows(layer_id, f"{call} cannot list"))
+        for column in columns or ():
+            if column not in held:
+                raise KeyError(
+                    f"{call}: layer {layer_id!r} has no column {column!r}; it has {held}"
+                )
+        table = {
+            "title": title or layer.label or layer_id,
+            "columns": list(held if columns is None else columns),
+            "rows": int(rows),
+            "position": position,
+        }
+        self._describe(layer, table=table)
+        return self
+
+    def linked_chart(
+        self,
+        layer_id: str,
+        column: str,
+        *,
+        bins: int = 10,
+        title: str | None = None,
+        color: str = "#1a73e8",
+        position: str = "bottom-right",
+        visible: bool = True,
+    ) -> Self:
+        """Count the features of a layer in a chart that goes with the map.
+
+        Numbers are counted by range and names one by one. The coloured part of a bar counts what the map shows now, and
+        the grey part all of the layer. A click on a bar filters the layer to it, and another click undoes that; several
+        bars can be chosen. It works in a notebook and on a saved page, which needs no Python behind it.
+
+        Args:
+            layer_id: A layer the page draws from a table: points, lines, polygons or labels.
+            column: The column to count by. Each column has one chart; asking again replaces it.
+            bins: How many bars a column of numbers is divided over.
+            title: The heading over the chart. `None` shows the column's name.
+            color: The bars' colour, as CSS writes it.
+            position: Corner placement (`"top-right"`/`"top-left"`/`"bottom-right"`/`"bottom-left"`).
+            visible: `False` takes the chart off again.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            KeyError: when no layer has that id, or its data has no such column.
+            ValueError: when `position` is not one of those named; when `bins` is below one; when the page does not hold
+                the layer's features one by one; or when the column holds no value, or more than 20 different names.
+
+        Examples:
+            - One chart of numbers and one of names:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(
+                ...     {"depth": [3, 12], "use": ["farm", "town"]}, geometry=[Point(5, 52), Point(5, 53)], crs=4326
+                ... )
+                >>> m = WebMap().points(wells, name="wells")
+                >>> m = m.linked_chart("wells", "depth", bins=5).linked_chart("wells", "use")
+                >>> [held["column"] for held in m.get_layer("wells").symbology.props["linked_charts"]]
+                ['depth', 'use']
+
+                ```
+
+        See Also:
+            attribute_table: lists the features.
+            filter_control: filters by any range or choice of values.
+        """
+        from digitalearth.web.decoration.decoration import _check_position
+
+        call = "WebMap.linked_chart()"
+        layer = self.get_layer(layer_id)
+        _check_position(position)
+        kept = [
+            each.record()
+            for each in drawn_charts(layer.symbology.props)
+            if each.column != column
+        ]
+        if visible:
+            if bins < 1:
+                raise ValueError(f"{call} needs bins of one or more; got {bins!r}")
+            chart = LinkedChart(column, int(bins), title, color, position)
+            try:
+                chart.control(self._filterable(layer_id, column, call))
+            except ValueError as refusal:
+                raise ValueError(f"{call}: {refusal}") from None
+            kept.append(chart.record())
+        self._describe(layer, linked_charts=tuple(kept) or None)
+        return self
+
+    def follow(self, layer_id: str, url: str | None, *, every: float = 30.0) -> Self:
+        """Keep a layer up to date from an address that serves GeoJSON.
+
+        The page reads the address when it opens and again every so many seconds, and draws what it holds then. It needs
+        no Python behind it, so a saved page stays live. While the page is hidden it asks for nothing. When a read fails,
+        the features read last stay, and the map says so in its corner.
+
+        The layer keeps the colours and sizes it was drawn with, so give it a first set of features with the same
+        columns and with the values you expect.
+
+        Args:
+            layer_id: A layer the page draws from a table: points, lines, polygons, labels or a heat map.
+            url: The address of a GeoJSON `FeatureCollection` in longitude and latitude. Its server has to let other
+                sites read it (CORS). `None` stops following.
+            every: How many seconds to wait between two reads; one or more.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when `url` is not an `http(s)` address, when `every` is below one, or when the page does not hold
+                the layer's features one by one.
+
+        Note:
+            The address is written into the page as it is, a key in it included. A popup that formats a value has nothing
+            to show for the features read this way, because Python writes that text; one that only names fields does.
+
+        Examples:
+            - Buses, read again every ten seconds:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> buses = gpd.GeoDataFrame({"line": [4]}, geometry=[Point(5.1, 52.1)], crs=4326)
+                >>> m = WebMap().points(buses, name="buses")
+                >>> m = m.follow("buses", "https://example.org/buses.geojson", every=10)
+                >>> m.get_layer("buses").symbology.props["follow"]["every"]
+                10.0
+
+                ```
+
+        See Also:
+            set_data: replaces the data from Python.
+        """
+        call = "WebMap.follow()"
+        layer = self.get_layer(layer_id)
+        if url is None:
+            self._describe(layer, follow=None)
+            return self
+        if not str(url).lower().startswith(("http://", "https://")):
+            raise ValueError(f"{call} needs an http(s) address; got {url!r}")
+        wait = as_finite(every, "every", call)
+        if wait < 1:
+            raise ValueError(
+                f"{call} needs every= of one second or more; got {every!r}"
+            )
+        self._page_rows(layer_id, f"{call} cannot follow")
+        self._describe(layer, follow={"url": str(url), "every": wait})
+        return self
+
     def on_select(
         self,
         callback: Callable[[Any], Any],
@@ -676,6 +894,41 @@ class InteractionMixin(_MixinBase):
             KeyError: when the layer's data has no such column.
             ValueError: when the page does not hold the layer's features one by one.
         """
+        table = self._page_rows(layer_id, f"{call} cannot filter")
+        held = self._page_columns(table)
+        if column not in held:
+            raise KeyError(
+                f"{call}: layer {layer_id!r} has no column {column!r}; it has {held}"
+            )
+        return table[column]
+
+    @staticmethod
+    def _page_columns(table: Any) -> list[str]:
+        """Return the columns of a table that the page can look up.
+
+        Args:
+            table: The features, as the page is given them.
+
+        Returns:
+            The names, without the shape. A page finds a value by a name, so a column that is a number is none it could
+            look up.
+        """
+        shape = table.geometry.name
+        return [n for n in table.columns if isinstance(n, str) and n != shape]
+
+    def _page_rows(self, layer_id: str, refusal: str) -> Any:
+        """Return the table a layer is drawn from, when the page holds its features one by one.
+
+        Args:
+            layer_id: The layer.
+            refusal: How the message starts: the public method, and what it cannot do.
+
+        Returns:
+            The table, as the page is given it.
+
+        Raises:
+            ValueError: for an image, clusters, vector tiles, or a layer deck.gl draws.
+        """
         from digitalearth.web.render.renderer import STYLE_ROUTE
 
         drawn = self._renderer.drawn.get(layer_id)
@@ -686,18 +939,11 @@ class InteractionMixin(_MixinBase):
             or not hasattr(table, "geometry")
         ):
             raise ValueError(
-                f"{call} cannot filter {layer_id!r}: the page does not hold the features of this "
+                f"{refusal} {layer_id!r}: the page does not hold the features of this "
                 f"{self.get_layer(layer_id).kind!r} layer one by one. It does for points, lines, polygons and labels "
                 "drawn from a table; big=False keeps a large one there"
             )
-        # A page finds a value by a name, so a column that is a number is none it could look up.
-        shape = table.geometry.name
-        held = [n for n in table.columns if isinstance(n, str) and n != shape]
-        if column not in held:
-            raise KeyError(
-                f"{call}: layer {layer_id!r} has no column {column!r}; it has {held}"
-            )
-        return table[column]
+        return table
 
     def _describe(self, layer: Any, **props: Any) -> None:
         """Record something on a layer's description, and draw the figure with it.
