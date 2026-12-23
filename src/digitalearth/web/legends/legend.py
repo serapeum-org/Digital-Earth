@@ -227,7 +227,8 @@ class LegendMixin(_MixinBase):
         The first column grows to the right and the second upwards. It is a panel of its own beside `legend()`.
 
         Args:
-            layer_id: Which layer to explain. `None` takes the topmost visible one that `bivariate()` drew.
+            layer_id: Which layer to explain. `None` takes the topmost visible one that `bivariate()` drew, or the
+                topmost when all are hidden. The key shows while its layer does.
             title: Heading above the key; `None` shows none.
             labels: What to call the two columns; `None` uses their names.
             position: One of the four corners of the map.
@@ -238,8 +239,8 @@ class LegendMixin(_MixinBase):
 
         Raises:
             KeyError: when `layer_id` names no layer on this map.
-            ValueError: when `position` is not one of the four corners, when `labels` is not two names, or when there
-                is no layer coloured by two columns.
+            ValueError: when `position` is not one of the four corners, when `labels` is not two names, when `layer_id`
+                names a layer that `bivariate()` did not draw, or when there is none to explain.
 
         See Also:
             digitalearth.web.builders.vector.VectorMixin.bivariate: draws the layer, with an example of its key.

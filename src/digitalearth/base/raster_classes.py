@@ -297,7 +297,8 @@ def classify_band(
         k: The number of classes a named graduated scheme cuts; ignored by ``"categorical"`` and by explicit
             edges. ``None`` takes
             :data:`~digitalearth.base.spec.scale.DEFAULT_CLASS_COUNT`.
-        cmap: The colours: a palette for codes (``None`` takes the shared categorical default), or the
+        cmap: The colours: a palette for codes (`None` takes the shared categorical default, and a land-cover map's
+            own colours), or the
             colormap graduated classes are sampled from — a name, a ``Colormap`` or a list of colours
             (``None`` takes :data:`DEFAULT_CLASS_CMAP`).
         categories: Only for ``"categorical"`` — the class codes to key on, given outright instead of read

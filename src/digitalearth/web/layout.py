@@ -233,7 +233,8 @@ def panels(*maps: Any, cols: int | None = None, link: bool = True) -> MapLayout:
 def swipe(before: Any, after: Any) -> MapLayout:
     """Lay one map over another, with a divider to drag between them.
 
-    For two states of one place: before and after an event, two dates, two basemaps.
+    For two states of one place: before and after an event, two dates, two basemaps. A saved page does not play the
+    `trips()` or the `tour()` of a map laid out this way.
 
     Args:
         before: The map to the left of the divider.
@@ -251,8 +252,10 @@ def swipe(before: Any, after: Any) -> MapLayout:
             ```python
             >>> from digitalearth.web import WebMap, swipe
             >>> pair = swipe(WebMap(style="light"), WebMap(style="dark"))
-            >>> "swipe" in pair.to_html(title="Light and dark")
-            True
+            >>> len(pair.maps), pair.cols, pair.link
+            (2, None, True)
+            >>> pair.to_html(title="Light and dark").count("<title>Light and dark</title>")
+            1
 
             ```
 

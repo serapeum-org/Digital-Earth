@@ -107,7 +107,7 @@ def land_cover_names() -> list[str]:
     """Return the names of the land-cover maps whose classes are known.
 
     Returns:
-        The names `scheme=` takes, sorted.
+        The names `scheme=` takes, in any case, sorted.
 
     Examples:
         - The maps:

@@ -196,19 +196,20 @@ class TemporalMixin(_MixinBase):
             clim: Raster only — frozen ``(vmin, vmax)``; ``None`` computes one range for the whole series
                 from at most :data:`_CLIM_SCAN_CAP` members sampled evenly across it.
             mode: `"step"` shows one time step. `"window"` shows the last `width` steps up to the slider's place, and
-                `"cumulative"` every step up to it. The last two are vector only. They draw one layer and let the page
-                filter it, so a long series makes a small page, and their slider and play button are on a saved page
-                too.
+                `"cumulative"` every step up to it. The last two are vector only, and their steps have to be numbers or
+                dates. They draw one layer, however many steps there are, and let the page filter it, so their slider
+                and play button are on a saved page too.
             width: With `mode="window"`, how many time steps are shown at once.
 
         Returns:
-            This map (chainable). The slider appears when the map is rendered/shown in a notebook.
+            This map (chainable). With `mode="step"` the slider appears when the map is rendered/shown in a notebook.
 
         Raises:
             TypeError: when ``features`` is neither a vector layer nor a ``DatasetCollection``.
             KeyError: when ``kdim`` is not a feature attribute (vector).
-            ValueError: when `mode` is not one of the three, or is not `"step"` for a raster stack; or when `width` is
-                missing for a window, below 1, or given for another mode.
+            ValueError: when `mode` is not one of the three, or is not `"step"` for a raster stack; when `width` is
+                missing for a window, not a whole number of 1 or more, or given for another mode; or when a window or a
+                cumulative series has fewer than two steps, or steps that are neither numbers nor dates.
             ValueError: when the series has no time step left once the missing values are dropped, or
                 when ``labels`` does not match the member count or repeats a label (raster).
 
@@ -236,6 +237,19 @@ class TemporalMixin(_MixinBase):
                 >>> m = WebMap().timeslider(dc, labels=["Jan", "Feb"])         # doctest: +SKIP
                 >>> m._temporal_times()                                        # doctest: +SKIP
                 ['Jan', 'Feb']
+
+                ```
+            - Show the last two time steps up to the slider, which a saved page keeps:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> quakes = gpd.GeoDataFrame(
+                ...     {"year": [2000, 2005, 2010]}, geometry=[Point(i, 0) for i in range(3)], crs=4326
+                ... )
+                >>> m = WebMap().timeslider(quakes, kdim="year", mode="window", width=2)
+                >>> len(m.layer_ids), "addFilterControl" in m.to_html()
+                (1, True)
 
                 ```
 

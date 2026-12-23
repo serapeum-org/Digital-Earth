@@ -11,13 +11,14 @@ from typing import Any, Self
 
 __all__ = ["FILTER_KINDS", "ViewerFilter", "drawn_filters"]
 
-#: How a viewer may choose: two ends of a range, some of the values, or a moment on a time line.
+#: How a viewer may choose: two ends of a range, some of the values, the last few steps of a time line, or every step up
+#: to a moment on it.
 FILTER_KINDS = ("range", "choice", "window", "cumulative")
 
 #: The most values offered as boxes to tick. A longer list is not read, and is better searched than scrolled.
 MOST_CHOICES = 40
 
-#: The most places a slider over text values, such as dates, stops at.
+#: The most places the sliders of a range of dates stop at. A time line stops at every step.
 _MOST_STOPS = 500
 
 
@@ -43,6 +44,8 @@ class ViewerFilter:
             ```
         - And for a column of names:
             ```python
+            >>> import pandas as pd
+            >>> from digitalearth.web.interaction.filters import ViewerFilter
             >>> ViewerFilter("use", "choice").control(pd.Series(["forest", "urban", "forest", None]))["choices"]
             ['forest', 'urban']
 
@@ -93,7 +96,9 @@ class ViewerFilter:
             The column, the kind and the heading, with the choices, the steps of a time line, or the ends of a range.
 
         Raises:
-            ValueError: when the column holds nothing this kind of control can offer.
+            ValueError: when the column holds nothing this kind of control can offer: no value or more than
+                :data:`MOST_CHOICES` for a choice, and for the rest fewer than two values, or values that are neither
+                numbers nor dates.
         """
         held = _encoded(values).dropna()
         offered = _plain(held.unique())

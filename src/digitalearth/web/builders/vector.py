@@ -537,10 +537,11 @@ class LabelPlacement:
     """Where labels go, and which stay when there is no room for all.
 
     Attributes:
-        along_line: Whether the text follows a line, or a polygon's edge, repeated along it. Otherwise it stands upright
-            at one place.
+        along_line: Whether the text follows a line, or a polygon's edge, repeated along it. Points have no line to
+            follow, so they get no label then. Otherwise it stands upright at one place.
         spacing: With `along_line`, how far apart the repeats are, in pixels.
-        priority: A column of numbers: the labels with the highest stay. `None` leaves it to the order of the features.
+        priority: A column of numbers: the labels with the highest stay, and those of features without a number are
+            dropped first. `None` leaves it to the order of the features.
 
     Raises:
         ValueError: when `spacing` is below 1.
@@ -600,7 +601,8 @@ def label_expression(text: DetailField, *, caller: str) -> Any:
         caller: The public method, for the message.
 
     Returns:
-        The expression. A feature without a value gets no label, not a bare unit.
+        The expression. A feature without a value gets no label, not a bare unit, and neither does one whose value for
+        `kind="number"` is not a number. A number without `digits` is written with three decimal places at most.
 
     Raises:
         ValueError: when the text is asked to be a link or a picture.
@@ -612,6 +614,14 @@ def label_expression(text: DetailField, *, caller: str) -> Any:
             >>> from digitalearth.web.builders.vector import label_expression
             >>> label_expression(DetailField("name"), caller="WebMap.labels()")
             ['get', 'name']
+
+            ```
+        - A date is cut to its day:
+            ```python
+            >>> from digitalearth.web import DetailField
+            >>> from digitalearth.web.builders.vector import label_expression
+            >>> label_expression(DetailField("opened", kind="date"), caller="WebMap.labels()")[2]
+            ['concat', '', ['slice', ['to-string', ['get', 'opened']], 0, 10], '']
 
             ```
     """
@@ -925,7 +935,8 @@ class VectorMixin(_MixinBase):
                 figure records.
             column: The property to read the text from. A :class:`~digitalearth.web.decoration.details.DetailField`
                 also says how it reads: `DetailField("pop", kind="number", digits=0, suffix=" inh.")` writes
-                `12,345 inh.`, and `kind="date"` a date without its time.
+                `12,345 inh.`, and `kind="date"` a date without its time. Without `digits` a number has three decimal
+                places at most. The field's own `label` is not written.
             text_size: Text size in pixels. Named for the text rather than ``size``, which means the
                 visual size of a marker everywhere else.
             color: Text colour; not passed leaves
@@ -2070,7 +2081,7 @@ class VectorMixin(_MixinBase):
             a: The first column, whose class picks the square's row.
             b: The second column.
             scheme: How both columns are cut: `"quantiles"`, `"equal_interval"`, `"natural_breaks"`, ….
-            n: The classes per column, and the side of the square.
+            n: The classes per column, and the side of the square. Any number but 3 needs a `matrix`.
             matrix: The colours as `n` rows of `n`, by the first column's class and then the second's. `None` takes the
                 usual pink and blue square, which has three classes.
             opacity: Fill opacity from 0 to 1.
@@ -2082,9 +2093,11 @@ class VectorMixin(_MixinBase):
             This map (chainable).
 
         Raises:
+            FileNotFoundError: when `features` is a path that names nothing.
             KeyError: when the data lacks one of the columns.
-            ValueError: when a column holds something other than numbers or cannot be cut into classes, or when `matrix`
-                is not `n` by `n`.
+            TypeError: when `features` is not a vector layer.
+            ValueError: when a column holds something other than numbers or cannot be cut into classes, when `scheme` is
+                unknown, when `matrix` is not `n` by `n`, or when `opacity` is not a finite number.
 
         Examples:
             - Income against age, and the key that explains the colours:

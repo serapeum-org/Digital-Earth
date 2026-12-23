@@ -1041,8 +1041,8 @@ class DecorationMixin(_MixinBase):
 
         Args:
             when: The moment, as a `datetime` or ISO 8601 text. One without a time zone is UTC.
-            refraction: How far below the horizon the sun is, in degrees, where the shade starts. The default is
-                sunset as it is seen; `-6` is the end of civil twilight.
+            refraction: The sun's height in degrees where the shade starts, 0 at the horizon and negative below it. The
+                default is sunset as it is seen; `-6` is the end of civil twilight.
             n: How many points the edge is drawn with.
             color: The shade's colour.
             opacity: The shade's opacity from 0 to 1.
@@ -1054,7 +1054,8 @@ class DecorationMixin(_MixinBase):
 
         Raises:
             TypeError: when `when` is neither a `datetime` nor text.
-            ValueError: when `when` is text that is not ISO 8601, or `refraction` or `n` is out of range.
+            ValueError: when `when` is text that is not ISO 8601, when `refraction` is not above -90 and at most 0, when
+                `n` is below 4, or when `opacity` is not a finite number.
 
         Examples:
             - The figure keeps the moment:
@@ -1098,8 +1099,8 @@ class DecorationMixin(_MixinBase):
     ) -> Self:
         """Put a box with your own HTML in a corner of the map: a note, a picture, a logo.
 
-        The HTML is put on the page as it is, so it can hold a link or an image, and whatever else is in it runs too.
-        Escape text that comes from data with :func:`html.escape`.
+        The HTML is put on the page as it is, so it can hold a link or an image. A `<script>` in it does not run, but
+        code in an attribute such as `onerror` does, so escape text that comes from data with :func:`html.escape`.
 
         Args:
             html: What the box shows. `None` takes the box of that `name` off again.
@@ -1241,7 +1242,7 @@ class DecorationMixin(_MixinBase):
         opacity: dict | None = None,
         order: list | None = None,
     ) -> Self:
-        """Add a switcher so a viewer can turn the data layers on and off, dim them, and reorder them.
+        """Add a switcher so a viewer can turn the data layers on and off, and dim them.
 
         A map with a basemap, a choropleth and a point overlay had no way to look underneath — which is the
         single most common thing anyone does with a web map. The switch lists the data layers by default:
@@ -1279,7 +1280,8 @@ class DecorationMixin(_MixinBase):
                 ``("visibility",)`` — a row per data layer. ``"basemap"`` may be added
                 (``["visibility", "basemap"]``) to list the basemap layers in the same switcher (WB-14), so
                 the ground is switchable. ``"opacity"`` adds a slider to each row; use ``opacity=`` for a
-                one-time dim. What the shared resolver answers is recorded on the switcher's furniture.
+                one-time dim. Name `"visibility"` beside them: a panel without it is refused. What the shared
+                resolver answers is recorded on the switcher's furniture.
             theme: ``"default"`` or ``"simple"`` — py-maplibregl's two switcher styles. This tier's own
                 keyword: it styles the switcher rather than choosing what the switcher contains.
             opacity: A mapping of layer id to opacity in ``[0, 1]``, applied **now** by rewriting each named
@@ -1295,14 +1297,14 @@ class DecorationMixin(_MixinBase):
         Note:
             A row switches everything its layer draws: a cluster's bubbles, counts and loose points, a graticule's
             lines and labels, a line's arrowheads. Layers put in a :meth:`group` are listed under its name, and one
-            box switches them together. The rows are named by the layer's label.
+            box switches them together. A row carries its layer's name.
 
         Returns:
             The same map instance, so builder calls chain.
 
         Raises:
             ValueError: when ``position`` is not one of the four legal corners, when ``controls`` names
-                something outside the shared vocabulary or something this tier cannot build, when no data
+                something outside the shared vocabulary or leaves out `"visibility"`, when no data
                 layer has been added yet, when an id was given (in ``layers``, ``opacity`` or ``order``)
                 that is not on this map, when an ``opacity`` value is not a finite fraction in ``[0, 1]``,
                 or when an ``opacity`` names a layer that records no opacity to change.

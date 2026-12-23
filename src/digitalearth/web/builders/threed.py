@@ -1091,20 +1091,23 @@ class ThreeDMixin(_MixinBase):
 
         Args:
             anchor: `"map"` (the light moves with the map) or `"viewport"` (fixed to the screen).
-            position: ``[radial, azimuthal, polar]`` — distance, compass angle and elevation of the light;
-                ``None`` keeps MapLibre's default ``[1.15, 210, 30]``.
+            position: `[radial, azimuthal, polar]` — the light's distance, its compass angle, and its angle from
+                straight up; `None` keeps MapLibre's default `[1.15, 210, 30]`.
             color: The light's colour.
             intensity: Brightness in ``[0, 1]`` (MapLibre refuses anything outside it).
             when: Light the scene from where the sun is at this moment, in place of `position`: a `datetime` or ISO
-                8601 text. One without a time zone is UTC.
+                8601 text. One without a time zone is UTC. The sun keeps its compass direction as the viewer turns the
+                map with `anchor="map"` only.
             place: The `(lon, lat)` the sun is seen from. `None` takes the map's `center`.
 
         Returns:
             This map (chainable).
 
         Raises:
-            ValueError: when `when` is given together with `position`, without a place to see the sun from, or at a
-                moment the sun is below the horizon there; or when `place` is given without `when`.
+            TypeError: when `when` is neither a `datetime` nor text.
+            ValueError: when `when` is text that is not ISO 8601, is given together with `position`, without a place to
+                see the sun from, or at a moment the sun is below the horizon there; when `place` is given without
+                `when`; or when MapLibre has no such `anchor` or `intensity`.
 
         Examples:
             - The call returns the map, so it chains onto the geometry it lights:
@@ -1113,6 +1116,16 @@ class ThreeDMixin(_MixinBase):
                 >>> m = WebMap()
                 >>> m.set_light(intensity=0.8) is m
                 True
+
+                ```
+            - At midnight in June the sun is below the horizon in the Netherlands:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap(center=(5, 52)).set_light(when="2026-06-21T00:00")
+                Traceback (most recent call last):
+                    ...
+                ValueError: WebMap.set_light(): the sun is 14 degrees below the horizon at (5, 52) on \
+2026-06-21T00:00:00+00:00
 
                 ```
         """

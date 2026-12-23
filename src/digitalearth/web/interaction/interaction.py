@@ -319,12 +319,13 @@ class InteractionMixin(_MixinBase):
         """Let the viewer filter a layer by one of its columns.
 
         A control in a corner of the map: two sliders for numbers and dates, or boxes to tick for names. It works in a
-        notebook and on a saved page, which needs no Python behind it. Several controls share a panel, and a feature
-        has to meet all of them, as well as the layer's own `filter()`. A feature without a value stays until the
-        viewer uses the control, and is hidden then.
+        notebook and on a saved page, which needs no Python behind it. The controls in one corner share a panel, and a
+        feature has to meet all of its layer's, as well as the layer's own `filter()`. A feature without a value stays
+        until the viewer narrows the choice, and is hidden then.
 
         Args:
-            layer_id: A layer of points, lines, polygons or labels drawn from a table.
+            layer_id: A layer the page draws from a table: points, lines, polygons, labels, extruded polygons or a heat
+                map.
             column: The column to filter by. Each column has one control; asking again replaces it.
             kind: `"range"` or `"choice"`. `None` takes a range for numbers and dates, and a choice for the rest.
             label: The heading over the control. `None` shows the column's name.
@@ -338,7 +339,8 @@ class InteractionMixin(_MixinBase):
             KeyError: when no layer has that id, or its data has no such column.
             ValueError: when `kind` or `position` is not one of those named; when the page does not hold the layer's
                 features: an image, clusters, vector tiles, or a layer deck.gl draws; or when the column holds nothing
-                to choose from: one value for a range, or more than 40 for a choice.
+                to choose from: for a range, fewer than two values or values that are neither numbers nor dates, and
+                for a choice, no value or more than 40.
 
         Examples:
             - What the viewer may choose is read from the data:
@@ -409,7 +411,7 @@ class InteractionMixin(_MixinBase):
         Raises:
             KeyError: when no layer has that id.
             ValueError: when `width` is not above zero, or when the browser holds no whole features for the layer: an
-                image, a deck.gl layer, extruded polygons, or vector tiles.
+                image, labels, a heat map, a deck.gl layer, extruded polygons, or vector tiles.
 
         Examples:
             - The layer's description records it:
@@ -442,10 +444,12 @@ class InteractionMixin(_MixinBase):
 
         Args:
             callback: With `kind="index"`, called with the row numbers of the selected features in the layer's data,
-                counted from 0; an empty list when the selection was cleared. With `kind="box"`, called with the box
-                that was dragged, as `(west, south, east, north)` in degrees.
+                counted from 0; an empty list when the selection was cleared. With `kind="box"`, called with each box
+                that is dragged, whatever it touches, as `(west, south, east, north)` in degrees. `east` is above 180
+                when the box crosses the 180° meridian.
             kind: `"index"` or `"box"`.
-            layer_id: The layer to select in. `None` takes the topmost one that can be selected in.
+            layer_id: The layer to select in. `None` takes the topmost one that is `selectable()`, or the topmost that
+                can be made so when none is.
 
         Returns:
             The same map instance, so builder calls chain.
@@ -453,19 +457,20 @@ class InteractionMixin(_MixinBase):
         Raises:
             KeyError: when no layer has that id.
             TypeError: when `callback` cannot be called.
-            ValueError: when `kind` is not one of the two, or there is no layer to select in.
+            ValueError: when `kind` is not one of the two, when there is no layer to select in, or when the one named
+                cannot be made `selectable()`.
 
         Examples:
-            - Keep the rows of the latest selection:
+            - Keep the rows of the latest selection. The layer is made selectable for it:
                 ```python
                 >>> import geopandas as gpd
                 >>> from shapely.geometry import Point
                 >>> from digitalearth.web import WebMap
                 >>> wells = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4)], crs=4326)
-                >>> latest = []
-                >>> m = WebMap().points(wells, name="wells").on_select(latest.extend)
-                >>> m.get_layer("wells").symbology.props["selectable"] is not None
-                True
+                >>> latest = {}
+                >>> m = WebMap().points(wells, name="wells").on_select(lambda rows: latest.update(rows=rows))
+                >>> dict(m.get_layer("wells").symbology.props["selectable"])
+                {'color': '#1a73e8', 'width': 3.0}
 
                 ```
 
@@ -527,7 +532,8 @@ class InteractionMixin(_MixinBase):
     def features_within(self, layer_id: str, *, whole: bool = False) -> Any:
         """Return the features of a layer that the shapes drawn on the map touch or contain.
 
-        The viewer draws the shapes with the control `measure()` adds. Pyramids decides what they touch.
+        The viewer draws the shapes with the control `measure()` adds. The shapes are taken to the data's own CRS and
+        compared there; data without one is read as lon/lat. Features a filter hides are returned too.
 
         Args:
             layer_id: A layer drawn from a table. It does not have to be selectable.

@@ -1844,14 +1844,16 @@ class RasterMixin(_MixinBase):
             vmax: Upper colour limit; ``None`` uses the band's finite maximum.
             scheme: Colour the band class by class rather than along a ramp. The name of a land-cover map
                 (``"worldcover"``, ``"nlcd"``, ``"corine"``, ``"igbp"``, ``"dynamic_world"``) draws its codes in the
-                colours it is published in, and its key names them. A named graduated scheme
+                colours it is published in, unless `cmap` names others, and its key names them. A code the map does
+                not have is grey, and keeps its number. A named graduated scheme
                 (``"quantiles"``, ``"equal_interval"``, ``"fisher_jenks"``, …) or an explicit list of edges cuts
                 classes coloured from ``cmap``; ``"categorical"`` gives each integer code a class of its own,
                 coloured from the shared categorical palette (``cmap`` picks another). The classes are cut by
                 :mod:`digitalearth.base.raster_classes`, the classifier the static and interactive tiers use,
                 so one band is classed — and coloured — alike on all three; they are recorded in the layer's
                 colour encoding, and :meth:`~digitalearth.web.legends.legend.LegendMixin.legend` keys them
-                one swatch per class. ``limits``/``vmin``/``vmax`` do not apply to a classified band. ``None``
+                one swatch per class. Of the classified bands, only one cut by a named graduated scheme reads
+                `limits`/`vmin`/`vmax`. `None`
                 (default) draws the continuous ramp. Not taken by a ``tiles`` route.
             k: How many classes a named graduated scheme cuts; ``None`` takes 5. Ignored without ``scheme``.
             name: What a layer switcher calls this layer; ``None`` uses its generated id.
@@ -2215,9 +2217,10 @@ class RasterMixin(_MixinBase):
 
         Args:
             url: The file's `http(s)` address. It has to be in Web Mercator (EPSG:3857).
-            bands: The 1-based band to colour, or three for red, green and blue. `None` draws a picture of three or more
-                byte bands as the file describes itself, and otherwise colours band 1.
-            rescale: The two values the colours span, for every band. `None` measures them from a small overview.
+            bands: The 1-based band to colour, or three for red, green and blue. `None` takes the first three of a file
+                that starts with three byte bands, and band 1 of any other.
+            rescale: The two values the colours span, for every band. `None` measures them from a small overview, but
+                paints a picture as the file describes itself when `bands` is `None` too.
             cmap: The colormap for a single band; `None` takes the one the band's name suggests.
             units: The band's units, for `colorbar()`.
             opacity: Layer opacity from 0 to 1.
@@ -2228,8 +2231,10 @@ class RasterMixin(_MixinBase):
             This map (chainable).
 
         Raises:
+            RuntimeError: when the file cannot be opened at that address. It is opened here to read its bands.
             ValueError: when `url` is not an `http(s)` address, when the file is not in Web Mercator, when `bands` names
-                a band it does not have or is neither one nor three, or when `cmap` is given for three bands.
+                a band it does not have or is neither one nor three, when `rescale` is not two finite numbers with the
+                lower first, when `opacity` is not a finite number, or when `cmap` is given for three bands.
 
         Examples:
             - A local file has a route of its own:
@@ -2440,8 +2445,8 @@ with tiles=TileRoute("cog", path)
     ) -> Self:
         """Play a video on four lon/lat corners, over and over and without sound.
 
-        For a radar loop or a model run that is already a video, such as one the static tier's `animate()` saved. The
-        page fetches it, so a saved page needs it at the same address.
+        For a radar loop or a model run that is already a video, such as one saved from the animation the static tier's
+        `animate()` returns. The page fetches it, so a saved page needs it at the same address.
 
         Args:
             urls: The video's address, or the same video in several formats. The browser plays the first it can: MP4
@@ -2455,7 +2460,8 @@ with tiles=TileRoute("cog", path)
             This map (chainable).
 
         Raises:
-            ValueError: when `corners` is not four `[lon, lat]` pairs, or no address is given.
+            ValueError: when `corners` is not four `[lon, lat]` pairs, when no address is given, or when `opacity` is
+                not a finite number.
 
         Examples:
             - One loop, in two formats:

@@ -36,8 +36,8 @@ def columns_read(layer: LayerSpec) -> list[str]:
         layer: The layer's description.
 
     Returns:
-        Each name once: those that drive an encoding, those a paint, layout, cluster or filter expression gets, and
-        those the rows of a deck.gl layer are built from, and those a viewer filters it by. An expression may also get a
+        Each name once: those that drive an encoding, those a paint, layout, cluster or filter expression gets, those
+        the rows of a deck.gl layer are built from, and those a viewer filters it by. An expression may also get a
         property that is only sometimes there. A `field` names its band.
 
     Examples:
@@ -305,6 +305,7 @@ def cog_colors(props: Mapping[str, Any]) -> dict[str, Any] | None:
             ```
         - Three bands are mixed in the page:
             ```python
+            >>> from digitalearth.web.render.paint import cog_colors
             >>> cog_colors({"via": "rgb_composite", "bands": (3, 2, 1), "limits": ((0, 1), (0, 1), (0, 1))})["recipe"]
             'rgb'
 
