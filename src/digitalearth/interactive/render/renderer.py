@@ -334,7 +334,14 @@ def _recipes() -> dict[str, dict[str, Any]]:
     """
     # Imported here rather than at module level: every builder module imports the map, so a
     # module-level import would close a cycle.
-    from digitalearth.interactive.builders import bigdata, mesh, raster, sizes, vector
+    from digitalearth.interactive.builders import (
+        bigdata,
+        mesh,
+        raster,
+        sizes,
+        tracks,
+        vector,
+    )
     from digitalearth.interactive.decoration import decoration
     from digitalearth.interactive.temporal import temporal
     from digitalearth.interactive.view import projection
@@ -362,6 +369,7 @@ def _recipes() -> dict[str, dict[str, Any]]:
         "lines": {
             "geometry": vector.draw_vector,
             "trajectory": bigdata.draw_trajectory,
+            "tracks": tracks.draw_tracks,
         },
         "polygons": {"geometry": vector.draw_vector},
         "segments": {"coords": vector.draw_box_coords},

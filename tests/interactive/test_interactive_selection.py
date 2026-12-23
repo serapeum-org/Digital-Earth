@@ -201,6 +201,19 @@ class TestColourHistogram:
         assert (counts.sum(), len(counts)) == (50, 19)
         assert hv.render(histogram)
 
+    @pytest.mark.parametrize("area", [False, True])
+    def test_only_the_features_in_view_are_counted(self, frame, area):
+        """Points, and areas that touch the view."""
+        m = InteractiveMap()
+        if area:
+            zones = FeatureCollection(frame.set_geometry(frame.buffer(0.1)))
+            m.choropleth(zones, "depth", name="layer")
+        else:
+            m.points(frame, column="depth", name="layer")
+        histogram = m.colour_histogram("layer")
+        histogram.streams[0].event(x_range=(5e4, 2.5e5), y_range=(5e4, 1.5e5))
+        assert histogram[()].dimension_values("count").sum() == 1
+
     def test_a_coloured_layer_is_counted_by_its_column(self, frame):
         """On the limits its colours have."""
         m = InteractiveMap().points(frame, column="depth", name="wells", clim=(0, 40))

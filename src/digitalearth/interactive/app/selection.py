@@ -345,16 +345,16 @@ class SelectionMixin(_MixinBase):
             )
         style = self.style_of(element)["common"]
         low, high = style.get("clim") or element.range(value)
-        x, y = element.kdims[:2]
 
         def histogram(x_range: Any, y_range: Any) -> Any:
             """Count the values inside the view."""
             shown = element
             if x_range and y_range:
-                shown = element.select(
-                    **{x.name: tuple(x_range), y.name: tuple(y_range)}
-                )
-            numbers = np.asarray(shown.dimension_values(value), dtype="float64")
+                shown = in_box(element, tuple(x_range), tuple(y_range))
+            # From the table where there is one: HoloViews repeats an area's value for each of its corners.
+            table = hasattr(shown.data, "cx")
+            held = shown.data[value] if table else shown.dimension_values(value)
+            numbers = np.asarray(held, dtype="float64")
             counts, edges = np.histogram(
                 numbers[np.isfinite(numbers)],
                 bins=bins,
@@ -377,6 +377,27 @@ def _with_props(spec: LayerSpec, **changed: Any) -> LayerSpec:
 
     props = {**spec.symbology.props, **changed}
     return replace(spec, symbology=replace(spec.symbology, props=props))
+
+
+def in_box(
+    element: Any, x_range: tuple[float, float], y_range: tuple[float, float]
+) -> Any:
+    """Return the part of a layer inside a box.
+
+    Args:
+        element: The layer.
+        x_range: The box's ends across, in the display CRS.
+        y_range: Its ends upwards.
+
+    Returns:
+        An element of the same kind and style: a raster's cells, or the features that touch the box.
+    """
+    (left, right), (low, high) = sorted(x_range), sorted(y_range)
+    if hasattr(element.data, "cx"):
+        # Asked of the table: HoloViews' own selection finds no feature by the coordinates of a geometry column.
+        return element.clone(element.data.cx[left:right, low:high])
+    x, y = (dim.name for dim in element.kdims[:2])
+    return element.select(**{x: (left, right), y: (low, high)})
 
 
 def _value_dimension(hv: Any, element: Any) -> str | None:

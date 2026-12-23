@@ -448,6 +448,7 @@ class TestOffLimbIsSkipped:
             "polygons",
             "choropleth",
             "trimesh",
+            "tracks",
             "hexbin",
             "kde",
             "graph",

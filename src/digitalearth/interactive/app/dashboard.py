@@ -1676,6 +1676,8 @@ class DashboardMixin(_MixinBase):
     #: Declared on the class rather than in ``__init__`` — which belongs to the shared base, not to this
     #: capability — so a map that never asks for a layer control never carries one.
     _layer_control_panel: Any = None
+    #: Its visibility toggles, which `layer_shortcuts` switches from the keyboard.
+    _layer_toggles: Any = None
 
     @property
     def layer_control_panel(self) -> Any:
@@ -1927,6 +1929,7 @@ class DashboardMixin(_MixinBase):
             bound["op"] = widgets["opacity"]
         if "basemap" in widgets:
             bound["basemap"] = widgets["basemap"]
+        self._layer_toggles = widgets["visibility"]
         view = pn.bind(self._compose_visible_layers, **bound)
         controls_built = list(widgets.values())
         if reorder:

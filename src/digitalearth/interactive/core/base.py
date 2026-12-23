@@ -730,6 +730,8 @@ class InteractiveMapBase:
         self._layer_held: dict[str, dict[str, Any]] = {}
         # What is fixed to the frame rather than drawn in map coordinates: the scale bar, the fullscreen button.
         self._furniture: list[Furniture] = []
+        # Furniture that needs something a figure must not hold, such as a key, by its kind.
+        self._furniture_hooks: dict[str, Any] = {}
         # The layer the caller added last — what `colorbar`, `legend`, `hover` and `on_tap` act on by
         # default. Tracked by id because `layers` is in draw order, so its last entry is whatever sits in the
         # highest band, not the layer the caller just added (review H5). The web tier's `_last_layer_id`.
@@ -2483,7 +2485,7 @@ class InteractiveMapBase:
 
         logger.warning(f"left out {[item.kind for item in self._furniture]}: {why}")
 
-    def _furnished(self, obj: Any) -> Any:
+    def _furnished(self, obj: Any, *also: Any) -> Any:
         """Return `obj` with the panel's furniture drawn on it.
 
         The last step of every route that composes a figure, after a basemap has been put under it: that takes
@@ -2491,13 +2493,14 @@ class InteractiveMapBase:
 
         Args:
             obj: The composed figure.
+            *also: More hooks to run on the whole figure.
 
         Returns:
             `obj` unchanged when the panel has no furniture, or when a :meth:`projection` hands the map to
             matplotlib, which cannot draw a Bokeh control; the log then names what is left out. One element on its own is put in an overlay first:
             the furniture is drawn by a hook, and setting it on the element would replace the caller's own.
         """
-        if not self._furniture:
+        if not self._furniture and not also:
             return obj
         if self._projection is not None:
             self._say_left_out("a map with a projection() is drawn by matplotlib")
@@ -2510,8 +2513,12 @@ class InteractiveMapBase:
                 obj = obj.apply(_overlaid)
         elif not isinstance(obj, hv.Overlay):
             obj = _overlaid(obj)
-        hook = furniture_hook(self._furniture, self.crs)
-        return obj.opts(hooks=[hook], backend="bokeh")
+        hooks = [
+            furniture_hook(self._furniture, self.crs),
+            *self._furniture_hooks.values(),
+            *also,
+        ]
+        return obj.opts(hooks=hooks, backend="bokeh")
 
     def _projected(self, obj: Any) -> Any:
         """Return `obj` drawn in the map's projection, when one was asked for.

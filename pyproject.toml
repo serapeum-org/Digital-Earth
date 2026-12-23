@@ -378,6 +378,15 @@ module = "digitalearth.interactive.builders.bigdata"  # 3 errors at baseline
 disable_error_code = ["attr-defined"]
 
 [[tool.mypy.overrides]]
+module = "digitalearth.interactive.builders.tracks"  # HoloViews is untyped
+disable_error_code = ["no-any-return"]
+
+[[tool.mypy.overrides]]
+module = ["digitalearth.interactive.app.annotations", "digitalearth.interactive.app.companion"]
+# HoloViews, Panel and pyramids are untyped, and the sibling mixins' methods come from the composed map.
+disable_error_code = ["attr-defined", "no-any-return", "name-defined", "misc"]
+
+[[tool.mypy.overrides]]
 module = "digitalearth.interactive.app.selection"  # HoloViews and shapely are untyped
 disable_error_code = ["no-any-return", "import-untyped"]
 

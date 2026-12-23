@@ -96,6 +96,7 @@ CAPABILITIES = Capabilities(
             "time_slider",
             "scale_bar",
             "fullscreen",
+            "geocoder",
         }
     ),
     absent={

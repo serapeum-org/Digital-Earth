@@ -111,6 +111,7 @@
         "export_html",
         "export_image",
         "fullscreen",
+        "geocoder",
         "layer_switcher",
         "legend",
         "raster_renderer",

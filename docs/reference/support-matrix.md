@@ -151,7 +151,7 @@ only what their extra adds:
 | `export_image` | ✓ | ✓ | ✓ | ✓ |
 | `export_vector` | ✓ | — | — | ✓ |
 | `fullscreen` | — | ✓ | ✓ | — |
-| `geocoder` | — | ✓ | — | — |
+| `geocoder` | — | ✓ | ✓ | — |
 | `geolocate` | — | ✓ | — | — |
 | `globe_control` | — | ✓ | — | — |
 | `layer_switcher` | — | ✓ | ✓ | — |

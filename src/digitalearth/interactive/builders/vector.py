@@ -254,6 +254,14 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
             *(bokeh.get("hooks") or common.pop("hooks", None) or []),
             popup_hook(popup),
         ]
+    hatch = {name: common.pop(name) for name in HATCH_OPTIONS if name in common}
+    if hatch:
+        if hv_type != "Polygons":
+            raise ValueError(f"{sorted(hatch)} fills an area; {layer.kind} has none")
+        bokeh["hooks"] = [
+            *(bokeh.get("hooks") or common.pop("hooks", None) or []),
+            hatch_hook(hatch),
+        ]
     # Viewport-aware decluttering (DG-3): re-simplify the geometry to the current RangeXY on pan/zoom, keeping
     # it as vector geometry so hover/selection survive — unlike datashade, which rasterizes to pixels.
     # geoviews' operation builds the DynamicMap + RangeXY itself (dynamic=True, its default); _styled then
@@ -267,6 +275,36 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         )
     element = interactive_map._styled(element, common=common or None, bokeh=bokeh)
     return DrawnLayer(element=element, style=common)
+
+
+#: The hatching a polygon layer takes among its style options. Bokeh draws it, and HoloViews has no option for it.
+HATCH_OPTIONS = (
+    "hatch_pattern",
+    "hatch_color",
+    "hatch_alpha",
+    "hatch_scale",
+    "hatch_weight",
+)
+
+
+def hatch_hook(options: Mapping[str, Any]) -> Any:
+    """Return the HoloViews hook that hatches a layer's polygons.
+
+    Args:
+        options: Some of :data:`HATCH_OPTIONS`.
+
+    Returns:
+        A hook, as `.opts(hooks=[...])` takes.
+    """
+
+    def draw(plot: Any, _element: Any) -> None:
+        """Set the hatching on the glyph, and on the fainter one Bokeh draws beside a selection."""
+        steps = plot.handles["glyph_renderer"]
+        for glyph in (steps.glyph, steps.nonselection_glyph):
+            if hasattr(glyph, "hatch_pattern"):
+                glyph.update(**options)
+
+    return draw
 
 
 def draw_box_coords(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -1103,7 +1141,9 @@ class VectorMixin(_MixinBase):
             visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
                 hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the
                 element while the figure went on calling it visible (#327).
-            **opts: Extra HoloViews style options applied to the element.
+            **opts: Extra HoloViews style options applied to the element. Also ``hatch_pattern`` with
+                ``hatch_color``, ``hatch_scale``, ``hatch_weight`` and ``hatch_alpha``, which Bokeh draws over the
+                fill; a ``.png``, which matplotlib writes, leaves the hatching out.
 
         Note:
             ``rasterize="auto"`` counts the **rows**, whether ``features`` is a loaded collection or a path.

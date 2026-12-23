@@ -34,6 +34,7 @@ from digitalearth.base.basemaps import (
 )
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
 from digitalearth.base.spec.bounds import same_crs
+from digitalearth.base.thinning import thin_labels
 from digitalearth.base.tile_urls import titiler_url, without_credentials, wms_url
 from digitalearth.interactive.core.base import (
     _require_holoviz,
@@ -351,6 +352,8 @@ def draw_labels(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     props = held_props(interactive_map, layer)
     column = props["column"]
     gdf = interactive_map._display_gdf(data, method="labels")
+    if props.get("priority"):
+        return _draw_thinned(interactive_map, gdf, props)
     # Build from explicit display-CRS x/y/text columns rather than handing GeoViews the
     # geometry-bearing GeoDataFrame: gv.Labels mis-projects a GeoDataFrame's point geometry at
     # render time (a boolean-mask length mismatch). The geometry is already in the display CRS
@@ -365,6 +368,52 @@ def draw_labels(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     if opts:
         element = element.opts(**opts)
     return DrawnLayer(element=element, style=opts)
+
+
+def _draw_thinned(interactive_map: Any, gdf: Any, props: dict[str, Any]) -> Any:
+    """Build labels of which only the ones that fit the view are drawn, chosen again as it changes.
+
+    Args:
+        interactive_map: The map being drawn.
+        gdf: The labelled points, in the display CRS.
+        props: The layer's properties.
+
+    Returns:
+        A :class:`~digitalearth.interactive.render.renderer.DrawnLayer` holding a `DynamicMap`.
+    """
+    from holoviews.streams import RangeXY
+
+    from digitalearth.interactive.render.renderer import DrawnLayer
+
+    gv, hv = _require_holoviz()
+    column, priority = props["column"], props["priority"]
+    x, y = gdf.geometry.x.to_numpy(), gdf.geometry.y.to_numpy()
+    text = gdf[column].astype(str).to_numpy()
+    opts = dict(props.get("opts") or {})
+    longest = max((len(word) for word in text), default=1)
+    # About seven pixels a letter and thirty a line, with some room between.
+    cells = (
+        max(int(interactive_map.width / (longest * 7 + 20)), 1),
+        max(int(interactive_map.height / 30), 1),
+    )
+    everything = (
+        (float(x.min()), float(x.max())),
+        (float(y.min()), float(y.max())),
+    )
+
+    def labels(x_range: Any, y_range: Any) -> Any:
+        """Draw the most important labels of the view."""
+        view = (x_range or everything[0], y_range or everything[1])
+        kept = thin_labels(x, y, gdf[priority], view=view, cells=cells)
+        element = gv.Labels(
+            (x[kept], y[kept], text[kept]),
+            kdims=["x", "y"],
+            vdims=[column],
+            crs=gv.util.process_crs(interactive_map.crs),
+        )
+        return element.opts(**opts) if opts else element
+
+    return DrawnLayer(element=hv.DynamicMap(labels, streams=[RangeXY()]), style=opts)
 
 
 def draw_text(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
@@ -1792,6 +1841,7 @@ class DecorationMixin(_MixinBase):
         features: Any,
         column: str,
         *,
+        priority: str | None = None,
         crs: Any = 4326,
         name: str | None = None,
         visible: bool = True,
@@ -1803,6 +1853,9 @@ class DecorationMixin(_MixinBase):
             features: A pyramids ``FeatureCollection`` of point geometries; reprojected to the
                 display CRS through pyramids when needed.
             column: The attribute column whose values are drawn as labels.
+            priority: A numeric column, such as the population. Where labels would cover each other, the ones with
+                the highest number are drawn, and others appear as the viewer zooms in. That needs a live kernel or
+                a served app; a saved page keeps the choice for the whole layer. `None` draws every label.
             crs: Unused when ``features`` carries its own CRS (kept for signature symmetry with
                 :meth:`text`); reprojection goes through ``FeatureCollection.to_crs``.
             name: The caller's own name for the layer, used as its id and its label; ``None``
@@ -1825,6 +1878,10 @@ class DecorationMixin(_MixinBase):
             raise KeyError(
                 f"labels column {column!r} not found in the feature attributes"
             )
+        if priority and priority not in getattr(features, "columns", [priority]):
+            raise KeyError(
+                f"labels priority column {priority!r} not found in the feature attributes"
+            )
         held: dict = {}
         described_opts = describe_opts(held, opts)
         return self.add_layer(
@@ -1835,6 +1892,11 @@ class DecorationMixin(_MixinBase):
             source=features,
             held=held,
             symbology=Symbology(
-                props={"via": "labels", "column": column, "opts": described_opts}
+                props={
+                    "via": "labels",
+                    "column": column,
+                    "priority": priority,
+                    "opts": described_opts,
+                }
             ),
         )
