@@ -5,6 +5,7 @@ the reader comes closer. `points()` stands one on the ground at each place, and 
 point.
 """
 
+import math
 import os
 from difflib import get_close_matches
 from typing import Any
@@ -12,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from digitalearth.base.guards import above_zero
+from digitalearth.three_d.builders.bigdata import _report_reduction
 from digitalearth.three_d.builders.glyphs import _upright, add_stamped, stamped
 from digitalearth.three_d.core.placement import SpherePlacement, vertical_unit_scale
 
@@ -21,8 +23,8 @@ __all__ = ["SHAPES", "asked_symbols", "draw_symbols", "sizes_for", "symbol_props
 SHAPES = ("sphere", "cube", "cone", "cylinder")
 #: How big the largest symbol is when no size is given, as a share of the layer's extent.
 _LARGEST = 0.05
-#: From how many symbols on a sphere is drawn with fewer sides, which cannot be told at that number.
-_MANY = 2000
+#: How many sides a sphere has, and how many when there are too many spheres for that.
+_ROUND, _ROUGH = 20, 8
 
 
 def symbol_props(
@@ -111,12 +113,13 @@ def _written(symbol: Any) -> Any:
     )
 
 
-def _shape(symbol: Any, count: int) -> Any:
+def _shape(symbol: Any, count: int, budget: int) -> Any:
     """Return the mesh a stored symbol stands for, standing on the origin when it is a named shape.
 
     Args:
         symbol: The symbol, as :func:`_written` returns it.
         count: How many of them there will be.
+        budget: The most cells they may have together.
     """
     import pyvista as pv
 
@@ -126,7 +129,7 @@ def _shape(symbol: Any, count: int) -> Any:
             np.asarray(symbol["points"], dtype="float64"), np.asarray(symbol["faces"])
         )
     elif symbol == "sphere":
-        sides = 20 if count < _MANY else 8
+        sides = _ROUND if count * 2 * _ROUND * (_ROUND - 2) <= budget else _ROUGH
         shape = pv.Sphere(
             radius=0.5, center=(0, 0, 0.5), theta_resolution=sides, phi_resolution=sides
         )
@@ -185,6 +188,7 @@ def draw_symbols(
     up: np.ndarray | None = None,
     placement: Any = None,
     style: dict[str, Any] | None = None,
+    budget: int,
     **props: Any,
 ) -> tuple[Any, Any] | None:
     """Put a shape at every place and add them to the scene as one mesh.
@@ -197,6 +201,8 @@ def draw_symbols(
         up: Which way each symbol stands, or `None` to centre them on their places.
         placement: What placed the points, which says whether a size is in metres or in radii of a globe.
         style: What colours them, as :func:`~digitalearth.three_d.core.base.classified_scalars` returns it, or `None`.
+        budget: The most cells to draw. Spheres are drawn with fewer sides to stay under it, and if that is not enough
+            the points are thinned evenly, as markers are.
         **props: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
 
     Returns:
@@ -205,8 +211,16 @@ def draw_symbols(
     standing = np.isfinite(places).all(axis=1) & np.isfinite(sizes) & (sizes > 0)
     if not standing.any():
         return None
-    places, wide = places[standing], sizes[standing]
-    shape, size = _shape(asked["symbol"], len(places)), asked.get("symbol_size")
+    rows = np.flatnonzero(standing)
+    shape = _shape(asked["symbol"], len(rows), budget)
+    most = max(budget // max(shape.n_cells, 1), 1)
+    if len(rows) > most:
+        kept = rows[:: math.ceil(len(rows) / most)]
+        _report_reduction(
+            "symbols", len(rows), len(kept), most, "an even stride", unit="points"
+        )
+        rows = kept
+    places, wide, size = places[rows], sizes[rows], asked.get("symbol_size")
     if size is not None or (
         "size_column" not in asked and asked["symbol"] not in SHAPES
     ):
@@ -224,8 +238,8 @@ def draw_symbols(
         frames = np.eye(3)[None] * wide[:, None, None]
         shape = shape.translate(-np.array(shape.center))
     else:
-        frames = _upright(up[standing]) * wide[:, None, None]
+        frames = _upright(up[rows]) * wide[:, None, None]
     mesh = stamped(shape, places, frames)
     style = {} if style is None else dict(style)
     scalars = style.pop("scalars", None)
-    return add_stamped(scene, mesh, np.flatnonzero(standing), scalars, style, props)
+    return add_stamped(scene, mesh, rows, scalars, style, props)

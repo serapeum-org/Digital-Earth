@@ -689,7 +689,7 @@ def draw_point_cloud(scene: Any, data: Any, layer: LayerSpec) -> Any:
 
     if asked:
         sizes = sizes_for(placed, asked.get("size_column"), len(points))
-        return _draw_balls(scene, asked, cloud, sizes, props)
+        return _draw_balls(scene, asked, cloud, sizes, {**props, "budget": budget})
 
     # Thin the cloud to the budget last, once its colour scalar is attached, so `extract_points` carries the
     # scalar through and the subsample is of the finished cloud rather than of bare coordinates (#207).
@@ -714,7 +714,7 @@ def _draw_balls(
         asked: What the layer says about its symbols.
         cloud: The points, with what they are coloured by.
         sizes: How big each is.
-        props: The layer's drawing properties, some of which only markers have.
+        props: The layer's drawing properties, some of which only markers have, and the size budget.
 
     Returns:
         The `(mesh, actor)` pair, or `None` when no point has a size and the scene is not `strict`.

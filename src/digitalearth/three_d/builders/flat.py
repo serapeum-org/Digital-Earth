@@ -361,6 +361,7 @@ def draw_points(scene: Any, data: Any, layer: LayerSpec) -> Any:
             up=placement.points(flat, 1.0) - points,
             placement=placement,
             style=style,
+            budget=scene.big_data_threshold,
             **_only_when_given(opacity=opacity),
             **props,
         )
