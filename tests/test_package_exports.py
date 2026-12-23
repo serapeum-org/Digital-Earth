@@ -45,6 +45,7 @@ EXPECTED = [
     "band",
     "twin",
     "table",
+    "axis_scale",
     "envelope",
     "quantile_band",
     "boxplot",

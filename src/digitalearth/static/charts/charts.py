@@ -39,7 +39,11 @@ __all__ = [
     "band",
     "twin",
     "table",
+    "axis_scale",
 ]
+
+#: Axis scale names accepted by :func:`axis_scale` (matplotlib's non-linear scales for a data axis).
+_AXIS_SCALES = ("linear", "log", "symlog", "logit")
 
 
 def statistics(
@@ -704,3 +708,78 @@ def table(
         loc=loc,
         **kwargs,
     )
+
+
+def axis_scale(
+    ax: Axes,
+    *,
+    xscale: str | None = None,
+    yscale: str | None = None,
+    xincrease: bool = True,
+    yincrease: bool = True,
+) -> Axes:
+    """Set non-linear axis scales and/or flip an axis on a chart, returning the same Axes.
+
+    The xarray ``.plot(xscale=, yscale=, xincrease=, yincrease=)`` ergonomics for the charts in this module:
+    apply it to any chart's returned Axes to switch an axis to a log/symlog scale or reverse its direction.
+    Only the options you pass take effect; the rest of the axes is left untouched.
+
+    Args:
+        ax: The axes to adjust (e.g. the return of :func:`line` / :func:`bar` / :func:`scatter`).
+        xscale: x-axis scale — one of ``"linear"``, ``"log"``, ``"symlog"``, ``"logit"`` — or ``None`` to leave
+            it as it is.
+        yscale: y-axis scale, same choices as ``xscale``, or ``None``.
+        xincrease: when ``False``, invert the x axis so values **decrease** left to right.
+        yincrease: when ``False``, invert the y axis so values **decrease** bottom to top.
+
+    Returns:
+        The same :class:`matplotlib.axes.Axes`, so the call chains after a chart.
+
+    Raises:
+        ValueError: if ``xscale`` or ``yscale`` is not a recognised matplotlib scale name.
+
+    Examples:
+        - A log y scale is applied and the axes handed back:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from digitalearth.static.charts.charts import axis_scale, line
+            >>> ax = line([1, 2, 3], [10, 100, 1000])
+            >>> axis_scale(ax, yscale="log").get_yscale()
+            'log'
+
+            ```
+        - ``xincrease=False`` reverses the x axis:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from digitalearth.static.charts.charts import axis_scale, line
+            >>> ax = line([0, 1, 2], [0, 1, 2])
+            >>> lo, hi = axis_scale(ax, xincrease=False).get_xlim()
+            >>> bool(lo > hi)
+            True
+
+            ```
+        - An unknown scale name is refused:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from digitalearth.static.charts.charts import axis_scale, line
+            >>> axis_scale(line([1, 2], [1, 2]), xscale="bogus")
+            Traceback (most recent call last):
+                ...
+            ValueError: unknown x axis scale 'bogus'; choose from ('linear', 'log', 'symlog', 'logit')
+
+            ```
+    """
+    for name, scale in (("x", xscale), ("y", yscale)):
+        if scale is None:
+            continue
+        if scale not in _AXIS_SCALES:
+            raise ValueError(f"unknown {name} axis scale {scale!r}; choose from {_AXIS_SCALES}")
+        (ax.set_xscale if name == "x" else ax.set_yscale)(scale)
+    if not xincrease and not ax.xaxis_inverted():
+        ax.invert_xaxis()
+    if not yincrease and not ax.yaxis_inverted():
+        ax.invert_yaxis()
+    return ax
