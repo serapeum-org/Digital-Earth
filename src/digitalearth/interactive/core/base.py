@@ -49,6 +49,7 @@ from digitalearth.base.spec import (
     DataRef,
     Encoding,
     FigureSpec,
+    Furniture,
     LayerSpec,
     LayerTree,
     PanelSpec,
@@ -222,6 +223,12 @@ def _masked_to_nan(values: Any) -> Any:
     if np.ma.isMaskedArray(values):
         return values.astype(float).filled(np.nan)
     return np.asarray(values)
+
+
+def _overlaid(element: Any) -> Any:
+    """Return one element as an overlay of itself, which carries map-wide options without touching its own."""
+    _, hv = _require_holoviz()
+    return element if isinstance(element, hv.Overlay) else hv.Overlay([element])
 
 
 def _skips_off_limb(builder: Callable) -> Callable:
@@ -699,6 +706,8 @@ class InteractiveMapBase:
         # (review R-C1/R-H2/R-H3/R-M9). Held here for the same reason the credentials are — a figure written to
         # JSON holds plain values — and let go with the layer and on `close()`.
         self._layer_held: dict[str, dict[str, Any]] = {}
+        # What is fixed to the frame rather than drawn in map coordinates: the scale bar, the fullscreen button.
+        self._furniture: list[Furniture] = []
         # The layer the caller added last — what `colorbar`, `legend`, `hover` and `on_tap` act on by
         # default. Tracked by id because `layers` is in draw order, so its last entry is whatever sits in the
         # highest band, not the layer the caller just added (review H5). The web tier's `_last_layer_id`.
@@ -959,6 +968,7 @@ class InteractiveMapBase:
             PANEL_ID,
             self.viewport,
             layers=tuple(tree.ids),
+            furniture=tuple(self._furniture),
         )
         return FigureSpec(
             panels=(panel,),
@@ -1051,6 +1061,7 @@ class InteractiveMapBase:
 
         figure = retarget_via(figure)
         self._sources = dict(figure.sources)
+        self._furniture = list(figure.panels[0].furniture)
         self._change(figure)
         # This tier's figure_spec does not carry a title, so a same-tier round trip has nothing to restore;
         # a title carried across from a tier whose figure records one is set best-effort. `self.title` is the
@@ -2318,7 +2329,7 @@ class InteractiveMapBase:
         self._flush_deferred_tiles()
         self._redraw_basemaps()
         self._apply_theme()
-        return self._projected(self._compose(self.layers))
+        return self._furnished(self._projected(self._compose(self.layers)))
 
     # Note: the dashboard's widget paths call `_flush_deferred_tiles`, `_compose` and `_projected`
     # themselves rather than this method, because they compose from a *restyled* or *chosen* subset of the
@@ -2369,6 +2380,61 @@ class InteractiveMapBase:
                 continue  # nothing to frame on yet — a later render re-tries once data gives a frame
             if drawn is not None:
                 self.layers[idx] = drawn.element
+
+    def _record_furniture(self, item: Furniture) -> Self:
+        """Put an item on the panel, replacing one of the same kind: a map has one scale bar, not two.
+
+        Args:
+            item: The item.
+
+        Returns:
+            The same map instance.
+        """
+        self._furniture = [held for held in self._furniture if held.kind != item.kind]
+        self._furniture.append(item)
+        # A dashboard keeps the figures it has composed; this one has to be composed again.
+        self._figure_generation += 1
+        return self
+
+    def _say_left_out(self, why: str) -> None:
+        """Log which furniture a figure is drawn without.
+
+        Args:
+            why: What draws it instead of Bokeh.
+        """
+        from loguru import logger
+
+        logger.warning(f"left out {[item.kind for item in self._furniture]}: {why}")
+
+    def _furnished(self, obj: Any) -> Any:
+        """Return `obj` with the panel's furniture drawn on it.
+
+        The last step of every route that composes a figure, after a basemap has been put under it: that takes
+        the overlay apart, and with it what was set on the whole.
+
+        Args:
+            obj: The composed figure.
+
+        Returns:
+            `obj` unchanged when the panel has no furniture, or when a :meth:`projection` hands the map to
+            matplotlib, which cannot draw a Bokeh control; the log then names what is left out. One element on its own is put in an overlay first:
+            the furniture is drawn by a hook, and setting it on the element would replace the caller's own.
+        """
+        if not self._furniture:
+            return obj
+        if self._projection is not None:
+            self._say_left_out("a map with a projection() is drawn by matplotlib")
+            return obj
+        _, hv = _require_holoviz()
+        from digitalearth.interactive.decoration.furniture import furniture_hook
+
+        if isinstance(obj, (hv.DynamicMap, hv.HoloMap)):
+            if obj.type is not hv.Overlay:
+                obj = obj.apply(_overlaid)
+        elif not isinstance(obj, hv.Overlay):
+            obj = _overlaid(obj)
+        hook = furniture_hook(self._furniture, self.crs)
+        return obj.opts(hooks=[hook], backend="bokeh")
 
     def _projected(self, obj: Any) -> Any:
         """Return `obj` drawn in the map's projection, when one was asked for.
@@ -2450,6 +2516,10 @@ class InteractiveMapBase:
         _, hv = _require_holoviz()
         obj = self.render()
         backend = "bokeh" if str(path).lower().endswith(".html") else "matplotlib"
+        if backend == "matplotlib" and self._furniture and self._projection is None:
+            self._say_left_out(
+                f"{Path(str(path)).name} is drawn by matplotlib; save .html to keep them"
+            )
         hv.save(obj, path, backend=backend, **kwargs)
         return Path(path)
 
