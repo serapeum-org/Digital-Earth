@@ -9,7 +9,8 @@ from typing import Any, cast
 
 import numpy as np
 
-from digitalearth.base.crs import is_web_mercator
+from digitalearth.base.bigdata import refuse_complex_polygons
+from digitalearth.base.crs import is_geographic, is_web_mercator
 from digitalearth.base.spec import Encoding, LayerSpec, Scale
 from digitalearth.interactive.core.base import _require_holoviz, held_props
 
@@ -146,22 +147,24 @@ def ground_circles(
         for row, circle in zip(rows, circles, strict=True):
             rings[row] = circle
     corners = np.concatenate(rings)
-    x, y = reproject_coordinates(
-        corners[:, 0].tolist(),
-        corners[:, 1].tolist(),
-        from_crs=4326,
-        to_crs=crs,
-        precision=None,
-    )
+    turn: float | None = None  # how far apart a CRS draws one meridian from itself
+    if is_geographic(crs):
+        x, y, turn = corners[:, 0], corners[:, 1], 360.0
+    else:
+        x, y = reproject_coordinates(
+            corners[:, 0].tolist(),
+            corners[:, 1].tolist(),
+            from_crs=4326,
+            to_crs=crs,
+            precision=None,
+        )
+        if is_web_mercator(crs):
+            turn = _MERCATOR_TURN
     moved = np.column_stack([x, y]).reshape(len(rings), -1, 2)
-    if is_web_mercator(crs):
+    if turn is not None:
         # A circle over the 180th meridian comes back with one half at each end of the world.
         first = moved[:, :1, 0]
-        moved[:, :, 0] = (
-            first
-            + (moved[:, :, 0] - first + _MERCATOR_TURN / 2) % _MERCATOR_TURN
-            - _MERCATOR_TURN / 2
-        )
+        moved[:, :, 0] = first + (moved[:, :, 0] - first + turn / 2) % turn - turn / 2
     return list(moved)
 
 
@@ -211,7 +214,8 @@ def size_key_hook(encoding: Encoding) -> Any:
         )
 
         figure = plot.state
-        tag = f"size-key:{title}"
+        # Two layers share a key only when it says the same thing: the column, its range and the pixels.
+        tag = f"size-key:{title}:{scale.vmin}:{scale.vmax}:{pixels}"
         if tag in figure.tags:
             return
         nowhere = [float("nan")] * 2
@@ -255,12 +259,13 @@ def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         ValueError: when no point has a usable radius.
     """
     from pyramids.base.crs import reproject_coordinates
+    from pyramids.feature.geometry import create_polygon
 
     from digitalearth.base.points import PointArrays
     from digitalearth.interactive.builders.vector import _as_labels
     from digitalearth.interactive.render.renderer import DrawnLayer
 
-    gv, _ = _require_holoviz()
+    _, hv = _require_holoviz()
     props = held_props(interactive_map, layer)
     gdf = interactive_map._display_gdf(data, method=layer.kind)
     labels = props.get("labels")
@@ -298,22 +303,25 @@ def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         radii[usable][order],
         interactive_map.crs,
     )
-    columns = [name for name in gdf.columns if name != gdf.geometry.name]
-    rows = gdf.loc[usable, columns].iloc[order].to_dict("records")
-    element = gv.Polygons(
-        [
-            {("Longitude", "Latitude"): ring, **row}
-            for ring, row in zip(rings, rows, strict=True)
-        ],
-        kdims=["Longitude", "Latitude"],
-        vdims=columns,
-        crs=gv.util.process_crs(interactive_map.crs),
+    circles = gdf.loc[usable].iloc[order]
+    circles = circles.set_geometry(
+        [create_polygon(ring) for ring in rings], crs=interactive_map.crs
     )
-    common = {
-        "fill_alpha": 0.5,
+    refuse_complex_polygons(circles.geometry, caller="InteractiveMap.points()")
+    columns = [name for name in circles.columns if name != circles.geometry.name]
+    if is_web_mercator(interactive_map.crs):
+        # Already where the figure draws them. GeoViews would project each ring onto itself, which takes many
+        # times as long as drawing it.
+        element = hv.Polygons(circles, vdims=columns, datatype=["geodataframe"])
+    else:
+        element = interactive_map._vector_element("Polygons", circles, columns)
+    asked = {
         **dict(props.get("common") or {}),
         **dict(props.get("opts") or {}),
     }
+    # See-through, so circles that overlap can be told apart. As `alpha`, which `opacity=` and the dashboard's
+    # slider set too.
+    common = asked if {"alpha", "fill_alpha"} & set(asked) else {"alpha": 0.5, **asked}
     element = interactive_map._styled(
         element, common=common, bokeh={"tools": ["hover"]}
     )

@@ -2,6 +2,7 @@
 
 import json
 
+import numpy as np
 import pytest
 
 hv = pytest.importorskip("holoviews")
@@ -58,10 +59,20 @@ class TestScaleBar:
         # The general `CustomDimensional` is missing from Bokeh's page script, and leaves the page blank.
         assert type(bar.dimensional).__name__ in ("MetricLength", "ImperialLength")
 
-    def test_a_projected_map_in_metres_needs_no_correction(self, places):
-        """UTM keeps lengths."""
-        m = InteractiveMap(crs=32632).points(places).scale_bar()
-        figure = _figure(m)
+    @pytest.mark.parametrize("crs", [3857, 32632, 3035])
+    def test_it_measures_the_ground_whatever_crs_the_map_has(self, places, crs):
+        """A vector layer is drawn on a Web Mercator axis in every one of them."""
+        figure = _figure(InteractiveMap(crs=crs).points(places).scale_bar())
+        x = figure.renderers[0].data_source.data
+        apart = np.ptp(np.asarray(next(v for k, v in x.items() if k == "Longitude")))
+        bar, axis = _bar(figure).range, figure.x_range
+        measured = apart * (bar.end - bar.start) / (axis.end - axis.start)
+        # One degree of longitude at 60 degrees north, on the sphere Web Mercator is drawn on.
+        assert measured == pytest.approx(55_660, rel=0.01)
+
+    def test_a_raster_alone_is_measured_on_its_own_axis(self, dataset):
+        """It keeps the map's CRS, and UTM keeps lengths."""
+        figure = _figure(InteractiveMap(crs=dataset.epsg).field(dataset).scale_bar())
         assert _bar(figure).range.start == pytest.approx(figure.x_range.start)
 
     def test_the_page_keeps_it_right_as_the_map_moves(self, places):
@@ -147,6 +158,34 @@ class TestEveryRoute:
         m._render_with_overrides({"alpha": 0.5})
         m.scale_bar()
         assert _bar(hv.render(m._render_with_overrides({"alpha": 0.5})))
+
+    @pytest.mark.parametrize("basemap", ["OSM", None])
+    def test_a_basemap_chosen_in_the_dashboard_keeps_both(self, places, basemap):
+        """Putting tiles under the map takes the overlay apart."""
+        pytest.importorskip("panel")
+        m = InteractiveMap().points(places).scale_bar().fullscreen()
+        figure = hv.render(m._render_with_overrides({"basemap": basemap}))
+        assert _bar(figure)
+        assert figure.select({"type": FullscreenTool})
+
+    def test_a_projected_map_says_what_it_leaves_out(self, places):
+        """matplotlib draws it, also into an HTML page."""
+        messages = []
+        sink = logger.add(messages.append, level="WARNING", format="{message}")
+        try:
+            InteractiveMap().points(places).scale_bar().projection("Robinson").render()
+        finally:
+            logger.remove(sink)
+        assert "['scale_bar']" in messages[0]
+
+    def test_the_static_backend_draws_the_map_without_them(self, places):
+        """A backend skips what it cannot draw."""
+        from digitalearth import to_backend
+
+        m = InteractiveMap().points(places).scale_bar().fullscreen()
+        with to_backend(m.figure_spec, "matplotlib") as drawn:
+            assert len(drawn.layer_ids) == 1
+            assert drawn.figure_spec.panels[0].furniture == ()
 
     def test_a_saved_page_has_it_and_a_png_says_what_it_leaves_out(
         self, places, tmp_path

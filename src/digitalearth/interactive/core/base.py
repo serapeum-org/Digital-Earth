@@ -2280,7 +2280,7 @@ class InteractiveMapBase:
         self._flush_deferred_tiles()
         self._redraw_basemaps()
         self._apply_theme()
-        return self._projected(self._compose(self.layers))
+        return self._furnished(self._projected(self._compose(self.layers)))
 
     # Note: the dashboard's widget paths call `_flush_deferred_tiles`, `_compose` and `_projected`
     # themselves rather than this method, because they compose from a *restyled* or *chosen* subset of the
@@ -2347,19 +2347,34 @@ class InteractiveMapBase:
         self._figure_generation += 1
         return self
 
+    def _say_left_out(self, why: str) -> None:
+        """Log which furniture a figure is drawn without.
+
+        Args:
+            why: What draws it instead of Bokeh.
+        """
+        from loguru import logger
+
+        logger.warning(f"left out {[item.kind for item in self._furniture]}: {why}")
+
     def _furnished(self, obj: Any) -> Any:
         """Return `obj` with the panel's furniture drawn on it.
 
-        Every route that composes a figure ends here, so a dashboard redrawn by a widget keeps its scale bar.
+        The last step of every route that composes a figure, after a basemap has been put under it: that takes
+        the overlay apart, and with it what was set on the whole.
 
         Args:
             obj: The composed figure.
 
         Returns:
-            `obj` unchanged when the panel has no furniture. One element on its own is put in an overlay first:
+            `obj` unchanged when the panel has no furniture, or when a :meth:`projection` hands the map to
+            matplotlib, which cannot draw a Bokeh control; the log then names what is left out. One element on its own is put in an overlay first:
             the furniture is drawn by a hook, and setting it on the element would replace the caller's own.
         """
         if not self._furniture:
+            return obj
+        if self._projection is not None:
+            self._say_left_out("a map with a projection() is drawn by matplotlib")
             return obj
         _, hv = _require_holoviz()
         from digitalearth.interactive.decoration.furniture import furniture_hook
@@ -2384,7 +2399,7 @@ class InteractiveMapBase:
         """
         _, hv = _require_holoviz()
         if self._projection is None:
-            return self._furnished(obj)
+            return obj
         if (
             "matplotlib" not in hv.Store.renderers
         ):  # register mpl opts before applying them
@@ -2452,12 +2467,9 @@ class InteractiveMapBase:
         _, hv = _require_holoviz()
         obj = self.render()
         backend = "bokeh" if str(path).lower().endswith(".html") else "matplotlib"
-        if backend == "matplotlib" and self._furniture:
-            from loguru import logger
-
-            logger.warning(
-                f"{Path(str(path)).name} is drawn by matplotlib, so it leaves out "
-                f"{[item.kind for item in self._furniture]}; save .html to keep them"
+        if backend == "matplotlib" and self._furniture and self._projection is None:
+            self._say_left_out(
+                f"{Path(str(path)).name} is drawn by matplotlib; save .html to keep them"
             )
         hv.save(obj, path, backend=backend, **kwargs)
         return Path(path)

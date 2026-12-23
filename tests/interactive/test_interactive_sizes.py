@@ -77,6 +77,26 @@ class TestSizeBy:
         found = list(_figure(m).select({"type": SizeBar}))
         assert [bar.title for bar in found] == ["pop"] * keys
 
+    def test_two_ranges_get_two_keys(self, towns):
+        """The same column name in another table does not mean the same sizes."""
+        larger = towns.copy()
+        larger["pop"] = larger["pop"] * 1000
+        m = InteractiveMap().points(towns, size="pop").points(larger, size="pop")
+        assert len(list(_figure(m).select({"type": SizeBar}))) == 2
+
+    def test_the_callers_tooltip_wins(self, towns):
+        """As any other option written in the call does."""
+        m = InteractiveMap().points(towns, size="pop", hover_tooltips=["kind"])
+        (hover,) = _figure(m).select({"type": HoverTool})
+        assert [label for label, _ in hover.tooltips] == ["kind"]
+
+    def test_one_column_may_drive_both_channels(self, towns):
+        """A gap in it is a missing category and a missing marker, not an error."""
+        m = InteractiveMap().points(
+            towns, column="metres", scheme="categorical", size="metres"
+        )
+        assert _figure(m).renderers
+
     def test_the_key_leaves_the_callers_hook_alone(self, towns):
         """And drawing again adds no second key."""
         ran = []
@@ -132,12 +152,34 @@ class TestGroundRadius:
         width = np.ptp(ring[:, 0]) * np.cos(np.radians(latitude))
         assert width == pytest.approx(2000, rel=0.005)
 
-    def test_a_circle_over_the_180th_meridian_stays_in_one_piece(self):
+    @pytest.mark.parametrize("crs, width", [(3857, 100_000), (4326, 0.8983)])
+    def test_a_circle_over_the_180th_meridian_stays_in_one_piece(self, crs, width):
         """Its two halves are not a world apart."""
         (ring,) = ground_circles(
-            np.array([179.99]), np.array([0.0]), np.array([50_000.0]), 3857
+            np.array([179.99]), np.array([0.0]), np.array([50_000.0]), crs
         )
-        assert np.ptp(ring[:, 0]) == pytest.approx(100_000, rel=0.01)
+        assert np.ptp(ring[:, 0]) == pytest.approx(width, rel=0.01)
+
+    @pytest.mark.parametrize(
+        "asked, drawn", [({}, 0.5), ({"opacity": 0.1}, 0.1), ({"fill_alpha": 0.9}, 0.9)]
+    )
+    def test_the_opacity_reaches_the_fill(self, towns, asked, drawn):
+        """Half see-through unless the caller says otherwise."""
+        m = InteractiveMap().points(towns, size=GroundRadius(500), **asked)
+        assert _figure(m).renderers[0].glyph.fill_alpha == drawn
+
+    def test_a_map_in_another_crs_draws_them_too(self, towns):
+        """There GeoViews moves them to the figure's axis."""
+        m = InteractiveMap(crs=32632).points(towns, size=GroundRadius(1000))
+        assert len(m.layers[0]) == 3
+        assert _figure(m).x_range.start > 1_000_000
+
+    def test_too_many_circles_are_refused_with_a_reason(self, towns, monkeypatch):
+        """The limit every polygon layer has."""
+        monkeypatch.setattr("digitalearth.base.bigdata.POLYGON_VERTEX_BUDGET", 100)
+        m, radius = InteractiveMap(), GroundRadius(1000)
+        with pytest.raises(ValueError, match="vertices"):
+            m.points(towns, size=radius)
 
     def test_one_radius_draws_every_point(self, towns):
         """As polygons carrying the points' own columns."""
@@ -150,7 +192,8 @@ class TestGroundRadius:
     def test_a_column_gives_each_its_own_and_the_largest_comes_first(self, towns):
         """The one with no radius is left out."""
         m = InteractiveMap().points(towns, size=GroundRadius("metres"))
-        widths = [np.ptp(np.asarray(p["Longitude"])) for p in m.layers[0].data]
+        bounds = m.layers[0].data.geometry.bounds
+        widths = (bounds.maxx - bounds.minx).tolist()
         assert len(widths) == 2
         assert widths[0] / widths[1] == pytest.approx(4, rel=0.05)
         assert _figure(m).renderers

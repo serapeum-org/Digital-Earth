@@ -315,6 +315,13 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     props = held_props(interactive_map, layer)
     gdf = interactive_map._display_gdf(data, method=layer.kind)
+    # The size is read before the relabelling below, which turns a column into text.
+    size = layer.symbology.encodings.get("size")
+    drawn_as = props.get("hv_type") or _HV_TYPE_FOR_KIND[layer.kind]
+    if drawn_as != "Points" or size is None or size.field is None:
+        size = None  # no size, or a number, which is in the style already
+    else:
+        gdf, size = sized_frame(gdf, size)
     labels = props.get("labels")
     if labels:
         gdf = _as_labels(gdf, labels["column"], labels["missing"])
@@ -330,13 +337,8 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # Already a list: `held_props` thaws the described half once, for every key, so this drawer no longer names
     # the ones HoloViews refuses as a tuple (`vdims`, `cmap`, `color_levels`).
     vdims = props.get("vdims")
-    size = layer.symbology.encodings.get("size")
-    if hv_type != "Points" or size is None or size.field is None:
-        size = None  # a number, which is in the style already
-    else:
-        gdf, size = sized_frame(gdf, size)
-        if vdims:
-            vdims = list(dict.fromkeys([*vdims, size.field, PIXELS]))
+    if size is not None and vdims:
+        vdims = list(dict.fromkeys([*vdims, size.field, PIXELS]))
     element = interactive_map._vector_element(hv_type, gdf, vdims=vdims)
     # The builder's own resolved style, then the caller's raw keywords over it — the precedence the
     # builder applied before the two were split (the description carries the first, the map the second).
@@ -345,9 +347,10 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     bokeh: dict[str, Any] = {"tools": ["hover"]}
     if size is not None:
         common.setdefault("size", PIXELS)
-        bokeh["hover_tooltips"] = [
-            dim.name for dim in element.dimensions() if dim.name != PIXELS
-        ]
+        if "hover_tooltips" not in common:
+            bokeh["hover_tooltips"] = [
+                dim.name for dim in element.dimensions() if dim.name != PIXELS
+            ]
         if props.get("size_key", True):
             bokeh["hooks"] = [*(common.pop("hooks", None) or []), size_key_hook(size)]
     # Viewport-aware decluttering (DG-3): re-simplify the geometry to the current RangeXY on pan/zoom, keeping

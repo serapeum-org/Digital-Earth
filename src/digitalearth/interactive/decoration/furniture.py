@@ -192,7 +192,7 @@ def furniture_hook(items: Iterable[Furniture], crs: Any) -> Callable[[Any, Any],
 
     Args:
         items: The items to draw. One this tier has no drawer for is skipped.
-        crs: The CRS the map is drawn in.
+        crs: The map's display CRS.
 
     Returns:
         A hook, as `.opts(hooks=[...])` takes.
@@ -201,7 +201,10 @@ def furniture_hook(items: Iterable[Furniture], crs: Any) -> Callable[[Any, Any],
 
     def draw(plot: Any, _element: Any) -> None:
         """Add each item to the figure HoloViews has just built or updated."""
+        # GeoViews draws points, lines and polygons on a Web Mercator axis whatever CRS they are handed over in; a
+        # raster alone keeps the map's own.
+        drawn_in = 3857 if getattr(plot, "geographic", False) else crs
         for item in drawable:
-            DRAWERS[item.kind].add(plot.state, item, crs)
+            DRAWERS[item.kind].add(plot.state, item, drawn_in)
 
     return draw

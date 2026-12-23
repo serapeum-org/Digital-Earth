@@ -792,7 +792,7 @@ class DashboardMixin(_MixinBase):
         obj = self._projected(self._compose(restyled))
         if basemap:
             obj = self._with_basemap(obj, basemap, context=basemap_context)
-        return obj
+        return self._furnished(obj)
 
     def _render_with_overrides(self, values: dict) -> Any:
         """Re-render the whole map, applying the dashboard widgets' values as style overrides.
