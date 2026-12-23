@@ -20,7 +20,7 @@ on any other CRS they would silently misalign with the pre-reprojected data laye
 elements touches no network; tiles/coastline geometry is fetched by the renderer at display time.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, Self
 
 from loguru import logger
@@ -34,6 +34,7 @@ from digitalearth.base.basemaps import (
 )
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
 from digitalearth.base.spec.bounds import same_crs
+from digitalearth.base.tile_urls import titiler_url, wms_url
 from digitalearth.interactive.core.base import (
     _require_holoviz,
     _skips_off_limb,
@@ -49,6 +50,16 @@ if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at r
     from digitalearth.interactive.core.base import InteractiveMapBase as _MixinBase
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
     _MixinBase = object
+
+
+def _titiler_style(
+    rescale: tuple[float, float] | None, cmap: str | None
+) -> dict[str, Any]:
+    """Return a stretch and a colormap in the words a TiTiler server reads."""
+    return {
+        "rescale": None if rescale is None else f"{rescale[0]:g},{rescale[1]:g}",
+        "colormap_name": None if cmap is None else cmap.lower(),
+    }
 
 
 def _attribution_hook(attribution: str) -> Callable[[Any, Any], None]:
@@ -278,6 +289,7 @@ def draw_tiles(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
     )
     opts = dict(props.get("opts") or {})
     if getattr(interactive_map, "_projection", None) is not None:
+        interactive_map._refuse_bbox_tiles("projection()")
         # Under a non-Mercator projection the live Bokeh WMTS cannot reproject, so fetch one static RGB
         # mosaic for the framed extent; cartopy reprojects it with the rest of the matplotlib figure.
         # ``level`` is a Bokeh tile option with no matplotlib meaning, so it is not applied here.
@@ -739,6 +751,153 @@ class DecorationMixin(_MixinBase):
             caller="tiles",
             **opts,
         )
+
+    def wms(
+        self,
+        url: str,
+        layers: Any,
+        *,
+        styles: Any = "",
+        image_format: str = "image/png",
+        parameters: Mapping[str, Any] | None = None,
+        level: str = "underlay",
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Draw a layer of a Web Map Service, a picture per tile, beneath or over the data.
+
+        Args:
+            url: The service's address, such as `"https://ows.terrestris.de/osm/service"`.
+            layers: The layer's name on the server, or a list to draw as one picture.
+            styles: A style per layer; empty takes the server's own.
+            image_format: The picture format asked for. A PNG has no background, so the data shows through.
+            parameters: Anything else the server reads, such as `{"time": "2024-01-01"}`.
+            level: `"underlay"` (default) keeps it behind the data; `"overlay"` puts it on top.
+            name: The caller's own name for the layer, used as its id and label; `None` generates one.
+            visible: Whether the layer is drawn.
+            **opts: Extra HoloViews style options, such as `alpha`.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            ValueError: when `url` is not an http(s) address, no layer is named, or the map is not drawn in Web
+                Mercator.
+
+        Note:
+            The viewer's browser asks the server for each tile, so the page needs the network. matplotlib cannot
+            draw this layer, so a map that has one is saved as `.html`, not `.png`.
+
+        Examples:
+            - The layer is described by its address, so a stored figure draws it again:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap           # doctest: +SKIP
+                >>> m = InteractiveMap().wms("https://ows.terrestris.de/osm/service", "OSM-WMS")  # doctest: +SKIP
+                >>> m.layer_ids                                                   # doctest: +SKIP
+                ['basemap-1']
+
+                ```
+        """
+        address = wms_url(
+            url,
+            layers,
+            styles=styles,
+            image_format=image_format,
+            **dict(parameters or {}),
+        )
+        return self.tiles(address, level=level, name=name, visible=visible, **opts)
+
+    def cog(
+        self,
+        url: str,
+        *,
+        server: str,
+        bands: Any = None,
+        rescale: tuple[float, float] | None = None,
+        cmap: str | None = None,
+        parameters: Mapping[str, Any] | None = None,
+        level: str = "underlay",
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Draw a Cloud Optimized GeoTIFF through a TiTiler tile server, without reading it here.
+
+        For a raster too large to read, or one only the server can reach. To read it yourself, open it with
+        pyramids and pass it to :meth:`field` or :meth:`large_image`.
+
+        Args:
+            url: The file's address, as the *server* reaches it.
+            server: The address of a TiTiler server. There is no default: the server sees every address you draw,
+                so which one to trust is your choice.
+            bands: The 1-based band, or three for red, green and blue. `None` leaves it to the server.
+            rescale: The two values stretched over the colours.
+            cmap: The colormap's name on the server, for a single band.
+            parameters: Anything else the server reads, such as `{"expression": "(b4-b3)/(b4+b3)"}`.
+            level: `"underlay"` (default) keeps it behind the data; `"overlay"` puts it on top.
+            name: The caller's own name for the layer, used as its id and label; `None` generates one.
+            visible: Whether the layer is drawn.
+            **opts: Extra HoloViews style options, such as `alpha`.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            ValueError: when `server` is not an http(s) address, or the map is not drawn in Web Mercator.
+
+        See Also:
+            stac: the same for an item of a STAC catalogue.
+        """
+        asked = {
+            "bidx": bands,
+            **_titiler_style(rescale, cmap),
+            **dict(parameters or {}),
+        }
+        address = titiler_url(server, "cog", url, asked)
+        return self.tiles(address, level=level, name=name, visible=visible, **opts)
+
+    def stac(
+        self,
+        url: str,
+        *,
+        server: str,
+        assets: Any,
+        rescale: tuple[float, float] | None = None,
+        cmap: str | None = None,
+        parameters: Mapping[str, Any] | None = None,
+        level: str = "underlay",
+        name: str | None = None,
+        visible: bool = True,
+        **opts: Any,
+    ) -> Self:
+        """Draw the assets of a STAC item through a TiTiler tile server.
+
+        Args:
+            url: The address of the item's JSON, as the *server* reaches it.
+            server: The address of a TiTiler server; see :meth:`cog`.
+            assets: The asset's name, or three for red, green and blue.
+            rescale: The two values stretched over the colours.
+            cmap: The colormap's name on the server, for a single asset.
+            parameters: Anything else the server reads.
+            level: `"underlay"` (default) keeps it behind the data; `"overlay"` puts it on top.
+            name: The caller's own name for the layer, used as its id and label; `None` generates one.
+            visible: Whether the layer is drawn.
+            **opts: Extra HoloViews style options, such as `alpha`.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            ValueError: when `server` is not an http(s) address, or the map is not drawn in Web Mercator.
+        """
+        asked = {
+            "assets": assets,
+            **_titiler_style(rescale, cmap),
+            **dict(parameters or {}),
+        }
+        address = titiler_url(server, "stac", url, asked)
+        return self.tiles(address, level=level, name=name, visible=visible, **opts)
 
     def _draw_basemap(
         self,

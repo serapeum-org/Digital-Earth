@@ -17,6 +17,7 @@ Unlike the 3-D tier, the engine import is **lazy**: ``import digitalearth.intera
 ``interactive`` extra installed; only calling a builder/render method raises an actionable ``ImportError``.
 """
 
+import re
 from collections.abc import Callable, Mapping
 from functools import reduce, wraps
 from operator import mul
@@ -76,6 +77,16 @@ PANEL_ID: str = "main"
 #: Extra pixels added to the inline ``<iframe>``'s height over the map's own (#644), so the Bokeh toolbar and
 #: axis labels around the ``height``-px plot frame are not clipped by the iframe's fixed box.
 _IFRAME_TOOLBAR_HEADROOM: int = 60
+
+#: A script with everything in it, or a link. A script is matched whole so that nothing *inside* one is taken for a
+#: tag: Bokeh's and deck.gl's own code hold both words in their messages.
+_HEAD_TAG = re.compile(
+    r"<(?:script\b(?P<script>[^>]*)>.*?</script[^>]*>|link\b(?P<link>[^>]*)>)",
+    re.DOTALL | re.IGNORECASE,
+)
+
+#: Pixels the frame gets beside the map: the page's own margin, which otherwise cuts the toolbar off.
+_IFRAME_SIDE_HEADROOM = 24
 
 #: The file suffixes matplotlib writes as vector art. `save()` refuses them, because this tier declares
 #: `export_vector` absent and the static tier declares it as its own alone — and HoloViews' matplotlib
@@ -229,6 +240,13 @@ def _overlaid(element: Any) -> Any:
     """Return one element as an overlay of itself, which carries map-wide options without touching its own."""
     _, hv = _require_holoviz()
     return element if isinstance(element, hv.Overlay) else hv.Overlay([element])
+
+
+def _drop_remote(tag: re.Match) -> str:
+    """Return a page's script or link as it is, or nothing when it points at another server."""
+    attributes = tag["script"] if tag["script"] is not None else tag["link"]
+    remote = re.search(r"\b(?:src|href)=[\"']https?://", attributes)
+    return "" if remote else tag[0]
 
 
 def _skips_off_limb(builder: Callable) -> Callable:
@@ -2455,7 +2473,61 @@ class InteractiveMapBase:
             hv.renderer("matplotlib")
         return obj.opts(projection=self._projection, backend="matplotlib")
 
-    def save(self, path: Any, **kwargs: Any) -> Path:
+    def to_html(
+        self, *, title: str | None = None, offline: bool = False, fragment: bool = False
+    ) -> str:
+        """Return the map as an HTML page, or as a piece of HTML to paste into another page.
+
+        Args:
+            title: The page's title. `None` leaves HoloViews' own.
+            offline: Put the scripts inside the page, about 3 MB, so it opens without the network. A basemap still
+                needs it, and so does a formula in a title or a label; the log says so when the map has tiles.
+            fragment: Return an `<iframe>` holding the whole page instead of the page itself. Its scripts and styles
+                stay apart from the page it is pasted into, so several maps can share one page.
+
+        Returns:
+            The HTML.
+
+        Raises:
+            ImportError: when the `interactive` extra is not installed.
+
+        Examples:
+            - A report assembled from two maps:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap       # doctest: +SKIP
+                >>> first = InteractiveMap().points(fc).to_html(fragment=True)  # doctest: +SKIP
+                >>> first.startswith("<iframe")                               # doctest: +SKIP
+                True
+
+                ```
+
+        See Also:
+            save: write the page to a file.
+        """
+        _, hv = _require_holoviz()
+        page = self._static_inline_html(self.render(), hv, title=title, offline=offline)
+        if not fragment:
+            return page
+        return self._as_inline_iframe(page, pasted=True)
+
+    def _refuse_bbox_tiles(self, what: str) -> None:
+        """Refuse a WMS layer where matplotlib draws the map, which fetches tiles by column and row only.
+
+        Args:
+            what: What the caller asked for, for the message.
+
+        Raises:
+            ValueError: when a layer is a WMS. A hidden one too: matplotlib builds it all the same.
+        """
+        for layer in self._layer_tree:
+            address = layer.symbology.props.get("provider")
+            if isinstance(address, str) and "{XMIN}" in address:
+                raise ValueError(
+                    f"{what} draws the map with matplotlib, which cannot fetch the WMS layer {layer.id!r}; save "
+                    "an .html page, or remove the layer first"
+                )
+
+    def save(self, path: Any, *, offline: bool = False, **kwargs: Any) -> Path:
         """Save the composed map — interactive HTML (Bokeh) or a raster via the matplotlib backend.
 
         Args:
@@ -2463,6 +2535,8 @@ class InteractiveMapBase:
                 holds the map's data but loads its scripts from the network, so it needs a connection to
                 open; `.png` and the other raster suffixes render through HoloViews' matplotlib backend
                 (headless, no browser/selenium needed). A vector suffix is refused — see below.
+            offline: For an `.html` page, put the scripts inside it so it opens without the network; see
+                :meth:`to_html`.
             **kwargs: Forwarded to :func:`holoviews.save` (e.g. ``fmt``, ``dpi``).
 
         Returns:
@@ -2514,13 +2588,25 @@ class InteractiveMapBase:
                 f"with digitalearth.Map for {suffix}, or save .png or .html here."
             )
         _, hv = _require_holoviz()
-        obj = self.render()
-        backend = "bokeh" if str(path).lower().endswith(".html") else "matplotlib"
-        if backend == "matplotlib" and self._furniture and self._projection is None:
-            self._say_left_out(
-                f"{Path(str(path)).name} is drawn by matplotlib; save .html to keep them"
+        page = suffix == ".html"
+        if page and offline:
+            title = kwargs.pop("title", None)
+            if kwargs:
+                raise ValueError(
+                    f"save(offline=True) takes title= and nothing else; got {sorted(kwargs)}"
+                )
+            Path(path).write_text(
+                self.to_html(title=title, offline=True), encoding="utf-8"
             )
-        hv.save(obj, path, backend=backend, **kwargs)
+            return Path(path)
+        if not page:
+            self._refuse_bbox_tiles(f"save({Path(path).name!r})")
+        obj = self.render()
+        if not page and self._furniture and self._projection is None:
+            self._say_left_out(
+                f"{Path(path).name} is drawn by matplotlib; save .html to keep them"
+            )
+        hv.save(obj, path, backend="bokeh" if page else "matplotlib", **kwargs)
         return Path(path)
 
     def show(self) -> Any:
@@ -2701,7 +2787,9 @@ class InteractiveMapBase:
         )
         return "static" if mode == "static" else "widget"
 
-    def _static_inline_html(self, obj: Any, hv: Any) -> str:
+    def _static_inline_html(
+        self, obj: Any, hv: Any, *, title: str | None = None, offline: bool = False
+    ) -> str:
         """Render ``obj`` to a whole HTML page, the same way :meth:`save` writes an ``.html`` file.
 
         Routes the rendered HoloViews object through :func:`holoviews.save` (``fmt="html"``, the Bokeh
@@ -2713,6 +2801,8 @@ class InteractiveMapBase:
         Args:
             obj: The composed HoloViews object from :meth:`render`.
             hv: The imported ``holoviews`` module (passed in so the caller's single import is reused).
+            title: The page's title, or `None` for HoloViews' own.
+            offline: Put the scripts inside the page instead of pointing at them.
 
         Returns:
             The complete standalone HTML document as a string.
@@ -2720,10 +2810,24 @@ class InteractiveMapBase:
         import io
 
         buffer = io.StringIO()
-        hv.save(obj, buffer, fmt="html", backend="bokeh")
-        return buffer.getvalue()
+        resources = "inline" if offline else "cdn"
+        hv.save(
+            obj, buffer, fmt="html", backend="bokeh", title=title, resources=resources
+        )
+        page = buffer.getvalue()
+        if not offline:
+            return page
+        if any(layer.kind == "basemap" and layer.visible for layer in self._layer_tree):
+            from loguru import logger
 
-    def _as_inline_iframe(self, document: str) -> str:
+            logger.warning(
+                "offline=True puts the scripts in the page, but its basemap tiles still come from the network"
+            )
+        # What is still remote is not the map's: the page's icons, and a script for each Panel widget this session
+        # has loaded that Panel ships no local copy of. A browser would ask for them as the page opens.
+        return _HEAD_TAG.sub(_drop_remote, page)
+
+    def _as_inline_iframe(self, document: str, *, pasted: bool = False) -> str:
         """Wrap a standalone HTML ``document`` in an ``<iframe srcdoc>`` so a notebook runs its scripts (#644).
 
         A notebook frontend inserts a cell's ``text/html`` output into the page via innerHTML, and a
@@ -2739,6 +2843,8 @@ class InteractiveMapBase:
 
         Args:
             document: The complete standalone HTML page from :meth:`_static_inline_html`.
+            pasted: Whether the frame goes into a page of the caller's own rather than a notebook's cell. Its
+                toolbar may then save a picture and fill the screen, and it gets room for the page's side margin.
 
         Returns:
             An ``<iframe srcdoc="…">`` element carrying the escaped document, as the ``text/html`` payload.
@@ -2746,9 +2852,12 @@ class InteractiveMapBase:
         import html
 
         srcdoc = html.escape(document, quote=True)
+        allowed = 'sandbox="allow-scripts"'
+        if pasted:
+            allowed = 'sandbox="allow-scripts allow-downloads" allowfullscreen'
         return (
             f'<iframe srcdoc="{srcdoc}" '
-            f'width="{self.width}" height="{self.height + _IFRAME_TOOLBAR_HEADROOM}" '
-            'style="border:none;" sandbox="allow-scripts" '
+            f'width="{self.width + (_IFRAME_SIDE_HEADROOM if pasted else 0)}" height="{self.height + _IFRAME_TOOLBAR_HEADROOM}" '
+            f'style="border:none;" {allowed} '
             'loading="lazy"></iframe>'
         )
