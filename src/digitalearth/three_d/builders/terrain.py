@@ -25,6 +25,7 @@ from digitalearth.base.display import needs_reproject
 from digitalearth.base.sources import Source, get_source
 from digitalearth.base.spec import DEFAULT_BAND, Encoding, LayerSpec, Selection
 from digitalearth.three_d.builders.bigdata import DEFAULT_CELL_BUDGET, reduce_surface
+from digitalearth.three_d.core.actors import without_gaps
 from digitalearth.three_d.core.layer import drawing_props
 from digitalearth.three_d.core.placement import vertical_unit_scale
 
@@ -71,26 +72,6 @@ def _terrain_mesh(
         # ravelled in the same Fortran order as the points and the elevation scalar, so it lines up with both.
         grid.hide_points(nodata.ravel(order="F"))
     return grid
-
-
-def _known_surface(mesh: "pv.DataSet", scalar_name: str) -> "pv.PolyData":
-    """Return a terrain mesh as a surface without the cells that touch a missing value.
-
-    :func:`_terrain_mesh` only hides those cells. They, and their NaN, would still reach the next filter, and VTK's
-    banded contour filter ends the Python process on a NaN.
-
-    Args:
-        mesh: The terrain mesh.
-        scalar_name: The point array that says what is missing.
-
-    Returns:
-        The surface. It has no cells when every one of them touches a missing value.
-    """
-    known = np.isfinite(mesh[scalar_name])
-    if not known.all():
-        mesh = mesh.extract_points(known, adjacent_cells=False)
-    # Named, so that the deprecation of the default does not fire.
-    return mesh.extract_surface(algorithm="dataset_surface")
 
 
 def _as_texture(image: Any) -> "pv.Texture":
@@ -275,12 +256,12 @@ class TerrainMixin(_MixinBase):
 
         Returns:
             The registered :class:`pyvista.Actor` for the terrain surface, or ``None`` when the raster held
-            no elevation to build a surface from (see ``strict`` on
+            no elevation to build a surface from, or no cell to cut into ``bands`` (see ``strict`` on
             :class:`~digitalearth.three_d.core.base.Scene3DBase`).
 
         Raises:
             OffLimbError: only when the scene was built with ``strict=True`` and the raster is empty or
-                entirely nodata; by default that layer is skipped with a warning instead, so one blank tile
+                entirely nodata, or ``bands`` is given and every cell touches a missing one; by default that layer is skipped with a warning instead, so one blank tile
                 does not cost a composed scene its other layers.
             ValueError: if `data` is a `Source` in a CRS other than the scene's — extracted coordinates cannot be
                 reprojected; or if ``big_data_threshold`` is negative or not a whole number of cells.
@@ -627,7 +608,9 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
         # (keeping its ELEVATION point scalar). The banded body carries a per-cell band index ("Scalars"),
         # which is what colours the stepped fill; the original scalar is replaced by it.
         scalar_name = props.pop("scalars", None) or ELEVATION
-        known = _known_surface(mesh, scalar_name)
+        # The missing cells are only hidden in the mesh, and `contour_banded` ends the process on their NaN. The
+        # extractor is named so that the deprecation of its default does not fire.
+        known = without_gaps(mesh).extract_surface(algorithm="dataset_surface")
         if known.n_cells == 0:
             scene._skip_empty("terrain", "every cell touches a missing elevation")
             return None
