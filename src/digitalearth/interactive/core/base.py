@@ -19,6 +19,7 @@ Unlike the 3-D tier, the engine import is **lazy**: ``import digitalearth.intera
 
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import replace as replace_fields
 from functools import reduce, wraps
 from operator import mul
 from pathlib import Path
@@ -43,6 +44,7 @@ from digitalearth.base.registry import (
     kind_info,
     object_namespace,
 )
+from digitalearth.base.rowfilter import RowFilter, filter_from_expression
 from digitalearth.base.sources import get_source
 from digitalearth.base.sources.source import Source
 from digitalearth.base.spec import (
@@ -687,7 +689,9 @@ class InteractiveMapBase:
         # Bumped by every structural mutation (add/remove/reorder/visibility/replace) so the dashboard
         # render memo keys off it: a changed figure re-keys rather than serving a stale composition.
         self._figure_generation: int = 0
-        # `(data, value_column, mesh)` while a `trimesh()` call is drawing: the builder builds the mesh to
+        # Layers drawn for what a dashboard's viewers chose, by what was chosen. The map does not own them.
+        self._variants: dict[tuple, Any] = {}
+        # `(data, mesh source)` while a `trimesh()` call is drawing: the builder builds the mesh to
         # count its faces and hands it to the drawer rather than have it built twice. None outside that call.
         self._built_mesh: tuple | None = None
         # `(data, band, source)` while a `quadmesh()` call is drawing: the builder reads the display source to
@@ -1338,6 +1342,58 @@ class InteractiveMapBase:
         self._require_layer(layer_id)
         self._change(self._figure_with(self._layer_tree.move(layer_id, index)))
         return self
+
+    def filter(self, layer_id: str, expression: Any) -> Self:
+        """Show only some rows of a vector layer, by id.
+
+        The filter is part of the layer's description, written as the web tier writes it, so it survives storing
+        the figure and drawing it on another tier.
+
+        Args:
+            layer_id: The layer to filter.
+            expression: A filter from :mod:`digitalearth.base.rowfilter`, such as `RangeFilter("depth", low=10)`; the
+                JSON expression one writes, such as `[">=", ["get", "depth"], 10]`; or `None` to show every row.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            CapabilityError: when the layer draws a raster, which has no rows.
+            KeyError: when no layer has that id, or its table has no such column.
+            ValueError: when the expression is one this tier cannot read. The map is left as it was.
+
+        Examples:
+            - Only the deep wells:
+                ```python
+                >>> from digitalearth.base.rowfilter import RangeFilter       # doctest: +SKIP
+                >>> from digitalearth.interactive import InteractiveMap       # doctest: +SKIP
+                >>> m = InteractiveMap().points(wells, name="wells")          # doctest: +SKIP
+                >>> _ = m.filter("wells", RangeFilter("depth", low=100))      # doctest: +SKIP
+                >>> m.get_layer("wells").filter                               # doctest: +SKIP
+                ('>=', ('get', 'depth'), 100)
+
+                ```
+        """
+        self._require_layer(layer_id)
+        if isinstance(expression, RowFilter):
+            expression = expression.to_expression()
+        elif expression is not None:
+            filter_from_expression(expression)  # called for its refusal
+        layer = replace_fields(self.get_layer(layer_id), filter=expression)
+        self._change(self._figure_with(self._layer_tree.replace(layer)))
+        return self
+
+    def _layer_data(self, layer_id: str) -> Any:
+        """Return the opened source a layer draws, or `None` for a layer drawn from none.
+
+        Args:
+            layer_id: The layer's id.
+
+        Raises:
+            KeyError: when no layer has that id.
+        """
+        self._require_layer(layer_id)
+        return self._renderer._source_object(self.figure_spec, self.get_layer(layer_id))
 
     def replace_layer(self, layer: LayerSpec) -> Self:
         """Swap a layer's description for another, keeping its id and its place in draw order.
@@ -2382,6 +2438,9 @@ class InteractiveMapBase:
         and the frame both exist, so it fixes every builder order, not just projection-first.
         """
         projected = self._projection is not None
+        if projected:
+            # Before the loop, which takes a refusal to mean that there is nothing to frame on yet.
+            self._refuse_bbox_tiles("projection()")
         tree = self._layer_tree
         layers = self.figure_spec.layers
         for layer_id in tree.ids:
@@ -2817,7 +2876,8 @@ class InteractiveMapBase:
         page = buffer.getvalue()
         if not offline:
             return page
-        if any(layer.kind == "basemap" and layer.visible for layer in self._layer_tree):
+        # By what is drawn: Bokeh keeps a hidden tile layer, and a projected map has its tiles in the page already.
+        if any(type(layer).__name__ in ("WMTS", "Tiles") for layer in self.layers):
             from loguru import logger
 
             logger.warning(
@@ -2825,7 +2885,13 @@ class InteractiveMapBase:
             )
         # What is still remote is not the map's: the page's icons, and a script for each Panel widget this session
         # has loaded that Panel ships no local copy of. A browser would ask for them as the page opens.
-        return _HEAD_TAG.sub(_drop_remote, page)
+        page = _HEAD_TAG.sub(_drop_remote, page)
+        # Panel's own style sheets for widgets, which a map does not have, are named inside the figure's data.
+        return re.sub(
+            r'"url":"https://cdn\.holoviz\.org/[^"]*\.css[^"]*"',
+            '"url":"data:text/css,"',
+            page,
+        )
 
     def _as_inline_iframe(self, document: str, *, pasted: bool = False) -> str:
         """Wrap a standalone HTML ``document`` in an ``<iframe srcdoc>`` so a notebook runs its scripts (#644).
@@ -2855,9 +2921,10 @@ class InteractiveMapBase:
         allowed = 'sandbox="allow-scripts"'
         if pasted:
             allowed = 'sandbox="allow-scripts allow-downloads" allowfullscreen'
+        width = self.width + (_IFRAME_SIDE_HEADROOM if pasted else 0)
         return (
             f'<iframe srcdoc="{srcdoc}" '
-            f'width="{self.width + (_IFRAME_SIDE_HEADROOM if pasted else 0)}" height="{self.height + _IFRAME_TOOLBAR_HEADROOM}" '
+            f'width="{width}" height="{self.height + _IFRAME_TOOLBAR_HEADROOM}" '
             f'style="border:none;" {allowed} '
             'loading="lazy"></iframe>'
         )

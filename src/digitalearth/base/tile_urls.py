@@ -4,11 +4,18 @@ Pure text in, text out. The result is a template a tile layer fills in per tile,
 URL can draw it. Nothing here opens a connection.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, unquote, urlencode, urlsplit
 
-__all__ = ["titiler_url", "wms_url"]
+__all__ = ["titiler_url", "without_credentials", "wms_url"]
+
+#: What a query parameter that lets someone in is called: `token`, `api_key`, `apikey`, `X-Amz-Signature`, `sig`, ….
+_CREDENTIAL = re.compile(
+    r"token|secret|signature|password|passwd|credential|auth|(?:^|[-_])(?:sig|key|pwd)$|apikey|accesskey|^x-amz-",
+    re.IGNORECASE,
+)
 
 #: The bounding-box placeholders of a tile drawn by its extent rather than by its column and row.
 BBOX = "{XMIN},{YMIN},{XMAX},{YMAX}"
@@ -111,8 +118,9 @@ def titiler_url(
         - One band of a COG, stretched between two values:
             ```python
             >>> from digitalearth.base.tile_urls import titiler_url
-            >>> titiler_url("https://tiles.example", "cog", "s3://b/dem.tif", {"bidx": [1], "rescale": "0,900"})
-            'https://tiles.example/cog/tiles/WebMercatorQuad/{Z}/{X}/{Y}.png?url=s3%3A%2F%2Fb%2Fdem.tif&bidx=1&rescale=0%2C900'
+            >>> template = titiler_url("https://t.example", "cog", "s3://b/x.tif", {"bidx": [1], "rescale": "0,9"})
+            >>> template.split("?")
+            ['https://t.example/cog/tiles/WebMercatorQuad/{Z}/{X}/{Y}.png', 'url=s3%3A%2F%2Fb%2Fx.tif&bidx=1&rescale=0%2C9']
 
             ```
     """
@@ -124,3 +132,43 @@ def titiler_url(
     }
     query = urlencode({"url": url, **asked}, doseq=True)
     return f"{base}/{kind}/tiles/WebMercatorQuad/{{Z}}/{{X}}/{{Y}}.png?{query}"
+
+
+def without_credentials(url: str) -> str:
+    """Return an address without the parameters that let someone in, for writing it down.
+
+    Args:
+        url: A service's address or a tile template.
+
+    Returns:
+        The address with every other parameter as it was. The address of a raster inside it, as a tile server takes
+        one, is cleaned the same way, and so is a user name before the host.
+
+    Examples:
+        - A key goes, and what was asked for stays:
+            ```python
+            >>> from digitalearth.base.tile_urls import without_credentials
+            >>> without_credentials("https://a.b/wms?layers=roads&api_key=s3cret&bbox={XMIN},{YMIN}")
+            'https://a.b/wms?layers=roads&bbox={XMIN},{YMIN}'
+
+            ```
+        - So does the signature of a file a tile server is pointed at:
+            ```python
+            >>> from digitalearth.base.tile_urls import without_credentials
+            >>> without_credentials("https://t/cog?url=https%3A%2F%2Fs%2Fx.tif%3Fsig%3Dabc")
+            'https://t/cog?url=https%3A%2F%2Fs%2Fx.tif'
+
+            ```
+    """
+    address, _, query = url.partition("?")
+    address = re.sub(r"(?<=://)[^/@]*@", "", address)
+    kept = []
+    for part in query.split("&") if query else []:
+        name, _, value = part.partition("=")
+        if _CREDENTIAL.search(unquote(name)):
+            continue
+        inner = unquote(value)
+        if "://" in inner and without_credentials(inner) != inner:
+            part = f"{name}={quote(without_credentials(inner), safe='')}"
+        kept.append(part)
+    return f"{address}?{'&'.join(kept)}" if kept else address

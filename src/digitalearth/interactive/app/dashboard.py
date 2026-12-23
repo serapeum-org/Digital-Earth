@@ -35,6 +35,8 @@ from digitalearth.base.controls import (
 )
 from digitalearth.base.guards import did_you_mean
 from digitalearth.base.spec.bounds import same_crs
+from digitalearth.interactive.app.viewcontrols import NamedControl, ViewControl
+from digitalearth.interactive.app.viewstate import LayerChange, ViewState
 from digitalearth.interactive.charts.charts import _drop_geometry
 from digitalearth.interactive.core.base import _require_holoviz
 from digitalearth.interactive.decoration.decoration import DEFAULT_BASEMAP_PROVIDER
@@ -47,6 +49,37 @@ _BASEMAP_CHOICES = list(
         [DEFAULT_BASEMAP_PROVIDER, "CartoLight", "CartoDark", "OSM", "EsriImagery"]
     )
 )
+
+
+def _view_controls(widgets: Sequence[str | ViewControl]) -> list[ViewControl]:
+    """Return the controls a dashboard was asked for, with the ones asked for by name looked up.
+
+    Args:
+        widgets: Names from :data:`_DASHBOARD_WIDGETS`, and controls.
+
+    Returns:
+        The controls, in the order asked.
+
+    Raises:
+        ValueError: for a name there is no widget for, with a did-you-mean, or for two controls of one thing.
+    """
+    controls: list[ViewControl] = []
+    for asked in widgets:
+        if isinstance(asked, ViewControl):
+            controls.append(asked)
+        elif asked in _DASHBOARD_WIDGETS:
+            controls.append(NamedControl(asked))
+        else:
+            raise ValueError(
+                did_you_mean("dashboard widget", asked, _DASHBOARD_WIDGETS)
+            )
+    keys = [control.key for control in controls]
+    twice = sorted({key for key in keys if keys.count(key) > 1})
+    if twice:
+        raise ValueError(
+            f"a dashboard has one widget for each thing; got {twice} twice"
+        )
+    return controls
 
 
 def _controls_named(
@@ -397,7 +430,7 @@ class DashboardMixin(_MixinBase):
     def dashboard(
         self,
         *,
-        widgets: Sequence[str] = _DEFAULT_DASHBOARD_WIDGETS,
+        widgets: Sequence[str | ViewControl] = _DEFAULT_DASHBOARD_WIDGETS,
         sidebar: bool = True,
         title: str = "",
         template: str | None = None,
@@ -414,7 +447,12 @@ class DashboardMixin(_MixinBase):
         did-you-mean rather than silently dropped, and a new widget is one entry, not another ``elif``.
 
         Args:
-            widgets: Which widgets to expose, in order.
+            widgets: Which widgets to expose, in order. Beside the names above, a control about one layer:
+                :class:`~digitalearth.interactive.RangeControl` and
+                :class:`~digitalearth.interactive.CategoryControl` show some of its rows,
+                :class:`~digitalearth.interactive.SearchControl` those whose text matches, and
+                :class:`~digitalearth.interactive.ColumnControl` colours it by another column. They leave the map
+                itself as it is, so each viewer of a served app has their own choice.
             sidebar: Lay widgets out in a left sidebar (``True``) or a top row (``False``). Ignored when
                 ``template`` is given — a template has its own sidebar.
             title: Dashboard title (falls back to the map's ``title``).
@@ -450,9 +488,14 @@ class DashboardMixin(_MixinBase):
         """
         pn = _require_panel()
         controls, bindings = self._build_widgets(pn, widgets)
+        chosen = {control.key: control for control in _view_controls(widgets)}
 
         def _view(**values: Any) -> Any:
-            return self._render_with_overrides(values)
+            """Draw what the widgets add up to."""
+            state = ViewState()
+            for key, value in values.items():
+                state = chosen[key].contribute(state, value)
+            return self._render_state(state)
 
         view = pn.bind(_view, **bindings)
         panel_map = pn.panel(view)
@@ -537,7 +580,7 @@ class DashboardMixin(_MixinBase):
             params["theme"] = theme
         return template_class(**params)
 
-    def _build_widgets(self, pn: Any, widgets: Sequence[str]) -> tuple:
+    def _build_widgets(self, pn: Any, widgets: Sequence[str | ViewControl]) -> tuple:
         """Construct the requested widgets and the ``pn.bind`` keyword map from the declared vocabulary.
 
         The vocabulary (:data:`_DASHBOARD_WIDGETS`) is consulted as data rather than branched on (IN-9), so
@@ -546,7 +589,7 @@ class DashboardMixin(_MixinBase):
 
         Args:
             pn: The imported panel module.
-            widgets: Widget names to build.
+            widgets: Widget names, or controls, to build.
 
         Returns:
             ``(controls, bindings)`` — the widget objects (for layout) and the ``name -> widget``
@@ -556,19 +599,11 @@ class DashboardMixin(_MixinBase):
             ValueError: for an unknown widget name (with a did-you-mean), or when ``"basemap"`` is requested
                 on a non-Web-Mercator map (Bokeh renders tiles in EPSG:3857 only).
         """
-        builders = self._dashboard_widget_builders(pn)
         controls, bindings = [], {}
-        for name in widgets:
-            # The vocabulary consulted is the declared :data:`_DASHBOARD_WIDGETS` tuple, in its own order, so
-            # the "choose from" list and the did-you-mean read the data rather than the builder dict's keys
-            # (F3). The builders cover exactly that tuple — pinned by a test — so the lookup below is total.
-            if name not in _DASHBOARD_WIDGETS:
-                raise ValueError(
-                    did_you_mean("dashboard widget", name, _DASHBOARD_WIDGETS)
-                )
-            widget = builders[name]()
+        for control in _view_controls(widgets):
+            widget = control.build(pn, self)
             controls.append(widget)
-            bindings[name] = widget
+            bindings[control.key] = control.bound(widget)
         return controls, bindings
 
     def _dashboard_widget_builders(self, pn: Any) -> dict:
@@ -629,7 +664,7 @@ class DashboardMixin(_MixinBase):
             if name in _COLOR_MAPPED_TYPES:
                 recorded = {
                     key: value
-                    for key, value in self.style_of(layer)["common"].items()
+                    for key, value in self._style_shown(layer).items()
                     if key in _OVERRIDABLE_STYLE
                 }
                 styled.append(layer.opts(**{**recorded, **overrides}))
@@ -807,12 +842,62 @@ class DashboardMixin(_MixinBase):
             the widget values over **its own** recorded style, every other element reused, over the chosen
             tile basemap.
         """
-        overrides: dict = {}
-        if values.get("cmap"):
-            overrides["cmap"] = values["cmap"]
-        if values.get("alpha") is not None:
-            overrides["alpha"] = values["alpha"]
-        return self._reconcile_view(self.layers, overrides, values.get("basemap"))
+        state = ViewState()
+        for name in _DASHBOARD_WIDGETS:
+            state = NamedControl(name).contribute(state, values.get(name))
+        return self._render_state(state)
+
+    def _render_state(self, state: ViewState) -> Any:
+        """Draw what a viewer has chosen, leaving the map itself as it is.
+
+        Args:
+            state: The choice.
+
+        Returns:
+            The composed HoloViews object: the map's own layers, with the ones the choice changes drawn again.
+        """
+        # Before the layers are matched with their ids: a deferred basemap is one of them.
+        self._flush_deferred_tiles()
+        layers = []
+        for layer_id, element in zip(self.layer_ids, self.layers, strict=True):
+            changes = state.of_layer(layer_id)
+            layers.append(self._variant(layer_id, changes) if changes else element)
+        return self._reconcile_view(layers, dict(state.overrides), state.basemap)
+
+    def _variant(self, layer_id: str, changes: tuple[LayerChange, ...]) -> Any:
+        """Return a layer as a viewer's choice draws it, drawing it only the first time.
+
+        Args:
+            layer_id: The layer.
+            changes: What differs from the map's own.
+
+        Returns:
+            The element.
+        """
+        key = (self._figure_generation, layer_id, changes)
+        drawn = self._variants.get(key)
+        if drawn is None:
+            data = self._layer_data(layer_id)
+            spec = self.get_layer(layer_id)
+            for change in changes:
+                spec = change.apply(spec, data)
+            drawn = self._renderer.draw_variant(spec, data)
+            if len(self._variants) >= _RENDER_CACHE_MAX:
+                # The composed views are found by the identity of the elements in them, and Python may hand the
+                # identity of an element let go here to a new one, so both are let go together.
+                self._variants.clear()
+                store = _require_panel().state.cache.get("digitalearth.reconcile", {})
+                for held in [held for held in store if held[0] == id(self)]:
+                    del store[held]
+            self._variants[key] = drawn
+        return drawn.element
+
+    def _style_shown(self, element: Any) -> dict[str, Any]:
+        """Return the style an element was drawn with, whether it is the map's own or a viewer's variant."""
+        for drawn in self._variants.values():
+            if drawn.element is element:
+                return dict(drawn.style)
+        return dict(self.style_of(element)["common"])
 
     def export_plan(
         self,
@@ -874,7 +959,8 @@ class DashboardMixin(_MixinBase):
         pn = _require_panel()
         controls, _ = self._build_widgets(pn, widgets)
         counts: list[tuple[str, int]] = []
-        for name, widget in zip(widgets, controls):
+        for control, widget in zip(_view_controls(widgets), controls, strict=True):
+            name = control.key
             options = getattr(widget, "options", None)
             # A Select carries its discrete options; a continuous slider has none, so embed samples it.
             counts.append((name, len(options) if options is not None else max_opts))
@@ -1031,6 +1117,13 @@ class DashboardMixin(_MixinBase):
                 from loguru import logger
 
                 logger.warning(plan.warning)
+            if any(not isinstance(asked, str) for asked in widgets):
+                from loguru import logger
+
+                logger.warning(
+                    "a saved page has no server to filter or recolour a layer, so those widgets show but do "
+                    "nothing in it; serve the app to use them"
+                )
         app = self.dashboard(**kwargs)
         app.save(path, embed=embed)
         return Path(path)

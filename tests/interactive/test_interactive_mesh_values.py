@@ -192,7 +192,7 @@ class TestPlacement:
         finally:
             logger.remove(sink)
         assert m.layers[0].nodes.range(0) == (0.0, 2.0)
-        assert [text for text in messages if "EPSG:3857" in text]
+        assert [text for text in messages if "taken to be in 3857" in text]
 
     def test_a_triangle_the_crs_cannot_place_is_dropped(self, ugrid_mesh):
         """And the values of the others stay on their own triangles."""
@@ -294,6 +294,12 @@ class TestContours:
         layer = InteractiveMap().contours(mesh).layers[0]
         assert min(_levels(layer, "depth")) >= 0
         assert max(_levels(layer, "depth")) <= 10
+
+    def test_a_node_with_no_place_takes_its_faces_with_it(self, ugrid_mesh):
+        """Its coordinates would otherwise stretch the view without end."""
+        mesh = ugrid_mesh("node", node_x=[0.0, 1.0, 1.0, np.inf, 2.0], epsg=3857)
+        layer = InteractiveMap().contours(mesh, levels=[3.5]).layers[0]
+        assert np.isfinite(layer.range(0)).all()
 
     def test_a_mesh_with_no_value_at_all_is_refused(self, ugrid_mesh):
         """There is nothing left to trace."""

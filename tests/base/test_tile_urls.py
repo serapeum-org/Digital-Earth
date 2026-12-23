@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from digitalearth.base.tile_urls import titiler_url, wms_url
+from digitalearth.base.tile_urls import titiler_url, without_credentials, wms_url
 
 
 def _query(url):
@@ -79,3 +79,43 @@ class TestTitiler:
         """There is nothing for the server to open."""
         with pytest.raises(ValueError, match="address of the raster"):
             titiler_url("http://t", "cog", "")
+
+
+class TestWithoutCredentials:
+    """What lets someone in is not written down."""
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "token",
+            "access_token",
+            "api_key",
+            "apiKey",
+            "key",
+            "sig",
+            "X-Amz-Expires",
+            "Authorization",
+        ],
+    )
+    def test_the_usual_names_are_known(self, name):
+        """However a service spells it."""
+        assert (
+            without_credentials(f"https://a.b/w?x=1&{name}=s&y=2")
+            == "https://a.b/w?x=1&y=2"
+        )
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://a.b/w",
+            "https://a.b/w?layers=monkey&design=1",
+            "https://a.b/{Z}/{X}/{Y}.png?v=2",
+        ],
+    )
+    def test_everything_else_stays_as_it_was(self, url):
+        """Letter by letter."""
+        assert without_credentials(url) == url
+
+    def test_a_password_before_the_host_goes(self):
+        """The oldest way of all."""
+        assert without_credentials("https://me:pw@a.b/w") == "https://a.b/w"

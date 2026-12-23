@@ -339,7 +339,7 @@ def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     from pyramids.feature.geometry import create_polygon
 
     from digitalearth.base.points import PointArrays
-    from digitalearth.interactive.builders.vector import _as_labels
+    from digitalearth.interactive.builders.colour import _as_labels
     from digitalearth.interactive.render.renderer import DrawnLayer
 
     _, hv = _require_holoviz()

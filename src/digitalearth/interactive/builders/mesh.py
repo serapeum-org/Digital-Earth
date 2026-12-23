@@ -14,7 +14,7 @@ from digitalearth.base.levels import levels_every
 from digitalearth.base.points import PointArrays
 from digitalearth.base.sources import DimensionInfo, MeshSource, get_source
 from digitalearth.base.spec import DEFAULT_BAND, Encoding, LayerSpec, Symbology
-from digitalearth.interactive.builders.vector import _classifiable
+from digitalearth.interactive.builders.colour import _classifiable
 from digitalearth.interactive.core.base import (
     _require_holoviz,
     _skips_off_limb,
@@ -224,7 +224,7 @@ def _with_values_only(data: Any, name: str, band: int) -> Any:
 
     pyramids traces a variable's numbers as they are stored, so a missing face or node would be contoured as its
     no-data number, or stop the tracing as `NaN`. The faces that have a missing value, or stand on a node that has
-    one, are left out instead, as they are when the mesh is filled.
+    one, are left out instead.
 
     Args:
         data: The `MeshDataset`.
@@ -249,6 +249,9 @@ def _with_values_only(data: Any, name: str, band: int) -> Any:
     held = np.isfinite(values)
     if location == "node":
         held = np.where(faces >= 0, held[faces], True).all(axis=1)
+    # A node with no place takes its faces with it, as it does when the mesh is filled.
+    placed = np.isfinite(data.mesh.node_x) & np.isfinite(data.mesh.node_y)
+    held &= np.where(faces >= 0, placed[faces], True).all(axis=1)
     if not held.any():
         raise ValueError(f"no face of the mesh holds a value of {name!r}")
     return MeshDataset.from_arrays(
@@ -270,7 +273,7 @@ def _warn_no_crs(caller: str, crs: Any) -> None:
     from loguru import logger
 
     logger.warning(
-        f"{caller}: the mesh declares no CRS, so its coordinates are taken to be in EPSG:{crs}"
+        f"{caller}: the mesh declares no CRS, so its coordinates are taken to be in {crs}"
     )
 
 
@@ -314,6 +317,11 @@ def draw_mesh_contours(interactive_map: Any, data: Any, layer: LayerSpec) -> Any
         low, high = np.nanmin(source.z.values), np.nanmax(source.z.values)
         raise ValueError(
             f"no contour level crosses {name!r}, whose values run from {low:g} to {high:g}"
+            + (
+                "; values on faces are averaged onto the nodes first, which flattens a peak"
+                if source.location == "face"
+                else ""
+            )
         )
     if source.crs is None:
         _warn_no_crs("contours", interactive_map.crs)

@@ -67,6 +67,7 @@ class TestOffline:
         page = points.save(tmp_path / "map.html", offline=True, title="Wells")
         text = page.read_text(encoding="utf-8")
         assert _Fetches(text).remote == []
+        assert '"url":"http' not in text
         assert "<title>Wells</title>" in text
         assert warnings_logged == []
 
@@ -80,7 +81,7 @@ class TestOffline:
         self, points, warnings_logged
     ):
         """Tiles are fetched as the map is panned, so they cannot be put in the page."""
-        points.basemap().to_html(offline=True)
+        points.basemap(name="tiles").to_html(offline=True)
         assert "basemap tiles" in warnings_logged[0]
 
     def test_an_option_it_cannot_honour_is_refused(self, points, tmp_path):
@@ -174,6 +175,27 @@ class TestServers:
             points.save(tmp_path / "map.png")
         points.remove_layer("roads")
         assert points.save(tmp_path / "map.png").exists()
+
+    def test_a_projection_chosen_later_refuses_it_as_well(self, points):
+        """Whatever the order of the calls."""
+        points.wms("https://ows.example/wms", "roads").projection("Robinson")
+        with pytest.raises(ValueError, match="projection"):
+            points.render()
+
+    def test_a_key_in_the_address_stays_out_of_the_figure(self, warnings_logged):
+        """The page needs it to ask for tiles; what is written down does not."""
+        m = InteractiveMap().wms(
+            "https://ows.example/wms?token=s3cret",
+            "roads",
+            parameters={"api_key": "k9"},
+        )
+        m.cog("https://s/x.tif?X-Amz-Signature=s3cret", server="https://t.example")
+        written = str(m.figure_spec.layers.to_dict())
+        assert "layers=roads" in written
+        assert "s3cret" not in written
+        assert "k9" not in written
+        assert "token=s3cret" in _tile_url(m)
+        assert len(warnings_logged) == 2
 
     def test_a_projected_map_refuses_a_wms_too(self):
         """Another CRS is drawn by matplotlib as well."""

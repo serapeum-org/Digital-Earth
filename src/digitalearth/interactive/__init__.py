@@ -28,12 +28,22 @@ from digitalearth.interactive.app.layout import (
     swipe,
     tabs,
 )
+from digitalearth.interactive.app.viewcontrols import (
+    CategoryControl,
+    ColumnControl,
+    RangeControl,
+    SearchControl,
+)
 from digitalearth.interactive.builders.sizes import GroundRadius, SizeBy
 from digitalearth.interactive.map import InteractiveMap
 
 __all__ = [
+    "CategoryControl",
+    "ColumnControl",
     "GroundRadius",
     "InteractiveMap",
+    "RangeControl",
+    "SearchControl",
     "SizeBy",
     "accordion",
     "card",

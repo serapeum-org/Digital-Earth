@@ -48,6 +48,7 @@ from typing import Any, cast
 from digitalearth.base.capabilities import CapabilityError
 from digitalearth.base.custom import custom_kind
 from digitalearth.base.registry import band_of
+from digitalearth.base.rowfilter import filter_from_expression
 from digitalearth.base.spec import FigureDiff, FigureSpec, LayerSpec, retarget_recipes
 from digitalearth.interactive.capabilities import CAPABILITIES
 
@@ -427,6 +428,27 @@ def _dispatch(kind: str, recipes: dict[str, Any]) -> Any:
     return draw
 
 
+def _filtered(layer: LayerSpec, data: Any) -> Any:
+    """Return the rows of a layer's table its filter keeps.
+
+    Args:
+        layer: The layer, which has a filter.
+        data: Its opened source.
+
+    Returns:
+        A table of the same type.
+
+    Raises:
+        CapabilityError: when the source is not a table: a raster's cells are not rows.
+    """
+    if not hasattr(data, "iloc"):
+        raise CapabilityError(
+            f"layer {layer.id!r} has a filter, which chooses rows of a table, but it draws a "
+            f"{type(data).__name__}"
+        )
+    return data[filter_from_expression(layer.filter).mask(data)]
+
+
 def drawer_for(kind: str) -> Any:
     """Return the function that draws one kind of layer in this tier.
 
@@ -601,10 +623,8 @@ class Renderer:
                 ```
         """
         layer = figure.layers.get(layer_id)
-        data = self._source_object(figure, layer)
-        drawn: DrawnLayer | None = drawer_for(layer.kind)(self._map, data, layer)
+        drawn = self.draw_variant(layer, self._source_object(figure, layer))
         if drawn is not None:
-            drawn = _draw_recorded_guide(layer, drawn)
             self._drawn[layer_id] = drawn
             if not figure.layers.is_visible(layer_id):
                 # This tier read neither the layer's flag nor its group, so a figure describing a hidden
@@ -613,6 +633,28 @@ class Renderer:
                 # answer "is this layer drawn hidden?" the same way.
                 self.set_visible(layer_id, False)
         return drawn
+
+    def draw_variant(self, layer: LayerSpec, data: Any) -> DrawnLayer | None:
+        """Draw a description without making it the map's, as a dashboard does for what a viewer has chosen.
+
+        The one place a layer's filter is applied, so no drawer has to know about it.
+
+        Args:
+            layer: The description to draw.
+            data: The layer's opened source, or `None` for a layer drawn from none.
+
+        Returns:
+            What the drawer produced, or `None` for a layer it declined to draw.
+
+        Raises:
+            CapabilityError: when the layer has a filter and its source is not a table.
+            KeyError: when the tier has no drawer for the layer's kind, or its filter names a missing column.
+            ValueError: when the filter is one this tier cannot read.
+        """
+        if layer.filter is not None:
+            data = _filtered(layer, data)
+        drawn: DrawnLayer | None = drawer_for(layer.kind)(self._map, data, layer)
+        return None if drawn is None else _draw_recorded_guide(layer, drawn)
 
     @staticmethod
     def _source_object(figure: FigureSpec, layer: LayerSpec) -> Any:

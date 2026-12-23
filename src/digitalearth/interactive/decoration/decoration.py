@@ -34,7 +34,7 @@ from digitalearth.base.basemaps import (
 )
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
 from digitalearth.base.spec.bounds import same_crs
-from digitalearth.base.tile_urls import titiler_url, wms_url
+from digitalearth.base.tile_urls import titiler_url, without_credentials, wms_url
 from digitalearth.interactive.core.base import (
     _require_holoviz,
     _skips_off_limb,
@@ -164,7 +164,7 @@ def _provider_description(provider: Any) -> str | None:
         The name, the URL template, or `None`.
     """
     if isinstance(provider, str):
-        return provider
+        return without_credentials(provider)
     # Every string field but the four public ones is treated as a credential: `apikey`, `accessToken`,
     # whatever a service calls it. What is written must not depend on knowing each service's spelling.
     public = {"url", "name", "attribution", "html_attribution"}
@@ -937,6 +937,12 @@ class DecorationMixin(_MixinBase):
         # An explicit basemap()/tiles() call supersedes any provider passed to the constructor, so render()'s
         # one-shot hook does not also prepend a second basemap (L2).
         self._tiles_provider = None
+        described = _provider_description(provider)
+        if isinstance(provider, str) and described != provider:
+            logger.warning(
+                f"{caller}(): the address holds a key or a signature, which is kept out of the figure; a stored "
+                "figure draws this layer without it. A page saved now still has it, so do not publish that page"
+            )
         # A provider object is an `xyzservices.TileProvider`: a `dict` subclass whose fields include the
         # service's API key, so freezing it into the description wrote the key into every saved figure
         # (review R-C1) and thawed it back as a plain dict the engine cannot draw from (review R-H2). It is
@@ -956,7 +962,7 @@ class DecorationMixin(_MixinBase):
             symbology=Symbology(
                 props={
                     "via": "tiles",
-                    "provider": _provider_description(provider),
+                    "provider": described,
                     "level": level,
                     "preset": dict(preset or {}),
                     "opts": described_opts,
