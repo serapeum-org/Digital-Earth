@@ -127,6 +127,7 @@ NOT_A_DRAWING_CALL = {
         "grids a cloud and forwards to terrain(); it derives no style itself, so the duplicate-keyword clash "
         "is terrain's and is tested there"
     ),
+    "compare_volumes": "puts two cubes into one and forwards to volume(), whose keywords are tested there",
     "backdrop": "decoration: its keywords reach add_background_image, a backdrop that derives nothing from data",
     "logo": "decoration: its keywords reach add_logo_widget, an overlay that derives nothing from data",
     "feature_edges": "overlays a drawn layer's edges; its keywords reach add_mesh, not a derived style",

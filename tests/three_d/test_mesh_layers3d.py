@@ -64,6 +64,11 @@ class TestContoursOnAMesh:
         )
         assert np.allclose(scene.mesh_of("c").points[:, 2], 7)
 
+    def test_values_that_are_all_missing(self, scene, mesh):
+        """There is nothing to trace."""
+        scene.contours(mesh, values=np.full(15, np.nan), name="c")
+        assert scene.layer_ids == []
+
     def test_a_mesh_needs_values(self, scene, mesh):
         """It has none of its own."""
         with pytest.raises(ValueError, match="values="):

@@ -703,6 +703,22 @@ class TestCutting:
         table = scene.plotter.actors["v-dashboard-cut"].mapper.lookup_table
         assert table.values[128, 0] > table.values[128, 1]
 
+    def test_a_frame_without_the_layer(self, scene, launched):
+        """Shows no cut copy, and no error."""
+
+        def draw(scene, there):
+            if "v" in scene.layer_ids:
+                scene.remove_layer("v")
+            if there:
+                scene.volume(np.arange(64.0).reshape(4, 4, 4), name="v")
+
+        page = scene.dashboard(
+            controls=["time", "threshold"], frames=[True, False], update=draw
+        )
+        page.move(page.keys("threshold")[0], [10, 20])
+        page.move(page.keys("time")[0], 1)
+        assert self._copy(scene) is None
+
     def test_a_terrain_can_be_cut_too(self, scene, launched):
         """When there is no volume."""
         scene.terrain(_dem(), name="v")

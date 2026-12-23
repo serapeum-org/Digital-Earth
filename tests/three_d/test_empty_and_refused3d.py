@@ -16,6 +16,9 @@ pv = pytest.importorskip("pyvista")
 
 NOWHERE = np.full((4, 4), np.nan)
 CUBE = np.ones((3, 3, 3))
+FLOW = np.ones((3, 3, 3, 3))
+PLACE = [[0, 0]]
+WELL = LineString([(0, 0, 0), (0, 0, -9)])
 SQUARE = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
 
 
@@ -35,6 +38,14 @@ EMPTY = {
         _frame([Point(0, 0)]), height=0, radius=1
     ),
     "no tensors": lambda s: s.tensors(np.empty((0, 3)), np.empty((0, 3, 3))),
+    "symbols of no size": lambda s: s.points([[0, 0]], size_column=[0]),
+    "balls of no size": lambda s: s.point_cloud([[0, 0, 0]], size_column=[np.nan]),
+    "a flow from outside the field": lambda s: s.streamlines(FLOW, seeds=[[99, 0, 0]]),
+    "arrows beside the field": lambda s: s.vector_slices(FLOW, axis="x", at=[99]),
+    "named paths of no length": lambda s: s.trajectories(
+        _frame([LineString([(0, 0, 1), (0, 0, 1)])], rock=[["sand", "clay"]]),
+        values="rock",
+    ),
 }
 
 REFUSED = {
@@ -54,6 +65,50 @@ REFUSED = {
         "nothing to draw",
     ),
     "an inset of itself": (lambda s: s.inset(s), ValueError, "another scene"),
+    "a size without a symbol": (
+        lambda s: s.points(PLACE, symbol_size=3),
+        ValueError,
+        "needs a symbol=",
+    ),
+    "a symbol of size 0": (
+        lambda s: s.points(PLACE, symbol="cube", symbol_size=0),
+        ValueError,
+        "must be above 0",
+    ),
+    "sizes from a column there is not": (
+        lambda s: s.points(_frame([Point(0, 0)], m=[1]), size_column="n"),
+        KeyError,
+        "not a property",
+    ),
+    "another number of sizes": (
+        lambda s: s.points(PLACE, size_column=[1, 2]),
+        ValueError,
+        "one number per point",
+    ),
+    "arrows of no length": (
+        lambda s: s.vector_slices(FLOW, factor=0),
+        ValueError,
+        "factor=",
+    ),
+    "a flow without a northward part": (
+        lambda s: s.streamlines((CUBE, None)),
+        ValueError,
+        "northward",
+    ),
+    "splats on a line": (
+        lambda s: s.gaussian_splats([0, 0, 0], 1),
+        ValueError,
+        "centers",
+    ),
+    "a width per vertex for names": (
+        lambda s: s.trajectories(
+            _frame([WELL], rock=[["sand", "clay"]], w=[[1, 2]]),
+            values="rock",
+            radius="w",
+        ),
+        ValueError,
+        "hold for a stretch",
+    ),
 }
 
 
@@ -102,6 +157,14 @@ class TestRefused:
             with pytest.raises(ValueError, match=message):
                 scene.clip_to("ground", area)
             assert scene.actor_of("ground").GetVisibility()
+
+    def test_a_surface_to_cut_along(self):
+        """Points are none."""
+        with Scene3D(off_screen=True) as scene:
+            scene.points(np.array([[0, 0], [5, 5]]), name="spots")
+            scene.volume(CUBE, name="v")
+            with pytest.raises(ValueError, match="no surface to cut along"):
+                scene.clip_to("v", surface="spots")
 
     def test_cutting_everything_away_leaves_nothing(self):
         """No copy is drawn for a layer that lies outside."""

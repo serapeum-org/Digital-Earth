@@ -153,6 +153,17 @@ class TestWellsThatBend:
         ]
         assert ends == pytest.approx([1, 5], rel=0.05)
 
+    def test_a_width_that_can_be_seen(self, scene):
+        """When none is given, for names as for numbers, and a feature without a path is passed over."""
+        frame = gpd.GeoDataFrame(
+            {"rock": [["sand"] * 4, []]}, geometry=[self.WELL, None]
+        )
+        scene.trajectories(frame, values="rock", name="w")
+        assert 0.5 < -scene.mesh_of("w").bounds[0] < 2
+        plain = gpd.GeoDataFrame({"v": [[1.0] * 4, []]}, geometry=[self.WELL, None])
+        scene.trajectories(plain, values="v", name="n")
+        assert scene.mesh_of("n").n_cells > 0
+
     def test_another_number_of_names(self, scene):
         """Is refused."""
         frame = gpd.GeoDataFrame({"rock": [["sand", "clay"]]}, geometry=[self.WELL])

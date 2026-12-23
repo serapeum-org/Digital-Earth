@@ -14,15 +14,15 @@ __all__ = ["settle_spread"]
 
 
 def _middle(actor: Any, base: Any) -> float:
-    """Return the middle height of what an actor shows, without any lift it has now, or 0 when it shows nothing.
+    """Return the middle height of what an actor shows, without any lift it has now.
 
     Args:
         actor: The actor.
         base: The matrix that puts it in its place, or `None`.
     """
-    bounds, moved = actor.GetBounds(), actor.GetUserMatrix()
-    if bounds is None:
-        return 0.0
+    # A layer of nothing but labels has no bounds.
+    bounds = actor.GetBounds() or (0.0,) * 6
+    moved = actor.GetUserMatrix()
     lift = 0.0 if moved is None else moved.GetElement(2, 3)
     return float(
         (bounds[4] + bounds[5]) / 2 - lift + (0 if base is None else base[2][3])

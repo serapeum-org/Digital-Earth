@@ -69,6 +69,14 @@ class TestSolidTerrain:
         scene.remove_layer("t")
         assert sides not in scene.plotter.actors.values()
 
+    def test_a_relief_with_no_whole_cell_has_no_block(self, scene):
+        """Every one of its cells touches a gap."""
+        values = np.full((3, 3), 5.0)
+        values[1, 1] = np.nan
+        scene.terrain(values, base=0, name="t")
+        actors = [a for a in scene.plotter.actors.values() if isinstance(a, pv.Actor)]
+        assert all(actor.pickable for actor in actors)
+
     def test_a_base_above_the_ground_is_refused(self, scene):
         """There would be nothing to stand on it."""
         hill = _hill()
@@ -99,6 +107,14 @@ class TestCutAtTheGround:
         away = cut.points[:, 2] - (100 + (cut.points[:, 0] - 25) / 5)
         assert (away.max() if keep == "below" else -away.min()) < 1
         assert middle in np.round(cut.points[:, 2])
+
+    def test_a_volume_all_beside_the_terrain(self, scene):
+        """Leaves nothing."""
+        scene.terrain(_hill(), name="t")
+        scene.volume(
+            np.ones((4, 4, 4)), origin=(9e4, 0, 0), spacing=(10, 10, 10), name="v"
+        )
+        assert scene.clip_to("v", surface="t") is None
 
     def test_what_lies_beside_the_terrain_goes(self, scene):
         """Nothing says how high the ground is there."""

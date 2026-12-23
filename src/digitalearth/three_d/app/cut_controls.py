@@ -42,17 +42,11 @@ class LayerCut:
         """Return the cut a page's controls share, on the scene's last volume or, without one, its last terrain or mesh.
 
         Args:
-            page: The page.
-
-        Raises:
-            ValueError: when the scene has nothing to cut.
+            page: The page, of a scene in which :func:`cuttable` found one.
         """
         cut = page.cut
         if not isinstance(cut, cls):
-            layer_id = cuttable(page.scene)
-            if layer_id is None:
-                raise ValueError("the scene has no volume, terrain or mesh to cut")
-            cut = page.cut = cls(page.scene, layer_id)
+            cut = page.cut = cls(page.scene, str(cuttable(page.scene)))
         return cut
 
     @property
