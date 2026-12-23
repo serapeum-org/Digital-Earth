@@ -2422,24 +2422,28 @@ class WebMapBase:
         as with the data a layer was first given.
 
         The colour and size scales stay those of the first data, so two results can be compared on one key. The view
-        widens to take in the new data beside the old, unless `set_bounds` has fixed it. A map already on screen is
-        displayed again to show the change.
+        widens to take in the new data beside the old, unless `set_bounds` has fixed it. Cells drawn from their ids do
+        not widen it. A path given again is read again, so a file that was rewritten is drawn as it is now.
+
+        Display the map again to see the change: a map already on screen does not follow it. Tables that were
+        replaced are held until :meth:`close`, because an earlier figure may still name them.
 
         Args:
             layer_id: The layer whose data to replace.
             data: What the layer's builder accepts: a pyramids `FeatureCollection` or `Dataset`, a GeoDataFrame, or a
-                path or URL to one.
+                path or URL to one. A `contours` layer holds the lines it traced, so it takes lines and not a raster.
 
         Returns:
             This map (chainable).
 
         Raises:
-            KeyError: if no layer has that id, naming the ids that do; or if the data lacks a column that a
-                popup or tooltip with a formatted value shows.
+            KeyError: if no layer has that id, naming the ids that do; or if the data lacks a column that the layer is
+                drawn from, or that a popup or tooltip with a formatted value shows.
             ValueError: if the layer draws from no data source (a graticule, a tile basemap), so there is no
                 source to replace.
             TypeError: if the data is of another kind than the layer draws, such as a raster for a point layer.
-            FileNotFoundError: if a path names no file. Data that is refused leaves the layer as it was.
+            FileNotFoundError: if a path names no file. Data that is refused leaves the layer as it was. So does a
+                raster that cannot be placed, which is warned about, or raised when the map is `strict`.
 
         Examples:
             - The layer draws the new features under the same id:
