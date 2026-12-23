@@ -33,7 +33,9 @@ from digitalearth.base.basemaps import (
     is_keyed_basemap,
 )
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
+from digitalearth.base.spec._serial import crs_to_json
 from digitalearth.base.spec.bounds import same_crs
+from digitalearth.base.textlayers import needed_props, text_place
 from digitalearth.base.thinning import thin_labels
 from digitalearth.base.tile_urls import titiler_url, without_credentials, wms_url
 from digitalearth.interactive.core.base import (
@@ -345,11 +347,13 @@ def draw_labels(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         KeyError: when the recorded column is absent from the reprojected frame. The builder refuses a
             column it can see is missing, but a features object that exposes no ``columns`` — a pyramids
             ``FeatureCollection`` rather than a GeoDataFrame — is only read here.
+        ValueError: when the description names no column.
     """
     from digitalearth.interactive.render.renderer import DrawnLayer
 
     gv, _ = _require_holoviz()
     props = held_props(interactive_map, layer)
+    needed_props(layer, props, "column")
     column = props["column"]
     gdf = interactive_map._display_gdf(data, method="labels")
     if props.get("priority"):
@@ -426,14 +430,21 @@ def draw_text(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
 
     Returns:
         A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
+
+    Raises:
+        ValueError: when the description does not say what to write, or where.
     """
     from digitalearth.interactive.render.renderer import DrawnLayer
 
     gv, _ = _require_holoviz()
     props = held_props(interactive_map, layer)
+    needed_props(layer, props, "s")
+    (x,), (y,) = interactive_map._to_display_xy(
+        *text_place(layer, props, drawn_in=interactive_map.crs)
+    )
     element = gv.Text(
-        props["x"],
-        props["y"],
+        float(x),
+        float(y),
         props["s"],
         crs=gv.util.process_crs(interactive_map.crs),
     )
@@ -1813,9 +1824,6 @@ class DecorationMixin(_MixinBase):
             The same map instance, so builder calls chain.
         """
         _require_holoviz()
-        # Reprojected here, because `crs=` is the caller's own argument and this is where it is answered;
-        # the element itself is built by `draw_text` from the display coordinates this records.
-        (x,), (y,) = self._to_display_xy(lon, lat, crs)
         held: dict = {}
         described_opts = describe_opts(held, opts)
         return self.add_layer(
@@ -1827,9 +1835,10 @@ class DecorationMixin(_MixinBase):
             symbology=Symbology(
                 props={
                     "via": "text",
-                    "x": float(x),
-                    "y": float(y),
+                    "lon": float(lon),
+                    "lat": float(lat),
                     "s": s,
+                    "crs": crs_to_json(crs, "InteractiveMap.text(crs=)"),
                     "opts": described_opts,
                 }
             ),

@@ -48,6 +48,7 @@ from digitalearth.base.symbology import (
     nulls_to_none,
     resolve_categorical_cmap,
 )
+from digitalearth.base.textlayers import needed_props, text_style
 from digitalearth.static.builders.base import OffLimbError
 from digitalearth.static.capabilities import CAPABILITIES
 from digitalearth.static.core.scene import LayerRecord, drawing_style
@@ -943,9 +944,12 @@ def draw_labels(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
         OffLimbError: when the warp places none of the geometry in the display CRS. The builder is wrapped
             with :func:`_skips_off_limb`, so a caller sees a skipped layer — or, under ``strict``, the error.
         ValueError: when the features declare no CRS and the call named none, or named a different one (see
-            :func:`_labelled_features`); or when the collection is empty.
+            :func:`_labelled_features`); when the collection is empty; or when the description names no column.
     """
     props = dict(layer.symbology.props)
+    needed_props(layer, props, "column")
+    # Another tier names neither the CRS nor an offset, and the interactive one no style.
+    props = {"crs": None, "offset": None, **props, **text_style(props)}
     placed = _labelled_features(data, props["crs"])
     features = scene._vector_input(placed, name="labels")
     points = PointArrays.from_features(features, centroids=True)

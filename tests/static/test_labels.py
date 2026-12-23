@@ -646,3 +646,34 @@ class TestTheLayerIsManagedLikeAnyOther:
             canvas.labels(places, "fid")
             ids = list(canvas.layer_ids)
         assert ids == ["labels-1", "labels-2"], f"the ids came out as {ids}"
+
+
+class TestALayerThatSaysTooLittle:
+    """A description that cannot be drawn is refused by the layer's name (#878)."""
+
+    @pytest.mark.parametrize(
+        ("kind", "missing"), [("labels", "'column'"), ("text", "'s'")]
+    )
+    def test_the_message_names_the_layer_and_what_it_lacks(self, kind, missing):
+        """A bare `KeyError` named neither."""
+        from digitalearth.base.spec import LayerSpec
+        from digitalearth.static.builders.decoration import draw_text
+        from digitalearth.static.builders.vector import draw_labels
+
+        draw = {"labels": draw_labels, "text": draw_text}[kind]
+        with Map(crs=4326) as scene:
+            layer = LayerSpec("towns", kind)
+            with pytest.raises(ValueError, match=f"layer 'towns'.*{missing}"):
+                draw(scene, None, layer)
+
+    def test_text_that_does_not_say_where_is_refused(self):
+        """The place is as necessary as the words."""
+        from digitalearth.base.spec import LayerSpec, Symbology
+        from digitalearth.static.builders.decoration import draw_text
+
+        with Map(crs=4326) as scene:
+            layer = LayerSpec(
+                "town", "text", symbology=Symbology(props={"s": "Utrecht"})
+            )
+            with pytest.raises(ValueError, match="'lon', 'lat'"):
+                draw_text(scene, None, layer)

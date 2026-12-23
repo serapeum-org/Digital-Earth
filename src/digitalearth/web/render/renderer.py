@@ -47,6 +47,7 @@ from digitalearth.base.registry import band_of
 from digitalearth.base.spec import Encoding, FigureSpec, LayerSpec, Symbology
 from digitalearth.base.spec._serial import thawed_value
 from digitalearth.base.spec.style import asked_constants
+from digitalearth.base.textlayers import text_place, text_style
 from digitalearth.web.capabilities import CAPABILITIES
 from digitalearth.web.render.images import MapImage
 
@@ -874,6 +875,46 @@ def _foreign_defaults(kind: str) -> Mapping[str, Any]:
     return _FOREIGN_VECTOR_DEFAULTS.get(kind, {})
 
 
+def _foreign_text(
+    layer: LayerSpec, props: Mapping[str, Any], figure: FigureSpec
+) -> Mapping[str, Any]:
+    """Return what this tier's drawer needs of a `text` or a `labels` layer that another tier described.
+
+    Args:
+        layer: The layer.
+        props: Its recorded properties.
+        figure: The figure it is in, whose view says what an interactive map's older figures measure a place in.
+
+    Returns:
+        The properties to fill in; empty when the layer is one of this tier's, or says too little to be drawn.
+    """
+    if layer.kind == "text":
+        place = {}
+        if props.get("lon") is None and props.get("x") is not None:
+            lon, lat, crs = text_place(layer, props, drawn_in=figure.panels[0].view.crs)
+            place = {"lon": lon, "lat": lat, "crs": crs}
+        return {**text_style(props), **place}
+    if "paint" in props or props.get("column") is None:
+        return {}
+    look = text_style(props)
+    layout = {
+        "text-field": ["get", props["column"]],
+        "text-size": look["text_size"],
+        "text-allow-overlap": False,
+    }
+    if props.get("offset") is not None:
+        layout["text-offset"] = list(props["offset"])
+    return {
+        "maplibre_type": "symbol",
+        "layout": layout,
+        "paint": {
+            "text-color": look["color"],
+            "text-halo-color": look["halo_color"],
+            "text-halo-width": look["halo_width"],
+        },
+    }
+
+
 def hydrate_foreign_props(figure: FigureSpec) -> FigureSpec:
     """Fill the per-layer style props this tier's drawers require but a foreign figure does not carry.
 
@@ -893,10 +934,13 @@ def hydrate_foreign_props(figure: FigureSpec) -> FigureSpec:
     tree = figure.layers
     changed = False
     for layer in figure.layers:
-        defaults = _foreign_defaults(layer.kind)
+        current = dict(layer.symbology.props)
+        if layer.kind in ("text", "labels"):
+            defaults = _foreign_text(layer, current, figure)
+        else:
+            defaults = _foreign_defaults(layer.kind)
         if not defaults:
             continue
-        current = dict(layer.symbology.props)
         # Fill a key that is absent, or one recorded as ``None`` whose default is a real value: another tier's
         # raster records ``cmap=None`` when it chose none (auto), which this tier cannot colour with, so that
         # ``None`` is treated as "not carried". A default that is itself ``None`` (``vmin``/``vmax``) does not

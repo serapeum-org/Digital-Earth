@@ -26,6 +26,7 @@ import os
 import pathlib
 import re
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import replace as replace_fields
 from functools import partial
@@ -255,6 +256,34 @@ def _require_maplibre() -> tuple:
         raise ImportError(_INSTALL_HINT) from err
     _patch_maplibre_html_encoding()
     return MapOptions, widget_class
+
+
+#: What the other tiers call the paint MapLibre writes a text with.
+_TEXT_PAINT = {
+    "text-color": "color",
+    "text-halo-color": "halo_color",
+    "text-halo-width": "halo_width",
+}
+
+
+def _portable_text_paint(kind: str, paint: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a text's paint under the names every tier reads, so a restyled one keeps its look on another tier.
+
+    Args:
+        kind: The layer's kind.
+        paint: Its paint, in MapLibre's spelling.
+
+    Returns:
+        The colours and the halo of a `text` or `labels` layer. Empty for any other kind; a value that is an expression
+        is left out, since only MapLibre can read one.
+    """
+    if kind not in ("text", "labels"):
+        return {}
+    return {
+        name: paint[key]
+        for key, name in _TEXT_PAINT.items()
+        if isinstance(paint.get(key), (str, int, float))
+    }
 
 
 def _is_missing(value: Any) -> bool:
@@ -2363,7 +2392,10 @@ class WebMapBase:
             {key.replace("_", "-"): value for key, value in paint.items()}
         )
         restyled = replace_fields(
-            layer, symbology=layer.symbology.with_props(paint=merged_paint)
+            layer,
+            symbology=layer.symbology.with_props(
+                paint=merged_paint, **_portable_text_paint(layer.kind, merged_paint)
+            ),
         )
         self._change(self._figure_with(self._layer_tree.replace(restyled)))
         return self

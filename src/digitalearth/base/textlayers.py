@@ -1,0 +1,122 @@
+"""What a `text` or a `labels` layer says about itself, in the names every 2-D tier reads.
+
+A tier draws such a layer with its own engine, but the description it leaves behind has to be readable by the others:
+where the text stands, which column a label shows, and how large and in what colours it is written.
+"""
+
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Any
+
+from digitalearth.base.spec import LayerSpec
+from digitalearth.base.symbology import (
+    DEFAULT_LABEL_COLOR,
+    DEFAULT_LABEL_HALO_COLOR,
+    DEFAULT_LABEL_HALO_WIDTH,
+    DEFAULT_LABEL_TEXT_SIZE,
+)
+
+__all__ = ["TEXT_STYLE", "needed_props", "text_place", "text_style"]
+
+#: How a text is written when its description does not say.
+TEXT_STYLE: Mapping[str, Any] = MappingProxyType(
+    {
+        "text_size": DEFAULT_LABEL_TEXT_SIZE,
+        "color": DEFAULT_LABEL_COLOR,
+        "halo_color": DEFAULT_LABEL_HALO_COLOR,
+        "halo_width": DEFAULT_LABEL_HALO_WIDTH,
+    }
+)
+
+
+def text_style(props: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the size and the colours a text is written with, filling in what its description leaves out.
+
+    Args:
+        props: The layer's recorded properties.
+
+    Returns:
+        `text_size`, `color`, `halo_color` and `halo_width`.
+
+    Examples:
+        - A recorded colour is kept, and the rest are the shared defaults:
+            ```python
+            >>> from digitalearth.base.textlayers import text_style
+            >>> text_style({"color": "#cc0000"})
+            {'text_size': 12.0, 'color': '#cc0000', 'halo_color': '#000000', 'halo_width': 1.0}
+
+            ```
+    """
+    return {
+        name: default if props.get(name) is None else props[name]
+        for name, default in TEXT_STYLE.items()
+    }
+
+
+def needed_props(layer: LayerSpec, props: Mapping[str, Any], *names: str) -> None:
+    """Refuse a layer that does not say something it cannot be drawn without.
+
+    Args:
+        layer: The layer being drawn.
+        props: Its properties, as its drawer reads them.
+        *names: The properties it needs.
+
+    Raises:
+        ValueError: naming the layer, its kind and what is missing.
+
+    Examples:
+        - Labels that do not say which column they show are refused by the layer's name:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec
+            >>> from digitalearth.base.textlayers import needed_props
+            >>> try:
+            ...     needed_props(LayerSpec("towns", "labels"), {}, "column")
+            ... except ValueError as error:
+            ...     print(error)
+            layer 'towns' (labels) cannot be drawn: its description does not say 'column'
+
+            ```
+    """
+    missing = [name for name in names if props.get(name) is None]
+    if missing:
+        raise ValueError(
+            f"layer {layer.id!r} ({layer.kind}) cannot be drawn: its description does not say "
+            f"{', '.join(repr(name) for name in missing)}"
+        )
+
+
+def text_place(
+    layer: LayerSpec, props: Mapping[str, Any], *, drawn_in: Any
+) -> tuple[float, float, Any]:
+    """Return where a `text` layer stands, and the CRS that is measured in.
+
+    Args:
+        layer: The layer, for the message.
+        props: Its properties: `lon`, `lat` and their `crs`, which is longitude and latitude when it does not say.
+        drawn_in: The CRS of `x` and `y`. A figure saved by an earlier version holds an interactive map's text in the
+            coordinates of that map, under those names.
+
+    Returns:
+        `(x, y, crs)`.
+
+    Raises:
+        ValueError: when the layer does not say where it stands.
+
+    Examples:
+        - A place that names no CRS is in longitude and latitude:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec
+            >>> from digitalearth.base.textlayers import text_place
+            >>> layer = LayerSpec("town", "text")
+            >>> text_place(layer, {"lon": 5.0, "lat": 52.0}, drawn_in=3857)
+            (5.0, 52.0, 4326)
+            >>> text_place(layer, {"x": 556597.0, "y": 6800125.0}, drawn_in=3857)
+            (556597.0, 6800125.0, 3857)
+
+            ```
+    """
+    if props.get("lon") is None and props.get("x") is not None:
+        needed_props(layer, props, "x", "y")
+        return float(props["x"]), float(props["y"]), drawn_in
+    needed_props(layer, props, "lon", "lat")
+    return float(props["lon"]), float(props["lat"]), props.get("crs") or 4326
