@@ -108,6 +108,17 @@ class TestWhenItIsDrawn:
         getattr(m, ask)("wells")
         assert _panel(m.layer_control(position="top-left"))[0] == "top-left"
 
+    def test_the_ground_is_a_row_when_it_is_asked_for(self, wells):
+        """Beside the data's rows, with a slider for each."""
+        m = WebMap().basemap("CartoLight").points(wells, name="wells")
+        _, asked = _panel(
+            m.layer_control(controls=["visibility", "basemap", "opacity"])
+        )
+        assert [row["layers"][0] for row in asked["rows"]] == m.layer_ids
+        assert asked["opacity"] is True
+        _, data = _panel(m.layer_control(controls=["visibility", "opacity"]))
+        assert [row["layers"][0] for row in data["rows"]] == ["wells"]
+
     def test_rows_say_the_group_and_what_is_hidden(self, wells):
         """A removed layer has no row, and the panel is one of our own calls."""
         m = WebMap()
@@ -169,6 +180,33 @@ class TestTheScript:
             ["wells-highlight", "visible"],
             ["names", "none"],
         ]
+
+    def test_a_layer_the_page_could_not_draw_is_passed_over(self):
+        """Its row stays, and switching or dimming it leaves the others working."""
+        logged = _run(
+            [_row("gone", "names", group="G")],
+            """delete map._deckSpecs; // as on a map deck.gl draws nothing on
+            flip(boxes()[1]);
+            const [slider] = map.panel.find("range");
+            slider.value = 50; slider.heard.input();""",
+        )
+        assert logged[0] == ["names", "none"]
+        assert {layer for layer, *_ in logged} == {"names"}
+        assert ["names", "icon-opacity", 0.5] in logged, "never set means fully drawn"
+
+    def test_a_panel_without_sliders_has_none(self):
+        """They are asked for by name."""
+        options = json.dumps(
+            {"rows": [_row("wells")], "opacity": False, "theme": "simple"}
+        )
+        logged = _run(
+            [],
+            f"""DE.calls.addLayerPanel(map, "top-left", {options});
+            log.push([map.panel.find("range").length, map.panel.className]);""",
+        )
+        ((sliders, classes),) = logged
+        assert sliders == 0
+        assert classes.endswith("de-theme-simple")
 
     def test_a_slider_dims_from_what_was_drawn(self):
         """A number and an expression are multiplied, one that follows the zoom is replaced, and all come back."""

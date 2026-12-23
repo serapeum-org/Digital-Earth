@@ -116,15 +116,16 @@ class ViewerFilter:
                 )
             if not offered:
                 raise ValueError(f"column {self.column!r} holds no value to choose")
-            return {**shared, "choices": sorted(offered, key=str)}
+            numeric = all(isinstance(value, (int, float)) for value in offered)
+            return {**shared, "choices": sorted(offered, key=None if numeric else str)}
         numbers = all(
             isinstance(value, (int, float)) and not isinstance(value, bool)
             for value in offered
         )
         if not numbers and not _are_dates(held):
+            instead = '; use kind="choice"' if self.kind == "range" else ""
             raise ValueError(
-                f"column {self.column!r} holds neither numbers nor dates, so it has no order to slide along; use "
-                'kind="choice"'
+                f"column {self.column!r} holds neither numbers nor dates, so it has no order to slide along{instead}"
             )
         finite = [v for v in offered if not numbers or abs(v) != float("inf")]
         stops = sorted(finite)

@@ -139,6 +139,16 @@ class TestTheScript:
         )
         assert [each["a"] for each in _selections(logged)] == [[2], [1, 2], [1]]
 
+    def test_a_key_adds_a_feature_of_another_layer(self):
+        """The selection is one, over all the layers."""
+        logged = _run("click([['a', 0]]); click([['b', 4]], { ctrlKey: true });")
+        assert _selections(logged)[-1] == {"a": [0], "b": [4]}
+
+    def test_a_feature_without_a_number_cannot_be_selected(self):
+        """The one under it can, and on its own it is a click beside every feature."""
+        logged = _run("click([['a', null], ['b', 4]]); click([['a', null]]);")
+        assert _selections(logged) == [{"a": [], "b": [4]}, {"a": [], "b": []}]
+
     def test_a_drag_with_shift_selects_what_the_box_touches(self):
         """A feature cut by a tile's edge counts once, and the box is told in degrees, whichever way it is drawn."""
         logged = _run(
@@ -150,7 +160,8 @@ class TestTheScript:
             page.mouseup({ clientX: 120, clientY: 60 });
             log.push([Object.keys(page)]);"""
         )
-        assert ["no pan"] in logged and ["box gone"] in logged
+        assert ["no pan"] in logged
+        assert ["box gone"] in logged
         assert [
             {"left": "20px", "top": "10px", "width": "30px", "height": "30px"}
         ] in logged
@@ -164,7 +175,8 @@ class TestTheScript:
             """const keys = { shiftKey: true, button: 0 };
             heard.mousedown({ point: { x: 50, y: 40 }, preventDefault() {}, originalEvent: keys });
             page.mouseup({ clientX: 151, clientY: 91 });
-            heard.mousedown({ originalEvent: { shiftKey: false, button: 0 } });"""
+            heard.mousedown({ originalEvent: { shiftKey: false, button: 0 } });
+            heard.mousedown({ originalEvent: { shiftKey: true, button: 2 } });"""
         )
         assert _selections(logged) == []
 
@@ -206,6 +218,12 @@ class TestOnSelect:
         _show(m)({"top": [1]})
         assert told == []
 
+    def test_a_selectable_layer_keeps_its_outline(self, wells):
+        """Listening does not restyle it."""
+        m = WebMap().points(wells, name="wells").selectable("wells", color="red")
+        m.on_select(print)
+        assert m.get_layer("wells").symbology.props["selectable"]["color"] == "red"
+
     def test_what_cannot_be_listened_to_is_refused(self, wells):
         """Before the map is changed."""
         m, empty = WebMap().points(wells, name="wells"), WebMap()
@@ -244,6 +262,17 @@ class TestSelectedFeatures:
         m.set_data("wells", wells.iloc[::-1])
         select({"wells": [0]})
         assert list(m.selected_features()["name"]) == ["one"]
+
+    def test_a_layer_that_is_not_on_screen_yet_has_no_selection(self, wells):
+        """Even when the map that is on screen has one, and also after that layer was taken off."""
+        m = WebMap().points(wells, name="wells").selectable("wells")
+        select = _show(m)
+        select({"wells": [1]})
+        m.points(wells, name="late").selectable("late")
+        assert len(m.selected_features("late")) == 0
+        assert list(m.selected_features("wells")["name"]) == ["two"]
+        m.remove_layer("wells")
+        assert len(m.selected_features()) == 0
 
     def test_a_layer_nobody_can_select_in_is_refused(self, wells):
         """Rather than answering that nothing is selected."""
@@ -292,6 +321,12 @@ class TestFeaturesWithin:
         m.render().draw_feature_collection_all = {"features": [self.SQUARE]}
         assert len(m.features_within("areas")) == 2
         assert list(m.features_within("areas", whole=True)["name"]) == ["two"]
+
+    def test_a_map_that_was_never_shown_has_no_shapes(self, wells):
+        """Rather than answering that nothing lies inside them."""
+        m = WebMap().points(wells, name="wells").measure()
+        with pytest.raises(RuntimeError):
+            m.features_within("wells")
 
     def test_an_image_has_no_features(self, dataset):
         """And says so."""

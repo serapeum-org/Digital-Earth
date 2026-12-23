@@ -23,13 +23,12 @@
   const between = (column, low, high) =>
     among(column, low, (value) => ["all", [">=", value, low], ["<=", value, high]]);
 
-  const oneOf = (column, chosen) =>
-    chosen.length ? among(column, chosen[0], (value) => ["in", value, ["literal", chosen]]) : ["literal", false];
+  // A value is looked for as it is, so a column may mix numbers and names, and a missing one is in no list.
+  const oneOf = (column, chosen) => ["in", ["get", column], ["literal", chosen]];
 
   // Set the filter of a row's layers to what they were drawn with and every condition in force.
   function applyFilters(map, layerIds) {
     for (const id of layerIds) {
-      if (!map.getLayer(id)) continue;
       const { drawn, conditions } = map._deFilters.get(id);
       const active = [drawn, ...conditions.values()].filter(Boolean);
       const filter = active.length > 1 ? ["all", ...active] : active[0] || null;
@@ -113,6 +112,7 @@
         play.ariaLabel = play.title = going ? "Pause" : "Play";
       };
       const advance = () => {
+        if (place.isConnected === false) return run(false); // the map was closed while it played
         place.value = Number(place.value) >= last ? 0 : Number(place.value) + 1;
         update();
       };
@@ -140,7 +140,10 @@
     }
   }
 
-  DE.calls.addFilterControl = function (map, position, layerIds, spec) {
+  DE.calls.addFilterControl = function (map, position, asked, spec) {
+    // A layer the page could not draw has nothing to filter, and is no reason to stop drawing the others.
+    const layerIds = asked.filter((id) => map.getLayer(id));
+    if (!layerIds.length) return;
     map._deFilters = map._deFilters || new Map();
     map._deFilterPanels = map._deFilterPanels || {};
     for (const id of layerIds) {

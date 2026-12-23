@@ -255,16 +255,18 @@ class LegendMixin(_MixinBase):
             if not able and not visible:
                 return self
             shown = [i for i in able if self._layer_tree.is_visible(i)]
-            layer_id = (shown or able)[-1] if able else None
+            chosen = [*able, *shown][-1:]
         else:
-            self.get_layer(layer_id)
-        if layer_id is None or layer_id not in able:
-            raise ValueError(
-                "bivariate_legend() explains a layer coloured by two columns, and "
-                + (f"{layer_id!r} is not one" if layer_id else "this map has none")
-                + ". Draw one with bivariate() first"
+            chosen = [layer_id] if self.get_layer(layer_id).id in able else []
+        if not chosen:
+            what = (
+                "this map has none" if layer_id is None else f"{layer_id!r} is not one"
             )
-        layer = self.get_layer(layer_id)
+            raise ValueError(
+                f"bivariate_legend() explains a layer coloured by two columns, and {what}. Draw one with bivariate() "
+                "first"
+            )
+        layer = self.get_layer(chosen[0])
         key = {
             "title": title,
             "labels": None if labels is None else tuple(str(each) for each in labels),

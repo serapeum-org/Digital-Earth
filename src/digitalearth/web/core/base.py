@@ -3890,33 +3890,44 @@ class WebMapBase:
             if built is None:
                 return
             self._apply_drawn(widget, built, deck, anchor)
-            described = self._layer_tree.get(layer.layer_id)
-            zooms = described.symbology.props.get("zooms")
-            if zooms is not None:
-                from digitalearth.web.render.renderer import zoom_limits
-
-                for limits in zoom_limits(built, zooms):
-                    widget.add_call("setLayerZoomRange", *limits)
-            outline = described.symbology.props.get("highlight")
-            if outline:
-                # Straight after the layer, so the outline lies over it and under whatever is drawn next.
-                widget.add_call("highlightLayer", described.id, dict(outline))
-            picked = described.symbology.props.get("selectable")
-            if picked:
-                widget.add_call("selectLayer", described.id, dict(picked))
-            for chosen in drawn_filters(described.symbology.props):
-                widget.add_call(
-                    "addFilterControl",
-                    chosen.position,
-                    [each.id for each in (built.layer, *built.extra_layers)],
-                    chosen.control(built.source_spec[chosen.column]),
-                )
+            self._apply_behaviours(widget, built, self._layer_tree.get(layer.layer_id))
         elif isinstance(layer, _DeckOverlay):
             self._collect_deck(widget, list(self._deck_layers or ()), deck, anchor)
         elif callable(layer):
             layer(widget)
         else:
             widget.add_layer(layer)
+
+    @staticmethod
+    def _apply_behaviours(widget: Any, built: Any, described: LayerSpec) -> None:
+        """Tell the page what a layer does while someone looks at it, straight after the layer itself.
+
+        Args:
+            widget: The MapLibre ``MapWidget`` being assembled.
+            built: The :class:`~digitalearth.web.render.renderer.DrawnLayer` that was added.
+            described: The layer's description, which records the zoom levels it is seen at, its outlines and its
+                filters.
+        """
+        zooms = described.symbology.props.get("zooms")
+        if zooms is not None:
+            from digitalearth.web.render.renderer import zoom_limits
+
+            for limits in zoom_limits(built, zooms):
+                widget.add_call("setLayerZoomRange", *limits)
+        outline = described.symbology.props.get("highlight")
+        if outline:
+            # Straight after the layer, so the outline lies over it and under whatever is drawn next.
+            widget.add_call("highlightLayer", described.id, dict(outline))
+        picked = described.symbology.props.get("selectable")
+        if picked:
+            widget.add_call("selectLayer", described.id, dict(picked))
+        for chosen in drawn_filters(described.symbology.props):
+            widget.add_call(
+                "addFilterControl",
+                chosen.position,
+                [each.id for each in (built.layer, *built.extra_layers)],
+                chosen.control(built.source_spec[chosen.column]),
+            )
 
     def _apply_drawn(
         self,

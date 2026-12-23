@@ -115,6 +115,30 @@ class TestFilterControl:
         assert controls[1]["choices"] == ["farm", "town"]
         assert controls[2]["stops"] == ["2001-05-01T00:00:00", "2003-01-31T00:00:00"]
 
+    @pytest.mark.parametrize(
+        ("values", "offered"),
+        [
+            ([True, None, False], {"kind": "choice", "choices": [False, True]}),
+            (
+                pd.Categorical(["b", "a", "b"]),
+                {"kind": "choice", "choices": ["a", "b"]},
+            ),
+            (pd.array([1, None, 3], dtype="Int64"), {"kind": "range", "high": 3}),
+            ([1.0, float("inf"), 3.0], {"kind": "range", "low": 1.0, "high": 3.0}),
+            (
+                pd.period_range("2020-01", periods=3, freq="M"),
+                {"kind": "range", "stops": ["2020-01", "2020-02", "2020-03"]},
+            ),
+        ],
+        ids=["yes or no", "categories", "whole numbers", "endless", "months"],
+    )
+    def test_the_control_fits_what_the_column_holds(self, wells, values, offered):
+        """And the page can be written with it: a missing or endless value is not an end of the range."""
+        m = WebMap().points(wells.assign(held=values), name="wells")
+        ((_, _, spec),) = _controls(m.filter_control("wells", "held"))
+        assert offered.items() <= spec.items(), spec
+        json.dumps(spec, allow_nan=False)
+
     def test_a_column_has_one_control(self, wells):
         """Asking again replaces it, and `visible=False` takes it off."""
         m = WebMap().points(wells, name="wells").filter_control("wells", "depth")
@@ -136,13 +160,15 @@ class TestFilterControl:
             .filter_control("roads", "use")
         )
         ((_, layers, _),) = _controls(m)
-        assert len(layers) == 2 and layers[0] == "roads", layers
+        assert len(layers) == 2, layers
+        assert layers[0] == "roads", layers
 
     @pytest.mark.parametrize(
         ("column", "options", "error", "message"),
         [
             ("colour", {}, KeyError, "no column 'colour'.*depth"),
             ("use", {"kind": "range"}, ValueError, "neither numbers nor dates"),
+            ("dry", {"kind": "range"}, ValueError, "neither numbers nor dates"),
             ("depth", {"kind": "slider"}, ValueError, "range.*choice"),
             ("depth", {"position": "middle"}, ValueError, "middle"),
         ],
@@ -151,7 +177,7 @@ class TestFilterControl:
         self, wells, column, options, error, message
     ):
         """And nothing is recorded."""
-        m = WebMap().points(wells, name="wells")
+        m = WebMap().points(wells.assign(dry=[True, False, True]), name="wells")
         with pytest.raises(error, match=message):
             m.filter_control("wells", column, **options)
         assert _controls(m) == []
@@ -253,12 +279,7 @@ class TestTheScript:
             ["all", [">=", depth, 4], ["<=", depth, 10]],
             False,
         ]
-        town = [
-            "case",
-            ["==", ["typeof", use], "string"],
-            ["in", use, ["literal", ["town"]]],
-            False,
-        ]
+        town = ["in", use, ["literal", ["town"]]]
         assert kept == [
             ["all", own, deep],
             ["all", own, deep, town],
@@ -281,9 +302,56 @@ class TestTheScript:
             _add(self.RANGE)
             + """const [from, to] = panel().find("input");
             move(to, 6); move(from, 8);
-            log.push([from.value, to.value, panel().find("div").map((each) => each.textContent)]);"""
+            log.push([from.value, to.value, panel().find("div").map((each) => each.textContent)]);
+            move(to, 3);
+            log.push([from.value, to.value]);"""
         )
-        assert logged[-1][:2] == [8, 8]
+        assert logged[-3][:2] == [8, 8]
+        assert logged[-1] == [3, 3]
+
+    def test_the_end_of_a_range_is_the_value_itself(self):
+        """Adding up steps would stop just beside it, and leave out the feature that holds it."""
+        spec = {**self.RANGE, "low": 0.1, "high": 0.3, "steps": 3}
+        logged = _run(_add(spec) + 'move(panel().find("input")[0], 1);')
+        *_, (_, low, high) = logged[-1][1][2:3]
+        assert high[2] == 0.3
+        assert low[2] == pytest.approx(0.1 + 0.2 / 3)
+
+    def test_dates_are_shown_without_their_midnight(self):
+        """The filter still compares the whole text."""
+        days = [f"2020-01-0{day}T00:00:00" for day in (1, 2, 3)]
+        spec = {"column": "day", "kind": "range", "label": "day", "stops": days}
+        logged = _run(
+            _add(spec)
+            + """move(panel().find("input")[1], 1);
+            log.push(panel().children[0].find("div").map((each) => each.textContent));"""
+        )
+        assert logged[-1][-1] == "2020-01-01 – 2020-01-02"
+        assert logged[-2][1][2][2][2] == days[1]
+
+    def test_yes_and_no_are_chosen_as_what_they_are(self):
+        """The page holds a true or false, not the word for it."""
+        spec = {**self.CHOICE, "choices": [False, True]}
+        logged = _run(
+            _add(spec)
+            + "const [no] = panel().find('input'); no.checked = false; no.heard.change();"
+        )
+        assert logged[-1][1] == ["in", ["get", "use"], ["literal", [True]]]
+
+    def test_layers_are_filtered_apart_and_a_missing_one_is_passed_over(self):
+        """Controls in one corner share a panel, and those in another have their own."""
+        spec = json.dumps(self.RANGE)
+        logged = _run(
+            f"""map.getLayer = (id) => ["wells", "roads"].includes(id);
+            DE.calls.addFilterControl(map, "top-left", ["wells", "gone"], {spec});
+            DE.calls.addFilterControl(map, "top-left", ["roads"], {spec});
+            DE.calls.addFilterControl(map, "top-right", ["roads"], {{ ...{spec}, column: "age" }});
+            log.length = 0;
+            move(panel().children[0].find("input")[0], 4);
+            log.push(map.controls.map(([control, at]) => [at, control.box.children.length]));"""
+        )
+        assert [layer for layer, _ in logged[:-1]] == ["wells"]
+        assert logged[-1] == [["top-left", 2], ["top-right", 1]]
 
     def test_no_box_ticked_shows_nothing(self):
         """Not everything."""
@@ -291,7 +359,21 @@ class TestTheScript:
             _add(self.CHOICE)
             + "for (const box of panel().find('input')) { box.checked = false; box.heard.change(); }"
         )
-        assert logged[-1] == ["wells", ["literal", False]]
+        assert logged[-1] == ["wells", ["in", ["get", "use"], ["literal", []]]]
+
+    def test_a_column_may_mix_numbers_and_names(self):
+        """What is left ticked is shown, whatever its type."""
+        mixed = {
+            "column": "v",
+            "kind": "choice",
+            "label": "v",
+            "choices": [1, "a", 2.5],
+        }
+        logged = _run(
+            _add(mixed)
+            + "const [one] = panel().find('input'); one.checked = false; one.heard.change();"
+        )
+        assert logged[-1][1] == ["in", ["get", "v"], ["literal", ["a", 2.5]]]
 
     @pytest.mark.parametrize(
         ("kind", "width", "spans"),
@@ -325,6 +407,26 @@ class TestTheScript:
         seen = [filter[2] for _, filter in logged]
         assert [(low[2], high[2]) for _, low, high in seen] == spans
 
+    def test_moving_the_slider_stops_the_play(self):
+        """The viewer who takes hold of it wants to look at that step."""
+        spec = {
+            "column": "year",
+            "kind": "window",
+            "label": "year",
+            "stops": [2000, 2001, 2002],
+            "width": 9,
+        }
+        logged = _run(
+            _add(spec)
+            + """const [play] = panel().find("button");
+            play.heard.click();
+            move(panel().find("input")[0], 2);
+            log.push([timers[0], play.title]);"""
+        )
+        assert logged[-1] == [None, "Play"]
+        _, low, high = logged[-2][1][2]
+        assert (low[2], high[2]) == (2000, 2002), "a window wider than the series"
+
 
 class TestTimeWindows:
     """`timeslider(mode=)`."""
@@ -340,6 +442,21 @@ class TestTimeWindows:
         ((_, _, spec),) = _controls(m)
         assert (spec["stops"], spec["width"]) == ([2000, 2001, 2002], width)
         assert "color" in m.get_layer(m.layer_ids[0]).symbology.encodings
+
+    def test_a_feature_without_a_time_is_no_step(self, visits):
+        """New data brings new steps, and a series without any time is refused before a layer is drawn."""
+        timed = visits.assign(
+            year=pd.to_datetime(["2020-01-01", None, "2021-01-01", None])
+        )
+        m = WebMap().timeslider(timed, kdim="year", mode="cumulative")
+        ((_, _, spec),) = _controls(m)
+        assert spec["stops"] == ["2020-01-01T00:00:00", "2021-01-01T00:00:00"]
+        m.set_data(m.layer_ids[0], visits)
+        assert _controls(m)[0][2]["stops"] == [2000, 2001, 2002]
+        untimed, empty = visits.assign(year=None), WebMap()
+        with pytest.raises(ValueError, match="at least one time step"):
+            empty.timeslider(untimed, kdim="year", mode="cumulative")
+        assert empty.layer_ids == []
 
     def test_steps_are_what_they_were(self, visits):
         """The default still draws a layer per step."""

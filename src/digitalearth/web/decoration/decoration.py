@@ -1011,12 +1011,13 @@ class DecorationMixin(_MixinBase):
         See Also:
             tiles: adds a service that is already cut into tiles.
         """
+        more = dict(parameters or {})
         template = wms_url(
             url,
             layers,
-            styles=styles,
+            styles=more.pop("styles", styles),
             image_format=image_format,
-            **dict(parameters or {}),
+            **more,
         )
         return self.tiles(
             template.replace(BBOX, "{bbox-epsg-3857}"),

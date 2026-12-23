@@ -297,7 +297,8 @@ class InteractionMixin(_MixinBase):
         pixels = as_finite(width, "width", call)
         if pixels <= 0:
             raise ValueError(f"{call} needs a width above zero; got {width!r}")
-        if not self._has_outlines(layer_id):
+        rows = what != "selectable" or self._holds_rows(layer_id)
+        if not self._has_outlines(layer_id) or not rows:
             raise ValueError(
                 f"{call} cannot outline a feature of {layer_id!r}: the browser holds no whole features for this "
                 f"{layer.kind!r} layer. It can for points, lines and flat polygons drawn from a table"
@@ -563,10 +564,15 @@ class InteractionMixin(_MixinBase):
         shapes = host.drawn_features()
         if not len(shapes):
             return _rows_of(reference, [])
-        drawn = shapes if table.crs is None else shapes.to_crs(table.crs)
-        area = drawn.union_all()
-        inside = table.within(area) if whole else table.intersects(area)
-        return _rows_of(reference, [int(row) for row in inside.to_numpy().nonzero()[0]])
+        # Compared where the map drew them when it did: a table without a CRS of its own was placed by the layer's.
+        placed = self._renderer.drawn[layer_id].source_spec
+        if not self._holds_rows(layer_id):
+            placed = table
+        moved = shapes if placed.crs is None else shapes.to_crs(placed.crs)
+        area = moved.union_all()
+        inside = placed.within(area) if whole else placed.intersects(area)
+        found = [int(row) for row in inside.to_numpy().nonzero()[0]]
+        return _rows_of(reference, _own_rows(table, placed, found))
 
     def _selection_layer(
         self, layer_id: str | None, call: str, *, selectable: bool = False
@@ -590,7 +596,7 @@ class InteractionMixin(_MixinBase):
             """Whether a selection can be made in a layer."""
             if selectable:
                 return bool(layer.symbology.props.get("selectable"))
-            return self._has_outlines(layer.id)
+            return self._has_outlines(layer.id) and self._holds_rows(layer.id)
 
         if layer_id is not None:
             if selectable and not fits(self.get_layer(layer_id)):
@@ -643,10 +649,7 @@ class InteractionMixin(_MixinBase):
         if layer_id not in self._on_screen:
             return []
         reference, table = self._on_screen[layer_id]
-        own = reference.open()
-        if len(own) == len(table):
-            return [int(number) for number in numbers]
-        return [int(row) for row in own.index.get_indexer(table.index[list(numbers)])]
+        return _own_rows(reference.open(), table, numbers)
 
     def _filterable(self, layer_id: str, column: str, call: str) -> Any:
         """Return a column of the features the page holds for a layer.
@@ -677,10 +680,10 @@ class InteractionMixin(_MixinBase):
                 f"{self.get_layer(layer_id).kind!r} layer one by one. It does for points, lines, polygons and labels "
                 "drawn from a table; big=False keeps a large one there"
             )
-        if column not in table.columns:
+        held = [str(name) for name in table.columns if name != table.geometry.name]
+        if column not in held:
             raise KeyError(
-                f"{call}: layer {layer_id!r} has no column {column!r}; it has "
-                f"{[str(name) for name in table.columns if name != table.geometry.name]}"
+                f"{call}: layer {layer_id!r} has no column {column!r}; it has {held}"
             )
         return table[column]
 
@@ -715,6 +718,18 @@ class InteractionMixin(_MixinBase):
         # A table is written as GeoJSON; its `type` is its own column of geometry types, not a source's name.
         whole = kind == "geojson" if isinstance(kind, str) else True
         return whole and drawn.layer.type in {"circle", "line", "fill"}
+
+    def _holds_rows(self, layer_id: str) -> bool:
+        """Whether each feature on the page is a row of a table: a cluster is several.
+
+        Args:
+            layer_id: The layer to ask about.
+
+        Returns:
+            `True` for a layer drawn from a table as it is.
+        """
+        drawn = self._renderer.drawn.get(layer_id)
+        return drawn is not None and hasattr(drawn.source_spec, "geometry")
 
     def _raster_layer(self, layer_id: str | None, call: str) -> str:
         """Resolve the layer a value is read from.
@@ -792,6 +807,22 @@ class InteractionMixin(_MixinBase):
             else float(value)
             for raw, value, marker in zip(stored, meant, markers)
         )
+
+
+def _own_rows(own: Any, placed: Any, numbers: list[int]) -> list[int]:
+    """Turn rows of the table a layer was drawn from into rows of the caller's.
+
+    Args:
+        own: The caller's table.
+        placed: The table as it was placed on the map, which lacks the rows that could not be.
+        numbers: Rows of `placed`, counted from 0.
+
+    Returns:
+        The same features' rows in `own`.
+    """
+    if len(own) == len(placed):
+        return [int(number) for number in numbers]
+    return [int(row) for row in own.index.get_indexer(placed.index[list(numbers)])]
 
 
 def _rows_of(reference: Any, rows: list[int]) -> Any:

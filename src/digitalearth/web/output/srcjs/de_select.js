@@ -90,9 +90,15 @@
         const [low, high] = corners(at(released));
         // Hardly moved: a click with Shift held, which has its own meaning.
         if (high[0] - low[0] < SMALLEST_BOX && high[1] - low[1] < SMALLEST_BOX) return;
-        const northWest = this.map.unproject(low);
-        const southEast = this.map.unproject(high);
-        this.choose(this.found([low, high]).ids, [northWest.lng, southEast.lat, southEast.lng, northWest.lat]);
+        // All four corners: on a map that is turned, the outermost degrees are at any of them.
+        const places = [low, [high[0], low[1]], high, [low[0], high[1]]].map((at) => this.map.unproject(at));
+        const [lngs, lats] = [places.map((place) => place.lng), places.map((place) => place.lat)];
+        this.choose(this.found([low, high]).ids, [
+          Math.min(...lngs),
+          Math.min(...lats),
+          Math.max(...lngs),
+          Math.max(...lats),
+        ]);
       };
       document.addEventListener("mousemove", draw);
       document.addEventListener("mouseup", finish);

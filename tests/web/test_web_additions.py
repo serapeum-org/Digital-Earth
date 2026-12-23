@@ -82,8 +82,10 @@ class TestNightshade:
             _source(WebMap().nightshade(when, name="n"), "n")["data"]["geometry"]
         )
         assert night.is_valid
-        assert night.contains(Point(179, 0)) and night.contains(Point(0, -89))
-        assert not night.contains(Point(0, 50)) and not night.contains(Point(0, 89))
+        assert night.contains(Point(179, 0))
+        assert night.contains(Point(0, -89))
+        assert not night.contains(Point(0, 50))
+        assert not night.contains(Point(0, 89))
 
     def test_a_stored_figure_draws_it_again(self):
         """From the moment, not from the shape."""
@@ -102,6 +104,17 @@ class TestNightshade:
         m = WebMap()
         with pytest.raises(error, match=r"nightshade\(\) when must be a datetime"):
             m.nightshade(when)
+
+    @pytest.mark.parametrize(
+        "options", [{"n": 3}, {"refraction": -95}, {"opacity": float("nan")}]
+    )
+    def test_a_shade_that_cannot_be_drawn_leaves_no_layer(self, options):
+        """The map can still be written."""
+        m = WebMap()
+        with pytest.raises(ValueError, match=next(iter(options))):
+            m.nightshade(NOON_IN_JUNE, **options)
+        assert m.layer_ids == []
+        assert "nightshade" not in m.to_html()
 
 
 class TestVideoOverlay:
@@ -122,6 +135,7 @@ class TestVideoOverlay:
         ("urls", "corners", "message"),
         [
             ([], CORNERS, "address of a video"),
+            (["a.mp4", ""], CORNERS, "address of a video"),
             ("a.mp4", CORNERS[:3], r"video_overlay\(corners"),
         ],
     )
@@ -130,6 +144,19 @@ class TestVideoOverlay:
         m = WebMap()
         with pytest.raises(ValueError, match=message):
             m.video_overlay(urls, corners)
+        assert m.layer_ids == []
+
+    def test_a_stored_figure_plays_it_again(self):
+        """In every format it was given in, and hidden when it was."""
+        m = WebMap().video_overlay(
+            ["a.webm", "a.mp4"], CORNERS, name="radar", visible=False
+        )
+        again = WebMap.from_figure(
+            type(m.figure_spec).from_dict(m.figure_spec.to_dict())
+        )
+        assert _source(again, "radar") == _source(m, "radar")
+        assert _source(again, "radar")["urls"] == ["a.webm", "a.mp4"]
+        assert again._renderer.is_visible("radar") is False
 
 
 class TestPanel:
@@ -197,6 +224,7 @@ class TestSunlight:
             ),
             ({"place": (0, 0)}, "needs when= too"),
             ({"when": NOON_IN_JUNE, "place": (180, 0)}, "67 degrees below the horizon"),
+            ({"when": "noon", "place": (0, 0)}, r"set_light\(\) when must be"),
         ],
     )
     def test_light_without_a_sun_is_refused(self, options, message):

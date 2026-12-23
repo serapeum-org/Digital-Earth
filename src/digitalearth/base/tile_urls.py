@@ -89,7 +89,7 @@ def wms_url(
         "width": 256,
         "height": 256,
         "format": image_format,
-        "transparent": str(bool(transparent)).upper(),
+        "transparent": str(transparent).upper(),
         **parameters,
     }
     joined = "&" if "?" in service else "?"
