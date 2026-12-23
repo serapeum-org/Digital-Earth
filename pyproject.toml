@@ -131,11 +131,20 @@ web = [
     "jupyterlab_widgets >=3",
     "anywidget >=0.9",
 ]
+# Place geocoding for the static tier's `Map.locate(place=...)` (PAR-H1): resolve a place name to a bounding
+# box, then frame + tile it. `geopy` is a small pure-Python client to geocoding services (Nominatim/OpenStreetMap
+# by default); it is NOT a GIS engine (no raster/vector ops, no GDAL) and never reads or processes geometry, so
+# it does not touch the pyramids boundary — it only turns a name into four numbers. Imported lazily via
+# `_require_geopy` so the rest of the static tier works without it, and its runtime service is subject to that
+# service's own usage policy (Nominatim rate-limits and wants a real user-agent).
+geocode = [
+    "geopy >=2.4",
+]
 # Every optional backend in one install: `pip install digitalearth[all]`. Written as a self-reference so the
-# three lists above stay the single source of truth — adding a package to `web` reaches `all` automatically,
-# and the two can never drift. Note this pulls three rendering stacks (VTK, the HoloViz stack, MapLibre) into
+# lists above stay the single source of truth — adding a package to `web` reaches `all` automatically,
+# and they can never drift. Note this pulls three rendering stacks (VTK, the HoloViz stack, MapLibre) into
 # one environment; the per-backend extras exist because most users want exactly one of them.
-all = ["digitalearth[3d,interactive,web]"]
+all = ["digitalearth[3d,interactive,web,geocode]"]
 
 [project.scripts]
 digitalearth = "digitalearth.ops.cli:main"

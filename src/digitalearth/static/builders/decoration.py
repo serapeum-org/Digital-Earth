@@ -74,6 +74,7 @@ from digitalearth.base.basemaps import (
     is_wms_service,
 )
 from digitalearth.base.domains import resolve_domain
+from digitalearth.base.geocode import geocode_bbox
 from digitalearth.base.registry import furniture_info
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
 from digitalearth.base.spec._serial import crs_to_json
@@ -3935,6 +3936,85 @@ class DecorationMixin(_MixinBase):
         return self._describe_basemap(
             provider, preset, api_key, kwargs, name=name, visible=visible
         )
+
+    def locate(
+        self,
+        place: str,
+        *,
+        margin: float = 0.05,
+        basemap: Any = None,
+        user_agent: str = "digitalearth-geocoder",
+        **basemap_kwargs: Any,
+    ) -> Self:
+        """Frame the map on a named place (and optionally tile it) by geocoding the name (PAR-H1).
+
+        The contextily ``Place`` convenience for this tier: give a place name and the map is framed on its
+        bounding box — looked up through :func:`~digitalearth.base.geocode.geocode_bbox` (the optional
+        ``[geocode]`` extra, geopy → Nominatim) — reprojected into the display CRS. Pass ``basemap=`` to add a
+        tile basemap over it in the same call. The place name itself does not travel; the resolved frame
+        (via :meth:`~digitalearth.static.builders.projection.ProjectionMixin.set_bounds`) and any basemap layer
+        round-trip exactly as if they had been set by hand.
+
+        Args:
+            place: A place name or address, e.g. ``"Paris, France"`` or ``"Lake Victoria"``.
+            margin: Fraction of the box width/height to pad the frame by on each side, so the place is not
+                flush against the edge. Default ``0.05``; ``0`` frames the box exactly.
+            basemap: ``None`` (default) frames only; ``True`` adds the default basemap; a provider value
+                (a name, an ``xyzservices`` provider, a WMS catalog name) adds that basemap — forwarded to
+                :meth:`basemap`.
+            user_agent: The identifier sent to the geocoding service (Nominatim's policy asks for a real one).
+            **basemap_kwargs: Forwarded to :meth:`basemap` when a basemap is added.
+
+        Returns:
+            This map, so the call chains.
+
+        Raises:
+            ImportError: when the ``[geocode]`` extra (geopy) is not installed.
+            ValueError: when the service finds no place for ``place``.
+
+        Examples:
+            - Framing a place needs the network and the geocode extra, so the call is only sketched:
+                ```python
+                >>> from digitalearth import Map                                  # doctest: +SKIP
+                >>> Map(crs=3857).locate("Paris, France", basemap=True)           # doctest: +SKIP
+
+                ```
+        """
+        west, south, east, north = geocode_bbox(place, user_agent=user_agent)
+        if margin:
+            pad_x, pad_y = (east - west) * margin, (north - south) * margin
+            west, south, east, north = west - pad_x, south - pad_y, east + pad_x, north + pad_y
+        self.set_bounds(self._bbox_to_display_crs(west, south, east, north))
+        if basemap is not None and basemap is not False:
+            provider = None if basemap is True else basemap
+            self.basemap(provider, **basemap_kwargs)
+        return self
+
+    def _bbox_to_display_crs(
+        self, west: float, south: float, east: float, north: float
+    ) -> list[float]:
+        """Reproject a lon/lat bounding box into this map's display CRS, as ``[west, south, east, north]``.
+
+        The four corners are reprojected (not just two), so a box stays a box under a projection that curves
+        the edges; the display-CRS frame is their axis-aligned bounds. A geographic display CRS is the identity
+        case and the numbers come back unchanged.
+
+        Args:
+            west: Western longitude, degrees.
+            south: Southern latitude, degrees.
+            east: Eastern longitude, degrees.
+            north: Northern latitude, degrees.
+
+        Returns:
+            ``[west, south, east, north]`` in the display CRS, ready for
+            :meth:`~digitalearth.static.builders.projection.ProjectionMixin.set_bounds`.
+        """
+        lons = [west, east, east, west]
+        lats = [south, south, north, north]
+        xs, ys = reproject_coordinates(lons, lats, from_crs=4326, to_crs=self.crs)
+        xs = [float(value) for value in xs]
+        ys = [float(value) for value in ys]
+        return [min(xs), min(ys), max(xs), max(ys)]
 
     def scale_bar(
         self, length: float, *, anchor: str | None = None, **spec: Any

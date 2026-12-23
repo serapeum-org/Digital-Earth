@@ -1,0 +1,76 @@
+"""Tests for PAR-H1 — geocoded place basemap (``Map.locate``) and the geopy extra guard."""
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+import pytest
+
+from digitalearth.base import geocode
+from digitalearth.static import Map
+
+# A fixed Paris-ish lon/lat bounding box, so tests never hit the network.
+_PARIS = (2.22, 48.81, 2.47, 48.90)
+
+
+@pytest.fixture
+def no_network(monkeypatch):
+    """Replace the real geocoder with one returning a fixed Paris box."""
+    monkeypatch.setattr(geocode, "geocode_bbox", lambda place, **kw: _PARIS)
+    # locate() imported the name into decoration's namespace, so patch it there too.
+    monkeypatch.setattr(
+        "digitalearth.static.builders.decoration.geocode_bbox",
+        lambda place, **kw: _PARIS,
+    )
+
+
+class TestLocate:
+    """Tests for the locate() place-framing builder (geocoder mocked)."""
+
+    def test_frames_on_the_place_geographic(self, no_network):
+        """On a lon/lat map the frame matches the geocoded box (plus the default margin)."""
+        m = Map(crs=4326)
+        m.locate("Paris, France", margin=0.0)
+        west, _, east, _ = m.ax.get_xlim()[0], None, m.ax.get_xlim()[1], None
+        assert abs(west - 2.22) < 0.01 and abs(east - 2.47) < 0.01, (west, east)
+        m.close()
+
+    def test_margin_pads_the_frame(self, no_network):
+        """A non-zero margin widens the frame beyond the raw box."""
+        m = Map(crs=4326)
+        m.locate("Paris, France", margin=0.5)
+        west, east = m.ax.get_xlim()
+        assert west < 2.22 and east > 2.47, (west, east)
+        m.close()
+
+    def test_reprojects_to_display_crs(self, no_network):
+        """On a Web-Mercator map the frame is in metres, not degrees."""
+        m = Map(crs=3857)
+        m.locate("Paris, France", margin=0.0)
+        west, east = m.ax.get_xlim()
+        assert abs(west) > 1000.0 and abs(east) > 1000.0, (west, east)
+        m.close()
+
+    def test_returns_self(self, no_network):
+        """locate() returns the map for chaining."""
+        m = Map(crs=4326)
+        assert m.locate("Paris, France") is m
+        m.close()
+
+    def test_basemap_true_adds_a_layer(self, no_network, monkeypatch):
+        """basemap=True adds a basemap layer (basemap drawing itself stubbed to avoid fetching tiles)."""
+        added = []
+        monkeypatch.setattr(Map, "basemap", lambda self, *a, **k: added.append((a, k)) or self)
+        m = Map(crs=3857)
+        m.locate("Paris, France", basemap=True)
+        assert added, "basemap=True should call basemap()"
+        m.close()
+
+
+class TestGeopyGuard:
+    """Tests for the actionable ImportError when the geocode extra is absent."""
+
+    def test_missing_geopy_names_the_extra(self):
+        """geopy is not installed in the dev env, so geocode_bbox raises a clear, extra-naming ImportError."""
+        with pytest.raises(ImportError, match=r"digitalearth\[geocode\]"):
+            geocode.geocode_bbox("Paris, France")
