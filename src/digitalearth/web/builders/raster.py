@@ -184,6 +184,23 @@ def _grid_pixels(data: Any) -> int | None:
     return None
 
 
+def _refuse_large_raster(caller: str, data: Any) -> None:
+    """Refuse a raster too large to write into the page, before it is drawn.
+
+    Args:
+        caller: The public method, which opens the message.
+        data: A pyramids `Dataset`, or a `Source` holding one band.
+
+    Raises:
+        ValueError: as :func:`_refuse_if_large` says. A size that cannot be read is not refused.
+    """
+    pixels = _grid_pixels(data)
+    if pixels is None:
+        values = getattr(getattr(data, "z", None), "values", None)
+        pixels = getattr(values, "size", None)
+    _refuse_if_large(caller, "raster", pixels)
+
+
 def _refuse_if_large(caller: str, noun: str, pixels: int | None) -> None:
     """Refuse, at the call, a raster too large to inline as a ``data:`` image source.
 
@@ -636,11 +653,21 @@ def _classed_png(values: Any, classes: BandClasses) -> bytes | None:
     import numpy as np
     from matplotlib.colors import to_rgba_array
 
+    from digitalearth.base.symbology import MISSING_COLOR
+
     index = class_index(values, classes.edges)
     if not (index >= 0).any():
         return None
     table = to_rgba_array(list(classes.colors))
     rgba = table[np.clip(index, 0, None)]
+    if classes.is_categorical:
+        # A code the classes were not cut from has no neighbour to be like, so it is drawn as the vector layers draw a
+        # category they do not know.
+        known = np.isin(
+            np.ma.filled(np.ma.asarray(values, dtype=float), np.nan),
+            classes.scale.categories,
+        )
+        rgba[~known] = to_rgba_array(MISSING_COLOR)[0]
     rgba[index < 0, 3] = 0.0  # NoData → transparent
     return _png_bytes(rgba)
 
