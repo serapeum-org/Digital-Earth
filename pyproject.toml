@@ -378,6 +378,10 @@ module = "digitalearth.interactive.builders.bigdata"  # 3 errors at baseline
 disable_error_code = ["attr-defined"]
 
 [[tool.mypy.overrides]]
+module = "digitalearth.interactive.builders.mesh"  # the cross-mixin calls, as in its sibling builders
+disable_error_code = ["attr-defined", "no-any-return"]
+
+[[tool.mypy.overrides]]
 module = "digitalearth.interactive.builders.raster"  # 3 + the quadmesh self.rasterize cross-mixin call
 disable_error_code = ["union-attr", "attr-defined", "no-any-return"]
 

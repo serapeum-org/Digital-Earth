@@ -1,8 +1,7 @@
 """VectorMixin — vector builders for :class:`~digitalearth.interactive.map.InteractiveMap`.
 
 Owns ``points`` / ``lines`` / ``polygons`` / ``choropleth`` (DI.1b) and the u/v vector fields
-``vectorfield`` / ``streamlines`` / ``barbs`` (DI.5, recipe I6); meshes/density (DI.6) and graphs
-(DI.15) land later.
+``vectorfield`` / ``streamlines`` / ``barbs`` (DI.5, recipe I6), the densities (DI.6) and graphs (DI.15).
 
 Vector layers come straight from the GeoDataFrame pyramids hands over (``FeatureCollection`` *is a*
 GeoDataFrame) — GeoViews reads the geometry column natively, so **no shapely/geopandas import** is ever
@@ -23,7 +22,6 @@ from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.bigdata import refuse_complex_polygons
 from digitalearth.base.crs import reproject
 from digitalearth.base.guards import reject_raster, require_vector
-from digitalearth.base.points import PointArrays
 from digitalearth.base.spec import (
     DEFAULT_BAND,
     DataRef,
@@ -606,43 +604,6 @@ def draw_graph(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         )
     element = interactive_map._styled(
         graph, common=common or None, bokeh={"tools": ["hover"]}
-    )
-    return DrawnLayer(element=element, style=common)
-
-
-def draw_trimesh(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
-    """Build the triangular mesh a described mesh layer asks for.
-
-    Args:
-        interactive_map: The map being drawn.
-        data: The layer's source — a UGRID mesh, or the points to triangulate.
-        layer: The layer's description.
-
-    Returns:
-        A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
-    """
-    from digitalearth.interactive.render.renderer import DrawnLayer
-
-    gv, _ = _require_holoviz()
-    props = held_props(interactive_map, layer)
-    value_column = props.get("value_column")
-    # The builder had to build this mesh to count its faces, and hands it over while its own call is still
-    # running. Taken only when it was built from this very object and column, so a figure drawn from its
-    # description alone — by the renderer, or on another map — builds its own.
-    handed = getattr(interactive_map, "_built_mesh", None)
-    if handed is not None and handed[0] is data and handed[1] == value_column:
-        nodes, simplices, vdims = handed[2]
-    else:
-        nodes, simplices, vdims = interactive_map._mesh_inputs(data, value_column)
-    trimesh = gv.TriMesh(
-        (simplices, nodes), crs=gv.util.process_crs(interactive_map.crs)
-    )
-    opts = dict(props.get("opts") or {})
-    # The colormap is only meaningful when the mesh carries a value to colour by; an unvalued mesh draws
-    # its wireframe, and a `cmap` on it would be a style nothing reads.
-    common = {"cmap": props.get("cmap"), **opts} if vdims else opts
-    element = interactive_map._styled(
-        trimesh, common=common or None, bokeh={"tools": ["hover"]}
     )
     return DrawnLayer(element=element, style=common)
 
@@ -2189,191 +2150,6 @@ class VectorMixin(_MixinBase):
                 }
             ),
         )
-
-    @_skips_off_limb
-    def trimesh(
-        self,
-        data: Any,
-        *,
-        value_column: str | None = None,
-        rasterize: Any = "auto",
-        big_data_threshold: int | None = None,
-        cmap: str = "viridis",
-        name: str | None = None,
-        visible: bool = True,
-        **opts: Any,
-    ) -> Self:
-        """Add an unstructured triangular mesh (parity with ``Map.tricontour``/``tripcolor``, recipe I7).
-
-        Connectivity comes from one of two sources, both pyramids-fed:
-
-        - a **true UGRID mesh** (``pyramids.netcdf.ugrid.Mesh2d`` — anything exposing ``node_x`` /
-          ``node_y`` / ``fan_triangles``): nodes + triangles are taken straight off it, no
-          triangulation needed;
-        - a **point** ``FeatureCollection``: Delaunay-triangulated locally with ``matplotlib.tri``
-          (matplotlib is not a forbidden GIS engine), mirroring the static ``tri*`` path.
-
-        Above ``big_data_threshold`` faces the mesh auto-``rasterize``s to a density image (logged).
-
-        Args:
-            data: A UGRID-mesh object or a point ``FeatureCollection`` (reprojected via pyramids).
-            value_column: Node-value column (for the FeatureCollection path) driving the colour.
-            rasterize: ``"auto"`` (default) rasterizes above the threshold; ``True``/``False`` force it.
-            big_data_threshold: Face count above which ``"auto"`` rasterizes; ``None`` (default) uses
-                the map's ``big_data_threshold`` attribute (#250).
-            cmap: Colormap name.
-            name: The caller's own name for the layer, used as its id and its label; ``None``
-                (default) generates one from the kind, and a name already on the map is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
-                hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the
-                element while the figure went on calling it visible (#327).
-            **opts: Extra HoloViews style options applied to the element.
-
-        Returns:
-            The same map instance, so builder calls chain.
-
-        Raises:
-            TypeError: when ``data`` is a pyramids raster. ``trimesh`` takes a UGRID mesh or a point
-                collection, so it uses the raster-only guard (:meth:`_reject_raster`) — a mesh exposing
-                ``node_x``/``node_y`` rather than ``geometry`` passes, a raster is turned away naming the
-                builder and the raster entry points (#175).
-
-        Examples:
-            - Delaunay-triangulate scattered points; the nodes carry the value column:
-                ```python
-                >>> from pyramids.feature import FeatureCollection                # doctest: +SKIP
-                >>> from digitalearth.interactive import InteractiveMap           # doctest: +SKIP
-                >>> fc = FeatureCollection.read_file("tests/data/points.geojson")  # doctest: +SKIP
-                >>> m = InteractiveMap().trimesh(fc, value_column="fid")          # doctest: +SKIP
-                >>> len(m.layers[0].nodes) == len(fc)                             # doctest: +SKIP
-                True
-                >>> [d.name for d in m.layers[0].nodes.vdims]                     # doctest: +SKIP
-                ['fid']
-
-                ```
-            - A UGRID mesh brings its own connectivity, so nothing is triangulated locally — its
-              four nodes and two faces come through as they are:
-                ```python
-                >>> import numpy as np                                            # doctest: +SKIP
-                >>> from pyramids.netcdf.ugrid import Connectivity, Mesh2d        # doctest: +SKIP
-                >>> from digitalearth.interactive import InteractiveMap           # doctest: +SKIP
-                >>> mesh = Mesh2d(                                                # doctest: +SKIP
-                ...     node_x=np.array([0.0, 1.0, 0.5, 1.5]),
-                ...     node_y=np.array([0.0, 0.0, 1.0, 1.0]),
-                ...     face_node_connectivity=Connectivity(
-                ...         data=np.array([[0, 1, 2], [1, 3, 2]]),
-                ...         fill_value=-1,
-                ...         cf_role="face_node_connectivity",
-                ...         original_start_index=0,
-                ...     ),
-                ... )
-                >>> len(InteractiveMap().trimesh(mesh).layers[0].nodes)           # doctest: +SKIP
-                4
-
-                ```
-            - Lowering the cutoff routes the same mesh through Datashader instead, and the
-              density image is styled (and recorded) with the ``cmap`` that was asked for:
-                ```python
-                >>> from digitalearth.interactive import InteractiveMap           # doctest: +SKIP
-                >>> m = InteractiveMap()                                          # doctest: +SKIP
-                >>> m = m.trimesh(fc, big_data_threshold=1, cmap="magma")         # doctest: +SKIP
-                >>> m.layer_styles[0]["common"]["cmap"]                           # doctest: +SKIP
-                'magma'
-                >>> m.layer_styles[0]["common"]["colorbar"]                       # doctest: +SKIP
-                True
-
-                ```
-        """
-        self._reject_raster(data, "trimesh")
-        gv, _ = _require_holoviz()
-        threshold = self._resolve_big_data_threshold(
-            big_data_threshold, caller="InteractiveMap.trimesh()"
-        )
-        # The mesh is built here because the routing decision below is made on the face count, which only the
-        # built connectivity knows. The drawer would build the same one again from the same data, so the one
-        # built here is handed to it for the length of this call (review M8).
-        built = self._mesh_inputs(data, value_column)
-        nodes, simplices, _ = built
-        n_faces = len(simplices)
-        if rasterize is True or (rasterize == "auto" and n_faces > threshold):
-            from loguru import logger
-
-            if rasterize == "auto":
-                logger.info(
-                    f"trimesh: {n_faces:,} faces exceed big_data_threshold={threshold:,}"
-                    " — rasterizing the mesh to a density image"
-                )
-            trimesh = gv.TriMesh((simplices, nodes), crs=gv.util.process_crs(self.crs))
-            return self.rasterize(
-                trimesh, dynamic=True, cmap=cmap, name=name, visible=visible, **opts
-            )
-        self._built_mesh = (data, value_column, built)
-        try:
-            held: dict[str, Any] = {}
-            described_opts = describe_opts(held, opts)
-            return self.add_layer(
-                None,
-                name=name,
-                visible=visible,
-                kind="unstructured",
-                source=data,
-                held=held,
-                symbology=Symbology(
-                    props={
-                        "via": "trimesh",
-                        "value_column": value_column,
-                        "cmap": describe(held, "cmap", cmap, cmap_name(cmap)),
-                        "opts": described_opts,
-                    }
-                ),
-            )
-        finally:
-            # Released as soon as the layer is drawn: holding it would keep the mesh alive for as long as the
-            # map, and a later draw from the description must build its own.
-            self._built_mesh = None
-
-    def _mesh_inputs(self, data: Any, value_column: str | None) -> tuple:
-        """Return ``(nodes_points, simplices, vdims)`` for :meth:`trimesh`.
-
-        Args:
-            data: A UGRID-mesh object (``node_x``/``node_y``/``fan_triangles``) or a point
-                ``FeatureCollection``.
-            value_column: Node-value column for the FeatureCollection path.
-
-        Returns:
-            ``(gv.Points nodes, (n_faces, 3) simplices, vdims list)``.
-        """
-        import numpy as np
-
-        gv, _ = _require_holoviz()
-        crs = gv.util.process_crs(self.crs)
-        if all(hasattr(data, attr) for attr in ("node_x", "node_y", "fan_triangles")):
-            x = np.asarray(data.node_x)
-            y = np.asarray(data.node_y)
-            simplices = np.asarray(data.fan_triangles)
-            nodes = gv.Points((x, y), crs=crs)
-            return nodes, simplices, []
-        from matplotlib.tri import (
-            Triangulation,
-        )  # matplotlib, not a forbidden GIS engine
-
-        gdf = self._display_gdf(data, method="trimesh")
-        # The extraction and the non-finite drop are PointArrays' — and it keeps the value column in step
-        # with the points it removes, which this site was doing with a second application of the mask.
-        column = gdf[value_column].to_numpy() if value_column else None
-        # centroids=False preserves the error this site raised before: a Delaunay mesh over polygon
-        # centroids is exactly the caller whose maths is only meaningful on real points.
-        points, (column,) = PointArrays.from_features(gdf, centroids=False).finite(
-            column
-        )
-        x, y = points.x, points.y
-        simplices = Triangulation(x, y).triangles
-        if value_column:
-            z = column
-            nodes = gv.Points((x, y, z), vdims=[value_column], crs=crs)
-            return nodes, simplices, [value_column]
-        return gv.Points((x, y), crs=crs), simplices, []
 
     @_skips_off_limb
     def hexbin(

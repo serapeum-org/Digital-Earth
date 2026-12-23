@@ -13,12 +13,14 @@ engine-neutrality of ``base/`` holds (a UGRID mesh reaches matplotlib through cl
 which is the static tier's business, not this layer's).
 """
 
-from typing import Any
+from typing import Any, Self
 
 import numpy as np
 
+from digitalearth.base.crs import OffLimbError
 from digitalearth.base.sources.dimension import DimensionInfo
 from digitalearth.base.sources.source import Source
+from digitalearth.base.spec.bounds import same_crs
 
 __all__ = ["MESH_LOCATIONS", "MeshSource"]
 
@@ -61,6 +63,54 @@ def _check_triangles(triangles: np.ndarray, nodes: int) -> None:
             f"triangles index nodes outside 0..{nodes - 1}: "
             f"min {int(triangles.min())}, max {int(triangles.max())}"
         )
+
+
+def _fan_values(values: np.ndarray, mesh: Any, triangles: np.ndarray) -> np.ndarray:
+    """Spread one value per mesh face over the fan triangles that face was cut into.
+
+    A face with `N` nodes becomes `N - 2` triangles, so a face-located variable carries fewer values
+    than the triangulation has triangles. Repeating each face's value across its own triangles is what
+    keeps a quad flat-shaded as one colour instead of being silently misaligned onto other faces.
+
+    This relies on an ordering pyramids does not promise in writing: `Mesh2d.fan_triangles` emits the
+    triangles **face-major, in face-index order**. Both are therefore checked below rather than trusted —
+    the count, and that each fan group leads with its own face's first node.
+
+    Args:
+        values: One value per mesh face.
+        mesh: The pyramids `Mesh2d` whose connectivity was triangulated.
+        triangles: The fan triangulation, used to check the spread result lines up with it.
+
+    Returns:
+        np.ndarray: one value per triangle.
+
+    Raises:
+        ValueError: when the repeated values do not match the triangle count, or when the triangles are not
+            grouped by face index — either means the connectivity and the triangulation disagree, and
+            colouring the mesh would be a guess.
+    """
+    connectivity = mesh.face_node_connectivity
+    per_face = np.asarray(connectivity.nodes_per_element()) - 2
+    # A face with fewer than three valid nodes yields no triangles and pyramids skips it, so clip rather
+    # than repeat a negative count.
+    counts = np.clip(per_face, 0, None)
+    spread = np.repeat(values, counts)
+    if spread.size != triangles.shape[0]:
+        raise ValueError(
+            f"the mesh has {triangles.shape[0]} triangles but its face values spread to "
+            f"{spread.size}; connectivity and triangulation disagree"
+        )
+    # The count alone cannot catch a *reorder*: it would still match if the triangles came back grouped by
+    # anything other than face index, and every face would then be painted with another's value. Fan
+    # triangulation cuts from each face's first vertex, so every triangle of face *i* carries face *i*'s
+    # first node in its own first column — which is checkable in one comparison (review L9).
+    leading = np.asarray(connectivity.data)[:, 0]
+    if not np.array_equal(np.asarray(triangles)[:, 0], np.repeat(leading, counts)):
+        raise ValueError(
+            "the mesh's fan triangles are not grouped by face index, so a face-located value cannot be "
+            "matched to the triangles it was cut into"
+        )
+    return spread
 
 
 class MeshSource(Source):
@@ -170,6 +220,63 @@ class MeshSource(Source):
         self._triangles = faces
         self._location = location
 
+    @classmethod
+    def of_mesh(
+        cls,
+        mesh: Any,
+        values: Any = None,
+        *,
+        location: str = "node",
+        name: str = "value",
+        crs: Any = None,
+    ) -> Self:
+        """Build a source from a bare pyramids `Mesh2d`, which carries no variables of its own.
+
+        Args:
+            mesh: Anything with `node_x`, `node_y` and `fan_triangles`.
+            values: One value per node, or per face for `location="face"`; one per triangle is taken as well.
+                `None` builds the geometry alone.
+            location: `"node"` or `"face"`, saying what `values` line up with.
+            name: What the values are called.
+            crs: The CRS of the node coordinates; `None` reads the mesh's own.
+
+        Returns:
+            The mesh source, with a face's value repeated over the triangles it was cut into.
+
+        Raises:
+            ValueError: when `location` is unknown, or `values` does not hold one number per element.
+
+        Examples:
+            - One value per node:
+                ```python
+                >>> import numpy as np
+                >>> from types import SimpleNamespace
+                >>> from digitalearth.base.sources import MeshSource
+                >>> mesh = SimpleNamespace(
+                ...     node_x=[0.0, 1.0, 0.0], node_y=[0.0, 0.0, 1.0], fan_triangles=np.array([[0, 1, 2]])
+                ... )
+                >>> MeshSource.of_mesh(mesh, [1.0, 2.0, 6.0], name="depth").triangle_values.tolist()
+                [3.0]
+
+                ```
+        """
+        triangles = np.asarray(mesh.fan_triangles)
+        held = None
+        if values is not None:
+            held = np.ma.filled(np.ma.asarray(values, dtype="float64"), np.nan)
+            faces = getattr(mesh, "n_face", None)
+            if location == "face" and held.size == faces and faces != len(triangles):
+                held = _fan_values(held, mesh, triangles)
+        return cls(
+            None if held is None else DimensionInfo(held, name),
+            DimensionInfo(np.asarray(mesh.node_x, dtype="float64"), "x"),
+            DimensionInfo(np.asarray(mesh.node_y, dtype="float64"), "y"),
+            triangles=triangles,
+            location=location,
+            crs=crs if crs is not None else getattr(mesh, "crs", None),
+            metadata={"kind": "mesh", "variable": name, "location": location},
+        )
+
     @property
     def triangles(self) -> np.ndarray:
         """The triangulation as an ``(n_triangles, 3)`` array of node indices."""
@@ -184,3 +291,78 @@ class MeshSource(Source):
     def n_triangles(self) -> int:
         """How many triangles the mesh draws as."""
         return int(self._triangles.shape[0]) if self._triangles.ndim == 2 else 0
+
+    @property
+    def triangle_values(self) -> np.ndarray | None:
+        """One value per triangle: a face's own, or the mean of the three nodes. `None` without values."""
+        if self.z is None:
+            return None
+        values = np.asarray(self.z.values, dtype="float64")
+        if self._location == "face" or self.n_triangles == 0:
+            return values if self._location == "face" else values[:0]
+        return np.asarray(values[self._triangles].mean(axis=1))
+
+    def to_crs(self, crs: Any) -> "MeshSource":
+        """Return this mesh with its nodes in `crs`, without the triangles that `crs` cannot place.
+
+        Args:
+            crs: The CRS to move to, in any form pyramids takes.
+
+        Returns:
+            The moved mesh, or this one when it declares no CRS or is already there.
+
+        Raises:
+            OffLimbError: when no triangle keeps all three of its nodes.
+
+        Examples:
+            - Longitude and latitude to Web Mercator metres:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import DimensionInfo, MeshSource
+                >>> src = MeshSource(
+                ...     None, DimensionInfo(np.array([10.0, 11.0, 10.0]), "x"),
+                ...     DimensionInfo(np.array([0.0, 0.0, 1.0]), "y"),
+                ...     triangles=np.array([[0, 1, 2]]), location="node", crs=4326,
+                ... )
+                >>> src.to_crs(3857).x.values.round(1).tolist()
+                [1113194.9, 1224514.4, 1113194.9]
+
+                ```
+        """
+        x = np.asarray(self.x.values, dtype="float64")
+        y = np.asarray(self.y.values, dtype="float64")
+        if self.crs is not None and not same_crs(self.crs, crs):
+            from pyramids.base.crs import reproject_coordinates
+
+            moved = reproject_coordinates(
+                x.tolist(), y.tolist(), from_crs=self.crs, to_crs=crs, precision=None
+            )
+            x, y = (np.asarray(axis, dtype="float64") for axis in moved)
+        else:
+            crs = self.crs
+        placed = np.isfinite(x) & np.isfinite(y)
+        if self.n_triangles == 0 or (placed.all() and crs is self.crs):
+            return self
+        kept = placed[self._triangles].all(axis=1)
+        if not kept.any():
+            raise OffLimbError(f"none of the mesh's triangles can be placed in {crs}")
+        # Only the nodes the kept triangles use, so a dropped one cannot stretch the extent.
+        used, triangles = np.unique(self._triangles[kept], return_inverse=True)
+        z = self.z
+        if z is not None:
+            values = np.asarray(z.values)
+            z = DimensionInfo(
+                values[kept] if self._location == "face" else values[used],
+                z.name,
+                z.units,
+            )
+        return MeshSource(
+            z,
+            DimensionInfo(x[used], self.x.name),
+            DimensionInfo(y[used], self.y.name),
+            triangles=triangles.reshape(-1, 3),
+            location=self._location,
+            crs=crs,
+            metadata=dict(self._meta),
+            units=self.units,
+        )

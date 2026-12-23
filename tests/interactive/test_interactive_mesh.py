@@ -110,23 +110,23 @@ class TestAMeshIsBuiltOnce:
             big-data cutoff (review M8).
         """
         builds = []
-        real = InteractiveMap._mesh_inputs
+        real = InteractiveMap._mesh_source
 
-        def counting(self, data, value_column):
+        def counting(self, data, shading):
             """Count the call and build as the tier would.
 
             Args:
                 self: The map.
                 data: The mesh source.
-                value_column: The node-value column.
+                shading: What the mesh is coloured by.
 
             Returns:
                 What the real builder returns.
             """
-            builds.append(value_column)
-            return real(self, data, value_column)
+            builds.append(shading)
+            return real(self, data, shading)
 
-        monkeypatch.setattr(InteractiveMap, "_mesh_inputs", counting)
+        monkeypatch.setattr(InteractiveMap, "_mesh_source", counting)
         interactive_map = InteractiveMap()
         try:
             if source == "points":
@@ -231,11 +231,11 @@ class TestQuickmapRoutesAMeshHere:
     """#544 — quickmap(mesh, backend="interactive") reaches InteractiveMap.trimesh."""
 
     def test_a_meshdataset_is_drawn_as_a_trimesh(self, ugrid_mesh):
-        """A MeshDataset on backend='interactive' is unwrapped to its Mesh2d and drawn as a TriMesh.
+        """A MeshDataset on backend='interactive' is drawn as a TriMesh, with its values.
 
         Test scenario:
             The renderer and the declared 'mesh' kind already existed; #544 is the routing. quickmap must
-            unwrap the MeshDataset to its Mesh2d (connectivity + node coords) and build a gv.TriMesh, rather
+            hand the MeshDataset over and build a gv.TriMesh, rather
             than being refused by the mesh gate as it was before the gate became capability-derived.
         """
         import digitalearth

@@ -39,7 +39,7 @@ from digitalearth.base.arrays import read_masked_band
 from digitalearth.base.crs import declared_crs, source_epsg
 from digitalearth.base.points import PointArrays
 from digitalearth.base.sources.dimension import DimensionInfo
-from digitalearth.base.sources.mesh import MESH_LOCATIONS, MeshSource
+from digitalearth.base.sources.mesh import MESH_LOCATIONS, MeshSource, _fan_values
 from digitalearth.base.sources.source import Source
 from digitalearth.base.sources.variable import default_variable
 from digitalearth.base.spec import DEFAULT_BAND, DataRef, Selection
@@ -837,54 +837,6 @@ def _from_netcdf(
             **(metadata or {}),
         },
     )
-
-
-def _fan_values(values: np.ndarray, mesh: Any, triangles: np.ndarray) -> np.ndarray:
-    """Spread one value per mesh face over the fan triangles that face was cut into.
-
-    A face with ``N`` nodes becomes ``N - 2`` triangles, so a face-located variable carries fewer values
-    than the triangulation has triangles. Repeating each face's value across its own triangles is what
-    keeps a quad flat-shaded as one colour instead of being silently misaligned onto other faces.
-
-    This relies on an ordering pyramids does not promise in writing: ``Mesh2d.fan_triangles`` emits the
-    triangles **face-major, in face-index order**. Both are therefore checked below rather than trusted —
-    the count, and that each fan group leads with its own face's first node.
-
-    Args:
-        values: One value per mesh face.
-        mesh: The pyramids ``Mesh2d`` whose connectivity was triangulated.
-        triangles: The fan triangulation, used to check the spread result lines up with it.
-
-    Returns:
-        np.ndarray: one value per triangle.
-
-    Raises:
-        ValueError: when the repeated values do not match the triangle count, or when the triangles are not
-            grouped by face index — either means the connectivity and the triangulation disagree, and
-            colouring the mesh would be a guess.
-    """
-    connectivity = mesh.face_node_connectivity
-    per_face = np.asarray(connectivity.nodes_per_element()) - 2
-    # A face with fewer than three valid nodes yields no triangles and pyramids skips it, so clip rather
-    # than repeat a negative count.
-    counts = np.clip(per_face, 0, None)
-    spread = np.repeat(values, counts)
-    if spread.size != triangles.shape[0]:
-        raise ValueError(
-            f"the mesh has {triangles.shape[0]} triangles but its face values spread to "
-            f"{spread.size}; connectivity and triangulation disagree"
-        )
-    # The count alone cannot catch a *reorder*: it would still match if the triangles came back grouped by
-    # anything other than face index, and every face would then be painted with another's value. Fan
-    # triangulation cuts from each face's first vertex, so every triangle of face *i* carries face *i*'s
-    # first node in its own first column — which is checkable in one comparison (review L9).
-    leading = np.asarray(connectivity.data)[:, 0]
-    if not np.array_equal(np.asarray(triangles)[:, 0], np.repeat(leading, counts)):
-        raise ValueError(
-            "the mesh's fan triangles are not grouped by face index, so a face-located value cannot be "
-            "matched to the triangles it was cut into"
-        )
-    return spread
 
 
 def _mesh_step(values: np.ndarray, named: str, band: int, expected: int) -> np.ndarray:
