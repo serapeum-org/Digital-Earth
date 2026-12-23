@@ -29,7 +29,7 @@ class Element {
   find(type) { return this.children.flatMap((c) => (c.type === type ? [c] : c.find ? c.find(type) : [])); }
 }
 globalThis.document = { createElement: (tag) => new Element(tag), createTextNode: (text) => ({ text }) };
-const types = { wells: "circle", "wells-highlight": "circle", names: "symbol", heat: "heatmap" };
+const types = { wells: "circle", "wells-highlight": "circle", names: "symbol", heat: "heatmap", relief: "hillshade" };
 const paint = { "circle-opacity": 0.8, "text-opacity": ["get", "o"], "heatmap-opacity": ["step", ["zoom"], 1, 9, 0] };
 const map = {
   _deckSpecs: [{ id: "arcs", opacity: 0.5 }, { id: "bins" }],
@@ -207,6 +207,14 @@ class TestTheScript:
         ((sliders, classes),) = logged
         assert sliders == 0
         assert classes.endswith("de-theme-simple")
+
+    def test_shaded_relief_has_no_slider(self):
+        """There is no opacity to set, and a slider that does nothing looks broken."""
+        logged = _run(
+            [_row("relief"), _row("wells")],
+            "log.push(map.panel.find('range').length, boxes().length);",
+        )
+        assert logged == [1, 2]
 
     def test_a_slider_dims_from_what_was_drawn(self):
         """A number and an expression are multiplied, one that follows the zoom is replaced, and all come back."""

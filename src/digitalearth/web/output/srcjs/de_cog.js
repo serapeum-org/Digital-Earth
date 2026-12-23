@@ -88,7 +88,8 @@
   DE.cogAddresses = DE.cogAddresses || new Map();
 
   function ownAddress(path) {
-    const address = new URL(path, global.location.href);
+    // Beside the page: a page shown inside another has no address of its own, and is given the other's.
+    const address = new URL(path, (global.document && global.document.baseURI) || global.location.href);
     if (address.origin === "null") return address.href;
     const drawn = DE.cogAddresses.get(address.href) || 0;
     DE.cogAddresses.set(address.href, drawn + 1);

@@ -5,7 +5,6 @@ interactive tier, and return a :class:`MapLayout`, which shows itself in a noteb
 maps are kept together by the page, so a saved page moves them together too.
 """
 
-import html
 import pathlib
 import uuid
 from dataclasses import dataclass, field
@@ -133,7 +132,13 @@ class MapLayout:
         return out
 
     def _page(
-        self, *, title: str, height: int, offline: bool, base_dir: str | None = None
+        self,
+        *,
+        title: str,
+        height: int,
+        offline: bool,
+        base_dir: str | None = None,
+        named: str = "de",
     ) -> str:
         """Build the page.
 
@@ -142,6 +147,8 @@ class MapLayout:
             height: The height of each map, in pixels.
             offline: Whether to write maplibre-gl into the page.
             base_dir: The folder the page is written into, which tiles beside it are addressed from.
+            named: What the names of the page's elements start with. Several layouts in one notebook share a page, and
+                each needs names of its own.
 
         Returns:
             The HTML.
@@ -159,7 +166,9 @@ class MapLayout:
             for held in touring[1:]:
                 held["camera"] = None
         if self.cols is None:
-            document = HtmlDocument.swipe(*states, height=height, animations=animations)
+            document = HtmlDocument.swipe(
+                *states, height=height, animations=animations, named=named
+            )
         else:
             document = HtmlDocument.side_by_side(
                 states,
@@ -167,6 +176,7 @@ class MapLayout:
                 cols=self.cols,
                 height=height,
                 group=self._group if self.link else None,
+                named=named,
             )
         page = document.render(title=title)
         return ExportMixin._inline_offline_assets(page) if offline else page
@@ -184,17 +194,16 @@ class MapLayout:
         from digitalearth.web.core.base import _DEFAULT_HEIGHT
 
         height = max(each.height or _DEFAULT_HEIGHT for each in self.maps)
-        page = html.escape(self.to_html(height=height), quote=True)
-        rows = 1 if self.cols is None else -(-len(self.maps) // self.cols)
-        frame = (
-            f'<iframe srcdoc="{page}" style="width:100%;height:{(height + 8) * rows + 16}px;border:0" '
-            f'title="{_TITLE}"></iframe>'
+        # Written into the cell as it is, as one map is: in an `<iframe srcdoc>` MapLibre never finishes loading the
+        # style of a basemap.
+        page = self._page(
+            title=_TITLE, height=height, offline=False, base_dir=".", named=self._group
         )
         if self.maps[0]._resolve_inline_mode() == "static":
-            return {"text/html": frame, "text/plain": repr(self)}
+            return {"text/html": page, "text/plain": repr(self)}
         bundle = self.render()._repr_mimebundle_(include=include, exclude=exclude)
         data, *metadata = bundle if isinstance(bundle, tuple) else (bundle,)
-        data = {**data, "text/html": frame}
+        data = {**data, "text/html": page}
         return (data, *metadata) if metadata else data
 
 

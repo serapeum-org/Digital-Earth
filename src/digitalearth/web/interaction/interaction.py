@@ -7,7 +7,7 @@ What the page does by itself — naming the position under the cursor, outlining
 """
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace as replace_fields
 from typing import TYPE_CHECKING, Any, Self
 
@@ -528,7 +528,9 @@ class InteractionMixin(_MixinBase):
         shown = self._on_screen.get(chosen)
         source = str(self.get_layer(chosen).source_id)
         reference = self._sources[source] if shown is None else shown[0]
-        return _rows_of(reference, self._rows_on_screen(chosen, numbers))
+        return _rows_of(
+            reference, self._rows_on_screen(self._on_screen, chosen, numbers)
+        )
 
     def features_within(self, layer_id: str, *, whole: bool = False) -> Any:
         """Return the features of a layer that the shapes drawn on the map touch or contain.
@@ -633,22 +635,26 @@ class InteractionMixin(_MixinBase):
             and layer.id in self._renderer.drawn
         }
 
-    def _rows_on_screen(self, layer_id: str, numbers: list[int]) -> list[int]:
+    @staticmethod
+    def _rows_on_screen(
+        on_screen: Mapping[str, tuple[Any, Any]], layer_id: str, numbers: list[int]
+    ) -> list[int]:
         """Turn the numbers features have on the page into rows of the caller's data.
 
         The page numbers the features it was given. Those are the rows of the data unless some could not be placed on
         the map, and then the table's index says which row each one was.
 
         Args:
+            on_screen: What :meth:`_selectable_rows` returned when the widget was built.
             layer_id: A selectable layer.
             numbers: The features' numbers.
 
         Returns:
             The rows, counted from 0.
         """
-        if layer_id not in self._on_screen:
+        if layer_id not in on_screen:
             return []
-        reference, table = self._on_screen[layer_id]
+        reference, table = on_screen[layer_id]
         return _own_rows(reference.open(), table, numbers)
 
     def _filterable(self, layer_id: str, column: str, call: str) -> Any:

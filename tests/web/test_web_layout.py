@@ -70,13 +70,29 @@ class TestInANotebook:
         bundle = layout._repr_mimebundle_()
         data = bundle[0] if isinstance(bundle, tuple) else bundle
         assert "application/vnd.jupyter.widget-view+json" in data
-        assert "height:1032px" in data["text/html"], "two rows of 500 px and their gaps"
+        page = data["text/html"]
+        # In an iframe MapLibre never finishes loading the style of a basemap.
+        assert "<iframe" not in page
+        assert page.count("height:500px") == 3
         monkeypatch.setattr(WebMap, "_resolve_inline_mode", lambda self: "static")
         assert set(layout._repr_mimebundle_()) == {"text/html", "text/plain"}
 
 
 class TestOnAPage:
     """`save()` and `to_html()`."""
+
+    @pytest.mark.parametrize("lay_out", [panels, swipe])
+    def test_two_layouts_in_one_notebook_do_not_share_names(self, lay_out, monkeypatch):
+        """Their pages are put into one document."""
+        import re
+
+        monkeypatch.setattr(WebMap, "_resolve_inline_mode", lambda self: "static")
+        first, second = (
+            set(re.findall(r'id="([^"]+)"', cell._repr_mimebundle_()["text/html"]))
+            for cell in (lay_out(WebMap(), WebMap()), lay_out(WebMap(), WebMap()))
+        )
+        assert len(first) >= 2
+        assert not first & second
 
     def test_every_map_is_on_the_page_and_joins_the_group(self, tmp_path):
         """In a grid, and unlinked maps join none."""

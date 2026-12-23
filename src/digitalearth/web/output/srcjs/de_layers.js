@@ -27,6 +27,12 @@
 
   const deckSpec = (map, id) => (map._deckSpecs || []).find((spec) => spec.id === id);
 
+  // Shaded relief, terrain and a caller's own drawing have no opacity to set.
+  const canDim = (map, id) => {
+    const layer = map.getLayer(id);
+    return Boolean(deckSpec(map, id) || !layer || layer.type === "custom" || OPACITIES[layer.type]);
+  };
+
   function redrawDeck(map) {
     DE.calls.setDeckLayers(map, map._deckSpecs);
   }
@@ -100,7 +106,7 @@
       for (const row of this.rows) {
         const [box, label] = tick(row.label, row.visible, "de-ls-row");
         const parts = [label];
-        if (this.opacity) {
+        if (this.opacity && row.layers.some((id) => canDim(map, id))) {
           const name = "Opacity of " + row.label;
           const slider = make("input", { type: "range", min: 0, max: 100, value: 100, ariaLabel: name, title: name });
           const drawn = new Map();

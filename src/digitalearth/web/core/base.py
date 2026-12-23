@@ -28,6 +28,7 @@ import re
 import uuid
 from dataclasses import dataclass
 from dataclasses import replace as replace_fields
+from functools import partial
 from typing import Any, Self
 
 from loguru import logger
@@ -4400,7 +4401,8 @@ class WebMapBase:
         widget = self._build_map_widget(base_dir=".")
         self._widget = widget
         self._on_screen = self._selectable_rows()
-        self._events.bind(widget, self._rows_on_screen)
+        # Each widget keeps the tables it was built from: a map may be on screen twice, before and after a change.
+        self._events.bind(widget, partial(self._rows_on_screen, self._on_screen))
         result: Any = widget
         wrap = getattr(self, "_wrap_temporal", None)
         if wrap is not None and self._temporal is not None:

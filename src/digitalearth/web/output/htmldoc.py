@@ -165,6 +165,7 @@ class HtmlDocument:
         *,
         height: int = 600,
         animations: Sequence[Mapping[str, Any] | None] = (None, None),
+        named: str = "de",
     ) -> HtmlDocument:
         """Build the document for a WB-13 swipe between two maps.
 
@@ -176,11 +177,14 @@ class HtmlDocument:
             after: The right/over map's ``to_dict()`` state (clipped to the right of the divider).
             height: The map height in CSS pixels.
             animations: What the two maps play by themselves, or ``None``.
+            named: What the ids on the page start with, so that several of them can share one.
 
         Returns:
             The :class:`HtmlDocument` for the swipe page.
         """
-        wrap, left, right = "de-swipe", "de-map-before", "de-map-after"
+        wrap, left, right = (
+            f"{named}-{part}" for part in ("swipe", "map-before", "map-after")
+        )
         body = (
             f'<div id="{wrap}" class="de-swipe-wrap" style="height:{int(height)}px">'
             f'<div id="{left}" class="de-swipe-map"></div>'
@@ -215,6 +219,7 @@ class HtmlDocument:
         cols: int,
         height: int = 600,
         group: str | None = None,
+        named: str = "de",
     ) -> HtmlDocument:
         """Build the document for maps laid out in a grid.
 
@@ -224,12 +229,14 @@ class HtmlDocument:
             cols: How many maps are in a row.
             height: The height of each map in CSS pixels.
             group: The name under which the maps' cameras are linked; ``None`` lets each move on its own.
+            named: What the ids on the page start with, so that several of them can share one.
 
         Returns:
             The :class:`HtmlDocument` for the page.
         """
         panels = tuple(
-            MapPanel(f"de-map-{index}", state) for index, state in enumerate(states)
+            MapPanel(f"{named}-map-{index}", state)
+            for index, state in enumerate(states)
         )
         boxes = "".join(
             f'<div class="de-panel" style="height:{int(height)}px">'

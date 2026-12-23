@@ -214,6 +214,36 @@ class TestSelecting:
         m.render().draw_feature_collection_all = {"features": [shape]}
         assert list(m.features_within("l")["n"]) == ["here"]
 
+    def test_a_view_answers_for_the_data_it_shows(self):
+        """A map shown in two cells, with its layer replaced in between."""
+        told = []
+        data = gpd.GeoDataFrame(
+            {"n": [1, 2]}, geometry=[Point(0, 0), Point(1, 1)], crs=4326
+        )
+        m = WebMap().points(data, name="w").on_select(told.append)
+        earlier = m.render()
+        m.remove_layer("w").points(data, name="other")
+        m.render()
+        earlier.selected = {"selected": {"w": [1]}, "bounds": None}
+        assert told == [[1]]
+
+    def test_the_outlines_of_a_step_go_with_it(self):
+        """The time slider hides one step's layer and shows the next one's."""
+        visits = gpd.GeoDataFrame(
+            {"time": [1, 2]}, geometry=[Point(0, 0), Point(1, 1)], crs=4326
+        )
+        m = WebMap().timeslider(visits).selectable("1").highlight("1")
+        m.render()
+        told = []
+        m._widget.set_visibility = lambda layer, shown: told.append((layer, shown))
+        m._step_shower(m._widget, m._temporal)(2)
+        assert told == [
+            ("1", False),
+            ("1-highlight", False),
+            ("1-selected", False),
+            ("2", True),
+        ]
+
     def test_the_box_of_a_turned_map_is_whole(self):
         """Turned by a quarter, the corners swap their degrees."""
         logged = _node(

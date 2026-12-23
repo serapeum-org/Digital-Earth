@@ -833,7 +833,8 @@ class TestARasterFileReadByThePage:
             "() => document.querySelector('.de-live-problem').textContent",
             settle_ms=2500,
         )
-        assert "dem.tif" in seen and "web server" in seen
+        assert "dem.tif" in seen
+        assert "web server" in seen
 
     def test_a_notebook_draws_it(self, folder, monkeypatch):
         """With the same script, which the widget loads on demand."""
@@ -991,7 +992,7 @@ class TestSeveralMaps:
     #: Wait until both maps are drawn; `look()` says where a map looks.
     READY = """
       const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-      const until = async (ready) => { for (let i = 0; i < 100 && !ready(); i++) await pause(50); };
+      const until = async (ready) => { for (let i = 0; i < 300 && !ready(); i++) await pause(50); };
       const look = (map) => [Math.round(map.getCenter().lng), Math.round(map.getCenter().lat), map.getZoom()];
     """
 
@@ -1020,6 +1021,41 @@ class TestSeveralMaps:
         )
         assert page_errors == []
         assert seen == [[[5, 52, 4]] * 3, [[20, 10, 6]] * 3, 2]
+
+    def test_an_exported_notebook_draws_them(self, tmp_path):
+        """The page of a cell without widgets, with a basemap whose style is fetched, from a server as a reader does."""
+        import geopandas as gpd
+        from shapely.geometry import Point
+
+        from digitalearth.web import panels
+
+        here = gpd.GeoDataFrame(geometry=[Point(5, 52)], crs=4326)
+        maps = [
+            WebMap(center=(5, 52), zoom=4, style=style).points(here, name="here")
+            for style in ("light", "dark")
+        ]
+        layout = panels(*maps)
+        bundle = layout._repr_mimebundle_()
+        cell = (bundle[0] if isinstance(bundle, tuple) else bundle)["text/html"]
+        (tmp_path / "nb.html").write_text(
+            f"<!DOCTYPE html><html><body><div>{cell}</div></body></html>",
+            encoding="utf-8",
+        )
+        handler = functools.partial(_Ranges, directory=str(tmp_path))
+        running = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=running.serve_forever, daemon=True).start()
+        page_errors, _, seen = _render_and_probe(
+            f"http://127.0.0.1:{running.server_port}/nb.html",
+            f"""async () => {{ {self.READY}
+              const maps = () => Object.values(DE.maps);
+              await until(() => maps().length === 2 && maps().every((map) => map.getLayer("here")));
+              return maps().map((map) => !!map.getLayer("here"));
+            }}""",
+            settle_ms=0,
+        )
+        running.shutdown()
+        assert page_errors == []
+        assert seen == [True, True]
 
     def test_a_swipe_in_a_notebook(self, tmp_path):
         """Each map is a widget, and both lie in one cell. Each half of it belongs to one map."""

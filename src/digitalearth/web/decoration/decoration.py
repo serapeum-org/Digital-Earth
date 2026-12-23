@@ -1257,16 +1257,16 @@ class DecorationMixin(_MixinBase):
         control on either tier (#264). What was ``layer_ids=`` here is ``layers=``, the name that tier uses
         for the same thing.
 
-        **The manager widens past visibility (WB-8/WB-14), and most of the widening is declarative.**
-        ``opacity=`` dims a layer and ``order=`` reorders the stack, each applied **now** — ``opacity``
-        through :meth:`~digitalearth.web.core.base.WebMapBase.replace_layer`, which rewrites the layer's own
-        paint, and ``order`` through :meth:`~digitalearth.web.core.base.WebMapBase.move_layer` — so the saved page
-        draws the layers dimmed and in that order. The switcher itself is a **live page-side control**:
+        **The manager widens past visibility (WB-8/WB-14), and most of the widening is declarative.** ``opacity=``
+        dims a layer and ``order=`` reorders the stack, each applied **now** — ``opacity`` through
+        :meth:`~digitalearth.web.core.base.WebMapBase.replace_layer`, which rewrites the layer's own paint, and
+        ``order`` through :meth:`~digitalearth.web.core.base.WebMapBase.move_layer` — so the saved page draws the
+        layers dimmed and in that order. The switcher itself is a **live page-side control**:
         ``controls=["visibility", "basemap"]`` adds the basemap layers to it (WB-14) so the ground is switchable
-        too, and ``controls=["visibility", "opacity"]`` gives every row a slider that dims its layer, from invisible to
-        as it was drawn. So ``controls=`` selects the *live* switcher controls, while ``opacity=``/``order=`` are a
-        one-time transform baked into the page and recorded on the switcher's furniture. A viewer cannot reorder the
-        layers.
+        too, and ``controls=["visibility", "opacity"]`` gives every row a slider that dims its layer, from invisible
+        to as it was drawn; shaded relief has no opacity, and gets none. So ``controls=`` selects the *live*
+        switcher controls, while ``opacity=``/``order=`` are a one-time transform baked into the page and recorded
+        on the switcher's furniture. A viewer cannot reorder the layers.
 
         Args:
             layers: The layers to offer, by id, defaulting to every data layer added so far — that is,

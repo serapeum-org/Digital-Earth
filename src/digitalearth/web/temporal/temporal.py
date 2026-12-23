@@ -683,8 +683,7 @@ class TemporalMixin(_MixinBase):
         ipywidgets.jslink((player, "value"), (slider, "index"))
         return ipywidgets.VBox([ipywidgets.HBox([player, slider]), widget])
 
-    @staticmethod
-    def _step_shower(widget: Any, config: dict) -> Any:
+    def _step_shower(self, widget: Any, config: dict) -> Any:
         """Return the callable that reveals one time step on ``widget`` by toggling layer visibility.
 
         Both series forms build one layer per step, so stepping is the same for each: hide the step that
@@ -705,12 +704,25 @@ class TemporalMixin(_MixinBase):
         # the step currently visible; layers are built with only the first shown
         showing = [0]
 
+        # A step is hidden with the outlines the page draws for its features, which would stay behind.
+        outlines = {"highlight": "-highlight", "selectable": "-selected"}
+        drawn_for = {layer_id: [layer_id] for layer_id in layer_ids}
+        for layer in self._layer_tree:
+            asked = [
+                suffix
+                for prop, suffix in outlines.items()
+                if layer.symbology.props.get(prop)
+            ]
+            drawn_for.get(layer.id, []).extend(f"{layer.id}{end}" for end in asked)
+
         def show(value: Any) -> None:
             active = index_of[value]
             if active == showing[0]:
                 return
-            widget.set_visibility(layer_ids[showing[0]], False)
-            widget.set_visibility(layer_ids[active], True)
+            for name in drawn_for[layer_ids[showing[0]]]:
+                widget.set_visibility(name, False)
+            for name in drawn_for[layer_ids[active]]:
+                widget.set_visibility(name, True)
             showing[0] = active
 
         return show
