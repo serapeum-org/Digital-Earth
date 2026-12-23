@@ -711,6 +711,18 @@ def column_names(source: Any) -> list[str] | None:
     Returns:
         The names in order, without the geometry and the properties this tier adds. `None` for a source that holds no
         features to look at.
+
+    Examples:
+        - A GeoJSON source is read by its first feature, and one that only names a file cannot be:
+            ```python
+            >>> from digitalearth.web.decoration.decoration import column_names
+            >>> town = {"type": "Feature", "properties": {"name": "Edam", "pop": 7}, "geometry": None}
+            >>> column_names({"data": {"type": "FeatureCollection", "features": [town]}})
+            ['name', 'pop']
+            >>> column_names({"data": "towns.geojson"}) is None
+            True
+
+            ```
     """
     if hasattr(source, "columns"):
         shape = getattr(getattr(source, "geometry", None), "name", None)
