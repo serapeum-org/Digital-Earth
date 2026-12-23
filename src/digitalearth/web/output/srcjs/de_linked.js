@@ -81,8 +81,8 @@
       }
       // The map comes to rest after every change, its own outlines included. The rows are written again only when they
       // differ, so the table does not jump while it is read.
-      const now = JSON.stringify([found.map(([id]) => id), sorted, found.map(([, held]) => columns.map((c) => held[c]))]);
-      if (now === shownNow) return;
+      const now = JSON.stringify([found.map(([id]) => id), sorted, found.map(([, held]) => columns.map((c) =>
+      held[c]))]); if (now === shownNow) return;
       shownNow = now;
       body.replaceChildren(
         ...found.slice(0, rows).map(([id, held]) => {

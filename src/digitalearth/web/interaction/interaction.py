@@ -447,9 +447,9 @@ class InteractionMixin(_MixinBase):
     ) -> Self:
         """List the features of a layer in a table that goes with the map.
 
-        The table lists what the map shows now, so it follows the view and the viewer's filters. A click on a row selects
-        the feature on the map, and one selected on the map is marked in the table. A click on a heading sorts by that
-        column. It works in a notebook and on a saved page, which needs no Python behind it.
+        The table lists what the map shows now, so it follows the view and the viewer's filters. A click on a row
+        selects the feature on the map, and one selected on the map is marked in the table. A click on a heading sorts
+        by that column. It works in a notebook and on a saved page, which needs no Python behind it.
 
         Args:
             layer_id: A layer of points, lines or polygons. It is made `selectable()` when it is not.
@@ -595,8 +595,8 @@ class InteractionMixin(_MixinBase):
         """Keep a layer up to date from an address that serves GeoJSON.
 
         The page reads the address when it opens and again every so many seconds, and draws what it holds then. It needs
-        no Python behind it, so a saved page stays live. While the page is hidden it asks for nothing. When a read fails,
-        the features read last stay, and the map says so in its corner.
+        no Python behind it, so a saved page stays live. While the page is hidden it asks for nothing. When a read
+        fails, the features read last stay, and the map says so in its corner.
 
         The layer keeps the colours and sizes it was drawn with, so give it a first set of features with the same
         columns and with the values you expect.
@@ -612,12 +612,13 @@ class InteractionMixin(_MixinBase):
 
         Raises:
             KeyError: when no layer has that id.
-            ValueError: when `url` is not an `http(s)` address, when `every` is below one, or when the page does not hold
-                the layer's features one by one.
+            ValueError: when `url` is not an `http(s)` address, when `every` is below one, or when the page does not
+                hold the layer's features one by one.
 
         Note:
-            The address is written into the page as it is, a key in it included. A popup that formats a value has nothing
-            to show for the features read this way, because Python writes that text; one that only names fields does.
+            The address is written into the page as it is, a key in it included. A popup that formats a value has
+            nothing to show for the features read this way, because Python writes that text; one that only names fields
+            does.
 
         Examples:
             - Buses, read again every ten seconds:

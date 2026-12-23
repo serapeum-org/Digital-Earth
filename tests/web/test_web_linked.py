@@ -100,9 +100,10 @@ class TestAttributeTable:
 
     def test_a_layer_without_rows_is_refused(self, wells):
         """A cluster on the page is several rows."""
-        m = WebMap().cluster(wells, name="wells")
-        with pytest.raises(ValueError, match="'wells'"):
-            m.attribute_table("wells")
+        m = WebMap().cluster(wells)
+        (layer_id,) = m.layer_ids
+        with pytest.raises(ValueError, match=layer_id):
+            m.attribute_table(layer_id)
 
 
 class TestLinkedChart:

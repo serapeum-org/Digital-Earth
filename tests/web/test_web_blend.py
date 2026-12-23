@@ -74,8 +74,8 @@ def test_the_painter_mixes_only_while_the_layer_is_drawn():
     {htmldoc._asset("de_blend.js")}
     const log = [];
     class Painter {{
-      constructor() {{ this.context = {{ gl: {{ DST_COLOR: 1, ONE_MINUS_SRC_ALPHA: 2 }} }}; this.renderPass = "opaque"; }}
-      colorModeForRenderPass() {{ return {{ blendFunction: "usual", mask: "mask" }}; }}
+      constructor() {{ this.context = {{ gl: {{ DST_COLOR: 1, ONE_MINUS_SRC_ALPHA: 2 }} }}; this.renderPass = "opaque";
+      }} colorModeForRenderPass() {{ return {{ blendFunction: "usual", mask: "mask" }}; }}
       opaquePassEnabledForLayer() {{ return true; }}
       getDepthModeForSublayer() {{ return this.opaquePassEnabledForLayer() ? "behind" : "in front"; }}
       renderLayer(painter, source, layer) {{

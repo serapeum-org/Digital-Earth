@@ -20,13 +20,17 @@ these are hooks it calls, not overrides). urllib / browser libs are imported laz
 
 import itertools
 import math
+import os
 import pathlib
 import re
 import tempfile
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Self
 
+from loguru import logger
+
 from digitalearth.base.animation import DEFAULT_FPS
+from digitalearth.base.stylefiles import LayerStyle, StyleClass, hex_color
 from digitalearth.web.client.page import PageWriter
 from digitalearth.web.core.base import DEFAULT_TITLE
 
@@ -298,6 +302,10 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
     _MixinBase = object
 
 
+#: What a style file calls the features of each kind of MapLibre layer.
+_STYLE_SHAPES = {"circle": "point", "line": "line", "fill": "polygon"}
+
+
 class ExportMixin(_MixinBase):
     """Export builders (HTML / offline HTML / PNG) for :class:`~digitalearth.web.map.WebMap`.
 
@@ -513,6 +521,114 @@ class ExportMixin(_MixinBase):
             "Playwright (`pip install playwright && python -m playwright install chromium`) or Selenium + "
             "a driver."
         )
+
+    def layer_style(self, layer_id: str | None = None) -> LayerStyle:
+        """Return how a layer of features is drawn, in the terms other mapping programs have.
+
+        Args:
+            layer_id: The layer; `None` takes the one drawn last.
+
+        Returns:
+            Its shape, its classes and their colours, its outline, width and size.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when the layer is not one of points, lines or polygons, or its colours follow a column without
+                steps.
+
+        See Also:
+            save_style: writes it to a file.
+        """
+        chosen = self._last_layer_id if layer_id is None else layer_id
+        if chosen is None:
+            raise ValueError(
+                "WebMap.layer_style() has no layer to read: draw one first"
+            )
+        layer = self.get_layer(chosen)
+        props = layer.symbology.props
+        shape = _STYLE_SHAPES.get(str(props.get("maplibre_type")))
+        if shape is None:
+            raise ValueError(
+                f"layer {chosen!r} ({layer.kind}) is not drawn as points, lines or polygons, which is what a style "
+                "file describes"
+            )
+        paint = dict(props.get("paint") or {})
+        kind = {"point": "circle", "polygon": "fill"}.get(shape, "line")
+
+        def constant(name: str, default: Any) -> Any:
+            """Return a paint value, or the default where it changes from feature to feature."""
+            value = paint.get(name, default)
+            if isinstance(value, (str, int, float)):
+                return value
+            logger.warning(
+                "layer {!r}: {} follows a column, which a style file cannot say; {} is written",
+                chosen,
+                name,
+                default,
+            )
+            return default
+
+        look: dict[str, Any] = {
+            "opacity": float(constant(f"{kind}-opacity", 1.0)),
+            "outline_color": None,
+            "name": layer.label or chosen,
+        }
+        if shape == "line":
+            look["width"] = float(constant("line-width", 1.0))
+        elif shape == "polygon":
+            outline = paint.get("fill-outline-color")
+            look["outline_color"] = None if outline is None else hex_color(outline)
+        else:
+            look["size"] = 2 * float(constant("circle-radius", 5.0))
+        encoding = layer.symbology.encoding("color")
+        if encoding is None or encoding.field is None or encoding.scale is None:
+            color = hex_color(constant(f"{kind}-color", "#3388ff"))
+            return LayerStyle(shape, (StyleClass(color),), **look)
+        colors = (self._legends.get(chosen) or {}).get("colors") or []
+        return LayerStyle.from_scale(
+            shape, encoding.field, encoding.scale, colors, **look
+        )
+
+    def save_style(
+        self, path: str | os.PathLike[str], layer_id: str | None = None
+    ) -> pathlib.Path:
+        """Write a layer's style to a file that QGIS and map servers read.
+
+        Read one with `LayerStyle.read(path)`; its `options(table)` are the options of `choropleth()`.
+
+        Args:
+            path: Where. `.sld` is the open standard and `.qml` is QGIS's own format.
+            layer_id: The layer; `None` takes the one drawn last.
+
+        Returns:
+            The path.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: for another ending, or for a layer whose style neither format has: see `layer_style`.
+
+        Examples:
+            - Take a map's colours to a desktop program:
+                ```python
+                >>> import tempfile
+                >>> from pathlib import Path
+                >>> import geopandas as gpd
+                >>> from pyramids.feature import FeatureCollection
+                >>> from shapely.geometry import box
+                >>> from digitalearth import LayerStyle
+                >>> from digitalearth.web import WebMap
+                >>> areas = FeatureCollection(
+                ...     {"use": ["farm", "town"]}, geometry=[box(4, 52, 5, 53), box(5, 52, 6, 53)], crs=4326
+                ... )
+                >>> m = WebMap().choropleth(areas, column="use", scheme="categorical")
+                >>> with tempfile.TemporaryDirectory() as folder:
+                ...     style = LayerStyle.read(m.save_style(Path(folder) / "use.sld"))
+                >>> [each.value for each in style.classes]
+                ['farm', 'town']
+
+                ```
+        """
+        return self.layer_style(layer_id).write(path)
 
     def save_animation(
         self,

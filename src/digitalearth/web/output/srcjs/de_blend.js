@@ -1,9 +1,9 @@
 /*
  * de_blend.js — a layer mixed with what lies under it, instead of laid over it.
  *
- * MapLibre has no setting for this. It asks its painter how to mix colours each time it draws a layer, so that answer is
- * changed while a blended layer is drawn, and only then. The names used here are the painter's own and are not part of
- * MapLibre's documented interface: check this file when the version in `htmldoc.py` is raised.
+ * MapLibre has no setting for this. It asks its painter how to mix colours each time it draws a layer, so that answer
+ * is changed while a blended layer is drawn, and only then. The names used here are the painter's own and are not part
+ * of MapLibre's documented interface: check this file when the version in `htmldoc.py` is raised.
  */
 (function (global) {
   "use strict";
@@ -19,8 +19,8 @@
   };
 
   function drawBlended(painter, blendFunction, draw) {
-    // MapLibre draws solid areas first, from the top down and without looking at what is under them. A blended layer has
-    // to wait for the second round, and still stay behind the solid layers above it.
+    // MapLibre draws solid areas first, from the top down and without looking at what is under them. A blended layer
+    // has to wait for the second round, and still stay behind the solid layers above it.
     if (painter.renderPass === "opaque") return;
     const { colorModeForRenderPass, getDepthModeForSublayer } = painter;
     painter.colorModeForRenderPass = () => ({ ...colorModeForRenderPass.call(painter), blendFunction });

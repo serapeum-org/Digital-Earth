@@ -277,6 +277,7 @@ _LAZY_MODULES = {
     "digitalearth.api": ("quickmap", "quickplot", "to_backend"),
     "digitalearth.base.sources": ("DimensionInfo", "Source", "get_source"),
     "digitalearth.base.options": ("get_option", "set_option"),
+    "digitalearth.base.stylefiles": ("LayerStyle", "StyleClass"),
     "digitalearth.ops.batch": ("Batch",),
     "digitalearth.ops.browser": ("gallery",),
     "digitalearth.ops.plugins": ("load_plugins",),
@@ -340,6 +341,7 @@ if TYPE_CHECKING:
     from digitalearth.api import quickmap, quickplot, to_backend
     from digitalearth.base.options import get_option, set_option
     from digitalearth.base.sources import DimensionInfo, Source, get_source
+    from digitalearth.base.stylefiles import LayerStyle, StyleClass
     from digitalearth.ops.batch import Batch
     from digitalearth.ops.browser import gallery
     from digitalearth.ops.plugins import load_plugins
@@ -387,6 +389,8 @@ __all__ = [
     "Map",
     "Scene",
     "Pick",
+    "LayerStyle",
+    "StyleClass",
     "TexturedGlobe",
     "facet",
     "grid",

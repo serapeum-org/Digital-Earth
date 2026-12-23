@@ -37,8 +37,8 @@ def columns_read(layer: LayerSpec) -> list[str]:
 
     Returns:
         Each name once: those that drive an encoding, those a paint, layout, cluster or filter expression gets, those
-        the rows of a deck.gl layer are built from, and those a viewer filters, lists or counts it by. An expression may also get a
-        property that is only sometimes there. A `field` names its band.
+        the rows of a deck.gl layer are built from, and those a viewer filters, lists or counts it by. An expression may
+        also get a property that is only sometimes there. A `field` names its band.
 
     Examples:
         - A label names its column in the text expression, and nowhere else:

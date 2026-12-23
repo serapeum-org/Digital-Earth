@@ -92,8 +92,8 @@ def draw_gaussian_splats(web_map: Any, data: Any, layer: LayerSpec) -> Any:
         layer: The layer's description, which says where they stand.
 
     Returns:
-        A :class:`~digitalearth.web.render.renderer.DrawnLayer` that adds itself to the page, or `None` when there are no
-        splats and the map is not `strict`.
+        A :class:`~digitalearth.web.render.renderer.DrawnLayer` that adds itself to the page, or `None` when there are
+        no splats and the map is not `strict`.
 
     Raises:
         TypeError: when the source is something else than splats.
