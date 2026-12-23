@@ -6,7 +6,6 @@ thing whichever backend draws the layer.
 """
 
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -229,11 +228,6 @@ class AllOf(RowFilter):
         return ["all", *(part.to_expression() for part in self.parts)]
 
 
-def _is_get(part: Any) -> bool:
-    """Whether a part of an expression reads one column."""
-    return isinstance(part, Sequence) and len(part) == 2 and part[0] == "get"
-
-
 def filter_from_expression(expression: Any) -> RowFilter:
     """Return the filter a layer's description carries.
 
@@ -256,25 +250,20 @@ def filter_from_expression(expression: Any) -> RowFilter:
 
             ```
     """
-    if (
-        isinstance(expression, Sequence)
-        and not isinstance(expression, str)
-        and expression
-    ):
-        verb, *rest = expression
-        if verb == "all":
-            return AllOf(tuple(filter_from_expression(part) for part in rest))
-        if len(rest) == 2:
-            first, second = rest
-            if verb in (">=", "<=", "==") and _is_get(first):
-                if verb == "==":
-                    return CategoryFilter(first[1], (second,))
-                low, high = (second, None) if verb == ">=" else (None, second)
-                return RangeFilter(first[1], low, high)
-            if verb == "in" and _is_get(first) and second[0] == "literal":
-                return CategoryFilter(first[1], tuple(second[1]))
-            if verb == "in" and isinstance(first, str) and second[0] == "downcase":
-                return TextFilter(second[1][1][1], first)
+    # A list and the tuple a figure freezes it to match alike; a piece of text matches neither.
+    match expression:
+        case ["all", *parts]:
+            return AllOf(tuple(filter_from_expression(part) for part in parts))
+        case ["==", ["get", str(column)], value]:
+            return CategoryFilter(column, (value,))
+        case [">=", ["get", str(column)], low]:
+            return RangeFilter(column, low=low)
+        case ["<=", ["get", str(column)], high]:
+            return RangeFilter(column, high=high)
+        case ["in", ["get", str(column)], ["literal", [*values]]]:
+            return CategoryFilter(column, tuple(values))
+        case ["in", str(text), ["downcase", ["to-string", ["get", str(column)]]]]:
+            return TextFilter(column, text)
     raise ValueError(
         f"cannot read the filter {expression!r}; this backend reads all, >=, <=, ==, in a list of values, and "
         "text contained in a column"

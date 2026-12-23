@@ -255,7 +255,7 @@ class CompanionMixin(_MixinBase):
         from digitalearth.interactive.app.dashboard import _require_panel
 
         pn = _require_panel()
-        _, hv = _require_holoviz()
+        _require_holoviz()
         check_control_position(position)
         if self._projection is not None:
             raise ValueError(

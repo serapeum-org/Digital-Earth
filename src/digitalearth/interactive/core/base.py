@@ -80,12 +80,8 @@ PANEL_ID: str = "main"
 #: axis labels around the ``height``-px plot frame are not clipped by the iframe's fixed box.
 _IFRAME_TOOLBAR_HEADROOM: int = 60
 
-#: A script with everything in it, or a link. A script is matched whole so that nothing *inside* one is taken for a
-#: tag: Bokeh's and deck.gl's own code hold both words in their messages.
-_HEAD_TAG = re.compile(
-    r"<(?:script\b(?P<script>[^>]*)>.*?</script[^>]*>|link\b(?P<link>[^>]*)>)",
-    re.DOTALL | re.IGNORECASE,
-)
+#: Where a script or a link starts in a page.
+_HEAD_TAG = re.compile(r"<(script|link)\b", re.IGNORECASE)
 
 #: Pixels the frame gets beside the map: the page's own margin, which otherwise cuts the toolbar off.
 _IFRAME_SIDE_HEADROOM = 24
@@ -244,11 +240,36 @@ def _overlaid(element: Any) -> Any:
     return element if isinstance(element, hv.Overlay) else hv.Overlay([element])
 
 
-def _drop_remote(tag: re.Match) -> str:
-    """Return a page's script or link as it is, or nothing when it points at another server."""
-    attributes = tag["script"] if tag["script"] is not None else tag["link"]
-    remote = re.search(r"\b(?:src|href)=[\"']https?://", attributes)
-    return "" if remote else tag[0]
+def _without_remote(page: str) -> str:
+    """Return a page without the scripts and links that point at another server.
+
+    A script is stepped over whole, so that nothing *inside* one is taken for a tag: Bokeh's and deck.gl's own code
+    hold both words in their messages.
+
+    Args:
+        page: The HTML.
+
+    Returns:
+        The page with every other tag as it was.
+    """
+    # Only the letters of ASCII, so that each stays at its place.
+    lower = page.translate({code: code + 32 for code in range(65, 91)})
+    kept, at = [], 0
+    while (tag := _HEAD_TAG.search(page, at)) is not None:
+        end = page.index(">", tag.end()) + 1
+        attributes = page[tag.end() : end]
+        if tag[1].lower() == "script":
+            end = page.index(">", lower.index("</script", end)) + 1
+        kept.append(page[at : tag.start()])
+        if not re.search(r"\b(?:src|href)=[\"']https?://", attributes):
+            kept.append(page[tag.start() : end])
+        at = end
+    return "".join([*kept, page[at:]])
+
+
+def _without_panel_style(found: re.Match) -> str:
+    """Return a style sheet of Panel's as an empty one, and any other address as it is."""
+    return '"url":"data:text/css,"' if ".css" in found[0] else found[0]
 
 
 def _skips_off_limb(builder: Callable) -> Callable:
@@ -2898,12 +2919,10 @@ class InteractiveMapBase:
             )
         # What is still remote is not the map's: the page's icons, and a script for each Panel widget this session
         # has loaded that Panel ships no local copy of. A browser would ask for them as the page opens.
-        page = _HEAD_TAG.sub(_drop_remote, page)
+        page = _without_remote(page)
         # Panel's own style sheets for widgets, which a map does not have, are named inside the figure's data.
         return re.sub(
-            r'"url":"https://cdn\.holoviz\.org/[^"]*\.css[^"]*"',
-            '"url":"data:text/css,"',
-            page,
+            r'"url":"https://cdn\.holoviz\.org/[^"]*"', _without_panel_style, page
         )
 
     def _as_inline_iframe(self, document: str, *, pasted: bool = False) -> str:

@@ -161,7 +161,10 @@ def without_credentials(url: str) -> str:
             ```
     """
     address, _, query = url.partition("?")
-    address = re.sub(r"(?<=://)[^/@]*@", "", address)
+    scheme, separator, rest = address.partition("://")
+    host, slash, path = rest.partition("/")
+    if separator:
+        address = f"{scheme}://{host.rpartition('@')[2]}{slash}{path}"
     kept = []
     for part in query.split("&") if query else []:
         name, _, value = part.partition("=")

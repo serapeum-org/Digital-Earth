@@ -110,7 +110,15 @@ class TestTheExpression:
         assert rows.mask(wells).tolist() == [False, True, False, False]
 
     @pytest.mark.parametrize(
-        "expression", ["depth > 5", [], [">", ["get", "depth"], 5], ["has", "depth"], 7]
+        "expression",
+        [
+            "depth > 5",
+            [],
+            [">", ["get", "depth"], 5],
+            ["has", "depth"],
+            7,
+            ["in", ["get", "kind"], 5],
+        ],
     )
     def test_what_it_cannot_read_is_refused(self, expression):
         """Never ignored: the layer would show rows its figure says are not there."""

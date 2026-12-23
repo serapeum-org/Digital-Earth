@@ -159,11 +159,15 @@ class ViewState:
 
     def with_override(self, name: str, value: Any) -> "ViewState":
         """Return this state with a style laid over every colour-mapped layer."""
-        return replace(self, overrides=(*self.overrides, (name, value)))
+        return ViewState((*self.overrides, (name, value)), self.basemap, self.changes)
+
+    def with_basemap(self, name: str) -> "ViewState":
+        """Return this state over another basemap."""
+        return ViewState(self.overrides, name, self.changes)
 
     def with_change(self, change: LayerChange) -> "ViewState":
         """Return this state with one more layer changed."""
-        return replace(self, changes=(*self.changes, change))
+        return ViewState(self.overrides, self.basemap, (*self.changes, change))
 
     def of_layer(self, layer_id: str) -> tuple[LayerChange, ...]:
         """Return what differs in one layer."""

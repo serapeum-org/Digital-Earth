@@ -6,7 +6,7 @@ nothing else has to change.
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -86,7 +86,7 @@ class NamedControl(ViewControl):
         if value is None or value == "":
             return state
         if self.name == "basemap":
-            return replace(state, basemap=value)
+            return state.with_basemap(value)
         return state.with_override(self.name, value)
 
 
@@ -290,7 +290,7 @@ class ColumnControl(ViewControl):
                 'classes; draw it with scheme="categorical" to choose among such columns'
             )
         together = self._shared_scale(asked, tables.values()) if self.shared else asked
-        options = {name: replace(together, column=name) for name in self.columns}
+        options = {name: together.for_column(name) for name in self.columns}
         chosen = options.get(str(asked.column), options[self.columns[0]])
         return pn.widgets.Select(name=self.label, options=options, value=chosen)
 
@@ -303,9 +303,9 @@ class ColumnControl(ViewControl):
         numbers = numbers[np.isfinite(numbers)]
         if asked.scheme is None:
             limits = asked.clim or (float(numbers.min()), float(numbers.max()))
-            return replace(asked, clim=tuple(limits))
+            return asked.on_limits(tuple(limits))
         edges = Scale.breaks_of(numbers, _thawed(asked.scheme), asked.k)
-        return replace(asked, scheme=tuple(float(edge) for edge in edges))
+        return asked.cut_at(tuple(float(edge) for edge in edges))
 
     def contribute(self, state: ViewState, value: Any) -> ViewState:
         """See :meth:`ViewControl.contribute`."""

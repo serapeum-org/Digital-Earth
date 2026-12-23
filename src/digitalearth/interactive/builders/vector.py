@@ -251,13 +251,8 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         refuse_complex_polygons(gdf.geometry, caller=f"InteractiveMap.{layer.kind}()")
     # Already a list: `held_props` thaws the described half once, for every key, so this drawer no longer names
     # the ones HoloViews refuses as a tuple (`vdims`, `cmap`, `color_levels`).
-    vdims = props.get("vdims")
     popup = props.get("popup")
-    if vdims:
-        rows = [SOURCE_ROW] if SOURCE_ROW in gdf.columns else []
-        vdims = list(dict.fromkeys([*vdims, *(popup or []), *rows]))
-    if size is not None and vdims:
-        vdims = list(dict.fromkeys([*vdims, size.field, PIXELS]))
+    vdims = _carried(props.get("vdims"), gdf, popup, size)
     element = interactive_map._vector_element(hv_type, gdf, vdims=vdims)
     # The builder's own resolved style, then the caller's raw keywords over it — the precedence the
     # builder applied before the two were split (the description carries the first, the map the second).
@@ -266,24 +261,17 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     bokeh: dict[str, Any] = {"tools": ["hover"], **own_columns_only(element, common)}
     if size is not None:
         bokeh.update(size_options(common, size, key=props.get("size_key", True)))
+    added = []
     if SOURCE_ROW in gdf.columns:
-        bokeh["hooks"] = [
-            *(bokeh.get("hooks") or common.pop("hooks", None) or []),
-            rows_hook(interactive_map._drawn_rows, layer.id),
-        ]
+        added.append(rows_hook(interactive_map._drawn_rows, layer.id))
     if popup:
-        bokeh["hooks"] = [
-            *(bokeh.get("hooks") or common.pop("hooks", None) or []),
-            popup_hook(popup),
-        ]
+        added.append(popup_hook(popup))
     hatch = {name: common.pop(name) for name in HATCH_OPTIONS if name in common}
     if hatch:
-        if hv_type != "Polygons":
-            raise ValueError(f"{sorted(hatch)} fills an area; {layer.kind} has none")
-        bokeh["hooks"] = [
-            *(bokeh.get("hooks") or common.pop("hooks", None) or []),
-            hatch_hook(hatch),
-        ]
+        added.append(hatch_hook(hatch, hv_type))
+    if added:
+        own = bokeh.get("hooks") or common.pop("hooks", None) or []
+        bokeh["hooks"] = [*own, *added]
     # Viewport-aware decluttering (DG-3): re-simplify the geometry to the current RangeXY on pan/zoom, keeping
     # it as vector geometry so hover/selection survive — unlike datashade, which rasterizes to pixels.
     # geoviews' operation builds the DynamicMap + RangeXY itself (dynamic=True, its default); _styled then
@@ -309,15 +297,46 @@ HATCH_OPTIONS = (
 )
 
 
-def hatch_hook(options: Mapping[str, Any]) -> Any:
+def _carried(
+    vdims: Any, gdf: Any, popup: list[str] | None, size: Encoding | None
+) -> list[str] | None:
+    """Return the columns a layer's element carries.
+
+    Args:
+        vdims: The ones its builder named, or `None` for every column there is.
+        gdf: The layer's table.
+        popup: The columns its popup shows.
+        size: What sizes its markers.
+
+    Returns:
+        The named columns with the ones the popup, the size and the selection read; `None` stays `None`.
+    """
+    from digitalearth.interactive.app.selection import SOURCE_ROW
+
+    if not vdims:
+        return None
+    sized = [] if size is None else [str(size.field), PIXELS]
+    rows = [SOURCE_ROW] if SOURCE_ROW in gdf.columns else []
+    return list(dict.fromkeys([*vdims, *(popup or []), *rows, *sized]))
+
+
+def hatch_hook(options: Mapping[str, Any], hv_type: str) -> Any:
     """Return the HoloViews hook that hatches a layer's polygons.
 
     Args:
         options: Some of :data:`HATCH_OPTIONS`.
+        hv_type: What the layer is drawn as.
 
     Returns:
         A hook, as `.opts(hooks=[...])` takes.
+
+    Raises:
+        ValueError: when the layer has no area to hatch.
     """
+    if hv_type != "Polygons":
+        raise ValueError(
+            f"{sorted(options)} fills an area; {hv_type.lower()} have none"
+        )
 
     def draw(plot: Any, _element: Any) -> None:
         """Set the hatching on the glyph, and on the fainter one Bokeh draws beside a selection."""

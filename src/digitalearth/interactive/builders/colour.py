@@ -169,8 +169,8 @@ def _categorical_style(gdf: Any, column: str, *, cmap: str) -> tuple:
     if missing.any():
         # Missing values get an explicit neutral fallback, shared with the web and static tiers.
         cmap_by_label[sentinel] = MISSING_COLOR
-    options = {"color": column, "cmap": cmap_by_label, "colorbar": False}
-    return options, list(categories), {"column": column, "missing": sentinel}
+    styling = {"color": column, "cmap": cmap_by_label, "colorbar": False}
+    return styling, list(categories), {"column": column, "missing": sentinel}
 
 
 def _graduated_style(gdf: Any, column: str, *, scheme: Any, k: int, cmap: str) -> dict:
@@ -318,6 +318,18 @@ class ColourRequest:
             )
         styling = {"color": self.column, "cmap": _listed(self.cmap), "colorbar": True}
         return ColourPlan(styling, self._bound_to(limits_scale(self.clim)))
+
+    def for_column(self, column: str) -> "ColourRequest":
+        """Return the same request for another column."""
+        return ColourRequest(column, self.scheme, self.k, self.cmap, self.clim)
+
+    def on_limits(self, limits: tuple[float, ...]) -> "ColourRequest":
+        """Return the request with a ramp between two given values."""
+        return ColourRequest(self.column, self.scheme, self.k, self.cmap, limits)
+
+    def cut_at(self, edges: tuple[float, ...]) -> "ColourRequest":
+        """Return the request with classes at given edges."""
+        return ColourRequest(self.column, edges, self.k, self.cmap, self.clim)
 
     def _bound_to(self, scale: Scale | None) -> Encoding:
         """Return the colour channel, driven by the column through `scale`."""
