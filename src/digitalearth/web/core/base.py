@@ -2461,8 +2461,8 @@ class WebMapBase:
                 f"applies to a data layer such as points / polygons / field"
             )
         self._require_shown_columns(layer, data)
-        # The figure and the sources as they are drawn, taken before either changes: compared with itself, the new figure
-        # has nothing to redraw.
+        # The figure and the sources as they are drawn, taken before either changes: compared with itself, the new
+        # figure has nothing to redraw.
         before, held = self.figure_spec, dict(self._sources)
         self._data_revision += 1
         self._sources[layer.source_id] = DataRef.of(
