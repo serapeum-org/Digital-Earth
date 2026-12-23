@@ -51,8 +51,7 @@ def _run(script):
         pytest.skip("node is not installed")
     parts = [
         STAND_IN,
-        htmldoc._asset("de_maplibre.js"),
-        htmldoc._asset("de_behaviors.js"),
+        *(htmldoc._asset(name) for name in htmldoc.RUNTIME_SCRIPTS),
         script,
         "console.log(JSON.stringify(log));",
     ]

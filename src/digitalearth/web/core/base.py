@@ -79,6 +79,7 @@ from digitalearth.web.capabilities import CAPABILITIES
 from digitalearth.web.client.page import PageWriter
 from digitalearth.web.client.widget import map_widget_class
 from digitalearth.web.interaction.events import MapEvents
+from digitalearth.web.interaction.filters import drawn_filters
 
 #: The document title an exported page gets when the caller names none. Shared by every export entry
 #: point, so a page, a PNG snapshot and an animation frame are titled alike.
@@ -2562,7 +2563,8 @@ class WebMapBase:
             KeyError: when a table lacks a column the layer is drawn from, or one its recorded popup or tooltip shows.
             TypeError: when the data is a table and the layer draws a raster, or when a layer of a kind in
                 `_POINT_KINDS` is given other shapes.
-            ValueError: when a column that drives a size, a width, a colour ramp or a weight does not hold numbers.
+            ValueError: when a column that drives a size, a width, a colour ramp or a weight does not hold numbers, or
+                one the viewer filters by holds nothing to choose from.
             FileNotFoundError: when a path names no file.
         """
         from digitalearth.web.builders.bigdata import BigDataMixin
@@ -2587,6 +2589,13 @@ class WebMapBase:
             if layer.kind in _POINT_KINDS and hasattr(held, "geometry"):
                 BigDataMixin._require_points(held, "WebMap.set_data")
             require_numbers(layer, held, caller=call)
+            for chosen in drawn_filters(layer.symbology.props):
+                try:
+                    chosen.control(held[chosen.column])
+                except ValueError as refusal:
+                    raise ValueError(
+                        f"{call}: layer {layer.id!r} has a filter control, and in the new data {refusal}"
+                    ) from None
 
     def _require_read_columns(self, layer: LayerSpec, columns: list[str]) -> None:
         """Refuse a table without a column the layer is drawn from, or one its recorded popup or tooltip shows.
@@ -3848,6 +3857,13 @@ class WebMapBase:
             if outline:
                 # Straight after the layer, so the outline lies over it and under whatever is drawn next.
                 widget.add_call("highlightLayer", described.id, dict(outline))
+            for chosen in drawn_filters(described.symbology.props):
+                widget.add_call(
+                    "addFilterControl",
+                    chosen.position,
+                    [each.id for each in (built.layer, *built.extra_layers)],
+                    chosen.control(built.source_spec[chosen.column]),
+                )
         elif isinstance(layer, _DeckOverlay):
             self._collect_deck(widget, list(self._deck_layers or ()), deck, anchor)
         elif callable(layer):

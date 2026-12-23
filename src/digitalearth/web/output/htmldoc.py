@@ -68,7 +68,12 @@ _COG_JS = (
 _COG_SCHEME = "cog://"
 
 #: The scripts every map drawn by the tier runs, in a notebook or on a page, in the order they are loaded.
-RUNTIME_SCRIPTS = ("de_maplibre.js", "de_behaviors.js", "de_cog.js")
+RUNTIME_SCRIPTS = (
+    "de_maplibre.js",
+    "de_behaviors.js",
+    "de_cog.js",
+    "de_filters.js",
+)
 
 _SRCJS = Path(__file__).parent / "srcjs"
 

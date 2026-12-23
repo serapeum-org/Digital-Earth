@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Self
 from digitalearth.base.spec import Viewport
 from digitalearth.web.core.base import _require_maplibre, as_finite
 from digitalearth.web.interaction.events import view_from_state, whole_turns
+from digitalearth.web.interaction.filters import ViewerFilter, drawn_filters
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.web.core.base import WebMapBase as _MixinBase
@@ -282,11 +283,136 @@ class InteractionMixin(_MixinBase):
                 f"{layer.kind!r} layer. It can for points, lines and flat polygons drawn from a table"
             )
         outline = None if color is None else {"color": str(color), "width": pixels}
-        described = replace_fields(
-            layer, symbology=layer.symbology.with_props(highlight=outline)
-        )
-        self._change(self._figure_with(self._layer_tree.replace(described)))
+        self._describe(layer, highlight=outline)
         return self
+
+    def filter_control(
+        self,
+        layer_id: str,
+        column: str,
+        *,
+        kind: str | None = None,
+        label: str | None = None,
+        position: str = "top-left",
+        visible: bool = True,
+    ) -> Self:
+        """Let the viewer filter a layer by one of its columns.
+
+        A control in a corner of the map: two sliders for numbers and dates, or boxes to tick for names. It works in a
+        notebook and on a saved page, which needs no Python behind it. Several controls share a panel, and a feature
+        has to meet all of them, as well as the layer's own `filter()`. A feature without a value stays until the
+        viewer uses the control, and is hidden then.
+
+        Args:
+            layer_id: A layer of points, lines, polygons or labels drawn from a table.
+            column: The column to filter by. Each column has one control; asking again replaces it.
+            kind: `"range"` or `"choice"`. `None` takes a range for numbers and dates, and a choice for the rest.
+            label: The heading over the control. `None` shows the column's name.
+            position: Corner placement (`"top-right"`/`"top-left"`/`"bottom-right"`/`"bottom-left"`).
+            visible: `False` takes the control off again.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            KeyError: when no layer has that id, or its data has no such column.
+            ValueError: when `kind` or `position` is not one of those named; when the page does not hold the layer's
+                features: an image, clusters, vector tiles, or a layer deck.gl draws; or when the column holds nothing
+                to choose from: one value for a range, or more than 40 for a choice.
+
+        Examples:
+            - What the viewer may choose is read from the data:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(
+                ...     {"depth": [3, 12], "use": ["farm", "town"]}, geometry=[Point(5, 52), Point(5, 53)], crs=4326
+                ... )
+                >>> m = WebMap().points(wells, name="wells")
+                >>> m = m.filter_control("wells", "depth").filter_control("wells", "use", label="Used by")
+                >>> [held["kind"] for held in m.get_layer("wells").symbology.props["viewer_filters"]]
+                ['range', 'choice']
+
+                ```
+
+        See Also:
+            filter: filters a layer from Python, for every viewer alike.
+            timeslider: draws one step of a time series, or a window over it.
+        """
+        call = "WebMap.filter_control()"
+        from digitalearth.web.decoration.decoration import _check_position
+
+        layer = self.get_layer(layer_id)
+        _check_position(position)
+        if kind not in {None, "range", "choice"}:
+            raise ValueError(f'{call} kind must be "range" or "choice"; got {kind!r}')
+        kept = [
+            each.record()
+            for each in drawn_filters(layer.symbology.props)
+            if each.column != column
+        ]
+        if visible:
+            values = self._filterable(layer_id, column, call)
+            options: dict[str, Any] = {"label": label, "position": position}
+            chosen = (
+                ViewerFilter.for_values(column, values, **options)
+                if kind is None
+                else ViewerFilter(column, kind, **options)
+            )
+            try:
+                chosen.control(values)
+            except ValueError as refusal:
+                raise ValueError(f"{call}: {refusal}") from None
+            kept.append(chosen.record())
+        self._describe(layer, viewer_filters=tuple(kept) or None)
+        return self
+
+    def _filterable(self, layer_id: str, column: str, call: str) -> Any:
+        """Return a column of the features the page holds for a layer.
+
+        Args:
+            layer_id: The layer.
+            column: The column.
+            call: The public method, for the messages.
+
+        Returns:
+            The values, as a pandas Series.
+
+        Raises:
+            KeyError: when the layer's data has no such column.
+            ValueError: when the page does not hold the layer's features one by one.
+        """
+        from digitalearth.web.render.renderer import STYLE_ROUTE
+
+        drawn = self._renderer.drawn.get(layer_id)
+        table: Any = None if drawn is None else drawn.source_spec
+        if (
+            drawn is None
+            or drawn.route != STYLE_ROUTE
+            or not hasattr(table, "geometry")
+        ):
+            raise ValueError(
+                f"{call} cannot filter {layer_id!r}: the page does not hold the features of this "
+                f"{self.get_layer(layer_id).kind!r} layer one by one. It does for points, lines, polygons and labels "
+                "drawn from a table; big=False keeps a large one there"
+            )
+        if column not in table.columns:
+            raise KeyError(
+                f"{call}: layer {layer_id!r} has no column {column!r}; it has "
+                f"{[str(name) for name in table.columns if name != table.geometry.name]}"
+            )
+        return table[column]
+
+    def _describe(self, layer: Any, **props: Any) -> None:
+        """Record something on a layer's description, and draw the figure with it.
+
+        Args:
+            layer: The layer's description.
+            **props: The props to record; `None` takes one off.
+        """
+        described = replace_fields(layer, symbology=layer.symbology.with_props(**props))
+        self._change(self._figure_with(self._layer_tree.replace(described)))
 
     def _has_outlines(self, layer_id: str) -> bool:
         """Whether the browser holds a layer's features whole, in a shape the page can outline.

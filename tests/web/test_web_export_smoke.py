@@ -816,3 +816,75 @@ class TestARasterFileReadByThePage:
         assert page_errors == []
         assert seen["note"] is None, seen
         assert seen["pixel"] == [0, 0, 255, 255]
+
+
+class TestTheViewersControls:
+    """What a viewer can do on a saved page, with no Python behind it."""
+
+    BLANK = {"version": 8, "sources": {}, "layers": []}
+
+    #: Wait until the map is drawn; `shown()` then counts the features of the layer `obs` on the screen.
+    READY = """
+      const map = Object.values(DE.maps)[0];
+      const settle = async () => {
+        await new Promise((r) => setTimeout(r, 100));
+        const drawn = () => map.loaded() && map.areTilesLoaded();
+        for (let i = 0; i < 80 && !drawn(); i++) await new Promise((r) => setTimeout(r, 50));
+      };
+      const shown = async () => {
+        await settle();
+        const found = map.queryRenderedFeatures({ layers: ["obs"] });
+        return [...new Set(found.map((f) => f.properties.n))].sort();
+      };
+    """
+
+    @pytest.fixture
+    def visits(self):
+        """Return four numbered points in two years, one of them without a depth."""
+        import geopandas as gpd
+        from shapely.geometry import Point
+
+        return gpd.GeoDataFrame(
+            {"n": [1, 2, 3, 4], "depth": [5.0, 10.0, 15.0, None], "year": [1, 1, 2, 3]},
+            geometry=[Point(x, 0) for x in (-3, -1, 1, 3)],
+            crs=4326,
+        )
+
+    def test_a_slider_filters_the_layer(self, visits, tmp_path):
+        """And the feature without a value goes once the viewer asks for one."""
+        m = WebMap(center=(0, 0), zoom=4, style=self.BLANK).points(visits, name="obs")
+        page = m.filter_control("obs", "depth").save(tmp_path / "m.html")
+        page_errors, console, seen = _render_and_probe(
+            page.as_uri(),
+            f"""async () => {{ {self.READY}
+              const before = await shown();
+              const [from] = document.querySelectorAll(".de-filters input");
+              from.value = 5;
+              from.dispatchEvent(new Event("input"));
+              return [before, await shown(), document.querySelector(".de-filter-text").textContent];
+            }}""",
+            settle_ms=0,
+        )
+        assert page_errors == []
+        assert _ignore_network_console(console) == []
+        assert seen == [[1, 2, 3, 4], [2, 3], "10 – 15"]
+
+    def test_a_time_line_opens_on_its_first_step_and_plays(self, visits, tmp_path):
+        """One layer, whatever the number of steps."""
+        m = WebMap(center=(0, 0), zoom=4, style=self.BLANK)
+        m.timeslider(visits, kdim="year", mode="cumulative")
+        page = m.save(tmp_path / "m.html")
+        ready = self.READY.replace("obs", m.layer_ids[0])
+        page_errors, _, seen = _render_and_probe(
+            page.as_uri(),
+            f"""async () => {{ {ready}
+              const first = await shown();
+              document.querySelector(".de-filter-play").click();
+              await new Promise((r) => setTimeout(r, 1000));
+              document.querySelector(".de-filter-play").click();
+              return [first, await shown()];
+            }}""",
+            settle_ms=0,
+        )
+        assert page_errors == []
+        assert seen == [[1, 2], [1, 2, 3]]
