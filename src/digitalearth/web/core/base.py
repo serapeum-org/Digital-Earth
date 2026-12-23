@@ -1290,6 +1290,48 @@ class WebMapBase:
             return None
         return {**request, "layer_ids": live}
 
+    def _layer_panel(self, switcher: dict) -> tuple[str, dict] | None:
+        """Return the tier's own layer panel, for a switcher that asks for what py-maplibregl's does not do.
+
+        That one toggles one page layer per row. It has no opacity sliders and no groups, and it leaves the counts of a
+        cluster or the arrowheads of a line on the map.
+
+        Args:
+            switcher: The request, as :meth:`_switcher_request` resolved it.
+
+        Returns:
+            The position and the panel's options, or ``None`` when py-maplibregl's switcher does all that is asked.
+        """
+        rows: list[dict[str, Any]] = []
+        for layer_id in switcher["layer_ids"]:
+            layer = self._layer_tree.get(layer_id)
+            drawn = self._renderer.drawn.get(layer_id)
+            rows.append(
+                {
+                    "label": layer.label or layer_id,
+                    "layers": [
+                        layer_id,
+                        *(extra.id for extra in getattr(drawn, "extra_layers", ())),
+                    ],
+                    "group": layer.group,
+                    "visible": self._layer_tree.is_visible(layer_id),
+                }
+            )
+        opacity = "opacity" in switcher.get("controls", ())
+        outlined = any(
+            self._layer_tree.get(row["layers"][0]).symbology.props.get(what)
+            for row in rows
+            for what in ("highlight", "selectable")
+        )
+        plain = all(len(row["layers"]) == 1 and not row["group"] for row in rows)
+        if plain and not opacity and not outlined:
+            return None
+        return switcher["position"], {
+            "rows": rows,
+            "opacity": opacity,
+            "theme": switcher["theme"],
+        }
+
     def _temporal_switcher(self) -> dict | None:
         """Return the automatic step picker for a temporal map, if this map is one.
 
@@ -4200,7 +4242,10 @@ class WebMapBase:
                     position,
                 )
         switcher = self._switcher_request() if with_controls else None
-        if switcher is not None:
+        panel = None if switcher is None else self._layer_panel(switcher)
+        if panel is not None:
+            widget.add_call("addLayerPanel", *panel)
+        elif switcher is not None:
             from maplibre.controls import LayerSwitcherControl
 
             widget.add_control(

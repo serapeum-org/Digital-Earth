@@ -74,6 +74,7 @@ RUNTIME_SCRIPTS = (
     "de_cog.js",
     "de_filters.js",
     "de_select.js",
+    "de_layers.js",
 )
 
 _SRCJS = Path(__file__).parent / "srcjs"

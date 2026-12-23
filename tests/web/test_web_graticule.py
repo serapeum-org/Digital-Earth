@@ -178,8 +178,9 @@ class TestTheGridOnTheMap:
 
         m = WebMap().basemap().graticule()
         assert m.layer_ids == ["tiles-1", "Graticule"], m.layer_ids
-        payload = _payload(m.layer_control().to_html())
-        assert '"layerIds": ["Graticule"]' in payload, payload[-300:]
+        # Its degree labels are a layer of their own on the page, and go with it.
+        page = m.layer_control().to_html()
+        assert '"layers": ["Graticule", "Graticule-label"]' in page, page[-300:]
 
     @pytest.mark.parametrize("bad", [0.0, -5.0, 200.0])
     def test_an_impossible_spacing_is_refused(self, bad):

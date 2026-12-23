@@ -140,17 +140,15 @@ class TestTheControlsThisTierCanOffer:
         )
         assert "LayerSwitcherControl" in payload
 
-    @pytest.mark.parametrize("control", ["opacity"])
-    def test_a_control_this_tier_cannot_draw_is_refused(self, two_layers, control):
-        """Accepting one and ignoring it is how the other tier's flags came to look inert.
+    def test_opacity_control_is_offered(self, two_layers):
+        """``"opacity"`` was refused while no control for it existed; it now builds the tier's own panel.
 
         Args:
             two_layers: The map under test.
-            control: The control this tier has no widget for (a live opacity slider).
         """
-        with pytest.raises(ValueError) as refused:
-            two_layers.layer_control(controls=("visibility", control))
-        assert "visibility" in str(refused.value), refused.value
+        mapped = two_layers.layer_control(controls=("visibility", "opacity"))
+        calls = dict(mapped.render().to_dict()["calls"])
+        assert calls["addLayerPanel"][1]["opacity"] is True, calls["addLayerPanel"]
 
     def test_a_control_no_tier_has_is_refused_by_the_vocabulary(self, two_layers):
         """A name outside the shared vocabulary is a typo, and reads as one.

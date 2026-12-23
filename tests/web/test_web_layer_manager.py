@@ -192,17 +192,8 @@ class TestOrderingIsAppliedDeclaratively:
             two_layers.layer_control(order=[data_id, basemap_id])
 
 
-class TestTheLiveControlStaysVisibilityOnly:
-    """The switcher widget is visibility rows; a live opacity control is X-2-blocked, so still refused."""
-
-    def test_a_live_opacity_control_is_still_refused(self, two_layers):
-        """``controls=`` selects live switcher controls, and this tier builds no live opacity slider.
-
-        Args:
-            two_layers: The map under test.
-        """
-        with pytest.raises(ValueError, match="opacity"):
-            two_layers.layer_control(controls=("visibility", "opacity"))
+class TestTheSwitcherBesideAOneTimeDim:
+    """``opacity=`` bakes a value into the layer; what the switcher offers is asked for separately."""
 
     def test_declarative_opacity_and_a_visibility_switcher_coexist(self, two_layers):
         """Dimming a layer and still listing a visibility switcher is one call, not a contradiction.

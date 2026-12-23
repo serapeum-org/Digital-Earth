@@ -916,3 +916,36 @@ class TestTheViewersControls:
         )
         assert page_errors == []
         assert seen == [[[1], [2, 3]], [{}, {"selected:obs": True}], 0]
+
+    def test_the_layer_panel_dims_and_hides_all_a_layer_draws(self, visits, tmp_path):
+        """A layer MapLibre draws, with its outlines, and one deck.gl draws, in a group."""
+        m = WebMap(center=(0, 0), zoom=4, style=self.BLANK).points(visits, name="obs")
+        m.highlight("obs").deck_scatter(visits, name="deck").group(
+            "All", ["obs", "deck"]
+        )
+        page = m.layer_control(controls=["visibility", "opacity"]).save(
+            tmp_path / "m.html"
+        )
+        page_errors, console, seen = _render_and_probe(
+            page.as_uri(),
+            f"""async () => {{ {self.READY}
+              await shown();
+              const deck = () => {{ const {{ visible, opacity }} = map._deckSpecs[0]; return [visible, opacity]; }};
+              const [first, second] = document.querySelectorAll(".de-layer input[type=range]");
+              for (const slider of [first, second]) {{ slider.value = 50; slider.dispatchEvent(new Event("input")); }}
+              const dimmed = [map.getPaintProperty("obs", "circle-opacity"), deck()[1]];
+              const whole = document.querySelector(".de-layer-group input");
+              whole.click();
+              await settle();
+              const off = ["obs", "obs-highlight"].map((id) => map.getLayoutProperty(id, "visibility"));
+              const labels = [...document.querySelectorAll(".de-layer label")].map((e) => e.innerText);
+              return [dimmed, off, deck()[0], labels];
+            }}""",
+            settle_ms=0,
+        )
+        assert page_errors == []
+        assert _ignore_network_console(console) == []
+        (circles, dots), off, deck_on, labels = seen
+        assert (circles, off, deck_on) == (0.45, ["none", "none"], False)
+        assert 0 < dots <= 0.5
+        assert [label.strip() for label in labels] == ["obs", "deck"]

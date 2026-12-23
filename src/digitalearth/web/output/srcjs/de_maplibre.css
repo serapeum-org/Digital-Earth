@@ -196,3 +196,16 @@
   background: rgba(26, 115, 232, 0.12);
   pointer-events: none;
 }
+
+/* The layer panel: a row's opacity slider, and the members of a group. */
+.de-layer input[type="range"] {
+  display: block;
+  width: 100%;
+  margin: 0 0 4px;
+}
+.de-layer-group {
+  font-weight: 600;
+}
+.de-layer-members {
+  padding-left: 14px;
+}

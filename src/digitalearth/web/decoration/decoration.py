@@ -101,12 +101,10 @@ _BASEMAP_DISPLAY_NAMES = {
 #: py-maplibregl's two layer-switcher styles, validated here so a typo is not a pydantic traceback.
 _SWITCHER_THEMES = frozenset({"default", "simple"})
 
-#: What this tier's ``layer_control`` can actually build. ``"visibility"`` is one row per data layer;
-#: ``"basemap"`` (WB-14) adds the map's basemap layers to the same py-maplibregl switcher, so a viewer can
-#: switch the ground among the basemaps on the map. A live opacity *slider* still needs a control the library
-#: does not ship, so ``"opacity"`` is refused rather than accepted and dropped (``layer_control(opacity=)``
-#: dims a layer declaratively instead).
-_OFFERED_CONTROLS = ("visibility", "basemap")
+#: What this tier's ``layer_control`` can build, which is every control there is. ``"visibility"`` is one row per
+#: data layer, ``"opacity"`` a slider on each row, and ``"basemap"`` (WB-14) adds the map's basemap layers, so a
+#: viewer can switch the ground among them.
+_OFFERED_CONTROLS = ("visibility", "opacity", "basemap")
 
 #: The controls built when the caller names none. A basemap is the ground, so it is offered only when the
 #: caller asks for it (``controls=["visibility", "basemap"]``), never by default.
@@ -990,14 +988,12 @@ class DecorationMixin(_MixinBase):
         ``opacity=`` dims a layer and ``order=`` reorders the stack, each applied **now** — ``opacity``
         through :meth:`~digitalearth.web.core.base.WebMapBase.replace_layer`, which rewrites the layer's own
         paint, and ``order`` through :meth:`~digitalearth.web.core.base.WebMapBase.move_layer` — so the saved page
-        draws the layers dimmed and in that order. The switcher itself stays a **live page-side control**
-        (py-maplibregl's ``LayerSwitcherControl``), and ``controls=["visibility", "basemap"]`` adds the
-        basemap layers to it (WB-14) so the ground is switchable too. A live opacity *slider* or a
-        drag-to-reorder control would each need a browser-JS layer this tier does not ship (the X-2
-        limitation), so ``controls=`` still refuses ``"opacity"`` rather than accept a control it cannot
-        build — the inertness #242/#244 removed. So ``controls=`` selects the *live* switcher controls, while
-        ``opacity=``/``order=`` are a one-time transform baked into the page and recorded on the switcher's
-        furniture.
+        draws the layers dimmed and in that order. The switcher itself is a **live page-side control**:
+        ``controls=["visibility", "basemap"]`` adds the basemap layers to it (WB-14) so the ground is switchable
+        too, and ``controls=["visibility", "opacity"]`` gives every row a slider that dims its layer, from invisible to
+        as it was drawn. So ``controls=`` selects the *live* switcher controls, while ``opacity=``/``order=`` are a
+        one-time transform baked into the page and recorded on the switcher's furniture. A viewer cannot reorder the
+        layers.
 
         Args:
             layers: The layers to offer, by id, defaulting to every data layer added so far — that is,
@@ -1011,11 +1007,8 @@ class DecorationMixin(_MixinBase):
                 :data:`~digitalearth.base.controls.LAYER_CONTROLS`. ``None`` (the default) offers
                 ``("visibility",)`` — a row per data layer. ``"basemap"`` may be added
                 (``["visibility", "basemap"]``) to list the basemap layers in the same switcher (WB-14), so
-                the ground is switchable. ``"opacity"`` is **refused** rather than accepted and dropped: a
-                live opacity slider is a control py-maplibregl does not ship (use ``opacity=`` for a
-                one-time dim). What the shared resolver answers is recorded on the switcher's furniture, so
-                the panel says which controls it draws rather than leaving a reader to know that this tier
-                draws one.
+                the ground is switchable. ``"opacity"`` adds a slider to each row; use ``opacity=`` for a
+                one-time dim. What the shared resolver answers is recorded on the switcher's furniture.
             theme: ``"default"`` or ``"simple"`` — py-maplibregl's two switcher styles. This tier's own
                 keyword: it styles the switcher rather than choosing what the switcher contains.
             opacity: A mapping of layer id to opacity in ``[0, 1]``, applied **now** by rewriting each named
@@ -1029,11 +1022,9 @@ class DecorationMixin(_MixinBase):
                 leaves the order untouched.
 
         Note:
-            A row toggles exactly one MapLibre layer, because that is what py-maplibregl's control does.
-            Builders that draw more than one layer — ``cluster`` (bubbles, counts, loose points) and
-            ``graticule`` (lines, degree labels) — are listed once, under their main layer, so toggling a
-            cluster hides its bubbles while the count labels remain. ``remove_layer`` does take the whole
-            group. Hiding the parts together needs a control py-maplibregl does not ship.
+            A row switches everything its layer draws: a cluster's bubbles, counts and loose points, a graticule's
+            lines and labels, a line's arrowheads. Layers put in a :meth:`group` are listed under its name, and one
+            box switches them together. The rows are named by the layer's label.
 
         Returns:
             The same map instance, so builder calls chain.
@@ -1136,6 +1127,7 @@ class DecorationMixin(_MixinBase):
             "layer_ids": wanted,
             "theme": theme,
             "position": position,
+            "controls": exposed,
         }
         self._record_furniture(
             "layer_switcher",
@@ -1148,11 +1140,53 @@ class DecorationMixin(_MixinBase):
         )
         return self
 
+    def group(self, name: str | None, layer_ids: Sequence[str]) -> Self:
+        """Put layers in a named group, which `layer_control()` lists together and switches with one box.
+
+        Args:
+            name: The group's name. `None` takes the layers out of the group they are in.
+            layer_ids: The layers. A layer is in one group at a time.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            KeyError: when an id names no layer on this map. No layer is regrouped then.
+            ValueError: when `name` is empty.
+
+        Examples:
+            - Two layers that belong together:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> m = WebMap().points(wells, name="old").points(wells, name="new")
+                >>> m = m.group("Wells", ["old", "new"]).layer_control()
+                >>> [layer.group for layer in m.figure_spec.layers]
+                ['Wells', 'Wells']
+
+                ```
+
+        See Also:
+            layer_control: draws the panel.
+        """
+        if name is not None and not str(name).strip():
+            raise ValueError(
+                "WebMap.group() needs a name for the group, or None to take layers out of one"
+            )
+        wanted = [layer_ids] if isinstance(layer_ids, str) else list(layer_ids)
+        tree = self._layer_tree
+        for layer_id in wanted:
+            tree = tree.replace(_with_fields(self.get_layer(layer_id), group=name))
+        self._change(self._figure_with(tree))
+        return self
+
     def _resolve_layer_opacity(self, opacity: dict | None) -> tuple:
         """Validate the whole opacity request and build each layer's rewritten spec, without mutating the map.
 
-        The web tier builds no live opacity slider (py-maplibregl's switcher is visibility rows), so opacity
-        is applied declaratively: the value is written into the layer's own recorded paint — a vector layer's
+        This is the one-time dim, not the viewer's slider: the value is written into the layer's own recorded
+        paint — a vector layer's
         ``*-opacity`` paint key, or a raster's flat ``opacity`` prop. This resolves every target up front — so
         a bad value or a layer with no opacity to change is refused before :meth:`_apply_layer_opacity` touches
         a single layer, which is what keeps :meth:`layer_control` atomic (M1).
