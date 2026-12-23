@@ -4,14 +4,14 @@
 purpose, so a call reads as what it does: `size=SizeBy("population")` or `size=GroundRadius(500)`.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 import numpy as np
 
 from digitalearth.base.bigdata import refuse_complex_polygons
 from digitalearth.base.crs import is_geographic, is_web_mercator
-from digitalearth.base.spec import Encoding, LayerSpec, Scale
+from digitalearth.base.spec import Encoding, LayerSpec, Scale, Symbology
 from digitalearth.interactive.core.base import _require_holoviz, held_props
 
 __all__ = ["GroundRadius", "SizeBy"]
@@ -85,6 +85,25 @@ class SizeBy:
             output_range=(float(self.pixels[0]), float(self.pixels[1])),
         )
 
+    def described(self, symbology: Symbology, frame: Any) -> Symbology:
+        """Return a point layer's description with this size in it.
+
+        Args:
+            symbology: The description without a size.
+            frame: The points, whose column says how far the pixels are stretched.
+
+        Returns:
+            The description.
+        """
+        return replace(
+            symbology,
+            encodings={
+                **symbology.encodings,
+                "size": self.encoding(frame[self.column]),
+            },
+            props={**symbology.props, "size_key": self.legend},
+        )
+
 
 @dataclass(frozen=True)
 class GroundRadius:
@@ -120,6 +139,19 @@ class GroundRadius:
             raise ValueError(
                 f"GroundRadius needs a positive number of metres or a column name; got {self.metres!r}"
             )
+
+    def described(self, symbology: Symbology, _frame: Any) -> Symbology:
+        """Return a point layer's description with this radius in it.
+
+        Args:
+            symbology: The description without a size.
+            _frame: Unused — the radius is read as the layer is drawn. Taken so both sizes are asked alike.
+
+        Returns:
+            The description, drawn by :func:`draw_footprint`.
+        """
+        recorded = {"via": "footprint", "radius": self.metres}
+        return replace(symbology, props={**symbology.props, **recorded})
 
 
 def ground_circles(
@@ -168,17 +200,62 @@ def ground_circles(
     return list(moved)
 
 
-def sized_frame(gdf: Any, encoding: Encoding) -> tuple[Any, Encoding]:
+def size_channel(layer: LayerSpec, hv_type: str) -> Encoding | None:
+    """Return what sizes a layer's markers by column.
+
+    Args:
+        layer: The layer's description.
+        hv_type: What it is drawn as.
+
+    Returns:
+        The size channel, or `None` for anything but markers, and for a size that is one number for all of them:
+        that is in the style already.
+    """
+    size = layer.symbology.encodings.get("size")
+    if hv_type != "Points" or size is None or size.field is None:
+        return None
+    return size
+
+
+def size_options(
+    element: Any, common: dict[str, Any], encoding: Encoding, *, key: bool
+) -> dict[str, Any]:
+    """Return the Bokeh options that size an element's markers, and name the size in its style.
+
+    Args:
+        element: The points, carrying the :data:`PIXELS` column.
+        common: The layer's style, with the caller's own in it. The size is added unless the caller gave one.
+        encoding: The size channel, as :func:`sized_frame` filled it in.
+        key: Whether to draw the key.
+
+    Returns:
+        The tooltip without the pixels, unless the caller wrote one, and the hook that draws the key after the
+        caller's own.
+    """
+    common.setdefault("size", PIXELS)
+    options: dict[str, Any] = {}
+    if "hover_tooltips" not in common:
+        shown = [dim.name for dim in element.dimensions() if dim.name != PIXELS]
+        options["hover_tooltips"] = shown
+    if key:
+        own = common.pop("hooks", None) or []
+        options["hooks"] = [*own, size_key_hook(encoding)]
+    return options
+
+
+def sized_frame(gdf: Any, encoding: Encoding | None) -> tuple[Any, Encoding | None]:
     """Add the pixel size of each marker to a frame.
 
     Args:
         gdf: The points, in the display CRS.
-        encoding: What drives the size.
+        encoding: What drives the size, or `None`, which leaves the frame as it is.
 
     Returns:
         A copy of the frame with the :data:`PIXELS` column, and the encoding with its limits filled in, which a
         figure from another tier may not carry.
     """
+    if encoding is None:
+        return gdf, None
     values = gdf[encoding.field].to_numpy(dtype="float64")
     if encoding.scale is None or encoding.output_range is None:
         pixels = encoding.output_range or (4.0, 24.0)

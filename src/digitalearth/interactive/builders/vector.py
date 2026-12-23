@@ -17,7 +17,6 @@ producing an empty Bokeh layer.
 
 import os
 import warnings
-from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
@@ -38,7 +37,8 @@ from digitalearth.interactive.builders.sizes import (
     PIXELS,
     GroundRadius,
     SizeBy,
-    size_key_hook,
+    size_channel,
+    size_options,
     sized_frame,
 )
 from digitalearth.interactive.core.base import (
@@ -315,20 +315,15 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     props = held_props(interactive_map, layer)
     gdf = interactive_map._display_gdf(data, method=layer.kind)
+    hv_type = props.get("hv_type") or _HV_TYPE_FOR_KIND[layer.kind]
     # The size is read before the relabelling below, which turns a column into text.
-    size = layer.symbology.encodings.get("size")
-    drawn_as = props.get("hv_type") or _HV_TYPE_FOR_KIND[layer.kind]
-    if drawn_as != "Points" or size is None or size.field is None:
-        size = None  # no size, or a number, which is in the style already
-    else:
-        gdf, size = sized_frame(gdf, size)
+    gdf, size = sized_frame(gdf, size_channel(layer, hv_type))
     labels = props.get("labels")
     if labels:
         gdf = _as_labels(gdf, labels["column"], labels["missing"])
     # A same-tier figure carries `hv_type`; a figure another tier described carries only the kind, so the
     # element type is derived from it (:data:`_HV_TYPE_FOR_KIND`). The builder's resolved style is likewise
     # absent and falls back to the tier defaults below (`common`/`opts` are `.get`).
-    hv_type = props.get("hv_type") or _HV_TYPE_FOR_KIND[layer.kind]
     if hv_type == "Polygons":
         # Refuse a layer too complex for GeoViews to tessellate without hanging, before the element is built
         # (#625). Only polygon layers pay the per-part cost; points/lines do not, so the guard is keyed on
@@ -346,13 +341,9 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     common.update(dict(props.get("opts") or {}))
     bokeh: dict[str, Any] = {"tools": ["hover"]}
     if size is not None:
-        common.setdefault("size", PIXELS)
-        if "hover_tooltips" not in common:
-            bokeh["hover_tooltips"] = [
-                dim.name for dim in element.dimensions() if dim.name != PIXELS
-            ]
-        if props.get("size_key", True):
-            bokeh["hooks"] = [*(common.pop("hooks", None) or []), size_key_hook(size)]
+        bokeh.update(
+            size_options(element, common, size, key=props.get("size_key", True))
+        )
     # Viewport-aware decluttering (DG-3): re-simplify the geometry to the current RangeXY on pan/zoom, keeping
     # it as vector geometry so hover/selection survive — unlike datashade, which rasterizes to pixels.
     # geoviews' operation builds the DynamicMap + RangeXY itself (dynamic=True, its default); _styled then
@@ -973,16 +964,8 @@ class VectorMixin(_MixinBase):
             tuple(ask.named),
             colour,
         )
-        if isinstance(size, SizeBy):
-            by_column = size.encoding(_classifiable(features)[size.column])
-            symbology = replace(
-                symbology,
-                encodings={**symbology.encodings, "size": by_column},
-                props={**symbology.props, "size_key": size.legend},
-            )
-        elif isinstance(size, GroundRadius):
-            footprint = {"via": "footprint", "radius": size.metres}
-            symbology = replace(symbology, props={**symbology.props, **footprint})
+        if isinstance(size, (SizeBy, GroundRadius)):
+            symbology = size.described(symbology, _classifiable(features))
         return self.add_layer(
             None,
             name=name,

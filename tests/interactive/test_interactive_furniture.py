@@ -131,7 +131,8 @@ class TestEveryRoute:
         """A lone dynamic layer, and one beside a plain layer."""
         alone = InteractiveMap().rasterize(places).scale_bar()
         beside = InteractiveMap().rasterize(places).points(places).scale_bar()
-        assert _bar(_figure(alone)) and _bar(_figure(beside))
+        assert _bar(_figure(alone))
+        assert _bar(_figure(beside))
 
     def test_the_callers_own_hook_still_runs(self, places):
         """The furniture is drawn by a hook of its own."""
@@ -193,7 +194,8 @@ class TestEveryRoute:
         """matplotlib writes the PNG, and cannot draw a Bokeh control."""
         m = InteractiveMap().points(places).scale_bar().fullscreen()
         page = m.save(tmp_path / "map.html").read_text(encoding="utf-8")
-        assert "ScaleBar" in page and "FullscreenTool" in page
+        assert "ScaleBar" in page
+        assert "FullscreenTool" in page
         messages = []
         sink = logger.add(messages.append, level="WARNING", format="{message}")
         try:
