@@ -2316,6 +2316,15 @@ class VectorMixin(_MixinBase):
                     )
             agg = opts.pop("agg", "count")
             _resolve_agg(agg, has_values=column is not None)
+            if column is not None and agg == "count":
+                # count ignores the column, so a column with the default count is contradictory: the image
+                # would be counts while the colorbar is labelled with the column, silently discarding its
+                # values (review M1). Refuse it rather than mislabel — name the fix either way.
+                raise ValueError(
+                    f"{_POINTS_CALLER}: shade=True with agg='count' counts points and ignores "
+                    f"column={column!r}; pass a value reduction (agg='mean', 'sum', 'min', 'max', 'std' or "
+                    "'var') to aggregate the column, or drop column="
+                )
             if cmap is not None:
                 opts["cmap"] = cmap
             if opacity is not None:

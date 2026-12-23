@@ -127,6 +127,19 @@ class TestPointsShadeBuilder:
             m.points(points_path, shade=True, agg="mean")
         m.close()
 
+    def test_refuses_a_column_with_the_default_count(self, points_path):
+        """column= with the default agg="count" is contradictory — count ignores the column — so it is refused.
+
+        Without this, the drawer would colour by counts but label the colorbar with the column, discarding the
+        column's values silently (review M1).
+        """
+        m = Map(crs=4326)
+        with pytest.raises(
+            ValueError, match="agg='count' counts points and ignores column"
+        ):
+            m.points(points_path, column="pop", shade=True)
+        m.close()
+
     def test_records_the_shade_recipe(self, points_path, fake_shade):
         """The layer is described with via="shade" and the aggregation props."""
         m = Map(crs=4326)
