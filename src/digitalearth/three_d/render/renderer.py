@@ -376,7 +376,7 @@ class Renderer3D:
             figure: The figure being drawn.
             layer: The layer in question.
         """
-        if KINDS[layer.kind].ground is not Ground.EITHER:
+        if not KINDS[layer.kind].drapes:
             return None
         if _is_globe(figure):
             return _GLOBE

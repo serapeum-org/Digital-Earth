@@ -1245,6 +1245,12 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "boreholes",
+        "points",
+        "straight wells drawn from a table of their layers — 3-D boreholes",
+        "data",
+    ),
+    (
         "vector_slices",
         "volume",
         "arrows on slices through a 3-D flow — 3-D vector_slices",

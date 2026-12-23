@@ -56,6 +56,7 @@ DRAWS_WITH_KWARGS = {
     ),
     "lines": "`add_mesh(merged, scalars=VALUE, **style, **props)` — Python's duplicate-keyword TypeError",
     "streamlines": "`add_mesh(mesh, scalars=_SPEED, **props)` — Python's duplicate-keyword TypeError",
+    "boreholes": "`add_mesh(mesh, scalars=VALUE, **style, **props)` — Python's duplicate-keyword TypeError",
     "vector_slices": "`add_mesh(mesh, scalars=_SPEED, **props)` — Python's duplicate-keyword TypeError",
     "volume": "the caller's array name is honoured; VTK refuses one the grid does not carry",
     "isosurface": "`add_mesh(mesh, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
@@ -289,6 +290,9 @@ def _draw(scene, builder: str, extra: dict):
         ),
         "columns": lambda: scene.columns(
             _point_gdf(), height=1.0, radius=0.1, column="pop", **extra
+        ),
+        "boreholes": lambda: scene.boreholes(
+            _point_gdf().assign(top=5.0, bottom=1.0), column="pop", scheme=None, **extra
         ),
         "vector_slices": lambda: scene.vector_slices(_flow_field(), **extra),
         "tensors": lambda: scene.tensors(np.zeros((1, 3)), [np.eye(3)], **extra),

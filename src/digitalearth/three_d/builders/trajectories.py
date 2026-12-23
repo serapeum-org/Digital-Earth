@@ -1,14 +1,24 @@
-"""TrajectoryMixin — paths through space: boreholes and flight tracks as tubes, and things that move along a path."""
+"""TrajectoryMixin — paths through space: flight tracks and wells as tubes, and things that move along a path."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import replace as with_fields
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
+from digitalearth.base.guards import above_zero
 from digitalearth.base.spec import Encoding, LayerSpec
-from digitalearth.three_d.builders.vector import _line_parts, _polyline
+from digitalearth.three_d.builders.glyphs import _unit_column, stamped
+from digitalearth.three_d.builders.vector import (
+    FEATURE,
+    VALUE,
+    _classify_or_refuse,
+    _color_encoding,
+    _line_parts,
+    _polyline,
+    uncoloured,
+)
 from digitalearth.three_d.core.layer import drawing_props
 from digitalearth.three_d.core.placement import (
     FlatPlacement,
@@ -25,12 +35,14 @@ __all__ = ["TrajectoryMixin"]
 
 #: How thick a tube is when no radius is given, as a share of the layer's extent.
 _RADIUS = 0.004
+#: The array holding how thick a path is at each vertex, when that changes along it.
+_WIDTH = "width"
 #: How many places a trail is drawn through, so it follows the ground under it.
 _TRAIL_STEPS = 64
 
 
 class TrajectoryMixin(_MixinBase):
-    """Adds :meth:`trajectories`, :meth:`trips` and :meth:`set_time` to a
+    """Adds :meth:`trajectories`, :meth:`boreholes`, :meth:`trips` and :meth:`set_time` to a
     :class:`~digitalearth.three_d.scene3d.Scene3D`."""
 
     def trajectories(
@@ -38,7 +50,9 @@ class TrajectoryMixin(_MixinBase):
         features: Any,
         *,
         values: str | None = None,
-        radius: float | None = None,
+        radius: float | str | None = None,
+        scheme: Any | None = None,
+        k: int = 5,
         sides: int = 12,
         cmap: str = "viridis",
         color: Any = None,
@@ -51,8 +65,12 @@ class TrajectoryMixin(_MixinBase):
         Args:
             features: Line features whose vertices carry a height in metres, such as a borehole's or an aircraft's.
             values: The column holding the measurements: a sequence with one number per vertex, such as a well log, or
-                one number for the whole path. `None` draws one colour.
-            radius: How thick a tube is from its middle to its edge, in metres. `None` picks one that can be seen.
+                one number for the whole path. Names, such as rock types, hold from their vertex to the next one. `None`
+                draws one colour.
+            radius: How thick a tube is from its middle to its edge, in metres, or the column that says so, with one
+                number per vertex. `None` picks one that can be seen.
+            scheme: How names are classified; `None` is `"categorical"`. Numbers are always drawn as a ramp.
+            k: Number of classes for a graduated `scheme`.
             sides: How many sides a tube has.
             cmap: Colormap used when colouring by `values`.
             color: Colour of the tubes when `values` is not given.
@@ -64,7 +82,7 @@ class TrajectoryMixin(_MixinBase):
             This scene.
 
         Raises:
-            KeyError: when `values` is not a column of the features.
+            KeyError: when `values` or `radius` is not a column of the features.
             ValueError: when a path has a different number of measurements than vertices.
 
         Examples:
@@ -92,10 +110,118 @@ class TrajectoryMixin(_MixinBase):
             if values is None
             else {"color": Encoding.by_field("color", values)},
             values=values,
-            radius=None if radius is None else float(radius),
+            radius=radius
+            if radius is None or isinstance(radius, str)
+            else float(radius),
+            scheme=scheme,
+            k=k,
             sides=int(sides),
             cmap=cmap,
             color=color,
+            **kwargs,
+        )
+        return self
+
+    def boreholes(
+        self,
+        features: Any,
+        *,
+        top: str = "top",
+        bottom: str = "bottom",
+        collar: str | None = None,
+        column: str | None = None,
+        scheme: Any | None = "categorical",
+        k: int = 5,
+        cmap: Any = "viridis",
+        radius: float | str | None = None,
+        factor: float = 1.0,
+        sides: int = 16,
+        drape: bool | str = False,
+        offset: float | None = None,
+        name: Any = None,
+        visible: bool = True,
+        **kwargs: Any,
+    ) -> Self:
+        """Draw straight wells from a table of what was found in them, one cylinder per layer.
+
+        This is how a drilling log is kept: a row for each layer of each well, with its top, its bottom and what it is
+        made of. For a well that bends, or a reading at every depth, use :meth:`trajectories`.
+
+        Args:
+            features: Points, one for each layer of each well, at the place of the well.
+            top: The column holding where each layer begins, in metres.
+            bottom: The column holding where it ends.
+            collar: The column holding the height of the mouth of the well. `top` and `bottom` are then depths below it.
+                Without it, or `drape`, they are heights.
+            column: The column to colour by, such as a rock type.
+            scheme: How `column` is classified: `"categorical"` gives each name its own colour, the same in every well.
+                `None` is a ramp over numbers.
+            k: Number of classes for a graduated `scheme`.
+            cmap: Colormap used when colouring by `column`.
+            radius: How thick a cylinder is from its middle to its edge, in metres, or the column that says so, such as
+                a grain size. `None` picks one that can be seen.
+            factor: What a `radius` read from a column is multiplied by.
+            sides: How many sides a cylinder has, at least 3.
+            drape: `True` to measure `top` and `bottom` down from the last terrain or mesh added, or the id of the one
+                to measure from.
+            offset: How far above its place to draw the wells, in metres.
+            name: The layer's name; `None` numbers it by kind.
+            visible: Whether the layer is drawn when added.
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
+
+        Returns:
+            This scene.
+
+        Raises:
+            KeyError: when a named column is not one of the features'.
+            ValueError: for a `radius` or `factor` that is not above 0, or fewer than 3 sides.
+
+        Examples:
+            - One well through sand and clay, its mouth at 30 m:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.three_d import Scene3D
+                >>> log = gpd.GeoDataFrame(
+                ...     {"top": [0, 12], "bottom": [12, 40], "rock": ["sand", "clay"], "mouth": [30, 30]},
+                ...     geometry=[Point(0, 0), Point(0, 0)],
+                ... )
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.boreholes(log, collar="mouth", column="rock", radius=1, name="log")
+                >>> [float(v) for v in scene.mesh_of("log").bounds[4:]]
+                [-10.0, 30.0]
+                >>> scene.close()
+
+                ```
+        """
+        if (
+            radius is not None
+            and not isinstance(radius, str)
+            and not above_zero(radius)
+        ):
+            raise ValueError(f"boreholes(radius=) must be above 0, got {radius!r}")
+        if not above_zero(factor):
+            raise ValueError(f"boreholes(factor=) must be above 0, got {factor!r}")
+        if sides < 3:
+            raise ValueError(f"boreholes(sides=) is at least 3, got {sides!r}")
+        self._add_described_layer(
+            kind="boreholes",
+            data=features,
+            name=name,
+            visible=visible,
+            encodings=_color_encoding(features, column, scheme, k, cmap),
+            top=top,
+            bottom=bottom,
+            collar=collar,
+            column=column,
+            scheme=scheme,
+            k=k,
+            cmap=cmap,
+            radius=radius,
+            factor=float(factor),
+            sides=int(sides),
+            # The small lift that keeps a road in front of its terrain would only make a depth wrong.
+            **placement_props(drape, 0.0 if drape and offset is None else offset),
             **kwargs,
         )
         return self
@@ -209,6 +335,92 @@ class TrajectoryMixin(_MixinBase):
         return self
 
 
+def _column(placed: Any, name: str, caller: str) -> Any:
+    """Return a column of features.
+
+    Args:
+        placed: The features.
+        name: The column.
+        caller: The verb, for the refusal.
+
+    Raises:
+        KeyError: when they have no such column.
+    """
+    if name not in placed.columns:
+        raise KeyError(
+            f"{caller}(): {name!r} is not a property of the features; it has {sorted(map(str, placed.columns))}"
+        )
+    return placed[name]
+
+
+def draw_boreholes(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
+    """Stand the cylinders a `boreholes` layer describes.
+
+    Args:
+        scene: The scene being drawn into.
+        data: The layer's source object: the layers of the wells.
+        layer: The layer's description, whose props name the columns.
+
+    Returns:
+        The `(mesh, actor)` pair, or `None` when no layer has a top, a bottom and a place and the scene is not `strict`.
+    """
+    props = drawing_props(layer.symbology.props)
+    names = {key: props.pop(key) for key in ("top", "bottom", "collar", "column")}
+    radius, factor = props.pop("radius"), props.pop("factor")
+    sides, scheme = props.pop("sides"), props.pop("scheme")
+    k, cmap = props.pop("k"), props.pop("cmap")
+    placed = scene._place(data, layer="boreholes")
+
+    def _numbers(name: str) -> np.ndarray:
+        held = _column(placed, name, "boreholes")
+        return np.asarray(held.to_numpy(dtype="float64", na_value=np.nan))
+
+    middles = placed.geometry.representative_point()
+    xy = np.column_stack([middles.x, middles.y]).astype("float64")
+    begin, end = _numbers(names["top"]), _numbers(names["bottom"])
+    metres = vertical_unit_scale(scene.display_crs)
+    ground = scene.renderer.placement_for(layer).points(xy)
+    if names["collar"] is not None or layer.symbology.props.get("drape"):
+        mouth = 0.0 if names["collar"] is None else _numbers(names["collar"])
+        begin, end = mouth - begin, mouth - end
+    low, high = np.minimum(begin, end) * metres, np.maximum(begin, end) * metres
+    wide = _numbers(radius) * factor if isinstance(radius, str) else radius
+    if wide is None:
+        reach = float(
+            np.linalg.norm(
+                np.nan_to_num([*np.ptp(xy, axis=0), np.nanmax(high - low, initial=0)])
+            )
+        )
+        wide = reach * _RADIUS * 2 / metres
+    wide = np.broadcast_to(np.asarray(wide, dtype="float64") * metres, len(placed))
+    encoding = layer.symbology.encoding("color")
+    style, scalars = _classify_or_refuse(
+        None
+        if names["column"] is None
+        else _column(placed, names["column"], "boreholes").to_numpy(),
+        scheme=scheme,
+        k=k,
+        cmap=cmap,
+        pinned=props,
+        scale=None if encoding is None else encoding.scale,
+        caller="boreholes",
+    )
+    drawn = (high > low) & (wide > 0) & np.isfinite(ground).all(axis=1)
+    if not drawn.any():
+        scene._skip_empty("boreholes", "no layer has a top, a bottom and a place")
+        return None
+    foot = ground[drawn] + np.column_stack([np.zeros((drawn.sum(), 2)), low[drawn]])
+    size = np.column_stack([wide[drawn], wide[drawn], (high - low)[drawn]])
+    mesh = stamped(_unit_column(sides), foot, np.eye(3)[None] * size[:, None, :])
+    each = mesh.n_cells // len(foot)
+    mesh.cell_data[FEATURE] = np.repeat(np.flatnonzero(drawn), each)
+    props.setdefault("smooth_shading", False)
+    if scalars is None:
+        return mesh, scene.plotter.add_mesh(uncoloured(mesh), scalars=None, **props)
+    mesh.cell_data[VALUE] = np.repeat(np.asarray(scalars)[drawn], each)
+    return mesh, scene.plotter.add_mesh(mesh, scalars=VALUE, **style, **props)
+
+
 def _along(
     measured: Any, count: int, column: str, asked: str = "trajectories(values="
 ) -> np.ndarray:
@@ -234,14 +446,13 @@ def _along(
 
 
 def _measured_lines(
-    parts: Sequence[Any], measured: Any, column: str | None, metres: float
+    parts: Sequence[Any], measured: Mapping[str, np.ndarray], metres: float
 ) -> list[Any]:
     """Return the lines of one path, carrying what was measured along it.
 
     Args:
         parts: The vertices of each of its parts.
-        measured: A value for each vertex of all of them, one part after another, or `None`.
-        column: What the values are called.
+        measured: By name, a value for each vertex of all of them, one part after another.
         metres: What a height is multiplied by to draw it.
     """
     lines, start = [], 0
@@ -252,11 +463,127 @@ def _measured_lines(
         moved = np.append(True, np.any(np.diff(points, axis=0) != 0, axis=1))
         if moved.sum() > 1:
             line = _polyline(points[moved])
-            if measured is not None:
-                line.point_data[column] = measured[start : start + len(part)][moved]
+            for column, values in measured.items():
+                line.point_data[column] = values[start : start + len(part)][moved]
             lines.append(line)
         start += len(part)
     return lines
+
+
+def _widths(placed: Any, radius: Any, index: int, count: int) -> np.ndarray:
+    """Return how thick a path is at each of its vertices, in metres.
+
+    Args:
+        placed: The features.
+        radius: The column that says so.
+        index: Which feature the path belongs to.
+        count: How many vertices it has.
+    """
+    held = _column(placed, radius, "trajectories").iloc[index]
+    return _along(held, count, radius, "trajectories(radius=")
+
+
+def _named_stretches(
+    parts: Sequence[Any], names: Any, column: str
+) -> list[tuple[Any, Any]]:
+    """Return the stretches of a path that share a name, each as the name and its vertices.
+
+    Args:
+        parts: The vertices of each part of the path.
+        names: One name per vertex of all of them, or one for the whole path.
+        column: Where the names came from, for the refusal.
+
+    Raises:
+        ValueError: when there is another number of names than vertices.
+    """
+    count = sum(map(len, parts))
+    held = [names] * count if isinstance(names, str) else list(names)
+    if len(held) != count:
+        raise ValueError(
+            f"trajectories(values={column!r}) needs one value per vertex; a path of {count} vertices has {len(held)}"
+        )
+    stretches, start = [], 0
+    for part in parts:
+        mine = held[start : start + len(part)]
+        start += len(part)
+        first = 0
+        for i in range(1, len(part)):
+            if i == len(part) - 1 or mine[i] != mine[first]:
+                stretches.append((mine[first], part[first : i + 1]))
+                first = i
+    return stretches
+
+
+def _draw_named(
+    scene: Any,
+    layer: LayerSpec,
+    placed: Any,
+    column: str,
+    sides: int,
+    props: dict[str, Any],
+) -> tuple[Any, Any] | None:
+    """Draw paths as tubes coloured by names along them.
+
+    Args:
+        scene: The scene being drawn into.
+        layer: The layer.
+        placed: The paths, in the scene's CRS.
+        column: The column holding the names.
+        sides: How many sides a tube has.
+        props: The layer's remaining properties.
+    """
+    import pyvista as pv
+
+    metres = vertical_unit_scale(scene.display_crs)
+    radius, scheme = props.pop("radius"), props.pop("scheme")
+    k, cmap = props.pop("k"), props.pop("cmap")
+    if isinstance(radius, str):
+        raise ValueError(
+            "trajectories() takes a radius= in metres with names, which hold for a stretch and not at a vertex"
+        )
+    named = [
+        (index, name, line)
+        for index, geometry in enumerate(placed.geometry)
+        if geometry is not None
+        for name, stretch in _named_stretches(
+            list(_line_parts(geometry)), placed[column].iloc[index], column
+        )
+        for line in _measured_lines([stretch], {}, metres)
+    ]
+    if not named:
+        return None
+    rows, names, lines = zip(*named, strict=True)
+    paths = pv.MultiBlock(list(lines))
+    thick = _extent(paths) * _RADIUS if radius is None else radius * metres
+    style, scalars = _classify_or_refuse(
+        np.array(names, dtype=object),
+        scheme=scheme or "categorical",
+        k=k,
+        cmap=cmap,
+        pinned=props,
+        scale=None,
+        caller="trajectories",
+    )
+    assert scalars is not None  # there is a name for every line
+    tubes = []
+    for index, value, line in zip(rows, scalars, lines, strict=True):
+        tube = line.tube(radius=thick, n_sides=sides, capping=True)
+        tube.clear_data()
+        tube.cell_data[VALUE] = np.full(tube.n_cells, float(value))
+        tube.cell_data[FEATURE] = np.full(tube.n_cells, index)
+        tubes.append(tube)
+    mesh = pv.merge(tubes, merge_points=False)
+    return mesh, scene.plotter.add_mesh(mesh, scalars=VALUE, **style, **props)
+
+
+def _extent(mesh: Any) -> float:
+    """Return the length of the diagonal of a mesh's box.
+
+    Args:
+        mesh: The mesh, or a collection of them.
+    """
+    box = np.asarray(mesh.bounds).reshape(3, 2)
+    return float(np.linalg.norm(box[:, 1] - box[:, 0]))
 
 
 def draw_trajectories(
@@ -275,38 +602,57 @@ def draw_trajectories(
     import pyvista as pv
 
     props = drawing_props(layer.symbology.props)
-    column, radius = props.pop("values", None), props.pop("radius", None)
-    sides, cmap = props.pop("sides", 12), props.pop("cmap", "viridis")
+    column, sides = props.pop("values", None), props.pop("sides", 12)
     color = props.pop("color", None)
     placed = scene._place(data, layer="trajectories")
-    if column is not None and column not in placed.columns:
-        raise KeyError(
-            f"trajectories(): {column!r} is not a property of the features; it has {sorted(placed.columns)}"
-        )
+    if column is not None and _holds_names(_column(placed, column, "trajectories")):
+        drawn = _draw_named(scene, layer, placed, column, sides, props)
+        if drawn is None:
+            scene._skip_empty("trajectories", "there are no paths to draw")
+        return drawn
+    radius, cmap = props.pop("radius", None), props.pop("cmap", "viridis")
+    props.pop("scheme", None)
+    props.pop("k", None)
     metres = vertical_unit_scale(scene.display_crs)
     lines = []
     for index, geometry in enumerate(placed.geometry):
         parts = [] if geometry is None else list(_line_parts(geometry))
-        if parts:
-            measured = None
-            if column is not None:
-                count = sum(map(len, parts))
-                measured = _along(placed[column].iloc[index], count, column)
-            lines += _measured_lines(parts, measured, column, metres)
+        if not parts:
+            continue
+        count = sum(map(len, parts))
+        held = {}
+        if column is not None:
+            held[column] = _along(placed[column].iloc[index], count, column)
+        if isinstance(radius, str):
+            held[_WIDTH] = _widths(placed, radius, index, count) * metres
+        lines += _measured_lines(parts, held, metres)
     if not lines:
         scene._skip_empty("trajectories", "there are no paths to draw")
         return None
-    paths = pv.merge(lines, merge_points=False)
-    thick = paths.length * _RADIUS if radius is None else radius * metres
-    tubes = paths.extract_surface(algorithm="dataset_surface").tube(
-        radius=thick, n_sides=sides
+    paths = pv.merge(lines, merge_points=False).extract_surface(
+        algorithm="dataset_surface"
     )
+    if isinstance(radius, str):
+        tubes = paths.tube(scalars=_WIDTH, absolute=True, n_sides=sides)
+    else:
+        thick = paths.length * _RADIUS if radius is None else radius * metres
+        tubes = paths.tube(radius=thick, n_sides=sides)
     tubes.clear_cell_data()
     if column is None:
         if color is not None:
             props["color"] = color
         return tubes, scene.plotter.add_mesh(tubes, scalars=None, **props)
     return tubes, scene.plotter.add_mesh(tubes, scalars=column, cmap=cmap, **props)
+
+
+def _holds_names(held: Any) -> bool:
+    """Whether a column holds names, or sequences of them, rather than numbers.
+
+    Args:
+        held: The column.
+    """
+    first = next((v for v in held if v is not None and np.size(v)), None)
+    return first is not None and np.asarray(first).dtype.kind in "OUS"
 
 
 @dataclass(frozen=True)

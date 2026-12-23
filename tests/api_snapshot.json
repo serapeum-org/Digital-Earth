@@ -42,6 +42,7 @@
         "basemap",
         "bivariate",
         "blocks",
+        "boreholes",
         "buildings",
         "choropleth",
         "coastlines",

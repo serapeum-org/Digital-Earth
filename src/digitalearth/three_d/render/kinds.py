@@ -41,6 +41,8 @@ class LayerKind3D:
         reduction: The PyVista filter that shrinks it above the size budget, or `None`.
         unreduced: Why it is drawn whole instead, when there is no `reduction`.
         carries: Whether other layers can be draped on it.
+        hangs: Whether it can be measured from a terrain although it is drawn on a flat map only, as a well is. What can
+            be drawn on either ground can always be draped.
     """
 
     name: str
@@ -49,6 +51,12 @@ class LayerKind3D:
     reduction: str | None = None
     unreduced: str | None = None
     carries: bool = False
+    hangs: bool = False
+
+    @property
+    def drapes(self) -> bool:
+        """Whether a layer of this kind takes its height from a terrain when it asks to."""
+        return self.hangs or self.ground is Ground.EITHER
 
     def load(self) -> Any:
         """Import and return the drawer.
@@ -194,6 +202,16 @@ _DECLARED: tuple[LayerKind3D, ...] = (
             "a tube has as many rings as its path has vertices, and decimate_pro would flatten its round "
             "sides; fewer sides= makes a lighter one"
         ),
+    ),
+    LayerKind3D(
+        "boreholes",
+        "digitalearth.three_d.builders.trajectories:draw_boreholes",
+        Ground.FLAT,
+        unreduced=(
+            "a well is one small solid per layer of rock, which simplifying would cave in; fewer sides= makes "
+            "lighter ones"
+        ),
+        hangs=True,
     ),
     LayerKind3D(
         "trips",

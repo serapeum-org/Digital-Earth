@@ -45,6 +45,7 @@ only what their extra adds:
 | `bivariate` | — | — | — | ✓ |
 | `blocks` | — | — | — | ✓ |
 | `borders` | ✓ | — | ✓ | — |
+| `boreholes` | — | — | — | ✓ |
 | `buildings` | — | ✓ | — | ✓ |
 | `choropleth` | ✓ | ✓ | ✓ | ✓ |
 | `clusters` | — | ✓ | — | — |

@@ -237,6 +237,9 @@ BUILDERS = {
     "gltf": lambda scene: scene.import_gltf(_gltf_model()),
     "lines": lambda scene: scene.lines(_lines()),
     "streamlines": lambda scene: scene.streamlines(_flow_field(), n_points=30),
+    "boreholes": lambda scene: scene.boreholes(
+        _polygons().assign(top=5.0, bottom=1.0), column="value"
+    ),
     "vector_slices": lambda scene: scene.vector_slices(_flow_field()),
     "raster": lambda scene: scene.globe(_dem()),
     "coastlines": lambda scene: scene.globe(_dem()),

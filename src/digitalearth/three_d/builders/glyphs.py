@@ -256,8 +256,6 @@ def draw_columns(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | N
     Returns:
         The `(mesh, actor)` pair, or `None` when no feature has a height and a place and the scene is not `strict`.
     """
-    import pyvista as pv
-
     props = drawing_props(layer.symbology.props)
     height, radius = props.pop("height"), props.pop("radius")
     factor, sides = props.pop("factor", 1.0), props.pop("sides", 24)
@@ -304,7 +302,6 @@ def draw_columns(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | N
     if scalars is None:
         return mesh, scene.plotter.add_mesh(uncoloured(mesh), scalars=None, **props)
     mesh.cell_data[VALUE] = np.repeat(np.asarray(scalars)[standing], per_column)
-    assert isinstance(mesh, pv.PolyData)
     return mesh, scene.plotter.add_mesh(mesh, scalars=VALUE, **style, **props)
 
 

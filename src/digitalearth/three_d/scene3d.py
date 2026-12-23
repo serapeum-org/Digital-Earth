@@ -17,6 +17,7 @@ verbs from mixins — exactly mirroring the 2-D ``Map(GeoLayerBase, RasterMixin,
 - :class:`~digitalearth.three_d.builders.flow.FlowMixin` → :meth:`streamlines` / :meth:`vector_slices` (a flow through a
   cube).
 - :class:`~digitalearth.three_d.builders.trajectories.TrajectoryMixin` → :meth:`trajectories` (paths as tubes) /
+  :meth:`boreholes` (wells from a table) /
   :meth:`trips` / :meth:`set_time` (things moving along them).
 - :class:`~digitalearth.three_d.builders.glyphs.GlyphMixin` → :meth:`columns` / :meth:`tensors` (a solid per place).
 - :class:`~digitalearth.three_d.builders.globe.GlobeMixin` → :meth:`globe` (global field on a textured sphere, via the
