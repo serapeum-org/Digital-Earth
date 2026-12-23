@@ -28,6 +28,7 @@ import re
 import uuid
 from dataclasses import dataclass
 from dataclasses import replace as replace_fields
+from functools import partial
 from typing import Any, Self
 
 from loguru import logger
@@ -79,6 +80,7 @@ from digitalearth.web.capabilities import CAPABILITIES
 from digitalearth.web.client.page import PageWriter
 from digitalearth.web.client.widget import map_widget_class
 from digitalearth.web.interaction.events import MapEvents
+from digitalearth.web.interaction.filters import drawn_filters
 
 #: The document title an exported page gets when the caller names none. Shared by every export entry
 #: point, so a page, a PNG snapshot and an animation frame are titled alike.
@@ -991,6 +993,8 @@ class WebMapBase:
         #: Who is told when the viewer clicks or moves the map. Held here and not on a widget, because every
         #: `render` draws on a new one.
         self._events = MapEvents()
+        #: The data of each selectable layer as the last widget shows it, so a selection names the rows it was made in.
+        self._on_screen: dict[str, tuple[DataRef, Any]] = {}
 
     @staticmethod
     def _validate_display_crs(crs: Any) -> int:
@@ -1286,6 +1290,48 @@ class WebMapBase:
         if len(live) < request.get("minimum", 1):
             return None
         return {**request, "layer_ids": live}
+
+    def _layer_panel(self, switcher: dict) -> tuple[str, dict] | None:
+        """Return the tier's own layer panel, for a switcher that asks for what py-maplibregl's does not do.
+
+        That one toggles one page layer per row. It has no opacity sliders and no groups, and it leaves the counts of a
+        cluster or the arrowheads of a line on the map.
+
+        Args:
+            switcher: The request, as :meth:`_switcher_request` resolved it.
+
+        Returns:
+            The position and the panel's options, or ``None`` when py-maplibregl's switcher does all that is asked.
+        """
+        rows: list[dict[str, Any]] = []
+        for layer_id in switcher["layer_ids"]:
+            layer = self._layer_tree.get(layer_id)
+            drawn = self._renderer.drawn.get(layer_id)
+            rows.append(
+                {
+                    "label": layer.label or layer_id,
+                    "layers": [
+                        layer_id,
+                        *(extra.id for extra in getattr(drawn, "extra_layers", ())),
+                    ],
+                    "group": layer.group,
+                    "visible": self._layer_tree.is_visible(layer_id),
+                }
+            )
+        opacity = "opacity" in switcher.get("controls", ())
+        outlined = any(
+            self._layer_tree.get(row["layers"][0]).symbology.props.get(what)
+            for row in rows
+            for what in ("highlight", "selectable")
+        )
+        plain = all(len(row["layers"]) == 1 and not row["group"] for row in rows)
+        if plain and not opacity and not outlined:
+            return None
+        return switcher["position"], {
+            "rows": rows,
+            "opacity": opacity,
+            "theme": switcher["theme"],
+        }
 
     def _temporal_switcher(self) -> dict | None:
         """Return the automatic step picker for a temporal map, if this map is one.
@@ -2562,7 +2608,8 @@ class WebMapBase:
             KeyError: when a table lacks a column the layer is drawn from, or one its recorded popup or tooltip shows.
             TypeError: when the data is a table and the layer draws a raster, or when a layer of a kind in
                 `_POINT_KINDS` is given other shapes.
-            ValueError: when a column that drives a size, a width, a colour ramp or a weight does not hold numbers.
+            ValueError: when a column that drives a size, a width, a colour ramp or a weight does not hold numbers, or
+                one the viewer filters by holds nothing to choose from.
             FileNotFoundError: when a path names no file.
         """
         from digitalearth.web.builders.bigdata import BigDataMixin
@@ -2587,6 +2634,13 @@ class WebMapBase:
             if layer.kind in _POINT_KINDS and hasattr(held, "geometry"):
                 BigDataMixin._require_points(held, "WebMap.set_data")
             require_numbers(layer, held, caller=call)
+            for chosen in drawn_filters(layer.symbology.props):
+                try:
+                    chosen.control(held[chosen.column])
+                except ValueError as refusal:
+                    raise ValueError(
+                        f"{call}: layer {layer.id!r} has a filter control, and in the new data {refusal}"
+                    ) from None
 
     def _require_read_columns(self, layer: LayerSpec, columns: list[str]) -> None:
         """Refuse a table without a column the layer is drawn from, or one its recorded popup or tooltip shows.
@@ -3837,23 +3891,44 @@ class WebMapBase:
             if built is None:
                 return
             self._apply_drawn(widget, built, deck, anchor)
-            described = self._layer_tree.get(layer.layer_id)
-            zooms = described.symbology.props.get("zooms")
-            if zooms is not None:
-                from digitalearth.web.render.renderer import zoom_limits
-
-                for limits in zoom_limits(built, zooms):
-                    widget.add_call("setLayerZoomRange", *limits)
-            outline = described.symbology.props.get("highlight")
-            if outline:
-                # Straight after the layer, so the outline lies over it and under whatever is drawn next.
-                widget.add_call("highlightLayer", described.id, dict(outline))
+            self._apply_behaviours(widget, built, self._layer_tree.get(layer.layer_id))
         elif isinstance(layer, _DeckOverlay):
             self._collect_deck(widget, list(self._deck_layers or ()), deck, anchor)
         elif callable(layer):
             layer(widget)
         else:
             widget.add_layer(layer)
+
+    @staticmethod
+    def _apply_behaviours(widget: Any, built: Any, described: LayerSpec) -> None:
+        """Tell the page what a layer does while someone looks at it, straight after the layer itself.
+
+        Args:
+            widget: The MapLibre ``MapWidget`` being assembled.
+            built: The :class:`~digitalearth.web.render.renderer.DrawnLayer` that was added.
+            described: The layer's description, which records the zoom levels it is seen at, its outlines and its
+                filters.
+        """
+        zooms = described.symbology.props.get("zooms")
+        if zooms is not None:
+            from digitalearth.web.render.renderer import zoom_limits
+
+            for limits in zoom_limits(built, zooms):
+                widget.add_call("setLayerZoomRange", *limits)
+        outline = described.symbology.props.get("highlight")
+        if outline:
+            # Straight after the layer, so the outline lies over it and under whatever is drawn next.
+            widget.add_call("highlightLayer", described.id, dict(outline))
+        picked = described.symbology.props.get("selectable")
+        if picked:
+            widget.add_call("selectLayer", described.id, dict(picked))
+        for chosen in drawn_filters(described.symbology.props):
+            widget.add_call(
+                "addFilterControl",
+                chosen.position,
+                [each.id for each in (built.layer, *built.extra_layers)],
+                chosen.control(built.source_spec[chosen.column]),
+            )
 
     def _apply_drawn(
         self,
@@ -3988,12 +4063,10 @@ class WebMapBase:
         """
         from digitalearth.web.builders.raster import _tile_directory, _tile_reference
 
-        if route == "xyz" and "://" in reference:
-            # A remote xyz URL has the same `/{z}/{x}/{y}.png` shape as a local pyramid; a local path never
-            # carries a URL scheme, so a reference with one is remote and must be left as given (review H1).
-            return None
         directory = _tile_directory(route, reference)
-        if directory is None:
+        if directory is None or "://" in directory:
+            # A remote address has the same shape as a local one; a local path never carries a URL scheme, so a
+            # reference with one is remote and must be left as given (review H1).
             return None
         try:
             relative = os.path.relpath(
@@ -4181,7 +4254,10 @@ class WebMapBase:
                     position,
                 )
         switcher = self._switcher_request() if with_controls else None
-        if switcher is not None:
+        panel = None if switcher is None else self._layer_panel(switcher)
+        if panel is not None:
+            widget.add_call("addLayerPanel", *panel)
+        elif switcher is not None:
             from maplibre.controls import LayerSwitcherControl
 
             widget.add_control(
@@ -4324,7 +4400,9 @@ class WebMapBase:
         # directory, so a tiled reference is expressed relative to it — not as an absolute path (#628, review M1).
         widget = self._build_map_widget(base_dir=".")
         self._widget = widget
-        self._events.bind(widget)
+        self._on_screen = self._selectable_rows()
+        # Each widget keeps the tables it was built from: a map may be on screen twice, before and after a change.
+        self._events.bind(widget, partial(self._rows_on_screen, self._on_screen))
         result: Any = widget
         wrap = getattr(self, "_wrap_temporal", None)
         if wrap is not None and self._temporal is not None:
@@ -4506,8 +4584,8 @@ class WebMapBase:
         front-end with no working widget manager renders the map instead of "model not found". The default
         ``"auto"`` picks ``"static"`` only when the stack is detectably broken, else ``"widget"``.
 
-        Either way a self-contained ``text/html`` map — the standalone page wrapped in an isolating ``<iframe
-        srcdoc>`` — is embedded (honouring ``include``/``exclude``), so the map still renders in a notebook
+        Either way a self-contained ``text/html`` map — the standalone page, its element named for this cell — is
+        embedded (honouring ``include``/``exclude``), so the map still renders in a notebook
         saved/exported without live widget state (``nbconvert --execute``, ``mkdocs-jupyter`` with
         ``execute: false``) and so ``"static"`` mode has a map to show. If that export is unavailable in static
         mode, the live widget-view is restored as a last resort so the cell is never emptier than widget mode.

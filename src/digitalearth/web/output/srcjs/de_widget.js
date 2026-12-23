@@ -18,10 +18,10 @@ function librariesFor(calls, mapOptions) {
   const needed = [];
   if (names.has("addDeckOverlay") || names.has("setDeckLayers")) needed.push("h3", "deck", "deckJson");
   if (names.has("addMapboxDraw")) needed.push("draw");
-  const archived = (calls || []).some(
-    ([name, args]) => name === "addSource" && String(args[1]?.url || "").startsWith("pmtiles://")
-  );
-  if (archived || JSON.stringify(mapOptions?.style || "").includes("pmtiles://")) needed.push("pmtiles");
+  const reads = (scheme) =>
+    (calls || []).some(([name, args]) => name === "addSource" && String(args[1]?.url || "").startsWith(scheme));
+  if (reads("pmtiles://") || JSON.stringify(mapOptions?.style || "").includes("pmtiles://")) needed.push("pmtiles");
+  if (reads("cog://")) needed.push("cog");
   return needed;
 }
 
@@ -60,6 +60,7 @@ function loadLibraries(names) {
       if (name === "pmtiles") {
         globalThis.maplibregl.addProtocol("pmtiles", new globalThis.pmtiles.Protocol().tile);
       }
+      if (name === "cog") globalThis.maplibregl.addProtocol("cog", DE.cogProtocol);
     });
     // A failed load is reported to the map that asked, and may be tried again by the next one.
     DE.lastLoad = DE.libraries[name].catch(() => {
@@ -96,6 +97,7 @@ function reportTo(model, map) {
   map.on("click", (event) => report("clicked", { ...place(event.lngLat), count: ++clicks }));
   map.on("moveend", () => report("view_state", viewOf(map)));
   map.once("load", () => report("view_state", viewOf(map)));
+  map.on("de.select", ({ selected, bounds }) => report("selected", { selected, bounds }));
   map.on("draw.selectionchange", (event) => report("draw_features_selected", event.features));
   for (const [event, property] of [
     ["draw.create", "draw_features_created"],
@@ -111,16 +113,7 @@ function reportTo(model, map) {
 
 /* ------------------------------------------------------------------------------------------------------ the widget */
 
-// Say on the map itself that something could not be drawn. A browser console is where a notebook reader never looks.
-function showProblem(box, error) {
-  console.error(error);
-  let note = box.querySelector(".de-live-problem");
-  if (!note) {
-    note = Object.assign(document.createElement("div"), { className: "de-live-problem" });
-    box.appendChild(note);
-  }
-  note.textContent = error.message;
-}
+const showProblem = (box, error) => globalThis.DE.showProblem(box, error);
 
 async function render({ model, el }) {
   const box = Object.assign(document.createElement("div"), { className: "de-live-map" });

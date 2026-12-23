@@ -59,8 +59,11 @@ reference grid belongs over the ground and under the data, which neither end of 
 
 A builder that draws several MapLibre layers — `cluster` (bubbles, counts, loose points), `graticule`
 (lines, degree labels) and `lines(arrows=True)` (lines, arrowheads) — appears once in `layer_ids`, under its
-main layer. `remove_layer` takes the whole group; the layer switcher toggles only that main layer, because that is
-what py-maplibregl's control does.
+main layer. `remove_layer` takes the whole group, and one row of the layer switcher hides it all.
+
+`group("Roads", ["motorways", "tracks"])` lists layers together under one box in the switcher, and
+`layer_control(controls=["visibility", "opacity"])` gives every row a slider that dims its layer. Shaded relief has no
+opacity, so its row gets none.
 
 ## Showing what a feature is
 
@@ -104,6 +107,41 @@ m.on_click(show)
 needs no notebook. A saved page has no Python behind it, so callbacks do not run there; `cursor_position()`,
 `highlight()`, popups and tooltips do.
 
+## Filtering and selecting
+
+A viewer can filter a layer by any of its columns, on a saved page too:
+
+```python
+m = WebMap().points(wells, name="wells")
+m.filter_control("wells", "depth", label="Depth (m)")  # numbers and dates: two sliders
+m.filter_control("wells", "use")  # names: boxes to tick
+```
+
+A feature has to meet every control, and the layer's own `filter()`. One without a value stays until the viewer uses
+the control.
+
+`selectable("wells")` lets the viewer select features: a click selects, Shift or Ctrl adds and takes away, and
+dragging with Shift held selects what the box touches. In a notebook `selected_features()` returns the rows of your
+own data, and `on_select(callback)` calls you with their row numbers. `features_within("wells")` returns those the
+shapes drawn with `measure()` touch, for any layer drawn from a table.
+
+`filter_control()` and `selectable()` need the features in the page. A layer that deck.gl draws, clusters, an image and
+vector tiles are refused; pass `big=False` to keep a large layer out of deck.gl. `selectable()` also refuses labels,
+heat maps and extruded polygons, which it cannot outline.
+
+## Several maps together
+
+`panels(first, second, cols=2)` shows maps side by side and `swipe(before, after)` puts one over the other with a
+divider to drag. Both show themselves in a notebook and write one page with `save()`. The maps move together there
+as well, and open where the first one does. The page plays their `trips()`, but one `tour()` only, because maps that
+move together have one camera.
+
+```python
+from digitalearth.web import WebMap, swipe
+
+swipe(WebMap().field(before), WebMap().field(after)).save("change.html")
+```
+
 ## Sharing a page safely
 
 - **A keyed basemap puts its credential in the saved HTML.** See [Keyed basemaps](basemaps.md) — treat such a
@@ -127,6 +165,25 @@ python -m http.server --directory <folder with the .html and its tile folder>
 # then open http://localhost:8000/<page>.html
 ```
 
+`TileRoute("cog", path)` writes one Cloud Optimized GeoTIFF instead of a folder, and the page reads parts of it.
+That needs a server that sends parts of a file, which `python -m http.server` does not do; most web servers and
+object stores do.
+
+### A raster that is already on a server
+
+`cog(url)` draws a Cloud Optimized GeoTIFF from its address, without copying it. The page fetches only the parts it
+shows, so its size does not matter:
+
+```python
+WebMap().cog("https://example.org/dem.tif", cmap="terrain", rescale=(0, 3000)).colorbar()
+```
+
+A file of three or four byte bands is drawn as the picture it is, and any other by its first band; `bands=` chooses.
+`rescale` is in the values the file stands for, also when it stores them packed with a scale and an offset.
+
+The file has to be in Web Mercator, because the page does not reproject, and its server has to let other sites read
+it (CORS). When the page cannot read the file, the map says so in its corner.
+
 A small raster plotted **without** `TileRoute` is inlined as a `data:` URI rather than tiled, so it is not
 affected and opens from `file://` directly.
 
@@ -137,6 +194,33 @@ step picker instead — the steps are labelled with the times you passed, becaus
 ids. `save("out.gif")` writes the steps as an animation, which needs a headless browser (Playwright or
 Selenium); that is deliberately not part of `digitalearth[web]`. The method behind that suffix is
 `save_animation(path, fps=...)`.
+
+For features, `mode="window", width=3` shows the last three steps up to the slider's place and `mode="cumulative"`
+every step up to it. The slider and a play button are then on the saved page too, and the page holds the features
+once however many steps there are.
+
+## Thematic maps
+
+- `bivariate(gdf, "income", "age")` colours polygons by two columns at once, and `bivariate_legend()` explains the
+  square of colours.
+- `field(raster, scheme="worldcover")` draws a land-cover raster in the colours it is published in, and `legend()`
+  names its classes. The other maps it knows are `nlcd`, `corine`, `igbp` and `dynamic_world`.
+- `labels()` takes a `DetailField` for a unit or a number format, and a `LabelPlacement` for text along a line or a
+  polygon's edge, or for which labels stay when there is no room for all:
+
+```python
+from digitalearth.web import DetailField, LabelPlacement
+
+length = DetailField("km", kind="number", digits=0, suffix=" km")
+WebMap().labels(rivers, length, placement=LabelPlacement(along_line=True, priority="km"))
+```
+
+## Small additions
+
+`wms(url, layers)` adds a Web Map Service beneath the data. `nightshade(when)` shades the night side of the world,
+and `set_light(when=, place=)` lights a 3-D scene from where the sun is. `video_overlay(urls, corners)` plays a
+video on four corners. `panel(html)` puts your own HTML, such as a logo, in a corner. It is put on the page as it
+is, so escape text that comes from data.
 
 ## How this tier spells a few things
 
@@ -176,3 +260,18 @@ means anything on it.
         - cells
         - columns
         - gridbin
+        - cog
+        - filter_control
+        - selectable
+        - on_select
+        - selected_features
+        - features_within
+        - group
+        - bivariate
+        - bivariate_legend
+        - wms
+        - nightshade
+        - video_overlay
+        - panel
+
+::: digitalearth.web.layout

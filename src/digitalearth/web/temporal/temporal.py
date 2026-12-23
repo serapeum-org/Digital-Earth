@@ -30,6 +30,7 @@ from digitalearth.base.clim import (
 from digitalearth.base.crs import OffLimbError
 from digitalearth.base.spec import DEFAULT_BAND
 from digitalearth.web.core.base import _require_layer_api, as_finite
+from digitalearth.web.interaction.filters import ViewerFilter
 
 #: Members scanned when computing a stack's shared colour range — `digitalearth.base.clim`'s cap, the one
 #: number the static and interactive tiers read too, picked at the same evenly-spread positions. The scan
@@ -51,6 +52,41 @@ if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at r
     from digitalearth.web.core.base import WebMapBase as _MixinBase
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
     _MixinBase = object
+
+
+def _check_mode(mode: Any, width: Any, *, stacked: bool) -> None:
+    """Refuse a way of moving through time that the series cannot be shown in.
+
+    Args:
+        mode: The caller's `mode=`.
+        width: The caller's `width=`.
+        stacked: Whether the series is a raster stack.
+
+    Raises:
+        ValueError: when `mode` is unknown, a stack is asked for one that filters features, or `width` does not go with
+            the mode.
+    """
+    call = "WebMap.timeslider()"
+    if mode not in {"step", "window", "cumulative"}:
+        raise ValueError(
+            f'{call} mode must be "step", "window" or "cumulative"; got {mode!r}'
+        )
+    if stacked and mode != "step":
+        raise ValueError(
+            f"{call} mode={mode!r} filters features by their time, and each step of a raster stack is an image of its "
+            'own; use mode="step"'
+        )
+    if (width is not None) != (mode == "window"):
+        raise ValueError(
+            f'{call} takes width, a number of time steps, with mode="window" and only then; got mode={mode!r} and '
+            f"width={width!r}"
+        )
+    if width is not None and (
+        isinstance(width, bool) or not isinstance(width, int) or width < 1
+    ):
+        raise ValueError(
+            f"{call} width must be a whole number of time steps, 1 or more; got {width!r}"
+        )
 
 
 def _check_slider_labels(labels: Sequence | None, count: int) -> None:
@@ -125,6 +161,8 @@ class TemporalMixin(_MixinBase):
         cmap: str = "viridis",
         opacity: float = 0.85,
         clim: tuple[float, float] | None = None,
+        mode: str = "step",
+        width: int | None = None,
     ) -> Self:
         """Render a time-stepped layer with a slider over its time steps (recipe W6).
 
@@ -157,13 +195,21 @@ class TemporalMixin(_MixinBase):
                 ``points`` builder's ``0.9``, so the one slider keyword governs every geometry.
             clim: Raster only — frozen ``(vmin, vmax)``; ``None`` computes one range for the whole series
                 from at most :data:`_CLIM_SCAN_CAP` members sampled evenly across it.
+            mode: `"step"` shows one time step. `"window"` shows the last `width` steps up to the slider's place, and
+                `"cumulative"` every step up to it. The last two are vector only, and their steps have to be numbers or
+                dates. They draw one layer, however many steps there are, and let the page filter it, so their slider
+                and play button are on a saved page too.
+            width: With `mode="window"`, how many time steps are shown at once.
 
         Returns:
-            This map (chainable). The slider appears when the map is rendered/shown in a notebook.
+            This map (chainable). With `mode="step"` the slider appears when the map is rendered/shown in a notebook.
 
         Raises:
             TypeError: when ``features`` is neither a vector layer nor a ``DatasetCollection``.
             KeyError: when ``kdim`` is not a feature attribute (vector).
+            ValueError: when `mode` is not one of the three, or is not `"step"` for a raster stack; when `width` is
+                missing for a window, not a whole number of 1 or more, or given for another mode; or when a window or a
+                cumulative series has fewer than two steps, or steps that are neither numbers nor dates.
             ValueError: when the series has no time step left once the missing values are dropped, or
                 when ``labels`` does not match the member count or repeats a label (raster).
 
@@ -193,6 +239,19 @@ class TemporalMixin(_MixinBase):
                 ['Jan', 'Feb']
 
                 ```
+            - Show the last two time steps up to the slider, which a saved page keeps:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> quakes = gpd.GeoDataFrame(
+                ...     {"year": [2000, 2005, 2010]}, geometry=[Point(i, 0) for i in range(3)], crs=4326
+                ... )
+                >>> m = WebMap().timeslider(quakes, kdim="year", mode="window", width=2)
+                >>> len(m.layer_ids), "addFilterControl" in m.to_html()
+                (1, True)
+
+                ```
 
         See Also:
             digitalearth.web.builders.raster.RasterMixin.field: draw a single raster with no time dimension.
@@ -204,9 +263,9 @@ class TemporalMixin(_MixinBase):
         import pandas as pd
 
         _require_layer_api()
-        if hasattr(
-            features, "datasets"
-        ):  # a pyramids DatasetCollection — the raster stack path
+        stacked = hasattr(features, "datasets")
+        _check_mode(mode, width, stacked=stacked)
+        if stacked:  # a pyramids DatasetCollection — the raster stack path
             return self._timeslider_stack(
                 features,
                 kdim=kdim,
@@ -241,6 +300,7 @@ class TemporalMixin(_MixinBase):
             k=k,
             cmap=cmap,
             opacity=opacity,
+            window=None if mode == "step" else ViewerFilter(kdim, mode, width=width),
         )
 
     def _timeslider_stack(
@@ -365,6 +425,7 @@ class TemporalMixin(_MixinBase):
         k: int,
         cmap: str,
         opacity: float,
+        window: ViewerFilter | None = None,
     ) -> Self:
         """Build the vector half of :meth:`timeslider`: one layer per time step, swapped by the slider.
 
@@ -391,6 +452,8 @@ class TemporalMixin(_MixinBase):
             k: Number of classes for the graduated schemes.
             cmap: matplotlib colormap for the value colouring.
             opacity: Layer opacity in ``[0, 1]``.
+            window: The filter that moves over the series, for the modes that draw one layer; ``None`` draws one layer
+                per step.
 
         Returns:
             This map (chainable).
@@ -451,6 +514,20 @@ class TemporalMixin(_MixinBase):
                 "circle-opacity": float(opacity),
                 "circle-color": circle_color,
             }
+
+        if window is not None:
+            window.control(gdf[kdim])  # refused before anything is drawn
+            self._vector_layer(
+                gdf,
+                prefix,
+                layer_type,
+                paint,
+                kind=kind,
+                source=gdf,
+                encodings={"color": color_encoding},
+                props={"viewer_filters": (window.record(),)},
+            )
+            return self
 
         layer_ids: list[str] = []
         for index, step in enumerate(times):
@@ -606,13 +683,13 @@ class TemporalMixin(_MixinBase):
         ipywidgets.jslink((player, "value"), (slider, "index"))
         return ipywidgets.VBox([ipywidgets.HBox([player, slider]), widget])
 
-    @staticmethod
-    def _step_shower(widget: Any, config: dict) -> Any:
+    def _step_shower(self, widget: Any, config: dict) -> Any:
         """Return the callable that reveals one time step on ``widget`` by toggling layer visibility.
 
         Both series forms build one layer per step, so stepping is the same for each: hide the step that
-        was showing and show the selected one. Only two layers change per move, so a series of N steps does
-        not send O(N) widget messages on every slider move.
+        was showing and show the selected one, each with the outlines `highlight()` and `selectable()` give it.
+        Only two steps change per move, so a series of N steps does not send O(N) widget messages on every
+        slider move.
 
         Args:
             widget: The built MapLibre ``MapWidget``.
@@ -628,12 +705,25 @@ class TemporalMixin(_MixinBase):
         # the step currently visible; layers are built with only the first shown
         showing = [0]
 
+        # A step is hidden with the outlines the page draws for its features, which would stay behind.
+        outlines = {"highlight": "-highlight", "selectable": "-selected"}
+        drawn_for = {layer_id: [layer_id] for layer_id in layer_ids}
+        for layer in self._layer_tree:
+            asked = [
+                suffix
+                for prop, suffix in outlines.items()
+                if layer.symbology.props.get(prop)
+            ]
+            drawn_for.get(layer.id, []).extend(f"{layer.id}{end}" for end in asked)
+
         def show(value: Any) -> None:
             active = index_of[value]
             if active == showing[0]:
                 return
-            widget.set_visibility(layer_ids[showing[0]], False)
-            widget.set_visibility(layer_ids[active], True)
+            for name in drawn_for[layer_ids[showing[0]]]:
+                widget.set_visibility(name, False)
+            for name in drawn_for[layer_ids[active]]:
+                widget.set_visibility(name, True)
             showing[0] = active
 
         return show

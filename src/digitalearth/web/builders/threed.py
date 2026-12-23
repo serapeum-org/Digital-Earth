@@ -21,6 +21,7 @@ goes and the promise that the page decodes with the scheme it was written with.
 
 import math
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe
@@ -55,6 +56,9 @@ _DEFAULT_TERRAIN_TILES = (
 
 #: What marks a string as a tile-URL template rather than a path to a DEM — MapLibre's own zoom placeholder.
 _TILE_TEMPLATE_MARK = "{z}"
+
+#: The projections the page draws. It takes any other name too, draws Mercator, and says so only in its console.
+_PROJECTIONS = ("globe", "mercator", "vertical-perspective")
 
 #: How long (milliseconds) a `tour()` keyframe eases for when the caller names no `duration` — MapLibre's own
 #: `easeTo`/`flyTo` default, so an unspecified leg moves at the library's native pace.
@@ -442,6 +446,42 @@ def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     return DrawnLayer(
         source_id=None, source_spec=None, layer=deck_layer, route=DECK_ROUTE
     )
+
+
+def _sun_position(
+    when: datetime, lon: float, lat: float, *, call: str
+) -> tuple[float, float, float]:
+    """Return the light that shines from where the sun is.
+
+    Args:
+        when: The moment.
+        lon: The longitude the sun is seen from.
+        lat: The latitude the sun is seen from.
+        call: The public method, for the message.
+
+    Returns:
+        `[radial, azimuthal, polar]` as MapLibre places a light: its distance, its compass angle, and its angle from
+        straight up.
+
+    Raises:
+        ValueError: when the sun is below the horizon.
+    """
+    from cleopatra.basemap.solar import solar_altitude, subsolar_point
+
+    altitude = float(solar_altitude(lon, lat, when))
+    if altitude <= 0:
+        raise ValueError(
+            f"{call}: the sun is {-altitude:.0f} degrees below the horizon at ({lon}, {lat}) on {when.isoformat()}"
+        )
+    sun_lon, sun_lat = subsolar_point(when)
+    # The compass direction towards the place the sun stands over.
+    here, there = math.radians(lat), math.radians(sun_lat)
+    apart = math.radians(sun_lon - lon)
+    east = math.sin(apart) * math.cos(there)
+    north = math.cos(here) * math.sin(there) - math.sin(here) * math.cos(
+        there
+    ) * math.cos(apart)
+    return 1.5, math.degrees(math.atan2(east, north)) % 360.0, 90.0 - altitude
 
 
 class ThreeDMixin(_MixinBase):
@@ -869,11 +909,15 @@ class ThreeDMixin(_MixinBase):
         """Draw the map in another projection, by name.
 
         Args:
-            name: `"globe"` for the sphere, `"mercator"` for the flat Web-Mercator map. MapLibre's other
-                projection names are passed through as they are.
+            name: `"globe"` for the sphere, which flattens as the viewer zooms in; `"vertical-perspective"` for a
+                sphere at every zoom; `"mercator"` for the flat Web-Mercator map. Case and surrounding spaces are
+                ignored.
 
         Returns:
             This map (chainable).
+
+        Raises:
+            ValueError: for any other name. The map is left as it was.
 
         Examples:
             - The globe is a projection, which is what the interactive tier already calls it:
@@ -891,7 +935,12 @@ class ThreeDMixin(_MixinBase):
 
                 ```
         """
-        return self._set_projection(str(name))
+        known = str(name).strip().lower()
+        if known not in _PROJECTIONS:
+            raise ValueError(
+                f"WebMap.projection() name must be one of {list(_PROJECTIONS)}; got {name!r}"
+            )
+        return self._set_projection(known)
 
     def _set_projection(self, projection: str) -> Self:
         """Switch the map's projection and record it on the view.
@@ -1030,6 +1079,8 @@ class ThreeDMixin(_MixinBase):
         position: Any = None,
         color: str = "#ffffff",
         intensity: float = 0.5,
+        when: Any = None,
+        place: tuple[float, float] | None = None,
     ) -> Self:
         """Light the 3-D scene — the illumination `fill-extrusion` geometry is shaded by (WBT-2).
 
@@ -1040,13 +1091,23 @@ class ThreeDMixin(_MixinBase):
 
         Args:
             anchor: `"map"` (the light moves with the map) or `"viewport"` (fixed to the screen).
-            position: ``[radial, azimuthal, polar]`` — distance, compass angle and elevation of the light;
-                ``None`` keeps MapLibre's default ``[1.15, 210, 30]``.
+            position: `[radial, azimuthal, polar]` — the light's distance, its compass angle, and its angle from
+                straight up; `None` keeps MapLibre's default `[1.15, 210, 30]`.
             color: The light's colour.
             intensity: Brightness in ``[0, 1]`` (MapLibre refuses anything outside it).
+            when: Light the scene from where the sun is at this moment, in place of `position`: a `datetime` or ISO
+                8601 text. One without a time zone is UTC. The sun keeps its compass direction as the viewer turns the
+                map with `anchor="map"` only.
+            place: The `(lon, lat)` the sun is seen from. `None` takes the map's `center`.
 
         Returns:
             This map (chainable).
+
+        Raises:
+            TypeError: when `when` is neither a `datetime` nor text.
+            ValueError: when `when` is text that is not ISO 8601, is given together with `position`, without a place to
+                see the sun from, or at a moment the sun is below the horizon there; when `place` is given without
+                `when`; or when MapLibre has no such `anchor` or `intensity`.
 
         Examples:
             - The call returns the map, so it chains onto the geometry it lights:
@@ -1057,6 +1118,16 @@ class ThreeDMixin(_MixinBase):
                 True
 
                 ```
+            - At midnight in June the sun is below the horizon in the Netherlands:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap(center=(5, 52)).set_light(when="2026-06-21T00:00")
+                Traceback (most recent call last):
+                    ...
+                ValueError: WebMap.set_light(): the sun is 14 degrees below the horizon at (5, 52) on \
+2026-06-21T00:00:00+00:00
+
+                ```
         """
         from maplibre.light import Light
 
@@ -1065,6 +1136,24 @@ class ThreeDMixin(_MixinBase):
             "color": color,
             "intensity": intensity,
         }
+        from digitalearth.web.decoration.decoration import utc_moment
+
+        call = "WebMap.set_light()"
+        if when is not None:
+            if position is not None:
+                raise ValueError(
+                    f"{call} takes a position or the moment the sun gives it, not both"
+                )
+            seen_from = place if place is not None else self.center
+            if seen_from is None:
+                raise ValueError(
+                    f"{call} needs a place to see the sun from: pass place=(lon, lat), or give the map a center"
+                )
+            position = _sun_position(utc_moment(when, call), *seen_from, call=call)
+        elif place is not None:
+            raise ValueError(
+                f"{call} uses place to find the sun, so it needs when= too"
+            )
         if position is not None:
             settings["position"] = list(position)
         light = Light(**settings)

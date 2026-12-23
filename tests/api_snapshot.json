@@ -284,12 +284,14 @@
         "legend",
         "measure",
         "navigation",
+        "panel",
         "scale_bar",
         "terrain_control",
         "time_slider"
       ],
       "kinds": [
         "basemap",
+        "bivariate_choropleth",
         "buildings",
         "choropleth",
         "clusters",
@@ -313,6 +315,7 @@
         "lines",
         "mesh",
         "model",
+        "nightshade",
         "point_cloud",
         "points",
         "polygons",
@@ -320,7 +323,8 @@
         "rgb",
         "terrain",
         "text",
-        "vector_tiles"
+        "vector_tiles",
+        "video_overlay"
       ],
       "schemes": [
         "categorical",

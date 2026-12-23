@@ -19,8 +19,9 @@ for pyramids to compute geodesic distance/area (the GIS part).
 
 import html
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace as _with_fields
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe
@@ -33,6 +34,7 @@ from digitalearth.base.basemaps import (
 from digitalearth.base.controls import check_control_position, resolved_controls
 from digitalearth.base.spec import Guide, LayerSpec, Symbology
 from digitalearth.base.spec.bounds import same_crs
+from digitalearth.base.tile_urls import BBOX, wms_url
 from digitalearth.web.core.base import (
     DISPLAY_CRS,
     _require_layer_api,
@@ -101,12 +103,10 @@ _BASEMAP_DISPLAY_NAMES = {
 #: py-maplibregl's two layer-switcher styles, validated here so a typo is not a pydantic traceback.
 _SWITCHER_THEMES = frozenset({"default", "simple"})
 
-#: What this tier's ``layer_control`` can actually build. ``"visibility"`` is one row per data layer;
-#: ``"basemap"`` (WB-14) adds the map's basemap layers to the same py-maplibregl switcher, so a viewer can
-#: switch the ground among the basemaps on the map. A live opacity *slider* still needs a control the library
-#: does not ship, so ``"opacity"`` is refused rather than accepted and dropped (``layer_control(opacity=)``
-#: dims a layer declaratively instead).
-_OFFERED_CONTROLS = ("visibility", "basemap")
+#: What this tier's ``layer_control`` can build, which is every control there is. ``"visibility"`` is one row per
+#: data layer, ``"opacity"`` a slider on each row that has an opacity, and ``"basemap"`` (WB-14) adds the map's
+#: basemap layers, so a viewer can switch the ground among them.
+_OFFERED_CONTROLS = ("visibility", "opacity", "basemap")
 
 #: The controls built when the caller names none. A basemap is the ground, so it is offered only when the
 #: caller asks for it (``controls=["visibility", "basemap"]``), never by default.
@@ -252,6 +252,9 @@ DEFAULT_KEY_ANCHOR = "bottom-right"
 #: survive on the layer rather than in the panel that was built once.
 LEGEND_LABELS = "legend_labels"
 
+#: The prop a layer records what its classes are called under, which its key shows unless the caller named the rows.
+CLASS_NAMES = "class_names"
+
 
 def keyable_layer_ids(web_map: Any) -> list[str]:
     """Return the live layers a colour key could describe, bottom-first.
@@ -366,10 +369,12 @@ def refresh_keys(web_map: Any) -> None:
     Args:
         web_map: The map whose panels to rebuild.
     """
+    from digitalearth.web.legends.bivariatekey import refresh_bivariate_panel
     from digitalearth.web.legends.sizekey import refresh_size_panel
 
     refresh_legend_panel(web_map)
     refresh_size_panel(web_map)
+    refresh_bivariate_panel(web_map)
 
 
 def refresh_legend_panel(web_map: Any) -> None:
@@ -401,7 +406,8 @@ def refresh_legend_panel(web_map: Any) -> None:
     web_map._panels["legend"] = _legend_panel(
         web_map._legends[layer_id],
         layer.symbology.guide(),
-        layer.symbology.props.get(LEGEND_LABELS),
+        layer.symbology.props.get(LEGEND_LABELS)
+        or layer.symbology.props.get(CLASS_NAMES),
     )
 
 
@@ -702,6 +708,92 @@ def draw_graticule(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     )
 
 
+def utc_moment(when: Any, call: str) -> datetime:
+    """Read a moment, given as a `datetime` or as text.
+
+    Args:
+        when: The caller's `when=`.
+        call: The public method, for the messages.
+
+    Returns:
+        The moment with a time zone. One without is UTC.
+
+    Raises:
+        TypeError: when it is neither a `datetime` nor text.
+        ValueError: when the text is not ISO 8601.
+
+    Examples:
+        - Text without a time zone:
+            ```python
+            >>> from digitalearth.web.decoration.decoration import utc_moment
+            >>> utc_moment("2026-06-21T12:00", "WebMap.nightshade()").isoformat()
+            '2026-06-21T12:00:00+00:00'
+
+            ```
+    """
+    if isinstance(when, str):
+        try:
+            when = datetime.fromisoformat(when)
+        except ValueError:
+            raise ValueError(
+                f"{call} when must be a datetime or ISO 8601 text, such as '2026-06-21T12:00'; got {when!r}"
+            ) from None
+    if not isinstance(when, datetime):
+        raise TypeError(
+            f"{call} when must be a datetime or ISO 8601 text; got {type(when).__name__}"
+        )
+    return when.replace(tzinfo=UTC) if when.tzinfo is None else when
+
+
+def draw_nightshade(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Build the fill over the half of the world where it is night.
+
+    Args:
+        _web_map: Unused — every drawer takes the map, and this one draws without it.
+        _data: Unused — the shape is computed from the recorded moment.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.web.render.renderer.DrawnLayer`.
+    """
+    from cleopatra.basemap.solar import night_polygon
+
+    from digitalearth.web.render.renderer import DrawnLayer, required_props
+
+    layer_cls, layer_types = _require_layer_api()
+    props = required_props(layer, "when", "refraction", "n", "color", "opacity")
+    rings = night_polygon(
+        datetime.fromisoformat(props["when"]),
+        refraction=float(props["refraction"]),
+        n=int(props["n"]),
+    )
+    # GeoJSON closes a ring by naming its first corner again.
+    shapes = [[[*ring.tolist(), ring[0].tolist()]] for ring in rings]
+    source_id = f"{layer.id}-src"
+    return DrawnLayer(
+        source_id=source_id,
+        source_spec={
+            "type": "geojson",
+            "data": {
+                "type": "Feature",
+                "properties": {},
+                "geometry": {"type": "MultiPolygon", "coordinates": shapes},
+            },
+        },
+        layer=layer_cls(
+            id=layer.id,
+            type=layer_types.FILL,
+            source=source_id,
+            paint={
+                "fill-color": props["color"],
+                "fill-opacity": float(props["opacity"]),
+                "fill-antialias": False,
+            },
+            layout=None if layer.visible else {"visibility": "none"},
+        ),
+    )
+
+
 def column_names(source: Any) -> list[str] | None:
     """Return the attribute columns of what a layer is drawn from.
 
@@ -874,6 +966,186 @@ class DecorationMixin(_MixinBase):
         )
         return self
 
+    def wms(
+        self,
+        url: str,
+        layers: Any,
+        *,
+        styles: Any = "",
+        image_format: str = "image/png",
+        parameters: Mapping[str, Any] | None = None,
+        attribution: str = "",
+        opacity: Maybe[float] = UNSET,
+        bounds: Any | None = None,
+        name: str | None = None,
+    ) -> Self:
+        """Add a layer of a Web Map Service beneath the data, a picture per tile.
+
+        Args:
+            url: The service's address, such as `"https://ows.terrestris.de/osm/service"`.
+            layers: The layer's name on the server, or a list to draw as one picture.
+            styles: A style per layer; empty takes the server's own.
+            image_format: The picture format asked for. A PNG has no background, so what is under it shows through.
+            parameters: Anything else the server reads, such as `{"time": "2024-01-01"}`. A `styles`, `format` or
+                `transparent` in it is sent in place of the usual one.
+            attribution: The credit shown in the map's corner.
+            opacity: Raster opacity from 0 to 1.
+            bounds: `(west, south, east, north)` in lon/lat that the service covers; see :meth:`tiles`.
+            name: What the layer is addressed by; `None` numbers it, as `tiles` does.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            ValueError: when `url` is not an `http(s)` address, no layer is named, or `bounds` is not four numbers.
+
+        Examples:
+            - The page asks the server for each tile it shows:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().wms("https://ows.terrestris.de/osm/service", "OSM-WMS", name="osm")
+                >>> m.get_layer("osm").symbology.props["source"]["tiles"][0].split("&")[-1]
+                'bbox={bbox-epsg-3857}'
+
+                ```
+
+        See Also:
+            tiles: adds a service that is already cut into tiles.
+        """
+        more = dict(parameters or {})
+        template = wms_url(
+            url,
+            layers,
+            styles=more.pop("styles", styles),
+            image_format=image_format,
+            **more,
+        )
+        return self.tiles(
+            template.replace(BBOX, "{bbox-epsg-3857}"),
+            attribution=attribution,
+            opacity=opacity,
+            bounds=bounds,
+            name=name,
+        )
+
+    def nightshade(
+        self,
+        when: Any,
+        *,
+        refraction: float = -0.83,
+        n: int = 720,
+        color: str = "#000000",
+        opacity: float = 0.3,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Shade the half of the world where it is night at one moment.
+
+        Args:
+            when: The moment, as a `datetime` or ISO 8601 text. One without a time zone is UTC.
+            refraction: The sun's height in degrees where the shade starts, 0 at the horizon and negative below it. The
+                default is sunset as it is seen; `-6` is the end of civil twilight.
+            n: How many points the edge is drawn with.
+            color: The shade's colour.
+            opacity: The shade's opacity from 0 to 1.
+            name: The layer's id; `None` numbers it.
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            TypeError: when `when` is neither a `datetime` nor text.
+            ValueError: when `when` is text that is not ISO 8601, when `refraction` is not above -90 and at most 0, when
+                `n` is below 4, or when `opacity` is not a finite number.
+
+        Examples:
+            - The figure keeps the moment:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().nightshade("2026-06-21T12:00", name="night")
+                >>> m.get_layer("night").symbology.props["when"]
+                '2026-06-21T12:00:00+00:00'
+
+                ```
+
+        See Also:
+            set_light: lights a 3-D scene from where the sun is.
+        """
+        call = "WebMap.nightshade()"
+        _require_layer_api()
+        layer_id = self._layer_id("nightshade", name)
+        self._index_layer(
+            layer_id,
+            name,
+            kind="nightshade",
+            visible=visible,
+            symbology=Symbology(
+                props={
+                    "when": utc_moment(when, call).isoformat(),
+                    "refraction": as_finite(refraction, "refraction", call),
+                    "n": n,
+                    "color": color,
+                    "opacity": as_finite(opacity, "opacity", call),
+                }
+            ),
+        )
+        return self
+
+    def panel(
+        self,
+        html: str | None,
+        *,
+        position: str = "top-left",
+        name: str = "panel",
+    ) -> Self:
+        """Put a box with your own HTML in a corner of the map: a note, a picture, a logo.
+
+        The HTML is put on the page as it is, so it can hold a link or an image. A `<script>` in it does not run, but
+        code in an attribute such as `onerror` does, so escape text that comes from data with :func:`html.escape`.
+
+        Args:
+            html: What the box shows. `None` takes the box of that `name` off again.
+            position: Corner placement (`"top-right"`/`"top-left"`/`"bottom-right"`/`"bottom-left"`).
+            name: Tells one box from another. A second box with the same name replaces the first.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            ValueError: when `position` is not one of the four corners.
+
+        Examples:
+            - A logo, and a note in another corner:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().panel('<img src="logo.png" width="80">', name="logo", position="bottom-left")
+                >>> m = m.panel("<b>Provisional</b> data", name="note")
+                >>> [held["name"] for held in m.figure_spec.panels[0].furniture[0].options["boxes"]]
+                ['logo', 'note']
+
+                ```
+
+        See Also:
+            set_title: names the map.
+            legend: explains its colours.
+        """
+        _require_maplibre()
+        _check_position(position)
+        key = f"panel:{name}"
+        self._panels.pop(key, None)
+        if html is not None:
+            self._panels[key] = (str(html), position)
+        boxes = tuple(
+            {"name": held.removeprefix("panel:"), "html": shown, "anchor": corner}
+            for held, (shown, corner) in self._panels.items()
+            if held.startswith("panel:")
+        )
+        self._forget_furniture("panel")
+        if boxes:
+            self._record_furniture("panel", anchor=position, boxes=boxes)
+        return self
+
     def basemap(
         self,
         provider: str = DEFAULT_BASEMAP_PROVIDER,
@@ -972,7 +1244,7 @@ class DecorationMixin(_MixinBase):
         opacity: dict | None = None,
         order: list | None = None,
     ) -> Self:
-        """Add a switcher so a viewer can turn the data layers on and off, dim them, and reorder them.
+        """Add a switcher so a viewer can turn the data layers on and off, and dim them.
 
         A map with a basemap, a choropleth and a point overlay had no way to look underneath — which is the
         single most common thing anyone does with a web map. The switch lists the data layers by default:
@@ -986,18 +1258,16 @@ class DecorationMixin(_MixinBase):
         control on either tier (#264). What was ``layer_ids=`` here is ``layers=``, the name that tier uses
         for the same thing.
 
-        **The manager widens past visibility (WB-8/WB-14), and most of the widening is declarative.**
-        ``opacity=`` dims a layer and ``order=`` reorders the stack, each applied **now** — ``opacity``
-        through :meth:`~digitalearth.web.core.base.WebMapBase.replace_layer`, which rewrites the layer's own
-        paint, and ``order`` through :meth:`~digitalearth.web.core.base.WebMapBase.move_layer` — so the saved page
-        draws the layers dimmed and in that order. The switcher itself stays a **live page-side control**
-        (py-maplibregl's ``LayerSwitcherControl``), and ``controls=["visibility", "basemap"]`` adds the
-        basemap layers to it (WB-14) so the ground is switchable too. A live opacity *slider* or a
-        drag-to-reorder control would each need a browser-JS layer this tier does not ship (the X-2
-        limitation), so ``controls=`` still refuses ``"opacity"`` rather than accept a control it cannot
-        build — the inertness #242/#244 removed. So ``controls=`` selects the *live* switcher controls, while
-        ``opacity=``/``order=`` are a one-time transform baked into the page and recorded on the switcher's
-        furniture.
+        **The manager widens past visibility (WB-8/WB-14), and most of the widening is declarative.** ``opacity=``
+        dims a layer and ``order=`` reorders the stack, each applied **now** — ``opacity`` through
+        :meth:`~digitalearth.web.core.base.WebMapBase.replace_layer`, which rewrites the layer's own paint, and
+        ``order`` through :meth:`~digitalearth.web.core.base.WebMapBase.move_layer` — so the saved page draws the
+        layers dimmed and in that order. The switcher itself is a **live page-side control**:
+        ``controls=["visibility", "basemap"]`` adds the basemap layers to it (WB-14) so the ground is switchable
+        too, and ``controls=["visibility", "opacity"]`` gives every row a slider that dims its layer, from invisible
+        to as it was drawn; shaded relief has no opacity, and gets none. So ``controls=`` selects the *live*
+        switcher controls, while ``opacity=``/``order=`` are a one-time transform baked into the page and recorded
+        on the switcher's furniture. A viewer cannot reorder the layers.
 
         Args:
             layers: The layers to offer, by id, defaulting to every data layer added so far — that is,
@@ -1011,11 +1281,9 @@ class DecorationMixin(_MixinBase):
                 :data:`~digitalearth.base.controls.LAYER_CONTROLS`. ``None`` (the default) offers
                 ``("visibility",)`` — a row per data layer. ``"basemap"`` may be added
                 (``["visibility", "basemap"]``) to list the basemap layers in the same switcher (WB-14), so
-                the ground is switchable. ``"opacity"`` is **refused** rather than accepted and dropped: a
-                live opacity slider is a control py-maplibregl does not ship (use ``opacity=`` for a
-                one-time dim). What the shared resolver answers is recorded on the switcher's furniture, so
-                the panel says which controls it draws rather than leaving a reader to know that this tier
-                draws one.
+                the ground is switchable. ``"opacity"`` adds a slider to each row that can be dimmed; use
+                ``opacity=`` for a one-time dim. Name `"visibility"` beside them: a panel without it is refused. What
+                the shared resolver answers is recorded on the switcher's furniture.
             theme: ``"default"`` or ``"simple"`` — py-maplibregl's two switcher styles. This tier's own
                 keyword: it styles the switcher rather than choosing what the switcher contains.
             opacity: A mapping of layer id to opacity in ``[0, 1]``, applied **now** by rewriting each named
@@ -1029,18 +1297,16 @@ class DecorationMixin(_MixinBase):
                 leaves the order untouched.
 
         Note:
-            A row toggles exactly one MapLibre layer, because that is what py-maplibregl's control does.
-            Builders that draw more than one layer — ``cluster`` (bubbles, counts, loose points) and
-            ``graticule`` (lines, degree labels) — are listed once, under their main layer, so toggling a
-            cluster hides its bubbles while the count labels remain. ``remove_layer`` does take the whole
-            group. Hiding the parts together needs a control py-maplibregl does not ship.
+            A row switches everything its layer draws: a cluster's bubbles, counts and loose points, a graticule's
+            lines and labels, a line's arrowheads. Layers put in a :meth:`group` are listed under its name, and one
+            box switches them together. A row carries its layer's name.
 
         Returns:
             The same map instance, so builder calls chain.
 
         Raises:
             ValueError: when ``position`` is not one of the four legal corners, when ``controls`` names
-                something outside the shared vocabulary or something this tier cannot build, when no data
+                something outside the shared vocabulary or leaves out `"visibility"`, when no data
                 layer has been added yet, when an id was given (in ``layers``, ``opacity`` or ``order``)
                 that is not on this map, when an ``opacity`` value is not a finite fraction in ``[0, 1]``,
                 or when an ``opacity`` names a layer that records no opacity to change.
@@ -1136,6 +1402,7 @@ class DecorationMixin(_MixinBase):
             "layer_ids": wanted,
             "theme": theme,
             "position": position,
+            "controls": exposed,
         }
         self._record_furniture(
             "layer_switcher",
@@ -1148,11 +1415,53 @@ class DecorationMixin(_MixinBase):
         )
         return self
 
+    def group(self, name: str | None, layer_ids: Sequence[str]) -> Self:
+        """Put layers in a named group, which `layer_control()` lists together and switches with one box.
+
+        Args:
+            name: The group's name. `None` takes the layers out of the group they are in.
+            layer_ids: The layers. A layer is in one group at a time.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            KeyError: when an id names no layer on this map. No layer is regrouped then.
+            ValueError: when `name` is empty.
+
+        Examples:
+            - Two layers that belong together:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> m = WebMap().points(wells, name="old").points(wells, name="new")
+                >>> m = m.group("Wells", ["old", "new"]).layer_control()
+                >>> [layer.group for layer in m.figure_spec.layers]
+                ['Wells', 'Wells']
+
+                ```
+
+        See Also:
+            layer_control: draws the panel.
+        """
+        if name is not None and not str(name).strip():
+            raise ValueError(
+                "WebMap.group() needs a name for the group, or None to take layers out of one"
+            )
+        wanted = [layer_ids] if isinstance(layer_ids, str) else list(layer_ids)
+        tree = self._layer_tree
+        for layer_id in wanted:
+            tree = tree.replace(_with_fields(self.get_layer(layer_id), group=name))
+        self._change(self._figure_with(tree))
+        return self
+
     def _resolve_layer_opacity(self, opacity: dict | None) -> tuple:
         """Validate the whole opacity request and build each layer's rewritten spec, without mutating the map.
 
-        The web tier builds no live opacity slider (py-maplibregl's switcher is visibility rows), so opacity
-        is applied declaratively: the value is written into the layer's own recorded paint — a vector layer's
+        This is the one-time dim, not the viewer's slider: the value is written into the layer's own recorded
+        paint — a vector layer's
         ``*-opacity`` paint key, or a raster's flat ``opacity`` prop. This resolves every target up front — so
         a bad value or a layer with no opacity to change is refused before :meth:`_apply_layer_opacity` touches
         a single layer, which is what keeps :meth:`layer_control` atomic (M1).

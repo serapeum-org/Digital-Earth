@@ -8,8 +8,12 @@ the swipe counterpart of ``test_web_deck_smoke.py`` and runs in the same browser
 skips cleanly where no browser is installed).
 """
 
+import functools
+import http.server
 import pathlib
+import re
 import tempfile
+import threading
 
 import pytest
 
@@ -704,3 +708,462 @@ class TestWhatFollowsTheCursor:
         assert page_errors == [], page_errors
         assert probe["on"]["outlined"] == ["A"], probe
         assert probe["off"] == {"outlined": [], "position": "1° N, 2° E"}, probe
+
+
+class _Ranges(http.server.SimpleHTTPRequestHandler):
+    """A file server that sends parts of a file, which Python's own does not."""
+
+    def log_message(self, *args):
+        """Keep the test output clean."""
+
+    def do_GET(self):
+        """Answer a `Range` request with that part."""
+        asked = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+        file = pathlib.Path(self.translate_path(self.path))
+        if asked is None or not file.is_file():
+            return super().do_GET()
+        whole = file.read_bytes()
+        first = int(asked[1])
+        last = min(int(asked[2] or len(whole)), len(whole) - 1)
+        self.send_response(206)
+        self.send_header("Content-Range", f"bytes {first}-{last}/{len(whole)}")
+        self.send_header("Content-Length", str(last - first + 1))
+        self.end_headers()
+        self.wfile.write(whole[first : last + 1])
+        return None
+
+
+class TestARasterFileReadByThePage:
+    """A `cog://` layer, on a saved page and in a notebook."""
+
+    @pytest.fixture
+    def folder(self, tmp_path):
+        """Serve a folder; return it with its address."""
+        handler = functools.partial(_Ranges, directory=str(tmp_path))
+        running = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=running.serve_forever, daemon=True).start()
+        yield tmp_path, f"http://127.0.0.1:{running.server_port}"
+        running.shutdown()
+
+    @staticmethod
+    def _drawn(folder):
+        """Return a map of a written file, coloured red below 1000 m and blue above 3000 m."""
+        from matplotlib.colors import ListedColormap
+        from pyramids.dataset import Dataset
+
+        from digitalearth.web import TileRoute
+
+        dem = Dataset.read_file("examples/data/real_dem_mont_blanc.tif")
+        blank = {"version": 8, "sources": {}, "layers": []}
+        return WebMap(center=(6.865, 45.833), zoom=11, style=blank).field(
+            dem,
+            cmap=ListedColormap(["#ff0000", "#0000ff"], name="two"),
+            vmin=1000,
+            vmax=3000,
+            tiles=TileRoute("cog", folder / "dem.tif"),
+        )
+
+    #: Wait until the tiles are drawn, then read the pixel in the middle of the map: Mont Blanc.
+    PROBE = """async () => {
+      const map = MAP;
+      const drawn = () => map.loaded() && map.areTilesLoaded();
+      for (let i = 0; i < 80 && !drawn(); i++) await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 400)); // a tile fades in, and is half there meanwhile
+      const pixel = await new Promise((done) => {
+        map.once("render", () => {
+          const gl = map.getCanvas().getContext("webgl2") || map.getCanvas().getContext("webgl");
+          const at = new Uint8Array(4);
+          gl.readPixels(gl.drawingBufferWidth / 2, gl.drawingBufferHeight / 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, at);
+          done([...at]);
+        });
+        map.triggerRepaint();
+      });
+      const note = document.querySelector(".de-live-problem");
+      return { pixel, note: note && note.textContent };
+    }"""
+
+    def test_a_saved_page_draws_it(self, folder):
+        """The summit takes the colour of the values above the limits."""
+        path, address = folder
+        self._drawn(path).save(path / "m.html")
+        probe = self.PROBE.replace("MAP", "Object.values(DE.maps)[0]")
+        page_errors, _, seen = _render_and_probe(
+            f"{address}/m.html", probe, settle_ms=500
+        )
+        assert page_errors == []
+        assert seen == {"pixel": [0, 0, 255, 255], "note": None}
+
+    @pytest.mark.parametrize("kind", ["int16", "int32", "float32", "uint16"])
+    def test_a_packed_file_is_drawn_in_what_it_stands_for(self, folder, kind):
+        """Stored as 5000 with a scale of 0.0001, 0.5 is halfway between the limits.
+
+        It has no missing value, so the file gets a band of transparency, whose "opaque" depends on the kind of number.
+        """
+        import numpy as np
+        from pyramids.dataset import Dataset, GeoReference
+
+        from digitalearth.web import TileRoute
+
+        path, address = folder
+        place = GeoReference(geo=(-1.0, 0.1, 0.0, 1.0, 0.0, -0.1), epsg=4326)
+        raster = Dataset.from_array(
+            arr=np.full((20, 20), 5000, dtype=kind),
+            geo_ref=place,
+            no_data_value=None,
+        )
+        raster.bands.scale = [0.0001]
+        blank = {"version": 8, "sources": {}, "layers": []}
+        m = WebMap(center=(0, 0), zoom=7, style=blank)
+        tiles = TileRoute("cog", path / "packed.tif")
+        m.field(raster, cmap="gray", vmin=0, vmax=1, tiles=tiles)
+        m.save(path / "m.html")
+        probe = self.PROBE.replace("MAP", "Object.values(DE.maps)[0]")
+        page_errors, _, seen = _render_and_probe(
+            f"{address}/m.html", probe, settle_ms=500
+        )
+        assert page_errors == []
+        assert seen == {"pixel": [128, 128, 128, 255], "note": None}
+
+    def test_a_page_opened_from_disk_says_why_it_is_empty(self, folder):
+        """The browser does not let such a page read the file beside it."""
+        path, _ = folder
+        page = self._drawn(path).save(path / "m.html")
+        _, _, seen = _render_and_probe(
+            page.as_uri(),
+            "() => document.querySelector('.de-live-problem').textContent",
+            settle_ms=2500,
+        )
+        assert "dem.tif" in seen
+        assert "web server" in seen
+
+    def test_a_notebook_draws_it(self, folder, monkeypatch):
+        """With the same script, which the widget loads on demand."""
+        path, address = folder
+        drawn = self._drawn(path)
+        monkeypatch.chdir(path)  # a notebook runs, and opens, in its own folder
+        (path / "nb.html").write_text(_notebook_page(drawn), encoding="utf-8")
+        probe = self.PROBE.replace("MAP", "DE.live[0]")
+        page_errors, _, seen = _render_and_probe(
+            f"{address}/nb.html", probe, settle_ms=3000
+        )
+        assert page_errors == []
+        assert seen["note"] is None, seen
+        assert seen["pixel"] == [0, 0, 255, 255]
+
+
+class TestTheViewersControls:
+    """What a viewer can do on a saved page, with no Python behind it."""
+
+    BLANK = {"version": 8, "sources": {}, "layers": []}
+
+    #: Wait until the map is drawn; `shown()` then counts the features of the layer `obs` on the screen.
+    READY = """
+      const map = Object.values(DE.maps)[0];
+      const settle = async () => {
+        await new Promise((r) => setTimeout(r, 100));
+        const drawn = () => map.loaded() && map.areTilesLoaded();
+        for (let i = 0; i < 80 && !drawn(); i++) await new Promise((r) => setTimeout(r, 50));
+      };
+      const shown = async () => {
+        await settle();
+        const found = map.queryRenderedFeatures({ layers: ["obs"] });
+        return [...new Set(found.map((f) => f.properties.n))].sort();
+      };
+    """
+
+    @pytest.fixture
+    def visits(self):
+        """Return four numbered points in two years, one of them without a depth."""
+        import geopandas as gpd
+        from shapely.geometry import Point
+
+        return gpd.GeoDataFrame(
+            {"n": [1, 2, 3, 4], "depth": [5.0, 10.0, 15.0, None], "year": [1, 1, 2, 3]},
+            geometry=[Point(x, 0) for x in (-3, -1, 1, 3)],
+            crs=4326,
+        )
+
+    def test_a_slider_filters_the_layer(self, visits, tmp_path):
+        """And the feature without a value goes once the viewer asks for one."""
+        m = WebMap(center=(0, 0), zoom=4, style=self.BLANK).points(visits, name="obs")
+        page = m.filter_control("obs", "depth").save(tmp_path / "m.html")
+        page_errors, console, seen = _render_and_probe(
+            page.as_uri(),
+            f"""async () => {{ {self.READY}
+              const before = await shown();
+              const [from] = document.querySelectorAll(".de-filters input");
+              from.value = 5;
+              from.dispatchEvent(new Event("input"));
+              return [before, await shown(), document.querySelector(".de-filter-text").textContent];
+            }}""",
+            settle_ms=0,
+        )
+        assert page_errors == []
+        assert _ignore_network_console(console) == []
+        assert seen == [[1, 2, 3, 4], [2, 3], "10 – 15"]
+
+    def test_a_time_line_opens_on_its_first_step_and_plays(self, visits, tmp_path):
+        """One layer, whatever the number of steps."""
+        m = WebMap(center=(0, 0), zoom=4, style=self.BLANK)
+        m.timeslider(visits, kdim="year", mode="cumulative")
+        page = m.save(tmp_path / "m.html")
+        ready = self.READY.replace("obs", m.layer_ids[0])
+        page_errors, _, seen = _render_and_probe(
+            page.as_uri(),
+            f"""async () => {{ {ready}
+              const first = await shown();
+              document.querySelector(".de-filter-play").click();
+              await new Promise((r) => setTimeout(r, 1000));
+              document.querySelector(".de-filter-play").click();
+              return [first, await shown()];
+            }}""",
+            settle_ms=0,
+        )
+        assert page_errors == []
+        assert seen == [[1, 2], [1, 2, 3]]
+
+    def test_a_click_and_a_box_select_features(self, visits, tmp_path):
+        """And what is selected is outlined."""
+        m = WebMap(center=(0, 0), zoom=4, style=self.BLANK).points(visits, name="obs")
+        page = m.selectable("obs").save(tmp_path / "m.html")
+        page_errors, _, seen = _render_and_probe(
+            page.as_uri(),
+            f"""async () => {{ {self.READY}
+              await shown();
+              const said = [];
+              map.on("de.select", (event) => said.push(event.selected.obs));
+              const edge = map.getCanvas().getBoundingClientRect();
+              const mouse = (type, lng, lat, keys = {{}}) => {{
+                const at = map.project([lng, lat]);
+                map.getCanvasContainer().dispatchEvent(new MouseEvent(type, {{
+                  bubbles: true, clientX: edge.left + at.x, clientY: edge.top + at.y, ...keys }}));
+              }};
+              for (const type of ["mousedown", "mouseup", "click"]) mouse(type, -1, 0);
+              await settle();
+              const outlined = [0, 1].map((id) => map.getFeatureState({{ source: map.getLayer("obs").source, id }}));
+              const shift = {{ shiftKey: true }};
+              mouse("mousedown", 0, 1, shift); mouse("mousemove", 4, -1, shift); mouse("mouseup", 4, -1, shift);
+              return [said, outlined, map.getCenter().lng];
+            }}""",
+            settle_ms=0,
+        )
+        assert page_errors == []
+        assert seen == [[[1], [2, 3]], [{}, {"selected:obs": True}], 0]
+
+    def test_the_layer_panel_dims_and_hides_all_a_layer_draws(self, visits, tmp_path):
+        """A layer MapLibre draws, with its outlines, and one deck.gl draws, in a group."""
+        m = WebMap(center=(0, 0), zoom=4, style=self.BLANK).points(visits, name="obs")
+        m.highlight("obs").deck_scatter(visits, name="deck").group(
+            "All", ["obs", "deck"]
+        )
+        page = m.layer_control(controls=["visibility", "opacity"]).save(
+            tmp_path / "m.html"
+        )
+        page_errors, console, seen = _render_and_probe(
+            page.as_uri(),
+            f"""async () => {{ {self.READY}
+              await shown();
+              const deck = () => {{ const {{ visible, opacity }} = map._deckSpecs[0]; return [visible, opacity]; }};
+              const [first, second] = document.querySelectorAll(".de-layer input[type=range]");
+              for (const slider of [first, second]) {{ slider.value = 50; slider.dispatchEvent(new Event("input")); }}
+              const dimmed = [map.getPaintProperty("obs", "circle-opacity"), deck()[1]];
+              const whole = document.querySelector(".de-layer-group input");
+              whole.click();
+              await settle();
+              const off = ["obs", "obs-highlight"].map((id) => map.getLayoutProperty(id, "visibility"));
+              const labels = [...document.querySelectorAll(".de-layer label")].map((e) => e.innerText);
+              return [dimmed, off, deck()[0], labels];
+            }}""",
+            settle_ms=0,
+        )
+        assert page_errors == []
+        assert _ignore_network_console(console) == []
+        (circles, dots), off, deck_on, labels = seen
+        assert (circles, off, deck_on) == (0.45, ["none", "none"], False)
+        assert 0 < dots <= 0.5
+        assert [label.strip() for label in labels] == ["obs", "deck"]
+
+
+class TestSeveralMaps:
+    """Maps that move together, on a page and in a notebook."""
+
+    BLANK = {"version": 8, "sources": {}, "layers": []}
+
+    #: Wait until both maps are drawn; `look()` says where a map looks.
+    READY = """
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      const until = async (ready) => { for (let i = 0; i < 300 && !ready(); i++) await pause(50); };
+      const look = (map) => [Math.round(map.getCenter().lng), Math.round(map.getCenter().lat), map.getZoom()];
+    """
+
+    def _map(self, **options):
+        """Return a map without a basemap."""
+        return WebMap(style=self.BLANK, **options)
+
+    def test_panels_on_a_page_move_together(self, tmp_path):
+        """They open where the first does, and it does not matter which one is moved."""
+        from digitalearth.web import panels
+
+        places = [(5, 52), (0, 0), (9, 9)]
+        maps = [self._map(center=place, zoom=4) for place in places]
+        page = panels(*maps, cols=2).save(tmp_path / "m.html")
+        page_errors, _, seen = _render_and_probe(
+            page.as_uri(),
+            f"""async () => {{ {self.READY}
+              await until(() => DE.groups && [...DE.groups.values()][0]?.maps.length === 3);
+              const maps = Object.values(DE.maps);
+              const opened = maps.map(look);
+              maps[2].jumpTo({{ center: [20, 10], zoom: 6 }});
+              const tops = [...document.querySelectorAll(".de-panel")].map((e) => e.getBoundingClientRect().top);
+              return [opened, maps.map(look), new Set(tops).size];
+            }}""",
+            settle_ms=0,
+        )
+        assert page_errors == []
+        assert seen == [[[5, 52, 4]] * 3, [[20, 10, 6]] * 3, 2]
+
+    def test_an_exported_notebook_draws_them(self, tmp_path):
+        """The page of a cell without widgets, with a basemap whose style is fetched, from a server as a reader does."""
+        import geopandas as gpd
+        from shapely.geometry import Point
+
+        from digitalearth.web import panels
+
+        here = gpd.GeoDataFrame(geometry=[Point(5, 52)], crs=4326)
+        maps = [
+            WebMap(center=(5, 52), zoom=4, style=style).points(here, name="here")
+            for style in ("light", "dark")
+        ]
+        layout = panels(*maps)
+        bundle = layout._repr_mimebundle_()
+        cell = (bundle[0] if isinstance(bundle, tuple) else bundle)["text/html"]
+        (tmp_path / "nb.html").write_text(
+            f"<!DOCTYPE html><html><body><div>{cell}</div></body></html>",
+            encoding="utf-8",
+        )
+        handler = functools.partial(_Ranges, directory=str(tmp_path))
+        running = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=running.serve_forever, daemon=True).start()
+        page_errors, _, seen = _render_and_probe(
+            f"http://127.0.0.1:{running.server_port}/nb.html",
+            f"""async () => {{ {self.READY}
+              const maps = () => Object.values(DE.maps);
+              await until(() => maps().length === 2 && maps().every((map) => map.getLayer("here")));
+              return maps().map((map) => !!map.getLayer("here"));
+            }}""",
+            settle_ms=0,
+        )
+        running.shutdown()
+        assert page_errors == []
+        assert seen == [True, True]
+
+    def test_a_swipe_in_a_notebook(self, tmp_path):
+        """Each map is a widget, and both lie in one cell. Each half of it belongs to one map."""
+        from digitalearth.web import swipe
+
+        layout = swipe(self._map(center=(5, 52), zoom=4), self._map())
+        layout.render()
+        cells, scripts = "", ""
+        for index, web_map in enumerate(layout.maps):
+            # What `render()` told the widget, on the page a notebook makes of it.
+            web_map.render = lambda shown=web_map._widget: shown
+            page = _notebook_page(web_map).replace('id="cell"', f'id="cell{index}"')
+            page = page.replace(
+                'getElementById("cell")', f'getElementById("cell{index}")'
+            )
+            style, script = page.split("<style>", 1)[1].split("</style>", 1)
+            cells += f'<div id="cell{index}" style="grid-area: 1 / 1 / 2 / 2"></div>'
+            scripts += script.replace("</body></html>", "")
+        path = tmp_path / "nb.html"
+        path.write_text(
+            f'<!DOCTYPE html><html><body><style>{style}</style><div style="display: grid">{cells}</div>{scripts}'
+            "</body></html>",
+            encoding="utf-8",
+        )
+        page_errors, _, seen = _render_and_probe(
+            path.as_uri(),
+            f"""async () => {{ {self.READY}
+              await until(() => DE.groups && [...DE.groups.values()][0]?.maps.length === 2);
+              await until(() => document.querySelector(".de-swipe-divider"));
+              const maps = [...DE.groups.values()][0].maps;
+              const edge = document.querySelector("#cell0").getBoundingClientRect();
+              const over = (share) => {{
+                const hit = document.elementFromPoint(edge.left + edge.width * share, edge.top + 200);
+                return hit.closest("[id^=cell]").id;
+              }};
+              return [maps.map(look), over(0.25), over(0.75), !!document.querySelector(".de-live-problem")];
+            }}""",
+            settle_ms=0,
+        )
+        assert page_errors == []
+        assert seen[0][0] == seen[0][1]
+        assert seen[1:] == ["cell0", "cell1", False]
+
+
+class TestThematicExpressions:
+    """MapLibre reports an expression it cannot read as an event, and draws nothing."""
+
+    def test_the_page_reads_what_is_written(self, tmp_path):
+        """Two columns in one colour, and formatted labels in order of a column."""
+        import geopandas as gpd
+        from shapely.geometry import box
+
+        from digitalearth.web import DetailField, LabelPlacement
+
+        cells = gpd.GeoDataFrame(
+            {"a": [1.0, 2.0, 3.0], "b": [3.0, None, 9.0], "n": [1200, 5, 70]},
+            geometry=[box(i, 0, i + 1, 1) for i in (-2, 0, 2)],
+            crs=4326,
+        )
+        fonts = "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf"
+        style = {"version": 8, "glyphs": fonts, "sources": {}, "layers": []}
+        square = [["#ff0000", "#0000ff"], ["#00ff00", "#ffffff"]]
+        m = WebMap(center=(0.5, 0.5), zoom=5, style=style).cursor_position()
+        m.bivariate(cells, "a", "b", name="cells", n=2, matrix=square)
+        text = DetailField("n", kind="number", digits=0, suffix=" people")
+        m.labels(cells, text, name="names", placement=LabelPlacement(priority="n"))
+        page = m.save(tmp_path / "m.html")
+        page_errors, console, seen = _render_and_probe(
+            page.as_uri(),
+            """() => {
+              const map = Object.values(DE.maps)[0];
+              const colors = {};
+              for (const { properties, layer } of map.queryRenderedFeatures({ layers: ["cells"] })) {
+                const { r, g, b } = layer.paint["fill-color"];
+                colors[properties.a] = [r, g, b].map((part) => Math.round(part * 255));
+              }
+              return { colors, names: !!map.getLayer("names") };
+            }""",
+            settle_ms=1500,
+        )
+        assert page_errors == []
+        assert [line for line in console if "layers." in line] == []
+        assert seen["names"] is True, (
+            "a layer with an expression it cannot read is left out"
+        )
+        assert seen["colors"] == {
+            "1": [255, 0, 0],
+            "2": [204, 204, 204],
+            "3": [255, 255, 255],
+        }
+
+
+class TestAValueInAPage:
+    """What is in the data is shown, never run."""
+
+    def test_a_value_that_ends_a_script_does_not_run(self, tmp_path):
+        """On the page a plain map is written to. It ran when the page was opened."""
+        import geopandas as gpd
+        from shapely.geometry import Point
+
+        hostile = "</script><script>window.pwned = true</script>"
+        data = gpd.GeoDataFrame({"n": [hostile]}, geometry=[Point(0, 0)], crs=4326)
+        m = WebMap(style={"version": 8, "sources": {}, "layers": []}).points(data)
+        page = m.save(tmp_path / "m.html")
+        page_errors, _, seen = _render_and_probe(
+            page.as_uri(),
+            "() => [window.pwned === true, document.querySelectorAll('canvas').length]",
+            settle_ms=500,
+        )
+        assert page_errors == []
+        assert seen == [False, 1]

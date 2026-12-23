@@ -20,6 +20,10 @@ from digitalearth.web.decoration.decoration import (
     keyable_layer_ids,
     refresh_legend_panel,
 )
+from digitalearth.web.legends.bivariatekey import (
+    bivariate_layer_ids,
+    refresh_bivariate_panel,
+)
 from digitalearth.web.legends.sizekey import (
     refresh_size_panel,
     size_channel,
@@ -207,6 +211,72 @@ class LegendMixin(_MixinBase):
             _with_fields(layer, symbology=symbology)
         )
         refresh_size_panel(self)
+        return self
+
+    def bivariate_legend(
+        self,
+        layer_id: str | None = None,
+        *,
+        title: str | None = None,
+        labels: tuple[str, str] | None = None,
+        position: str = DEFAULT_KEY_ANCHOR,
+        visible: bool = True,
+    ) -> Self:
+        """Add the key of a map coloured by two columns: a square of its colours.
+
+        The first column grows to the right and the second upwards. It is a panel of its own beside `legend()`.
+
+        Args:
+            layer_id: Which layer to explain. `None` takes the topmost visible one that `bivariate()` drew, or the
+                topmost when all are hidden. The key shows while its layer does.
+            title: Heading above the key; `None` shows none.
+            labels: What to call the two columns; `None` uses their names.
+            position: One of the four corners of the map.
+            visible: `False` takes the key off again.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            KeyError: when `layer_id` names no layer on this map.
+            ValueError: when `position` is not one of the four corners, when `labels` is not two names, when `layer_id`
+                names a layer that `bivariate()` did not draw, or when there is none to explain.
+
+        See Also:
+            digitalearth.web.builders.vector.VectorMixin.bivariate: draws the layer, with an example of its key.
+        """
+        _check_position(position)
+        if labels is not None and (isinstance(labels, str) or len(labels) != 2):
+            raise ValueError(
+                f"bivariate_legend() labels names the two columns; got {labels!r}"
+            )
+        able = bivariate_layer_ids(self)
+        if layer_id is None:
+            if not able and not visible:
+                return self
+            shown = [i for i in able if self._layer_tree.is_visible(i)]
+            chosen = [*able, *shown][-1:]
+        else:
+            chosen = [layer_id] if self.get_layer(layer_id).id in able else []
+        if not chosen:
+            what = (
+                "this map has none" if layer_id is None else f"{layer_id!r} is not one"
+            )
+            raise ValueError(
+                f"bivariate_legend() explains a layer coloured by two columns, and {what}. Draw one with bivariate() "
+                "first"
+            )
+        layer = self.get_layer(chosen[0])
+        key = {
+            "title": title,
+            "labels": None if labels is None else tuple(str(each) for each in labels),
+            "position": position,
+        }
+        symbology = layer.symbology.with_props(bivariate_key=key if visible else None)
+        self._layer_tree = self._layer_tree.replace(
+            _with_fields(layer, symbology=symbology)
+        )
+        refresh_bivariate_panel(self)
         return self
 
     def _record_key(

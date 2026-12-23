@@ -7,13 +7,14 @@ What the page does by itself — naming the position under the cursor, outlining
 """
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace as replace_fields
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.spec import Viewport
 from digitalearth.web.core.base import _require_maplibre, as_finite
 from digitalearth.web.interaction.events import view_from_state, whole_turns
+from digitalearth.web.interaction.filters import ViewerFilter, drawn_filters
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.web.core.base import WebMapBase as _MixinBase
@@ -90,7 +91,7 @@ class InteractionMixin(_MixinBase):
         return self
 
     def forget_callback(self, callback: Callable[..., Any]) -> Self:
-        """Stop calling a function given to `on_click` or `on_view_change`.
+        """Stop calling a function given to `on_click`, `on_view_change` or `on_select`.
 
         Args:
             callback: The function, as it was given.
@@ -271,22 +272,442 @@ class InteractionMixin(_MixinBase):
         See Also:
             tooltip: names the feature under the cursor.
         """
-        call = "WebMap.highlight()"
+        return self._outlined(layer_id, "highlight", color, width)
+
+    def _outlined(
+        self, layer_id: str, what: str, color: str | None, width: float
+    ) -> Self:
+        """Record that a layer's features are outlined, when the viewer points at them or selects them.
+
+        Args:
+            layer_id: The layer.
+            what: The public method, which is also the prop it is recorded under.
+            color: The outline's colour, or `None` to take it off.
+            width: The outline's width in pixels.
+
+        Returns:
+            This map.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when `width` is not above zero, when the browser holds no whole features for the layer, or when
+                a layer to select in draws clusters, which are not rows of its data.
+        """
+        call = f"WebMap.{what}()"
         layer = self.get_layer(layer_id)
         pixels = as_finite(width, "width", call)
         if pixels <= 0:
             raise ValueError(f"{call} needs a width above zero; got {width!r}")
-        if not self._has_outlines(layer_id):
+        rows = what != "selectable" or self._holds_rows(layer_id)
+        if not self._has_outlines(layer_id) or not rows:
             raise ValueError(
                 f"{call} cannot outline a feature of {layer_id!r}: the browser holds no whole features for this "
                 f"{layer.kind!r} layer. It can for points, lines and flat polygons drawn from a table"
             )
         outline = None if color is None else {"color": str(color), "width": pixels}
-        described = replace_fields(
-            layer, symbology=layer.symbology.with_props(highlight=outline)
-        )
-        self._change(self._figure_with(self._layer_tree.replace(described)))
+        self._describe(layer, **{what: outline})
         return self
+
+    def filter_control(
+        self,
+        layer_id: str,
+        column: str,
+        *,
+        kind: str | None = None,
+        label: str | None = None,
+        position: str = "top-left",
+        visible: bool = True,
+    ) -> Self:
+        """Let the viewer filter a layer by one of its columns.
+
+        A control in a corner of the map: two sliders for numbers and dates, or boxes to tick for names. It works in a
+        notebook and on a saved page, which needs no Python behind it. The controls in one corner share a panel, and a
+        feature has to meet all of its layer's, as well as the layer's own `filter()`. A feature without a value stays
+        until the viewer narrows the choice, and is hidden then.
+
+        Args:
+            layer_id: A layer the page draws from a table: points, lines, polygons, labels, extruded polygons or a heat
+                map.
+            column: The column to filter by. Each column has one control; asking again replaces it.
+            kind: `"range"` or `"choice"`. `None` takes a range for numbers and dates, and a choice for the rest.
+            label: The heading over the control. `None` shows the column's name.
+            position: Corner placement (`"top-right"`/`"top-left"`/`"bottom-right"`/`"bottom-left"`).
+            visible: `False` takes the control off again.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            KeyError: when no layer has that id, or its data has no such column. The shape of a feature is not one.
+            ValueError: when `kind` or `position` is not one of those named; when the page does not hold the layer's
+                features: an image, clusters, vector tiles, or a layer deck.gl draws; or when the column holds nothing
+                to choose from: for a range, fewer than two finite values or values that are neither numbers nor
+                dates, and for a choice, no value or more than 40.
+
+        Examples:
+            - What the viewer may choose is read from the data:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(
+                ...     {"depth": [3, 12], "use": ["farm", "town"]}, geometry=[Point(5, 52), Point(5, 53)], crs=4326
+                ... )
+                >>> m = WebMap().points(wells, name="wells")
+                >>> m = m.filter_control("wells", "depth").filter_control("wells", "use", label="Used by")
+                >>> [held["kind"] for held in m.get_layer("wells").symbology.props["viewer_filters"]]
+                ['range', 'choice']
+
+                ```
+
+        See Also:
+            filter: filters a layer from Python, for every viewer alike.
+            timeslider: draws one step of a time series, or a window over it.
+        """
+        call = "WebMap.filter_control()"
+        from digitalearth.web.decoration.decoration import _check_position
+
+        layer = self.get_layer(layer_id)
+        _check_position(position)
+        if kind not in {None, "range", "choice"}:
+            raise ValueError(f'{call} kind must be "range" or "choice"; got {kind!r}')
+        kept = [
+            each.record()
+            for each in drawn_filters(layer.symbology.props)
+            if each.column != column
+        ]
+        if visible:
+            values = self._filterable(layer_id, column, call)
+            options: dict[str, Any] = {"label": label, "position": position}
+            chosen = (
+                ViewerFilter.for_values(column, values, **options)
+                if kind is None
+                else ViewerFilter(column, kind, **options)
+            )
+            try:
+                chosen.control(values)
+            except ValueError as refusal:
+                raise ValueError(f"{call}: {refusal}") from None
+            kept.append(chosen.record())
+        self._describe(layer, viewer_filters=tuple(kept) or None)
+        return self
+
+    def selectable(
+        self, layer_id: str, *, color: str | None = "#1a73e8", width: float = 3.0
+    ) -> Self:
+        """Let the viewer select features of a layer.
+
+        A click selects a feature. With Shift or Ctrl it adds to the selection, or takes the feature out again. A click
+        beside every feature clears it. Dragging with Shift held selects what the box touches, in place of zooming to
+        it. Selected features are outlined, in a notebook and on a saved page. In a notebook, `selected_features()`
+        returns them and `on_select()` calls a function each time.
+
+        Args:
+            layer_id: A layer of points, lines or polygons.
+            color: The outline's colour, as CSS writes it. `None` makes the layer unselectable again.
+            width: The outline's width in pixels.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when `width` is not above zero, or when the browser does not hold the layer's features one by
+                one, in a shape it can outline: an image, labels, a heat map, clusters, a deck.gl layer, extruded
+                polygons, or vector tiles.
+
+        Examples:
+            - The layer's description records it:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> m = WebMap().points(wells, name="wells").selectable("wells")
+                >>> dict(m.get_layer("wells").symbology.props["selectable"])
+                {'color': '#1a73e8', 'width': 3.0}
+
+                ```
+
+        See Also:
+            highlight: outlines the feature under the cursor.
+        """
+        return self._outlined(layer_id, "selectable", color, width)
+
+    def on_select(
+        self,
+        callback: Callable[[Any], Any],
+        *,
+        kind: str = "index",
+        layer_id: str | None = None,
+    ) -> Self:
+        """Call a function each time the viewer changes what is selected.
+
+        The layer is made selectable when it is not. A saved page has no Python behind it, so nothing is called there.
+
+        Args:
+            callback: With `kind="index"`, called with the row numbers of the selected features in the layer's data,
+                counted from 0; an empty list when the selection was cleared. With `kind="box"`, called with each box
+                that is dragged, whatever it touches, as `(west, south, east, north)` in degrees. On a turned or tilted
+                map these are the outermost degrees of its four corners. `east` is above 180 when the box crosses the
+                180° meridian.
+            kind: `"index"` or `"box"`.
+            layer_id: The layer to select in. `None` takes the topmost one that is `selectable()`, or the topmost that
+                can be made so when none is.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            KeyError: when no layer has that id.
+            TypeError: when `callback` cannot be called.
+            ValueError: when `kind` is not one of the two, when there is no layer to select in, or when the one named
+                cannot be made `selectable()`.
+
+        Examples:
+            - Keep the rows of the latest selection. The layer is made selectable for it:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> latest = {}
+                >>> m = WebMap().points(wells, name="wells").on_select(lambda rows: latest.update(rows=rows))
+                >>> dict(m.get_layer("wells").symbology.props["selectable"])
+                {'color': '#1a73e8', 'width': 3.0}
+
+                ```
+
+        See Also:
+            selected_features: returns the selected rows themselves.
+        """
+        call = "WebMap.on_select()"
+        if kind not in {"index", "box"}:
+            raise ValueError(f'{call} kind must be "index" or "box"; got {kind!r}')
+        if not callable(callback):
+            raise TypeError(
+                f"a map callback must be callable; got {type(callback).__name__}"
+            )
+        chosen = self._selection_layer(layer_id, call)
+        if not self.get_layer(chosen).symbology.props.get("selectable"):
+            self.selectable(chosen)
+        self._events.subscribe("box" if kind == "box" else f"select:{chosen}", callback)
+        return self
+
+    def selected_features(self, layer_id: str | None = None) -> Any:
+        """Return the features the viewer has selected, with all their columns.
+
+        Args:
+            layer_id: The layer to read. `None` takes the topmost selectable one.
+
+        Returns:
+            A pyramids `FeatureCollection` of the selected rows of the layer's data, in the data's own CRS and order.
+            It has no rows when nothing is selected, and until the map has been on screen in a notebook.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when the layer is not `selectable()`, or no layer is.
+
+        Examples:
+            - Nothing is selected until someone does:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame({"depth": [7]}, geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> m = WebMap().points(wells, name="wells").selectable("wells")
+                >>> len(m.selected_features("wells")), list(m.selected_features().columns)
+                (0, ['depth', 'geometry'])
+
+                ```
+
+        See Also:
+            features_within: returns the features inside a shape the viewer drew.
+        """
+        call = "WebMap.selected_features()"
+        chosen = self._selection_layer(layer_id, call, selectable=True)
+        state = getattr(self._widget, "selected", None) or {}
+        numbers = (state.get("selected") or {}).get(chosen, [])
+        shown = self._on_screen.get(chosen)
+        source = str(self.get_layer(chosen).source_id)
+        reference = self._sources[source] if shown is None else shown[0]
+        return _rows_of(
+            reference, self._rows_on_screen(self._on_screen, chosen, numbers)
+        )
+
+    def features_within(self, layer_id: str, *, whole: bool = False) -> Any:
+        """Return the features of a layer that the shapes drawn on the map touch or contain.
+
+        The viewer draws the shapes with the control `measure()` adds. They are compared with the features where the map
+        drew those, so data without a CRS counts as lon/lat, or as what `labels(crs=)` said it is in. Features a filter
+        hides are returned too.
+
+        Args:
+            layer_id: A layer drawn from a table. It does not have to be selectable.
+            whole: `True` returns only the features that lie inside a shape entirely.
+
+        Returns:
+            A pyramids `FeatureCollection` of the rows, in the data's own CRS and order. It has no rows when nothing is
+            drawn.
+
+        Raises:
+            KeyError: when no layer has that id.
+            RuntimeError: when the map has not been on screen yet.
+            ValueError: when the layer is not drawn from a table of features.
+
+        See Also:
+            drawn_features: returns the shapes themselves.
+        """
+        call = "WebMap.features_within()"
+        layer = self.get_layer(layer_id)
+        reference = self._sources.get(str(layer.source_id))
+        table: Any = None if reference is None else reference.open()
+        if not hasattr(table, "geometry"):
+            raise ValueError(
+                f"{call} needs a layer drawn from a table of features; {layer_id!r} is a {layer.kind!r} layer"
+            )
+        host: Any = self  # drawing is another mixin of the same map
+        shapes = host.drawn_features()
+        if not len(shapes):
+            return _rows_of(reference, [])
+        # Compared where the map drew them when it did: a table without a CRS of its own was placed by the layer's.
+        placed = self._renderer.drawn[layer_id].source_spec
+        if not self._holds_rows(layer_id):
+            placed = table
+        moved = shapes if placed.crs is None else shapes.to_crs(placed.crs)
+        area = moved.union_all()
+        inside = placed.within(area) if whole else placed.intersects(area)
+        found = [int(row) for row in inside.to_numpy().nonzero()[0]]
+        return _rows_of(reference, _own_rows(table, placed, found))
+
+    def _selection_layer(
+        self, layer_id: str | None, call: str, *, selectable: bool = False
+    ) -> str:
+        """Resolve the layer a selection is made in.
+
+        Args:
+            layer_id: The caller's choice, or `None` for the topmost.
+            call: The public method, for the messages.
+            selectable: Whether it has to be selectable already.
+
+        Returns:
+            The layer's id.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when no layer will do.
+        """
+
+        def fits(layer: Any) -> bool:
+            """Whether a selection can be made in a layer."""
+            if selectable:
+                return bool(layer.symbology.props.get("selectable"))
+            return self._has_outlines(layer.id) and self._holds_rows(layer.id)
+
+        if layer_id is not None:
+            if selectable and not fits(self.get_layer(layer_id)):
+                raise ValueError(
+                    f"{call}: layer {layer_id!r} is not selectable; call selectable({layer_id!r}) first"
+                )
+            return self.get_layer(layer_id).id
+        able = [layer for layer in self._layer_tree if fits(layer)]
+        held = [layer for layer in able if layer.symbology.props.get("selectable")]
+        if not able:
+            raise ValueError(
+                f"{call} has no layer to select in: "
+                + (
+                    "call selectable() on one first"
+                    if selectable
+                    else "draw points, lines or polygons first"
+                )
+            )
+        return (held or able)[-1].id
+
+    def _selectable_rows(self) -> dict[str, tuple[Any, Any]]:
+        """Return the data of every selectable layer, as it is drawn now.
+
+        Returns:
+            By layer id, the reference to the caller's data and the table the page was given.
+        """
+        return {
+            layer.id: (
+                self._sources[str(layer.source_id)],
+                self._renderer.drawn[layer.id].source_spec,
+            )
+            for layer in self._layer_tree
+            if layer.symbology.props.get("selectable")
+            and layer.id in self._renderer.drawn
+        }
+
+    @staticmethod
+    def _rows_on_screen(
+        on_screen: Mapping[str, tuple[Any, Any]], layer_id: str, numbers: list[int]
+    ) -> list[int]:
+        """Turn the numbers features have on the page into rows of the caller's data.
+
+        The page numbers the features it was given. Those are the rows of the data unless some could not be placed on
+        the map, and then the table's index says which row each one was.
+
+        Args:
+            on_screen: What :meth:`_selectable_rows` returned when the widget was built.
+            layer_id: A selectable layer.
+            numbers: The features' numbers.
+
+        Returns:
+            The rows, counted from 0.
+        """
+        if layer_id not in on_screen:
+            return []
+        reference, table = on_screen[layer_id]
+        return _own_rows(reference.open(), table, numbers)
+
+    def _filterable(self, layer_id: str, column: str, call: str) -> Any:
+        """Return a column of the features the page holds for a layer.
+
+        Args:
+            layer_id: The layer.
+            column: The column.
+            call: The public method, for the messages.
+
+        Returns:
+            The values, as a pandas Series.
+
+        Raises:
+            KeyError: when the layer's data has no such column.
+            ValueError: when the page does not hold the layer's features one by one.
+        """
+        from digitalearth.web.render.renderer import STYLE_ROUTE
+
+        drawn = self._renderer.drawn.get(layer_id)
+        table: Any = None if drawn is None else drawn.source_spec
+        if (
+            drawn is None
+            or drawn.route != STYLE_ROUTE
+            or not hasattr(table, "geometry")
+        ):
+            raise ValueError(
+                f"{call} cannot filter {layer_id!r}: the page does not hold the features of this "
+                f"{self.get_layer(layer_id).kind!r} layer one by one. It does for points, lines, polygons and labels "
+                "drawn from a table; big=False keeps a large one there"
+            )
+        # A page finds a value by a name, so a column that is a number is none it could look up.
+        shape = table.geometry.name
+        held = [n for n in table.columns if isinstance(n, str) and n != shape]
+        if column not in held:
+            raise KeyError(
+                f"{call}: layer {layer_id!r} has no column {column!r}; it has {held}"
+            )
+        return table[column]
+
+    def _describe(self, layer: Any, **props: Any) -> None:
+        """Record something on a layer's description, and draw the figure with it.
+
+        Args:
+            layer: The layer's description.
+            **props: The props to record; `None` takes one off.
+        """
+        described = replace_fields(layer, symbology=layer.symbology.with_props(**props))
+        self._change(self._figure_with(self._layer_tree.replace(described)))
 
     def _has_outlines(self, layer_id: str) -> bool:
         """Whether the browser holds a layer's features whole, in a shape the page can outline.
@@ -309,6 +730,18 @@ class InteractionMixin(_MixinBase):
         # A table is written as GeoJSON; its `type` is its own column of geometry types, not a source's name.
         whole = kind == "geojson" if isinstance(kind, str) else True
         return whole and drawn.layer.type in {"circle", "line", "fill"}
+
+    def _holds_rows(self, layer_id: str) -> bool:
+        """Whether each feature on the page is a row of a table: a cluster is several.
+
+        Args:
+            layer_id: The layer to ask about.
+
+        Returns:
+            `True` for a layer drawn from a table as it is.
+        """
+        drawn = self._renderer.drawn.get(layer_id)
+        return drawn is not None and hasattr(drawn.source_spec, "geometry")
 
     def _raster_layer(self, layer_id: str | None, call: str) -> str:
         """Resolve the layer a value is read from.
@@ -386,3 +819,38 @@ class InteractionMixin(_MixinBase):
             else float(value)
             for raw, value, marker in zip(stored, meant, markers)
         )
+
+
+def _own_rows(own: Any, placed: Any, numbers: list[int]) -> list[int]:
+    """Turn rows of the table a layer was drawn from into rows of the caller's.
+
+    Args:
+        own: The caller's table.
+        placed: The table as it was placed on the map, which lacks the rows that could not be.
+        numbers: Rows of `placed`, counted from 0.
+
+    Returns:
+        The same features' rows in `own`.
+    """
+    if len(own) == len(placed):
+        return [int(number) for number in numbers]
+    return [int(row) for row in own.index.get_indexer(placed.index[list(numbers)])]
+
+
+def _rows_of(reference: Any, rows: list[int]) -> Any:
+    """Return some rows of a layer's data as pyramids' own type.
+
+    Args:
+        reference: The reference to the data.
+        rows: The rows, counted from 0.
+
+    Returns:
+        A `FeatureCollection`.
+    """
+    from pyramids.feature import FeatureCollection
+
+    table = reference.open()
+    picked = table.iloc[rows]
+    return (
+        picked if isinstance(picked, FeatureCollection) else FeatureCollection(picked)
+    )

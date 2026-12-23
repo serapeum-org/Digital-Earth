@@ -28,6 +28,7 @@ const map = {
   on: (event, layer, run) => (bound[run ? event + ":" + layer : event] = run || layer),
   getLayer: (id) => types[id] && { type: types[id], source: id + "-src", minzoom: 3 },
   getPaintProperty: (id, name) => ({ "line-width": 4, "circle-radius": 7 })[name],
+  getFilter: () => undefined,
   getStyle: () => ({ layers: [{ id: "area" }, { id: "river" }, { id: "well" }] }),
   addLayer: (layer, before) => log.push(["layer", layer, before ?? null]),
   addSource: (id, source) => log.push(["source", id, source]),
@@ -51,8 +52,7 @@ def _run(script):
         pytest.skip("node is not installed")
     parts = [
         STAND_IN,
-        htmldoc._asset("de_maplibre.js"),
-        htmldoc._asset("de_behaviors.js"),
+        *(htmldoc._asset(name) for name in htmldoc.RUNTIME_SCRIPTS),
         script,
         "console.log(JSON.stringify(log));",
     ]
@@ -292,6 +292,26 @@ class TestTheScript:
             ["state", 5, True],
             ["state", 5, False],
         ]
+
+    def test_an_outline_is_of_the_features_that_are_shown(self):
+        """A layer that is filtered would otherwise get outlines of features it does not draw."""
+        ((_, drawn, _),) = _run(
+            """map.getFilter = (id) => ["==", ["get", "kept"], id];
+            DE.replay(map, [["highlightLayer", ["well", { color: "red", width: 2 }]]]);"""
+        )
+        assert drawn["filter"] == ["==", ["get", "kept"], "well"]
+
+    def test_a_problem_is_written_on_the_map_once(self):
+        """The latest one, in the same note."""
+        logged = _run(
+            """console.error = () => {};
+            globalThis.document = { createElement: () => ({}) };
+            const notes = [];
+            const box = { querySelector: () => notes[0] ?? null, appendChild: (note) => notes.push(note) };
+            for (const text of ["first", "second"]) DE.showProblem(box, new Error(text));
+            log.push(...notes);"""
+        )
+        assert logged == [{"className": "de-live-problem", "textContent": "second"}]
 
     def test_a_layer_that_cannot_be_outlined_stops_the_call(self):
         """The page says so instead of doing nothing."""

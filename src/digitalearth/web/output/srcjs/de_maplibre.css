@@ -147,3 +147,75 @@
 .de-cursor-position[hidden] {
   display: none;
 }
+
+/* The controls a viewer filters a layer with. */
+.de-filters {
+  min-width: 170px;
+  max-width: 260px;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 6px 10px;
+  font: 12px/1.5 system-ui, sans-serif;
+}
+.de-filter + .de-filter {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #e3e3e3;
+}
+.de-filter-name {
+  font-weight: 600;
+}
+.de-filter input[type="range"] {
+  display: block;
+  width: 100%;
+  margin: 2px 0;
+}
+.de-filter-choice {
+  display: block;
+}
+.de-filter-time {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* maplibre-gl sizes every button in a control group as one of its own icons. */
+.de-filters button.de-filter-play {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+/* The box a viewer drags to select what it touches. */
+.de-select-box {
+  position: absolute;
+  z-index: 2;
+  border: 1px dashed #1a73e8;
+  background: rgba(26, 115, 232, 0.12);
+  pointer-events: none;
+}
+
+/* The layer panel: a row's opacity slider, and the members of a group. */
+.de-layer input[type="range"] {
+  display: block;
+  width: 100%;
+  margin: 0 0 4px;
+}
+.de-layer-group {
+  font-weight: 600;
+}
+.de-layer-members {
+  padding-left: 14px;
+}
+
+/* Maps side by side. */
+.de-panels {
+  display: grid;
+  gap: 8px;
+}
+.de-panel {
+  position: relative;
+  min-width: 0;
+}

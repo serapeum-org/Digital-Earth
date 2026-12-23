@@ -13,31 +13,6 @@
 
   const DE = (global.DE = global.DE || { maps: {}, version: 1 });
 
-  // Keep two maps' cameras identical. A move on either is mirrored onto the other; the `syncing`
-  // guard stops the mirrored jump from firing a second move and looping. This relies on maplibre
-  // emitting `move` *synchronously* inside `jumpTo` (the standard behaviour): the re-entrant mirror
-  // then observes `syncing === true` before the flag is reset in the line below. Were emission ever
-  // deferred, the guard would already be false when the mirrored move arrived and the two maps would
-  // feed back into each other — so this assumption is load-bearing, not incidental.
-  function linkCameras(a, b) {
-    let syncing = false;
-    function mirror(from, to) {
-      if (syncing) return;
-      syncing = true;
-      to.jumpTo({
-        center: from.getCenter(),
-        zoom: from.getZoom(),
-        bearing: from.getBearing(),
-        pitch: from.getPitch(),
-      });
-      syncing = false;
-    }
-    a.on("move", () => mirror(a, b));
-    b.on("move", () => mirror(b, a));
-    // Seed the follower from the leader so the two start aligned even before the first move.
-    mirror(a, b);
-  }
-
   // WB-13 — wipe between `beforeId` and `afterId` (both already built by DE.buildMap). The after
   // map is clipped to the right of the divider; dragging the divider (or the pointer across the
   // container) moves the split. `wrapId` is the positioned wrapper holding both map containers.
@@ -49,67 +24,8 @@
     if (!before || !after || !wrap || !afterEl) {
       throw new Error("de_maplibre: swipe needs two built maps in a wrapper");
     }
-    linkCameras(before, after);
-
-    const divider = document.createElement("div");
-    divider.className = "de-swipe-divider";
-    divider.setAttribute("role", "separator");
-    divider.setAttribute("aria-label", "swipe divider");
-    wrap.appendChild(divider);
-
-    let fraction = 0.5;
-    function place() {
-      const pct = Math.max(0, Math.min(1, fraction)) * 100;
-      // Clip the "after" map so only the portion right of the divider shows; the "before" map
-      // shows through on the left.
-      afterEl.style.clipPath = "inset(0 0 0 " + pct + "%)";
-      afterEl.style.webkitClipPath = "inset(0 0 0 " + pct + "%)";
-      divider.style.left = pct + "%";
-    }
-    place();
-
-    function fractionFromEvent(ev) {
-      const rect = wrap.getBoundingClientRect();
-      const x = (ev.touches ? ev.touches[0].clientX : ev.clientX) - rect.left;
-      return rect.width ? x / rect.width : 0.5;
-    }
-    // The move/up listeners are window-level (dragging continues even when the pointer leaves the
-    // divider), so they are attached only for the duration of a drag and removed on release. A page
-    // may host several swipes; registering them once at setup would leak a handler per swipe, each
-    // firing on every pointer move for the life of the page.
-    function onMove(ev) {
-      fraction = fractionFromEvent(ev);
-      place();
-    }
-    function onUp() {
-      global.removeEventListener("mousemove", onMove);
-      global.removeEventListener("touchmove", onMove);
-      global.removeEventListener("mouseup", onUp);
-      global.removeEventListener("touchend", onUp);
-    }
-    function onDown(ev) {
-      fraction = fractionFromEvent(ev);
-      place();
-      ev.preventDefault();
-      global.addEventListener("mousemove", onMove);
-      global.addEventListener("touchmove", onMove, { passive: false });
-      global.addEventListener("mouseup", onUp);
-      global.addEventListener("touchend", onUp);
-    }
-    divider.addEventListener("mousedown", onDown);
-    divider.addEventListener("touchstart", onDown, { passive: false });
-
-    // Expose the control so a test (or a caller) can read/set the split without a pointer.
-    const handle = {
-      setFraction(f) {
-        fraction = f;
-        place();
-      },
-      getFraction() {
-        return fraction;
-      },
-      divider: divider,
-    };
+    for (const map of [before, after]) DE.calls.linkCamera(map, wrapId, map === before);
+    const handle = DE.wipe(wrap, afterEl);
     (DE.swipes = DE.swipes || {})[wrapId] = handle;
     return handle;
   };

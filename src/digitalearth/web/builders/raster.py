@@ -7,11 +7,11 @@ own — every pixel is inside the HTML.
 
 **A raster too big to inline takes a tiled route instead (#189).** ``tiles=TileRoute("xyz", path)``
 writes a ``{z}/{x}/{y}.png`` pyramid beside the page and points a MapLibre ``raster`` source at it, needing nothing of
-the page; ``TileRoute("cog", path)`` writes one Cloud-Optimized GeoTIFF and addresses it as ``cog://<file>``, which only
-resolves on a page that has registered a ``cog://`` protocol — MapLibre has none built in, and
-``WebMapBase.save`` has no hook to add the script, so that route is for a map embedded in a page somebody
-else writes. Both change what this tier *produces*: the output is a **folder** — the HTML plus the pyramid or
-the COG — rather than one file, which is why neither is the default and why the caller names the destination. Above
+the page; ``TileRoute("cog", path)`` writes one Cloud-Optimized GeoTIFF in Web Mercator and addresses it as
+``cog://<file>``. The page loads a reader for it and fetches the parts it shows, which needs a web server that sends
+parts of a file; a page opened from disk cannot read it. Both change what this tier *produces*: the output is a
+**folder** — the HTML plus the pyramid or the COG — rather than one file, which is why neither is the default and why
+the caller names the destination. Above
 :data:`_LARGE_RASTER_PIXELS` the inline path is **refused** rather than warned about: 4 M pixels is a
 2000x2000 raster, so a national-scale band used to be warned about and then inlined anyway, into a
 multi-hundred-megabyte page.
@@ -63,7 +63,15 @@ from digitalearth.base.spec import (
     Symbology,
 )
 from digitalearth.base.stretch import DEFAULT_COMPOSITE_BANDS, require_three_bands
+from digitalearth.web.builders.cog import (
+    chosen_bands,
+    names_its_colors,
+    opened_file,
+    packing,
+    value_range,
+)
 from digitalearth.web.core.base import _require_layer_api, as_finite
+from digitalearth.web.render.paint import cog_colors
 
 #: Pixel count above which the inline image-source path is refused (name a ``tiles=`` route for big rasters).
 _LARGE_RASTER_PIXELS = 4_000_000
@@ -247,9 +255,8 @@ class TileRoute:
 
     Attributes:
         kind: ``"xyz"`` writes a ``{z}/{x}/{y}.png`` pyramid a MapLibre ``raster`` source reads with no
-            client-side dependency; ``"cog"`` writes one Cloud-Optimized GeoTIFF addressed as ``cog://<file>``,
-            which only a page that has registered a ``cog://`` protocol can read. Case and surrounding spaces
-            are ignored.
+            client-side dependency; ``"cog"`` writes one Cloud-Optimized GeoTIFF in Web Mercator, which the page reads
+            in parts and so needs a web server for. Case and surrounding spaces are ignored.
         path: Where the route writes: the pyramid's root directory for ``"xyz"``, the ``.tif`` to write for
             ``"cog"``. Save the page into the same folder — the layer addresses what sits next to it.
         zooms: ``(lowest, highest)`` zoom levels for the ``"xyz"`` pyramid; ``None`` derives ``(0, native)``,
@@ -906,9 +913,12 @@ def _tiled_reference(
             destination, encode, bounds=bounds, zooms=levels, caller=caller
         )
     else:
-        # A COG is one file, so the directory it goes in has to exist before pyramids writes it.
+        from pyramids.dataset.cog import Tiling
+
+        # A COG is one file, so the directory it goes in has to exist before pyramids writes it. The page places its
+        # tiles and does not reproject, so the file is written on the grid the page draws.
         destination.parent.mkdir(parents=True, exist_ok=True)
-        dataset.cog.to_cog(destination)
+        dataset.cog.to_cog(destination, tiling=Tiling(scheme="GoogleMapsCompatible"))
     return _tile_props(route, destination, bounds=bounds, zooms=levels)
 
 
@@ -973,8 +983,40 @@ def _decimated(dataset: Any, band: int) -> Any:
     )
 
 
+def _scanned(dataset: Any, band: int, *, opaque_only: bool = False) -> Any:
+    """Read one band small, to measure it.
+
+    Args:
+        dataset: A pyramids ``Dataset``.
+        band: The 1-based band.
+        opaque_only: Whether to leave out what the file's band of transparency hides. A file written on a grid of tiles
+            is padded with zeros under one, which are no values of the raster.
+
+    Returns:
+        The values as floats, NaN where there is none.
+    """
+    import numpy as np
+
+    values = np.asarray(_decimated(dataset, band).z.values, dtype=float)
+    hidden = [
+        place + 1
+        for place, color in dataset.bands.band_color.items()
+        if color == "alpha"
+    ]
+    if opaque_only and hidden:
+        seen = np.asarray(_decimated(dataset, hidden[0]).z.values, dtype=float)
+        # At the edge a small copy mixes values with padding, and is partly transparent there.
+        values[seen < np.nanmax(seen)] = np.nan
+    return values
+
+
 def _scan_limits(
-    dataset: Any, band: int, *, vmin: float | None, vmax: float | None
+    dataset: Any,
+    band: int,
+    *,
+    vmin: float | None,
+    vmax: float | None,
+    opaque_only: bool = False,
 ) -> tuple[float, float]:
     """Resolve the colour limits every tile of a pyramid is coloured on.
 
@@ -983,6 +1025,7 @@ def _scan_limits(
         band: The 1-based band.
         vmin: The caller's lower limit, or ``None`` to measure one.
         vmax: The caller's upper limit, or ``None``.
+        opaque_only: As :func:`_scanned` takes it.
 
     Returns:
         The ``(lo, hi)`` pair. A limit the caller named is used as it is; a missing one is measured from a
@@ -994,7 +1037,7 @@ def _scan_limits(
         return float(vmin), float(vmax)
     import numpy as np
 
-    values = np.asarray(_decimated(dataset, band).z.values, dtype=float)
+    values = _scanned(dataset, band, opaque_only=opaque_only)
     return Scale.from_finite(
         values[np.isfinite(values)], vmin=vmin, vmax=vmax
     ).as_limits()
@@ -1070,12 +1113,15 @@ def _tile_stack(
     return np.stack(channels, axis=-1)
 
 
-def _composite_limits(dataset: Any, bands: Sequence[int]) -> Any:
+def _composite_limits(
+    dataset: Any, bands: Sequence[int], *, opaque_only: bool = False
+) -> Any:
     """Measure one set of per-channel stretch bounds for a whole pyramid.
 
     Args:
         dataset: A pyramids ``Dataset``.
         bands: The three 1-based band numbers.
+        opaque_only: As :func:`_scanned` takes it.
 
     Returns:
         One ``(lo, hi)`` pair per channel, from a decimated read of each band — not from the full stack,
@@ -1087,9 +1133,7 @@ def _composite_limits(dataset: Any, bands: Sequence[int]) -> Any:
 
     from digitalearth.base.stretch import channel_limits
 
-    scans = [
-        np.asarray(_decimated(dataset, band).z.values, dtype=float) for band in bands
-    ]
+    scans = [_scanned(dataset, band, opaque_only=opaque_only) for band in bands]
     return channel_limits(np.stack(scans, axis=-1))
 
 
@@ -1354,6 +1398,10 @@ def _tiled_layer(web_map: Any, layer: LayerSpec, props: dict) -> Any:
     }
     reference = str(props["tiles_url"])
     spec[_TILE_ROUTES[str(route)]] = [reference] if route == "xyz" else reference
+    if route == "cog":
+        colors = cog_colors(props)
+        if colors is not None:
+            spec["colors"] = colors
     zooms = props.get("tiles_zooms")
     if zooms is not None:
         spec["minzoom"], spec["maxzoom"] = int(zooms[0]), int(zooms[1])
@@ -1432,6 +1480,100 @@ def draw_image_overlay(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
 
     props = required_props(layer, "url", "coordinates")
     return _image_layer(web_map, layer, str(props["url"]), props["coordinates"])
+
+
+def _class_names(classes: BandClasses | None) -> dict[str, Any]:
+    """Return the prop that names a classified band's classes in its key.
+
+    Args:
+        classes: The band's classes, or `None`.
+
+    Returns:
+        The prop; empty when the classes have no names.
+    """
+    from digitalearth.web.decoration.decoration import CLASS_NAMES
+
+    named = classes is not None and classes.labels
+    return {CLASS_NAMES: named} if named else {}
+
+
+def _cog_picture(
+    dataset: Any,
+    bands: tuple[int, ...],
+    span: tuple[float, float] | None,
+    as_stored: bool,
+) -> dict[str, Any]:
+    """Work out how three bands of a file the page reads are mixed.
+
+    Args:
+        dataset: The opened file.
+        bands: The 1-based bands to read as red, green and blue.
+        span: The values each band's colours span, or `None` to measure every band.
+        as_stored: Whether the page draws the file as it describes itself.
+
+    Returns:
+        The props the page paints them by.
+    """
+    style: dict[str, Any] = {
+        "via": "rgb_composite",
+        "mask_nodata": True,
+        "bands": bands,
+        "limits": None,
+    }
+    if as_stored:
+        return {**style, "as_stored": True}
+    spans = [span] * 3 if span else _composite_limits(dataset, bands, opaque_only=True)
+    return {**style, "limits": _recorded_limits(spans), **packing(dataset, bands)}
+
+
+def draw_video_overlay(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Build a MapLibre ``video`` source + raster layer for a georeferenced video.
+
+    Args:
+        web_map: The map, told the corners so it can frame itself on them.
+        _data: Unused — the video is named by address, not read from a figure source.
+        layer: The layer's description, carrying the video's `urls` and its four `coordinates`.
+
+    Returns:
+        A :class:`~digitalearth.web.render.renderer.DrawnLayer`.
+    """
+    from digitalearth.web.render.renderer import required_props
+
+    props = required_props(layer, "urls", "coordinates")
+    corners = [[float(value) for value in corner] for corner in props["coordinates"]]
+    lons, lats = zip(*corners)
+    web_map._note_lonlat_bounds((min(lons), min(lats), max(lons), max(lats)))
+    return _raster_layer(
+        layer, {"type": "video", "urls": list(props["urls"]), "coordinates": corners}
+    )
+
+
+def _four_corners(corners: Any, call: str) -> list[list[float]]:
+    """Check the four corners a picture is placed by.
+
+    Args:
+        corners: The caller's `corners=`.
+        call: The public method, for the message.
+
+    Returns:
+        The corners as `[lon, lat]` pairs.
+
+    Raises:
+        ValueError: when they are not four pairs of numbers.
+    """
+    try:
+        pairs = [[float(value) for value in corner] for corner in corners]
+    except (TypeError, ValueError):
+        pairs = []
+    whole = all(
+        len(corner) == 2 and all(map(math.isfinite, corner)) for corner in pairs
+    )
+    if len(pairs) != 4 or not whole:
+        raise ValueError(
+            f"{call}(corners=...) takes four [lon, lat] corners clockwise from the north-west; "
+            f"got {corners!r}"
+        )
+    return pairs
 
 
 def draw_field(web_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -1790,14 +1932,18 @@ class RasterMixin(_MixinBase):
             opacity: Raster layer opacity in ``[0, 1]``.
             vmin: Lower colour limit; ``None`` uses the band's finite minimum.
             vmax: Upper colour limit; ``None`` uses the band's finite maximum.
-            scheme: Colour the band class by class rather than along a ramp. A named graduated scheme
+            scheme: Colour the band class by class rather than along a ramp. The name of a land-cover map
+                (``"worldcover"``, ``"nlcd"``, ``"corine"``, ``"igbp"``, ``"dynamic_world"``) draws its codes in the
+                colours it is published in, unless `cmap` names others, and its key names them. A code the map does
+                not have is grey, and keeps its number. A named graduated scheme
                 (``"quantiles"``, ``"equal_interval"``, ``"fisher_jenks"``, …) or an explicit list of edges cuts
                 classes coloured from ``cmap``; ``"categorical"`` gives each integer code a class of its own,
                 coloured from the shared categorical palette (``cmap`` picks another). The classes are cut by
                 :mod:`digitalearth.base.raster_classes`, the classifier the static and interactive tiers use,
                 so one band is classed — and coloured — alike on all three; they are recorded in the layer's
                 colour encoding, and :meth:`~digitalearth.web.legends.legend.LegendMixin.legend` keys them
-                one swatch per class. ``limits``/``vmin``/``vmax`` do not apply to a classified band. ``None``
+                one swatch per class. Of the classified bands, only one cut by a named graduated scheme reads
+                `limits`/`vmin`/`vmax`. `None`
                 (default) draws the continuous ramp. Not taken by a ``tiles`` route.
             k: How many classes a named graduated scheme cuts; ``None`` takes 5. Ignored without ``scheme``.
             name: What a layer switcher calls this layer; ``None`` uses its generated id.
@@ -1811,12 +1957,10 @@ class RasterMixin(_MixinBase):
                 argument. ``TileRoute("xyz", path)`` writes a ``{z}/{x}/{y}.png`` pyramid under ``path`` and
                 points a MapLibre ``raster`` source at it, with **no client-side dependency** — it is the
                 route that works as written. ``"cog"``
-                writes one Cloud-Optimized GeoTIFF there instead and addresses it as ``cog://<file>``: fewer,
-                larger files, read by range request, but MapLibre has no built-in reader for one, so the page
-                showing it must register a ``cog://`` protocol itself. This tier cannot put that script in a
-                page it writes — :meth:`~digitalearth.web.core.base.WebMapBase.save` has no hook for one — so take
-                the COG route when you control the page the map is embedded in, and ``"xyz"`` when
-                :meth:`~digitalearth.web.core.base.WebMapBase.save` is the whole pipeline. **Either route makes
+                writes one Cloud-Optimized GeoTIFF there instead, in Web Mercator: one file instead of many, read
+                by range request with a reader the page loads. It draws only when the page comes from a web server
+                that sends parts of a file. A page opened by double-clicking cannot read it, and neither can one
+                from ``python -m http.server``; take ``"xyz"`` for those. **Either route makes
                 the output a folder** — the HTML plus the pyramid or the COG — rather than a single file, and
                 the page addresses what sits beside it, so save it into the same directory. The route's
                 ``zooms`` default to ``(0, native)``, where *native* is the zoom at which a tile pixel is about
@@ -2009,6 +2153,7 @@ class RasterMixin(_MixinBase):
                     ),
                     "k": k,
                     **ask.record,
+                    **_class_names(classes),
                 },
             ),
         ):
@@ -2097,6 +2242,7 @@ class RasterMixin(_MixinBase):
             "opacity": float(opacity),
             "band": band,
             **asked_record(asked),
+            **(packing(dataset, [band]) if route == "cog" else {}),
         }
         props.update(
             _tiled_reference(
@@ -2135,6 +2281,134 @@ class RasterMixin(_MixinBase):
         ):
             self._last_layer_id = layer_id
         return self
+
+    def cog(
+        self,
+        url: str,
+        *,
+        bands: int | Sequence[int] | None = None,
+        rescale: tuple[float, float] | None = None,
+        cmap: str | None = None,
+        units: str | None = None,
+        opacity: Maybe[float] = UNSET,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Draw a Cloud Optimized GeoTIFF from its address, without copying it.
+
+        The page fetches only the parts it shows, in a notebook and on a saved page. The server has to send parts of a
+        file (HTTP range requests) and to let other sites read it (CORS); most object stores do once told to. When it
+        does not, the map says so in its corner.
+
+        Args:
+            url: The file's `http(s)` address. It has to be in Web Mercator (EPSG:3857).
+            bands: The 1-based band to colour, or three for red, green and blue. `None` draws a file of three or
+                four byte bands as a picture, and otherwise colours band 1.
+            rescale: The two values the colours span, for every band, in what the numbers stand for and not as a packed
+                file stores them. `None` measures them from a small overview, except that a picture drawn with
+                `bands=None` keeps its colours as they are.
+            cmap: The colormap for a single band; `None` takes the one the band's name suggests.
+            units: The band's units, for `colorbar()`.
+            opacity: Layer opacity from 0 to 1.
+            name: The layer's id, and what a layer switcher calls it. `None` numbers it.
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            RuntimeError: when the file cannot be opened at that address. It is opened here to read its bands.
+            ValueError: when `url` is not an `http(s)` address, when the file is not in Web Mercator, when `bands` names
+                a band it does not have or is neither one nor three, when `rescale` is not two finite numbers with the
+                lower first, when `opacity` is not a finite number, or when `cmap` is given for three bands.
+
+        Examples:
+            - A local file has a route of its own:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap().cog("dem.tif")
+                Traceback (most recent call last):
+                    ...
+                ValueError: WebMap.cog() needs an http(s) address; got 'dem.tif'. For a file of your own, use field() \
+with tiles=TileRoute("cog", path)
+
+                ```
+
+        See Also:
+            field: draws a raster you can open, inline or as tiles.
+            tiles: draws the tiles of a server that has already coloured them.
+        """
+        call = "WebMap.cog()"
+        ask = Ask()
+        alpha = as_finite(ask("opacity", opacity, RASTER_OPACITY), "opacity", call)
+        limits = None if rescale is None else value_range(rescale, call)
+        _require_layer_api()
+        dataset = opened_file(str(url), call=call)
+        chosen = chosen_bands(dataset, bands, call=call)
+        if len(chosen) == 3 and cmap is not None:
+            raise ValueError(
+                f"{call} takes a cmap for a single band; three bands are red, green and blue"
+            )
+        props: dict[str, Any] = {
+            "opacity": alpha,
+            **ask.record,
+            "tiles": "cog",
+            "tiles_url": f"cog://{url}",
+            "tiles_bounds": tuple(
+                float(value) for value in _lonlat_bounds(dataset).as_bbox()
+            ),
+            "tiles_size": 256,
+            "tiles_zooms": None,
+        }
+        if len(chosen) == 1:
+            style, encodings = self._cog_band(dataset, chosen[0], limits, cmap, units)
+        else:
+            # Bytes nobody chose are colours already, so they are not stretched.
+            span = limits or ((0.0, 255.0) if bands is None else None)
+            as_stored = bands is None and limits is None and names_its_colors(dataset)
+            style, encodings = _cog_picture(dataset, chosen, span, as_stored), {}
+        props.update(style)
+        kind = "raster" if len(chosen) == 1 else "rgb"
+        layer_id = self._layer_id(kind, name)
+        if self._index_layer(
+            layer_id,
+            name,
+            kind=kind,
+            visible=visible,
+            symbology=Symbology(encodings=encodings, props=props),
+        ):
+            self._last_layer_id = layer_id
+        return self
+
+    def _cog_band(
+        self,
+        dataset: Any,
+        band: int,
+        limits: tuple[float, float] | None,
+        cmap: str | None,
+        units: str | None,
+    ) -> tuple[dict[str, Any], dict]:
+        """Work out how one band of a file the page reads is coloured, and what its key says.
+
+        Args:
+            dataset: The opened file.
+            band: The 1-based band.
+            limits: The caller's `rescale=`, or `None` to measure the band.
+            cmap: The caller's colormap, or `None`.
+            units: The caller's units, or `None`.
+
+        Returns:
+            The props the page paints it by, and the layer's colour encoding.
+        """
+        styling = _styling_source(dataset, band)
+        low, high = limits or _scan_limits(
+            dataset, band, vmin=None, vmax=None, opaque_only=True
+        )
+        ramp = self._auto_cmap(styling, cmap)
+        self.last_units = self._auto_units(styling, units)
+        encodings = self._band_colour(dataset, band=band, cmap=ramp, limits=(low, high))
+        style = {"cmap": ramp, "vmin": low, "vmax": high, "band": band}
+        return {**style, **packing(dataset, [band])}, encodings
 
     def hillshade(
         self,
@@ -2235,13 +2509,7 @@ class RasterMixin(_MixinBase):
                 ```
         """
         _require_layer_api()
-        pairs = list(corners)
-        if len(pairs) != 4 or any(len(list(corner)) != 2 for corner in pairs):
-            raise ValueError(
-                "image_overlay(corners=...) takes four [lon, lat] corners clockwise from the north-west; "
-                f"got {corners!r}"
-            )
-        box = [[float(corner[0]), float(corner[1])] for corner in pairs]
+        box = _four_corners(corners, "image_overlay")
         layer_id = self._layer_id("image-overlay", name)
         self._index_layer(
             layer_id,
@@ -2253,6 +2521,73 @@ class RasterMixin(_MixinBase):
                     "url": str(url),
                     "coordinates": box,
                     "opacity": as_finite(opacity, "opacity", "WebMap.image_overlay()"),
+                }
+            ),
+        )
+        return self
+
+    def video_overlay(
+        self,
+        urls: str | Sequence[str],
+        corners: Any,
+        *,
+        opacity: float = 1.0,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Play a video on four lon/lat corners, over and over and without sound.
+
+        For a radar loop or a model run that is already a video, such as one saved from the animation the static tier's
+        `animate()` returns. The page fetches it, so a saved page needs it at the same address.
+
+        Args:
+            urls: The video's address, or the same video in several formats. The browser plays the first it can: MP4
+                is safe everywhere.
+            corners: Four `[lon, lat]` pairs, clockwise from the north-west, as `image_overlay` takes them.
+            opacity: Layer opacity from 0 to 1.
+            name: The layer's id; `None` numbers it.
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            ValueError: when `corners` is not four `[lon, lat]` pairs, when no address is given, or when `opacity` is
+                not a finite number.
+
+        Examples:
+            - One loop, in two formats:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> corners = [[0, 1], [1, 1], [1, 0], [0, 0]]
+                >>> m = WebMap().video_overlay(["radar.mp4", "radar.webm"], corners, name="radar")
+                >>> m.get_layer("radar").symbology.props["urls"]
+                ('radar.mp4', 'radar.webm')
+
+                ```
+
+        See Also:
+            image_overlay: the same for a picture.
+            timeslider: steps through rasters the viewer can stop at.
+        """
+        _require_layer_api()
+        addresses = [urls] if isinstance(urls, str) else [str(url) for url in urls]
+        if not addresses or not all(addresses):
+            raise ValueError(
+                f"video_overlay(urls=...) needs the address of a video; got {urls!r}"
+            )
+        box = _four_corners(corners, "video_overlay")
+        layer_id = self._layer_id("video-overlay", name)
+        self._index_layer(
+            layer_id,
+            name,
+            kind="video_overlay",
+            visible=visible,
+            symbology=Symbology(
+                props={
+                    "urls": addresses,
+                    "coordinates": box,
+                    "opacity": as_finite(opacity, "opacity", "WebMap.video_overlay()"),
                 }
             ),
         )
@@ -2610,6 +2945,7 @@ class RasterMixin(_MixinBase):
             "opacity": float(opacity),
             "mask_nodata": bool(mask_nodata),
             **asked_record(asked),
+            **(packing(opened, channels) if route == "cog" else {}),
         }
         props.update(
             _tiled_reference(

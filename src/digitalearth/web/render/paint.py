@@ -1,4 +1,4 @@
-"""Compile a numeric channel into the MapLibre expression that draws it.
+"""Compile what a layer describes into what the page draws it with.
 
 `Encoding` says what drives a channel in terms every tier shares: a field, a scale and the range it is stretched into.
 MapLibre draws from its own expression language, evaluated in the browser for each feature. This is the translation for
@@ -6,7 +6,7 @@ the channels that are magnitudes — size and width. Colour has its own, in
 :class:`~digitalearth.web.builders.vector.VectorMixin`, because a colour has to be sampled from a colormap first.
 """
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -14,11 +14,16 @@ import numpy as np
 from digitalearth.base.spec import Encoding, LayerSpec, Scale
 
 __all__ = [
+    "bivariate_expression",
+    "cog_colors",
     "columns_read",
     "numeric_encoding",
     "numeric_expression",
     "require_numbers",
 ]
+
+#: The recipe whose three bands are read as hue, saturation and value.
+_HSV = "hsv_composite"
 
 #: The values a deck.gl builder records that name a column of its rows.
 _ROW_COLUMNS = ("column", "height", "ids", "timestamps", "weight", "z_column")
@@ -31,9 +36,9 @@ def columns_read(layer: LayerSpec) -> list[str]:
         layer: The layer's description.
 
     Returns:
-        Each name once: those that drive an encoding, those a paint, layout, cluster or filter expression gets, and
-        those the rows of a deck.gl layer are built from. An expression may also get a property that is only sometimes
-        there. A `field` names its band.
+        Each name once: those that drive an encoding, those a paint, layout, cluster or filter expression gets, those
+        the rows of a deck.gl layer are built from, and those a viewer filters it by. An expression may also get a
+        property that is only sometimes there. A `field` names its band.
 
     Examples:
         - A label names its column in the text expression, and nowhere else:
@@ -54,6 +59,7 @@ def columns_read(layer: LayerSpec) -> list[str]:
     made = props.get("cluster_properties") or {}
     named = [encoding.field for encoding in layer.symbology.encodings.values()]
     named += [props.get(key) for key in _ROW_COLUMNS]
+    named += [held["column"] for held in props.get("viewer_filters") or ()]
     expressions = (
         props.get("paint"),
         props.get("layout"),
@@ -106,6 +112,7 @@ def require_numbers(layer: LayerSpec, table: Any, *, caller: str) -> None:
         return
     ramps = [*_gotten(props.get("cluster_properties"))]
     ramps += _gotten((props.get("paint") or {}).get("heatmap-weight"))
+    ramps += (props.get("bivariate") or {}).get("columns", ())
     for channel, encoding in layer.symbology.encodings.items():
         name, scale = encoding.field, encoding.scale
         if name not in columns or scale is None or scale.is_categorical:
@@ -226,3 +233,113 @@ def numeric_expression(encoding: Encoding, *, missing: float) -> Any:
         small, large = encoding.output_range
         body = ["interpolate", ["linear"], value, lowest, small, highest, large]
     return ["case", ["==", ["typeof", value], "number"], body, missing]
+
+
+def bivariate_expression(
+    columns: tuple[str, str],
+    edges: tuple[Any, Any],
+    matrix: Any,
+    missing: str,
+) -> list[Any]:
+    """Compile two classified columns into the MapLibre expression that picks a colour from a square of them.
+
+    Args:
+        columns: The two columns.
+        edges: The class edges of each.
+        matrix: The colours, by the first column's class and then the second's.
+        missing: The colour of a feature without a number in one of the columns.
+
+    Returns:
+        The expression. A value on an edge belongs to the class above it, and one outside all classes to the nearest,
+        as :func:`~digitalearth.base.raster_classes.class_index` puts them.
+
+    Examples:
+        - Two classes a side:
+            ```python
+            >>> from digitalearth.web.render.paint import bivariate_expression
+            >>> square = (("#00f", "#0f0"), ("#f00", "#fff"))
+            >>> steps = bivariate_expression(("a", "b"), ((0, 1, 2), (0, 5, 9)), square, "#ccc")[2]
+            >>> steps[2], steps[3], steps[4]
+            (['step', ['get', 'b'], '#00f', 5.0, '#0f0'], 1.0, ['step', ['get', 'b'], '#f00', 5.0, '#fff'])
+
+            ```
+    """
+    first, second = columns
+
+    def steps(column: str, inner: Sequence[Any], cut: Any) -> Any:
+        """Pick one of `inner` by the class of a column's value."""
+        rest = [
+            part
+            for edge, value in zip(cut[1:-1], inner[1:])
+            for part in (float(edge), value)
+        ]
+        # A column of mostly one value has one class, and MapLibre refuses steps without an edge between them.
+        return ["step", ["get", column], inner[0], *rest] if rest else inner[0]
+
+    rows = [steps(second, list(row), edges[1]) for row in matrix]
+    numbers = [["==", ["typeof", ["get", column]], "number"] for column in columns]
+    return ["case", ["all", *numbers], steps(first, rows, edges[0]), missing]
+
+
+def cog_colors(props: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Work out how the page paints the values of a raster file it reads by itself.
+
+    Args:
+        props: A raster layer's recorded props: a colormap and its limits for one band, or a composite's bands and the
+            limits of each, and how the file stores its numbers.
+
+    Returns:
+        The `bands` to read, the `ranges` they span, and either a `table` of colours or the `recipe` that mixes three
+        bands. The table's first and last entries are for values below and above the range. With them go `unpack` and
+        `opaque_bits`, when :func:`~digitalearth.web.builders.cog.packing` recorded them. `None` when the file is
+        painted as it describes itself.
+
+    Examples:
+        - The ends of the range take the ends of the colormap:
+            ```python
+            >>> from digitalearth.web.render.paint import cog_colors
+            >>> colors = cog_colors({"cmap": "gray", "vmin": 0, "vmax": 10, "band": 1})
+            >>> colors["bands"], colors["ranges"], len(colors["table"])
+            ([1], [[0.0, 10.0]], 258)
+            >>> colors["table"][1], colors["table"][-2]
+            ([0, 0, 0, 255], [255, 255, 255, 255])
+
+            ```
+        - Three bands are mixed in the page:
+            ```python
+            >>> from digitalearth.web.render.paint import cog_colors
+            >>> cog_colors({"via": "rgb_composite", "bands": (3, 2, 1), "limits": ((0, 1), (0, 1), (0, 1))})["recipe"]
+            'rgb'
+
+            ```
+    """
+    if props.get("as_stored"):
+        return None
+    packed = props.get("unpack")
+    stored: dict[str, Any] = {}
+    if packed is not None:
+        stored["unpack"] = [list(pair) for pair in packed]
+    if props.get("opaque_bits") is not None:
+        stored["opaque_bits"] = int(props["opaque_bits"])
+    if props.get("via") is not None:
+        # A band with nothing to measure has no value to stretch either; the page draws those cells transparent.
+        spans = [
+            [0.0, 1.0] if None in pair else [float(value) for value in pair]
+            for pair in props["limits"]
+        ]
+        return {
+            "bands": [int(band) for band in props["bands"]],
+            "ranges": spans,
+            "recipe": "hsv" if props["via"] == _HSV else "rgb",
+            **stored,
+        }
+    from digitalearth.base.symbology import as_colormap
+
+    ramp = as_colormap(props["cmap"])
+    entries = [-1, *range(ramp.N), ramp.N]
+    return {
+        "bands": [int(props.get("band", 1))],
+        "ranges": [[float(props["vmin"]), float(props["vmax"])]],
+        "table": np.asarray(ramp(np.array(entries), bytes=True)).tolist(),
+        **stored,
+    }

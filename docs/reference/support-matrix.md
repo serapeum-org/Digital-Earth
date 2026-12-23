@@ -43,6 +43,7 @@ only what their extra adds:
 | --- | --- | --- | --- | --- |
 | `basemap` | ✓ | ✓ | ✓ | ✓ |
 | `bivariate` | — | — | — | ✓ |
+| `bivariate_choropleth` | — | ✓ | — | — |
 | `blocks` | — | — | — | ✓ |
 | `borders` | ✓ | — | ✓ | — |
 | `buildings` | — | ✓ | — | ✓ |
@@ -85,7 +86,7 @@ only what their extra adds:
 | `lines` | ✓ | ✓ | ✓ | ✓ |
 | `mesh` | ✓ | ✓ | ✓ | ✓ |
 | `model` | — | ✓ | — | — |
-| `nightshade` | ✓ | — | ✓ | — |
+| `nightshade` | ✓ | ✓ | ✓ | — |
 | `ocean` | ✓ | — | ✓ | — |
 | `point_cloud` | — | ✓ | — | ✓ |
 | `points` | ✓ | ✓ | ✓ | ✓ |
@@ -110,6 +111,7 @@ only what their extra adds:
 | `unstructured` | ✓ | — | ✓ | — |
 | `vector_tiles` | — | ✓ | — | — |
 | `vectors` | ✓ | — | ✓ | ✓ |
+| `video_overlay` | — | ✓ | — | — |
 | `volume` | — | — | — | ✓ |
 
 ## Encoding channels
@@ -174,6 +176,7 @@ only what their extra adds:
 | `navigation` | — | ✓ | — | — |
 | `north_arrow` | ✓ | — | — | ✓ |
 | `order_independent_transparency` | — | — | — | ✓ |
+| `panel` | — | ✓ | — | — |
 | `raster_renderer` | ✓ | — | ✓ | — |
 | `scale_bar` | ✓ | ✓ | ✓ | ✓ |
 | `scene_bundle` | — | — | — | ✓ |

@@ -5,18 +5,42 @@ animation, a highlight under the cursor — needs the tier's own runtime, becaus
 script beside it. Which of the two a map needs used to be decided in three places; it is decided here.
 """
 
+import html
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 __all__ = ["OWN_CALLS", "PageWriter"]
 
-#: The calls only the tier's own runtime answers, each a behaviour in `de_behaviors.js`. py-maplibregl's page stops at
-#: a call it does not know, so a map that records one of these is drawn by ours.
-OWN_CALLS = frozenset({"addCursorPosition", "highlightLayer"})
+#: The calls only the tier's own runtime answers, each a handler in one of its `RUNTIME_SCRIPTS`. py-maplibregl's page
+#: stops at a call it does not know, so a map that records one of these is drawn by ours.
+OWN_CALLS = frozenset(
+    {
+        "addCursorPosition",
+        "addFilterControl",
+        "addLayerPanel",
+        "highlightLayer",
+        "linkCamera",
+        "selectLayer",
+        "swipeOver",
+    }
+)
 
 #: The height a page gives its map when nobody asks for one, in CSS pixels.
 _PAGE_HEIGHT = 600
+
+
+def _reads_a_cog(source: Mapping[str, Any]) -> bool:
+    """Whether a recorded source is a raster file the page reads by itself.
+
+    Args:
+        source: The source, as `addSource` was given it.
+
+    Returns:
+        `True` for a `cog://` address.
+    """
+    return str(source.get("url") or "").startswith("cog://")
 
 
 @dataclass(frozen=True)
@@ -36,10 +60,12 @@ class PageWriter:
         """Whether the page is drawn by the tier's own script.
 
         Returns:
-            `True` when the map does something py-maplibregl's page cannot host.
+            `True` when the map does something py-maplibregl's page cannot host, or reads a file that page has no
+            reader for.
         """
         return self.animation is not None or any(
-            call[0] in OWN_CALLS for call in self.widget.to_dict()["calls"]
+            name in OWN_CALLS or (name == "addSource" and _reads_a_cog(args[1]))
+            for name, args in self.widget.to_dict()["calls"]
         )
 
     def html(
@@ -77,9 +103,26 @@ class PageWriter:
             ).render(title=title)
         if height is not None:
             kwargs["style"] = f"height:{height}px;"
-        document: str = self.widget.to_html(title=title, **kwargs)
+        document = self._their_page(title=title, **kwargs)
         if container_id is None:
             return document
         from digitalearth.web.core.base import _with_unique_container
 
         return _with_unique_container(document, container_id)
+
+    def _their_page(self, *, title: str, **kwargs: Any) -> str:
+        """Return the document py-maplibregl writes, with no value of the map's able to end its script.
+
+        That library writes the map's state into a script as it is. A value holding `</script>` — an attribute of the
+        caller's data, or the HTML of a panel — ended the script there, and what followed it was read as markup and run.
+
+        Args:
+            title: The document's title.
+            **kwargs: Options of py-maplibregl's page.
+
+        Returns:
+            The document. One whose values hold no `<` is exactly what the library writes.
+        """
+        page: str = self.widget.to_html(title=html.escape(title, quote=False), **kwargs)
+        state = json.dumps(self.widget.to_dict())
+        return page.replace(state, state.replace("<", "\\u003c"))

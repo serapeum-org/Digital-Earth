@@ -1,0 +1,129 @@
+# landcover.yml — the classes of widely used land-cover maps: code, name and colour.
+#
+# The codes, names and colours are the providers' own, as the Earth Engine catalogue lists them for the dataset named in
+# `dataset`. A name that the catalogue explains at length is cut to its first words. Add a map here, not in code:
+#   title   : what the map is called.
+#   dataset : where its table was read.
+#   classes : code: [name, colour].
+
+worldcover:
+  title: "ESA WorldCover"
+  dataset: ESA/WorldCover/v200
+  classes:
+    10: ["Tree cover", "#006400"]
+    20: ["Shrubland", "#ffbb22"]
+    30: ["Grassland", "#ffff4c"]
+    40: ["Cropland", "#f096ff"]
+    50: ["Built-up", "#fa0000"]
+    60: ["Bare / sparse vegetation", "#b4b4b4"]
+    70: ["Snow and ice", "#f0f0f0"]
+    80: ["Permanent water bodies", "#0064c8"]
+    90: ["Herbaceous wetland", "#0096a0"]
+    95: ["Mangroves", "#00cf75"]
+    100: ["Moss and lichen", "#fae6a0"]
+
+nlcd:
+  title: "USGS National Land Cover Database"
+  dataset: USGS/NLCD_RELEASES/2021_REL/NLCD
+  classes:
+    11: ["Open water", "#466b9f"]
+    12: ["Perennial ice/snow", "#d1def8"]
+    21: ["Developed, open space", "#dec5c5"]
+    22: ["Developed, low intensity", "#d99282"]
+    23: ["Developed, medium intensity", "#eb0000"]
+    24: ["Developed high intensity", "#ab0000"]
+    31: ["Barren land (rock/sand/clay)", "#b3ac9f"]
+    41: ["Deciduous forest", "#68ab5f"]
+    42: ["Evergreen forest", "#1c5f2c"]
+    43: ["Mixed forest", "#b5c58f"]
+    52: ["Shrub/scrub", "#ccb879"]
+    71: ["Grassland/herbaceous", "#dfdfc2"]
+    81: ["Pasture/hay", "#dcd939"]
+    82: ["Cultivated crops", "#ab6c28"]
+    90: ["Woody wetlands", "#b8d9eb"]
+    95: ["Emergent herbaceous wetlands", "#6c9fb8"]
+
+corine:
+  title: "Copernicus CORINE Land Cover"
+  dataset: COPERNICUS/CORINE/V20/100m
+  classes:
+    111: ["Continuous urban fabric", "#e6004d"]
+    112: ["Discontinuous urban fabric", "#ff0000"]
+    121: ["Industrial or commercial units", "#cc4df2"]
+    122: ["Road and rail networks and associated land", "#cc0000"]
+    123: ["Port areas", "#e6cccc"]
+    124: ["Airports", "#e6cce6"]
+    131: ["Mineral extraction sites", "#a600cc"]
+    132: ["Dump sites", "#a64dcc"]
+    133: ["Construction sites", "#ff4dff"]
+    141: ["Green urban areas", "#ffa6ff"]
+    142: ["Sport and leisure facilities", "#ffe6ff"]
+    211: ["Non-irrigated arable land", "#ffffa8"]
+    212: ["Permanently irrigated land", "#ffff00"]
+    213: ["Rice fields", "#e6e600"]
+    221: ["Vineyards", "#e68000"]
+    222: ["Fruit trees and berry plantations", "#f2a64d"]
+    223: ["Olive groves", "#e6a600"]
+    231: ["Pastures", "#e6e64d"]
+    241: ["Annual crops associated with permanent crops", "#ffe6a6"]
+    242: ["Complex cultivation patterns", "#ffe64d"]
+    243: ["Land principally occupied by agriculture, with significant areas of natural vegetation", "#e6cc4d"]
+    244: ["Agro-forestry areas", "#f2cca6"]
+    311: ["Broad-leaved forest", "#80ff00"]
+    312: ["Coniferous forest", "#00a600"]
+    313: ["Mixed forest", "#4dff00"]
+    321: ["Natural grasslands", "#ccf24d"]
+    322: ["Moors and heathland", "#a6ff80"]
+    323: ["Sclerophyllous vegetation", "#a6e64d"]
+    324: ["Transitional woodland-shrub", "#a6f200"]
+    331: ["Beaches, dunes, sands", "#e6e6e6"]
+    332: ["Bare rocks", "#cccccc"]
+    333: ["Sparsely vegetated areas", "#ccffcc"]
+    334: ["Burnt areas", "#000000"]
+    335: ["Glaciers and perpetual snow", "#a6e6cc"]
+    411: ["Inland marshes", "#a6a6ff"]
+    412: ["Peat bogs", "#4d4dff"]
+    421: ["Salt marshes", "#ccccff"]
+    422: ["Salines", "#e6e6ff"]
+    423: ["Intertidal flats", "#a6a6e6"]
+    511: ["Water courses", "#00ccf2"]
+    512: ["Water bodies", "#80f2e6"]
+    521: ["Coastal lagoons", "#00ffa6"]
+    522: ["Estuaries", "#a6ffe6"]
+    523: ["Sea and ocean", "#e6f2ff"]
+
+igbp:
+  title: "MODIS land cover, IGBP classes (MCD12Q1 LC_Type1)"
+  dataset: MODIS/061/MCD12Q1
+  classes:
+    1: ["Evergreen Needleleaf Forests", "#05450a"]
+    2: ["Evergreen Broadleaf Forests", "#086a10"]
+    3: ["Deciduous Needleleaf Forests", "#54a708"]
+    4: ["Deciduous Broadleaf Forests", "#78d203"]
+    5: ["Mixed Forests", "#009900"]
+    6: ["Closed Shrublands", "#c6b044"]
+    7: ["Open Shrublands", "#dcd159"]
+    8: ["Woody Savannas", "#dade48"]
+    9: ["Savannas", "#fbff13"]
+    10: ["Grasslands", "#b6ff05"]
+    11: ["Permanent Wetlands", "#27ff87"]
+    12: ["Croplands", "#c24f44"]
+    13: ["Urban and Built-up Lands", "#a5a5a5"]
+    14: ["Cropland/Natural Vegetation Mosaics", "#ff6d4c"]
+    15: ["Permanent Snow and Ice", "#69fff8"]
+    16: ["Barren", "#f9ffa4"]
+    17: ["Water Bodies", "#1c0dff"]
+
+dynamic_world:
+  title: "Dynamic World"
+  dataset: GOOGLE/DYNAMICWORLD/V1
+  classes:
+    0: ["Water", "#419bdf"]
+    1: ["Trees", "#397d49"]
+    2: ["Grass", "#88b053"]
+    3: ["Flooded vegetation", "#7a87c6"]
+    4: ["Crops", "#e49635"]
+    5: ["Shrub and scrub", "#dfc35a"]
+    6: ["Built", "#c4281b"]
+    7: ["Bare", "#a59b8f"]
+    8: ["Snow and ice", "#b39fe1"]

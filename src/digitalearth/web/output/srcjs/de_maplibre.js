@@ -559,6 +559,17 @@
     return map;
   };
 
+  // Say on the map itself that something could not be drawn. A browser console is where a reader never looks.
+  DE.showProblem = function (box, error) {
+    console.error(error);
+    let note = box.querySelector(".de-live-problem");
+    if (!note) {
+      note = Object.assign(document.createElement("div"), { className: "de-live-problem" });
+      box.appendChild(note);
+    }
+    note.textContent = error.message;
+  };
+
   DE.calls = CALLS;
   DE.replay = replay;
   DE.renderTemplate = renderTemplate;

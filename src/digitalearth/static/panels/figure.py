@@ -33,7 +33,7 @@ from digitalearth.base.clim import frozen_scale, measure_clim
 from digitalearth.base.crs import OffLimbError
 from digitalearth.base.raster_classes import (
     asks_categorical,
-    raster_categories,
+    codes_of,
 )
 from digitalearth.base.sources import get_source
 from digitalearth.base.spec import DEFAULT_BAND, Scale
@@ -920,7 +920,9 @@ def _pooled_values(values: Sequence[np.ndarray]) -> np.ndarray:
     return np.concatenate(finite) if finite else np.array([], dtype=float)
 
 
-def _pooled_codes(pooled: np.ndarray, cmap: Any) -> dict[str, Any]:
+def _pooled_codes(
+    pooled: np.ndarray, cmap: Any, scheme: str = "categorical"
+) -> dict[str, Any]:
     """Cut one categorical scale over the whole stack: every code the frames hold, keyed as codes.
 
     ``scheme="categorical"`` classifies a band by the codes *that band* holds, so forwarding the word alone to
@@ -935,17 +937,19 @@ def _pooled_codes(pooled: np.ndarray, cmap: Any) -> dict[str, Any]:
         pooled: Every finite value of every frame that lands on the view, concatenated.
         cmap: The caller's ``cmap``, or ``None`` — passed through to each panel, where
             :func:`~digitalearth.base.raster_classes.classify_band` resolves it over the pooled codes, so a
-            facet takes the same qualitative default a single categorical ``Map`` takes and every panel the
-            same palette.
+            facet takes the same default a single ``Map`` takes, a land-cover map's own colours included, and
+            every panel the same palette.
+        scheme: The caller's ``scheme``: ``"categorical"``, or the name of a land-cover map, whose own colours
+            every panel then takes unless ``cmap`` is given.
 
     Returns:
-        The ``scheme``/``categories``/``cmap`` keywords every panel is drawn with: ``"categorical"`` over the
+        The ``scheme``/``categories``/``cmap`` keywords every panel is drawn with: that ``scheme`` over the
         pooled codes, in code order, with the caller's ``cmap`` carried through unchanged.
 
     Raises:
-        ValueError: from :func:`~digitalearth.base.raster_classes.raster_categories` when the pooled values
+        ValueError: from :func:`~digitalearth.base.raster_classes.codes_of` when the pooled values
             are not class codes — no finite cell at all, a non-integer value, or more distinct codes than a
-            key can show (24).
+            key can show (24, or as many as the named land-cover map has).
 
     Examples:
         - Three codes pool into the categories every panel keys on, with the caller's cmap carried through:
@@ -979,8 +983,8 @@ def _pooled_codes(pooled: np.ndarray, cmap: Any) -> dict[str, Any]:
 
             ```
     """
-    codes = raster_categories(pooled)
-    return {"scheme": "categorical", "categories": codes, "cmap": cmap}
+    # A land-cover map's name is kept: it is what gives its codes their colours on every panel.
+    return {"scheme": scheme, "categories": codes_of(pooled, scheme), "cmap": cmap}
 
 
 #: The classes a named ``facet(scheme=)`` cuts when the caller names no count — the classifier's own default.
@@ -991,12 +995,12 @@ def _checked_classes(style: dict[str, Any]) -> dict[str, Any]:
     """Return the caller's styling with ``k`` given one meaning: the classes a named scheme cuts.
 
     ``k`` is forwarded to a render that ignores it, so every spelling it cannot apply to has to be refused
-    here or it is a silent no-op — the defect this package has now fixed several times. There are four:
-    no ``scheme`` at all, an explicit list of edges (which *is* the classification), ``"categorical"``
-    (where a code is its own class), and a value that is not a count. An unset ``k`` is dropped rather than
-    refused, so a caller forwarding its own optional arguments can pass ``k=None`` for "the default" — the
-    reading ``vmin=None``/``vmax=None`` already get a few lines below, and the one spelling the first
-    version of this guard let through to ``int(None)``.
+    here or it is a silent no-op — the defect this package has now fixed several times. There are four: no
+    ``scheme`` at all, an explicit list of edges (which *is* the classification), ``"categorical"`` or a
+    land-cover map's name (where a code is its own class), and a value that is not a count. An unset ``k``
+    is dropped rather than refused, so a caller forwarding its own optional arguments can pass ``k=None``
+    for "the default" — the reading ``vmin=None``/``vmax=None`` already get a few lines below, and the one
+    spelling the first version of this guard let through to ``int(None)``.
 
     Args:
         style: The caller's styling keywords. Not mutated.
@@ -1101,9 +1105,9 @@ def _shared_style(
 
     Returns:
         The keywords each panel is drawn with: a named ``scheme`` replaced by the class edges it cuts over
-        the whole stack (``"categorical"`` by the pooled codes, see :func:`_pooled_codes`), and
-        ``vmin``/``vmax`` filled from the stack's range wherever the caller left them unset — so no panel
-        picks a scale from its own frame.
+        the whole stack (``"categorical"`` and a land-cover map's name are kept, beside the pooled codes, see
+        :func:`_pooled_codes`), and ``vmin``/``vmax`` filled from the stack's range wherever the caller left
+        them unset — so no panel picks a scale from its own frame.
 
     Raises:
         ValueError: for a contour render without explicit ``levels``, which each panel would otherwise pick
@@ -1125,7 +1129,7 @@ def _shared_style(
         if asks_categorical(scheme):
             # A code is its own class, so there is no class count to cut — and `k` beside a categorical
             # scheme never reaches here, `_checked_classes` having refused it by name.
-            shared.update(_pooled_codes(pooled, shared.get("cmap")))
+            shared.update(_pooled_codes(pooled, shared.get("cmap"), scheme))
         else:
             classes = Scale.from_values(
                 pooled, scheme=scheme, k=shared.pop("k", _DEFAULT_CLASSES)
@@ -1162,9 +1166,10 @@ def facet(
     rather than per panel: the frames are warped into the display CRS and measured together, ``vmin``/``vmax``
     become the stack's range, and a named ``scheme`` is cut into one set of class edges over every frame —
     ``scheme="categorical"`` included, whose class codes are pooled over the stack so one code is one colour
-    on every panel. Each panel is an ordinary :class:`Map` from :func:`grid`, so its frame is a described
-    layer and the panel takes a basemap, coastlines or a graticule like any other map. One colorbar spans the
-    panels.
+    on every panel. A land-cover map's name, such as ``scheme="worldcover"``, pools its codes the same way and
+    colours them as the map is published. Each panel is an ordinary :class:`Map` from :func:`grid`, so its frame
+    is a described layer and the panel takes a basemap, coastlines or a graticule like any other map. One
+    colorbar spans the panels.
 
     Args:
         stack: A multi-band ``Dataset`` (one panel per band), a ``DatasetCollection`` (one per member), or
@@ -1195,8 +1200,8 @@ def facet(
             range. ``k`` counts the classes a **named** ``scheme`` cuts — five when it is left unset or
             passed as ``None`` — and is refused wherever it cannot do that rather than forwarded as a
             no-op: with no ``scheme``, beside an explicit list of class edges, under
-            ``scheme="categorical"`` (a code is its own class), and when it is not a whole number of at
-            least one (``k=2.7`` and ``k="4"`` were silently truncated and coerced).
+            ``scheme="categorical"`` or a land-cover map's name (a code is its own class), and when it is not a
+            whole number of at least one (``k=2.7`` and ``k="4"`` were silently truncated and coerced).
 
     Returns:
         ``(fig, maps)`` — the figure and one ``Map`` per panel, in panel order.
@@ -1207,8 +1212,9 @@ def facet(
             panels, ``kind`` is not one of the four, a contour ``kind`` has no ``levels``, or ``k`` cannot
             count classes as given (see ``**style``). Also from the classifier, when a named ``scheme``
             cannot cut the pooled values: a stack with no spread (every cell the same), one with no finite
-            cell at all, or — under ``scheme="categorical"`` — pooled values that are not class codes (a
-            non-integer value, or more distinct codes than a key can show).
+            cell at all, or — under ``scheme="categorical"`` or a land-cover map's name — pooled values that
+            are not class codes (a non-integer value, or more distinct codes than a key can show: 24, or as many
+            as the named map has).
 
     Examples:
         - Four frames on one row, one scale, titled by month:

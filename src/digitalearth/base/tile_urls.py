@@ -56,7 +56,7 @@ def wms_url(
         layers: The layer's name on the server, or several to draw as one picture.
         styles: A style per layer; empty takes the server's own.
         image_format: The picture format asked for.
-        transparent: Whether the picture has no background.
+        transparent: Whether the picture has no background. A server's own word for it, such as `"false"`, is taken too.
         **parameters: Anything else the server reads, such as `time="2024-01-01"`. A name given here wins.
 
     Returns:
@@ -79,6 +79,8 @@ def wms_url(
     named = [layers] if isinstance(layers, str) else list(layers)
     if not named or not all(named):
         raise ValueError(f"wms() needs the name of at least one layer; got {layers!r}")
+    # Text says what it says: `"FALSE"` is not true.
+    clear = transparent if isinstance(transparent, str) else bool(transparent)
     query = {
         "service": "WMS",
         "version": "1.1.1",
@@ -89,7 +91,7 @@ def wms_url(
         "width": 256,
         "height": 256,
         "format": image_format,
-        "transparent": str(bool(transparent)).upper(),
+        "transparent": str(clear).upper(),
         **parameters,
     }
     joined = "&" if "?" in service else "?"

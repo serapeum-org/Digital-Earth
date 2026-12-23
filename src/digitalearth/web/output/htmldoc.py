@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import html
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -59,6 +59,24 @@ _PMTILES_JS = f"https://unpkg.com/pmtiles@{PMTILES_VERSION}/dist/pmtiles.js"
 
 #: The scheme a PMTiles archive source names, used both to detect it in a panel and as the protocol to register.
 _PMTILES_SCHEME = "pmtiles://"
+
+#: The reader of Cloud Optimized GeoTIFFs, loaded only when a panel reads a `cog://` source.
+COG_VERSION = "0.10.0"
+_COG_JS = (
+    f"https://unpkg.com/@geomatico/maplibre-cog-protocol@{COG_VERSION}/dist/index.js"
+)
+_COG_SCHEME = "cog://"
+
+#: The scripts every map drawn by the tier runs, in a notebook or on a page, in the order they are loaded.
+RUNTIME_SCRIPTS = (
+    "de_maplibre.js",
+    "de_behaviors.js",
+    "de_cog.js",
+    "de_filters.js",
+    "de_select.js",
+    "de_layers.js",
+    "de_layout.js",
+)
 
 _SRCJS = Path(__file__).parent / "srcjs"
 
@@ -146,6 +164,8 @@ class HtmlDocument:
         after: dict,
         *,
         height: int = 600,
+        animations: Sequence[Mapping[str, Any] | None] = (None, None),
+        named: str = "de",
     ) -> HtmlDocument:
         """Build the document for a WB-13 swipe between two maps.
 
@@ -156,20 +176,29 @@ class HtmlDocument:
             before: The left/under map's ``to_dict()`` state (shows on the left of the divider).
             after: The right/over map's ``to_dict()`` state (clipped to the right of the divider).
             height: The map height in CSS pixels.
+            animations: What the two maps play by themselves, or ``None``.
+            named: What the ids on the page start with, so that several of them can share one.
 
         Returns:
             The :class:`HtmlDocument` for the swipe page.
         """
-        wrap, left, right = "de-swipe", "de-map-before", "de-map-after"
+        wrap, left, right = (
+            f"{named}-{part}" for part in ("swipe", "map-before", "map-after")
+        )
         body = (
             f'<div id="{wrap}" class="de-swipe-wrap" style="height:{int(height)}px">'
             f'<div id="{left}" class="de-swipe-map"></div>'
             f'<div id="{right}" class="de-swipe-map"></div>'
             f"</div>"
         )
+        played = [
+            f"window.DE.startAnimation(window.DE.maps[{json.dumps(each)}],{_embed_json(animation)});"
+            for each, animation in zip((left, right), animations)
+            if animation
+        ]
         bootstrap = (
             "(function(){var ready=0;function go(){if(++ready===2){"
-            f'window.DE.swipe("{wrap}","{left}","{right}");}}}}'
+            f'window.DE.swipe("{wrap}","{left}","{right}");{"".join(played)}}}}}'
             f'window.DE.buildMap("{left}",{_embed_json(before)},go);'
             f'window.DE.buildMap("{right}",{_embed_json(after)},go);'
             "})();"
@@ -179,6 +208,58 @@ class HtmlDocument:
             body_html=body,
             bootstrap_js=bootstrap,
             feature_js=True,
+        )
+
+    @classmethod
+    def side_by_side(
+        cls,
+        states: Sequence[dict],
+        animations: Sequence[Mapping[str, Any] | None],
+        *,
+        cols: int,
+        height: int = 600,
+        group: str | None = None,
+        named: str = "de",
+    ) -> HtmlDocument:
+        """Build the document for maps laid out in a grid.
+
+        Args:
+            states: Each map's ``to_dict()`` state, in reading order.
+            animations: What each map plays by itself, or ``None``.
+            cols: How many maps are in a row.
+            height: The height of each map in CSS pixels.
+            group: The name under which the maps' cameras are linked; ``None`` lets each move on its own.
+            named: What the ids on the page start with, so that several of them can share one.
+
+        Returns:
+            The :class:`HtmlDocument` for the page.
+        """
+        panels = tuple(
+            MapPanel(f"{named}-map-{index}", state)
+            for index, state in enumerate(states)
+        )
+        boxes = "".join(
+            f'<div class="de-panel" style="height:{int(height)}px">'
+            f'<div id="{panel.container_id}" style="width:100%;height:100%"></div></div>'
+            for panel in panels
+        )
+        links = [
+            f"window.DE.calls.linkCamera(m,{json.dumps(group)},{json.dumps(index == 0)});"
+            if group
+            else ""
+            for index in range(len(panels))
+        ]
+        builds = "".join(
+            f'window.DE.buildMap("{panel.container_id}",{_embed_json(panel.data)},function(m){{'
+            f"{link}window.DE.startAnimation(m,{_embed_json(animation)});}});"
+            for panel, link, animation in zip(panels, links, animations)
+        )
+        columns = f"grid-template-columns:repeat({int(cols)},minmax(0,1fr))"
+        return cls(
+            panels=panels,
+            body_html=f'<div class="de-panels" style="{columns}">{boxes}</div>',
+            bootstrap_js=builds,
+            feature_js=False,
         )
 
     @classmethod
@@ -358,27 +439,30 @@ class HtmlDocument:
             for call in panel.data.get("calls", [])
         )
 
-    def _uses_pmtiles(self) -> bool:
-        """Return ``True`` if any panel reads a ``pmtiles://`` source.
+    def _reads(self, scheme: str) -> bool:
+        """Return ``True`` if any panel reads a source whose address starts with ``scheme``.
 
         Unlike the live widget and single-map ``to_html`` — which embed a runtime that registers the
         ``pmtiles`` protocol already — this multi-panel page ships the lean ``de_maplibre.js`` runtime, so it
-        must load the ``pmtiles`` library and register the protocol itself. It does so only when a panel
-        actually names a ``pmtiles://`` source, read off the serialized panel data so the library tracks the
-        content rather than loading on every page.
+        must load the ``pmtiles`` library and register the protocol itself. The same holds for the reader of
+        ``cog://`` files, which neither of those has. Each is loaded only when a panel actually names such a
+        source, read off the serialized panel data.
+
+        Args:
+            scheme: The scheme to look for, such as ``"pmtiles://"``.
 
         Returns:
-            Whether any panel's serialized data names a ``pmtiles://`` source.
+            Whether any panel's serialized data names a source under it.
         """
-        return any(_PMTILES_SCHEME in json.dumps(panel.data) for panel in self.panels)
+        return any(scheme in json.dumps(panel.data) for panel in self.panels)
 
     def render(self, *, title: str = "Digital-Earth map") -> str:
         """Return the standalone HTML string.
 
         Loads maplibre-gl from the CDN always, and deck.gl / mapbox-gl-draw / pmtiles only when the maps
         need them — deck.gl when a map records a deck.gl overlay, mapbox-gl-draw when a map has a draw
-        control or the page is a measure page, and the ``pmtiles`` library (with its protocol
-        registration) when a panel reads a ``pmtiles://`` source.
+        control or the page is a measure page, and the ``pmtiles`` and COG readers (with their protocol
+        registrations) when a panel reads a ``pmtiles://`` or a ``cog://`` source.
 
         Args:
             title: The document ``<title>``.
@@ -387,7 +471,7 @@ class HtmlDocument:
             A complete HTML document: the needed CDN libraries + our CSS/runtime/feature scripts, the
             feature markup, and the bootstrap that builds the maps and starts the feature.
         """
-        scripts = [_asset("de_maplibre.js"), _asset("de_behaviors.js")]
+        scripts = [_asset(name) for name in RUNTIME_SCRIPTS]
         if self.feature_js:
             scripts.append(_asset("de_features.js"))
         scripts.append(self.bootstrap_js)
@@ -406,13 +490,19 @@ class HtmlDocument:
         pmtiles_js = (
             f'<script src="{_PMTILES_JS}"></script>\n'
             '<script>maplibregl.addProtocol("pmtiles", new pmtiles.Protocol().tile);</script>\n'
-            if self._uses_pmtiles()
+            if self._reads(_PMTILES_SCHEME)
+            else ""
+        )
+        cog_js = (
+            f'<script src="{_COG_JS}"></script>\n'
+            '<script>maplibregl.addProtocol("cog", (...asked) => DE.cogProtocol(...asked));</script>\n'
+            if self._reads(_COG_SCHEME)
             else ""
         )
         return (
             "<!DOCTYPE html>\n"
             '<html lang="en">\n<head>\n<meta charset="UTF-8">\n'
-            f"<title>{title}</title>\n"
+            f"<title>{html.escape(title, quote=False)}</title>\n"
             '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
             f'<link rel="stylesheet" href="{_MAPLIBRE_CSS}"/>\n'
             f"{draw_css}"
@@ -421,6 +511,7 @@ class HtmlDocument:
             f"{self.body_html}\n"
             f'<script src="{_MAPLIBRE_JS}"></script>\n'
             f"{pmtiles_js}"
+            f"{cog_js}"
             f"{deck_js}"
             f"{draw_js}"
             f"{script_tags}\n"

@@ -38,6 +38,7 @@ from digitalearth.base.symbology import (
     DEFAULT_LABEL_TEXT_SIZE,
 )
 from digitalearth.web.core.base import _require_layer_api, as_finite, placed_features
+from digitalearth.web.decoration.details import DetailField
 from digitalearth.web.render.images import MapImage, arrow_image, pattern_image
 from digitalearth.web.render.paint import numeric_encoding, numeric_expression
 
@@ -531,6 +532,135 @@ def draw_vector_tiles(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     )
 
 
+#: The kinds of shape in a table that has no line in it for a label to follow. An empty table says nothing about that.
+_ONLY_POINTS = ({"Point"}, {"MultiPoint"}, {"Point", "MultiPoint"})
+
+
+@dataclass(frozen=True)
+class LabelPlacement:
+    """Where labels go, and which stay when there is no room for all.
+
+    Attributes:
+        along_line: Whether the text follows a line, or a polygon's edge, repeated along it. A point among them has no
+            line to follow and gets no label, and `labels()` refuses features that are all points. Otherwise the text
+            stands upright at one place.
+        spacing: With `along_line`, how far apart the repeats are, in pixels.
+        priority: A column of numbers: the labels with the highest stay, and those of features without a number are
+            dropped first. `None` leaves it to the order of the features.
+
+    Raises:
+        ValueError: when `spacing` is below 1 or not a finite number.
+
+    Examples:
+        - River names along the rivers, the longest first:
+            ```python
+            >>> from digitalearth.web import LabelPlacement
+            >>> LabelPlacement(along_line=True, priority="length_km").layout()["symbol-placement"]
+            'line'
+
+            ```
+    """
+
+    along_line: bool = False
+    spacing: float = 250.0
+    priority: str | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse a spacing MapLibre does.
+
+        Raises:
+            ValueError: when `spacing` is below 1 or not a finite number.
+        """
+        if not math.isfinite(self.spacing) or self.spacing < 1:
+            raise ValueError(
+                f"LabelPlacement spacing must be 1 pixel or more; got {self.spacing!r}"
+            )
+
+    def layout(self) -> dict[str, Any]:
+        """Return the MapLibre layout properties that place labels so.
+
+        Returns:
+            The properties; none for the default placement.
+        """
+        held: dict[str, Any] = {}
+        if self.along_line:
+            held["symbol-placement"] = "line"
+            held["symbol-spacing"] = float(self.spacing)
+        if self.priority is not None:
+            # MapLibre places the lowest key first, so the highest value is turned into it. No value goes last.
+            value = ["get", self.priority]
+            held["symbol-sort-key"] = [
+                "case",
+                ["==", ["typeof", value], "number"],
+                ["-", value],
+                1e12,
+            ]
+        return held
+
+
+def label_expression(text: DetailField, *, caller: str) -> Any:
+    """Compile what a label shows into the MapLibre expression that writes it.
+
+    Args:
+        text: The column, and how it reads.
+        caller: The public method, for the message.
+
+    Returns:
+        The expression. A feature without a value gets no label, not a bare unit, and neither does one whose value for
+        `kind="number"` is not a number. A number without `digits` keeps the decimals it has.
+
+    Raises:
+        ValueError: when the text is asked to be a link or a picture.
+
+    Examples:
+        - A plain column is read as it is:
+            ```python
+            >>> from digitalearth.web import DetailField
+            >>> from digitalearth.web.builders.vector import label_expression
+            >>> label_expression(DetailField("name"), caller="WebMap.labels()")
+            ['get', 'name']
+
+            ```
+        - A date is cut to its day:
+            ```python
+            >>> from digitalearth.web import DetailField
+            >>> from digitalearth.web.builders.vector import label_expression
+            >>> label_expression(DetailField("opened", kind="date"), caller="WebMap.labels()")[2]
+            ['concat', '', ['slice', ['to-string', ['get', 'opened']], 0, 10], '']
+
+            ```
+    """
+    value: Any = ["get", text.name]
+    if text.kind in {"image", "link"}:
+        raise ValueError(
+            f"{caller} writes text on the map, which cannot be a {text.kind}; use popup() for that"
+        )
+    shown = value
+    if text.kind == "number":
+        # Unasked, a number keeps the decimals it has, as in a popup. The browser would stop at three.
+        digits = (
+            {"max-fraction-digits": 20}
+            if text.digits is None
+            else {
+                "min-fraction-digits": text.digits,
+                "max-fraction-digits": text.digits,
+            }
+        )
+        # The locale is named so a map reads the same on every computer, and as its popups do.
+        shown = ["number-format", value, {"locale": "en-US", **digits}]
+    elif text.kind == "date":
+        shown = ["slice", ["to-string", value], 0, 10]
+    elif not text.prefix and not text.suffix:
+        return value
+    held = ["number"] if text.kind == "number" else ["string", "number", "boolean"]
+    return [
+        "case",
+        ["in", ["typeof", value], ["literal", held]],
+        ["concat", text.prefix, shown, text.suffix],
+        "",
+    ]
+
+
 class VectorMixin(_MixinBase):
     """Point / line / polygon / choropleth builders for :class:`~digitalearth.web.map.WebMap`.
 
@@ -783,7 +913,7 @@ class VectorMixin(_MixinBase):
     def labels(
         self,
         features: Any,
-        column: str,
+        column: str | DetailField,
         *,
         text_size: float = DEFAULT_LABEL_TEXT_SIZE,
         color: Maybe[str] = UNSET,
@@ -791,6 +921,7 @@ class VectorMixin(_MixinBase):
         halo_width: float = DEFAULT_LABEL_HALO_WIDTH,
         offset: Any | None = None,
         allow_overlap: bool = False,
+        placement: LabelPlacement | None = None,
         crs: Any = None,
         name: str | None = None,
         visible: bool = True,
@@ -808,7 +939,10 @@ class VectorMixin(_MixinBase):
                 came from. The reference is opened at the display choke point
                 (:meth:`~digitalearth.web.core.base.WebMapBase._opened`) and the caller's own path is what the
                 figure records.
-            column: The property to read the text from.
+            column: The property to read the text from. A :class:`~digitalearth.web.decoration.details.DetailField`
+                also says how it reads: `DetailField("pop", kind="number", digits=0, suffix=" inh.")` writes
+                `12,345 inh.`, and `kind="date"` a date without its time. Without `digits` a number keeps the
+                decimals it has. The field's own `label` is not written.
             text_size: Text size in pixels. Named for the text rather than ``size``, which means the
                 visual size of a marker everywhere else.
             color: Text colour; not passed leaves
@@ -820,6 +954,8 @@ class VectorMixin(_MixinBase):
             offset: ``(x, y)`` offset in ems, e.g. ``(0, -1.2)`` to lift a label off its point.
             allow_overlap: Whether labels may overlap. ``False`` (the default) lets MapLibre drop labels
                 that collide, which is what keeps a dense layer readable.
+            placement: A :class:`LabelPlacement`, for text that follows a line or a polygon's edge, or to say which
+                labels stay when there is no room for all.
             crs: The CRS the features are in when they carry none themselves — used to place a frame that
                 has no CRS, which would otherwise be taken as lon/lat (EPSG:4326). ``None`` (the default)
                 leaves a self-describing frame alone. Matches the static tier's ``labels(crs=)`` (#265).
@@ -832,10 +968,12 @@ class VectorMixin(_MixinBase):
         Raises:
             TypeError: when ``features`` is not a vector layer.
             KeyError: when ``column`` is not one of its properties — a MapLibre expression reading a
-                missing property renders nothing at all, with no error to explain the empty map — or when
+                missing property renders nothing at all, with no error to explain the empty map — when the
+                placement's `priority` is not one, or when
                 ``features`` is a URL with no resolver registered for its scheme.
             ValueError: when ``text_size`` or ``halo_width`` is not a finite number, refused at this call
-                because a figure holding NaN or infinity could not be written down.
+                because a figure holding NaN or infinity could not be written down; when the text is asked to be a
+                link or a picture; or when the placement follows a line and every feature is a point.
             FileNotFoundError: when ``features`` is a path that names nothing.
 
         Examples:
@@ -856,15 +994,23 @@ class VectorMixin(_MixinBase):
         text_size = as_finite(text_size, "text_size", call)
         halo_width = as_finite(halo_width, "halo_width", call)
         gdf = self._display_gdf(features, method="labels", crs=crs)
-        if column not in getattr(gdf, "columns", []):
-            raise KeyError(
-                f"labels(column={column!r}) is not a property of these features; available: "
-                f"{sorted(c for c in getattr(gdf, 'columns', []) if c != 'geometry')}"
+        read = column if isinstance(column, DetailField) else DetailField(column)
+        placed = placement or LabelPlacement()
+        for argument, wanted in (("column", read.name), ("priority", placed.priority)):
+            if wanted is not None and wanted not in getattr(gdf, "columns", []):
+                raise KeyError(
+                    f"labels({argument}={wanted!r}) is not a property of these features; available: "
+                    f"{sorted(c for c in getattr(gdf, 'columns', []) if c != 'geometry')}"
+                )
+        if placed.along_line and set(gdf.geom_type.dropna()) in _ONLY_POINTS:
+            raise ValueError(
+                f"{call} cannot write along a line here: every feature is a point"
             )
         layout: dict = {
-            "text-field": ["get", column],
+            "text-field": label_expression(read, caller=call),
             "text-size": float(text_size),
             "text-allow-overlap": bool(allow_overlap),
+            **placed.layout(),
         }
         if offset is not None:
             layout["text-offset"] = [float(value) for value in offset]
@@ -1919,6 +2065,119 @@ class VectorMixin(_MixinBase):
             source=features,
             asked=ask.named,
             encodings={"color": color_encoding},
+        )
+
+    def bivariate(
+        self,
+        features: Any,
+        a: str,
+        b: str,
+        *,
+        scheme: str = "quantiles",
+        n: int = 3,
+        matrix: Any = None,
+        opacity: Maybe[float] = UNSET,
+        outline_color: str = "#ffffff",
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Colour polygons by two columns at once, to show where they are high together and where they part.
+
+        Each column is cut into `n` classes, and the pair of classes picks a colour from a square of `n` by `n`. A
+        column that is mostly one value may be cut into fewer, which take the square's first colours. Explain the map
+        with `bivariate_legend()`.
+
+        Args:
+            features: A pyramids polygon `FeatureCollection`, a GeoDataFrame, or a path or URL to one.
+            a: The first column, whose class picks the square's row.
+            b: The second column.
+            scheme: How both columns are cut: `"quantiles"`, `"equal_interval"`, `"natural_breaks"`, ….
+            n: The classes per column, and the side of the square. Any number but 3 needs a `matrix`.
+            matrix: The colours as `n` rows of `n`, by the first column's class and then the second's. `None` takes the
+                usual pink and blue square, which has three classes.
+            opacity: Fill opacity from 0 to 1.
+            outline_color: Polygon outline colour.
+            name: The layer's id, and what a layer switcher calls it; `None` numbers it.
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            FileNotFoundError: when `features` is a path that names nothing.
+            KeyError: when the data lacks one of the columns.
+            TypeError: when `features` is not a vector layer.
+            ValueError: when a column holds something other than numbers or cannot be cut into classes, when `scheme` is
+                unknown, when `matrix` is not `n` by `n`, or when `opacity` is not a finite number.
+
+        Examples:
+            - Income against age, and the key that explains the colours:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import box
+                >>> from digitalearth.web import WebMap
+                >>> towns = gpd.GeoDataFrame(
+                ...     {"income": [10, 20, 30], "age": [30, 40, 50]}, geometry=[box(i, 0, i + 1, 1) for i in range(3)],
+                ...     crs=4326,
+                ... )
+                >>> m = WebMap().bivariate(towns, "income", "age", name="towns").bivariate_legend()
+                >>> m.get_layer("towns").symbology.props["bivariate"]["columns"]
+                ('income', 'age')
+
+                ```
+
+        See Also:
+            choropleth: colours polygons by one column.
+            digitalearth.three_d.scene3d.Scene3D.bivariate: the same for two rasters, in 3-D.
+        """
+        import numpy as np
+
+        from digitalearth.base.bivariate import MISSING_BIVARIATE_COLOR, bivariate_rgba
+        from digitalearth.web.render.paint import bivariate_expression
+
+        call = "WebMap.bivariate()"
+        _, layer_types = _require_layer_api()
+        ask = Ask()
+        alpha = as_finite(
+            ask("fill-opacity", opacity, CHOROPLETH_OPACITY), "opacity", call
+        )
+        gdf = self._display_gdf(features, method="bivariate")
+        values = []
+        for column in (a, b):
+            try:
+                values.append(
+                    np.asarray(self._require_column(gdf, column), dtype=float)
+                )
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"{call} needs numbers in the column {column!r}"
+                ) from None
+        classes = bivariate_rgba(*values, scheme=scheme, n=n, matrix=matrix)
+        edges = (classes.edges_a, classes.edges_b)
+        paint = {
+            "fill-color": bivariate_expression(
+                (a, b), edges, classes.matrix, MISSING_BIVARIATE_COLOR
+            ),
+            "fill-opacity": alpha,
+            "fill-outline-color": outline_color,
+        }
+        return self._vector_layer(
+            gdf,
+            "fill",
+            layer_types.FILL,
+            paint,
+            kind="bivariate_choropleth",
+            name=name,
+            visible=visible,
+            source=features,
+            asked=ask.named,
+            props={
+                "bivariate": {
+                    "columns": (a, b),
+                    "edges": edges,
+                    "matrix": classes.matrix,
+                }
+            },
         )
 
     def vector_tiles(
