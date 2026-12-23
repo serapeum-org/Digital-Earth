@@ -28,7 +28,8 @@ __all__ = ["FlowMixin"]
 
 #: The scalar name the speed is stored under for colouring.
 _SPEED = "speed"
-#: How to follow a flow with holes. A longer step can leave the grid at once, and then the line is not begun at all.
+#: How to follow a flow, in shares of a cell. With VTK's own longer steps a line ends up to half a cell before the edge
+#: of the field, and in a field with holes it may not be begun at all.
 _SHORT_STEPS: dict[str, Any] = {
     "initial_step_length": 0.1,
     "max_step_length": 0.1,
@@ -117,8 +118,8 @@ class FlowMixin(_MixinBase):
                 >>> scene = Scene3D(off_screen=True)
                 >>> starts = [[500_000, 5_000_100 + 100 * i, 50] for i in range(3)]
                 >>> _ = scene.streamlines(wind, origin=(5e5, 5e6, 0), spacing=(100, 100, 50), seeds=starts, name="wind")
-                >>> [round(float(x)) for x in scene.mesh_of("wind").bounds[:2]]
-                [500000, 500500]
+                >>> [round(float(x), -1) for x in scene.mesh_of("wind").bounds[:2]]
+                [500000.0, 500500.0]
                 >>> scene.close()
 
                 ```
@@ -340,7 +341,7 @@ def draw_streamlines(scene: Any, data: Any, layer: LayerSpec) -> Any:
     if not grid.n_cells or not np.any(grid[_SPEED]):
         scene._skip_empty("streamlines", "nothing flows in the field")
         return None
-    steps = {} if hasattr(grid, "dimensions") else dict(_SHORT_STEPS)
+    steps = dict(_SHORT_STEPS)
     if max_length is not None:
         steps["max_length"] = float(max_length)
     if seeds is None:
