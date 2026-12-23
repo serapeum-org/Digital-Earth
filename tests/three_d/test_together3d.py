@@ -126,6 +126,20 @@ class TestSpread:
         moved = lifted.plotter.actors["v-clip-sphere"]
         assert whole - 20 < moved.mapper.dataset.volume < whole - 5
 
+    @pytest.mark.parametrize("exaggeration", [1.0, 3.0])
+    def test_a_sphere_put_somewhere_is_lifted_too(self, lifted, exaggeration):
+        """Its centre is given where the layer lies, not where it is seen."""
+        lifted.vertical_exaggeration = exaggeration
+        middle = lifted.mesh_of("v").center
+        cuts = [
+            lifted.clip_sphere("v", radius=2, center=center).mapper.dataset.volume
+            for center in (None, middle)
+        ]
+        default, given = lifted.plotter.sphere_widgets[-2:]
+        assert given.GetCenter() == pytest.approx(default.GetCenter())
+        assert cuts[0] == pytest.approx(cuts[1])
+        assert cuts[1] < lifted.mesh_of("v").volume - 1
+
     def test_so_is_the_plane(self, lifted):
         """With the slice it makes."""
         actor = lifted.slice_planes("v", normal="z")
