@@ -183,8 +183,9 @@ class Renderer3D:
         self._missed: set[str] = set()
         #: Whether layers are being drawn again because their ground changed.
         self._settling = False
-        #: What was cut from a layer and is drawn in its place, by the layer and the name of the copy.
-        self._copies: dict[tuple[str, str], Any] = {}
+        #: What was cut from a layer and is drawn in its place, by the layer and the name of the copy, with the lift
+        #: that is already in it.
+        self._copies: dict[tuple[str, str], tuple[Any, float]] = {}
         #: How far each layer is drawn above its place, for a scene whose layers are spread apart.
         self._lifts: dict[str, float] = {}
         #: The layers already reported as hidden under a terrain.
@@ -282,20 +283,24 @@ class Renderer3D:
         self._lifts = dict(lifts)
         self.stretch_labels()
 
-    def follow(self, layer_id: str, name: str, actor: Any) -> Any:
+    def follow(
+        self, layer_id: str, name: str | None, actor: Any, lifted: float = 0.0
+    ) -> Any:
         """Keep a cut copy of a layer where the layer is drawn, also when the layers are spread apart later.
 
         Args:
             layer_id: The layer it was cut from.
-            name: What the copy is called. One of the same name takes its place.
+            name: What the copy is called, if it is replaced by the next one of that name. `None` for one that stays.
             actor: The copy, or `None` when nothing was left.
+            lifted: How far above the layer's place the copy was made, in the scene's units.
 
         Returns:
             The actor.
         """
-        self._copies.pop((layer_id, name), None)
+        key = (layer_id, name or f"copy-{id(actor)}")
+        self._copies.pop(key, None)
         if hasattr(actor, "SetUserMatrix"):
-            self._copies[layer_id, name] = actor
+            self._copies[key] = (actor, lifted)
             settle_spread(self.scene, self)
         return actor
 
@@ -324,9 +329,12 @@ class Renderer3D:
             for part, matrix in [(actor, place), *((held, None) for held in beside)]:
                 if hasattr(part, "SetUserMatrix"):
                     yield name, part, matrix
-        for (name, _), copy in self._copies.items():
+        stretch = float(self.scene.vertical_exaggeration)
+        for (name, _), (copy, lifted) in self._copies.items():
             if name in self._drawn:
-                yield name, copy, None
+                place = np.eye(4)
+                place[2, 3] = -lifted * stretch
+                yield name, copy, place
 
     @property
     def on_globe(self) -> bool:

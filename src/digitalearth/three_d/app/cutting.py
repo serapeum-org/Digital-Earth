@@ -47,9 +47,12 @@ class CuttingMixin(_MixinBase):
             KeyError: when no layer has that id.
             ValueError: when the layer drew nothing.
         """
-        mesh = without_gaps(self._cut_mesh(layer_id, kwargs))
+        lift = self.renderer.lift_of(layer_id)
+        mesh = without_gaps(self._cut_mesh(layer_id, kwargs, lift))
         stretch = np.array([1.0, 1.0, self.vertical_exaggeration])
         middle = np.array(mesh.center if center is None else center, dtype="float64")
+        if center is not None:
+            middle[2] += lift
         size = mesh.length / 4 if radius is None else float(radius)
         name = f"{layer_id}-clip-sphere"
         whole = mesh.cell_data_to_point_data(pass_cell_data=True)
@@ -58,7 +61,7 @@ class CuttingMixin(_MixinBase):
             away = np.linalg.norm(np.asarray(mesh.points) * stretch - at, axis=1)
             whole.point_data["away"] = away - size
             cut = whole.clip_scalar(scalars="away", value=0.0, invert=inside)
-            self._draw_cut(cut, mesh, layer_id, name, kwargs)
+            self._draw_cut(cut, mesh, layer_id, name, kwargs, lift)
 
         self.plotter.add_sphere_widget(
             _cut,
@@ -212,25 +215,34 @@ class CuttingMixin(_MixinBase):
 
         if kwargs.get("initial_points") is not None:
             kwargs.setdefault("n_handles", len(kwargs["initial_points"]))
+        lift = self.renderer.lift_of(layer_id)
         actor = self.plotter.add_mesh_slice_spline(
-            self._cut_mesh(layer_id, kwargs), **kwargs
+            self._cut_mesh(layer_id, kwargs, lift), **kwargs
         )
-        return self.renderer.follow(layer_id, "slice-path", actor)
+        return self.renderer.follow(layer_id, None, actor, lift)
 
-    def _cut_mesh(self, layer_id: str, style: dict[str, Any]) -> Any:
+    def _cut_mesh(self, layer_id: str, style: dict[str, Any], lift: float = 0.0) -> Any:
         """Hide a layer and return its mesh, having settled how its cut copy is lit.
 
         Args:
             layer_id: The layer to cut.
             style: The copy's keywords, changed in place.
+            lift: How far to raise the mesh, for a tool the viewer drags to it. A cut along the map works on the layer's
+                own heights.
         """
         # The set-up of the tools in `InteractionMixin`, which is composed beside this mixin.
         scene: Any = self
         scene._unlit_if_volume(layer_id, style)
-        return scene._widget_mesh(layer_id)
+        return scene._widget_mesh(layer_id, lift)
 
     def _draw_cut(
-        self, cut: Any, mesh: Any, layer_id: str, name: str, style: dict[str, Any]
+        self,
+        cut: Any,
+        mesh: Any,
+        layer_id: str,
+        name: str,
+        style: dict[str, Any],
+        lift: float = 0.0,
     ) -> None:
         """Draw a cut copy in place of the last one.
 
@@ -240,6 +252,7 @@ class CuttingMixin(_MixinBase):
             layer_id: The layer.
             name: The copy's name on the plotter.
             style: Its keywords.
+            lift: How far above the layer's place it was cut.
         """
         if not cut.n_cells:
             self.plotter.remove_actor(name)
@@ -250,7 +263,7 @@ class CuttingMixin(_MixinBase):
             reset_camera=False,
             **{"scalars": mesh.active_scalars_name, **style},
         )
-        self.renderer.follow(layer_id, name, copy)
+        self.renderer.follow(layer_id, name, copy, lift)
 
 
 def _beyond(mesh: Any, ring: np.ndarray) -> np.ndarray:
