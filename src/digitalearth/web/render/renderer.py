@@ -160,11 +160,13 @@ class DrawnLayer:
 #: off the tree (its tileset streams from a URL rather than a feature frame this tier can serve).
 DRAWN_KINDS: tuple[str, ...] = (
     "graticule",
+    "nightshade",
     "text",
     "raster",
     "rgb",
     "hillshade",
     "image_overlay",
+    "video_overlay",
     "points",
     "lines",
     "polygons",
@@ -708,6 +710,7 @@ def drawer_for(kind: str) -> Any:
 
     drawers = {
         "graticule": decoration.draw_graticule,
+        "nightshade": decoration.draw_nightshade,
         "text": decoration.draw_text,
         "raster": raster.draw_field,
         "rgb": raster.draw_rgb_composite,
@@ -717,6 +720,7 @@ def drawer_for(kind: str) -> Any:
         # An external georeferenced image draped on four corners — the `image` source the field/composite
         # rasters use, for a URL the caller supplies.
         "image_overlay": raster.draw_image_overlay,
+        "video_overlay": raster.draw_video_overlay,
         "points": vector.draw_vector,
         "lines": vector.draw_vector,
         "polygons": vector.draw_vector,

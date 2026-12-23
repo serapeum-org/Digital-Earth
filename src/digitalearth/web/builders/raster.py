@@ -1442,6 +1442,50 @@ def draw_image_overlay(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     return _image_layer(web_map, layer, str(props["url"]), props["coordinates"])
 
 
+def draw_video_overlay(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Build a MapLibre ``video`` source + raster layer for a georeferenced video.
+
+    Args:
+        web_map: The map, told the corners so it can frame itself on them.
+        _data: Unused — the video is named by address, not read from a figure source.
+        layer: The layer's description, carrying the video's `urls` and its four `coordinates`.
+
+    Returns:
+        A :class:`~digitalearth.web.render.renderer.DrawnLayer`.
+    """
+    from digitalearth.web.render.renderer import required_props
+
+    props = required_props(layer, "urls", "coordinates")
+    corners = [[float(value) for value in corner] for corner in props["coordinates"]]
+    lons, lats = zip(*corners)
+    web_map._note_lonlat_bounds((min(lons), min(lats), max(lons), max(lats)))
+    return _raster_layer(
+        layer, {"type": "video", "urls": list(props["urls"]), "coordinates": corners}
+    )
+
+
+def _four_corners(corners: Any, call: str) -> list[list[float]]:
+    """Check the four corners a picture is placed by.
+
+    Args:
+        corners: The caller's `corners=`.
+        call: The public method, for the message.
+
+    Returns:
+        The corners as `[lon, lat]` pairs.
+
+    Raises:
+        ValueError: when they are not four pairs.
+    """
+    pairs = list(corners)
+    if len(pairs) != 4 or any(len(list(corner)) != 2 for corner in pairs):
+        raise ValueError(
+            f"{call}(corners=...) takes four [lon, lat] corners clockwise from the north-west; "
+            f"got {corners!r}"
+        )
+    return [[float(corner[0]), float(corner[1])] for corner in pairs]
+
+
 def draw_field(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Encode one band as a coloured image and place it on the map.
 
@@ -2359,13 +2403,7 @@ with tiles=TileRoute("cog", path)
                 ```
         """
         _require_layer_api()
-        pairs = list(corners)
-        if len(pairs) != 4 or any(len(list(corner)) != 2 for corner in pairs):
-            raise ValueError(
-                "image_overlay(corners=...) takes four [lon, lat] corners clockwise from the north-west; "
-                f"got {corners!r}"
-            )
-        box = [[float(corner[0]), float(corner[1])] for corner in pairs]
+        box = _four_corners(corners, "image_overlay")
         layer_id = self._layer_id("image-overlay", name)
         self._index_layer(
             layer_id,
@@ -2377,6 +2415,72 @@ with tiles=TileRoute("cog", path)
                     "url": str(url),
                     "coordinates": box,
                     "opacity": as_finite(opacity, "opacity", "WebMap.image_overlay()"),
+                }
+            ),
+        )
+        return self
+
+    def video_overlay(
+        self,
+        urls: str | Sequence[str],
+        corners: Any,
+        *,
+        opacity: float = 1.0,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Play a video on four lon/lat corners, over and over and without sound.
+
+        For a radar loop or a model run that is already a video, such as one the static tier's `animate()` saved. The
+        page fetches it, so a saved page needs it at the same address.
+
+        Args:
+            urls: The video's address, or the same video in several formats. The browser plays the first it can: MP4
+                is safe everywhere.
+            corners: Four `[lon, lat]` pairs, clockwise from the north-west, as `image_overlay` takes them.
+            opacity: Layer opacity from 0 to 1.
+            name: The layer's id; `None` numbers it.
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            ValueError: when `corners` is not four `[lon, lat]` pairs, or no address is given.
+
+        Examples:
+            - One loop, in two formats:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> corners = [[0, 1], [1, 1], [1, 0], [0, 0]]
+                >>> m = WebMap().video_overlay(["radar.mp4", "radar.webm"], corners, name="radar")
+                >>> m.get_layer("radar").symbology.props["urls"]
+                ('radar.mp4', 'radar.webm')
+
+                ```
+
+        See Also:
+            image_overlay: the same for a picture.
+            timeslider: steps through rasters the viewer can stop at.
+        """
+        _require_layer_api()
+        addresses = [urls] if isinstance(urls, str) else [str(url) for url in urls]
+        if not addresses or not all(addresses):
+            raise ValueError(
+                f"video_overlay(urls=...) needs the address of a video; got {urls!r}"
+            )
+        box = _four_corners(corners, "video_overlay")
+        layer_id = self._layer_id("video-overlay", name)
+        self._index_layer(
+            layer_id,
+            name,
+            kind="video_overlay",
+            visible=visible,
+            symbology=Symbology(
+                props={
+                    "urls": addresses,
+                    "coordinates": box,
+                    "opacity": as_finite(opacity, "opacity", "WebMap.video_overlay()"),
                 }
             ),
         )

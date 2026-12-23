@@ -1128,6 +1128,11 @@ _BUILT_IN_FURNITURE = (
         "bottom-right",
         "the longitude and latitude under the cursor — web cursor_position",
     ),
+    (
+        "panel",
+        "top-left",
+        "a box of the caller's own HTML, such as a logo or a note — web panel",
+    ),
 )
 
 for _name, _anchor, _doc in _BUILT_IN_FURNITURE:
@@ -1485,6 +1490,12 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "video_overlay",
+        "raster",
+        "a video played on four lon/lat corners — web video_overlay",
+        "data",
+    ),
+    (
         "deck_arc",
         "lines",
         "origin→destination arcs on the GPU as a deck.gl ArcLayer — web arcs",
@@ -1523,7 +1534,7 @@ _BUILT_IN_KINDS = (
     (
         "nightshade",
         "none",
-        "the night side of the day/night terminator at one instant — static/interactive nightshade",
+        "the night side of the day/night terminator at one instant — static/interactive/web nightshade",
         "overlay",
     ),
     (

@@ -284,6 +284,7 @@
         "legend",
         "measure",
         "navigation",
+        "panel",
         "scale_bar",
         "terrain_control",
         "time_slider"
@@ -313,6 +314,7 @@
         "lines",
         "mesh",
         "model",
+        "nightshade",
         "point_cloud",
         "points",
         "polygons",
@@ -320,7 +322,8 @@
         "rgb",
         "terrain",
         "text",
-        "vector_tiles"
+        "vector_tiles",
+        "video_overlay"
       ],
       "schemes": [
         "categorical",

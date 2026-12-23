@@ -21,6 +21,7 @@ goes and the promise that the page decodes with the scheme it was written with.
 
 import math
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe
@@ -445,6 +446,42 @@ def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     return DrawnLayer(
         source_id=None, source_spec=None, layer=deck_layer, route=DECK_ROUTE
     )
+
+
+def _sun_position(
+    when: datetime, lon: float, lat: float, *, call: str
+) -> tuple[float, float, float]:
+    """Return the light that shines from where the sun is.
+
+    Args:
+        when: The moment.
+        lon: The longitude the sun is seen from.
+        lat: The latitude the sun is seen from.
+        call: The public method, for the message.
+
+    Returns:
+        `[radial, azimuthal, polar]` as MapLibre places a light: its distance, its compass angle, and its angle from
+        straight up.
+
+    Raises:
+        ValueError: when the sun is below the horizon.
+    """
+    from cleopatra.basemap.solar import solar_altitude, subsolar_point
+
+    altitude = float(solar_altitude(lon, lat, when))
+    if altitude <= 0:
+        raise ValueError(
+            f"{call}: the sun is {-altitude:.0f} degrees below the horizon at ({lon}, {lat}) on {when.isoformat()}"
+        )
+    sun_lon, sun_lat = subsolar_point(when)
+    # The compass direction towards the place the sun stands over.
+    here, there = math.radians(lat), math.radians(sun_lat)
+    apart = math.radians(sun_lon - lon)
+    east = math.sin(apart) * math.cos(there)
+    north = math.cos(here) * math.sin(there) - math.sin(here) * math.cos(
+        there
+    ) * math.cos(apart)
+    return 1.5, math.degrees(math.atan2(east, north)) % 360.0, 90.0 - altitude
 
 
 class ThreeDMixin(_MixinBase):
@@ -1042,6 +1079,8 @@ class ThreeDMixin(_MixinBase):
         position: Any = None,
         color: str = "#ffffff",
         intensity: float = 0.5,
+        when: Any = None,
+        place: tuple[float, float] | None = None,
     ) -> Self:
         """Light the 3-D scene — the illumination `fill-extrusion` geometry is shaded by (WBT-2).
 
@@ -1056,9 +1095,16 @@ class ThreeDMixin(_MixinBase):
                 ``None`` keeps MapLibre's default ``[1.15, 210, 30]``.
             color: The light's colour.
             intensity: Brightness in ``[0, 1]`` (MapLibre refuses anything outside it).
+            when: Light the scene from where the sun is at this moment, in place of `position`: a `datetime` or ISO
+                8601 text. One without a time zone is UTC.
+            place: The `(lon, lat)` the sun is seen from. `None` takes the map's `center`.
 
         Returns:
             This map (chainable).
+
+        Raises:
+            ValueError: when `when` is given together with `position`, without a place to see the sun from, or at a
+                moment the sun is below the horizon there; or when `place` is given without `when`.
 
         Examples:
             - The call returns the map, so it chains onto the geometry it lights:
@@ -1077,6 +1123,24 @@ class ThreeDMixin(_MixinBase):
             "color": color,
             "intensity": intensity,
         }
+        from digitalearth.web.decoration.decoration import utc_moment
+
+        call = "WebMap.set_light()"
+        if when is not None:
+            if position is not None:
+                raise ValueError(
+                    f"{call} takes a position or the moment the sun gives it, not both"
+                )
+            seen_from = place if place is not None else self.center
+            if seen_from is None:
+                raise ValueError(
+                    f"{call} needs a place to see the sun from: pass place=(lon, lat), or give the map a center"
+                )
+            position = _sun_position(utc_moment(when, call), *seen_from, call=call)
+        elif place is not None:
+            raise ValueError(
+                f"{call} uses place to find the sun, so it needs when= too"
+            )
         if position is not None:
             settings["position"] = list(position)
         light = Light(**settings)

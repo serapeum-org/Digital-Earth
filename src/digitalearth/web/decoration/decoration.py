@@ -19,8 +19,9 @@ for pyramids to compute geodesic distance/area (the GIS part).
 
 import html
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace as _with_fields
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe
@@ -33,6 +34,7 @@ from digitalearth.base.basemaps import (
 from digitalearth.base.controls import check_control_position, resolved_controls
 from digitalearth.base.spec import Guide, LayerSpec, Symbology
 from digitalearth.base.spec.bounds import same_crs
+from digitalearth.base.tile_urls import BBOX, wms_url
 from digitalearth.web.core.base import (
     DISPLAY_CRS,
     _require_layer_api,
@@ -700,6 +702,92 @@ def draw_graticule(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     )
 
 
+def utc_moment(when: Any, call: str) -> datetime:
+    """Read a moment, given as a `datetime` or as text.
+
+    Args:
+        when: The caller's `when=`.
+        call: The public method, for the messages.
+
+    Returns:
+        The moment with a time zone. One without is UTC.
+
+    Raises:
+        TypeError: when it is neither a `datetime` nor text.
+        ValueError: when the text is not ISO 8601.
+
+    Examples:
+        - Text without a time zone:
+            ```python
+            >>> from digitalearth.web.decoration.decoration import utc_moment
+            >>> utc_moment("2026-06-21T12:00", "WebMap.nightshade()").isoformat()
+            '2026-06-21T12:00:00+00:00'
+
+            ```
+    """
+    if isinstance(when, str):
+        try:
+            when = datetime.fromisoformat(when)
+        except ValueError:
+            raise ValueError(
+                f"{call} when must be a datetime or ISO 8601 text, such as '2026-06-21T12:00'; got {when!r}"
+            ) from None
+    if not isinstance(when, datetime):
+        raise TypeError(
+            f"{call} when must be a datetime or ISO 8601 text; got {type(when).__name__}"
+        )
+    return when.replace(tzinfo=UTC) if when.tzinfo is None else when
+
+
+def draw_nightshade(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
+    """Build the fill over the half of the world where it is night.
+
+    Args:
+        _web_map: Unused — every drawer takes the map, and this one draws without it.
+        _data: Unused — the shape is computed from the recorded moment.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.web.render.renderer.DrawnLayer`.
+    """
+    from cleopatra.basemap.solar import night_polygon
+
+    from digitalearth.web.render.renderer import DrawnLayer, required_props
+
+    layer_cls, layer_types = _require_layer_api()
+    props = required_props(layer, "when", "refraction", "n", "color", "opacity")
+    rings = night_polygon(
+        datetime.fromisoformat(props["when"]),
+        refraction=float(props["refraction"]),
+        n=int(props["n"]),
+    )
+    # GeoJSON closes a ring by naming its first corner again.
+    shapes = [[[*ring.tolist(), ring[0].tolist()]] for ring in rings]
+    source_id = f"{layer.id}-src"
+    return DrawnLayer(
+        source_id=source_id,
+        source_spec={
+            "type": "geojson",
+            "data": {
+                "type": "Feature",
+                "properties": {},
+                "geometry": {"type": "MultiPolygon", "coordinates": shapes},
+            },
+        },
+        layer=layer_cls(
+            id=layer.id,
+            type=layer_types.FILL,
+            source=source_id,
+            paint={
+                "fill-color": props["color"],
+                "fill-opacity": float(props["opacity"]),
+                "fill-antialias": False,
+            },
+            layout=None if layer.visible else {"visibility": "none"},
+        ),
+    )
+
+
 def column_names(source: Any) -> list[str] | None:
     """Return the attribute columns of what a layer is drawn from.
 
@@ -870,6 +958,183 @@ class DecorationMixin(_MixinBase):
                 }
             ),
         )
+        return self
+
+    def wms(
+        self,
+        url: str,
+        layers: Any,
+        *,
+        styles: Any = "",
+        image_format: str = "image/png",
+        parameters: Mapping[str, Any] | None = None,
+        attribution: str = "",
+        opacity: Maybe[float] = UNSET,
+        bounds: Any | None = None,
+        name: str | None = None,
+    ) -> Self:
+        """Add a layer of a Web Map Service beneath the data, a picture per tile.
+
+        Args:
+            url: The service's address, such as `"https://ows.terrestris.de/osm/service"`.
+            layers: The layer's name on the server, or a list to draw as one picture.
+            styles: A style per layer; empty takes the server's own.
+            image_format: The picture format asked for. A PNG has no background, so what is under it shows through.
+            parameters: Anything else the server reads, such as `{"time": "2024-01-01"}`.
+            attribution: The credit shown in the map's corner.
+            opacity: Raster opacity from 0 to 1.
+            bounds: `(west, south, east, north)` in lon/lat that the service covers; see :meth:`tiles`.
+            name: What the layer is addressed by; `None` numbers it, as `tiles` does.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            ValueError: when `url` is not an `http(s)` address, no layer is named, or `bounds` is not four numbers.
+
+        Examples:
+            - The page asks the server for each tile it shows:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().wms("https://ows.terrestris.de/osm/service", "OSM-WMS", name="osm")
+                >>> m.get_layer("osm").symbology.props["source"]["tiles"][0].split("&")[-1]
+                'bbox={bbox-epsg-3857}'
+
+                ```
+
+        See Also:
+            tiles: adds a service that is already cut into tiles.
+        """
+        template = wms_url(
+            url,
+            layers,
+            styles=styles,
+            image_format=image_format,
+            **dict(parameters or {}),
+        )
+        return self.tiles(
+            template.replace(BBOX, "{bbox-epsg-3857}"),
+            attribution=attribution,
+            opacity=opacity,
+            bounds=bounds,
+            name=name,
+        )
+
+    def nightshade(
+        self,
+        when: Any,
+        *,
+        refraction: float = -0.83,
+        n: int = 720,
+        color: str = "#000000",
+        opacity: float = 0.3,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Shade the half of the world where it is night at one moment.
+
+        Args:
+            when: The moment, as a `datetime` or ISO 8601 text. One without a time zone is UTC.
+            refraction: How far below the horizon the sun is, in degrees, where the shade starts. The default is
+                sunset as it is seen; `-6` is the end of civil twilight.
+            n: How many points the edge is drawn with.
+            color: The shade's colour.
+            opacity: The shade's opacity from 0 to 1.
+            name: The layer's id; `None` numbers it.
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            TypeError: when `when` is neither a `datetime` nor text.
+            ValueError: when `when` is text that is not ISO 8601, or `refraction` or `n` is out of range.
+
+        Examples:
+            - The figure keeps the moment:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().nightshade("2026-06-21T12:00", name="night")
+                >>> m.get_layer("night").symbology.props["when"]
+                '2026-06-21T12:00:00+00:00'
+
+                ```
+
+        See Also:
+            set_light: lights a 3-D scene from where the sun is.
+        """
+        call = "WebMap.nightshade()"
+        _require_layer_api()
+        layer_id = self._layer_id("nightshade", name)
+        self._index_layer(
+            layer_id,
+            name,
+            kind="nightshade",
+            visible=visible,
+            symbology=Symbology(
+                props={
+                    "when": utc_moment(when, call).isoformat(),
+                    "refraction": as_finite(refraction, "refraction", call),
+                    "n": n,
+                    "color": color,
+                    "opacity": as_finite(opacity, "opacity", call),
+                }
+            ),
+        )
+        return self
+
+    def panel(
+        self,
+        html: str | None,
+        *,
+        position: str = "top-left",
+        name: str = "panel",
+    ) -> Self:
+        """Put a box with your own HTML in a corner of the map: a note, a picture, a logo.
+
+        The HTML is put on the page as it is, so it can hold a link or an image, and whatever else is in it runs too.
+        Escape text that comes from data with :func:`html.escape`.
+
+        Args:
+            html: What the box shows. `None` takes the box of that `name` off again.
+            position: Corner placement (`"top-right"`/`"top-left"`/`"bottom-right"`/`"bottom-left"`).
+            name: Tells one box from another. A second box with the same name replaces the first.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            ValueError: when `position` is not one of the four corners.
+
+        Examples:
+            - A logo, and a note in another corner:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().panel('<img src="logo.png" width="80">', name="logo", position="bottom-left")
+                >>> m = m.panel("<b>Provisional</b> data", name="note")
+                >>> [held["name"] for held in m.figure_spec.panels[0].furniture[0].options["boxes"]]
+                ['logo', 'note']
+
+                ```
+
+        See Also:
+            set_title: names the map.
+            legend: explains its colours.
+        """
+        _require_maplibre()
+        _check_position(position)
+        key = f"panel:{name}"
+        self._panels.pop(key, None)
+        if html is not None:
+            self._panels[key] = (str(html), position)
+        boxes = tuple(
+            {"name": held.removeprefix("panel:"), "html": shown, "anchor": corner}
+            for held, (shown, corner) in self._panels.items()
+            if held.startswith("panel:")
+        )
+        self._forget_furniture("panel")
+        if boxes:
+            self._record_furniture("panel", anchor=position, boxes=boxes)
         return self
 
     def basemap(
