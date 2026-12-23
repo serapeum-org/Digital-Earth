@@ -26,7 +26,8 @@ try {
   const [place] = (await answer.json()).features ?? []
   if (!place) return say(`No place called ${wanted}`)
   const R = 6378137, [lon, lat] = place.center
-  const [w, s, e, n] = place.bbox ?? [lon - 0.01, lat - 0.01, lon + 0.01, lat + 0.01]
+  let [w, s, e, n] = place.bbox ?? [lon - 0.01, lat - 0.01, lon + 0.01, lat + 0.01]
+  if (e < w) e += 360
   const east = d => R * d * Math.PI / 180
   const north = d => R * Math.log(Math.tan(Math.PI / 4 + d * Math.PI / 360))
   const middle = [(east(w) + east(e)) / 2, (north(s) + north(n)) / 2]
@@ -44,7 +45,9 @@ try {
 _LISTEN = """
 export function render({model}) {
   const press = event => {
-    const field = /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || event.target.isContentEditable
+    // Where the key was typed: seen from here a widget's field is only the element that hosts it.
+    const at = event.composedPath()[0]
+    const field = /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName) || at.isContentEditable
     if (!field && !event.ctrlKey && !event.metaKey && !event.altKey && /^[1-9]$/.test(event.key)) {
       model.send_msg(Number(event.key))
     }
@@ -234,14 +237,17 @@ class CompanionMixin(_MixinBase):
             The same map instance, so builder calls chain.
 
         Raises:
-            ValueError: when `position` is not a corner, or `share` is not between 0.1 and 0.5.
+            ValueError: when `position` is not a corner, `share` is not between 0.1 and 0.5, or the map has a
+                :meth:`projection`.
 
         Examples:
             - A country on screen, and the continent in the corner:
                 ```python
                 >>> from digitalearth.interactive import InteractiveMap       # doctest: +SKIP
+                >>> from digitalearth.base.spec import Bounds                 # doctest: +SKIP
                 >>> m = InteractiveMap().choropleth(countries, "pop")         # doctest: +SKIP
-                >>> m.set_bounds((3, 50, 8, 54), crs=4326).overview().overview_panel.save("map.html")  # doctest: +SKIP
+                >>> m = m.set_bounds(Bounds(3, 50, 8, 54, 4326)).overview()   # doctest: +SKIP
+                >>> m.overview_panel.save("map.html")                         # doctest: +SKIP
 
                 ```
         """
@@ -251,6 +257,10 @@ class CompanionMixin(_MixinBase):
         pn = _require_panel()
         _, hv = _require_holoviz()
         check_control_position(position)
+        if self._projection is not None:
+            raise ValueError(
+                "overview() links two Bokeh maps, and a map with a projection() is drawn by matplotlib"
+            )
         if not 0.1 <= share <= 0.5:
             raise ValueError(f"share={share!r} is not between 0.1 and 0.5")
         ranges: dict[str, Any] = {}
@@ -268,8 +278,14 @@ class CompanionMixin(_MixinBase):
                 plot.state.tags = [*plot.state.tags, "overview"]
 
         large = self._furnished(self._projected(self._compose(self.layers)), remember)
-        small = _overlaid(self._compose(self.layers)).opts(
+        # Of everything, whatever the large map is framed on. The frame is set on a layer drawn alone, so the small
+        # map has limits of its own.
+        whole = self._fitted_box(0.03)  # type: ignore[attr-defined]
+        west, east, south, north = whole.as_mpl()
+        small = _overlaid(self._compose([layer.clone() for layer in self.layers])).opts(
             hooks=[add_box],
+            xlim=(west, east),
+            ylim=(south, north),
             width=int(self.width * share),
             height=int(self.height * share),
             xaxis=None,
@@ -326,13 +342,13 @@ class CompanionMixin(_MixinBase):
         from digitalearth.interactive.app.dashboard import _require_panel
 
         pn = _require_panel()
-        toggles = self._layer_toggles
+        toggles = self._layer_toggles  # type: ignore[attr-defined]
         if toggles is None:
             raise ValueError(
                 "layer_shortcuts() switches layer_control(); call that first"
             )
 
-        class LayerKeys(pn.custom.JSComponent):
+        class LayerKeys(pn.custom.JSComponent):  # type: ignore[name-defined]
             """Listens to the keyboard of the page it is on, and shows nothing."""
 
             _esm = _LISTEN
@@ -344,5 +360,5 @@ class CompanionMixin(_MixinBase):
                     wanted = set(toggles.value) ^ {offered[digit - 1]}
                     toggles.value = [one for one in offered if one in wanted]
 
-        self.layer_control_panel.append(LayerKeys(width=0, height=0, margin=0))
+        self.layer_control_panel.append(LayerKeys(width=0, height=0, margin=0))  # type: ignore[attr-defined]
         return self

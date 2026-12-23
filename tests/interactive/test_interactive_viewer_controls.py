@@ -12,10 +12,15 @@ from loguru import logger  # noqa: E402
 from pyramids.feature import FeatureCollection  # noqa: E402
 
 from digitalearth.base.capabilities import CapabilityError  # noqa: E402
-from digitalearth.base.rowfilter import CategoryFilter, RangeFilter  # noqa: E402
+from digitalearth.base.rowfilter import (  # noqa: E402
+    CategoryFilter,
+    RangeFilter,
+    TextFilter,
+)
 from digitalearth.interactive import (  # noqa: E402
     CategoryControl,
     ColumnControl,
+    GroundRadius,
     InteractiveMap,
     RangeControl,
     SearchControl,
@@ -84,8 +89,45 @@ class TestFilter:
     def test_no_row_left_draws_an_empty_layer(self, wells):
         """And the figure can still be shown."""
         wells.filter("wells", RangeFilter("depth", low=999))
-        assert _shown(wells.layers[0]) == []
+        assert len(wells.layers[0]) == 0
         assert hv.render(wells.render())
+
+    @pytest.mark.parametrize(
+        "draw",
+        [
+            lambda m, f: m.points(f, name="w"),
+            lambda m, f: m.points(f, column="old", scheme="quantiles", name="w"),
+            lambda m, f: m.points(f, size=GroundRadius(500), name="w"),
+            lambda m, f: m.labels(f, "name", priority="old", name="w"),
+            lambda m, f: m.tracks(f, "kind", name="w"),
+        ],
+    )
+    def test_a_search_that_finds_nothing_is_no_error(self, frame, draw):
+        """However the layer is drawn; its text columns too."""
+        m = draw(InteractiveMap(), frame).filter("w", TextFilter("name", "zzz"))
+        assert len(m.layers[0]) == 0
+        assert hv.render(m.render())
+
+    def test_a_filtered_track_has_a_gap(self, frame):
+        """It does not jump from one kept position to the next."""
+        frame["ship"] = "one"
+        m = InteractiveMap().tracks(frame, "ship", name="w")
+        assert len(m.layers[0]) == 3
+        m.filter("w", CategoryFilter("depth", (5, 10, 40)))
+        assert m.layers[0].dframe()[["x0", "x1"]].to_numpy().tolist() == [[0, 1]]
+
+    @pytest.mark.parametrize("draw", ["points", "tracks"])
+    def test_a_filter_does_not_change_the_colours(self, frame, draw):
+        """The ramp still runs over every row."""
+        frame["ship"] = "one"
+        m = InteractiveMap()
+        if draw == "points":
+            m.points(frame, column="old", name="w")
+        else:
+            m.tracks(frame, "ship", color="old", name="w")
+        m.filter("w", RangeFilter("depth", high=10))
+        plot = hv.Store.lookup_options("bokeh", m.layers[0], "plot").kwargs
+        assert plot["clim"] == (1.0, 4.0)
 
     def test_a_refused_filter_leaves_the_map_as_it_was(self, wells):
         """An expression it cannot read, and a column there is not."""
@@ -126,6 +168,21 @@ class TestDashboardFilters:
         widgets["name"].value = "ALPHA"
         assert _shown(_view(app)[0]) == [5]
         assert len(_shown(wells.layers[0])) == 4
+
+    def test_a_layer_the_map_hides_stays_hidden(self, frame):
+        """Also when its slider moves."""
+        m = InteractiveMap().points(frame, name="wells", visible=False)
+        app = m.dashboard(widgets=[RangeControl("wells", "depth")])
+        _, widgets = _view(app)
+        _slide(widgets["depth"], (5, 10))
+        assert not any(r.visible for r in hv.render(_view(app)[0]).renderers)
+
+    def test_a_date_can_be_a_category(self, wells):
+        """The day ticked is the day shown."""
+        app = wells.dashboard(widgets=[CategoryControl("wells", "seen")])
+        _, widgets = _view(app)
+        widgets["seen"].value = [widgets["seen"].options[1]]
+        assert _shown(_view(app)[0]) == [10]
 
     def test_a_filter_of_the_maps_own_still_holds(self, wells):
         """The viewer chooses among what the author shows."""
@@ -204,7 +261,7 @@ class TestColumnControl:
 
     def _colours(self, view):
         """Return the column and the limits a view's points are coloured by."""
-        element = view if isinstance(view, hv.Points) else next(iter(view))
+        element = next(iter(view)) if isinstance(view, hv.Overlay) else view
         style = hv.Store.lookup_options("bokeh", element, "style").kwargs
         plot = hv.Store.lookup_options("bokeh", element, "plot").kwargs
         limits = plot.get("clim")
@@ -236,6 +293,47 @@ class TestColumnControl:
         _, widgets = _view(app)
         edges = {request.scheme for request in widgets["Colour by"].options.values()}
         assert edges == {(1.0, 14.0, 27.0, 40.0)}
+
+    def test_circles_and_tracks_take_another_column_too(self, frame):
+        """Whatever draws them."""
+        frame["ship"] = "one"
+        circles = InteractiveMap().points(
+            frame, column="old", size=GroundRadius(500), name="w"
+        )
+        ships = InteractiveMap().tracks(frame, "ship", color="old", name="w")
+        for m in (circles, ships):
+            app = m.dashboard(widgets=[ColumnControl("w", ("old", "new"))])
+            _, widgets = _view(app)
+            select = widgets["Colour by"]
+            select.value = select.options["new"]
+            assert self._colours(_view(app)[0]) == ("new", (1.0, 40.0))
+
+    @pytest.mark.parametrize("shared", [True, False])
+    def test_a_column_with_fewer_classes_is_drawn(self, frame, shared):
+        """Repeated values leave fewer quantiles than were asked for."""
+        frame["ties"] = [1.0, 1.0, 1.0, 2.0]
+        m = InteractiveMap().points(
+            frame, column="old", scheme="quantiles", k=4, cmap="magma", name="wells"
+        )
+        control = ColumnControl("wells", ("old", "ties"), shared=shared)
+        app = m.dashboard(widgets=[control])
+        _, widgets = _view(app)
+        select = widgets["Colour by"]
+        select.value = select.options["ties"]
+        assert self._colours(_view(app)[0])[0] == "ties"
+
+    def test_the_callers_palette_is_kept(self, frame):
+        """A category has the same colour on the map and in its dashboard."""
+        m = InteractiveMap().points(
+            frame, column="kind", scheme="categorical", cmap="Set1", name="wells"
+        )
+        app = m.dashboard(widgets=[ColumnControl("wells", ("kind", "name"))])
+
+        def palette(element):
+            """Return an element's colours."""
+            return hv.Store.lookup_options("bokeh", element, "style").kwargs["cmap"]
+
+        assert palette(_view(app)[0]) == palette(m.layers[0])
 
     def test_a_category_layer_switches_to_other_categories(self, frame):
         """Each column's values get their own colours."""
@@ -281,6 +379,19 @@ class TestRefusals:
         m = InteractiveMap().field(dataset, name="dem")
         control = CategoryControl("dem", "kind")
         with pytest.raises(ValueError, match="draws no table"):
+            m.dashboard(widgets=[control])
+
+    @pytest.mark.parametrize(
+        "draw, columns, named",
+        [
+            (lambda m, f: m.points(f, name="w"), ("old", "kind"), "'kind'"),
+            (lambda m, f: m.labels(f, "name", name="w"), ("old",), "not coloured"),
+        ],
+    )
+    def test_a_column_or_a_layer_that_takes_no_ramp(self, frame, draw, columns, named):
+        """Words on a ramp, and labels."""
+        m, control = draw(InteractiveMap(), frame), ColumnControl("w", columns)
+        with pytest.raises(ValueError, match=named):
             m.dashboard(widgets=[control])
 
     def test_an_empty_column(self, frame):

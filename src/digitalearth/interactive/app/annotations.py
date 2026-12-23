@@ -77,7 +77,7 @@ class AnnotationMixin(_MixinBase):
             first: list, second: list, source: Any, target: Any
         ) -> tuple[list, list]:
             """Move coordinates between the map's CRS and longitude and latitude."""
-            return reproject_coordinates(
+            return reproject_coordinates(  # type: ignore[no-any-return]
                 first, second, from_crs=source, to_crs=target, precision=None
             )
 

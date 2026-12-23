@@ -40,6 +40,7 @@ from digitalearth.interactive.app.viewstate import LayerChange, ViewState
 from digitalearth.interactive.charts.charts import _drop_geometry
 from digitalearth.interactive.core.base import _require_holoviz
 from digitalearth.interactive.decoration.decoration import DEFAULT_BASEMAP_PROVIDER
+from digitalearth.interactive.render.renderer import _show
 from digitalearth.interactive.view.projection import _BASEMAP_RGB_GROUP
 
 #: Basemap providers offered by the basemap switchers — the **one** list behind both the dashboard's
@@ -49,6 +50,11 @@ _BASEMAP_CHOICES = list(
         [DEFAULT_BASEMAP_PROVIDER, "CartoLight", "CartoDark", "OSM", "EsriImagery"]
     )
 )
+
+
+def _iso(value: Any) -> str:
+    """Return a value JSON has no form for as text: a date in ISO form, anything else as it prints."""
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
 
 
 def _view_controls(widgets: Sequence[str | ViewControl]) -> list[ViewControl]:
@@ -882,6 +888,8 @@ class DashboardMixin(_MixinBase):
             for change in changes:
                 spec = change.apply(spec, data)
             drawn = self._renderer.draw_variant(spec, data)
+            if not self._layer_tree.is_visible(layer_id):
+                _show(drawn.element, layer_id, False)
             if len(self._variants) >= _RENDER_CACHE_MAX:
                 # The composed views are found by the identity of the elements in them, and Python may hand the
                 # identity of an element let go here to a new one, so both are let go together.
@@ -1402,7 +1410,8 @@ class DashboardMixin(_MixinBase):
             if ext == "csv":
                 frame = gdf.drop(columns=[gdf.geometry.name], errors="ignore")
                 return io.BytesIO(frame.to_csv(index=False).encode())
-            return io.BytesIO(gdf.to_json().encode())
+            # A date has no form of its own in JSON.
+            return io.BytesIO(gdf.to_json(default=_iso).encode())
 
         return _callback
 

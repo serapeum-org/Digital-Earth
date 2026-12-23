@@ -341,10 +341,12 @@ class ColourRequest:
             **dict(symbology.props.get("opts") or {}),
         }
         scale = encoding.scale
+        asked = symbology.props.get("palette")
         if scale is not None and scale.is_categorical:
-            # The colours belong to this column's values, so another column starts from the default palette.
-            return cls(encoding.field, "categorical")
-        cmap = styling.get("cmap", "viridis")
+            # The colours drawn belong to this column's values; the palette they came from serves any.
+            return cls(encoding.field, "categorical", cmap=asked or "viridis")
+        # A classified layer is styled with one colour a class, and another column may have fewer classes.
+        cmap = asked or symbology.props.get("cmap") or styling.get("cmap", "viridis")
         if isinstance(cmap, Sequence) and not isinstance(cmap, str):
             cmap = list(cmap)
         if scale is not None and scale.breaks:

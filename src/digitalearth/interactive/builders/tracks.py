@@ -30,6 +30,9 @@ ARROWS = ("end", "all", "none")
 #: The columns the drawer adds for the arrows, kept out of the tooltip.
 _IS_LAST, _HEADING = "track_is_last", "track_heading"
 
+#: The column that says which positions a filter keeps.
+KEPT = "track_position_is_kept"
+
 
 def track_steps(gdf: Any, props: Any) -> Any:
     """Turn ordered positions into one row per step from a position to the next.
@@ -47,6 +50,8 @@ def track_steps(gdf: Any, props: Any) -> Any:
     """
     import pandas as pd
 
+    from digitalearth.interactive.render.renderer import NothingToDraw
+
     track, time = props["track"], props.get("time")
     heading, color = props.get("heading"), props.get("color")
     named = [name for name in (track, time, heading, color) if name]
@@ -60,13 +65,19 @@ def track_steps(gdf: Any, props: Any) -> Any:
     frame = frame[np.isfinite(points.x) & np.isfinite(points.y)]
     # A stable sort by track alone keeps the rows of each in the order they came, when no time is given.
     frame = frame.sort_values([track, time] if time else [track], kind="stable")
-    before = frame.groupby(track, sort=False)[["x1", "y1"]].shift()
+    if KEPT not in frame:
+        frame[KEPT] = True
+    before = frame.groupby(track, sort=False)[["x1", "y1", KEPT]].shift()
     frame = frame.assign(x0=before["x1"], y0=before["y1"])
+    # A step stands when both its ends are kept, so a filtered track has a gap and not a short cut.
+    frame = frame[frame[KEPT] & (before[KEPT] == True)]  # noqa: E712 - missing at the start of a track
     frame[_IS_LAST] = ~frame.duplicated(track, keep="last")
     frame[_HEADING] = frame[heading].astype("float64") if heading else np.nan
-    steps = frame[frame["x0"].notna()]
+    steps = frame
     if steps.empty:
-        raise ValueError(f"tracks(): no value of {track!r} has two positions to join")
+        raise NothingToDraw(
+            f"tracks(): no value of {track!r} has two positions to join"
+        )
     shown = list(dict.fromkeys(name for name in named if name))
     return steps[["x0", "y0", "x1", "y1", *shown, _IS_LAST, _HEADING]]
 
@@ -151,7 +162,14 @@ def draw_tracks(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # has four.
     shown = [name for name in others if name not in (_IS_LAST, _HEADING)]
     clean = hv.core.util.dimension_sanitizer
-    tooltip = HoverTool(tooltips=[(name, f"@{{{clean(name)}}}") for name in shown])
+    dates = {name for name in shown if steps[name].dtype.kind == "M"}
+    tooltip = HoverTool(
+        tooltips=[
+            (name, f"@{{{clean(name)}}}" + ("{%F %T}" if name in dates else ""))
+            for name in shown
+        ],
+        formatters={f"@{{{clean(name)}}}": "datetime" for name in dates},
+    )
     bokeh: dict[str, Any] = {"tools": [tooltip]}
     if props["arrows"] != "none":
         pixels = 5 + 3 * float(common["line_width"])
@@ -209,7 +227,7 @@ class TrackMixin(_MixinBase):
             ValueError: for an unknown `arrows`, or when no track has two positions.
 
         Note:
-            A track with one position has no step and is not drawn. One that crosses the 180th meridian is drawn the
+            A track with one position has no step and is not drawn, and a filter on positions leaves a gap. One that crosses the 180th meridian is drawn the
             long way round.
 
         Examples:

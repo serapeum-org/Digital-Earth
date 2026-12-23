@@ -10,13 +10,16 @@ import numpy as np
 
 from digitalearth.base.chartdata import SelectionSummary
 from digitalearth.base.spec import DEFAULT_BAND, LayerSpec
-from digitalearth.interactive.builders.mesh import is_mesh_dataset
+from digitalearth.interactive.builders.mesh import is_mesh_dataset, values_on_faces
 from digitalearth.interactive.core.base import _require_holoviz
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.interactive.core.base import InteractiveMapBase as _MixinBase
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
     _MixinBase = object
+
+#: The column that says which row of the layer's own table a drawn feature is, kept out of the tooltip.
+SOURCE_ROW = "source_row"
 
 #: Shows the clicked feature's fields beside it, and opens towards the middle of the map so an edge does not cut it.
 _SHOW_FEATURE = """
@@ -25,11 +28,16 @@ if (i == null) {
   label.visible = false
   return
 }
-label.text = fields.map(([name, key]) => {
-  const value = source.data[key] ? source.data[key][i] : null
-  const text = typeof value == "number" ? String(Number(value.toPrecision(6))) : String(value ?? "")
-  return name + ": " + text
-}).join("\\n")
+const written = (value, is_date) => {
+  if (value == null) return ""
+  if (typeof value != "number") return String(value)
+  if (Number.isNaN(value)) return ""
+  if (is_date) return new Date(value).toISOString().replace("T00:00:00.000Z", "").replace(/\\.000Z$/, "Z")
+  if (Number.isInteger(value)) return String(value)
+  return String(Number(Math.abs(value) >= 1 ? value.toFixed(4) : value.toPrecision(4)))
+}
+label.text = fields.map(([name, key, is_date]) =>
+  name + ": " + written(source.data[key] ? source.data[key][i] : null, is_date)).join("\\n")
 const at = cb_data && cb_data.geometries
 if (at) {
   label.x = at.x
@@ -42,6 +50,51 @@ label.x_offset = right ? -12 : 12
 label.y_offset = top ? -12 : 12
 label.visible = true
 """
+
+
+def _holds_dates(values: np.ndarray) -> bool:
+    """Whether a column of the figure's data holds dates, which reach the page as numbers."""
+    if values.dtype.kind == "M":
+        return True
+    first = next((value for value in values if value is not None), None)
+    return values.dtype == object and hasattr(first, "isoformat")
+
+
+def own_columns_only(element: Any, common: dict[str, Any]) -> dict[str, Any]:
+    """Return the tooltip that leaves out the columns a drawer added, unless the caller wrote one.
+
+    Args:
+        element: The layer.
+        common: Its style, with the caller's own in it.
+
+    Returns:
+        The Bokeh option, or nothing when no column was added.
+    """
+    from digitalearth.interactive.builders.sizes import PIXELS
+
+    names = [dim.name for dim in element.dimensions()]
+    added = {PIXELS, SOURCE_ROW} & set(names)
+    if not added or "hover_tooltips" in common:
+        return {}
+    return {"hover_tooltips": [name for name in names if name not in added]}
+
+
+def rows_hook(kept: dict[str, Any], layer_id: str) -> Any:
+    """Return the HoloViews hook that keeps a drawn layer's data, to tell which row a selected glyph is.
+
+    Args:
+        kept: Where to keep it.
+        layer_id: Under which name.
+
+    Returns:
+        A hook, as `.opts(hooks=[...])` takes.
+    """
+
+    def draw(plot: Any, _element: Any) -> None:
+        """Keep the data source."""
+        kept[layer_id] = plot.handles["source"]
+
+    return draw
 
 
 def popup_hook(fields: list[str]) -> Any:
@@ -76,7 +129,11 @@ def popup_hook(fields: list[str]) -> Any:
             padding=6,
         )
         figure.add_layout(label)
-        named = [[name, hv.core.util.dimension_sanitizer(name)] for name in fields]
+        named = []
+        for name in fields:
+            key = hv.core.util.dimension_sanitizer(name)
+            held = np.asarray(source.data.get(key, []))
+            named.append([name, key, _holds_dates(held)])
         show = CustomJS(
             args={
                 "source": source,
@@ -215,19 +272,28 @@ class SelectionMixin(_MixinBase):
         own = opts.get("tools") or []
         own = [own] if isinstance(own, str) else list(own)
         opts["tools"] = list(dict.fromkeys([*own, "tap", "box_select", "lasso_select"]))
-        self.replace_layer(_with_props(spec, opts=opts))
+        self.replace_layer(_with_props(spec, opts=opts, selectable=True))
         element = self.layers[self.layer_ids.index(layer)]
         picked = Selection1D(source=element)
 
-        def chosen() -> Any:
-            """Return the selected rows, in the layer's own CRS."""
-            return data.iloc[list(picked.index)]
+        def chosen(index: Any) -> Any:
+            """Return the rows of the table that are selected.
+
+            A glyph is not a row: a filter leaves rows out, a line has a glyph per piece, and circles are drawn the
+            largest first. So each glyph says which row it is.
+            """
+            drawn = self._drawn_rows.get(layer)
+            if drawn is None:
+                return data.iloc[[]]
+            rows = np.asarray(drawn.data[SOURCE_ROW])
+            return data.iloc[np.unique(rows[list(index)].astype(int))]
 
         def summary(index: list[int]) -> Any:
             """Describe the selection as it is now."""
-            if not index:
+            rows = chosen(index)
+            if len(rows) == 0:
                 return pn.pane.Markdown("Nothing selected. Use the box or the lasso.")
-            found = SelectionSummary.of(data.iloc[list(index)], columns)
+            found = SelectionSummary.of(rows, columns)
             return pn.Column(
                 pn.pane.Markdown(f"**{found.count:,} selected**"),
                 pn.pane.DataFrame(found.to_frame(), float_format=lambda v: f"{v:g}"),
@@ -235,7 +301,7 @@ class SelectionMixin(_MixinBase):
 
         def download() -> Any:
             """Write the selected rows as GeoJSON."""
-            return self._download_data_callback(chosen(), "geojson")()  # type: ignore[attr-defined]
+            return self._download_data_callback(chosen(picked.index), "geojson")()  # type: ignore[attr-defined]
 
         self._selection_panel = pn.Column(
             pn.bind(summary, picked.param.index),
@@ -253,7 +319,12 @@ class SelectionMixin(_MixinBase):
         return self._selection_panel
 
     def line_profile(
-        self, data: Any, *, band: int = DEFAULT_BAND, name: str | None = None
+        self,
+        data: Any,
+        *,
+        band: int = DEFAULT_BAND,
+        value_column: str | None = None,
+        name: str | None = None,
     ) -> Self:
         """Let the viewer draw a line, and plot the values along it.
 
@@ -262,8 +333,9 @@ class SelectionMixin(_MixinBase):
 
         Args:
             data: A pyramids `Dataset`, read at 200 places along the line, or a `MeshDataset`, read once for each
-                face the line crosses. pyramids does the reading.
-            band: The 1-based band of a raster.
+                face the line crosses. pyramids does the reading. A missing value leaves a gap in the curve.
+            band: The 1-based band of a raster, or the step of a mesh variable with a time axis.
+            value_column: The mesh variable to read, as :meth:`trimesh` takes it; `None` reads the first.
             name: The name of the layer that holds the line.
 
         Returns:
@@ -283,7 +355,7 @@ class SelectionMixin(_MixinBase):
         from holoviews.streams import PolyDraw
 
         path = gv.Path([], crs=gv.util.process_crs(self.crs))
-        line = PolyDraw(source=path, num_objects=1)
+        line = PolyDraw(source=path, num_objects=1, rename={"data": "data_"})
         self.add_layer(path, name=name or "profile-line", kind="custom:holoviews")
 
         def curve(data_: Any) -> Any:
@@ -294,12 +366,11 @@ class SelectionMixin(_MixinBase):
                 return empty
             ys = data_["ys"][-1]
             distance, values = _along(
-                data, np.asarray(xs[-1]), np.asarray(ys), self.crs, band
+                data, np.asarray(xs[-1]), np.asarray(ys), self.crs, (band, value_column)
             )
             return hv.Curve((distance, values), "distance", "value")
 
-        stream = line.rename(data="data_")
-        self._profile_curve = hv.DynamicMap(curve, streams=[stream])
+        self._profile_curve = hv.DynamicMap(curve, streams=[line])
         return self
 
     @property
@@ -397,7 +468,13 @@ def in_box(
         # Asked of the table: HoloViews' own selection finds no feature by the coordinates of a geometry column.
         return element.clone(element.data.cx[left:right, low:high])
     x, y = (dim.name for dim in element.kdims[:2])
-    return element.select(**{x: (left, right), y: (low, high)})
+    # A cell belongs to the box when any of it does, and not only its middle; zoomed in, no middle may be in sight.
+    # A hair less than half a cell, so a box that ends on a border does not take the cell behind it.
+    across = 0.499 / getattr(element, "xdensity", np.inf)
+    up = 0.499 / getattr(element, "ydensity", np.inf)
+    return element.select(
+        **{x: (left - across, right + across), y: (low - up, high + up)}
+    )
 
 
 def _value_dimension(hv: Any, element: Any) -> str | None:
@@ -415,7 +492,11 @@ def _value_dimension(hv: Any, element: Any) -> str | None:
 
 
 def _along(
-    data: Any, x: np.ndarray, y: np.ndarray, crs: Any, band: int
+    data: Any,
+    x: np.ndarray,
+    y: np.ndarray,
+    crs: Any,
+    what: tuple[int, str | None],
 ) -> tuple[np.ndarray, np.ndarray]:
     """Read a raster or a mesh along a line, through pyramids.
 
@@ -424,23 +505,28 @@ def _along(
         x: The line's corners in the display CRS.
         y: The same.
         crs: The display CRS.
-        band: The 1-based band of a raster.
+        what: The 1-based band or step, and the mesh variable.
 
     Returns:
-        `(distances, values)`.
+        `(distances, values)`, with `NaN` where there is no value.
     """
     from pyramids.feature import FeatureCollection
 
     from digitalearth.base.crs import declared_crs, reproject
 
+    band, column = what
     drawn = {"type": "LineString", "coordinates": np.column_stack([x, y]).tolist()}
     feature = {"type": "Feature", "properties": {}, "geometry": drawn}
     held = declared_crs(data)
     row = FeatureCollection.from_features([feature], crs=crs)
     line = (row if held is None else reproject(row, held)).geometry.iloc[0]
     if is_mesh_dataset(data):
-        name = data.variable_names[0]
-        distances, values, _ = data.analysis.sample_line(line, name)
+        faces = values_on_faces(data, column, band)
+        distances, values, _ = faces.analysis.sample_line(line, "value")
         return np.asarray(distances), np.asarray(values)
     points = data.analysis.transect(line, n=200, band=band - 1)
-    return points["distance"].to_numpy(), points["value"].to_numpy()
+    values = points["value"].to_numpy(dtype="float64")
+    missing = data.no_data_value[band - 1]
+    if missing is not None:
+        values = np.where(np.isclose(values, float(missing), rtol=1e-6), np.nan, values)
+    return points["distance"].to_numpy(), values

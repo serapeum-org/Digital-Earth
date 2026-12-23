@@ -138,6 +138,7 @@ def _vector_symbology(
     asked: tuple[str, ...] = (),
     color: Encoding | None = None,
     resample: dict | None = None,
+    palette: Any = None,
 ) -> Symbology:
     """Return the description a vector layer is drawn from.
 
@@ -163,6 +164,7 @@ def _vector_symbology(
             publishes no colour encoding at all and so refuses a colour key rather than drawing an empty box
             (order 24). This is a *binding*, not style the builder resolved: it says what the layer **is**,
             which is why an unstyled classified layer still carries it while publishing no constant.
+        palette: The colormap a classified layer was asked for (:func:`_palette`).
 
     Returns:
         The symbology. Written by a helper rather than inline at five call sites, so the five kinds cannot
@@ -179,8 +181,22 @@ def _vector_symbology(
             "opts": dict(opts or {}),
             **asked_record(asked),
             **(resample or {}),
+            **({"palette": palette} if palette is not None else {}),
         },
     )
+
+
+def _palette(scheme: Any, cmap: Any) -> Any:
+    """Return the colormap a classified layer was asked for, as a figure can hold it, or `None`.
+
+    The layer is styled with one colour a class, which does not say what they were taken from; a dashboard that cuts
+    another column into other classes has to know.
+    """
+    if scheme is None:
+        return None
+    if isinstance(cmap, (list, tuple)):
+        return list(cmap)
+    return cmap if isinstance(cmap, str) else cmap_name(cmap)
 
 
 #: The HoloViews element each vector kind is built as, so a figure another tier described — which carries the
@@ -209,7 +225,12 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     Returns:
         A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
     """
-    from digitalearth.interactive.app.selection import popup_hook
+    from digitalearth.interactive.app.selection import (
+        SOURCE_ROW,
+        own_columns_only,
+        popup_hook,
+        rows_hook,
+    )
     from digitalearth.interactive.render.renderer import DrawnLayer
 
     props = held_props(interactive_map, layer)
@@ -232,8 +253,9 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # the ones HoloViews refuses as a tuple (`vdims`, `cmap`, `color_levels`).
     vdims = props.get("vdims")
     popup = props.get("popup")
-    if popup and vdims:
-        vdims = list(dict.fromkeys([*vdims, *popup]))
+    if vdims:
+        rows = [SOURCE_ROW] if SOURCE_ROW in gdf.columns else []
+        vdims = list(dict.fromkeys([*vdims, *(popup or []), *rows]))
     if size is not None and vdims:
         vdims = list(dict.fromkeys([*vdims, size.field, PIXELS]))
     element = interactive_map._vector_element(hv_type, gdf, vdims=vdims)
@@ -241,14 +263,14 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # builder applied before the two were split (the description carries the first, the map the second).
     common = dict(props.get("common") or {})
     common.update(dict(props.get("opts") or {}))
-    if isinstance(common.get("clim"), list):
-        # A figure stores the pair as a list; HoloViews takes a tuple and nothing else.
-        common["clim"] = tuple(common["clim"])
-    bokeh: dict[str, Any] = {"tools": ["hover"]}
+    bokeh: dict[str, Any] = {"tools": ["hover"], **own_columns_only(element, common)}
     if size is not None:
-        bokeh.update(
-            size_options(element, common, size, key=props.get("size_key", True))
-        )
+        bokeh.update(size_options(common, size, key=props.get("size_key", True)))
+    if SOURCE_ROW in gdf.columns:
+        bokeh["hooks"] = [
+            *(bokeh.get("hooks") or common.pop("hooks", None) or []),
+            rows_hook(interactive_map._drawn_rows, layer.id),
+        ]
     if popup:
         bokeh["hooks"] = [
             *(bokeh.get("hooks") or common.pop("hooks", None) or []),
@@ -855,6 +877,7 @@ class VectorMixin(_MixinBase):
             described_opts,
             tuple(ask.named),
             plan.encoding,
+            palette=_palette(scheme, cmap),
         )
         if isinstance(size, (SizeBy, GroundRadius)):
             symbology = size.described(symbology, _classifiable(features))
@@ -973,6 +996,7 @@ class VectorMixin(_MixinBase):
                 described_opts,
                 (),
                 plan.encoding,
+                palette=_palette(scheme, cmap),
                 resample=_resample_props(resample, resample_options),
             ),
         )
@@ -1527,6 +1551,7 @@ class VectorMixin(_MixinBase):
                 described_opts,
                 (),
                 plan.encoding,
+                palette=_palette("categorical", cmap),
                 resample=resample,
             ),
         )
@@ -1593,6 +1618,7 @@ class VectorMixin(_MixinBase):
                 described_opts,
                 (),
                 plan.encoding,
+                palette=_palette(scheme, cmap),
                 resample=resample,
             ),
         )

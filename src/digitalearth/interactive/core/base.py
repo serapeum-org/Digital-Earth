@@ -732,6 +732,8 @@ class InteractiveMapBase:
         self._furniture: list[Furniture] = []
         # Furniture that needs something a figure must not hold, such as a key, by its kind.
         self._furniture_hooks: dict[str, Any] = {}
+        # The drawn data of the layers a viewer can select from, by layer id.
+        self._drawn_rows: dict[str, Any] = {}
         # The layer the caller added last — what `colorbar`, `legend`, `hover` and `on_tap` act on by
         # default. Tracked by id because `layers` is in draw order, so its last entry is whatever sits in the
         # highest band, not the layer the caller just added (review H5). The web tier's `_last_layer_id`.
@@ -2121,6 +2123,9 @@ class InteractiveMapBase:
         kept = {
             key: value for key, value in (common or {}).items() if value is not None
         }
+        if isinstance(kept.get("clim"), list):
+            # A figure stores the pair as a list; HoloViews takes a tuple and nothing else.
+            kept["clim"] = tuple(kept["clim"])
         frame: dict = {"width": self.width, "height": self.height}
         if self.title:
             frame["title"] = self.title
@@ -2503,7 +2508,8 @@ class InteractiveMapBase:
         if not self._furniture and not also:
             return obj
         if self._projection is not None:
-            self._say_left_out("a map with a projection() is drawn by matplotlib")
+            if self._furniture:
+                self._say_left_out("a map with a projection() is drawn by matplotlib")
             return obj
         _, hv = _require_holoviz()
         from digitalearth.interactive.decoration.furniture import furniture_hook

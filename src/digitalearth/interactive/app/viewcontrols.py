@@ -275,8 +275,20 @@ class ColumnControl(ViewControl):
 
     def build(self, pn: Any, scene: Any) -> Any:
         """See :meth:`ViewControl.build`. Each choice carries how its column becomes colour."""
-        asked = ColourRequest.of(scene.get_layer(self.layer).symbology)
+        symbology = scene.get_layer(self.layer).symbology
+        if symbology.props.get("via") not in ("geometry", "footprint", "tracks"):
+            raise ValueError(
+                f"layer {self.layer!r} is not coloured by a column; use ColumnControl on points(), lines(), "
+                "polygons(), choropleth() or tracks()"
+            )
+        asked = ColourRequest.of(symbology)
         tables = {name: _column_of(scene, self.layer, name) for name in self.columns}
+        words = [n for n, held in tables.items() if held.dtype.kind not in "iufb"]
+        if words and not asked.is_categorical:
+            raise ValueError(
+                f"column {words[0]!r} of {self.layer!r} holds no numbers, and the layer is coloured by a ramp or by "
+                'classes; draw it with scheme="categorical" to choose among such columns'
+            )
         together = self._shared_scale(asked, tables.values()) if self.shared else asked
         options = {name: replace(together, column=name) for name in self.columns}
         chosen = options.get(str(asked.column), options[self.columns[0]])

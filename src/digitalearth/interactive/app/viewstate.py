@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from digitalearth.base.rowfilter import AllOf, RowFilter, filter_from_expression
-from digitalearth.base.spec import LayerSpec
+from digitalearth.base.spec import Encoding, LayerSpec
 from digitalearth.interactive.builders.colour import ColourRequest
 
 __all__ = ["ColourChange", "LayerChange", "RowChange", "ViewState"]
@@ -77,6 +77,8 @@ class ColourChange(LayerChange):
         """See :meth:`LayerChange.apply`."""
         plan = self.request.plan(data)
         props = dict(spec.symbology.props)
+        if props.get("via") == "tracks":
+            return self._on_tracks(spec, props)
         kept = {
             bucket: {
                 key: value
@@ -97,9 +99,29 @@ class ColourChange(LayerChange):
             labels=dict(plan.labels) if plan.labels else None,
             vdims=[self.request.column, *others],
         )
+        props.pop("palette", None)
         encodings = dict(spec.symbology.encodings)
         if plan.encoding is not None:
             encodings["color"] = plan.encoding
+        return replace(
+            spec, symbology=replace(spec.symbology, encodings=encodings, props=props)
+        )
+
+    def _on_tracks(self, spec: LayerSpec, props: dict[str, Any]) -> LayerSpec:
+        """Return a track layer's description with its steps coloured by the column."""
+        column = str(self.request.column)
+        opts = {
+            key: value
+            for key, value in dict(props.get("opts") or {}).items()
+            if key not in _COLOUR_OPTIONS
+        }
+        if self.request.clim is not None:
+            opts["clim"] = list(self.request.clim)
+        props.update(color=column, opts=opts)
+        encodings = {
+            **spec.symbology.encodings,
+            "color": Encoding.by_field("color", column),
+        }
         return replace(
             spec, symbology=replace(spec.symbology, encodings=encodings, props=props)
         )

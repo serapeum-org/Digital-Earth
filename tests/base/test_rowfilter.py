@@ -76,6 +76,13 @@ class TestRows:
             True,
         ]
 
+    def test_a_date_can_be_one_of_a_list(self, wells):
+        """Also as the text a figure stores."""
+        rows = CategoryFilter("seen", (datetime(2024, 6, 1),))
+        assert rows.mask(wells).tolist() == [False, True, False, False]
+        again = filter_from_expression(rows.to_expression())
+        assert again.mask(wells).tolist() == [False, True, False, False]
+
 
 class TestTheExpression:
     """The form a figure stores and the web backend reads."""

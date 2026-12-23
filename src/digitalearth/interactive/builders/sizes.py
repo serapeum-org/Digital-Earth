@@ -218,25 +218,20 @@ def size_channel(layer: LayerSpec, hv_type: str) -> Encoding | None:
 
 
 def size_options(
-    element: Any, common: dict[str, Any], encoding: Encoding, *, key: bool
+    common: dict[str, Any], encoding: Encoding, *, key: bool
 ) -> dict[str, Any]:
     """Return the Bokeh options that size an element's markers, and name the size in its style.
 
     Args:
-        element: The points, carrying the :data:`PIXELS` column.
         common: The layer's style, with the caller's own in it. The size is added unless the caller gave one.
         encoding: The size channel, as :func:`sized_frame` filled it in.
         key: Whether to draw the key.
 
     Returns:
-        The tooltip without the pixels, unless the caller wrote one, and the hook that draws the key after the
-        caller's own.
+        The hook that draws the key after the caller's own, when a key is asked for.
     """
     common.setdefault("size", PIXELS)
     options: dict[str, Any] = {}
-    if "hover_tooltips" not in common:
-        shown = [dim.name for dim in element.dimensions() if dim.name != PIXELS]
-        options["hover_tooltips"] = shown
     if key:
         own = common.pop("hooks", None) or []
         options["hooks"] = [*own, size_key_hook(encoding)]
@@ -339,9 +334,14 @@ def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     from pyramids.feature.geometry import create_polygon
 
     from digitalearth.base.points import PointArrays
-    from digitalearth.interactive.app.selection import popup_hook
+    from digitalearth.interactive.app.selection import (
+        SOURCE_ROW,
+        own_columns_only,
+        popup_hook,
+        rows_hook,
+    )
     from digitalearth.interactive.builders.colour import _as_labels
-    from digitalearth.interactive.render.renderer import DrawnLayer
+    from digitalearth.interactive.render.renderer import DrawnLayer, NothingToDraw
 
     _, hv = _require_holoviz()
     props = held_props(interactive_map, layer)
@@ -358,7 +358,7 @@ def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     centres = PointArrays.from_features(gdf, centroids=False)
     usable = np.isfinite(centres.x) & np.isfinite(centres.y) & (radii > 0)
     if not usable.any():
-        raise ValueError(f"no point has a positive radius in {metres!r}")
+        raise NothingToDraw(f"no point has a positive radius in {metres!r}")
     if not usable.all():
         from loguru import logger
 
@@ -400,11 +400,13 @@ def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # See-through, so circles that overlap can be told apart. As `alpha`, which `opacity=` and the dashboard's
     # slider set too.
     common = asked if {"alpha", "fill_alpha"} & set(asked) else {"alpha": 0.5, **asked}
-    bokeh: dict[str, Any] = {"tools": ["hover"]}
+    bokeh: dict[str, Any] = {"tools": ["hover"], **own_columns_only(element, common)}
+    added = []
+    if SOURCE_ROW in columns:
+        added.append(rows_hook(interactive_map._drawn_rows, layer.id))
     if props.get("popup"):
-        bokeh["hooks"] = [
-            *(common.pop("hooks", None) or []),
-            popup_hook(props["popup"]),
-        ]
+        added.append(popup_hook(props["popup"]))
+    if added:
+        bokeh["hooks"] = [*(common.pop("hooks", None) or []), *added]
     element = interactive_map._styled(element, common=common, bokeh=bokeh)
     return DrawnLayer(element=element, style=common)

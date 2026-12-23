@@ -430,13 +430,13 @@ class TestL11TheColormapSamplerIsShared:
     """One colormap-sampling helper, in ``base/symbology.py``, read by the tiers that need literal colours."""
 
     def test_the_interactive_tier_uses_the_shared_sampler(self):
-        """``interactive/vector.py`` imports it and defines no copy.
+        """``interactive/colour.py`` imports it and defines no copy.
 
         Test scenario:
             Its ``_cmap_hex`` was a stop-for-stop copy of the web tier's, with a docstring promising they
             matched — a promise nothing enforced.
         """
-        tree = _tree("interactive/builders/vector.py")
+        tree = _tree("interactive/builders/colour.py")
         assert "sample_cmap" in _imports_from(tree, "digitalearth.base.symbology")
         assert "_cmap_hex" not in _function_names(tree)
 

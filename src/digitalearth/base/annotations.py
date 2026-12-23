@@ -86,7 +86,7 @@ class AnnotationStore(Protocol):
 
 @dataclass(frozen=True)
 class GeoJSONStore:
-    """Notes kept in a GeoJSON file, which any GIS program opens.
+    """Notes kept in a GeoJSON file of their own, which any GIS program opens.
 
     Attributes:
         path: The file. It is made at the first note.
@@ -95,7 +95,11 @@ class GeoJSONStore:
     path: str | Path
 
     def load(self) -> tuple[Note, ...]:
-        """See :meth:`AnnotationStore.load`."""
+        """See :meth:`AnnotationStore.load`.
+
+        Raises:
+            ValueError: when the file holds anything but notes: another column, a line, an area. It is left as it is.
+        """
         import json
 
         file = Path(self.path)
@@ -104,11 +108,14 @@ class GeoJSONStore:
         rows = json.loads(file.read_text(encoding="utf-8"))["features"]
         notes = []
         for row in rows:
-            place = row.get("geometry") or {}
-            if place.get("type") == "Point":
-                lon, lat = place["coordinates"][:2]
-                text = (row.get("properties") or {}).get("note")
-                notes.append(Note(float(lon), float(lat), str(text or "")))
+            place, held = row.get("geometry") or {}, row.get("properties") or {}
+            if place.get("type") != "Point" or set(held) - {"note"}:
+                raise ValueError(
+                    f"{file} holds more than notes, and writing notes to it would lose the rest; keep the notes in a "
+                    "file of their own"
+                )
+            lon, lat = place["coordinates"][:2]
+            notes.append(Note(float(lon), float(lat), str(held.get("note") or "")))
         return tuple(notes)
 
     def save(self, notes: tuple[Note, ...]) -> None:

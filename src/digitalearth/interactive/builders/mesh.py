@@ -219,6 +219,28 @@ def draw_trimesh(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     return DrawnLayer(element=element, style=common)
 
 
+def values_on_faces(data: Any, column: str | None, band: int) -> Any:
+    """Return one step of one variable as a mesh with a value per face, called `value`.
+
+    Args:
+        data: The `MeshDataset`.
+        column: The variable; `None` takes the first.
+        band: The 1-based step of a variable with a time or layer axis.
+
+    Returns:
+        A `MeshDataset`. A variable on the nodes gives each triangle the mean of its corners, as it is drawn.
+    """
+    from pyramids.netcdf.ugrid import MeshDataset
+
+    source = MeshShading(column, band=band).of_mesh(data)
+    values = source.triangle_values
+    if values is None:
+        raise ValueError("this mesh carries no variable to read")
+    return MeshDataset.from_arrays(
+        data.mesh.node_x, data.mesh.node_y, source.triangles, data={"value": values}
+    )
+
+
 def _with_values_only(data: Any, name: str, band: int) -> Any:
     """Return one step of one variable on the part of a mesh that holds it.
 
@@ -443,7 +465,7 @@ class MeshMixin(_MixinBase):
             digitalearth.interactive.builders.raster.RasterMixin.contours: contour lines, of a raster or a mesh.
             digitalearth.interactive.charts.charts.mesh_quality: how the areas or shapes of the faces spread.
         """
-        self._reject_raster(data, "trimesh")
+        self._reject_raster(data, "trimesh")  # type: ignore[attr-defined]
         show_edges = bool(opts.pop("show_edges", False))
         threshold = self._resolve_big_data_threshold(
             big_data_threshold, caller="InteractiveMap.trimesh()"
@@ -462,7 +484,7 @@ class MeshMixin(_MixinBase):
                 logger.info(
                     f"trimesh: {count:,} triangles exceed big_data_threshold={threshold:,} — rasterizing the mesh"
                 )
-            return self.rasterize(
+            return self.rasterize(  # type: ignore[attr-defined, no-any-return]
                 mesh_element(source, self.crs),
                 aggregator="count" if shaded is None else "mean",
                 column=shaded,
@@ -523,7 +545,7 @@ class MeshMixin(_MixinBase):
         """
         opened = _classifiable(data)
         if not (is_mesh_dataset(opened) or hasattr(opened, "fan_triangles")):
-            return shading.of_points(self._display_gdf(opened, method="trimesh"))
+            return shading.of_points(self._display_gdf(opened, method="trimesh"))  # type: ignore[attr-defined]
         source = shading.of_mesh(opened)
         if source.crs is None:
             _warn_no_crs("trimesh", self.crs)

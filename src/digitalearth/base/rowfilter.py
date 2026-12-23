@@ -156,7 +156,14 @@ class CategoryFilter(RowFilter):
     def mask(self, frame: Any) -> np.ndarray:
         """See :meth:`RowFilter.mask`."""
         values = _column(frame, self.column)
-        return np.asarray(values.isin(list(self.values)) & values.notna(), dtype=bool)
+        listed = list(self.values)
+        if values.dtype.kind == "M":
+            import pandas as pd
+
+            # Read back from a figure they are text, which no date equals.
+            zone = values.dt.tz
+            listed = [_in_zone(pd.Timestamp(value), zone) for value in listed]
+        return np.asarray(values.isin(listed) & values.notna(), dtype=bool)
 
     def to_expression(self) -> list[Any]:
         """See :meth:`RowFilter.to_expression`."""

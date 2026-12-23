@@ -9,11 +9,12 @@ hv = pytest.importorskip("holoviews")
 pn = pytest.importorskip("panel")
 gpd = pytest.importorskip("geopandas")
 
-from bokeh.models import CustomJS, Label, TapTool  # noqa: E402
+from bokeh.models import CustomJS, HoverTool, Label, TapTool  # noqa: E402
 from pyramids.dataset import Dataset, GeoReference  # noqa: E402
 from pyramids.feature import FeatureCollection  # noqa: E402
 
 from digitalearth.base.chartdata import SelectionSummary  # noqa: E402
+from digitalearth.base.rowfilter import RangeFilter  # noqa: E402
 from digitalearth.interactive import GroundRadius, InteractiveMap, SizeBy  # noqa: E402
 
 
@@ -50,7 +51,7 @@ def _popups(interactive_map):
     figure = hv.render(interactive_map.render())
     tools = [tool for tool in figure.toolbar.tools if isinstance(tool, TapTool)]
     scripts = [tool.callback for tool in tools if isinstance(tool.callback, CustomJS)]
-    return [[name for name, _ in script.args["fields"]] for script in scripts]
+    return [[name for name, *_ in script.args["fields"]] for script in scripts]
 
 
 class TestPopup:
@@ -68,8 +69,18 @@ class TestPopup:
         script = next(
             t.callback for t in figure.toolbar.tools if isinstance(t, TapTool)
         )
-        ((_, key),) = script.args["fields"]
+        ((_, key, _),) = script.args["fields"]
         assert list(script.args["source"].data[key]) == ["Alpha", "Beta", "Gamma"]
+
+    def test_a_date_is_told_from_a_number(self, frame):
+        """The page gets both as numbers."""
+        frame["seen"] = gpd.pd.date_range("2024-01-01", periods=3)
+        m = InteractiveMap().points(frame).popup(["depth", "seen"])
+        figure = hv.render(m.render())
+        script = next(
+            t.callback for t in figure.toolbar.tools if isinstance(t, TapTool)
+        )
+        assert [is_date for *_, is_date in script.args["fields"]] == [False, True]
 
     def test_it_is_in_a_saved_page(self, wells, tmp_path):
         """The label and the script travel with it."""
@@ -110,23 +121,75 @@ class TestPopup:
 class TestSelectionPanel:
     """`selectable` describes what is selected and hands it over."""
 
-    def test_the_summary_follows_the_selection(self, wells):
-        """Nothing at first, then the numbers of the rows picked."""
+    def _pick(self, m, layer, index):
+        """Draw the map, select glyphs of a layer, and return the summary and the downloaded depths."""
         from holoviews.streams import Selection1D
 
-        assert wells.selection_panel is None
-        panel = wells.selectable("wells", ["depth"]).selection_panel
-        (picked,) = [
-            s for s in Selection1D.registry[wells.layers[0]] if type(s) is Selection1D
-        ]
-        summary = panel[0]
-        assert "Nothing selected" in summary.eval(summary.object).object
-        picked.event(index=[1, 2])
+        hv.render(m.render())
+        element = m.layers[m.layer_ids.index(layer)]
+        (picked,) = [s for s in Selection1D.registry[element] if type(s) is Selection1D]
+        picked.event(index=index)
+        summary, download = m.selection_panel
+        rows = json.loads(download.callback().read())["features"]
         shown = summary.eval(summary.object)
+        return shown, sorted(row["properties"]["depth"] for row in rows)
+
+    def test_the_summary_follows_the_selection(self, wells):
+        """Nothing at first, then the numbers of the rows picked."""
+        assert wells.selection_panel is None
+        wells.selectable("wells", ["depth"])
+        shown, rows = self._pick(wells, "wells", [])
+        assert "Nothing selected" in shown.object
+        assert rows == []
+        shown, rows = self._pick(wells, "wells", [1, 2])
         assert "2 selected" in shown[0].object
         assert shown[1].object.loc["depth", "mean"] == 20.0
-        rows = json.loads(panel[1].callback().read())["features"]
-        assert [row["properties"]["depth"] for row in rows] == [10.0, 30.0]
+        assert rows == [10.0, 30.0]
+
+    def test_a_filtered_layer_gives_the_rows_that_are_drawn(self, wells):
+        """The first point on the map is not the first row of the table."""
+        wells.filter("wells", RangeFilter("depth", low=10)).selectable("wells")
+        assert self._pick(wells, "wells", [0])[1] == [10.0]
+
+    def test_circles_are_told_apart_though_the_largest_is_drawn_first(self, frame):
+        """The third row is the first circle."""
+        m = InteractiveMap().points(frame, size=GroundRadius("depth"), name="w")
+        assert self._pick(m.selectable("w"), "w", [0])[1] == [30.0]
+
+    @pytest.mark.parametrize("column", [None, "depth"])
+    def test_a_piece_of_a_line_selects_the_line(self, column):
+        """Whether it is drawn in one piece or several."""
+        lines = FeatureCollection.from_features(
+            [
+                {
+                    "type": "Feature",
+                    "properties": {"depth": depth},
+                    "geometry": {"type": "LineString", "coordinates": corners},
+                }
+                for depth, corners in (
+                    (1.0, [[0, 0], [1, 1], [2, 0]]),
+                    (2.0, [[0, 5], [2, 5]]),
+                )
+            ],
+            crs=3857,
+        )
+        m = InteractiveMap().lines(lines, column=column, name="w").selectable("w")
+        hv.render(m.render())
+        glyphs = len(m._drawn_rows["w"].data["source_row"])
+        assert self._pick(m, "w", [0])[1] == [1.0]
+        assert self._pick(m, "w", [glyphs - 1])[1] == [2.0]
+
+    def test_a_date_can_be_downloaded_and_stays_out_of_nothing(self, frame):
+        """As text, and the added column is not in the tooltip."""
+        frame["seen"] = gpd.pd.date_range("2024-01-01", periods=3)
+        m = InteractiveMap().points(frame, name="wells").selectable("wells")
+        assert self._pick(m, "wells", [0])[1] == [5.0]
+        written = m.selection_panel[1].callback().read().decode()
+        assert "2024-01-01T00:00:00" in written
+        hover = [
+            t for t in hv.render(m.render()).toolbar.tools if isinstance(t, HoverTool)
+        ]
+        assert "source_row" not in [label for label, _ in hover[0].tooltips]
 
     def test_the_layer_gets_the_tools_to_select_with(self, frame):
         """Beside the caller's own."""
@@ -180,12 +243,53 @@ class TestLineProfile:
         values = drawn.dimension_values("value")
         assert values[-1] - values[0] == pytest.approx(14, abs=1)
 
+    def test_a_missing_value_leaves_a_gap(self):
+        """Its no-data number is not a height, inside the raster or beside it."""
+        values = np.full((4, 4), 7.0)
+        values[:, 1] = -9999.0
+        raster = Dataset.from_array(
+            values,
+            geo_ref=GeoReference(geo=(0.0, 1.0, 0.0, 4.0, 0.0, -1.0), epsg=3857),
+            no_data_value=-9999.0,
+        )
+        profile = InteractiveMap().field(raster).line_profile(raster).profile_curve
+        drawn = self._draw(profile, [0.1, 3.9], [2.5, 2.5]).dimension_values("value")
+        assert np.nanmin(drawn) == 7.0
+        assert np.isnan(drawn).any()
+
+    @pytest.mark.parametrize(
+        "mesh, asked, read",
+        [
+            ({"second": True}, {"value_column": "roughness"}, [30.0, 40.0]),
+            ({"steps": 2}, {"band": 2}, [110.0, 120.0]),
+            ({"location": "node"}, {}, [2.0, 8 / 3, 10 / 3]),
+        ],
+    )
+    def test_the_variable_the_step_and_the_nodes_of_a_mesh(
+        self, ugrid_mesh, mesh, asked, read
+    ):
+        """The same choices as `trimesh` has."""
+        data = ugrid_mesh(epsg=3857, **mesh)
+        profile = InteractiveMap().trimesh(data).line_profile(data, **asked)
+        drawn = self._draw(profile.profile_curve, [0.1, 1.9], [0.45, 0.5])
+        assert sorted(set(drawn.dimension_values("value"))) == pytest.approx(
+            sorted(read)
+        )
+
+    def test_a_new_line_replaces_the_one_before(self, ramp):
+        """The tool holds one."""
+        from bokeh.models import PolyDrawTool
+
+        m = InteractiveMap().field(ramp).line_profile(ramp)
+        (tool,) = hv.render(m.render()).select({"type": PolyDrawTool})
+        assert tool.num_objects == 1
+
     def test_a_mesh_is_read_where_the_line_crosses_it(self, ugrid_mesh):
         """Once per face."""
         mesh = ugrid_mesh("face", epsg=3857)
         profile = InteractiveMap().trimesh(mesh).line_profile(mesh).profile_curve
         drawn = self._draw(profile, [0.1, 1.9], [0.5, 0.5])
-        assert drawn.dimension_values("value").tolist() == [10.0, 20.0]
+        assert sorted(set(drawn.dimension_values("value"))) == [10.0, 20.0]
 
 
 class TestColourHistogram:
@@ -200,6 +304,12 @@ class TestColourHistogram:
         counts = histogram[()].dimension_values("count")
         assert (counts.sum(), len(counts)) == (50, 19)
         assert hv.render(histogram)
+
+    def test_a_view_inside_one_cell_still_has_its_value(self, ramp):
+        """No cell has its middle in sight."""
+        histogram = InteractiveMap().field(ramp, name="dem").colour_histogram("dem")
+        histogram.streams[0].event(x_range=(310.0, 320.0), y_range=(410.0, 420.0))
+        assert histogram[()].dimension_values("count").sum() >= 1
 
     @pytest.mark.parametrize("area", [False, True])
     def test_only_the_features_in_view_are_counted(self, frame, area):

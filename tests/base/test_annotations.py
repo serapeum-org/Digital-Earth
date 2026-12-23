@@ -51,22 +51,34 @@ class TestGeoJSONStore:
         assert store.load() == (HERE, THERE)
         assert [file.name for file in tmp_path.iterdir()] == ["notes.geojson"]
 
-    def test_a_file_from_elsewhere_gives_its_points(self, tmp_path):
-        """What is no point, or has no text, does no harm."""
-        rows = [
+    @pytest.mark.parametrize(
+        "row",
+        [
             {
-                "type": "Feature",
-                "properties": None,
-                "geometry": {"type": "Point", "coordinates": [1, 2, 3]},
+                "properties": {"depth": 3},
+                "geometry": {"type": "Point", "coordinates": [1, 2]},
             },
-            {"type": "Feature", "properties": {}, "geometry": None},
             {
-                "type": "Feature",
                 "properties": {},
-                "geometry": {"type": "LineString", "coordinates": []},
+                "geometry": {"type": "LineString", "coordinates": [[1, 2], [3, 4]]},
             },
-        ]
+            {"properties": {}, "geometry": None},
+        ],
+    )
+    def test_a_file_that_holds_more_is_left_alone(self, tmp_path, row):
+        """Writing notes to it would lose its columns, lines and empty rows."""
         file = tmp_path / "other.geojson"
+        rows = [{"type": "Feature", **row}]
+        file.write_text(json.dumps({"type": "FeatureCollection", "features": rows}))
+        store = GeoJSONStore(file)
+        with pytest.raises(ValueError, match="more than notes"):
+            store.load()
+
+    def test_a_note_without_a_text_is_read(self, tmp_path):
+        """And a third coordinate does no harm."""
+        file = tmp_path / "notes.geojson"
+        place = {"type": "Point", "coordinates": [1, 2, 3]}
+        rows = [{"type": "Feature", "properties": None, "geometry": place}]
         file.write_text(json.dumps({"type": "FeatureCollection", "features": rows}))
         assert GeoJSONStore(str(file)).load() == (Note(1.0, 2.0),)
 

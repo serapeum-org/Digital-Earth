@@ -436,6 +436,52 @@ def _dispatch(kind: str, recipes: dict[str, Any]) -> Any:
     return draw
 
 
+class NothingToDraw(ValueError):
+    """A drawer's data holds nothing it can draw. An error in a call, and an empty layer where a filter did it."""
+
+
+def _nothing(interactive_map: Any) -> Any:
+    """Return an element that draws nothing, in the map's CRS."""
+    import geoviews as gv
+
+    return gv.Points([], crs=gv.util.process_crs(interactive_map.crs))
+
+
+def _with_steady_colours(layer: LayerSpec, data: Any) -> LayerSpec:
+    """Return a filtered layer's description with its colour limits measured over all its rows.
+
+    Without them a ramp would run over the rows that are left, and a feature would change colour each time a viewer
+    moved a slider.
+
+    Args:
+        layer: The layer.
+        data: Its whole table.
+
+    Returns:
+        The description, or the one given when its colours do not depend on the rows drawn.
+    """
+    encoding = layer.symbology.encodings.get("color")
+    props = dict(layer.symbology.props)
+    opts = dict(props.get("opts") or {})
+    styling = {**dict(props.get("common") or {}), **opts}
+    if (
+        encoding is None
+        or encoding.field is None
+        or encoding.scale is not None
+        or "clim" in styling
+        or not hasattr(data, "iloc")
+        or encoding.field not in data.columns
+        or data[encoding.field].dtype.kind not in "iuf"
+    ):
+        return layer
+    column = data[encoding.field]
+    low, high = float(column.min()), float(column.max())
+    if not low < high:
+        return layer
+    props["opts"] = {**opts, "clim": [low, high]}
+    return with_fields(layer, symbology=with_fields(layer.symbology, props=props))
+
+
 def _filtered(layer: LayerSpec, data: Any) -> Any:
     """Return the rows of a layer's table its filter keeps.
 
@@ -454,7 +500,13 @@ def _filtered(layer: LayerSpec, data: Any) -> Any:
             f"layer {layer.id!r} has a filter, which chooses rows of a table, but it draws a "
             f"{type(data).__name__}"
         )
-    return data[filter_from_expression(layer.filter).mask(data)]
+    kept = filter_from_expression(layer.filter).mask(data)
+    if layer.symbology.props.get("via") == "tracks":
+        # A track is cut where a position is filtered out, not joined across it, so its drawer needs them all.
+        from digitalearth.interactive.builders.tracks import KEPT
+
+        return data.assign(**{KEPT: kept}) if kept.any() else data[kept]
+    return data[kept]
 
 
 def drawer_for(kind: str) -> Any:
@@ -659,9 +711,22 @@ class Renderer:
             KeyError: when the tier has no drawer for the layer's kind, or its filter names a missing column.
             ValueError: when the filter is one this tier cannot read.
         """
-        if layer.filter is not None:
+        if layer.symbology.props.get("selectable"):
+            from digitalearth.interactive.app.selection import SOURCE_ROW
+
+            data = data.assign(**{SOURCE_ROW: range(len(data))})
+        if layer.filter is None:
+            drawn: DrawnLayer | None = drawer_for(layer.kind)(self._map, data, layer)
+        else:
+            layer = _with_steady_colours(layer, data)
             data = _filtered(layer, data)
-        drawn: DrawnLayer | None = drawer_for(layer.kind)(self._map, data, layer)
+            try:
+                if len(data) == 0:
+                    raise NothingToDraw(f"the filter of {layer.id!r} keeps no row")
+                drawn = drawer_for(layer.kind)(self._map, data, layer)
+            except NothingToDraw:
+                # Not an error where a filter is what left nothing: a search may find nothing.
+                return DrawnLayer(element=_nothing(self._map), style={})
         return None if drawn is None else _draw_recorded_guide(layer, drawn)
 
     @staticmethod

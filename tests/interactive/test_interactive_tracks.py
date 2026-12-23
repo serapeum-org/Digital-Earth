@@ -63,6 +63,14 @@ class TestTracks:
         hover = [t for t in figure.toolbar.tools if isinstance(t, HoverTool)]
         assert [label for label, _ in hover[0].tooltips] == ["ship", "seen", "speed"]
 
+    def test_a_time_reads_as_a_date(self, ships):
+        """And not as the milliseconds the page gets."""
+        ships["seen"] = gpd.pd.to_datetime(ships["seen"], unit="D")
+        figure = hv.render(InteractiveMap().tracks(ships, "ship", time="seen").render())
+        hover = next(t for t in figure.toolbar.tools if isinstance(t, HoverTool))
+        assert dict(hover.tooltips)["seen"] == "@{seen}{%F %T}"
+        assert hover.formatters == {"@{seen}": "datetime"}
+
     @pytest.mark.parametrize("arrows, rows", [("end", [1, 2]), ("all", [0, 1, 2])])
     def test_an_arrow_points_along_its_step(self, ships, arrows, rows):
         """North-east, east and north."""

@@ -9,7 +9,7 @@ hv = pytest.importorskip("holoviews")
 pn = pytest.importorskip("panel")
 gpd = pytest.importorskip("geopandas")
 
-from bokeh.models import CustomJS, RangeTool, TextInput  # noqa: E402
+from bokeh.models import CustomJS, Plot, RangeTool, TextInput  # noqa: E402
 from pyramids.dataset import Dataset, GeoReference  # noqa: E402
 from pyramids.feature import FeatureCollection  # noqa: E402
 
@@ -137,6 +137,26 @@ class TestOverview:
         assert small.toolbar_location is None
         assert "furniture:scale_bar" in large.tags
         assert panel[1].styles["top"] == "35px"
+
+    @pytest.mark.parametrize("layers", [1, 2])
+    def test_the_small_map_shows_everything(self, wells, layers):
+        """The large one is framed on a part; a lone layer too."""
+        m = InteractiveMap(width=500, height=400)
+        for _ in range(layers):
+            m.points(wells)
+        root = m.set_bounds((0, 0, 30, 30)).overview().overview_panel.get_root()
+        (tool,) = root.select({"type": RangeTool})
+        small = next(
+            f for f in root.select({"type": Plot}) if f.x_range is not tool.x_range
+        )
+        assert tool.x_range.end <= 60
+        assert small.x_range.end >= 90
+
+    def test_a_projected_map_has_no_overview(self, wells):
+        """matplotlib draws it."""
+        m = InteractiveMap().points(wells).projection("Robinson")
+        with pytest.raises(ValueError, match="projection"):
+            m.overview()
 
     @pytest.mark.parametrize(
         "wrong, named", [({"position": "left"}, "top-left"), ({"share": 0.9}, "share=")]
