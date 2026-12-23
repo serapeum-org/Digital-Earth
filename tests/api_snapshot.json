@@ -195,6 +195,7 @@
         "animation",
         "coastline_overlay",
         "colorbar",
+        "density_shading",
         "display_crs",
         "domain",
         "export_image",

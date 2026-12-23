@@ -55,6 +55,12 @@ dependencies = [
     "pyramids-core >=0.90.0",
     "loguru >=0.7.3",
     "pyyaml >=6.0",
+    # Big-data density shading (points(shade=True)) aggregates a large point cloud into a raster image with
+    # datashader. A core dependency rather than an extra so shading is always available; it is imported lazily
+    # inside static/render/datashade.py, so `import digitalearth` does not pay for the numba/llvmlite stack
+    # until a shaded layer is actually drawn. It resolves on every project platform (win-64/linux-64/osx-arm64;
+    # the workspace excludes osx-64, where numba has no wheels).
+    "datashader >=0.19",
 ]
 
 [project.optional-dependencies]
