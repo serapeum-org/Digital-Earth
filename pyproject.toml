@@ -155,11 +155,21 @@ web = [
 geocode = [
     "geopy >=2.4",
 ]
+# Big-data density shading for the static tier: aggregate millions of points (or a dense field) into a raster
+# image with datashader, then draw that image on the matplotlib axes. An extra of its own so a default install
+# stays light — datashader pulls the numba/llvmlite stack, which most static-tier users do not need. The floor
+# matches the `interactive` extra's, which already carries datashader, so a figure shades the same way
+# whichever extra installed it. datashader is imported lazily via `_require_datashader`, so the rest of the
+# static tier works without it; it is a density renderer, not a GIS or matplotlib engine, so it touches none of
+# the pyramids/cleopatra boundaries.
+datashade = [
+    "datashader >=0.19",
+]
 # Every optional backend in one install: `pip install digitalearth[all]`. Written as a self-reference so the
 # lists above stay the single source of truth — adding a package to `web` reaches `all` automatically,
 # and they can never drift. Note this pulls three rendering stacks (VTK, the HoloViz stack, MapLibre) into
 # one environment; the per-backend extras exist because most users want exactly one of them.
-all = ["digitalearth[3d,interactive,web,geocode]"]
+all = ["digitalearth[3d,interactive,web,geocode,datashade]"]
 
 [project.scripts]
 digitalearth = "digitalearth.ops.cli:main"

@@ -133,6 +133,35 @@ def test_no_dependency_table_hand_lists_the_trame_stack():
     )
 
 
+def test_datashade_extra_pins_datashader_and_reaches_all():
+    """The `datashade` extra declares datashader, and `digitalearth[all]` pulls it in.
+
+    Big-data density shading on the static tier aggregates with datashader behind this optional extra, so a
+    default install stays light (no numba/llvmlite). The pin matches the floor the `interactive` extra already
+    carries, and `all` lists `datashade` so `pip install digitalearth[all]` gets shading without the caller
+    naming it. A missing pin or an `all` that forgot it would surface only as a runtime ImportError.
+    """
+    datashader = [
+        req
+        for req in _requirements("datashade")
+        if canonicalize_name(req.name) == "datashader"
+    ]
+    assert datashader, "the `datashade` extra must declare datashader"
+    interactive_datashader = [
+        req
+        for req in _requirements("interactive")
+        if canonicalize_name(req.name) == "datashader"
+    ]
+    assert str(datashader[0].specifier) == str(interactive_datashader[0].specifier), (
+        "the `datashade` floor must match the `interactive` extra's datashader floor so a figure shades the "
+        "same way whichever extra installed it"
+    )
+    all_extra = _pyproject()["project"]["optional-dependencies"]["all"]
+    assert any("datashade" in spec for spec in all_extra), (
+        "the `all` extra must include `datashade` so digitalearth[all] can shade"
+    )
+
+
 def test_declaration_sites_reads_every_table_shape():
     """`_declaration_sites` reaches per-platform pixi tables and skips a dependency group's include entries.
 
