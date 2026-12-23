@@ -15,7 +15,7 @@ works without it; the import error names the extra, the ``_require_*`` pattern t
 The output is a **2-D aggregation grid**, not a pre-shaded RGBA image: a static figure then colour-maps it the
 same way it colour-maps any field, so it keeps a colorbar, a ``cmap`` and a ``scale="log"`` norm — which a
 flattened RGBA would throw away. The drawer that places the grid (``draw_shaded_points`` in
-:mod:`digitalearth.static.builders.raster`) owns the geo-referencing; this module only turns coordinates into a
+:mod:`digitalearth.static.builders.vector`) owns the geo-referencing; this module only turns coordinates into a
 grid.
 
 Only **point** shading lives here. Datashader's raster resampling (``Canvas.raster``) takes an ``xarray``
