@@ -17,7 +17,9 @@ Unlike the 3-D tier, the engine import is **lazy**: ``import digitalearth.intera
 ``interactive`` extra installed; only calling a builder/render method raises an actionable ``ImportError``.
 """
 
+import re
 from collections.abc import Callable, Mapping
+from dataclasses import replace as replace_fields
 from functools import reduce, wraps
 from operator import mul
 from pathlib import Path
@@ -42,6 +44,7 @@ from digitalearth.base.registry import (
     kind_info,
     object_namespace,
 )
+from digitalearth.base.rowfilter import RowFilter, filter_from_expression
 from digitalearth.base.sources import get_source
 from digitalearth.base.sources.source import Source
 from digitalearth.base.spec import (
@@ -49,6 +52,7 @@ from digitalearth.base.spec import (
     DataRef,
     Encoding,
     FigureSpec,
+    Furniture,
     LayerSpec,
     LayerTree,
     PanelSpec,
@@ -75,6 +79,12 @@ PANEL_ID: str = "main"
 #: Extra pixels added to the inline ``<iframe>``'s height over the map's own (#644), so the Bokeh toolbar and
 #: axis labels around the ``height``-px plot frame are not clipped by the iframe's fixed box.
 _IFRAME_TOOLBAR_HEADROOM: int = 60
+
+#: Where a script or a link starts in a page.
+_HEAD_TAG = re.compile(r"<(script|link)\b", re.IGNORECASE)
+
+#: Pixels the frame gets beside the map: the page's own margin, which otherwise cuts the toolbar off.
+_IFRAME_SIDE_HEADROOM = 24
 
 #: The file suffixes matplotlib writes as vector art. `save()` refuses them, because this tier declares
 #: `export_vector` absent and the static tier declares it as its own alone — and HoloViews' matplotlib
@@ -132,6 +142,51 @@ def _require_holoviz() -> tuple:
     return gv, hv
 
 
+def _is_hover(tool: Any) -> bool:
+    """Whether a Bokeh tool, given by name or as an object, is the hover tool.
+
+    Args:
+        tool: A tool as HoloViews' `tools=` takes it.
+
+    Returns:
+        `True` for `"hover"` and for a `HoverTool`.
+    """
+    return tool == "hover" or type(tool).__name__ == "HoverTool"
+
+
+def joined_tools(default: Any, asked: Any) -> list:
+    """Return the tools a layer is drawn with: the builder's own and the caller's.
+
+    Args:
+        default: The tools the builder gives every layer of its kind.
+        asked: The tools the caller passed, by name or as Bokeh tool objects; a string is one tool.
+
+    Returns:
+        Both, without repeats, the builder's first. A hover tool of the caller's replaces the builder's,
+        because two of them would show two tooltips.
+
+    Examples:
+        - A tool the caller names joins the default:
+            ```python
+            >>> from digitalearth.interactive.core.base import joined_tools
+            >>> joined_tools(["hover"], ["tap"])
+            ['hover', 'tap']
+
+            ```
+        - Naming the default again does not repeat it:
+            ```python
+            >>> from digitalearth.interactive.core.base import joined_tools
+            >>> joined_tools(["hover"], ["hover", "tap"])
+            ['hover', 'tap']
+
+            ```
+    """
+    asked = [asked] if isinstance(asked, str) else list(asked or ())
+    if any(_is_hover(tool) for tool in asked):
+        default = [tool for tool in default or () if not _is_hover(tool)]
+    return list(dict.fromkeys([*(default or ()), *asked]))
+
+
 def _epsg_of(crs: Any) -> int | None:
     """Return the EPSG code a GeoViews element's ``crs`` resolves to, or ``None`` when it does not (IN-16).
 
@@ -177,6 +232,44 @@ def _masked_to_nan(values: Any) -> Any:
     if np.ma.isMaskedArray(values):
         return values.astype(float).filled(np.nan)
     return np.asarray(values)
+
+
+def _overlaid(element: Any) -> Any:
+    """Return one element as an overlay of itself, which carries map-wide options without touching its own."""
+    _, hv = _require_holoviz()
+    return element if isinstance(element, hv.Overlay) else hv.Overlay([element])
+
+
+def _without_remote(page: str) -> str:
+    """Return a page without the scripts and links that point at another server.
+
+    A script is stepped over whole, so that nothing *inside* one is taken for a tag: Bokeh's and deck.gl's own code
+    hold both words in their messages.
+
+    Args:
+        page: The HTML.
+
+    Returns:
+        The page with every other tag as it was.
+    """
+    # Only the letters of ASCII, so that each stays at its place.
+    lower = page.translate({code: code + 32 for code in range(65, 91)})
+    kept, at = [], 0
+    while (tag := _HEAD_TAG.search(page, at)) is not None:
+        end = page.index(">", tag.end()) + 1
+        attributes = page[tag.end() : end]
+        if tag[1].lower() == "script":
+            end = page.index(">", lower.index("</script", end)) + 1
+        kept.append(page[at : tag.start()])
+        if not re.search(r"\b(?:src|href)=[\"']https?://", attributes):
+            kept.append(page[tag.start() : end])
+        at = end
+    return "".join([*kept, page[at:]])
+
+
+def _without_panel_style(found: re.Match) -> str:
+    """Return a style sheet of Panel's as an empty one, and any other address as it is."""
+    return '"url":"data:text/css,"' if ".css" in found[0] else found[0]
 
 
 def _skips_off_limb(builder: Callable) -> Callable:
@@ -568,7 +661,7 @@ class InteractiveMapBase:
                 Datashader (#250). Every big-data builder takes a per-call override of the same
                 name that falls back to this value.
             inline: Per-instance inline-display mode (#634), mirroring the web tier's ``inline=`` (#583):
-                ``"static"`` renders the inline cell as a self-contained HTML page (the path :meth:`save`
+                ``"static"`` renders the inline cell as a whole HTML page (the path :meth:`save`
                 uses) so a saved/exported notebook renders without a live kernel; ``"widget"``/``"auto"``
                 keep the live-widget path. ``None`` (default) follows the ``interactive.inline`` package
                 option. Consulted by :meth:`_resolve_inline_mode` at repr time.
@@ -617,7 +710,9 @@ class InteractiveMapBase:
         # Bumped by every structural mutation (add/remove/reorder/visibility/replace) so the dashboard
         # render memo keys off it: a changed figure re-keys rather than serving a stale composition.
         self._figure_generation: int = 0
-        # `(data, value_column, mesh)` while a `trimesh()` call is drawing: the builder builds the mesh to
+        # Layers drawn for what a dashboard's viewers chose, by what was chosen. The map does not own them.
+        self._variants: dict[tuple, Any] = {}
+        # `(data, mesh source)` while a `trimesh()` call is drawing: the builder builds the mesh to
         # count its faces and hands it to the drawer rather than have it built twice. None outside that call.
         self._built_mesh: tuple | None = None
         # `(data, band, source)` while a `quadmesh()` call is drawing: the builder reads the display source to
@@ -654,6 +749,12 @@ class InteractiveMapBase:
         # (review R-C1/R-H2/R-H3/R-M9). Held here for the same reason the credentials are — a figure written to
         # JSON holds plain values — and let go with the layer and on `close()`.
         self._layer_held: dict[str, dict[str, Any]] = {}
+        # What is fixed to the frame rather than drawn in map coordinates: the scale bar, the fullscreen button.
+        self._furniture: list[Furniture] = []
+        # Furniture that needs something a figure must not hold, such as a key, by its kind.
+        self._furniture_hooks: dict[str, Any] = {}
+        # The drawn data of the layers a viewer can select from, by layer id.
+        self._drawn_rows: dict[str, Any] = {}
         # The layer the caller added last — what `colorbar`, `legend`, `hover` and `on_tap` act on by
         # default. Tracked by id because `layers` is in draw order, so its last entry is whatever sits in the
         # highest band, not the layer the caller just added (review H5). The web tier's `_last_layer_id`.
@@ -914,6 +1015,7 @@ class InteractiveMapBase:
             PANEL_ID,
             self.viewport,
             layers=tuple(tree.ids),
+            furniture=tuple(self._furniture),
         )
         return FigureSpec(
             panels=(panel,),
@@ -1006,6 +1108,7 @@ class InteractiveMapBase:
 
         figure = retarget_via(figure)
         self._sources = dict(figure.sources)
+        self._furniture = list(figure.panels[0].furniture)
         self._change(figure)
         # This tier's figure_spec does not carry a title, so a same-tier round trip has nothing to restore;
         # a title carried across from a tier whose figure records one is set best-effort. `self.title` is the
@@ -1264,6 +1367,58 @@ class InteractiveMapBase:
         self._require_layer(layer_id)
         self._change(self._figure_with(self._layer_tree.move(layer_id, index)))
         return self
+
+    def filter(self, layer_id: str, expression: Any) -> Self:
+        """Show only some rows of a vector layer, by id.
+
+        The filter is part of the layer's description, written as the web tier writes it, so it survives storing
+        the figure and drawing it on another tier.
+
+        Args:
+            layer_id: The layer to filter.
+            expression: A filter from :mod:`digitalearth.base.rowfilter`, such as `RangeFilter("depth", low=10)`; the
+                JSON expression one writes, such as `[">=", ["get", "depth"], 10]`; or `None` to show every row.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            CapabilityError: when the layer draws a raster, which has no rows.
+            KeyError: when no layer has that id, or its table has no such column.
+            ValueError: when the expression is one this tier cannot read. The map is left as it was.
+
+        Examples:
+            - Only the deep wells:
+                ```python
+                >>> from digitalearth.base.rowfilter import RangeFilter       # doctest: +SKIP
+                >>> from digitalearth.interactive import InteractiveMap       # doctest: +SKIP
+                >>> m = InteractiveMap().points(wells, name="wells")          # doctest: +SKIP
+                >>> _ = m.filter("wells", RangeFilter("depth", low=100))      # doctest: +SKIP
+                >>> m.get_layer("wells").filter                               # doctest: +SKIP
+                ('>=', ('get', 'depth'), 100)
+
+                ```
+        """
+        self._require_layer(layer_id)
+        if isinstance(expression, RowFilter):
+            expression = expression.to_expression()
+        elif expression is not None:
+            filter_from_expression(expression)  # called for its refusal
+        layer = replace_fields(self.get_layer(layer_id), filter=expression)
+        self._change(self._figure_with(self._layer_tree.replace(layer)))
+        return self
+
+    def _layer_data(self, layer_id: str) -> Any:
+        """Return the opened source a layer draws, or `None` for a layer drawn from none.
+
+        Args:
+            layer_id: The layer's id.
+
+        Raises:
+            KeyError: when no layer has that id.
+        """
+        self._require_layer(layer_id)
+        return self._renderer._source_object(self.figure_spec, self.get_layer(layer_id))
 
     def replace_layer(self, layer: LayerSpec) -> Self:
         """Swap a layer's description for another, keeping its id and its place in draw order.
@@ -1979,7 +2134,8 @@ class InteractiveMapBase:
         drawn lazily, and drawing one only to read its style back cost a full window read per layer.
 
         Args:
-            common: Backend-agnostic options; ``None``-valued entries are dropped.
+            common: Backend-agnostic options; ``None``-valued entries are dropped. `tools` is the exception:
+                only Bokeh has them, so a caller's `tools` are joined with the builder's in the Bokeh half.
             bokeh: Extra Bokeh-only options merged over the default frame.
 
         Returns:
@@ -1988,10 +2144,16 @@ class InteractiveMapBase:
         kept = {
             key: value for key, value in (common or {}).items() if value is not None
         }
+        if isinstance(kept.get("clim"), list):
+            # A figure stores the pair as a list; HoloViews takes a tuple and nothing else.
+            kept["clim"] = tuple(kept["clim"])
         frame: dict = {"width": self.width, "height": self.height}
         if self.title:
             frame["title"] = self.title
         frame.update(bokeh or {})
+        asked = kept.pop("tools", None)
+        if asked is not None:
+            frame["tools"] = joined_tools(frame.get("tools"), asked)
         return {"common": kept, "bokeh": frame}
 
     def _record_style(self, element: Any, style: dict, owner: Any = None) -> None:
@@ -2269,7 +2431,7 @@ class InteractiveMapBase:
         self._flush_deferred_tiles()
         self._redraw_basemaps()
         self._apply_theme()
-        return self._projected(self._compose(self.layers))
+        return self._furnished(self._projected(self._compose(self.layers)))
 
     # Note: the dashboard's widget paths call `_flush_deferred_tiles`, `_compose` and `_projected`
     # themselves rather than this method, because they compose from a *restyled* or *chosen* subset of the
@@ -2304,6 +2466,9 @@ class InteractiveMapBase:
         and the frame both exist, so it fixes every builder order, not just projection-first.
         """
         projected = self._projection is not None
+        if projected:
+            # Before the loop, which takes a refusal to mean that there is nothing to frame on yet.
+            self._refuse_bbox_tiles("projection()")
         tree = self._layer_tree
         layers = self.figure_spec.layers
         for layer_id in tree.ids:
@@ -2320,6 +2485,67 @@ class InteractiveMapBase:
                 continue  # nothing to frame on yet — a later render re-tries once data gives a frame
             if drawn is not None:
                 self.layers[idx] = drawn.element
+
+    def _record_furniture(self, item: Furniture) -> Self:
+        """Put an item on the panel, replacing one of the same kind: a map has one scale bar, not two.
+
+        Args:
+            item: The item.
+
+        Returns:
+            The same map instance.
+        """
+        self._furniture = [held for held in self._furniture if held.kind != item.kind]
+        self._furniture.append(item)
+        # A dashboard keeps the figures it has composed; this one has to be composed again.
+        self._figure_generation += 1
+        return self
+
+    def _say_left_out(self, why: str) -> None:
+        """Log which furniture a figure is drawn without.
+
+        Args:
+            why: What draws it instead of Bokeh.
+        """
+        from loguru import logger
+
+        logger.warning(f"left out {[item.kind for item in self._furniture]}: {why}")
+
+    def _furnished(self, obj: Any, *also: Any) -> Any:
+        """Return `obj` with the panel's furniture drawn on it.
+
+        The last step of every route that composes a figure, after a basemap has been put under it: that takes
+        the overlay apart, and with it what was set on the whole.
+
+        Args:
+            obj: The composed figure.
+            *also: More hooks to run on the whole figure.
+
+        Returns:
+            `obj` unchanged when the panel has no furniture, or when a :meth:`projection` hands the map to
+            matplotlib, which cannot draw a Bokeh control; the log then names what is left out. One element on its own is put in an overlay first:
+            the furniture is drawn by a hook, and setting it on the element would replace the caller's own.
+        """
+        if not self._furniture and not also:
+            return obj
+        if self._projection is not None:
+            if self._furniture:
+                self._say_left_out("a map with a projection() is drawn by matplotlib")
+            return obj
+        _, hv = _require_holoviz()
+        from digitalearth.interactive.decoration.furniture import furniture_hook
+
+        if isinstance(obj, (hv.DynamicMap, hv.HoloMap)):
+            if obj.type is not hv.Overlay:
+                obj = obj.apply(_overlaid)
+        elif not isinstance(obj, hv.Overlay):
+            obj = _overlaid(obj)
+        hooks = [
+            furniture_hook(self._furniture, self.crs),
+            *self._furniture_hooks.values(),
+            *also,
+        ]
+        return obj.opts(hooks=hooks, backend="bokeh")
 
     def _projected(self, obj: Any) -> Any:
         """Return `obj` drawn in the map's projection, when one was asked for.
@@ -2340,14 +2566,70 @@ class InteractiveMapBase:
             hv.renderer("matplotlib")
         return obj.opts(projection=self._projection, backend="matplotlib")
 
-    def save(self, path: Any, **kwargs: Any) -> Path:
+    def to_html(
+        self, *, title: str | None = None, offline: bool = False, fragment: bool = False
+    ) -> str:
+        """Return the map as an HTML page, or as a piece of HTML to paste into another page.
+
+        Args:
+            title: The page's title. `None` leaves HoloViews' own.
+            offline: Put the scripts inside the page, about 3 MB, so it opens without the network. A basemap still
+                needs it, and so does a formula in a title or a label; the log says so when the map has tiles.
+            fragment: Return an `<iframe>` holding the whole page instead of the page itself. Its scripts and styles
+                stay apart from the page it is pasted into, so several maps can share one page.
+
+        Returns:
+            The HTML.
+
+        Raises:
+            ImportError: when the `interactive` extra is not installed.
+
+        Examples:
+            - A report assembled from two maps:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap       # doctest: +SKIP
+                >>> first = InteractiveMap().points(fc).to_html(fragment=True)  # doctest: +SKIP
+                >>> first.startswith("<iframe")                               # doctest: +SKIP
+                True
+
+                ```
+
+        See Also:
+            save: write the page to a file.
+        """
+        _, hv = _require_holoviz()
+        page = self._static_inline_html(self.render(), hv, title=title, offline=offline)
+        if not fragment:
+            return page
+        return self._as_inline_iframe(page, pasted=True)
+
+    def _refuse_bbox_tiles(self, what: str) -> None:
+        """Refuse a WMS layer where matplotlib draws the map, which fetches tiles by column and row only.
+
+        Args:
+            what: What the caller asked for, for the message.
+
+        Raises:
+            ValueError: when a layer is a WMS. A hidden one too: matplotlib builds it all the same.
+        """
+        for layer in self._layer_tree:
+            address = layer.symbology.props.get("provider")
+            if isinstance(address, str) and "{XMIN}" in address:
+                raise ValueError(
+                    f"{what} draws the map with matplotlib, which cannot fetch the WMS layer {layer.id!r}; save "
+                    "an .html page, or remove the layer first"
+                )
+
+    def save(self, path: Any, *, offline: bool = False, **kwargs: Any) -> Path:
         """Save the composed map — interactive HTML (Bokeh) or a raster via the matplotlib backend.
 
         Args:
-            path: Output file (``str`` or ``pathlib.Path``). ``*.html`` writes a self-contained
-                interactive Bokeh page; ``.png`` and the other raster suffixes render through HoloViews'
-                matplotlib backend (headless, no browser/selenium needed). A vector suffix is refused —
-                see below.
+            path: Output file (`str` or `pathlib.Path`). `*.html` writes one interactive Bokeh page that
+                holds the map's data but loads its scripts from the network, so it needs a connection to
+                open; `.png` and the other raster suffixes render through HoloViews' matplotlib backend
+                (headless, no browser/selenium needed). A vector suffix is refused — see below.
+            offline: For an `.html` page, put the scripts inside it so it opens without the network; see
+                :meth:`to_html`.
             **kwargs: Forwarded to :func:`holoviews.save` (e.g. ``fmt``, ``dpi``).
 
         Returns:
@@ -2399,9 +2681,25 @@ class InteractiveMapBase:
                 f"with digitalearth.Map for {suffix}, or save .png or .html here."
             )
         _, hv = _require_holoviz()
+        page = suffix == ".html"
+        if page and offline:
+            title = kwargs.pop("title", None)
+            if kwargs:
+                raise ValueError(
+                    f"save(offline=True) takes title= and nothing else; got {sorted(kwargs)}"
+                )
+            Path(path).write_text(
+                self.to_html(title=title, offline=True), encoding="utf-8"
+            )
+            return Path(path)
+        if not page:
+            self._refuse_bbox_tiles(f"save({Path(path).name!r})")
         obj = self.render()
-        backend = "bokeh" if str(path).lower().endswith(".html") else "matplotlib"
-        hv.save(obj, path, backend=backend, **kwargs)
+        if not page and self._furniture and self._projection is None:
+            self._say_left_out(
+                f"{Path(path).name} is drawn by matplotlib; save .html to keep them"
+            )
+        hv.save(obj, path, backend="bokeh" if page else "matplotlib", **kwargs)
         return Path(path)
 
     def show(self) -> Any:
@@ -2541,7 +2839,7 @@ class InteractiveMapBase:
                 # let a real SkipRendering propagate and be seen.
                 return {}
             if self._resolve_inline_mode() == "static":
-                # Static mode (#634): emit the self-contained page `save()` produces (holoviews.save's
+                # Static mode (#634): emit the whole page `save()` produces (holoviews.save's
                 # CDN-embedding HTML path), not the comm-handshake-only components() payload — so a notebook
                 # saved/exported without a live front-end (nbconvert --execute) still renders the map. Load
                 # the bokeh backend first (as the widget branch does): hv.save serialises through the current
@@ -2565,7 +2863,7 @@ class InteractiveMapBase:
         """Resolve this map's inline mode to ``"widget"`` or ``"static"`` for the repr (#634).
 
         A per-instance ``inline=`` override (``self._inline``) wins when set; otherwise the
-        ``interactive.inline`` package option is read. Only ``"static"`` switches to the self-contained HTML
+        ``interactive.inline`` package option is read. Only ``"static"`` switches to the whole-page HTML
         render — ``"widget"`` and ``"auto"`` both keep today's live-widget path, because this tier has no
         broken-stack detector (unlike the web tier's doctor) and #634 changes only the opt-in ``"static"``
         choice, never the default.
@@ -2582,8 +2880,10 @@ class InteractiveMapBase:
         )
         return "static" if mode == "static" else "widget"
 
-    def _static_inline_html(self, obj: Any, hv: Any) -> str:
-        """Render ``obj`` to a self-contained HTML page, the same way :meth:`save` writes an ``.html`` file.
+    def _static_inline_html(
+        self, obj: Any, hv: Any, *, title: str | None = None, offline: bool = False
+    ) -> str:
+        """Render ``obj`` to a whole HTML page, the same way :meth:`save` writes an ``.html`` file.
 
         Routes the rendered HoloViews object through :func:`holoviews.save` (``fmt="html"``, the Bokeh
         backend, its default ``resources="cdn"``) into an in-memory buffer, so the returned string is the
@@ -2594,6 +2894,8 @@ class InteractiveMapBase:
         Args:
             obj: The composed HoloViews object from :meth:`render`.
             hv: The imported ``holoviews`` module (passed in so the caller's single import is reused).
+            title: The page's title, or `None` for HoloViews' own.
+            offline: Put the scripts inside the page instead of pointing at them.
 
         Returns:
             The complete standalone HTML document as a string.
@@ -2601,10 +2903,29 @@ class InteractiveMapBase:
         import io
 
         buffer = io.StringIO()
-        hv.save(obj, buffer, fmt="html", backend="bokeh")
-        return buffer.getvalue()
+        resources = "inline" if offline else "cdn"
+        hv.save(
+            obj, buffer, fmt="html", backend="bokeh", title=title, resources=resources
+        )
+        page = buffer.getvalue()
+        if not offline:
+            return page
+        # By what is drawn: Bokeh keeps a hidden tile layer, and a projected map has its tiles in the page already.
+        if any(type(layer).__name__ in ("WMTS", "Tiles") for layer in self.layers):
+            from loguru import logger
 
-    def _as_inline_iframe(self, document: str) -> str:
+            logger.warning(
+                "offline=True puts the scripts in the page, but its basemap tiles still come from the network"
+            )
+        # What is still remote is not the map's: the page's icons, and a script for each Panel widget this session
+        # has loaded that Panel ships no local copy of. A browser would ask for them as the page opens.
+        page = _without_remote(page)
+        # Panel's own style sheets for widgets, which a map does not have, are named inside the figure's data.
+        return re.sub(
+            r'"url":"https://cdn\.holoviz\.org/[^"]*"', _without_panel_style, page
+        )
+
+    def _as_inline_iframe(self, document: str, *, pasted: bool = False) -> str:
         """Wrap a standalone HTML ``document`` in an ``<iframe srcdoc>`` so a notebook runs its scripts (#644).
 
         A notebook frontend inserts a cell's ``text/html`` output into the page via innerHTML, and a
@@ -2620,6 +2941,8 @@ class InteractiveMapBase:
 
         Args:
             document: The complete standalone HTML page from :meth:`_static_inline_html`.
+            pasted: Whether the frame goes into a page of the caller's own rather than a notebook's cell. Its
+                toolbar may then save a picture and fill the screen, and it gets room for the page's side margin.
 
         Returns:
             An ``<iframe srcdoc="…">`` element carrying the escaped document, as the ``text/html`` payload.
@@ -2627,9 +2950,13 @@ class InteractiveMapBase:
         import html
 
         srcdoc = html.escape(document, quote=True)
+        allowed = 'sandbox="allow-scripts"'
+        if pasted:
+            allowed = 'sandbox="allow-scripts allow-downloads" allowfullscreen'
+        width = self.width + (_IFRAME_SIDE_HEADROOM if pasted else 0)
         return (
             f'<iframe srcdoc="{srcdoc}" '
-            f'width="{self.width}" height="{self.height + _IFRAME_TOOLBAR_HEADROOM}" '
-            'style="border:none;" sandbox="allow-scripts" '
+            f'width="{width}" height="{self.height + _IFRAME_TOOLBAR_HEADROOM}" '
+            f'style="border:none;" {allowed} '
             'loading="lazy"></iframe>'
         )

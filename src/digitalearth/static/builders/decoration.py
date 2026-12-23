@@ -2448,6 +2448,20 @@ def _furniture_placement(
     return spec, recorded
 
 
+def draws_furniture(item: Furniture) -> bool:
+    """Whether this tier can draw a furniture item another tier may have described.
+
+    Args:
+        item: The item.
+
+    Returns:
+        `True` for a north arrow, and for a scale bar that says how long it is.
+    """
+    return item.kind == "north_arrow" or (
+        item.kind == "scale_bar" and "length" in item.options
+    )
+
+
 def draw_furniture(ax: Any, item: Furniture) -> Any:
     """Draw one frame-furniture item on ``ax`` through cleopatra, from its description.
 

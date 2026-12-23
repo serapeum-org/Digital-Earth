@@ -171,7 +171,8 @@ DESCRIBED_AND_DRAWN = {
     "raster": lambda m: m.field(_dem()),
     "rgb": lambda m: m.rgb_composite(_dem(), bands=(1, 1, 1)),
     "points": lambda m: m.points(_points()),
-    "lines": lambda m: m.lines(_lines()),
+    # With arrowheads, so the drawer adds every layer the kind can own.
+    "lines": lambda m: m.lines(_lines(), arrows=True),
     "polygons": lambda m: m.polygons(_polygons()),
     "choropleth": lambda m: m.choropleth(_polygons(), column="value"),
     "labels": lambda m: m.labels(_points(), "label"),
@@ -183,6 +184,11 @@ DESCRIBED_AND_DRAWN = {
     # Origin→destination arcs and hexagon binning on the GPU, composed into the page's one deck overlay.
     "deck_arc": lambda m: m.arcs(_lines()),
     "deck_hexbin": lambda m: m.hexbin(_points()),
+    "deck_grid": lambda m: m.gridbin(_points()),
+    "deck_cells": lambda m: m.cells(
+        _points().assign(h3="8928308280fffff"), value="value"
+    ),
+    "deck_columns": lambda m: m.columns(_points(), "storeys"),
     # Time-stamped trajectories animated on the GPU, composed into the page's one deck overlay.
     "deck_trips": lambda m: m.trips(_trajectories()),
     # Shaded relief from a raster-DEM tile set, and an external image draped on four corners.
@@ -241,6 +247,20 @@ def _last_symbology(build):
     web_map = WebMap()
     build(web_map)
     return list(web_map.figure_spec.layers)[-1].symbology
+
+
+def _flat(expression):
+    """Return every tuple nested anywhere in a recorded MapLibre expression.
+
+    Args:
+        expression: The recorded expression.
+
+    Returns:
+        The tuples, outermost first.
+    """
+    if not isinstance(expression, tuple):
+        return []
+    return [expression, *(found for part in expression for found in _flat(part))]
 
 
 def _paint(build, key: str):
@@ -475,33 +495,35 @@ class TestOnlyTheDataDrivenChannelsTakeAField:
         assert layout["text-field"] == ("get", "label"), layout
 
     @pytest.mark.parametrize(
-        ("channel", "build", "key"),
+        ("build", "key"),
         [
-            ("opacity", lambda m: m.points(_points(), opacity=0.5), "circle-opacity"),
-            ("size", lambda m: m.points(_points(), size=8.0), "circle-radius"),
-            ("width", lambda m: m.lines(_lines(), width=3.0), "line-width"),
+            (lambda m: m.points(_points(), size_column="value"), "circle-radius"),
+            (lambda m: m.lines(_lines(), width_column="value"), "line-width"),
         ],
+        ids=["size", "width"],
     )
-    def test_a_channel_outside_data_driven_records_a_constant(
-        self, channel, build, key
-    ):
-        """The narrower claim has to be narrower: these three take a number and nothing else.
+    def test_a_data_driven_magnitude_is_an_expression_over_the_column(self, build, key):
+        """Size and width read the feature's own value, as colour does.
 
         Args:
-            channel: The declared channel under test.
-            build: The builder call that sets it.
+            build: The builder call that binds the channel to a column.
             key: The MapLibre paint property it lands under.
+        """
+        assert ("get", "value") in _flat(_paint(build, key)), _paint(build, key)
+
+    def test_a_channel_outside_data_driven_records_a_constant(self):
+        """The narrower claim has to be narrower: opacity takes a number and nothing else.
 
         Test scenario:
             The recorded value has to *be a number*. Asking instead that it is not a `list` asked nothing:
             a description freezes every sequence to a tuple, so a data-driven expression recorded here is a
             tuple and was never a list (review M12). `data_driven` is a promise about *which* channels take
-            a field, and a promise that cannot be broken is not one — so if one of these ever grew a
-            `column=`, the value stops being a number and this fails.
+            a field, and a promise that cannot be broken is not one — so if opacity ever grew a column, the
+            value stops being a number and this fails.
         """
-        recorded = _paint(build, key)
-        assert channel not in CAPABILITIES.data_driven, sorted(CAPABILITIES.data_driven)
-        assert isinstance(recorded, (int, float)), (channel, key, recorded)
+        recorded = _paint(lambda m: m.points(_points(), opacity=0.5), "circle-opacity")
+        assert "opacity" not in CAPABILITIES.data_driven, CAPABILITIES.data_driven
+        assert isinstance(recorded, (int, float)), recorded
 
 
 class TestTheSchemesAreTheSharedClassifiers:

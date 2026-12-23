@@ -4,7 +4,6 @@
       "absent": [
         "fullscreen",
         "layer_switcher",
-        "measure",
         "navigation",
         "raster_renderer",
         "time_slider"
@@ -42,12 +41,17 @@
       "kinds": [
         "basemap",
         "bivariate",
+        "blocks",
         "buildings",
         "choropleth",
         "coastlines",
+        "columns",
+        "contours",
         "cross_section",
+        "curtain",
         "custom:pyvista",
         "extrusion",
+        "flow_texture",
         "geodesic_line",
         "globe_base",
         "globe_mesh",
@@ -64,9 +68,13 @@
         "raster",
         "reference_fill",
         "reference_lines",
+        "slices",
         "streamlines",
+        "tensors",
         "terrain",
         "text",
+        "trajectories",
+        "trips",
         "vectors",
         "volume"
       ],
@@ -85,12 +93,10 @@
         "attribution",
         "domain",
         "export_vector",
-        "fullscreen",
         "height",
         "measure",
         "navigation",
-        "north_arrow",
-        "scale_bar"
+        "north_arrow"
       ],
       "backend": "interactive",
       "channels": [
@@ -102,7 +108,8 @@
         "width"
       ],
       "data_driven": [
-        "color"
+        "color",
+        "size"
       ],
       "features": [
         "animation",
@@ -111,9 +118,12 @@
         "display_crs",
         "export_html",
         "export_image",
+        "fullscreen",
+        "geocoder",
         "layer_switcher",
         "legend",
         "raster_renderer",
+        "scale_bar",
         "time_slider"
       ],
       "kinds": [
@@ -254,12 +264,15 @@
       "data_driven": [
         "color",
         "height",
-        "text"
+        "size",
+        "text",
+        "width"
       ],
       "features": [
         "animation",
         "attribution",
         "colorbar",
+        "cursor_position",
         "display_crs",
         "export_html",
         "export_image",
@@ -283,6 +296,9 @@
         "contours",
         "custom:maplibre",
         "deck_arc",
+        "deck_cells",
+        "deck_columns",
+        "deck_grid",
         "deck_hexbin",
         "deck_polygons",
         "deck_scatter",

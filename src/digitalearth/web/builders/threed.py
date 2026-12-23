@@ -225,26 +225,22 @@ def draw_point_cloud(web_map: Any, data: Any, layer: LayerSpec) -> Any:
             its point size or the column its heights come from — naming the layer, its kind and what is
             missing.
     """
-    from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
+    from digitalearth.web.builders.deckrows import deck_drawn
+    from digitalearth.web.render.renderer import required_props
 
     _require_layer_api()
     props = required_props(layer, "color", "size", "z_column")
     placed = (
         placed_features(web_map, data, layer) if hasattr(data, "geometry") else data
     )
-    return DrawnLayer(
-        source_id=None,
-        source_spec=None,
-        layer={
-            DECK_TYPE_KEY: "PointCloudLayer",
-            "id": layer.id,
-            "data": ThreeDMixin._point_cloud_data(placed, props["z_column"]),
-            "getPosition": "@@=position",
-            "getColor": list(props["color"]),
-            "pointSize": float(props["size"]),
-        },
-        route=DECK_ROUTE,
-    )
+    template = {
+        DECK_TYPE_KEY: "PointCloudLayer",
+        "getPosition": "@@=position",
+        "getColor": list(props["color"]),
+        "pointSize": float(props["size"]),
+    }
+    rows = ThreeDMixin._point_cloud_data(placed, props["z_column"])
+    return deck_drawn(layer, template, rows, placed)
 
 
 def draw_model(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:

@@ -145,7 +145,11 @@ class LiveMixin(_MixinBase):
             stream = streams.Pipe(data=data)
         before = set(self.layer_ids)
         dmap = hv.DynamicMap(_draw, streams=[stream])
-        self.add_layer(dmap, kind=None, name=name, visible=visible)
+        # The options are held beside the layer because each frame applies them to itself, so nothing else on
+        # the map could say afterwards what the caller asked for.
+        self.add_layer(
+            dmap, kind=None, name=name, visible=visible, held={"opts": dict(opts)}
+        )
         # Key the stream off the id `add_layer` just issued — the one new id in the tree — rather than off
         # `_last_layer_id`, which is only the just-added layer while `custom:holoviews` sits in a non-underlay
         # band (an invariant this mixin does not own). The set difference is exactly that new id (I1).

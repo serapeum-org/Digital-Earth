@@ -59,6 +59,15 @@ DRAWS_WITH_KWARGS = {
     "volume": "the caller's array name is honoured; VTK refuses one the grid does not carry",
     "isosurface": "`add_mesh(mesh, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
     "cross_section": "`add_mesh(section, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
+    "flow_texture": "`add_mesh(surface, texture=..., **props)` — a picture, so PyVista refuses a scalars keyword",
+    "contours": "`add_mesh(lines, scalars=ELEVATION, **props)` — Python's duplicate-keyword TypeError",
+    "blocks": "`add_mesh(blocks, scalars=FIELD, **style, **props)` — Python's duplicate-keyword TypeError",
+    "slices": "`add_mesh(merged, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
+    "trajectories": "`add_mesh(tubes, scalars=column, **props)` — Python's duplicate-keyword TypeError",
+    "trips": "`add_mesh(drawn, color=..., **props)` — the trails carry no such array, so PyVista refuses the name",
+    "columns": "`add_mesh(mesh, scalars=VALUE, **style, **props)` — Python's duplicate-keyword TypeError",
+    "tensors": "`add_mesh(mesh, scalars=VALUE, **props)` — Python's duplicate-keyword TypeError",
+    "curtain": "`add_mesh(curtain, scalars=SECTION, **props)` — Python's duplicate-keyword TypeError",
     "globe": "geovista's own `add_mesh` call, reached with `scalars` already pinned",
     "geodesic_line": (
         "`add_mesh(line, **props)` — a great-circle line carries no array, so PyVista refuses a scalars "
@@ -97,6 +106,15 @@ NOT_A_DRAWING_CALL = {
     "clip_box": "a live widget below the seam: its keywords reach add_mesh_clip_box, not a derived style",
     "threshold": "a live widget below the seam: its keywords reach add_mesh_threshold, not a derived style",
     "isovalue": "a live widget below the seam: its keywords reach add_mesh_isovalue, not a derived style",
+    "clip_sphere": "a live widget below the seam: its keywords style the cut copy of a layer, coloured as it was",
+    "clip_to": "a cut below the seam: its keywords style the cut copy of a layer, coloured as it was",
+    "slice_path": "a live widget below the seam: its keywords reach add_mesh_slice_spline, not a derived style",
+    "add_button": "a live widget below the seam: its keywords reach add_checkbox_button_widget",
+    "move_model": "a live widget below the seam: its keywords reach add_affine_transform_widget",
+    "window": "opens a window: its keywords reach the plotter, not a drawing call",
+    "enable_hover": "a pointer gesture: its keywords reach add_text, which writes what is under the pointer",
+    "enable_measuring": "a pointer gesture: its keywords reach enable_point_picking, not a derived style",
+    "enable_profile": "a pointer gesture: its keywords reach enable_path_picking, not a derived style",
     "slider": "a live widget below the seam: its keywords reach add_slider_widget, not a derived style",
     "enable_picking": "turns on a pick gesture; its keywords reach enable_*_picking, not a derived style",
     "pick_surfaces": "turns on cell picking that reports a surface's attributes; its keywords reach enable_picking",
@@ -256,6 +274,23 @@ def _draw(scene, builder: str, extra: dict):
         "cross_section": lambda: scene.cross_section(
             _cube(), [[0.0, 5.0], [11.0, 5.0]], **extra
         ),
+        "flow_texture": lambda: scene.flow_texture(
+            np.ones((5, 5)), np.ones((5, 5)), **extra
+        ),
+        "contours": lambda: scene.contours(_dem(), cmap="viridis", **extra),
+        "blocks": lambda: scene.blocks(_cube(), scheme=None, **extra),
+        "slices": lambda: scene.slices(_cube(), **extra),
+        "trajectories": lambda: scene.trajectories(_lines(), values="flow", **extra),
+        "trips": lambda: scene.trips(
+            _lines().assign(t=[list(range(len(g.coords))) for g in _lines().geometry]),
+            timestamps="t",
+            **extra,
+        ),
+        "columns": lambda: scene.columns(
+            _point_gdf(), height=1.0, radius=0.1, column="pop", **extra
+        ),
+        "tensors": lambda: scene.tensors(np.zeros((1, 3)), [np.eye(3)], **extra),
+        "curtain": lambda: scene.curtain([(0, 0), (9, 0)], _cube()[0], top=5, **extra),
         "globe": lambda: scene.globe(_dem(), coastlines=False, **extra),
         "geodesic_line": lambda: scene.geodesic_line([0.0, 40.0], [0.0, 40.0], **extra),
         "globe_points": lambda: scene.globe_points([0.0, 40.0], [0.0, 40.0], **extra),

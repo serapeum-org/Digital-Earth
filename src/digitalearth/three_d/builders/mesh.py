@@ -33,8 +33,12 @@ as plain values precisely so its layer survives a JSON round trip; the 3-D tier 
 ``Mesh2d`` and triangulates at draw time instead.
 """
 
-from typing import TYPE_CHECKING, Any
+from dataclasses import replace as with_fields
+from typing import TYPE_CHECKING, Any, Self
 
+import numpy as np
+
+from digitalearth.three_d.builders.model_files import MODEL_FILES, read_model
 from digitalearth.three_d.core.layer import drawing_props
 
 #: The flat colour a mesh's faces take when the caller names none. A soft steel blue; a bare ``Mesh2d`` has no
@@ -315,7 +319,7 @@ class MeshMixin(_MixinBase):
         )
 
     def import_model(self, path: Any, *, name: Any = None, visible: bool = True) -> Any:
-        """Import a 3-D model file as one layer, choosing VTK's importer by file suffix (PV4).
+        """Import a 3-D model file as one layer, choosing the reader by file suffix (PV4).
 
         The general form of :meth:`import_gltf`: ``.gltf`` / ``.glb`` keep their PBR materials and textures
         (VTK's glTF importer), while ``.obj``, ``.wrl`` / ``.vrml`` and ``.3ds`` import geometry through VTK's
@@ -325,9 +329,17 @@ class MeshMixin(_MixinBase):
         bundle-round-tripping, since the path string serialises cleanly. The scene-importer formats group their
         surfaces under one assembly, so the layer toggles and removes as a unit.
 
+        FBX (`.fbx`), COLLADA (`.dae`) and 3MF (`.3mf`) need the `models` extra, `pip install digitalearth[models]`. They
+        arrive in metres, upright, and in their own colours and pictures. Left out are their animations, pictures packed
+        inside the file, and all but one of the colours of a 3MF object. A file with loose lines or edges is refused,
+        except for the ones COLLADA lists as such, which are passed over.
+
+        The other formats are drawn as they are written. In glTF that is with y up, where a scene has z up;
+        :meth:`place_model` stands such a model upright, and puts any model on the map.
+
         Args:
             path: A filesystem path whose suffix is one of ``.gltf``, ``.glb``, ``.obj``, ``.wrl``, ``.vrml``,
-                ``.3ds`` (scene importers) or ``.stl`` / ``.ply`` (single-mesh reads).
+                ``.3ds`` (scene importers), ``.stl`` / ``.ply`` (single-mesh reads), or `.fbx`, `.dae` and `.3mf`.
             name: The layer's name; ``None`` numbers it by kind.
             visible: Whether the layer is drawn when it is added.
 
@@ -336,7 +348,9 @@ class MeshMixin(_MixinBase):
             surface and the scene is not ``strict``.
 
         Raises:
-            ValueError: when ``path``'s suffix is not one these importers read.
+            ValueError: when ``path``'s suffix is not one these importers read, or the file is no such model.
+            FileNotFoundError: when a glTF, FBX, COLLADA or 3MF file is not there.
+            ImportError: when the file needs the `models` extra and it is not installed.
 
         Examples:
             - Import a one-triangle OBJ model as a layer (``chr(10)`` is the line separator, so the OBJ's own
@@ -360,10 +374,10 @@ class MeshMixin(_MixinBase):
         import os
 
         suffix = os.path.splitext(os.fspath(path))[1].lower()
-        if suffix not in _MODEL_IMPORTERS and suffix not in _MESH_READERS:
+        known = {*_MODEL_IMPORTERS, *_MESH_READERS, *MODEL_FILES}
+        if suffix not in known:
             raise ValueError(
-                f"import_model() cannot import a {suffix!r} file; supported suffixes are "
-                f"{sorted(set(_MODEL_IMPORTERS) | _MESH_READERS)}"
+                f"import_model() cannot import a {suffix!r} file; supported suffixes are {sorted(known)}"
             )
         return self._add_described_layer(
             kind="gltf",
@@ -371,6 +385,164 @@ class MeshMixin(_MixinBase):
             name=name,
             visible=visible,
         )
+
+    def place_model(self, layer_id: str, transform: Any) -> Self:
+        """Put an imported model somewhere in the scene.
+
+        Args:
+            layer_id: The model, drawn by :meth:`import_model` or :meth:`import_gltf`.
+            transform: The 4 by 4 matrix from the model's own coordinates to the scene's, or `None` to put it back where
+                its file says.
+
+        Returns:
+            This scene.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when the layer is not an imported model, or the matrix is not 4 by 4.
+
+        See Also:
+            digitalearth.three_d.app.interaction.InteractionMixin.move_model: Let the viewer do it.
+        """
+        layer = _checked_model(self, layer_id, "place_model")
+        props = {k: v for k, v in layer.symbology.props.items() if k != "transform"}
+        if transform is not None:
+            matrix = np.asarray(transform, dtype="float64")
+            if matrix.shape != (4, 4) or not np.isfinite(matrix).all():
+                raise ValueError(
+                    f"place_model() needs a 4 by 4 matrix of numbers, got shape {matrix.shape}"
+                )
+            props["transform"] = matrix.tolist()
+        placed = with_fields(layer, symbology=with_fields(layer.symbology, props=props))
+        # Written down without the redraw a changed layer gets, which would read the file again.
+        self._figure = self._figure_with(layers=self._figure.layers.replace(placed))
+        put_model(self.actor_of(layer_id), transform)
+        return self
+
+    def model_animations(self, layer_id: str) -> dict[str, float]:
+        """Return the animations an imported glTF model holds.
+
+        Args:
+            layer_id: The model.
+
+        Returns:
+            How long each lasts, in seconds, by name. Empty for a model that does not move.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when the layer is not an imported model.
+        """
+        _checked_model(self, layer_id, "model_animations")
+        return _animations(self._model_importers.get(layer_id))
+
+    def pose_model(
+        self, layer_id: str, seconds: float, *, animation: str | None = None
+    ) -> Self:
+        """Move an imported glTF model to a moment of its animation, such as a turning wind turbine or an opening gate.
+
+        Call it for each frame of `record()`, `export_html(frames=)` or a dashboard's time slider.
+
+        Args:
+            layer_id: The model.
+            seconds: The moment. After the end it starts again.
+            animation: Which one, by name. `None` is the first.
+
+        Returns:
+            This scene.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when the layer is not an imported model, or has no such animation.
+
+        See Also:
+            model_animations: Which animations there are, and how long they last.
+        """
+        layer = _checked_model(self, layer_id, "pose_model")
+        lengths = self.model_animations(layer_id)
+        name = next(iter(lengths), None) if animation is None else animation
+        if name not in lengths:
+            raise ValueError(
+                f"model {layer_id!r} has no animation {name!r}; it has {sorted(lengths)}"
+                if lengths
+                else f"model {layer_id!r} has no animations"
+            )
+        pose = {"animation": name, "seconds": float(seconds)}
+        props = {**layer.symbology.props, "pose": pose}
+        posed = with_fields(layer, symbology=with_fields(layer.symbology, props=props))
+        self._figure = self._figure_with(layers=self._figure.layers.replace(posed))
+        _pose(self._model_importers[layer_id], pose)
+        self.plotter.render()
+        return self
+
+
+def _animations(importer: Any) -> dict[str, float]:
+    """Return how long each animation of a model lasts, by name.
+
+    Args:
+        importer: What read the model, or `None` for a format without animations.
+    """
+    import vtk
+
+    lengths = {}
+    for index in range(0 if importer is None else importer.GetNumberOfAnimations()):
+        span, steps = [0.0, 0.0], vtk.reference(0)
+        importer.GetTemporalInformation(index, 1.0, steps, span, vtk.vtkDoubleArray())
+        lengths[importer.GetAnimationName(index) or f"animation {index}"] = span[1]
+    return lengths
+
+
+def _pose(importer: Any, pose: Any) -> None:
+    """Move a model's parts to a moment of one of its animations.
+
+    Args:
+        importer: What read the model.
+        pose: The `animation`'s name and the `seconds`.
+    """
+    lengths = _animations(importer)
+    for index, name in enumerate(lengths):
+        if name == pose["animation"]:
+            importer.EnableAnimation(index)
+        else:
+            importer.DisableAnimation(index)
+    length, seconds = lengths[pose["animation"]], pose["seconds"]
+    # The very end is a moment of its own, not the start of the next turn.
+    if length and seconds > length:
+        seconds %= length
+    importer.UpdateAtTimeValue(seconds)
+
+
+def _checked_model(scene: Any, layer_id: str, caller: str) -> Any:
+    """Return an imported model's layer, refusing one that the map places.
+
+    Args:
+        scene: The scene.
+        layer_id: The layer.
+        caller: The verb, for the refusal.
+
+    Raises:
+        ValueError: when the layer is not an imported model.
+    """
+    layer = scene.get_layer(layer_id)
+    if layer.kind != "gltf":
+        raise ValueError(
+            f"{caller}() moves imported models; layer {layer_id!r} is a {layer.kind!r}, whose place comes from its data"
+        )
+    return layer
+
+
+def put_model(actor: Any, transform: Any) -> None:
+    """Move a model that is already drawn.
+
+    Args:
+        actor: The model's actor, or the assembly of its parts.
+        transform: Its 4 by 4 matrix, or `None` for none.
+    """
+    import vtk
+
+    matrix = vtk.vtkMatrix4x4()
+    if transform is not None:
+        matrix.DeepCopy(np.asarray(transform, dtype="float64").ravel())
+    actor.SetUserMatrix(matrix)
 
 
 #: File suffix → the :class:`pyvista.Plotter` importer that reads it. glTF/GLB keep PBR materials and textures;
@@ -839,6 +1011,45 @@ def draw_trimesh(scene: Any, data: Any, layer: Any) -> Any:
     return surface, actor
 
 
+def _import_model(plotter: Any, path: str) -> tuple[list[Any], Any]:
+    """Read a model onto a plotter with the reader for its file ending.
+
+    Args:
+        plotter: The plotter.
+        path: The model's file. A `.gltf` or `.glb` keeps its materials; OBJ, VRML and 3DS have readers of their own, and
+            FBX, COLLADA and 3MF share one.
+
+    Returns:
+        The model's actors, and the reader of a glTF model, which can move its parts (`None` for the others).
+
+    Raises:
+        FileNotFoundError: when a glTF, FBX, COLLADA or 3MF file is not there.
+        ImportError: when the file needs the `models` extra and it is not installed.
+        ValueError: when an FBX, COLLADA or 3MF file cannot be read.
+    """
+    import os
+
+    if os.path.splitext(path)[1].lower() in MODEL_FILES:
+        return read_model(path), None
+    before = {id(actor) for actor in plotter.renderer.actors.values()}
+    name = _MODEL_IMPORTERS.get(os.path.splitext(path)[1].lower(), "import_gltf")
+    importer = None
+    if name == "import_gltf":
+        # PyVista's own import throws away the reader, which is what can move the parts of an animated model.
+        from vtkmodules.vtkIOImport import vtkGLTFImporter
+
+        if not os.path.isfile(path):
+            raise FileNotFoundError(path)
+        importer = vtkGLTFImporter()
+        importer.SetFileName(path)
+        importer.SetRenderWindow(plotter.render_window)
+        importer.Update()
+    else:
+        getattr(plotter, name)(path)
+    actors = plotter.renderer.actors.values()
+    return [actor for actor in actors if id(actor) not in before], importer
+
+
 def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
     """Import a textured glTF / GLB model onto the plotter as one grouped layer (CM-8).
 
@@ -864,7 +1075,8 @@ def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
 
     import vtk
 
-    path = drawing_props(layer.symbology.props)["path"]
+    props = drawing_props(layer.symbology.props)
+    path, transform = props["path"], props.get("transform")
     plotter = scene.plotter
     if os.path.splitext(path)[1].lower() in _MESH_READERS:
         # STL/PLY carry one mesh and no scene graph, so there is nothing to group: read the mesh with
@@ -878,19 +1090,12 @@ def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
                 f"the mesh at {path!r} has no points, so there is nothing to draw",
             )
             return None
-        return mesh, plotter.add_mesh(mesh)
+        actor = plotter.add_mesh(mesh)
+        if transform is not None:
+            put_model(actor, transform)
+        return mesh, actor
     renderer = plotter.renderer
-    before = {id(actor) for actor in renderer.actors.values()}
-    # Dispatch on suffix: glTF/GLB through import_gltf (keeping PBR materials, set_camera off), OBJ/VRML/3DS
-    # through their own importers (which take only the path). Defaults to glTF for the import_gltf() entry point.
-    importer_name = _MODEL_IMPORTERS.get(
-        os.path.splitext(path)[1].lower(), "import_gltf"
-    )
-    if importer_name == "import_gltf":
-        plotter.import_gltf(path, set_camera=False)
-    else:
-        getattr(plotter, importer_name)(path)
-    imported = [actor for actor in renderer.actors.values() if id(actor) not in before]
+    imported, importer = _import_model(plotter, path)
     if not imported:
         scene._skip_empty(
             "gltf",
@@ -904,6 +1109,12 @@ def draw_gltf(scene: Any, _data: Any, layer: Any) -> Any:
     for actor in imported:
         assembly.AddPart(actor)
         renderer.RemoveActor(actor)
+    if transform is not None:
+        put_model(assembly, transform)
+    if importer is not None:
+        scene._model_importers[layer.id] = importer
+        if props.get("pose") is not None:
+            _pose(importer, props["pose"])
     added = plotter.add_actor(assembly, render=False)
     actor = added[0] if isinstance(added, tuple) else added
     return assembly, actor

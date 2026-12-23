@@ -39,11 +39,9 @@ class ThreeDContract(LayerManagementContract):
 
     backend = "3d"
     #: A kind this tier genuinely has no drawer for, to probe that a replacement it cannot draw is refused.
-    #: `contours` is a registered kind (the 2-D tiers trace iso-value lines) that the 3-D tier does not draw —
-    #: it is in `base.registry.kinds()` but not in `three_d.render.renderer.DRAWN_KINDS`, which is the exact
-    #: property this probe needs. It was `text`, then `graticule`, until each gained a 3-D drawer (#203 / this
-    #: PR) — a kind the tier now draws can no longer stand in for one it must refuse.
-    undrawable_kind = "contours"
+    #: `custom:maplibre` is a registered kind that holds another tier's own object, so this tier never will, which is
+    #: what `text`, `graticule` and `contours` turned out not to promise when each stood here before.
+    undrawable_kind = "custom:maplibre"
 
     def make(self):
         """Return an off-screen scene.

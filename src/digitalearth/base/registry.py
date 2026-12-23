@@ -1123,6 +1123,11 @@ _BUILT_IN_FURNITURE = (
         "top-right",
         "a toggle for 3-D terrain from a DEM source — web terrain_control",
     ),
+    (
+        "cursor_position",
+        "bottom-right",
+        "the longitude and latitude under the cursor — web cursor_position",
+    ),
 )
 
 for _name, _anchor, _doc in _BUILT_IN_FURNITURE:
@@ -1195,6 +1200,54 @@ _BUILT_IN_KINDS = (
         "cross_section",
         "volume",
         "a vertical slice through a cube along a transect line — 3-D cross_section",
+        "data",
+    ),
+    (
+        "blocks",
+        "volume",
+        "a cube drawn as solid cells coloured by class — 3-D blocks",
+        "data",
+    ),
+    (
+        "slices",
+        "volume",
+        "parallel sheets cut through a cube — 3-D slices",
+        "data",
+    ),
+    (
+        "flow_texture",
+        "raster",
+        "a surface with a streaky grain along a flow, coloured by its speed — 3-D flow_texture",
+        "data",
+    ),
+    (
+        "trajectories",
+        "lines",
+        "3-D paths drawn as tubes, coloured along their length — 3-D trajectories",
+        "data",
+    ),
+    (
+        "trips",
+        "lines",
+        "things moving along their paths, with a trail, at one moment — 3-D trips",
+        "data",
+    ),
+    (
+        "columns",
+        "points",
+        "a column at each point, as tall as its value — 3-D columns",
+        "data",
+    ),
+    (
+        "tensors",
+        "points",
+        "an ellipsoid at each point showing a symmetric tensor — 3-D tensors",
+        "data",
+    ),
+    (
+        "curtain",
+        "none",
+        "a section hung along a path — 3-D curtain",
         "data",
     ),
     (
@@ -1441,6 +1494,24 @@ _BUILT_IN_KINDS = (
         "deck_hexbin",
         "points",
         "point density binned into hexagons on the GPU as a deck.gl HexagonLayer — web hexbin",
+        "data",
+    ),
+    (
+        "deck_grid",
+        "points",
+        "point density binned into squares on the GPU as a deck.gl GridLayer — web gridbin",
+        "data",
+    ),
+    (
+        "deck_cells",
+        "polygons",
+        "cells of a discrete global grid drawn from their ids by deck.gl — web cells",
+        "data",
+    ),
+    (
+        "deck_columns",
+        "points",
+        "a column standing on each point as a deck.gl ColumnLayer — web columns",
         "data",
     ),
     (

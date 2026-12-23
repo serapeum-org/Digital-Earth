@@ -27,6 +27,7 @@ from loguru import logger
 from digitalearth.base.ask import UNSET, Ask, Maybe
 from digitalearth.base.bigdata import validate_big_data_threshold
 from digitalearth.base.spec import LayerSpec, Scale, Symbology
+from digitalearth.web.builders.deckrows import deck_drawn
 from digitalearth.web.core.base import _require_layer_api, as_finite, placed_features
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
@@ -200,21 +201,12 @@ def draw_deck_geojson(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     """
     from maplibre.sources import geopandas_to_geojson
 
-    from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
+    from digitalearth.web.render.renderer import required_props
 
     _require_layer_api()
     template = required_props(layer, "deck")["deck"]
     placed = placed_features(web_map, data, layer)
-    return DrawnLayer(
-        source_id=None,
-        source_spec=None,
-        layer={
-            **template,
-            "id": layer.id,
-            "data": geopandas_to_geojson(placed),
-        },
-        route=DECK_ROUTE,
-    )
+    return deck_drawn(layer, template, geopandas_to_geojson(placed), placed)
 
 
 def draw_deck_arc(web_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -232,7 +224,7 @@ def draw_deck_arc(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     Returns:
         A :class:`~digitalearth.web.render.renderer.DrawnLayer` on the deck route.
     """
-    from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
+    from digitalearth.web.render.renderer import required_props
 
     _require_layer_api()
     template = required_props(layer, "deck")["deck"]
@@ -246,18 +238,13 @@ def draw_deck_arc(web_map: Any, data: Any, layer: LayerSpec) -> Any:
                 "target": [float(coords[-1][0]), float(coords[-1][1])],
             }
         )
-    return DrawnLayer(
-        source_id=None,
-        source_spec=None,
-        layer={**template, "id": layer.id, "data": rows},
-        route=DECK_ROUTE,
-    )
+    return deck_drawn(layer, template, rows, placed)
 
 
 def draw_deck_aggregate(web_map: Any, data: Any, layer: LayerSpec) -> Any:
-    """Build the deck.gl ``HexagonLayer`` a `hexbin` layer describes.
+    """Build the deck.gl layer a `hexbin` or `gridbin` layer describes.
 
-    The template carries the radius, the aggregation and the ``@@=position`` (and, when a weight column was
+    The template carries the cell's size, the aggregation and the `@@=position` (and, when a weight column was
     named, ``@@=<weight>``) accessors; this fills the ``data`` with one ``{"position": [lon, lat]}`` row per
     point — plus the weight value under its column name when one was named — read off the placed points.
 
@@ -269,7 +256,7 @@ def draw_deck_aggregate(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     Returns:
         A :class:`~digitalearth.web.render.renderer.DrawnLayer` on the deck route.
     """
-    from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
+    from digitalearth.web.render.renderer import required_props
 
     _require_layer_api()
     props = required_props(layer, "deck", "weight")
@@ -283,12 +270,7 @@ def draw_deck_aggregate(web_map: Any, data: Any, layer: LayerSpec) -> Any:
         if weight is not None:
             record[weight] = float(row[weight])
         rows.append(record)
-    return DrawnLayer(
-        source_id=None,
-        source_spec=None,
-        layer={**template, "id": layer.id, "data": rows},
-        route=DECK_ROUTE,
-    )
+    return deck_drawn(layer, template, rows)
 
 
 def draw_deck_trips(web_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -311,7 +293,7 @@ def draw_deck_trips(web_map: Any, data: Any, layer: LayerSpec) -> Any:
         ValueError: when a trajectory's timestamp array does not match its vertex count — naming the layer,
             so a mis-built figure fails loudly rather than drawing a trail deck.gl cannot animate.
     """
-    from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
+    from digitalearth.web.render.renderer import required_props
 
     _require_layer_api()
     props = required_props(layer, "deck", "timestamps")
@@ -328,12 +310,7 @@ def draw_deck_trips(web_map: Any, data: Any, layer: LayerSpec) -> Any:
                 f"{len(times)} timestamp(s); each vertex needs exactly one timestamp"
             )
         rows.append({"path": path, "timestamps": times})
-    return DrawnLayer(
-        source_id=None,
-        source_spec=None,
-        layer={**template, "id": layer.id, "data": rows},
-        route=DECK_ROUTE,
-    )
+    return deck_drawn(layer, template, rows, placed)
 
 
 class BigDataMixin(_MixinBase):
@@ -813,6 +790,7 @@ class BigDataMixin(_MixinBase):
         source_color: Sequence[int] = (0, 128, 200, 180),
         target_color: Sequence[int] = (200, 0, 80, 180),
         width: float = 2.0,
+        great_circle: bool = False,
         name: str | None = None,
         visible: bool = True,
     ) -> Self:
@@ -829,6 +807,8 @@ class BigDataMixin(_MixinBase):
             source_color: RGBA colour at the origin end (0-255 per channel).
             target_color: RGBA colour at the destination end.
             width: Arc stroke width in pixels.
+            great_circle: Lay each arc on the ground along the shortest path over the globe, in place of raising it
+                between its ends.
             name: The layer id; ``None`` numbers it ``arcs-1``, ``arcs-2``, …
             visible: Whether the layer starts drawn.
 
@@ -837,7 +817,7 @@ class BigDataMixin(_MixinBase):
         """
         _require_layer_api()
         gdf = self._display_gdf(features, method="arcs")
-        template = {
+        template: dict[str, Any] = {
             DECK_TYPE_KEY: "ArcLayer",
             "getSourcePosition": "@@=source",
             "getTargetPosition": "@@=target",
@@ -846,6 +826,9 @@ class BigDataMixin(_MixinBase):
             "getWidth": float(width),
             "widthUnits": "pixels",
         }
+        if great_circle:
+            # Without a height of its own the arc would still rise, which hides that it is a path on the ground.
+            template.update({"greatCircle": True, "getHeight": 0})
         layer_id = self._layer_id("arcs", name)
         self._index_layer(
             layer_id,
@@ -887,13 +870,107 @@ class BigDataMixin(_MixinBase):
         Returns:
             This map (chainable).
         """
+        return self._binned(
+            features,
+            "hexbin",
+            "deck_hexbin",
+            {DECK_TYPE_KEY: "HexagonLayer", "radius": float(radius)},
+            aggregate=aggregate,
+            weight=weight,
+            name=name,
+            visible=visible,
+        )
+
+    def gridbin(
+        self,
+        features: Any,
+        *,
+        cell_size: float = 1000.0,
+        aggregate: str = "count",
+        weight: str | None = None,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Bin points into squares on the GPU as a deck.gl `GridLayer`.
+
+        :meth:`hexbin` with square cells, which line up with a raster or another gridded product.
+
+        Args:
+            features: A point `FeatureCollection` / GeoDataFrame (or a path/URL to one).
+            cell_size: The side of a cell, in metres.
+            aggregate: How to combine a cell's weights — `"count"` / `"sum"` / `"mean"` / `"max"` /
+                `"min"`.
+            weight: The column whose values are aggregated; `None` counts the points.
+            name: The layer id; `None` numbers it `gridbin-1`, `gridbin-2`, …
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+
+        Examples:
+            - Mean rainfall per 5 km square:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> gauges = gpd.GeoDataFrame(
+                ...     {"rain": [3.0, 5.0]}, geometry=[Point(4.90, 52.37), Point(4.91, 52.37)], crs=4326
+                ... )
+                >>> m = WebMap().gridbin(gauges, cell_size=5000, aggregate="mean", weight="rain")
+                >>> m.layer_ids
+                ['gridbin-1']
+
+                ```
+        """
+        return self._binned(
+            features,
+            "gridbin",
+            "deck_grid",
+            # Binned on the CPU, as hexagons are, because only then does a hovered cell report the points it holds.
+            {
+                DECK_TYPE_KEY: "GridLayer",
+                "cellSize": float(cell_size),
+                "gpuAggregation": False,
+            },
+            aggregate=aggregate,
+            weight=weight,
+            name=name,
+            visible=visible,
+        )
+
+    def _binned(
+        self,
+        features: Any,
+        method: str,
+        kind: str,
+        cell: dict[str, Any],
+        *,
+        aggregate: str,
+        weight: str | None,
+        name: str | None,
+        visible: bool,
+    ) -> Self:
+        """Record a layer that bins points in the browser, whatever the shape of its cells.
+
+        Args:
+            features: The points.
+            method: The public method, which is also the layer id's prefix.
+            kind: The registered kind.
+            cell: The deck.gl class and the size of its cells.
+            aggregate: How to combine a cell's weights.
+            weight: The column aggregated, or `None` to count.
+            name: The caller's name for the layer.
+            visible: Whether it starts drawn.
+
+        Returns:
+            This map (chainable).
+        """
         _require_layer_api()
-        gdf = self._display_gdf(features, method="hexbin")
-        self._require_points(gdf, "hexbin")
+        gdf = self._display_gdf(features, method=method)
+        self._require_points(gdf, method)
         template: dict[str, Any] = {
-            DECK_TYPE_KEY: "HexagonLayer",
+            **cell,
             "getPosition": "@@=position",
-            "radius": float(radius),
             "extruded": False,
             "pickable": True,
         }
@@ -903,11 +980,10 @@ class BigDataMixin(_MixinBase):
             template["colorAggregation"] = aggregate.upper()
         if weight is not None:
             template["getColorWeight"] = f"@@={weight}"
-        layer_id = self._layer_id("hexbin", name)
         self._index_layer(
-            layer_id,
+            self._layer_id(method, name),
             name,
-            kind="deck_hexbin",
+            kind=kind,
             visible=visible,
             source=features,
             placed=gdf,

@@ -43,18 +43,24 @@ only what their extra adds:
 | --- | --- | --- | --- | --- |
 | `basemap` | ✓ | ✓ | ✓ | ✓ |
 | `bivariate` | — | — | — | ✓ |
+| `blocks` | — | — | — | ✓ |
 | `borders` | ✓ | — | ✓ | — |
 | `buildings` | — | ✓ | — | ✓ |
 | `choropleth` | ✓ | ✓ | ✓ | ✓ |
 | `clusters` | — | ✓ | — | — |
 | `coastlines` | ✓ | — | ✓ | ✓ |
-| `contours` | ✓ | ✓ | ✓ | — |
+| `columns` | — | — | — | ✓ |
+| `contours` | ✓ | ✓ | ✓ | ✓ |
 | `cross_section` | — | — | — | ✓ |
+| `curtain` | — | — | — | ✓ |
 | `custom:holoviews` | — | — | ✓ | — |
 | `custom:maplibre` | — | ✓ | — | — |
 | `custom:matplotlib` | ✓ | — | — | — |
 | `custom:pyvista` | — | — | — | ✓ |
 | `deck_arc` | — | ✓ | — | — |
+| `deck_cells` | — | ✓ | — | — |
+| `deck_columns` | — | ✓ | — | — |
+| `deck_grid` | — | ✓ | — | — |
 | `deck_hexbin` | — | ✓ | — | — |
 | `deck_polygons` | — | ✓ | — | — |
 | `deck_scatter` | — | ✓ | — | — |
@@ -62,6 +68,7 @@ only what their extra adds:
 | `extrusion` | — | ✓ | — | ✓ |
 | `filled_contours` | ✓ | ✓ | ✓ | — |
 | `flow` | ✓ | — | ✓ | — |
+| `flow_texture` | — | — | — | ✓ |
 | `geodesic_line` | — | — | — | ✓ |
 | `globe_base` | — | — | — | ✓ |
 | `globe_mesh` | — | — | — | ✓ |
@@ -91,11 +98,15 @@ only what their extra adds:
 | `rgb` | ✓ | ✓ | ✓ | — |
 | `rivers` | ✓ | — | ✓ | — |
 | `segments` | — | — | ✓ | — |
+| `slices` | — | — | — | ✓ |
 | `states` | — | — | ✓ | — |
 | `streamlines` | ✓ | — | ✓ | ✓ |
+| `tensors` | — | — | — | ✓ |
 | `terrain` | — | ✓ | — | ✓ |
 | `text` | ✓ | ✓ | ✓ | ✓ |
 | `tissot` | ✓ | — | ✓ | — |
+| `trajectories` | — | — | — | ✓ |
+| `trips` | — | — | — | ✓ |
 | `unstructured` | ✓ | — | ✓ | — |
 | `vector_tiles` | — | ✓ | — | — |
 | `vectors` | ✓ | — | ✓ | ✓ |
@@ -120,7 +131,9 @@ only what their extra adds:
 | --- | --- | --- | --- | --- |
 | `color` | — | ✓ | ✓ | ✓ |
 | `height` | — | ✓ | — | ✓ |
+| `size` | — | ✓ | ✓ | — |
 | `text` | — | ✓ | — | — |
+| `width` | — | ✓ | — | — |
 
 ## Classification schemes
 
@@ -142,6 +155,7 @@ only what their extra adds:
 | `attribution` | — | ✓ | — | ✓ |
 | `coastline_overlay` | ✓ | — | ✓ | — |
 | `colorbar` | ✓ | ✓ | ✓ | ✓ |
+| `cursor_position` | — | ✓ | — | — |
 | `depth_of_field` | — | — | — | ✓ |
 | `display_crs` | ✓ | ✓ | ✓ | ✓ |
 | `domain` | ✓ | — | — | ✓ |
@@ -149,8 +163,8 @@ only what their extra adds:
 | `export_html` | — | ✓ | ✓ | ✓ |
 | `export_image` | ✓ | ✓ | ✓ | ✓ |
 | `export_vector` | ✓ | — | — | ✓ |
-| `fullscreen` | — | ✓ | — | — |
-| `geocoder` | — | ✓ | — | — |
+| `fullscreen` | — | ✓ | ✓ | — |
+| `geocoder` | — | ✓ | ✓ | — |
 | `geolocate` | — | ✓ | — | — |
 | `globe_control` | — | ✓ | — | — |
 | `layer_switcher` | — | ✓ | ✓ | — |
@@ -161,7 +175,7 @@ only what their extra adds:
 | `north_arrow` | ✓ | — | — | ✓ |
 | `order_independent_transparency` | — | — | — | ✓ |
 | `raster_renderer` | ✓ | — | ✓ | — |
-| `scale_bar` | ✓ | ✓ | — | ✓ |
+| `scale_bar` | ✓ | ✓ | ✓ | ✓ |
 | `scene_bundle` | — | — | — | ✓ |
 | `stereo` | — | — | — | ✓ |
 | `terrain_control` | — | ✓ | — | — |
@@ -221,18 +235,15 @@ omissions with no positive counterpart on any backend, so they appear only in th
 - **`domain`** — no domain= on the constructor: a region is asked for with set_bounds(), which frames the map on
   a rectangle or on its own data, and the viewer pans on from there
 - **`export_vector`** — the figure is a Bokeh canvas; a vector export is the static tier's
-- **`fullscreen`** — a notebook cell or a served page is sized by its host, not by a control in the figure
 - **`height`** — HoloViews has no z-height option: an extrusion is a 3-D or web layer (measured in #298)
 - **`measure`** — there is no measurement tool in Bokeh's toolbar; a distance is drawn as a layer
 - **`navigation`** — Bokeh's own toolbar pans and zooms, so a second set of buttons would duplicate it
 - **`north_arrow`** — a Bokeh frame is drawn north-up, so an arrow would say only what the axes say
-- **`scale_bar`** — Bokeh has no scale-bar tool; the axes carry the coordinates instead
 
 ### 3d
 
 - **`fullscreen`** — the render window is resized by the window manager, not by a control in the scene
 - **`layer_switcher`** — layers are switched by id through the scene's own API rather than from a panel
-- **`measure`** — PyVista's own measurement widget is the tier's answer, and is not part of a figure
 - **`navigation`** — the render window pans, zooms and rotates with the mouse rather than with buttons
 - **`raster_renderer`** — a raster becomes a surface, a volume or a globe here — which one is the builder that
   was called, not a rendering choice on top of one

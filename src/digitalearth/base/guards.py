@@ -106,6 +106,26 @@ def require_vector(features: Any, method: str, *, single: str, stack: str) -> No
     )
 
 
+def above_zero(value: float) -> bool:
+    """Return whether a number is above zero, which NaN is not.
+
+    Written as `value <= 0`, a refusal would let NaN through.
+
+    Args:
+        value: The number.
+
+    Examples:
+        - A frame rate, a distance or a brightness has to be:
+            ```python
+            >>> from digitalearth.base.guards import above_zero
+            >>> above_zero(0.5), above_zero(0), above_zero(float("nan"))
+            (True, False, False)
+
+            ```
+    """
+    return bool(value > 0)
+
+
 def did_you_mean(kind: str, name: str, known: Sequence[str]) -> str:
     """Return the refusal message for a name outside a declared vocabulary, suggesting the nearest one.
 

@@ -50,10 +50,19 @@ from typing import TYPE_CHECKING, Any, Self
 import numpy as np
 
 from digitalearth.base.crs import is_geographic
+from digitalearth.base.guards import above_zero
+from digitalearth.base.profile import Profile
 from digitalearth.base.spec import LayerSpec
 from digitalearth.base.spec._serial import crs_to_json
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.three_d.core.layer import drawing_props
+from digitalearth.three_d.core.placement import (
+    Placement,
+    SpherePlacement,
+    placement_props,
+    vertical_unit_scale,
+)
+from digitalearth.three_d.decoration.look import place_lights, show_inset
 
 logger = logging.getLogger(__name__)
 
@@ -619,6 +628,29 @@ def _drop_actor(plotter: Any, attr: str) -> None:
         setattr(plotter, attr, None)
 
 
+def _profile_figure(profile: Profile) -> Any:
+    """Plot a profile through cleopatra.
+
+    Args:
+        profile: The values along a line.
+
+    Returns:
+        The matplotlib figure.
+    """
+    from cleopatra.glyphs.primitives.line_glyph import LineGlyph
+    from matplotlib.figure import Figure
+
+    # A figure of its own rather than pyplot's, which would keep every profile a viewer ever drew.
+    figure = Figure(figsize=(4, 2.4), layout="constrained")
+    axes = figure.add_subplot()
+    glyph = LineGlyph(profile.distance, profile.values, ax=axes, fig=figure)
+    glyph.line(ax=axes, color="#1f77b4")
+    axes.set_xlabel("distance (m)")
+    axes.set_title(profile.name)
+    axes.grid(alpha=0.3)
+    return figure
+
+
 def _drop_chart(plotter: Any) -> None:
     """Remove the embedded 2-D chart the scene filed on the plotter, if there is one.
 
@@ -691,9 +723,15 @@ def _draw_chart(plotter: Any, spec: dict[str, Any]) -> None:
         return
     import pyvista as pv
 
+    _leave_ssaa(plotter)
     chart = pv.ChartMPL(spec["figure"], size=spec["size"], loc=spec["loc"])
+    # Nearly solid, so that it can be read over whatever is behind it.
+    chart.background_color = (1.0, 1.0, 1.0, 0.85)
     plotter.add_chart(chart)
     setattr(plotter, "_de_chart", chart)
+    # A chart added to an open window waits for the next frame.
+    if hasattr(plotter, "render"):
+        plotter.render()
 
 
 def redraw_decoration(scene: Any) -> None:
@@ -789,7 +827,13 @@ def draw_reference_lines(
     parts = [
         np.asarray(part, dtype="float64") for part in natural_earth(dataset, resolution)
     ]
-    lines = [_polyline(part) for part in parts if len(part) >= 2]
+    placement = scene.renderer.placement_for(layer)
+    lines = [
+        _polyline(placed)
+        for part in parts
+        if len(part) >= 2
+        for placed in placement.line(part)
+    ]
     if not lines:
         scene._skip_empty(layer.kind, f"natural_earth({dataset!r}) returned no lines")
         return None
@@ -861,10 +905,53 @@ def draw_reference_fill(
             layer.kind, f"natural_earth_polygons({dataset!r}) returned no polygons"
         )
         return None
-    merged = pv.MultiBlock(caps).combine()
+    merged = scene.renderer.placement_for(layer).fill(pv.MultiBlock(caps).combine())
     return merged, scene.plotter.add_mesh(
         merged, color=color, opacity=float(opacity), **props
     )
+
+
+#: How far behind something, as a share of the depth of the view, a label can be and still show.
+_LABEL_TOLERANCE = 0.006
+
+
+def _leave_ssaa(plotter: Any) -> None:
+    """Smooth a plotter with MSAA if its theme asked for SSAA, as the house theme does.
+
+    Two things cannot be seen under SSAA. PyVista decides whether a label is hidden by reading the depth buffer, which
+    is empty then, so every label counts as hidden; and charts are not drawn at all.
+
+    Args:
+        plotter: The plotter about to be given one of them.
+    """
+    if getattr(getattr(plotter, "theme", None), "anti_aliasing", None) == "ssaa":
+        # Turning one kind on leaves the other running, so SSAA is switched off first.
+        plotter.disable_anti_aliasing()
+        plotter.enable_anti_aliasing("msaa")
+
+
+def _add_labels(
+    scene: Any, layer: LayerSpec, anchors: Any, texts: list[str], **style: Any
+) -> Any:
+    """Add labels to the plotter in a way that lets them be seen, and keep them at the scene's exaggerated height.
+
+    Args:
+        scene: The scene being drawn into.
+        layer: The layer the labels belong to.
+        anchors: One point per label, as a `PolyData`.
+        texts: The labels.
+        **style: Keywords for `add_point_labels`.
+
+    Returns:
+        The labels' actor.
+    """
+    plotter = scene.plotter
+    if not style.get("always_visible", False):
+        _leave_ssaa(plotter)
+    # Markers are drawn a little nearer than they are, and must not hide the label of the place they mark.
+    style.setdefault("tolerance", _LABEL_TOLERANCE)
+    hung = scene.renderer.hang_labels(layer, anchors)
+    return plotter.add_point_labels(hung, texts, **style)
 
 
 def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
@@ -895,6 +982,14 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | Non
             layer.id, "the anchor does not reproject into the scene's display CRS"
         )
         return None
+    position = scene.renderer.placement_for(layer).points(
+        np.asarray([[placed[0], placed[1]]], dtype="float64"), float(anchor_z)
+    )
+    if not np.isfinite(position).all():
+        scene._skip_empty(layer.id, "the anchor is off the terrain it is draped on")
+        return None
+    if props.pop("solid", False):
+        return _draw_solid_text(scene, label, position, layer, props)
     # The tier's spelling on the way in, PyVista's on the way out: `text_size` is contract C3's name for how
     # big text is drawn (`size` is a marker's size and nothing else), and `color` is what every tier calls a
     # colour. Storing the contract's spellings is what lets another tier read this layer's description.
@@ -904,19 +999,59 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | Non
         style["text_color"] = colour
     import pyvista as pv
 
-    anchor = pv.PolyData(
-        np.asarray([[placed[0], placed[1], anchor_z]], dtype="float64")
-    )
+    anchor = pv.PolyData(position)
     # A default rather than a pinned value: a caller who wants the anchor itself marked says so, and a
     # `show_points=True` among the keywords would otherwise be a duplicate-keyword TypeError.
     props.setdefault("show_points", False)
-    drawn = scene.plotter.add_point_labels(anchor, [label], **style, **props)
+    drawn = _add_labels(scene, layer, anchor, [label], **style, **props)
     return anchor, drawn
+
+
+def _draw_solid_text(
+    scene: Any, label: str, foot: np.ndarray, layer: LayerSpec, props: dict[str, Any]
+) -> tuple[Any, Any]:
+    """Stand a text's letters in the scene.
+
+    Args:
+        scene: The scene being drawn into.
+        label: The text.
+        foot: Where the middle of its foot is, as a `(1, 3)` array.
+        layer: The layer.
+        props: What is left of its keywords: `letter_height`, `depth`, `flat`, `bearing`, and the ones for the mesh.
+
+    Returns:
+        The `(letters, actor)` pair.
+    """
+    from digitalearth.three_d.builders.glyphs import _upright
+    from digitalearth.three_d.decoration.letters import solid_letters
+
+    props.pop("text_size", None)
+    height, depth = props.pop("letter_height"), props.pop("depth", None)
+    flat, turn = props.pop("flat", False), math.radians(props.pop("bearing", 0.0))
+    placement = scene.renderer.placement_for(layer)
+    if not isinstance(placement, SpherePlacement):
+        height *= vertical_unit_scale(scene.display_crs)
+        if depth is not None:
+            depth *= vertical_unit_scale(scene.display_crs)
+    letters = solid_letters(label, height, height / 5 if depth is None else depth)
+    up = np.array([[0.0, 0.0, 1.0]])
+    if isinstance(placement, SpherePlacement):
+        up = foot / np.linalg.norm(foot)
+    east, north, out = _upright(up)[0].T
+    # Read by someone who faces `bearing`: their right hand is where the text runs to.
+    right = math.cos(turn) * east - math.sin(turn) * north
+    ahead = math.sin(turn) * east + math.cos(turn) * north
+    frame = np.stack([right, ahead, out] if flat else [right, out, -ahead], axis=1)
+    letters.points = np.asarray(letters.points, dtype="float64") @ frame.T + foot
+    return letters, scene.plotter.add_mesh(letters, **props)
 
 
 #: How many vertices each meridian/parallel is densified to before reprojection, so a line that is straight in
 #: lon/lat is drawn as the smooth curve it becomes in a projected display CRS rather than as one chord.
 _GRATICULE_DENSITY: int = 60
+
+#: The box a graticule spans on a globe when none is given.
+_WHOLE_GLOBE = (-180.0, -90.0, 180.0, 90.0)
 
 
 def _nice_graticule_step(span: float) -> float:
@@ -1066,9 +1201,10 @@ def _draw_graticule_labels(
     box: tuple[float, float, float, float],
     crs: Any,
     display: Any,
+    placement: Placement,
     z: float,
     label_step: int,
-    name: str,
+    layer: LayerSpec,
 ) -> None:
     """Label the graticule's meridians along the south edge and its parallels along the west edge.
 
@@ -1079,9 +1215,10 @@ def _draw_graticule_labels(
         box: The ``(west, south, east, north)`` box the grid spans, in `crs`.
         crs: What the grid is measured in.
         display: The scene's display CRS the labels are reprojected into.
+        placement: What turns the anchors into scene coordinates.
         z: The height the labels are drawn at.
         label_step: Label every `label_step`-th line, so a dense grid is not labelled on every line.
-        name: The actor name the labels are filed under, so a redraw replaces rather than stacks them.
+        layer: The graticule's layer, which the labels are hidden and removed with.
     """
     west, south, _east, _north = box
     geographic = bool(is_geographic(crs))
@@ -1091,22 +1228,85 @@ def _draw_graticule_labels(
         if index % label_step:
             continue
         px, py = _reproject_xy([lon], [south], crs, display)
-        points.append([float(px[0]), float(py[0]), z])
+        points.append([float(px[0]), float(py[0])])
         texts.append(_format_graticule_label(lon, "lon", geographic))
     for index, lat in enumerate(lat_values):
         if index % label_step:
             continue
         px, py = _reproject_xy([west], [lat], crs, display)
-        points.append([float(px[0]), float(py[0]), z])
+        points.append([float(px[0]), float(py[0])])
         texts.append(_format_graticule_label(lat, "lat", geographic))
     if not points:
         return
     import pyvista as pv
 
-    anchors = pv.PolyData(np.asarray(points, dtype="float64"))
-    scene.plotter.add_point_labels(
-        anchors, texts, show_points=False, font_size=10, name=name
-    )
+    anchors = pv.PolyData(placement.points(np.asarray(points, dtype="float64"), z))
+    labels = _add_labels(scene, layer, anchors, texts, show_points=False, font_size=10)
+    scene.renderer.accompany(layer, labels)
+
+
+def _warn_if_not_degrees(box: tuple[float, float, float, float], crs: Any) -> None:
+    """Say so when a scene without a CRS is framed in degrees and its extent cannot be degrees.
+
+    The data is almost certainly projected and undeclared, so the grid and its labels are in the wrong units.
+
+    Args:
+        box: The drawn extent, taken as `crs` coordinates.
+        crs: The graticule's CRS.
+    """
+    if is_geographic(crs) and max(map(abs, box)) > 360.0:
+        logger.warning(
+            "graticule: the scene declares no display CRS and its extent %r lies far outside the %r degree "
+            "range; the grid is drawn as if that extent were degrees — pass crs= for the data's CRS, or bbox=",
+            box,
+            crs,
+        )
+
+
+def _graticule_values(
+    box: tuple[float, float, float, float],
+    lon_step: float | None,
+    lat_step: float | None,
+    globe: bool,
+) -> tuple[list[float], list[float]]:
+    """Return the longitudes and the latitudes a graticule has lines at.
+
+    Args:
+        box: The `(west, south, east, north)` it covers.
+        lon_step: The distance between meridians, or `None` to choose a round one.
+        lat_step: The same between parallels.
+        globe: Whether it is drawn on a globe.
+    """
+    west, south, east, north = box
+    if lon_step is None:
+        lon_step = _nice_graticule_step(east - west)
+    if lat_step is None:
+        lat_step = _nice_graticule_step(north - south)
+    lons = _grid_values(west, east, float(lon_step))
+    lats = _grid_values(south, north, float(lat_step))
+    if globe:
+        # A parallel at a pole is a single point, and 180 W is the same line as 180 E.
+        lats = [lat for lat in lats if abs(lat) < 90]
+        if west <= -180 and east >= 180:
+            lons = [lon for lon in lons if lon < 180]
+    return lons, lats
+
+
+def _graticule_paths(
+    box: tuple[float, float, float, float], lons: list[float], lats: list[float]
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Return the coordinates along each meridian of a graticule, then along each parallel.
+
+    Args:
+        box: The `(west, south, east, north)` it covers.
+        lons: The longitudes of the meridians.
+        lats: The latitudes of the parallels.
+    """
+    west, south, east, north = box
+    xs = np.linspace(west, east, _GRATICULE_DENSITY)
+    ys = np.linspace(south, north, _GRATICULE_DENSITY)
+    meridians = [(np.full(_GRATICULE_DENSITY, lon), ys) for lon in lons]
+    return meridians + [(xs, np.full(_GRATICULE_DENSITY, lat)) for lat in lats]
 
 
 def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
@@ -1130,11 +1330,6 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
 
     Raises:
         OffLimbError: when there is nothing to draw and the scene is `strict`.
-
-    Note:
-        The edge labels are a second actor, filed under a name derived from the layer id so a redraw of the
-        same scene replaces them. :meth:`DecorationMixin.graticule` documents that `remove_layer` takes the
-        grid lines off and leaves the labels, the same auxiliary-actor shape the globe's coastline keeps.
     """
     props = drawing_props(layer.symbology.props)
     crs = props.pop("crs", 4326)
@@ -1149,6 +1344,11 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
     z = float(props.pop("z", 0.0))
     display = scene.display_crs
 
+    placement = scene.renderer.placement_for(layer)
+    globe = isinstance(placement, SpherePlacement)
+    if globe and bbox is None:
+        bbox, crs = _WHOLE_GLOBE, 4326
+        lon_step, lat_step = lon_step or 30.0, lat_step or 30.0
     box = _graticule_box(scene, bbox, crs)
     if box is None:
         scene._skip_empty(
@@ -1156,30 +1356,9 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
             "the scene has drawn nothing to frame a graticule over; pass bbox=",
         )
         return None
-    west, south, east, north = box
-    # No display CRS means `box` is the raw drawn extent taken as `crs` coordinates. If `crs` is geographic yet
-    # the extent is far outside the degree range, the data is almost certainly projected-but-undeclared, so the
-    # grid (and its degree labels) would be drawn in the wrong units — say so rather than fail silently.
-    if (
-        bbox is None
-        and scene.display_crs is None
-        and is_geographic(crs)
-        and max(abs(west), abs(south), abs(east), abs(north)) > 360.0
-    ):
-        logger.warning(
-            "graticule: the scene declares no display CRS and its extent %r lies far outside the %r degree "
-            "range; the grid is drawn as if that extent were degrees — pass crs= for the data's CRS, or bbox=",
-            (west, south, east, north),
-            crs,
-        )
-    lon_spacing = (
-        float(lon_step) if lon_step is not None else _nice_graticule_step(east - west)
-    )
-    lat_spacing = (
-        float(lat_step) if lat_step is not None else _nice_graticule_step(north - south)
-    )
-    lon_values = _grid_values(west, east, lon_spacing)
-    lat_values = _grid_values(south, north, lat_spacing)
+    if bbox is None and display is None:
+        _warn_if_not_degrees(box, crs)
+    lon_values, lat_values = _graticule_values(box, lon_step, lat_step, globe)
     if not lon_values and not lat_values:
         scene._skip_empty(layer.kind, "the box spans less than one grid step")
         return None
@@ -1188,15 +1367,10 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
 
     from digitalearth.three_d.builders.vector import _polyline
 
-    lines = []
-    for lon in lon_values:
-        ys = np.linspace(south, north, _GRATICULE_DENSITY)
-        px, py = _reproject_xy(np.full(_GRATICULE_DENSITY, lon), ys, crs, display)
-        lines.append(_polyline(np.column_stack([px, py, np.full(len(px), z)])))
-    for lat in lat_values:
-        xs = np.linspace(west, east, _GRATICULE_DENSITY)
-        px, py = _reproject_xy(xs, np.full(_GRATICULE_DENSITY, lat), crs, display)
-        lines.append(_polyline(np.column_stack([px, py, np.full(len(px), z)])))
+    lines: list[Any] = []
+    for xs, ys in _graticule_paths(box, lon_values, lat_values):
+        px, py = _reproject_xy(xs, ys, crs, display)
+        lines += map(_polyline, placement.line(np.column_stack([px, py]), z))
     merged = pv.MultiBlock(lines).combine()
     actor = scene.plotter.add_mesh(
         merged, color=color, line_width=width, opacity=opacity, **props
@@ -1206,12 +1380,14 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
             scene,
             lon_values,
             lat_values,
-            box,
+            # On a globe the south edge is a pole, so the meridians are labelled along the equator instead.
+            (0.0, 0.0, 0.0, 0.0) if box == _WHOLE_GLOBE else box,
             crs,
             display,
+            placement,
             z,
             int(label_step) if label_step else 1,
-            f"{layer.id}-graticule-labels",
+            layer,
         )
     return merged, actor
 
@@ -1347,6 +1523,11 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
     if held.get("lightkit") and hasattr(plotter, "enable_lightkit"):
         plotter.enable_lightkit()
     _apply_environment(plotter, held.get("environment"))
+    # Last, because the sun and the light kit each start by taking every light away.
+    if held.get("lights"):
+        place_lights(scene)
+    if held.get("inset") and getattr(plotter, "_de_inset", None) is None:
+        show_inset(scene)
 
 
 def _apply_environment(plotter: Any, spec: dict[str, Any] | None) -> None:
@@ -1371,10 +1552,41 @@ def _apply_environment(plotter: Any, spec: dict[str, Any] | None) -> None:
         _as_texture(spec["texture"]), is_srgb=spec["is_srgb"]
     )
     setattr(plotter, "_de_environment_spec", spec)
+    # A map's up is z, where an environment's is y unless it is told. This puts the middle of the image in the north.
+    plotter.renderer.SetEnvironmentUp(0.0, 0.0, 1.0)
+    plotter.renderer.SetEnvironmentRight(0.0, 1.0, 0.0)
+    _show_sky(plotter, spec)
+
+
+def _show_sky(plotter: Any, spec: dict[str, Any] | None) -> None:
+    """Draw the environment behind the scene, or take it away.
+
+    Args:
+        plotter: The plotter to draw on.
+        spec: What :meth:`DecorationMixin.environment` recorded, or `None`.
+    """
+    old = getattr(plotter, "_de_sky", None)
+    if old is not None:
+        plotter.renderer.RemoveActor(old)
+        setattr(plotter, "_de_sky", None)
+    if spec is None or not spec.get("show"):
+        return
+    from vtkmodules.vtkRenderingOpenGL2 import vtkOpenGLSkybox
+
+    from digitalearth.three_d.builders.terrain import _as_texture
+
+    picture = _as_texture(spec["texture"])
+    picture.InterpolateOn()
+    sky = vtkOpenGLSkybox()
+    sky.SetTexture(picture)
+    sky.SetProjectionToSphere()
+    sky.SetPickable(False)
+    plotter.renderer.AddActor(sky)
+    setattr(plotter, "_de_sky", sky)
 
 
 def _label_anchors(
-    xs: Any, ys: Any, values: Any, z: float
+    xs: Any, ys: Any, values: Any
 ) -> tuple[list[list[float]], list[str]]:
     """Return the drawable label anchors and their texts, dropping no-data features.
 
@@ -1385,10 +1597,9 @@ def _label_anchors(
         xs: The representative x of each feature, in display-CRS coordinates.
         ys: The representative y of each feature.
         values: The column value of each feature, used as the label text.
-        z: The height the anchors are placed at.
 
     Returns:
-        The ``[x, y, z]`` anchors that are drawable and their stringified label texts, in feature order.
+        The `[x, y]` anchors that are drawable and their stringified label texts, in feature order.
     """
     points: list[list[float]] = []
     kept: list[str] = []
@@ -1397,7 +1608,7 @@ def _label_anchors(
             continue
         if value is None or (isinstance(value, float) and math.isnan(value)):
             continue
-        points.append([float(x), float(y), z])
+        points.append([float(x), float(y)])
         kept.append(str(value))
     return points, kept
 
@@ -1437,6 +1648,7 @@ def draw_labels(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | No
     occlude = bool(props.pop("occlude", True))
     z = float(props.pop("z", 0.0))
     crs = props.pop("crs", None)
+    pole = bool(props.pop("pole", False))
 
     gdf = data
     # The Core `crs` keyword names what a collection declaring none is measured in — the one case pyramids
@@ -1459,7 +1671,15 @@ def draw_labels(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | No
     ys = np.asarray(reps.y, dtype="float64")
     values = placed[column].to_numpy()
 
-    points, kept = _label_anchors(xs, ys, values, z)
+    points, kept = _label_anchors(xs, ys, values)
+    if points:
+        placement = scene.renderer.placement_for(layer)
+        ground = with_fields(placement, offset=0.0).points(np.asarray(points))
+        placed_points = placement.points(np.asarray(points), z)
+        standing = np.isfinite(placed_points).all(axis=1)
+        ground = ground[standing]
+        points = placed_points[standing].tolist()
+        kept = [text for text, stands in zip(kept, standing, strict=True) if stands]
     if not points:
         scene._skip_empty(
             layer.kind, f"no feature carried a geometry and a {column!r} value to label"
@@ -1491,9 +1711,15 @@ def draw_labels(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | No
             f"labels() sets {', '.join(clashing)} from its own arguments (text_size, color, halo, "
             f"halo_color, occlude); drop {clashing} from the extra keywords"
         )
-    drawn = scene.plotter.add_point_labels(
-        anchors, kept, always_visible=not occlude, **style, **props
+    drawn = _add_labels(
+        scene, layer, anchors, kept, always_visible=not occlude, **style, **props
     )
+    if pole:
+        ends = np.column_stack([ground, np.asarray(points)]).reshape(-1, 3)
+        poles = scene.plotter.add_mesh(
+            pv.line_segments_from_points(ends), color=color or "black", line_width=1
+        )
+        scene.renderer.accompany(layer, poles)
     return anchors, drawn
 
 
@@ -1734,6 +1960,13 @@ class DecorationMixin(_MixinBase):
         crs: Any = 4326,
         text_size: float = 14.0,
         color: Any = None,
+        drape: bool | str = False,
+        offset: float | None = None,
+        solid: bool = False,
+        letter_height: float | None = None,
+        depth: float | None = None,
+        flat: bool = False,
+        bearing: float = 0.0,
         name: Any = None,
         **kwargs: Any,
     ) -> Self:
@@ -1761,6 +1994,16 @@ class DecorationMixin(_MixinBase):
                 a marker and nothing else (contract C3).
             color: Text colour. `None` leaves PyVista's theme colour, so a label matches the scene it is drawn
                 on.
+            drape: `True` to put the text on the last terrain or mesh added, or the id of the one to follow. Without it
+                `z` is measured from height 0, where a terrain can hide the text.
+            offset: How far above the ground to draw it: metres, or radii on a globe.
+            solid: Whether to build the text as solid letters that belong to the scene, rather than as a label of one
+                size that always faces the reader. Between dollar signs it can be a formula: `r"$\\sqrt{x}$"`.
+            letter_height: How tall a capital of solid text is, in metres, or in radii on a globe. Needed with
+                `solid=True`.
+            depth: How thick solid letters are. `None` is a fifth of their height.
+            flat: Whether solid letters lie on the ground instead of standing on it.
+            bearing: The compass direction someone looks in to read solid text the right way round.
             name: The caller's name for the layer, used as its id; `None` numbers it by kind (`text-1`), and a
                 name already on the scene is suffixed.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_point_labels` — `bold`, `italic`, `shape`,
@@ -1809,6 +2052,19 @@ class DecorationMixin(_MixinBase):
             raise TypeError(
                 "text() needs the string to draw; pass it as the third argument"
             )
+        if solid and (letter_height is None or not above_zero(float(letter_height))):
+            raise ValueError(
+                f"{call} solid text needs letter_height=, above 0; got {letter_height!r}"
+            )
+        letters: dict[str, Any] = {}
+        if solid:
+            letters = {
+                "solid": True,
+                "letter_height": _finite(letter_height, "letter_height", call),
+                "depth": None if depth is None else _finite(depth, "depth", call),
+                "flat": bool(flat),
+                "bearing": _finite(bearing, "bearing", call),
+            }
         self._add_described_layer(
             kind="text",
             name=name,
@@ -1821,6 +2077,8 @@ class DecorationMixin(_MixinBase):
             crs=crs_to_json(crs, f"{call} crs="),
             text_size=_finite(text_size, "text_size", call),
             color=color,
+            **placement_props(drape, offset),
+            **letters,
             **kwargs,
         )
         return self
@@ -2674,7 +2932,9 @@ class DecorationMixin(_MixinBase):
         redraw_decoration(self)
         return self
 
-    def environment(self, texture: Any = None, *, is_srgb: bool = True) -> Self:
+    def environment(
+        self, texture: Any = None, *, is_srgb: bool = True, show: bool = False
+    ) -> Self:
         """Light the scene by an environment map (image-based lighting).
 
         Drapes an equirectangular image as the scene's environment and turns VTK's image-based lighting on, so
@@ -2690,6 +2950,8 @@ class DecorationMixin(_MixinBase):
                 ``None`` (the default) removes the environment and turns image-based lighting back off.
             is_srgb: Whether the image is sRGB-encoded (the usual case for a photographic environment), passed
                 to :meth:`pyvista.Plotter.set_environment_texture`.
+            show: Whether to draw the image behind the scene as well, as a sky that turns with the camera. The middle
+                of the image is north, and its top is overhead.
 
         Returns:
             This scene, so decoration chains.
@@ -2718,8 +2980,13 @@ class DecorationMixin(_MixinBase):
             ):
                 self._plotter.remove_environment_texture()
                 setattr(self._plotter, "_de_environment_spec", None)
+                _show_sky(self._plotter, None)
             return self
-        self._decoration["environment"] = {"texture": texture, "is_srgb": is_srgb}
+        self._decoration["environment"] = {
+            "texture": texture,
+            "is_srgb": is_srgb,
+            **({"show": True} if show else {}),
+        }
         redraw_decoration(self)
         return self
 
@@ -2738,7 +3005,8 @@ class DecorationMixin(_MixinBase):
         re-applied on each plotter the scene is dressed with; ``chart(None)`` removes it.
 
         Args:
-            figure: A matplotlib ``Figure`` to embed. ``None`` (the default) removes the chart.
+            figure: A matplotlib `Figure` to embed, or a :class:`~digitalearth.base.profile.Profile` to plot.
+                `None` (the default) removes the chart.
             size: The chart's size as a fraction of the window, ``(width, height)``.
             loc: The chart's lower-left corner as a fraction of the window, ``(x, y)``.
 
@@ -2764,7 +3032,11 @@ class DecorationMixin(_MixinBase):
         _drop_chart(self._plotter)
         if figure is None:
             self._decoration.pop("chart", None)
+            if self._plotter is not None and hasattr(self._plotter, "render"):
+                self._plotter.render()
             return self
+        if isinstance(figure, Profile):
+            figure = _profile_figure(figure)
         self._decoration["chart"] = {"figure": figure, "size": size, "loc": loc}
         redraw_decoration(self)
         return self
@@ -2825,9 +3097,8 @@ class DecorationMixin(_MixinBase):
                 a step is not positive.
 
         Note:
-            The edge labels are an auxiliary actor. :meth:`remove_layer` takes the grid lines off; the labels
-            are re-applied (and so replaced) on every redraw of the scene, the same shape the globe's coastline
-            keeps beside its sphere.
+            On a globe, a graticule with no `bbox` covers the whole sphere every 30 degrees, with the meridians
+            labelled along the equator.
 
         Examples:
             - A grid over an explicit box is a layer with an id like any other:
@@ -2886,6 +3157,9 @@ class DecorationMixin(_MixinBase):
         occlude: bool = True,
         z: float = 0.0,
         crs: Any = None,
+        pole: bool = False,
+        drape: bool | str = False,
+        offset: float | None = None,
         name: Any = None,
         visible: bool = True,
         **kwargs: Any,
@@ -2918,6 +3192,12 @@ class DecorationMixin(_MixinBase):
             z: The height the labels are anchored at, in the scene's vertical units. ``0.0`` is the ground.
             crs: What the features are in when they carry no CRS of their own — the one case pyramids cannot
                 reproject. ``None`` leaves a self-describing collection alone (matches the static/web tiers).
+            pole: Whether to draw a line from each label down to the ground, which shows the spot a raised label
+                belongs to.
+            drape: `True` to lay the labels on the last terrain or mesh added, or the id of the one to follow. They are
+                drawn again when it is. Without it they lie at height 0, where a terrain can hide them.
+            offset: How far above the ground to draw them: metres, or radii on a globe. `None` is a small lift on a
+                terrain or a globe, and none on a flat map.
             name: The layer id; ``None`` numbers it ``labels``.
             visible: Whether the layer is drawn when added.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_point_labels` — `bold`, `italic`, `margin`, ….
@@ -2951,6 +3231,7 @@ class DecorationMixin(_MixinBase):
                 ```
         """
         call = "Scene3D.labels()"
+        raised: dict[str, Any] = {"pole": True} if pole else {}
         self._add_described_layer(
             kind="labels",
             data=features,
@@ -2964,6 +3245,8 @@ class DecorationMixin(_MixinBase):
             occlude=bool(occlude),
             z=_finite(z, "z", call),
             crs=crs,
+            **raised,
+            **placement_props(drape, offset),
             **kwargs,
         )
         return self

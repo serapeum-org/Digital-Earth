@@ -24,51 +24,31 @@ from contextlib import suppress
 from dataclasses import replace as with_fields
 from typing import Any
 
+import numpy as np
+
 from digitalearth.base.custom import MissingObject, held_object
 from digitalearth.base.spec import FigureSpec, LayerSpec
 from digitalearth.three_d.builders.bigdata import report_unreduced
 from digitalearth.three_d.capabilities import CAPABILITIES
+from digitalearth.three_d.core.placement import (
+    DrapePlacement,
+    FlatPlacement,
+    Placement,
+    SpherePlacement,
+    vertical_unit_scale,
+)
+from digitalearth.three_d.render.kinds import KINDS, Ground
 
 __all__ = ["Renderer3D", "drawer_for"]
 
 logger = logging.getLogger(__name__)
 
+#: What a layer on a globe lies on, beside the id of a surface and `None` for the flat map.
+_GLOBE = object()
 
-#: The layer kinds this tier draws. Names only, so what is drawable can be asked — by a caller, and by the
-#: tier's own capability test — without importing every builder module behind them. `drawer_for` resolves
-#: them to functions and is checked against this tuple, which is what keeps the two from drifting: the hole
-#: this closes was a kind with a drawer and no declaration (review M6).
-DRAWN_KINDS: tuple[str, ...] = (
-    "terrain",
-    "point_cloud",
-    "points",
-    "polygons",
-    "choropleth",
-    "mesh",
-    "volume",
-    "isosurface",
-    "cross_section",
-    "vectors",
-    "extrusion",
-    "buildings",
-    "gltf",
-    "lines",
-    "streamlines",
-    "raster",
-    "coastlines",
-    "geodesic_line",
-    "globe_points",
-    "globe_base",
-    "globe_mesh",
-    "reference_lines",
-    "reference_fill",
-    "text",
-    "basemap",
-    "graticule",
-    "labels",
-    "bivariate",
-    "custom:pyvista",
-)
+
+#: The layer kinds this tier draws.
+DRAWN_KINDS: tuple[str, ...] = (*KINDS,)
 
 
 def drawer_for(kind: str) -> Any:
@@ -106,9 +86,7 @@ def drawer_for(kind: str) -> Any:
 
             ```
     """
-    # Before the imports: the point of naming the kinds separately is that what is drawable can be asked
-    # without loading every builder behind them (review L4).
-    if kind not in DRAWN_KINDS:
+    if kind not in KINDS:
         # The reason is the tier's own, read from the declaration rather than written again here (#294).
         # This tier declares no layer kind absent today — its `absent` names features, not kinds — so the
         # clause is usually empty; the rule is the same on all four tiers, and a kind it later decides
@@ -119,59 +97,7 @@ def drawer_for(kind: str) -> Any:
             + (f" — {reason}" if reason else "")
             + f"; it draws {sorted(DRAWN_KINDS)}"
         )
-    # Imported here rather than at module level: every builder module imports the scene, so a module-level
-    # import would close a cycle, and a scene that draws nothing should not pay for loading all of them.
-    from digitalearth.three_d.builders import (
-        flat,
-        globe,
-        mesh,
-        point_cloud,
-        terrain,
-        vector,
-        volume,
-    )
-    from digitalearth.three_d.decoration import decoration
-
-    drawers = {
-        "terrain": terrain.draw_terrain,
-        "point_cloud": point_cloud.draw_point_cloud,
-        "points": flat.draw_points,
-        "polygons": flat.draw_polygons,
-        "choropleth": flat.draw_polygons,
-        "mesh": mesh.draw_trimesh,
-        "volume": volume.draw_volume,
-        "isosurface": volume.draw_isosurface,
-        "cross_section": volume.draw_cross_section,
-        "vectors": vector.draw_vectors,
-        "extrusion": vector.draw_extruded_polygons,
-        "buildings": vector.draw_buildings,
-        "gltf": mesh.draw_gltf,
-        "lines": vector.draw_lines,
-        "streamlines": vector.draw_streamlines,
-        "raster": globe.draw_globe,
-        "coastlines": globe.draw_coastlines,
-        "geodesic_line": globe.draw_geodesic_line,
-        "globe_points": globe.draw_globe_points,
-        "globe_base": globe.draw_globe_base,
-        "globe_mesh": globe.draw_globe_mesh,
-        "reference_lines": decoration.draw_reference_lines,
-        "reference_fill": decoration.draw_reference_fill,
-        "text": decoration.draw_text,
-        "basemap": decoration.draw_basemap,
-        "graticule": decoration.draw_graticule,
-        "labels": decoration.draw_labels,
-        "bivariate": terrain.draw_bivariate,
-        "custom:pyvista": draw_custom,
-    }
-    # The two lists are one list said twice, and drift either way is a defect: a kind in `drawers` and not
-    # in `DRAWN_KINDS` would be refused with a message that is false, and one in `DRAWN_KINDS` with no drawer
-    # would raise a bare `KeyError` where the message belongs (review L3).
-    if set(drawers) != set(DRAWN_KINDS):
-        raise KeyError(
-            f"the 3-D tier's drawer table and DRAWN_KINDS disagree: "
-            f"{sorted(set(drawers).symmetric_difference(DRAWN_KINDS))}"
-        )
-    return drawers[kind]
+    return KINDS[kind].load()
 
 
 def draw_custom(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
@@ -242,6 +168,22 @@ class Renderer3D:
         # (not grouped into it — a shaded layer's main actor carries the scalar mapper the colorbar reads, so an
         # assembly would hide it). Keyed by layer id; the entry rides with the layer through hide and remove.
         self._silhouettes: dict[str, Any] = {}
+        #: Whatever else was drawn for a layer beside its main actor, such as the labels of a graticule.
+        self._companions: dict[str, list[Any]] = {}
+        #: The points each layer's labels hang from, with the height each has before the view is exaggerated.
+        self._anchors: dict[str, list[tuple[Any, np.ndarray]]] = {}
+        #: The figure being drawn, which says whether the scene is a globe.
+        self._figure: FigureSpec | None = None
+        #: What each drawn layer lies on, so it can be moved when that changes: `_GLOBE`, a surface's id or `None`.
+        self._lies_on: dict[str, Any] = {}
+        #: The order the layers lying on something were first drawn in, which is the order they are stacked in.
+        self._levels: dict[str, int] = {}
+        #: The draped layers that lay wholly beside their ground when they were last drawn.
+        self._missed: set[str] = set()
+        #: Whether layers are being drawn again because their ground changed.
+        self._settling = False
+        #: The layers already reported as hidden under a terrain.
+        self._told_buried: set[str] = set()
 
     @property
     def drawn(self) -> Mapping[str, tuple[Any, Any]]:
@@ -278,11 +220,16 @@ class Renderer3D:
             OffLimbError: when a layer cannot be drawn and the scene is `strict`.
         """
         layer = figure.layers.get(layer_id)
-        drawn = drawer_for(layer.kind)(
-            self.scene, self._source_object(figure, layer), layer
-        )
+        drawer = drawer_for(layer.kind)
+        self._figure = figure
+        _refuse_mixed_ground(figure, layer)
+        drawn = drawer(self.scene, self._source_object(figure, layer), layer)
+        self._lies_on[layer_id] = self._ground_under(figure, layer)
         if drawn is None:
+            if layer.symbology.props.get("drape"):
+                self._missed.add(layer_id)
             return None
+        self._missed.discard(layer_id)
         # The kinds that *can* reduce did so in their drawer, where the mesh was built. This is the other half
         # (#207): a kind with no reduction route is drawn whole, and saying so here — once, for every kind —
         # is what stops "too big" being a hung notebook instead of a line in the log.
@@ -290,11 +237,225 @@ class Renderer3D:
         self._drawn[layer_id] = drawn
         self._draw_outline(layer, layer_id, drawn[0])
         if not figure.layers.is_visible(layer_id):
-            _set_visible(drawn[1], False)
-            silhouette = self._silhouettes.get(layer_id)
-            if silhouette is not None:
-                _set_visible(silhouette, False)
+            self.set_visible(layer_id, False)
+        self._settle_ground(figure, moved=layer_id)
+        self._warn_if_buried(figure, layer)
+        from digitalearth.three_d.decoration.look import settle_lights
+
+        settle_lights(self.scene, _is_globe(figure))
         return drawn[1]
+
+    @property
+    def on_globe(self) -> bool:
+        """Whether the scene is a globe."""
+        return _is_globe(self.scene.figure_spec)
+
+    def ground_height(self, x: float, y: float) -> float:
+        """Return how high the ground is at a place, as the scene shows it: 0 where there is no terrain.
+
+        Args:
+            x: The place, in the scene's CRS.
+            y: The place, in the scene's CRS.
+        """
+        layers = self.scene.figure_spec.layers
+        for name in reversed(layers.ids):
+            if name in self._drawn and KINDS[layers.get(name).kind].carries:
+                surface = DrapePlacement.on(self._drawn[name][0], 0.0)
+                height = float(surface.points(np.array([[x, y]]))[0, 2])
+                if np.isfinite(height):
+                    return height * float(self.scene.vertical_exaggeration)
+        return 0.0
+
+    def source_of(self, layer_id: str) -> Any:
+        """Return the object a layer draws, or `None` when it draws from none.
+
+        Args:
+            layer_id: The layer.
+        """
+        figure = self.scene.figure_spec
+        return self._source_object(figure, figure.layers.get(layer_id))
+
+    def accompany(self, layer: LayerSpec, actor: Any) -> None:
+        """Record a second actor drawn for a layer, so it is hidden and removed with it.
+
+        Args:
+            layer: The layer being drawn.
+            actor: The actor beside its main one.
+        """
+        self._companions.setdefault(layer.id, []).append(actor)
+
+    def hang_labels(self, layer: LayerSpec, anchors: Any) -> Any:
+        """Return the points a layer's labels hang from, kept at the exaggerated height of the scene.
+
+        The exaggeration is a scale on the view, which VTK applies to surfaces and not to labels.
+
+        Args:
+            layer: The layer being drawn.
+            anchors: Where the labels belong, in the scene's own heights.
+
+        Returns:
+            A copy of `anchors` that moves with :meth:`stretch_labels`.
+        """
+        hung = anchors.copy()
+        self._anchors.setdefault(layer.id, []).append(
+            (hung, np.array(anchors.points[:, 2]))
+        )
+        self.stretch_labels()
+        return hung
+
+    def stretch_labels(self) -> None:
+        """Move every label to the height the scene's vertical exaggeration gives it."""
+        for hung, heights in (pair for held in self._anchors.values() for pair in held):
+            hung.points[:, 2] = heights * self.scene.vertical_exaggeration
+            hung.Modified()
+
+    def placement_for(self, layer: LayerSpec) -> Placement:
+        """Return what turns a layer's map coordinates into scene coordinates.
+
+        Args:
+            layer: The layer being drawn, whose props may hold `drape` and `offset`.
+
+        Returns:
+            The sphere on a globe; the surface the layer is draped on, once that is drawn; the flat map otherwise.
+
+        Raises:
+            ValueError: when a layer on a globe asks to be draped.
+        """
+        offset = layer.symbology.props.get("offset")
+        ground = (
+            None if self._figure is None else self._ground_under(self._figure, layer)
+        )
+        level = self._levels.setdefault(
+            layer.id, max(self._levels.values(), default=0) + 1
+        )
+        if ground is _GLOBE:
+            drape = layer.symbology.props.get("drape", False)
+            if drape:
+                raise ValueError(
+                    f"{layer.kind}(drape={drape!r}) needs a terrain, and this scene is a globe; use offset= to lift "
+                    "the layer off the globe"
+                )
+            return SpherePlacement(None if offset is None else float(offset), level)
+        # The heights of a terrain are metres, drawn as degrees on a geographic map, so an offset is too.
+        if offset is not None:
+            offset = float(offset) * vertical_unit_scale(self.scene.display_crs)
+        if ground is not None:
+            return DrapePlacement.on(self._drawn[ground][0], offset, level)
+        self._warn_if_undraped(layer)
+        return FlatPlacement(offset or 0.0)
+
+    def _warn_if_undraped(self, layer: LayerSpec) -> None:
+        """Say so when a layer asks for a terrain that is not there.
+
+        Args:
+            layer: The layer being drawn flat.
+
+        Raises:
+            ValueError: when it names a layer that nothing can be draped on.
+        """
+        drape = layer.symbology.props.get("drape", False)
+        if not drape:
+            return
+        if drape in self._drawn:
+            raise ValueError(
+                f"{layer.kind}(drape={drape!r}): only a terrain or a mesh can be draped on, and {drape!r} is neither"
+            )
+        logger.warning(
+            "%s(drape=%r): %s, so the layer is drawn at height 0 until there is one",
+            layer.kind,
+            drape,
+            "the scene has no terrain yet"
+            if drape is True
+            else "no layer has that name",
+        )
+
+    def _ground_under(self, figure: FigureSpec, layer: LayerSpec) -> Any:
+        """Return what a layer lies on: `_GLOBE`, the id of the surface it is draped on, or `None` for the flat map.
+
+        Args:
+            figure: The figure being drawn.
+            layer: The layer in question.
+        """
+        if KINDS[layer.kind].ground is not Ground.EITHER:
+            return None
+        if _is_globe(figure):
+            return _GLOBE
+        drape = layer.symbology.props.get("drape", False)
+        carriers = [
+            name
+            for name in figure.layers.ids
+            if name in self._drawn and KINDS[figure.layers.get(name).kind].carries
+        ]
+        if drape is True:
+            return carriers[-1] if carriers else None
+        return drape if drape in carriers else None
+
+    def _settle_ground(self, figure: FigureSpec, moved: str | None = None) -> None:
+        """Draw again every layer whose ground has changed.
+
+        A terrain drawn after the roads draped on it, or drawn again for the next frame, moves them. The first globe
+        layer turns a flat map into a globe, and removing the last one turns it back. Nothing is draped on a layer that
+        is itself draped, so drawing one of these again never moves another.
+
+        Args:
+            figure: The figure the plotter shows.
+            moved: The layer just drawn, whose own followers have to be drawn again even if they already lay on it.
+        """
+        self._figure = figure
+        if self._settling:
+            return
+        self._levels = {n: v for n, v in self._levels.items() if n in figure.layers.ids}
+        self._missed.intersection_update(figure.layers.ids)
+        held = self._missed.union(self._drawn)
+        self._settling = True
+        try:
+            for name in [n for n in figure.layers.ids if n in held and n != moved]:
+                ground = self._ground_under(figure, figure.layers.get(name))
+                if self._lies_on.get(name) != ground or (
+                    moved is not None and ground == moved
+                ):
+                    self.remove(name)
+                    self.draw_layer(figure, name)
+        finally:
+            self._settling = False
+
+    def _warn_if_buried(self, figure: FigureSpec, layer: LayerSpec) -> None:
+        """Say so when a flat layer and a terrain are drawn with the layer underneath.
+
+        Args:
+            figure: The figure being drawn.
+            layer: The layer just drawn: the terrain, or something that may be under one.
+        """
+        drawn = [name for name in figure.layers.ids if name in self._drawn]
+        pairs = [
+            (name, other)
+            for name in drawn
+            for other in drawn
+            if layer.id in (name, other)
+            and KINDS[figure.layers.get(name).kind].ground is Ground.EITHER
+            and KINDS[figure.layers.get(other).kind].carries
+        ]
+        for name, terrain in pairs:
+            flat = self._drawn[name][0].bounds
+            relief = self._drawn[terrain][0].bounds
+            apart = (
+                flat[1] < relief[0]
+                or flat[0] > relief[1]
+                or flat[3] < relief[2]
+                or flat[2] > relief[3]
+            )
+            draped = figure.layers.get(name).symbology.props.get("drape", False)
+            if name in self._told_buried or draped or apart or flat[5] >= relief[4]:
+                continue
+            self._told_buried.add(name)
+            logger.warning(
+                "layer %r is drawn at height %.4g, under the terrain %r whose heights start at %.4g, so the "
+                "relief hides it; pass drape=True to lay it on the terrain",
+                name,
+                flat[5],
+                terrain,
+                relief[4],
+            )
 
     def _draw_outline(self, layer: LayerSpec, layer_id: str, mesh: Any) -> None:
         """Draw a silhouette around ``mesh`` when the layer asked for one, and record it (PV3).
@@ -376,6 +537,7 @@ class Renderer3D:
             self.set_visible(layer_id, True)
         for layer_id in change.hidden:
             self.set_visible(layer_id, False)
+        self._settle_ground(after)
         # Last, and for every change rather than only a restyle: a colour key follows its layer, so a layer
         # added, removed, hidden, shown, moved or restyled all change what keys the scene should be showing —
         # and this is the one place all six funnel through, and the only one where the actors a scalar bar
@@ -433,6 +595,8 @@ class Renderer3D:
         """
         drawn = self._drawn.pop(layer_id, None)
         silhouette = self._silhouettes.pop(layer_id, None)
+        companions = self._companions.pop(layer_id, [])
+        self._anchors.pop(layer_id, None)
         if drawn is None:
             return
         # Only through the plotter the scene already has: asking for `scene.plotter` here would build one for
@@ -445,6 +609,26 @@ class Renderer3D:
             if silhouette is not None:
                 # The layer's outline (PV3) goes off with it, so a removed layer leaves no orphan silhouette.
                 plotter.remove_actor(silhouette, render=False)
+            for actor in companions:
+                plotter.remove_actor(actor, render=False)
+
+    def draw_again(self) -> None:
+        """Draw every layer of the scene on the plotter it has now, because it was given another one."""
+        from digitalearth.three_d.legends.legend import redraw_guides
+
+        for held in (
+            self._drawn,
+            self._silhouettes,
+            self._companions,
+            self._anchors,
+            self._lies_on,
+        ):
+            held.clear()
+        figure = self.scene.figure_spec
+        for layer_id in figure.layers.ids:
+            if layer_id not in self._drawn:
+                self.draw_layer(figure, layer_id)
+        redraw_guides(self.scene, figure)
 
     def set_visible(self, layer_id: str, visible: bool) -> None:
         """Show or hide what was drawn for a layer.
@@ -462,6 +646,8 @@ class Renderer3D:
             if silhouette is not None:
                 # A layer's outline (PV3) shows and hides with it, so a hidden layer shows no stray silhouette.
                 _set_visible(silhouette, visible)
+            for actor in self._companions.get(layer_id, []):
+                _set_visible(actor, visible)
 
     def is_visible(self, layer_id: str) -> bool:
         """Whether the plotter is currently drawing the actor this renderer holds for a layer.
@@ -487,6 +673,53 @@ class Renderer3D:
                 f"tier holds {sorted(self._drawn)}"
             )
         return _is_visible(drawn[1])
+
+
+def _is_globe(figure: FigureSpec) -> bool:
+    """Whether a figure is drawn on a globe, which is so once any of its layers is a globe layer.
+
+    Args:
+        figure: The figure being drawn.
+    """
+    return any(
+        KINDS[layer.kind].ground is Ground.GLOBE
+        for layer in map(figure.layers.get, figure.layers.ids)
+        if layer.kind in KINDS
+    )
+
+
+def _refuse_mixed_ground(figure: FigureSpec, layer: LayerSpec) -> None:
+    """Refuse a layer that needs a flat map on a globe, and a globe over one.
+
+    Drawn together they do not meet: a globe is a sphere of radius 1 at the origin, and a flat map is measured in
+    degrees or metres.
+
+    Args:
+        figure: The figure the layer belongs to.
+        layer: The layer about to be drawn.
+
+    Raises:
+        ValueError: when the layer and the scene do not go together.
+    """
+    ground = KINDS[layer.kind].ground
+    if ground is Ground.FLAT and _is_globe(figure):
+        raise ValueError(
+            f"a {layer.kind!r} layer is drawn on a flat map, and this scene is a globe; drape a raster on the globe "
+            "with globe(), or draw this layer in its own Scene3D"
+        )
+    if ground is Ground.GLOBE:
+        flat = [
+            name
+            for name in figure.layers.ids
+            if name != layer.id
+            and figure.layers.get(name).kind in KINDS
+            and KINDS[figure.layers.get(name).kind].ground is Ground.FLAT
+        ]
+        if flat:
+            raise ValueError(
+                f"a {layer.kind!r} layer makes the scene a globe, and {flat} can only be drawn on a flat map; draw the "
+                "globe in its own Scene3D"
+            )
 
 
 def _mesh_style(layer: LayerSpec) -> tuple[Any, Any]:

@@ -5951,6 +5951,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/5a/cc/06253936f4a7fa2e0f48dfe6d851d9c56df896a9ab09ac019d70b760619c/pytest_mock-3.15.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/5b/67/314f6151bad77a93d751978a344033e1fc890822f05f0416079338e34231/nh3-0.3.6-cp38-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/5c/fd/3e552ff5b24dd305c6e9a10e8645e29c03091c317429f326ae10dbae1ac6/notebook-7.6.2-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/60/03/6e19dd0cd7b3894af3265081a9dbcfb8d2636d12502f5a8287fbc80f51c2/assimp_py-1.2.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/60/45/c7b5c3168458db837e8ceab06dc77824e18202679d0463f0e8f002143a97/tinycss2-1.5.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/60/97/891a0971e1e4a8c5d2b20bbe0e524dc04548d2307fee33cdeba148fd4fc7/comm-0.2.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl
@@ -6130,6 +6131,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/15/d5/a8f9149b97cced9e1f4bff92ff0b6206120e2c853ae774d7020d6ecd8fa8/fqdn-1.6.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/15/e5/b57e58695a757fd4c02497c033fced96a69c631b13866c43d336530c9670/aiohttp-3.14.5-cp313-cp313-macosx_11_0_arm64.whl
       - pypi: https://files.pythonhosted.org/packages/16/7b/0e423f10ac1d19c7405301874caf7c2b76a977dc9901dd8da70707b0187f/cyclopts-5.4.0-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/17/86/0a97eea2711f3498ac9873ba0ab99273c28d555051f6b542bcf953c5b5a2/assimp_py-1.2.0-cp313-cp313-macosx_10_13_universal2.whl
       - pypi: https://files.pythonhosted.org/packages/17/a0/a71388af7e416ff100b3e6498e71b9c6d8f0b1f0576536e8ea27158bffc9/pyvista_validation-0.2.2-cp310-abi3-macosx_11_0_arm64.whl
       - pypi: https://files.pythonhosted.org/packages/1a/69/ee613f74085ca7103f79cd08d579c4f3177d1d26e5d3d9528d2d6536a707/nbformat-5.11.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/1c/78/504fdd027da3b84ff1aecd9f6957e65f35134534ccc6da8628eb71e76d3f/send2trash-2.1.0-py3-none-any.whl
@@ -6375,6 +6377,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/1e/5e/d4e9f1a599fb8e573b7b87160658329fbf28d19eac2718f51fc3def3aa5a/idna-3.18-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/23/e8/9d61dcbd1dce8ef418f06befd4ac084b4720429c26b0b1222bc218685eff/jupyter_lsp-2.3.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/24/25/1de2678b631f5a49215c6c96fff41ba892b0a34df68d6d80292b1b48aa7f/pytest-9.1.1-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/26/c8/b21babbf33af07f777b8914e86b221d0e88505b8d335b557f36c4196ad38/assimp_py-1.2.0-cp313-cp313-win_amd64.whl
       - pypi: https://files.pythonhosted.org/packages/27/be/0631a861af4d1c875f096c07d34e9a63639560a717130e7a87cbc82b7e3f/python_json_logger-4.1.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/2a/2d/d4bf65e47cea8ff2c794a600c4fd1273a7902f268757c531e0ee9f18aa58/pooch-1.9.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/2a/39/e50c7c3a983047577ee07d2a9e53faf5a69493943ec3f6a384bdc792deb2/httpx-0.28.1-py3-none-any.whl
@@ -8706,6 +8709,11 @@ packages:
   - pointclouds>=0.1.0 ; extra == '3d'
   - imageio>=2.34 ; extra == '3d'
   - imageio-ffmpeg>=0.5 ; extra == '3d'
+  - digitalearth[3d] ; extra == 'qt'
+  - pyvistaqt>=0.11 ; extra == 'qt'
+  - pyside6>=6.6 ; extra == 'qt'
+  - digitalearth[3d] ; extra == 'models'
+  - assimp-py>=1.1 ; extra == 'models'
   - mitsuba>=3.9 ; extra == 'photoreal'
   - oidn>=0.2 ; extra == 'photoreal'
   - tbb>=2021.13 ; sys_platform != 'darwin' and extra == 'photoreal'
@@ -10044,6 +10052,18 @@ packages:
   - rich ; extra == 'test'
   - pyyaml ; extra == 'test'
   requires_python: '>=3.8'
+- pypi: https://files.pythonhosted.org/packages/17/86/0a97eea2711f3498ac9873ba0ab99273c28d555051f6b542bcf953c5b5a2/assimp_py-1.2.0-cp313-cp313-macosx_10_13_universal2.whl
+  name: assimp-py
+  version: 1.2.0
+  sha256: 15abec6f1a81b62886239e0c73792354434bac9f9d59bb0aa9bd98f18bfe026f
+  requires_dist:
+  - pytest ; extra == 'test'
+  - memory-profiler ; extra == 'test'
+  - moderngl ; extra == 'demo'
+  - pygame ; extra == 'demo'
+  - pillow ; extra == 'demo'
+  - numpy ; extra == 'demo'
+  requires_python: '>=3.12'
 - pypi: https://files.pythonhosted.org/packages/17/a0/a71388af7e416ff100b3e6498e71b9c6d8f0b1f0576536e8ea27158bffc9/pyvista_validation-0.2.2-cp310-abi3-macosx_11_0_arm64.whl
   name: pyvista-validation
   version: 0.2.2
@@ -10727,6 +10747,18 @@ packages:
   version: 3.5.0
   sha256: 815f143a91983ba3041bba066e492ae3c42de523fb1c699685a1abf3313b7d1b
   requires_python: '>=3.7'
+- pypi: https://files.pythonhosted.org/packages/26/c8/b21babbf33af07f777b8914e86b221d0e88505b8d335b557f36c4196ad38/assimp_py-1.2.0-cp313-cp313-win_amd64.whl
+  name: assimp-py
+  version: 1.2.0
+  sha256: d043e1b4ef1d2ed5ffab8fb34e66119063eff6abe4289efd408ec5462ba0be78
+  requires_dist:
+  - pytest ; extra == 'test'
+  - memory-profiler ; extra == 'test'
+  - moderngl ; extra == 'demo'
+  - pygame ; extra == 'demo'
+  - pillow ; extra == 'demo'
+  - numpy ; extra == 'demo'
+  requires_python: '>=3.12'
 - pypi: https://files.pythonhosted.org/packages/27/be/0631a861af4d1c875f096c07d34e9a63639560a717130e7a87cbc82b7e3f/python_json_logger-4.1.0-py3-none-any.whl
   name: python-json-logger
   version: 4.1.0
@@ -13175,6 +13207,18 @@ packages:
   version: 0.8.0
   sha256: 861794565b06337005c1447ef23103a3d5a627d08bdc827870d00d0b28ef5f51
   requires_python: '>=3.7'
+- pypi: https://files.pythonhosted.org/packages/60/03/6e19dd0cd7b3894af3265081a9dbcfb8d2636d12502f5a8287fbc80f51c2/assimp_py-1.2.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+  name: assimp-py
+  version: 1.2.0
+  sha256: f5fd4bac4559f3853ef4914f8c10b682b8adb2212820f462eeddd82e6ec2e119
+  requires_dist:
+  - pytest ; extra == 'test'
+  - memory-profiler ; extra == 'test'
+  - moderngl ; extra == 'demo'
+  - pygame ; extra == 'demo'
+  - pillow ; extra == 'demo'
+  - numpy ; extra == 'demo'
+  requires_python: '>=3.12'
 - pypi: https://files.pythonhosted.org/packages/60/0e/6f4b0112778cc69baf2942fe77173705554c0ec077f96cba0d0a15a61d15/vtk-9.7.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
   name: vtk
   version: 9.7.1

@@ -4,7 +4,7 @@ Owns ``play`` and ``save_animation`` (DI.11), the interactive counterparts of ``
 They operate on the ``hv.DynamicMap`` a :meth:`~digitalearth.interactive.temporal.temporal.TemporalMixin.timecube`
 registered: ``play`` binds a ``panel.widgets.Player`` to its time kdim for auto-advancing playback, and
 ``save_animation`` materialises the (lazy) DynamicMap to a finite ``HoloMap`` and writes a GIF/MP4 via the
-matplotlib backend or a client-side **scrubber** HTML that animates offline with no server.
+matplotlib backend or a client-side **scrubber** HTML that animates with no server.
 """
 
 from collections.abc import Mapping
@@ -228,7 +228,7 @@ class AnimationMixin(_MixinBase):
 
         ``.gif``/``.mp4`` materialise the DynamicMap to a finite ``HoloMap`` and render via the
         matplotlib backend (``.mp4`` needs ffmpeg). ``.html`` writes a client-side **scrubber** that
-        plays offline with no server.
+        plays with no server. The page loads its scripts from the network.
 
         Args:
             path: Output file (``.gif`` / ``.mp4`` / ``.html``), as ``str`` or ``pathlib.Path``.

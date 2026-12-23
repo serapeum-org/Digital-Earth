@@ -35,6 +35,7 @@ JupyterLab is served.
 
 from digitalearth.web.builders.raster import TileRoute
 from digitalearth.web.builders.vector import ContourInterval, VectorTileSource
+from digitalearth.web.decoration.details import DetailField, FeatureDetails
 from digitalearth.web.doctor import WidgetStackReport, doctor
 from digitalearth.web.map import WebMap
 from digitalearth.web.output.export import (
@@ -49,6 +50,8 @@ from digitalearth.web.output.export import (
 __all__ = [
     "WebMap",
     "ContourInterval",
+    "DetailField",
+    "FeatureDetails",
     "TileRoute",
     "VectorTileSource",
     "doctor",
