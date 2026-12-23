@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 from cleopatra.glyphs.base.glyph import ColorScaling
+from cleopatra.glyphs.gridded.array_glyph import ArrayGlyph
 from cleopatra.glyphs.gridded.mesh_glyph import MeshGlyph
 from cleopatra.glyphs.gridded.vector_glyph import VectorGlyph
 from cleopatra.glyphs.primitives.flow_glyph import FlowGlyph
@@ -35,7 +36,7 @@ from digitalearth.base.crs import declared_crs, reproject
 from digitalearth.base.points import PointArrays
 from digitalearth.base.sources import MeshSource, get_source, require_drawable
 from digitalearth.base.spec import DEFAULT_BAND, DataRef, LayerSpec, Symbology
-from digitalearth.base.spec._serial import crs_to_json
+from digitalearth.base.spec._serial import crs_to_json, thawed_value
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.base.symbology import (
     DEFAULT_LABEL_COLOR,
@@ -58,6 +59,12 @@ from digitalearth.static.legends.legend import (
     source_field,
 )
 from digitalearth.static.render.compat import relocate_flat_style
+from digitalearth.static.render.datashade import (
+    DEFAULT_SHADE_HEIGHT,
+    DEFAULT_SHADE_WIDTH,
+    _resolve_agg,
+    shade_points,
+)
 from digitalearth.static.render.renderer import DrawnLayer
 
 #: Per-cell reducers accepted by ``Map.quadtree``'s ``agg`` — the shared NaN-aware registry plus a special
@@ -790,6 +797,77 @@ def draw_scatter(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     # collection with none draws uniform markers and the glyph carries no value array, so no colour
     # encoding is published for it.
     return drawn.colored_by(color_field)
+
+
+def draw_shaded_points(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
+    """Draw a point layer as a big-data density image (PAR-H3), through datashader + ``ArrayGlyph``.
+
+    The ``shade=True`` recipe for ``points``: instead of one ``ScatterGlyph`` marker per point, the points are
+    aggregated into a pixel grid (:func:`~digitalearth.static.render.datashade.shade_points`) and that grid is
+    drawn as an image at the point cloud's own bounds, colour-mapped like a field — so it keeps a ``cmap``, a
+    colorbar and a ``scale="log"`` norm. The aggregation canvas is framed to exactly the point bounds, which
+    are passed as both the datashader range and the image ``extent``, so the shaded image lands on the points.
+
+    Args:
+        scene: The map being drawn on.
+        data: The pyramids ``FeatureCollection`` the layer draws.
+        layer: The layer's description — ``via="shade"``, carrying the ``agg``/``width``/``height``/``scale``
+            and optional ``column`` props the builder recorded.
+
+    Returns:
+        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the image mappable.
+
+    Raises:
+        OffLimbError: when the warp places none of the geometry in the display CRS.
+        ValueError: when the collection carries no points to aggregate.
+        ImportError: when the ``[datashade]`` extra is not installed (from
+            :func:`~digitalearth.static.render.datashade.shade_points`).
+    """
+    # Imported inside the drawer to reuse the field path's SMF-3 scale-norm helper without a module-level
+    # dependency on the raster builder (which does not import this module, so this keeps the one-way edge).
+    from digitalearth.static.builders.raster import _apply_scale_norm
+
+    props = thawed_value(dict(layer.symbology.props))
+    opts = drawing_style(scene, layer)
+    fc = scene._vector_input(data, name="points")
+    src = get_source(fc)
+    x = np.asarray(src.x.values, dtype=float)
+    y = np.asarray(src.y.values, dtype=float)
+    if x.size == 0:
+        raise ValueError(f"{_POINTS_CALLER}: shade=True has no points to aggregate")
+    column = props.get("column")
+    values: np.ndarray | None = None
+    if column is not None:
+        _require_column(fc, column, "column", _POINTS_CALLER)
+        values = np.asarray(fc[column], dtype=float)
+    xmin, xmax = float(np.nanmin(x)), float(np.nanmax(x))
+    ymin, ymax = float(np.nanmin(y)), float(np.nanmax(y))
+    grid = shade_points(
+        x,
+        y,
+        values=values,
+        agg=props.get("agg", "count"),
+        width=props.get("width", DEFAULT_SHADE_WIDTH),
+        height=props.get("height", DEFAULT_SHADE_HEIGHT),
+        x_range=(xmin, xmax),
+        y_range=(ymin, ymax),
+    )
+    # The same SMF-3 scale= norm the field path builds, so a shaded density takes scale="log" too.
+    _apply_scale_norm(opts, props)
+    # cleopatra honours `extent` for imshow in bbox order [xmin, ymin, xmax, ymax] — the point bounds the
+    # canvas was framed to, so the image covers exactly the aggregated data.
+    plot_style = relocate_flat_style(opts)
+    glyph = ArrayGlyph(
+        grid,
+        exclude_value=[float("nan")],
+        ax=scene.ax,
+        fig=scene.fig,
+        extent=[xmin, ymin, xmax, ymax],
+        **opts,
+    )
+    drawn = scene._render_glyph(glyph, kind="imshow", add_colorbar=False, **plot_style)
+    # Count has no source column; a density field names the colour so the Scene's colorbar can label it.
+    return drawn.colored_by(column if column is not None else COUNT_FIELD)
 
 
 def _labelled_features(features: Any, crs: Any) -> Any:
@@ -2152,6 +2230,7 @@ class VectorMixin(_MixinBase):
         size: float | None = None,
         opacity: float | None = None,
         size_column: str | None = None,
+        shade: bool = False,
         name: str | None = None,
         visible: bool = True,
         **opts: Any,
@@ -2181,6 +2260,17 @@ class VectorMixin(_MixinBase):
                 ``size_legend=True`` (and optionally ``size_limits`` / ``size_scale``) to draw a size
                 legend. ``None`` (default) uses a single uniform marker size — set that size with
                 ``size`` (which every backend spells the same way).
+            shade: When ``True``, draw a **big-data density image** instead of one marker per point: the
+                points are aggregated with datashader into a pixel grid and that grid is colour-mapped like a
+                field, so a million-point layer renders fast, shows its density structure instead of one
+                over-plotted blob, and exports small. It keeps ``cmap``, ``opacity`` and a colorbar, and
+                takes ``scale="log"`` for a logarithmic density. By default it counts points per bin; pass
+                ``agg="mean"`` (or ``sum``/``min``/``max``/``std``/``var``) with a ``column`` to reduce that
+                column instead, and ``shade_width=`` / ``shade_height=`` to size the aggregation canvas
+                (default 800x600). Needs the optional ``[datashade]`` extra (``pip install
+                'digitalearth[datashade]'``); it is refused together with the per-marker channels
+                ``scheme=`` / ``size=`` / ``size_column=``, which a density image has no markers to apply.
+                Defaults to ``False``.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from the kind, and a name already on the figure is suffixed
                 ``-2``, ``-3``, … (#321).
@@ -2209,6 +2299,49 @@ class VectorMixin(_MixinBase):
                 refused rather than dropped.
 
         """
+        if shade:
+            # A density image replaces the per-point markers, so the scatter-only channels have nothing to
+            # apply — refuse them by name rather than silently ignore (the package's rule everywhere). agg is
+            # validated here, before the drawer reaches the (optional) datashader import, so a bad reduction
+            # fails fast even without the extra.
+            for channel, given in (
+                ("scheme", scheme),
+                ("size", size),
+                ("size_column", size_column),
+            ):
+                if given is not None:
+                    raise ValueError(
+                        f"{_POINTS_CALLER}: shade=True draws a density image, not markers, so {channel}= "
+                        "does not apply; drop it (or drop shade=)"
+                    )
+            agg = opts.pop("agg", "count")
+            _resolve_agg(agg, has_values=column is not None)
+            if cmap is not None:
+                opts["cmap"] = cmap
+            if opacity is not None:
+                opts["alpha"] = opacity
+            self._draw(
+                LayerRecord(
+                    "points",
+                    source=features,
+                    name=name,
+                    visible=visible,
+                    symbology=Symbology(
+                        props={
+                            "via": "shade",
+                            "column": column,
+                            "agg": agg,
+                            "width": int(opts.pop("shade_width", DEFAULT_SHADE_WIDTH)),
+                            "height": int(
+                                opts.pop("shade_height", DEFAULT_SHADE_HEIGHT)
+                            ),
+                            "scale": opts.pop("scale", None),
+                        }
+                    ),
+                    opts=opts,
+                )
+            )
+            return self
         scheme = _resolve_user_defined(scheme, opts)
         if scheme is not None and not column:
             # A scheme classifies a column, so one with no column to classify is a dropped styling request —

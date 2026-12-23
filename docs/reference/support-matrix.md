@@ -161,6 +161,7 @@ only what their extra adds:
 | `coastline_overlay` | ✓ | — | ✓ | — |
 | `colorbar` | ✓ | ✓ | ✓ | ✓ |
 | `cursor_position` | — | ✓ | — | — |
+| `density_shading` | ✓ | — | — | — |
 | `depth_of_field` | — | — | — | ✓ |
 | `display_crs` | ✓ | ✓ | ✓ | ✓ |
 | `domain` | ✓ | — | — | ✓ |

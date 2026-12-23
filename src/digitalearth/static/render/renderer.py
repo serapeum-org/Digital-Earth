@@ -322,6 +322,8 @@ def _recipes() -> dict[str, dict[str, Any]]:
         "points": {
             "scatter": vector.draw_scatter,
             "grid_points": vector.draw_grid_points,
+            # shade=True aggregates the points into a density image instead of drawing markers (PAR-H3).
+            "shade": vector.draw_shaded_points,
         },
         # One kind, five builders: what makes a polygon layer a choropleth is that its polygons carry
         # values, not where the polygons came from.

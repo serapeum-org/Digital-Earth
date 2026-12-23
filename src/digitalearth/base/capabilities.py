@@ -62,6 +62,9 @@ FEATURES: Mapping[str, str] = MappingProxyType(
         "raster_renderer": "a raster can be drawn as an image, as cells or as contours, chosen by name",
         "colorbar": "a continuous colour key",
         "legend": "a keyed list of classes",
+        "density_shading": (
+            "a large point cloud can be aggregated into a density image rather than drawn point by point"
+        ),
         "animation": "a sequence of frames over a dimension",
         "export_image": "the figure can be written as a raster image",
         "export_vector": "the figure can be written as a vector image",

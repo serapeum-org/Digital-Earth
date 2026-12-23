@@ -5,10 +5,50 @@ extra), so these cover the parts that do not need it: the north-up/empty-mask gr
 validator, and the lazy-import guard (which, with datashader absent, takes its real error path here).
 """
 
+import matplotlib
+
+matplotlib.use("Agg")
+
+import geopandas as gpd
 import numpy as np
 import pytest
+from shapely.geometry import Point
 
+from digitalearth.base.spec import FigureSpec
+from digitalearth.static import Map
 from digitalearth.static.render import datashade
+
+
+@pytest.fixture
+def points_path(tmp_path):
+    """A path-backed, EPSG:4326 point collection with bounds (0, 0, 2, 1) and a value column."""
+    path = tmp_path / "pts.geojson"
+    gpd.GeoDataFrame(
+        {
+            "pop": [10.0, 50.0, 90.0],
+            "geometry": [Point(0, 0), Point(1, 1), Point(2, 0)],
+        },
+        crs="EPSG:4326",
+    ).to_file(str(path), driver="GeoJSON")
+    return str(path)
+
+
+@pytest.fixture
+def fake_shade(monkeypatch):
+    """Replace the datashader aggregation with a deterministic 2x2 grid, recording the call's ranges."""
+    calls: dict = {}
+
+    def _fake(
+        x, y, *, values=None, agg="count", width=800, height=600, x_range, y_range
+    ):
+        calls["x_range"] = x_range
+        calls["y_range"] = y_range
+        calls["agg"] = agg
+        calls["has_values"] = values is not None
+        return np.array([[1.0, 2.0], [3.0, 4.0]])
+
+    monkeypatch.setattr("digitalearth.static.builders.vector.shade_points", _fake)
+    return calls
 
 
 class TestFinalizeGrid:
@@ -63,3 +103,93 @@ class TestRequireDatashader:
             datashade.shade_points(
                 [0.0], [0.0], agg="median", x_range=(0.0, 1.0), y_range=(0.0, 1.0)
             )
+
+
+class TestPointsShadeBuilder:
+    """Tests for `Map.points(shade=True)` — the builder's validation and recorded description."""
+
+    def test_refuses_the_per_marker_channels(self, points_path):
+        """A density image has no markers, so size=/size_column=/scheme= are refused by name."""
+        m = Map(crs=4326)
+        for bad in (
+            {"size": 5.0},
+            {"size_column": "pop"},
+            {"scheme": "quantiles", "column": "pop"},
+        ):
+            with pytest.raises(ValueError, match="shade=True draws a density image"):
+                m.points(points_path, shade=True, **bad)
+        m.close()
+
+    def test_refuses_a_value_agg_without_a_column(self, points_path):
+        """`agg="mean"` reduces a column, so it is refused at build time when none is named."""
+        m = Map(crs=4326)
+        with pytest.raises(ValueError, match="give points\\(\\) a column="):
+            m.points(points_path, shade=True, agg="mean")
+        m.close()
+
+    def test_records_the_shade_recipe(self, points_path, fake_shade):
+        """The layer is described with via="shade" and the aggregation props."""
+        m = Map(crs=4326)
+        m.points(
+            points_path, shade=True, agg="count", shade_width=256, shade_height=128
+        )
+        layer = list(m.figure_spec.layers)[-1]
+        assert layer.kind == "points", layer.kind
+        assert layer.symbology.props["via"] == "shade", layer.symbology.props
+        assert layer.symbology.props["width"] == 256, layer.symbology.props
+        assert layer.symbology.props["height"] == 128, layer.symbology.props
+        m.close()
+
+
+class TestPointsShadeDraw:
+    """Tests for drawing `points(shade=True)` — the datashader call is mocked by `fake_shade`."""
+
+    def test_draws_an_image_at_the_point_bounds(self, points_path, fake_shade):
+        """The shaded grid is drawn as an AxesImage framed to the point cloud's bounds (0, 2, 0, 1)."""
+        m = Map(crs=4326)
+        m.points(points_path, shade=True)
+        image = m.artist()
+        assert list(image.get_extent()) == [0.0, 2.0, 0.0, 1.0], image.get_extent()
+        # The datashader canvas was framed to exactly those bounds.
+        assert fake_shade["x_range"] == (0.0, 2.0), fake_shade
+        assert fake_shade["y_range"] == (0.0, 1.0), fake_shade
+        assert fake_shade["agg"] == "count", fake_shade
+        m.close()
+
+    def test_value_agg_passes_the_column_values(self, points_path, fake_shade):
+        """A value reduction hands the column values to the aggregator."""
+        m = Map(crs=4326)
+        m.points(points_path, column="pop", shade=True, agg="mean")
+        assert fake_shade["agg"] == "mean", fake_shade
+        assert fake_shade["has_values"] is True, fake_shade
+        m.close()
+
+    def test_round_trip_preserves_the_shade_recipe(self, points_path, fake_shade):
+        """shade + agg + canvas survive figure_spec -> to_dict -> from_dict -> redraw."""
+        m = Map(crs=4326)
+        m.points(points_path, shade=True, shade_width=320)
+        data = m.figure_spec.to_dict()
+        m.close()
+        m2 = Map.from_figure(FigureSpec.from_dict(data))
+        m2.render()
+        layer = list(m2.figure_spec.layers)[-1]
+        assert layer.symbology.props["via"] == "shade", layer.symbology.props
+        assert layer.symbology.props["width"] == 320, layer.symbology.props
+        assert list(m2.artist().get_extent()) == [0.0, 2.0, 0.0, 1.0], (
+            m2.artist().get_extent()
+        )
+        m2.close()
+
+
+class TestPointsShadeRealDatashader:
+    """End-to-end with the real datashader (skipped unless the [datashade] extra is installed)."""
+
+    def test_aggregates_a_real_cloud_to_an_image(self, points_path):
+        """With datashader present, a real aggregation draws an AxesImage at the point bounds."""
+        pytest.importorskip("datashader")
+        m = Map(crs=4326)
+        m.points(points_path, shade=True, shade_width=64, shade_height=64)
+        assert list(m.artist().get_extent()) == [0.0, 2.0, 0.0, 1.0], (
+            m.artist().get_extent()
+        )
+        m.close()
