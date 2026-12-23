@@ -258,12 +258,12 @@ class TerrainMixin(_MixinBase):
                 four — falling back to ``"terrain"`` only when the lookup yields nothing.
             scalars: Scalar array to colour by (default the elevation); ``None`` for a flat colour. Ignored
                 when ``texture`` is given — a draped image colours the surface instead of a scalar ramp.
-            bands: Cut the surface into this many filled elevation bands with ``PolyData.contour_banded`` — the
+            bands: Cut the surface into this many filled elevation bands with `PolyData.contour_banded` — the
                 3-D filled-contour relief, so the DEM reads as discrete stepped bands rather than a continuous
-                ramp. A missing cell leaves the same hole as in the ramp, and a flat raster is one band. ``None``
-                (default) draws the smooth ramp. Must be a positive count, and cannot be combined with ``texture``
+                ramp. A missing cell leaves the same hole as in the ramp, and a flat raster is one band. `None`
+                (default) draws the smooth ramp. Must be a positive count, and cannot be combined with `texture`
                 (a draped image colours the surface instead of the band scalar); both are refused with a
-                ``ValueError`` naming ``bands``.
+                `ValueError` naming `bands`.
             texture: Imagery to drape over the relief (#202) — a path to an image file, a numpy
                 ``(H, W, 3|4)`` RGB(A) array, or a band-first ``(3|4, H, W)`` array as a pyramids RGB raster's
                 ``values``. The image is mapped orthographically from the surface's own x/y extent (planar
@@ -279,13 +279,13 @@ class TerrainMixin(_MixinBase):
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh` (``opacity``, ``show_edges``, ``pbr`` …).
 
         Returns:
-            The registered :class:`pyvista.Actor` for the terrain surface, or ``None`` when the raster held
-            no elevation to build a surface from, or no cell to cut into ``bands`` (see ``strict`` on
+            The registered :class:`pyvista.Actor` for the terrain surface, or `None` when the raster held
+            no elevation to build a surface from, or no cell to cut into `bands` (see `strict` on
             :class:`~digitalearth.three_d.core.base.Scene3DBase`).
 
         Raises:
-            OffLimbError: only when the scene was built with ``strict=True`` and the raster is empty or
-                entirely nodata, or ``bands`` is given and every cell touches a missing one; by default that layer
+            OffLimbError: only when the scene was built with `strict=True` and the raster is empty or
+                entirely nodata, or `bands` is given and every cell touches a missing one; by default that layer
                 is skipped with a warning instead, so one blank tile does not cost a composed scene its other
                 layers.
             ValueError: if `data` is a `Source` in a CRS other than the scene's — extracted coordinates cannot be
