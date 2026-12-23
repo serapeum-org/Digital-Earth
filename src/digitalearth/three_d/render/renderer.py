@@ -183,6 +183,8 @@ class Renderer3D:
         self._missed: set[str] = set()
         #: Whether layers are being drawn again because their ground changed.
         self._settling = False
+        #: What was cut from a layer and is drawn in its place, by the layer and the name of the copy.
+        self._copies: dict[tuple[str, str], Any] = {}
         #: How far each layer is drawn above its place, for a scene whose layers are spread apart.
         self._lifts: dict[str, float] = {}
         #: The layers already reported as hidden under a terrain.
@@ -280,6 +282,23 @@ class Renderer3D:
         self._lifts = dict(lifts)
         self.stretch_labels()
 
+    def follow(self, layer_id: str, name: str, actor: Any) -> Any:
+        """Keep a cut copy of a layer where the layer is drawn, also when the layers are spread apart later.
+
+        Args:
+            layer_id: The layer it was cut from.
+            name: What the copy is called. One of the same name takes its place.
+            actor: The copy, or `None` when nothing was left.
+
+        Returns:
+            The actor.
+        """
+        self._copies.pop((layer_id, name), None)
+        if hasattr(actor, "SetUserMatrix"):
+            self._copies[layer_id, name] = actor
+            settle_spread(self.scene, self)
+        return actor
+
     def carrier_of(self, layer_id: str) -> str | None:
         """Return the layer another is draped on, or `None`.
 
@@ -305,6 +324,9 @@ class Renderer3D:
             for part, matrix in [(actor, place), *((held, None) for held in beside)]:
                 if hasattr(part, "SetUserMatrix"):
                     yield name, part, matrix
+        for (name, _), copy in self._copies.items():
+            if name in self._drawn:
+                yield name, copy, None
 
     @property
     def on_globe(self) -> bool:

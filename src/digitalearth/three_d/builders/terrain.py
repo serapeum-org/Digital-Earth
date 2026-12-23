@@ -244,7 +244,8 @@ class TerrainMixin(_MixinBase):
                 refused with a ``ValueError`` naming ``bands``.
             base: Close the terrain down to this height, in metres, so it reads as a solid block of ground from the side
                 rather than a sheet. It must be below all of the terrain. A missing cell is a shaft through the block.
-            base_color: The colour of the block's sides and bottom.
+            base_color: The colour of the block's sides and bottom. They are as see-through as the terrain, so an
+                `opacity=` lets what is in the ground show from the side as well.
             texture: Imagery to drape over the relief (#202) — a path to an image file, a numpy
                 ``(H, W, 3|4)`` RGB(A) array, or a band-first ``(3|4, H, W)`` array as a pyramids RGB raster's
                 ``values``. The image is mapped orthographically from the surface's own x/y extent (planar
@@ -560,7 +561,12 @@ def draw_bivariate(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] |
 
 
 def _stand_on(
-    scene: Any, layer: LayerSpec, relief: Any, base: float, metres: float, color: Any
+    scene: Any,
+    layer: LayerSpec,
+    relief: Any,
+    base: float,
+    metres: float,
+    look: dict[str, Any],
 ) -> None:
     """Close a relief down to a flat base, as a second mesh that comes and goes with it.
 
@@ -572,7 +578,7 @@ def _stand_on(
         relief: Its mesh.
         base: The height of the base, in metres.
         metres: What a height is multiplied by to draw it.
-        color: The colour of the sides and the bottom.
+        look: The colour of the sides and the bottom, and how solid they are.
 
     Raises:
         ValueError: when the base is not below the relief.
@@ -608,7 +614,7 @@ def _stand_on(
         ]
     )
     actor = scene.plotter.add_mesh(
-        pv.merge([walls, bottom]), color=color, pickable=False, reset_camera=False
+        pv.merge([walls, bottom]), pickable=False, **look, reset_camera=False
     )
     scene.renderer.accompany(layer, actor)
 
@@ -661,7 +667,8 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
         _drape_uv(surface)
     mesh = reduce_surface(surface, budget, kind="terrain")
     if base is not None:
-        _stand_on(scene, layer, mesh, base, vertical_unit_scale(units_crs), base_color)
+        look = {"color": base_color, "opacity": props.get("opacity")}
+        _stand_on(scene, layer, mesh, base, vertical_unit_scale(units_crs), look)
     if texture is not None:
         props.pop("scalars", None)
         return mesh, scene.plotter.add_mesh(mesh, texture=_as_texture(texture), **props)

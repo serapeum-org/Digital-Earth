@@ -103,9 +103,10 @@ class InteractionMixin(_MixinBase):
             The clipped-mesh actor PyVista produced.
         """
         self._unlit_if_volume(layer_id, kwargs)
-        return self.plotter.add_mesh_clip_plane(
+        actor = self.plotter.add_mesh_clip_plane(
             self._widget_mesh(layer_id), normal=normal, **kwargs
         )
+        return self.renderer.follow(layer_id, "clip-plane", actor)
 
     def slice_planes(self, layer_id: str, *, normal: Any = "x", **kwargs: Any) -> Any:
         """Add an interactive orthogonal-slice widget over a layer's mesh and return its actor.
@@ -122,9 +123,10 @@ class InteractionMixin(_MixinBase):
             The slice actor PyVista produced.
         """
         self._unlit_if_volume(layer_id, kwargs)
-        return self.plotter.add_mesh_slice(
+        actor = self.plotter.add_mesh_slice(
             self._widget_mesh(layer_id), normal=normal, **kwargs
         )
+        return self.renderer.follow(layer_id, "slice-planes", actor)
 
     def clip_box(self, layer_id: str, **kwargs: Any) -> Any:
         """Add an interactive clip-box widget over a layer's mesh and return its actor.
@@ -140,7 +142,8 @@ class InteractionMixin(_MixinBase):
             The clipped-mesh actor PyVista produced.
         """
         self._unlit_if_volume(layer_id, kwargs)
-        return self.plotter.add_mesh_clip_box(self._widget_mesh(layer_id), **kwargs)
+        actor = self.plotter.add_mesh_clip_box(self._widget_mesh(layer_id), **kwargs)
+        return self.renderer.follow(layer_id, "clip-box", actor)
 
     def threshold(self, layer_id: str, **kwargs: Any) -> Any:
         """Add an interactive threshold widget over a layer's mesh and return its actor.
@@ -156,7 +159,8 @@ class InteractionMixin(_MixinBase):
             The thresholded-mesh actor PyVista produced.
         """
         self._unlit_if_volume(layer_id, kwargs)
-        return self.plotter.add_mesh_threshold(self._widget_mesh(layer_id), **kwargs)
+        actor = self.plotter.add_mesh_threshold(self._widget_mesh(layer_id), **kwargs)
+        return self.renderer.follow(layer_id, "threshold", actor)
 
     def isovalue(self, layer_id: str, **kwargs: Any) -> Any:
         """Add an interactive isovalue (contour) widget over a layer's mesh and return its actor.
@@ -173,7 +177,8 @@ class InteractionMixin(_MixinBase):
         Returns:
             The contour actor PyVista produced.
         """
-        return self.plotter.add_mesh_isovalue(self._widget_mesh(layer_id), **kwargs)
+        actor = self.plotter.add_mesh_isovalue(self._widget_mesh(layer_id), **kwargs)
+        return self.renderer.follow(layer_id, "isovalue", actor)
 
     def slider(
         self,

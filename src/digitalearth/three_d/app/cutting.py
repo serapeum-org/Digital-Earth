@@ -58,7 +58,7 @@ class CuttingMixin(_MixinBase):
             away = np.linalg.norm(np.asarray(mesh.points) * stretch - at, axis=1)
             whole.point_data["away"] = away - size
             cut = whole.clip_scalar(scalars="away", value=0.0, invert=inside)
-            self._draw_cut(cut, mesh, name, kwargs)
+            self._draw_cut(cut, mesh, layer_id, name, kwargs)
 
         self.plotter.add_sphere_widget(
             _cut,
@@ -149,7 +149,7 @@ class CuttingMixin(_MixinBase):
         whole.point_data["away"] = outside
         cut = whole.clip_scalar(scalars="away", value=0.0, invert=inside)
         name = f"{layer_id}-clip-to"
-        self._draw_cut(cut, mesh, name, kwargs)
+        self._draw_cut(cut, mesh, layer_id, name, kwargs)
         return self.plotter.actors.get(name)
 
     def _clip_to_surface(
@@ -188,7 +188,7 @@ class CuttingMixin(_MixinBase):
             if whole.n_cells
             else whole
         )
-        self._draw_cut(cut, mesh, name, style)
+        self._draw_cut(cut, mesh, layer_id, name, style)
         return self.plotter.actors.get(name)
 
     def slice_path(self, layer_id: str, **kwargs: Any) -> Any:
@@ -212,9 +212,10 @@ class CuttingMixin(_MixinBase):
 
         if kwargs.get("initial_points") is not None:
             kwargs.setdefault("n_handles", len(kwargs["initial_points"]))
-        return self.plotter.add_mesh_slice_spline(
+        actor = self.plotter.add_mesh_slice_spline(
             self._cut_mesh(layer_id, kwargs), **kwargs
         )
+        return self.renderer.follow(layer_id, "slice-path", actor)
 
     def _cut_mesh(self, layer_id: str, style: dict[str, Any]) -> Any:
         """Hide a layer and return its mesh, having settled how its cut copy is lit.
@@ -228,24 +229,28 @@ class CuttingMixin(_MixinBase):
         scene._unlit_if_volume(layer_id, style)
         return scene._widget_mesh(layer_id)
 
-    def _draw_cut(self, cut: Any, mesh: Any, name: str, style: dict[str, Any]) -> None:
+    def _draw_cut(
+        self, cut: Any, mesh: Any, layer_id: str, name: str, style: dict[str, Any]
+    ) -> None:
         """Draw a cut copy in place of the last one.
 
         Args:
             cut: What is left of the layer.
             mesh: The whole layer, whose active array the copy is coloured by.
+            layer_id: The layer.
             name: The copy's name on the plotter.
             style: Its keywords.
         """
         if not cut.n_cells:
             self.plotter.remove_actor(name)
             return
-        self.plotter.add_mesh(
+        copy = self.plotter.add_mesh(
             cut,
             name=name,
             reset_camera=False,
             **{"scalars": mesh.active_scalars_name, **style},
         )
+        self.renderer.follow(layer_id, name, copy)
 
 
 def _beyond(mesh: Any, ring: np.ndarray) -> np.ndarray:

@@ -84,7 +84,8 @@ class LayerCut:
         actor = scene.actor_of(self.layer_id)
         if actor is None or not scene.figure_spec.layers.is_visible(self.layer_id):
             return
-        actor.SetVisibility(not self.active)
+        # With what is drawn beside it, such as the sides of a solid terrain.
+        scene.renderer.set_visible(self.layer_id, not self.active)
         if not self.active:
             return
         cut = self._left()
@@ -145,6 +146,7 @@ class LayerCut:
                 reset_camera=False,
                 lighting=self.scene.get_layer(self.layer_id).kind != "volume",
             )
+            self.scene.renderer.follow(self.layer_id, self.name, self._copy)
             return
         mapper = self._copy.mapper
         mapper.dataset = cut
