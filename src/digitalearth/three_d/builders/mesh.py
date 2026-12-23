@@ -330,11 +330,12 @@ class MeshMixin(_MixinBase):
         surfaces under one assembly, so the layer toggles and removes as a unit.
 
         FBX (`.fbx`), COLLADA (`.dae`) and 3MF (`.3mf`) need the `models` extra, `pip install digitalearth[models]`. They
-        arrive in metres and in their own colours and pictures; their animations are left out, and so are pictures
-        packed inside the file.
+        arrive in metres, upright, and in their own colours and pictures. Left out are their animations, pictures packed
+        inside the file, and all but one of the colours of a 3MF object. A file with loose lines or edges is refused,
+        except for the ones COLLADA lists as such, which are passed over.
 
-        A model keeps the direction its file calls up. That is y for glTF and for most FBX and COLLADA files, where a
-        scene's is z; :meth:`place_model` stands it upright and puts it on the map.
+        The other formats are drawn as they are written. In glTF that is with y up, where a scene has z up;
+        :meth:`place_model` stands such a model upright, and puts any model on the map.
 
         Args:
             path: A filesystem path whose suffix is one of ``.gltf``, ``.glb``, ``.obj``, ``.wrl``, ``.vrml``,

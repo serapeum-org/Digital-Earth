@@ -40,6 +40,12 @@ _METRES = {
     "meter": 1.0,
 }
 
+#: The number Assimp gives the base colour of newer materials, which the reader passes on without a name for it.
+_BASE_COLOUR = 12
+
+#: Turns y up, which is how the reader hands over every FBX and COLLADA model, into z up. A 3MF is z up already.
+_UPRIGHT = np.array([[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1.0]])
+
 #: The loose lines of a COLLADA mesh.
 _LINES = re.compile(rb"<(lines|linestrips)\b(?:[^>]*/>|.*?</\1\s*>)", re.DOTALL)
 
@@ -65,19 +71,18 @@ def require_reader() -> Any:
 def read_model(path: str) -> list["pv.Actor"]:
     """Read a model as one actor for each of its surfaces, placed and coloured as the file says.
 
-    A model keeps the direction its file calls up, which is y for most of these programs. Animations are left out, and so
-    are pictures packed inside the file, which the reader does not hand over.
+    Animations are left out, and so are pictures packed inside the file, which the reader does not hand over.
 
     Args:
         path: The model's file.
 
     Returns:
-        The actors, in metres. Empty when the model has no surface.
+        The actors, in metres and with z up. Empty when the model has no surface.
 
     Raises:
         FileNotFoundError: when there is no such file.
         ImportError: when the `models` extra is not installed.
-        ValueError: when the file cannot be read.
+        ValueError: when the file is no such model, or an empty one, or has loose lines the reader stumbles over.
     """
     reader = require_reader()
     if not os.path.isfile(path):
@@ -93,17 +98,41 @@ def read_model(path: str) -> list["pv.Actor"]:
     try:
         with _openable(path) as file:
             model = reader.import_file(file, steps)
-    except (RuntimeError, ValueError) as error:
-        # What the reader says can be about a file before this one, so it is not repeated here.
-        raise ValueError(
-            f"the file at {path!r} is no {Path(path).suffix.lower()} model the reader understands, or it is empty"
-        ) from error
-    looks = _Look.all_of(model.materials, Path(path).parent)
-    return [
-        looks[mesh.material_index].actor(_surface(mesh, place))
-        for mesh, place in _placed(model, _unit(path))
-        if mesh.num_faces and mesh.num_indices == 3 * mesh.num_faces
-    ]
+    except (OSError, RuntimeError, ValueError) as error:
+        raise ValueError(f"the model at {path!r} {_reason(error, path)}") from error
+    folder = Path(path).parent
+    looks = [_Look.of(material, reader, folder) for material in model.materials]
+    actors, lost = [], set()
+    for mesh, place in _placed(model, _to_scene(path)):
+        if mesh.num_faces and mesh.num_indices == 3 * mesh.num_faces:
+            look = looks[mesh.material_index]
+            surface = _surface(mesh, place, look.coordinates)
+            actors.append(look.actor(surface))
+            if look.picture and not look.covers(surface):
+                lost.add(look.picture)
+    if lost:
+        logger.warning(
+            "the model is drawn without %s: a picture has to be beside the model's file, not packed inside it, and the "
+            "surface has to say where it goes",
+            ", ".join(map(repr, sorted(lost))),
+        )
+    return actors
+
+
+def _reason(error: Exception, path: str) -> str:
+    """Say why a model could not be read, in words that hold.
+
+    The reader's own can be about a file before this one, so they are only looked at for the one thing they are sure of.
+
+    Args:
+        error: What the reader raised.
+        path: The model's file.
+    """
+    if "triangulated" in str(error):
+        return "holds loose lines or edges, which the reader cannot pass over; export it without them"
+    if isinstance(error, OSError):
+        return "cannot be opened: on Windows the reader needs a folder with a plain ASCII name for a copy"
+    return f"is no {Path(path).suffix.lower()} model the reader understands, or it is empty"
 
 
 @contextmanager
@@ -124,7 +153,10 @@ def _openable(path: str) -> Iterator[str]:
     if path.isascii() and surfaces == text:
         yield path
         return
-    with tempfile.TemporaryDirectory() as folder:
+    # The usual place for a copy can hold the user's name, and with it the letters this is about.
+    places = [tempfile.gettempdir(), *map(os.environ.get, ("PUBLIC", "ProgramData"))]
+    plain = [p for p in places if p and p.isascii() and os.access(p, os.W_OK)]
+    with tempfile.TemporaryDirectory(dir=(plain or places)[0]) as folder:
         copy = Path(folder, "model" + Path(path).suffix.lower())
         if surfaces == text:
             shutil.copyfile(path, copy)
@@ -133,32 +165,33 @@ def _openable(path: str) -> Iterator[str]:
         yield str(copy)
 
 
-def _unit(path: str) -> float:
-    """Return how many metres a model's unit is, once the reader has done what it does about units.
+def _to_scene(path: str) -> np.ndarray:
+    """Return the matrix from the coordinates the reader gives a model to metres with z up.
 
-    It does so for FBX and COLLADA, and not for 3MF.
+    The reader turns FBX and COLLADA into metres with y up, whatever they were, and leaves a 3MF as it is written.
 
     Args:
         path: The model's file.
     """
     if Path(path).suffix.lower() != ".3mf":
-        return 1.0
+        return _UPRIGHT
     with zipfile.ZipFile(path) as archive:
         name = next(n for n in archive.namelist() if n.lower().endswith(".model"))
         with archive.open(name) as part:
             head = part.read(4096).decode("utf-8", "replace")
     said = re.search(r"<model\b[^>]*?\sunit\s*=\s*[\"'](\w+)", head)
-    return _METRES.get(said[1] if said else "millimeter", 1e-3)
+    unit = _METRES.get(said[1] if said else "millimeter", 1e-3)
+    return np.diag([unit, unit, unit, 1.0])
 
 
-def _placed(model: Any, unit: float) -> Iterator[tuple[Any, np.ndarray]]:
+def _placed(model: Any, to_scene: np.ndarray) -> Iterator[tuple[Any, np.ndarray]]:
     """Yield every mesh of a model with the 4 by 4 matrix that places it, once for each time it is used.
 
     Args:
         model: What the reader returned.
-        unit: How many metres the model's unit is.
+        to_scene: The matrix from the model's coordinates to the scene's.
     """
-    waiting = [(model.root_node, np.diag([unit, unit, unit, 1.0]))]
+    waiting = [(model.root_node, to_scene)]
     while waiting:
         node, above = waiting.pop()
         place = above @ np.array(node.transformation, dtype="float64")
@@ -167,12 +200,13 @@ def _placed(model: Any, unit: float) -> Iterator[tuple[Any, np.ndarray]]:
         waiting += [(child, place) for child in node.children]
 
 
-def _surface(mesh: Any, place: np.ndarray) -> "pv.PolyData":
+def _surface(mesh: Any, place: np.ndarray, coordinates: int) -> "pv.PolyData":
     """Return a mesh as a surface in its place.
 
     Args:
         mesh: The reader's mesh, of triangles.
         place: The matrix that places it.
+        coordinates: Which of its sets of picture coordinates to use, when it has more than one.
     """
     import pyvista as pv
 
@@ -186,8 +220,9 @@ def _surface(mesh: Any, place: np.ndarray) -> "pv.PolyData":
         surface.point_data.active_normals = _rows(mesh.normals, 3)
     surface = surface.transform(place, inplace=False)
     if mesh.texcoords:
-        width = mesh.num_uv_components[0]
-        surface.active_texture_coordinates = _rows(mesh.texcoords[0], width)[:, :2]
+        used = coordinates if coordinates < len(mesh.texcoords) else 0
+        places = _rows(mesh.texcoords[used], mesh.num_uv_components[used])
+        surface.active_texture_coordinates = places[:, :2]
     if mesh.colors:
         paint = np.clip(_rows(mesh.colors[0], 4), 0, 1)
         surface.point_data[_PAINT] = np.round(paint * 255).astype("uint8")
@@ -201,48 +236,56 @@ class _Look:
     Attributes:
         color: Its red, green and blue, from 0 to 1.
         opacity: How solid it is, from 0 to 1.
-        texture: The picture on it, or `None`.
+        picture: The name of the picture that gives it its colour, or `None`.
+        texture: That picture, or `None` when it cannot be read.
+        coordinates: Which set of a surface's picture coordinates the picture is laid out by.
     """
 
     color: tuple[float, ...]
     opacity: float
+    picture: str | None
     texture: Any
+    coordinates: int
 
     @classmethod
-    def all_of(cls, materials: list[dict[str, Any]], folder: Path) -> list["_Look"]:
-        """Return the look of each of a model's materials, and say so when a picture cannot be shown.
+    def of(cls, material: dict[str, Any], reader: Any, folder: Path) -> "_Look":
+        """Return the look of a material.
 
         Args:
-            materials: What the reader says about each.
+            material: What the reader says about it.
+            reader: The reader, which numbers the uses a picture can have.
             folder: Where the model's file is.
         """
-        looks, lost = [], []
-        for material in materials:
-            written, texture = material.get("TEXTURE_BASE"), None
-            if written:
-                file = _picture(written, folder)
-                try:
-                    texture = None if file is None else _texture(file)
-                except (OSError, RuntimeError, ValueError):
-                    logger.debug("the picture %s cannot be read", file, exc_info=True)
-                if texture is None:
-                    lost.append(written)
-            opacity = material.get("OPACITY", 1.0)
-            looks.append(
-                cls(
-                    tuple(material.get("COLOR_DIFFUSE", (0.8, 0.8, 0.8))[:3]),
-                    # Some programs write 0 for a solid material, and nobody draws one that cannot be seen.
-                    float(opacity) if above_zero(opacity) else 1.0,
-                    texture,
-                )
-            )
-        if lost:
-            logger.warning(
-                "the model is drawn without %s: a picture is looked for beside the model's file, and one packed inside "
-                "it cannot be read",
-                ", ".join(map(repr, sorted(set(lost)))),
-            )
-        return looks
+        # A bump, gloss or glow map is a picture too, and is not what colour the surface has.
+        pictures = material.get("TEXTURES") or {}
+        named = pictures.get(reader.TextureType_DIFFUSE) or pictures.get(_BASE_COLOUR)
+        picture, texture = named[0] if named else None, None
+        file = _picture(picture, folder) if picture else None
+        if file is not None:
+            try:
+                texture = _texture(file)
+            except (OSError, RuntimeError, ValueError):
+                logger.debug("the picture %s cannot be read", file, exc_info=True)
+        color = np.clip(material.get("COLOR_DIFFUSE", (0.8, 0.8, 0.8))[:3], 0, 1)
+        opacity = material.get("OPACITY", 1.0)
+        return cls(
+            tuple(color.tolist()),
+            # Some programs write 0 for a solid material, and nobody draws one that cannot be seen.
+            float(opacity) if above_zero(opacity) else 1.0,
+            picture,
+            texture,
+            # The reader keeps this for the last picture only, so with several it may be about another one.
+            int(material.get("UVWSRC_BASE", 0)) if len(pictures) == 1 else 0,
+        )
+
+    def covers(self, surface: "pv.PolyData") -> bool:
+        """Return whether the picture can be put on a surface.
+
+        Args:
+            surface: The surface, which has to say where on the picture each corner is.
+        """
+        placed = surface.active_texture_coordinates is not None
+        return self.texture is not None and placed
 
     def actor(self, surface: "pv.PolyData") -> "pv.Actor":
         """Return a surface drawn with this look.
@@ -252,18 +295,20 @@ class _Look:
         """
         import pyvista as pv
 
+        covered = self.covers(surface)
+        painted = not covered and _PAINT in surface.point_data
         mapper = pv.DataSetMapper(surface)
-        painted = self.texture is None and _PAINT in surface.point_data
         mapper.scalar_visibility = painted
         if painted:
             mapper.scalar_map_mode = "point_field"
             mapper.array_name = _PAINT
             mapper.color_mode = "direct"
         # The picture carries the colour, and would be tinted by any other.
-        color = "white" if self.texture is not None else self.color
+        color = "white" if covered else self.color
         look = pv.Property(color=color, opacity=self.opacity, interpolation="Gouraud")
         actor = pv.Actor(mapper=mapper, prop=look)
-        actor.texture = self.texture
+        if covered:
+            actor.texture = self.texture
         return actor
 
 
