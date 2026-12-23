@@ -888,3 +888,28 @@ class TestThePanelPlan:
         with pytest.raises(ValueError, match="labels"):
             facet(stack, crs=4326, labels=one_label)
         assert len(plt.get_fignums()) == before, plt.get_fignums()
+
+
+class TestLandCoverFacet:
+    """`scheme=` may name a land-cover map, whose colours every panel then takes."""
+
+    def test_every_panel_takes_the_maps_own_colours(self):
+        """The codes are pooled, so each panel's key is the same."""
+        import numpy as np
+        from pyramids.dataset import Dataset, GeoReference
+
+        place = GeoReference(geo=(5.0, 0.1, 0.0, 52.0, 0.0, -0.1), epsg=4326)
+        frames = [
+            Dataset.from_array(
+                arr=np.array([[low, 80.0], [low, 80.0]]),
+                geo_ref=place,
+                no_data_value=None,
+            )
+            for low in (10.0, 50.0)
+        ]
+        _, maps = facet(frames, crs=4326, scheme="worldcover")
+        for panel in maps:
+            (layer,) = panel.figure_spec.layers
+            scale = layer.symbology.encodings["color"].scale
+            assert scale.categories == (10, 50, 80)
+            assert scale.color_for(50) == "#fa0000"

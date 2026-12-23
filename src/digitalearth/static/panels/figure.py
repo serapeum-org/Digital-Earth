@@ -33,7 +33,7 @@ from digitalearth.base.clim import frozen_scale, measure_clim
 from digitalearth.base.crs import OffLimbError
 from digitalearth.base.raster_classes import (
     asks_categorical,
-    raster_categories,
+    codes_of,
 )
 from digitalearth.base.sources import get_source
 from digitalearth.base.spec import DEFAULT_BAND, Scale
@@ -920,7 +920,9 @@ def _pooled_values(values: Sequence[np.ndarray]) -> np.ndarray:
     return np.concatenate(finite) if finite else np.array([], dtype=float)
 
 
-def _pooled_codes(pooled: np.ndarray, cmap: Any) -> dict[str, Any]:
+def _pooled_codes(
+    pooled: np.ndarray, cmap: Any, scheme: str = "categorical"
+) -> dict[str, Any]:
     """Cut one categorical scale over the whole stack: every code the frames hold, keyed as codes.
 
     ``scheme="categorical"`` classifies a band by the codes *that band* holds, so forwarding the word alone to
@@ -937,15 +939,17 @@ def _pooled_codes(pooled: np.ndarray, cmap: Any) -> dict[str, Any]:
             :func:`~digitalearth.base.raster_classes.classify_band` resolves it over the pooled codes, so a
             facet takes the same qualitative default a single categorical ``Map`` takes and every panel the
             same palette.
+        scheme: The caller's ``scheme``: ``"categorical"``, or the name of a land-cover map, whose own colours
+            every panel then takes.
 
     Returns:
-        The ``scheme``/``categories``/``cmap`` keywords every panel is drawn with: ``"categorical"`` over the
+        The ``scheme``/``categories``/``cmap`` keywords every panel is drawn with: that ``scheme`` over the
         pooled codes, in code order, with the caller's ``cmap`` carried through unchanged.
 
     Raises:
-        ValueError: from :func:`~digitalearth.base.raster_classes.raster_categories` when the pooled values
+        ValueError: from :func:`~digitalearth.base.raster_classes.codes_of` when the pooled values
             are not class codes — no finite cell at all, a non-integer value, or more distinct codes than a
-            key can show (24).
+            key can show (24, or as many as the named land-cover map has).
 
     Examples:
         - Three codes pool into the categories every panel keys on, with the caller's cmap carried through:
@@ -979,8 +983,8 @@ def _pooled_codes(pooled: np.ndarray, cmap: Any) -> dict[str, Any]:
 
             ```
     """
-    codes = raster_categories(pooled)
-    return {"scheme": "categorical", "categories": codes, "cmap": cmap}
+    # A land-cover map's name is kept: it is what gives its codes their colours on every panel.
+    return {"scheme": scheme, "categories": codes_of(pooled, scheme), "cmap": cmap}
 
 
 #: The classes a named ``facet(scheme=)`` cuts when the caller names no count — the classifier's own default.
@@ -1125,7 +1129,7 @@ def _shared_style(
         if asks_categorical(scheme):
             # A code is its own class, so there is no class count to cut — and `k` beside a categorical
             # scheme never reaches here, `_checked_classes` having refused it by name.
-            shared.update(_pooled_codes(pooled, shared.get("cmap")))
+            shared.update(_pooled_codes(pooled, shared.get("cmap"), scheme))
         else:
             classes = Scale.from_values(
                 pooled, scheme=scheme, k=shared.pop("k", _DEFAULT_CLASSES)

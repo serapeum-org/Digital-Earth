@@ -27,7 +27,7 @@ from typing import Any
 
 import numpy as np
 
-from digitalearth.base.landcover import land_cover
+from digitalearth.base.landcover import LandCover, land_cover
 from digitalearth.base.spec.scale import DEFAULT_CLASS_COUNT, Scale
 from digitalearth.base.symbology import (
     categorical_colors,
@@ -44,6 +44,7 @@ __all__ = [
     "classes_of",
     "classify_band",
     "code_edges",
+    "codes_of",
     "raster_categories",
 ]
 
@@ -277,6 +278,48 @@ def _is_code(category: Any) -> bool:
     return float(category).is_integer()
 
 
+def codes_of(values: Any, scheme: Any) -> list[int]:
+    """Return the class codes a band is keyed on, under a scheme that gives each code a class.
+
+    Args:
+        values: The band's cell values.
+        scheme: `"categorical"`, or the name of a land-cover map. A map may have more codes than nameless ones may,
+            because its key is one its readers know.
+
+    Returns:
+        The distinct codes, ascending.
+
+    Raises:
+        ValueError: as :func:`raster_categories` does.
+    """
+    cover = land_cover(scheme)
+    known = 0 if cover is None else len(cover.classes)
+    return raster_categories(values, most=max(MAX_RASTER_CATEGORIES, known))
+
+
+def _code_classes(codes: list[int], cover: LandCover | None, cmap: Any) -> BandClasses:
+    """Colour one class per code.
+
+    Args:
+        codes: The codes, ascending.
+        cover: The land-cover map the codes are from, which gives them their colours and names, or `None`.
+        cmap: The caller's palette, which wins over the map's colours, or `None`.
+
+    Returns:
+        The classes.
+    """
+    if cover is not None and cmap is None:
+        classes, colors = codes, list(cover.colors_of(codes))
+    else:
+        classes, colors = categorical_colors(codes, resolve_categorical_cmap(cmap))
+    return BandClasses(
+        Scale.categorical(classes, colors),
+        tuple(code_edges(codes)),
+        tuple(colors),
+        () if cover is None else cover.labels_of(codes),
+    )
+
+
 def classify_band(
     values: Any,
     scheme: Any,
@@ -369,26 +412,8 @@ def classify_band(
             ```
     """
     if asks_categorical(scheme):
-        cover = land_cover(scheme)
-        most = MAX_RASTER_CATEGORIES
-        if cover is not None:
-            # Its key is one a reader of the map knows, however long it is.
-            most = max(most, len(cover.classes))
-        codes = (
-            raster_categories(values, most=most)
-            if categories is None
-            else list(categories)
-        )
-        if cover is not None and cmap is None:
-            classes, colors = codes, list(cover.colors_of(codes))
-        else:
-            classes, colors = categorical_colors(codes, resolve_categorical_cmap(cmap))
-        return BandClasses(
-            Scale.categorical(classes, colors),
-            tuple(code_edges(codes)),
-            tuple(colors),
-            () if cover is None else cover.labels_of(codes),
-        )
+        codes = codes_of(values, scheme) if categories is None else list(categories)
+        return _code_classes(codes, land_cover(scheme), cmap)
     # The clip window pins a *graduated* scheme's classes to span it exactly. An explicit edge list already
     # fixes the domain, so the window has nothing to pin and is left off — `vmin`/`vmax` there are the colour
     # domain, not a window, which is why a `facet` pooling edges passes them without conflict.
