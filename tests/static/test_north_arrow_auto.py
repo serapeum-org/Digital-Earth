@@ -41,6 +41,20 @@ class TestTrueNorthRotation:
         )
         assert true_north_rotation(3857, 0.0, 0.0) == 0.0
 
+    def test_nonfinite_meridian_step_is_zero(self, mocker):
+        """A finite centre whose north/south step reprojects non-finite falls back to 0.0 (second guard)."""
+        mocker.patch(
+            "digitalearth.static.view.projections.reproject_coordinates",
+            side_effect=[
+                ([10.0], [45.0]),  # centre -> lon/lat (finite)
+                (
+                    [float("inf"), float("inf")],
+                    [float("nan"), float("nan")],
+                ),  # north/south -> crs
+            ],
+        )
+        assert true_north_rotation(3857, 1.0e6, 6.0e6) == 0.0
+
 
 class TestNorthArrowAuto:
     """Tests for north_arrow(rotation=None) auto-computing true north."""
@@ -70,6 +84,14 @@ class TestNorthArrowAuto:
         m.field(self._dem(3857))
         m.north_arrow()
         assert abs(_rotation_of(m)) > 0.5, _rotation_of(m)
+        m.close()
+
+    def test_auto_zero_when_no_display_crs(self):
+        """_auto_true_north falls back to 0.0 when the map carries no display CRS to convey convergence."""
+        m = Map(crs=3857)
+        m.field(self._dem(3857))
+        m.crs = None
+        assert m._auto_true_north() == 0.0
         m.close()
 
     def test_explicit_rotation_wins(self):

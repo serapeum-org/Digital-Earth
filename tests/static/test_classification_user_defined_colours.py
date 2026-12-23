@@ -78,6 +78,11 @@ class TestCategoryColourMapping:
         with pytest.raises(ValueError, match="'c'"):
             categorical_cmap_from_mapping(["a", "c"], {"a": "red"})
 
+    def test_no_categories_refused(self):
+        """All-null values (no categories to colour) is refused rather than building an empty colormap."""
+        with pytest.raises(ValueError, match="no non-null values"):
+            categorical_cmap_from_mapping([None, None], {"a": "red"})
+
     def test_choropleth_accepts_colour_dict(self, polys):
         """choropleth(scheme='categorical', cmap={cat: colour}) draws without the old unhashable-dict error."""
         m = Map(crs=4326)

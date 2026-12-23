@@ -83,6 +83,20 @@ class TestLocate:
         m = Map(crs=3857)
         m.locate("Paris, France", basemap=True)
         assert added, "basemap=True should call basemap()"
+        assert added[0][0] == (None,), (
+            "basemap=True should pass the default provider (None)"
+        )
+        m.close()
+
+    def test_basemap_provider_is_forwarded(self, no_network, monkeypatch):
+        """A provider value for basemap= is forwarded to basemap() verbatim."""
+        added = []
+        monkeypatch.setattr(
+            Map, "basemap", lambda self, *a, **k: added.append((a, k)) or self
+        )
+        m = Map(crs=3857)
+        m.locate("Paris, France", basemap="OSM")
+        assert added and added[0][0] == ("OSM",), added
         m.close()
 
 
@@ -93,3 +107,41 @@ class TestGeopyGuard:
         """geopy is not installed in the dev env, so geocode_bbox raises a clear, extra-naming ImportError."""
         with pytest.raises(ImportError, match=r"digitalearth\[geocode\]"):
             geocode.geocode_bbox("Paris, France")
+
+
+class _FakeLocation:
+    """A stand-in geopy Location carrying only the raw boundingbox geocode_bbox reads."""
+
+    def __init__(self, bbox):
+        self.raw = {"boundingbox": bbox}
+
+
+class _FakeNominatim:
+    """A stand-in Nominatim whose geocode returns a fixed location (or None), with no network."""
+
+    def __init__(self, location):
+        self._location = location
+
+    def __call__(
+        self, *args, **kwargs
+    ):  # the geocoder is instantiated with user_agent=
+        return self
+
+    def geocode(self, place):
+        return self._location
+
+
+class TestGeocodeBbox:
+    """Tests for geocode_bbox's parsing, with geopy stubbed (no network, no extra)."""
+
+    def test_parses_boundingbox_to_west_south_east_north(self, monkeypatch):
+        """A Nominatim [south, north, west, east] box becomes (west, south, east, north)."""
+        loc = _FakeLocation(["48.81", "48.90", "2.22", "2.47"])
+        monkeypatch.setattr(geocode, "_require_geopy", lambda: _FakeNominatim(loc))
+        assert geocode.geocode_bbox("Paris, France") == (2.22, 48.81, 2.47, 48.90)
+
+    def test_no_result_raises_value_error(self, monkeypatch):
+        """A place the service cannot find raises a clear ValueError."""
+        monkeypatch.setattr(geocode, "_require_geopy", lambda: _FakeNominatim(None))
+        with pytest.raises(ValueError, match="no place found"):
+            geocode.geocode_bbox("Atlantis, Nowhere")
