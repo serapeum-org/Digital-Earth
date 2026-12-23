@@ -617,7 +617,21 @@ class TestCutting:
     def _copy(scene):
         """Return the mesh shown in place of the volume, or `None`."""
         actor = scene.plotter.actors.get("v-dashboard-cut")
-        return None if actor is None else actor.mapper.dataset
+        shown = actor is not None and actor.GetVisibility()
+        return actor.mapper.dataset if shown else None
+
+    def test_the_copy_is_changed_and_not_replaced(self, cube, launched):
+        """A page the browser draws loses the colours of a copy that is made again."""
+        page = cube.dashboard(controls=["threshold"])
+        key = page.keys("threshold")[0]
+        page.move(key, [10, 20])
+        first = cube.plotter.actors["v-dashboard-cut"]
+        table = first.mapper.lookup_table
+        page.move(key, [0, 63])
+        page.move(key, [30, 40])
+        assert cube.plotter.actors["v-dashboard-cut"] is first
+        assert first.mapper.lookup_table is table
+        assert sorted(self._copy(cube).cell_data["field"]) == list(range(30, 41))
 
     def test_the_page_opens_on_the_whole_layer(self, cube, launched):
         """Until something is moved."""

@@ -36,6 +36,9 @@ class LayerCut:
         self.box: list[tuple[float, float]] = [(0.0, 100.0)] * 3
         #: Where along each axis a slice is, from 0 to 100, or `None` to show what is left whole.
         self.planes: tuple[float, float, float] | None = None
+        #: The cut copy. It is changed rather than replaced: a page the browser draws knows a table of colours by an id
+        #: that is used again once the table is gone, and would give the next copy none.
+        self._copy: Any = None
 
     @classmethod
     def on(cls, page: ControlPage) -> "LayerCut":
@@ -74,7 +77,8 @@ class LayerCut:
     def settle(self) -> None:
         """Show what the scene now holds: the layer, its cut copy, or neither when it is hidden."""
         scene = self.scene
-        scene.plotter.remove_actor(self.name, reset_camera=False, render=False)
+        if self._copy is not None:
+            self._copy.SetVisibility(False)
         if self.layer_id not in scene.layer_ids:
             return
         actor = scene.actor_of(self.layer_id)
@@ -129,18 +133,25 @@ class LayerCut:
         # A volume's table also says how see-through each value is, and the copy is solid.
         colours = np.array(table.values)
         colours[:, -1] = 255
-        solid = pv.LookupTable()
-        solid.values = colours
-        solid.scalar_range = tuple(table.scalar_range)
-        self.scene.plotter.add_mesh(
-            cut,
-            name=self.name,
-            scalars=self.mesh.active_scalars_name,
-            cmap=solid,
-            show_scalar_bar=False,
-            reset_camera=False,
-            lighting=self.scene.get_layer(self.layer_id).kind != "volume",
-        )
+        if self._copy is None:
+            solid = pv.LookupTable()
+            solid.values, solid.scalar_range = colours, tuple(table.scalar_range)
+            self._copy = self.scene.plotter.add_mesh(
+                cut,
+                name=self.name,
+                scalars=self.mesh.active_scalars_name,
+                cmap=solid,
+                show_scalar_bar=False,
+                reset_camera=False,
+                lighting=self.scene.get_layer(self.layer_id).kind != "volume",
+            )
+            return
+        mapper = self._copy.mapper
+        mapper.dataset = cut
+        mapper.Update()
+        mapper.lookup_table.values = colours
+        mapper.scalar_range = tuple(table.scalar_range)
+        self._copy.SetVisibility(True)
 
 
 def cuttable(scene: Any) -> str | None:
