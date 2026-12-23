@@ -22,6 +22,7 @@ from typing import Any, cast
 
 import numpy as np
 
+from digitalearth.base.arrays import missing_value
 from digitalearth.base.engines import supports
 from digitalearth.base.sources.dimension import DimensionInfo
 from digitalearth.base.sources.source import Source
@@ -748,37 +749,6 @@ class SourceView(Source):
         xs, ys = cls._axes(window, rows, columns, data)
         return array, xs, ys, window.crs, window
 
-    @staticmethod
-    def _missing(data: Any, band: int) -> float | None:
-        """Return the value a windowed read of this band uses for "no data", in the units it returns.
-
-        Args:
-            data: The raster being read.
-            band: The 1-based band.
-
-        Returns:
-            The sentinel as the read returns it — scaled and offset when the band is packed, since a windowed
-            read unpacks its values — or `None` when the band declares none.
-
-        Note:
-            A native-resolution read masks through pyramids (`read_array(masked=True)`), which is the reliable
-            way and the one :func:`~digitalearth.base.arrays.read_masked_band` uses. A decimated read cannot:
-            pyramids refuses `masked=True` together with `out_shape=`, so until it does not
-            (serapeum-org/pyramids#1156) a viewport read compares against the sentinel itself.
-        """
-        sentinels = getattr(data, "no_data_value", None)
-        if not sentinels or band - 1 >= len(sentinels):
-            return None
-        sentinel = sentinels[band - 1]
-        if sentinel is None:
-            return None
-        scales = getattr(getattr(data, "bands", None), "scale", None) or [1.0]
-        offsets = getattr(getattr(data, "bands", None), "offset", None) or [0.0]
-        index = band - 1 if band - 1 < len(scales) else 0
-        scale = scales[index] if scales[index] is not None else 1.0
-        offset = (offsets[index] if index < len(offsets) else 0.0) or 0.0
-        return float(sentinel) * float(scale) + float(offset)
-
     @classmethod
     def _unmasked(cls, array: np.ndarray, data: Any, band: int) -> np.ndarray:
         """Return a windowed read as floats, with its nodata cells set to `NaN`.
@@ -793,7 +763,7 @@ class SourceView(Source):
             -3.4e38 on `acc4000.tif` — which flattens every real value onto one end of the ramp.
         """
         values = np.asarray(array, dtype="float64")
-        sentinel = cls._missing(data, band)
+        sentinel = missing_value(data, band)
         if sentinel is not None:
             values = np.where(values == sentinel, np.nan, values)
         return values

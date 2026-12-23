@@ -43,6 +43,7 @@ from typing import (
     Self,
 )
 
+from digitalearth.base.arrays import missing_value
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.raster_classes import (
     BandClasses,
@@ -922,21 +923,6 @@ def _tiled_reference(
     return _tile_props(route, destination, bounds=bounds, zooms=levels)
 
 
-def _band_nodata(dataset: Any, band: int) -> Any:
-    """Return the NoData sentinel of one band, or ``None`` when it has none.
-
-    Args:
-        dataset: A pyramids ``Dataset``.
-        band: The 1-based band.
-
-    Returns:
-        The sentinel, or ``None``. A windowed tile read hands back the sentinel rather than NaN, so without
-        it the NoData padding around an edge tile is coloured as data.
-    """
-    values = getattr(dataset, "no_data_value", None) or ()
-    return values[band - 1] if 1 <= band <= len(values) else None
-
-
 def _styling_source(dataset: Any, band: int) -> Any:
     """Return a metadata-only source the autostyle lookup can read a band's variable from.
 
@@ -1102,11 +1088,10 @@ def _tile_stack(
         # `(bands, tilesize, tilesize)`. Indexed without this, a one-band dataset drawn as three copies of
         # its only band — the smallest composite there is — handed one *row* per channel.
         values = values[np.newaxis, ...]
-    sentinels = getattr(dataset, "no_data_value", None) or ()
     channels = []
     for band in bands:
         channel = values[band - 1]
-        sentinel = sentinels[band - 1] if 1 <= band <= len(sentinels) else None
+        sentinel = missing_value(dataset, band)
         if sentinel is not None and np.isfinite(sentinel):
             channel = np.where(channel == float(sentinel), np.nan, channel)
         channels.append(channel)
@@ -2213,7 +2198,7 @@ class RasterMixin(_MixinBase):
         styling = _styling_source(dataset, band)
         cmap_name = self._auto_cmap(styling, cmap)
         low, high = _scan_limits(dataset, band, vmin=vmin, vmax=vmax)
-        nodata = _band_nodata(dataset, band)
+        nodata = missing_value(dataset, band)
 
         def encode(zoom: int, x: int, y: int) -> bytes | None:
             """Colour one tile of the band.
