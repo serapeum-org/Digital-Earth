@@ -160,7 +160,9 @@ def _finalize_grid(raw: np.ndarray, *, mask_empty: bool) -> np.ndarray:
     grid = np.asarray(raw, dtype=float)
     grid = np.flipud(grid)
     if mask_empty:
-        grid = np.where(grid == 0.0, np.nan, grid)
+        # Keep bins with at least one point; blank the rest. A count is a non-negative integer, so "> 0"
+        # selects exactly the non-empty bins — and avoids a float `== 0.0` equality (SonarCloud S1244).
+        grid = np.where(grid > 0.0, grid, np.nan)
     return grid
 
 
