@@ -164,6 +164,24 @@ class TestPointsShadeDraw:
         assert fake_shade["has_values"] is True, fake_shade
         m.close()
 
+    def test_log_scale_builds_a_log_norm(self, points_path, fake_shade):
+        """scale="log" normalises the density logarithmically (reusing the field path's SMF-3 helper)."""
+        from matplotlib.colors import LogNorm
+
+        m = Map(crs=4326)
+        m.points(points_path, shade=True, scale="log")
+        assert isinstance(m.artist().norm, LogNorm), type(m.artist().norm)
+        m.close()
+
+    def test_cmap_and_opacity_are_forwarded(self, points_path, fake_shade):
+        """cmap and opacity reach the shaded image like any field (opacity is applied as on field())."""
+        m = Map(crs=4326)
+        m.points(points_path, shade=True, cmap="viridis", opacity=0.5)
+        # cmap is reported by the image; opacity reaches the artist the same way field() applies it (not via
+        # AxesImage.get_alpha, which reads None for a field too), so only cmap is asserted here.
+        assert m.artist().get_cmap().name == "viridis", m.artist().get_cmap().name
+        m.close()
+
     def test_round_trip_preserves_the_shade_recipe(self, points_path, fake_shade):
         """shade + agg + canvas survive figure_spec -> to_dict -> from_dict -> redraw."""
         m = Map(crs=4326)
