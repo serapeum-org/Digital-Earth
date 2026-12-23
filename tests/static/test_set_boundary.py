@@ -54,7 +54,8 @@ class TestSetBoundary:
         # bbox midpoint of the sampled circle is its centre to within the sampling resolution (~r/n).
         cx = (ring[:, 0].min() + ring[:, 0].max()) / 2.0
         cy = (ring[:, 1].min() + ring[:, 1].max()) / 2.0
-        assert abs(cx - 5.0e5) < 1.0e3 and abs(cy + 5.0e5) < 1.0e3, (cx, cy)
+        assert abs(cx - 5.0e5) < 1.0e3, cx
+        assert abs(cy + 5.0e5) < 1.0e3, cy
         m.close()
 
     def test_globe_refused(self):
@@ -96,5 +97,6 @@ class TestSetBoundary:
         cx, cy = ring[:, 0].mean(), ring[:, 1].mean()
         # The centre is the frame midpoint; matplotlib's equal-aspect nudges the limits slightly, so it is
         # near — not exactly at — the symmetric origin. Tolerance is a small fraction of the radius.
-        assert abs(cx) < 0.01 * 3.0e6 and abs(cy) < 0.01 * 3.0e6, (cx, cy)
+        assert abs(cx) < 0.01 * 3.0e6, cx
+        assert abs(cy) < 0.01 * 3.0e6, cy
         m.close()

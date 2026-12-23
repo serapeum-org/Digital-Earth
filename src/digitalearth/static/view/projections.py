@@ -267,8 +267,10 @@ def true_north_rotation(
         [lon0, lon0], [north, south], from_crs=4326, to_crs=crs
     )
     dx, dy = float(nx) - float(sx), float(ny) - float(sy)
-    if not (np.isfinite(dx) and np.isfinite(dy)) or (dx == 0.0 and dy == 0.0):
+    if not (np.isfinite(dx) and np.isfinite(dy)):
         return 0.0
+    # A degenerate zero-length segment needs no special case: numpy.arctan2(0.0, 0.0) is 0.0, which rounds to
+    # the same 0.0 this returns — so there is no float-equality guard to trip over (SonarCloud S1244).
     return round(float(np.degrees(np.arctan2(dx, dy))), 2) + 0.0
 
 

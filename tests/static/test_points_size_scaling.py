@@ -34,8 +34,10 @@ class TestTravelSafeSizeOpts:
         """A size_limits tuple is coerced to a list; scalars are untouched."""
         opts = {"size_limits": (4, 20), "size_scale": "sqrt", "size_legend": True}
         _travel_safe_size_opts(opts)
-        assert opts["size_limits"] == [4, 20] and isinstance(opts["size_limits"], list)
-        assert opts["size_scale"] == "sqrt" and opts["size_legend"] is True
+        assert opts["size_limits"] == [4, 20]
+        assert isinstance(opts["size_limits"], list)
+        assert opts["size_scale"] == "sqrt"
+        assert opts["size_legend"] is True
 
     def test_leaves_absent_keys(self):
         """No size options means nothing changes."""
@@ -54,9 +56,8 @@ class TestProportionalSize:
             points_path, size_column="pop", size_limits=(30, 400), size_scale="sqrt"
         )
         sizes = m.artist().get_sizes()
-        assert abs(float(min(sizes)) - 30) < 1 and abs(float(max(sizes)) - 400) < 1, (
-            sizes
-        )
+        assert abs(float(min(sizes)) - 30) < 1, sizes
+        assert abs(float(max(sizes)) - 400) < 1, sizes
         m.close()
 
     def test_size_legend_draws_a_legend(self, points_path):
@@ -79,7 +80,7 @@ class TestProportionalSize:
         m2 = Map.from_figure(FigureSpec.from_dict(data))
         m2.render()
         sizes = m2.artist().get_sizes()
-        assert abs(float(min(sizes)) - 30) < 1 and abs(float(max(sizes)) - 400) < 1, (
-            f"reloaded sizes {float(min(sizes)):.1f}..{float(max(sizes)):.1f} lost the size_limits"
-        )
+        reloaded = f"reloaded sizes {float(min(sizes)):.1f}..{float(max(sizes)):.1f} lost the size_limits"
+        assert abs(float(min(sizes)) - 30) < 1, reloaded
+        assert abs(float(max(sizes)) - 400) < 1, reloaded
         m2.close()

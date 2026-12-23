@@ -32,7 +32,8 @@ class TestLocate:
         m = Map(crs=4326)
         m.locate("Paris, France", margin=0.0)
         west, _, east, _ = m.ax.get_xlim()[0], None, m.ax.get_xlim()[1], None
-        assert abs(west - 2.22) < 0.01 and abs(east - 2.47) < 0.01, (west, east)
+        assert abs(west - 2.22) < 0.01, west
+        assert abs(east - 2.47) < 0.01, east
         m.close()
 
     def test_margin_pads_the_frame(self, no_network):
@@ -40,7 +41,8 @@ class TestLocate:
         m = Map(crs=4326)
         m.locate("Paris, France", margin=0.5)
         west, east = m.ax.get_xlim()
-        assert west < 2.22 and east > 2.47, (west, east)
+        assert west < 2.22, west
+        assert east > 2.47, east
         m.close()
 
     def test_reprojects_to_display_crs(self, no_network):
@@ -48,7 +50,8 @@ class TestLocate:
         m = Map(crs=3857)
         m.locate("Paris, France", margin=0.0)
         west, east = m.ax.get_xlim()
-        assert abs(west) > 1000.0 and abs(east) > 1000.0, (west, east)
+        assert abs(west) > 1000.0, west
+        assert abs(east) > 1000.0, east
         m.close()
 
     def test_returns_self(self, no_network):
@@ -65,8 +68,10 @@ class TestLocate:
         west, east = m.ax.get_xlim()
         south, north = m.ax.get_ylim()
         # a sane projected frame near the LCC origin: metre-scale, west<east, south<north
-        assert west < east and south < north, (west, east, south, north)
-        assert abs(west) < 5.0e6 and abs(east) < 5.0e6, (west, east)
+        assert west < east, (west, east)
+        assert south < north, (south, north)
+        assert abs(west) < 5.0e6, west
+        assert abs(east) < 5.0e6, east
         m.close()
 
     def test_basemap_true_adds_a_layer(self, no_network, monkeypatch):
