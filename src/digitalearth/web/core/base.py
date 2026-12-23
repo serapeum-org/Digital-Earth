@@ -664,7 +664,7 @@ def as_finite(value: Any, argument: str, caller: str) -> float:
 
 
 #: The kinds drawn from the cells of a raster, which a table cannot stand in for.
-_RASTER_KINDS = frozenset({"raster", "rgb", "hillshade"})
+_RASTER_KINDS = frozenset({"raster", "rgb"})
 
 #: The kinds whose builders take points only.
 _POINT_KINDS = frozenset(
@@ -951,6 +951,8 @@ class WebMapBase:
         #: How many times `set_data` has replaced a source. It names each in-memory replacement, because a figure tells
         #: two sources apart by their references alone.
         self._data_revision = 0
+        #: The layer `set_data` is drawing from new data, while it does.
+        self._replacing: str | None = None
         #: The controls the map draws, as furniture on its panel (#292).
         self._furniture: list[Furniture] = []
         #: The panel's title, as `set_title()` set it.
@@ -1497,6 +1499,7 @@ class WebMapBase:
             must_draw: A layer the change is for, which may not be skipped.
 
         Raises:
+            LayerSkippedError: when `must_draw` was skipped, because nothing of its data can be placed.
             KeyError: when a layer names a kind this tier does not draw.
             ValueError: when a layer's description does not carry what its drawer needs.
             OffLimbError: when the map is `strict` and a layer cannot be placed.
@@ -2440,7 +2443,8 @@ class WebMapBase:
 
         The colour and size scales stay those of the first data, so two results can be compared on one key. A code that
         a categorical raster did not have is drawn in the colour of missing data. A composite has no key, and is
-        stretched to the new raster unless it was given `limits`.
+        stretched to the new raster unless it was given `limits`. The cells of `hexbin` and `gridbin` have none either,
+        and deck.gl colours them over the range of the new data.
 
         The view widens to take in the new data beside the old, unless `set_bounds` or the map's `center` or `zoom` has
         fixed it. Cells drawn from their ids do not widen it. A path given again is read again, so a file that was
@@ -2459,12 +2463,12 @@ class WebMapBase:
 
         Raises:
             KeyError: if no layer has that id, naming the ids that do; or if the data lacks a column that the layer is
-                drawn from, or that a deck.gl tooltip or a popup with a formatted value shows.
+                drawn from, or that a deck.gl tooltip, or a popup or tooltip with a formatted value, shows.
             ValueError: if the layer draws from no data source (a graticule, a tile basemap, a `field` written out as
-                tiles), so there is no source to replace. Also if a raster is too large to write into the page, or
-                holds no value to draw.
-            TypeError: if the data is a raster and the layer draws features, or the other way round, or if a layer of
-                points is given other shapes.
+                tiles), so there is no source to replace. Also if a raster is too large to write into the page or
+                holds no value to draw, or if a column that has to hold numbers does not.
+            TypeError: if the data is a raster and the layer draws features, or the other way round, or if a heat map,
+                a cluster, bins or columns are given shapes other than points.
             FileNotFoundError: if a path names no file. Data that is refused leaves the layer as it was. So does a
                 raster that cannot be placed, which is warned about, or raised when the map is `strict`.
 
@@ -2526,6 +2530,7 @@ class WebMapBase:
 
         Raises:
             LayerSkippedError: when nothing of the data can be placed. What was drawn is still drawn.
+            ValueError: when a raster is too large to write into the page.
         """
         source_id = str(layer.source_id)
         figure = self.figure_spec
@@ -2533,14 +2538,18 @@ class WebMapBase:
         # holds by now. So the figure it is compared with names something else.
         sources = {**figure.sources, source_id: DataRef("object:replaced")}
         self._sources[source_id] = reference
-        self._change(
-            self._figure_with(self._layer_tree),
-            before=replace_fields(figure, sources=sources),
-            must_draw=layer.id,
-        )
+        self._replacing = layer.id
+        try:
+            self._change(
+                self._figure_with(self._layer_tree),
+                before=replace_fields(figure, sources=sources),
+                must_draw=layer.id,
+            )
+        finally:
+            self._replacing = None
 
     def _require_drawable(self, layer: LayerSpec, data: Any) -> None:
-        """Refuse new data that the layer's builder would refuse.
+        """Refuse new data of the wrong kind, shape or size for the layer, or without a column it reads.
 
         A drawer does not ask what its builder has settled, so data like this was drawn wrongly, or failed with an error
         that names neither the layer nor what is the matter.
@@ -2550,13 +2559,14 @@ class WebMapBase:
             data: The new data, or a path or URL to it, which is opened here to be looked at.
 
         Raises:
-            KeyError: when a table lacks a column the layer is drawn from, or shows in a popup or tooltip.
-            TypeError: when the data is a table and the layer draws a raster, or when a layer of points is given other
-                shapes.
-            ValueError: when a raster is too large to write into the page.
+            KeyError: when a table lacks a column the layer is drawn from, or one its recorded popup or tooltip shows.
+            TypeError: when the data is a table and the layer draws a raster, or when a layer of a kind in
+                `_POINT_KINDS` is given other shapes.
+            ValueError: when a column that drives a size, a width, a colour ramp or a weight does not hold numbers.
+            FileNotFoundError: when a path names no file.
         """
         from digitalearth.web.builders.bigdata import BigDataMixin
-        from digitalearth.web.builders.raster import _refuse_large_raster
+        from digitalearth.web.render.paint import require_numbers
 
         call = "WebMap.set_data()"
         # A reference is opened. Any other object is used as it is: registered here, nothing would let go of it.
@@ -2572,17 +2582,18 @@ class WebMapBase:
                 raise TypeError(
                     f"{call}: layer {layer.id!r} draws a raster; got {type(held).__name__}"
                 )
-            _refuse_large_raster(call, held)
         elif columns is not None:
             self._require_read_columns(layer, columns)
             if layer.kind in _POINT_KINDS and hasattr(held, "geometry"):
-                BigDataMixin._require_points(held, f"{call}: a {layer.kind!r} layer")
+                BigDataMixin._require_points(held, "WebMap.set_data")
+            require_numbers(layer, held, caller=call)
 
     def _require_read_columns(self, layer: LayerSpec, columns: list[str]) -> None:
-        """Refuse a table without a column the layer is drawn from, or shows in a popup or tooltip.
+        """Refuse a table without a column the layer is drawn from, or one its recorded popup or tooltip shows.
 
-        The columns are those `columns_read` names. One that the data drawn now lacks too is not asked for: a caller's
-        own expression may get a property that is only sometimes there.
+        The first are those `columns_read` names. A MapLibre popup or tooltip is recorded only when it formats a value.
+        A column that the data drawn now lacks too is not asked for: a caller's own expression may get a property that
+        is only sometimes there.
 
         Args:
             layer: The layer's description.

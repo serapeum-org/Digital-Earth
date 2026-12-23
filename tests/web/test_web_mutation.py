@@ -417,13 +417,58 @@ class TestSetData:
         assert (second[:3] == first[[0, 2, 3]]).all()
         assert tuple(second[3]) == to_rgba(MISSING_COLOR)
 
-    def test_a_raster_too_large_for_the_page_is_refused(self, monkeypatch):
+    @pytest.mark.parametrize("build", ["field", "rgb_composite"])
+    @pytest.mark.parametrize("given", [lambda dataset: dataset, get_source])
+    def test_a_raster_too_large_for_the_page_is_refused(
+        self, monkeypatch, given, build
+    ):
         """As the builder refuses it, before its pixels are written into the page."""
-        web_map = WebMap().field(_raster(3), name="r")
+        if build == "field":
+            web_map = WebMap().field(_raster(3), name="r")
+            larger = given(_raster(9))
+        else:
+            web_map = WebMap().rgb_composite(_raster(3), bands=(1, 1, 1), name="r")
+            larger = _raster(9)
         monkeypatch.setattr(raster, "_LARGE_RASTER_PIXELS", 3)
-        larger = _raster(9)
-        with pytest.raises(ValueError, match="too large to inline"):
+        with pytest.raises(ValueError, match=r"set_data\(\).*too large to inline"):
             web_map.set_data("r", larger)
+
+    def test_a_raster_is_measured_as_it_is_drawn(self, monkeypatch):
+        """After it is reprojected, so what the builder takes is taken here."""
+        there = _raster(3, corner_at=5e5, epsg=32631)
+        cells = WebMap()._to_display_raster(there)
+        monkeypatch.setattr(raster, "_LARGE_RASTER_PIXELS", cells.rows * cells.columns)
+        web_map = WebMap().field(there, name="r")
+        assert web_map.set_data("r", there) is web_map
+        monkeypatch.setattr(
+            raster, "_LARGE_RASTER_PIXELS", cells.rows * cells.columns - 1
+        )
+        with pytest.raises(ValueError, match="too large to inline"):
+            web_map.set_data("r", there)
+
+    @pytest.mark.parametrize(
+        ("build", "values"),
+        [("size", ["1", "2"]), ("size", [True, False])]
+        + [
+            (build, ["x", "y"])
+            for build in ("size", "colour", "weight", "cluster total")
+        ],
+    )
+    def test_values_that_are_no_numbers_are_refused(self, points, build, values):
+        """By the rule of the builder: the browser would draw every one of them alike."""
+        web_map = READS_V[build](WebMap(), points.assign(v=[1.0, 2.0]))
+        (layer_id,) = web_map.layer_ids
+        table = points.assign(v=values)
+        with pytest.raises(ValueError, match="'v'"):
+            web_map.set_data(layer_id, table)
+
+    @pytest.mark.parametrize("build", ["size", "colour", "weight"])
+    def test_an_empty_table_is_drawn_empty(self, points, build):
+        """No result is a result: there are no values to be anything else."""
+        table = points.assign(v=[1.0, 2.0])
+        web_map = READS_V[build](WebMap(), table)
+        (layer_id,) = web_map.layer_ids
+        assert _drawn(web_map.set_data(layer_id, table.iloc[:0])) == []
 
     def test_an_object_without_columns_is_registered_once(self, points):
         """Under the map's own name, which closing the map lets go."""
@@ -433,7 +478,9 @@ class TestSetData:
         web_map.close()
         assert set(registry._OBJECTS) <= registered
 
-    @pytest.mark.parametrize("build", ["heatmap", "cluster", "hexbin", "columns"])
+    @pytest.mark.parametrize(
+        "build", ["heatmap", "cluster", "hexbin", "gridbin", "columns"]
+    )
     def test_a_layer_of_points_refuses_other_shapes(self, points, build):
         """As its builder does: it would draw nothing, or fail on a shape without an x."""
         table = points.assign(v=[1.0, 2.0])
@@ -441,7 +488,7 @@ class TestSetData:
         web_map = getattr(WebMap(), build)(table, *height)
         (layer_id,) = web_map.layer_ids
         areas = table.set_geometry(table.to_crs(3857).buffer(1e3).to_crs(4326))
-        with pytest.raises(TypeError, match="point"):
+        with pytest.raises(TypeError, match=r"set_data\(\) needs point geometries"):
             web_map.set_data(layer_id, areas)
 
     @pytest.mark.parametrize("form", ["path", "memory"])

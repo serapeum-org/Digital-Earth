@@ -13,7 +13,12 @@ import numpy as np
 
 from digitalearth.base.spec import Encoding, LayerSpec, Scale
 
-__all__ = ["columns_read", "numeric_encoding", "numeric_expression"]
+__all__ = [
+    "columns_read",
+    "numeric_encoding",
+    "numeric_expression",
+    "require_numbers",
+]
 
 #: The values a deck.gl builder records that name a column of its rows.
 _ROW_COLUMNS = ("column", "height", "ids", "timestamps", "weight", "z_column")
@@ -82,6 +87,43 @@ def _gotten(value: Any) -> Iterator[str]:
         return
     for part in value:
         yield from _gotten(part)
+
+
+def require_numbers(layer: LayerSpec, table: Any, *, caller: str) -> None:
+    """Refuse a table whose columns do not hold the numbers a layer is drawn from.
+
+    Args:
+        layer: The layer's description.
+        table: The new features. One without rows has no values to refuse.
+        caller: The public method, for the messages.
+
+    Raises:
+        ValueError: by the rules of the builders. A size or width column takes numbers only. A colour ramp, a heat
+            map's weight and a cluster's total also take text that reads as a number, and flags.
+    """
+    props, columns = layer.symbology.props, [str(name) for name in table.columns]
+    if not len(table):
+        return
+    ramps = [*_gotten(props.get("cluster_properties"))]
+    ramps += _gotten((props.get("paint") or {}).get("heatmap-weight"))
+    for channel, encoding in layer.symbology.encodings.items():
+        name, scale = encoding.field, encoding.scale
+        if name not in columns or scale is None or scale.is_categorical:
+            continue
+        if channel in {"size", "width"}:
+            span = encoding.output_range
+            numeric_encoding(channel, name, table[name], span, caller=caller)
+        else:
+            ramps.append(name)
+    for name in dict.fromkeys(ramps):
+        if name not in columns:
+            continue
+        try:
+            np.asarray(table[name].dropna(), dtype=float)
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"{caller}: layer {layer.id!r} needs numbers in the column {name!r}, and the new data holds others"
+            ) from None
 
 
 def numeric_encoding(

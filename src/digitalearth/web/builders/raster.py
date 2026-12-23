@@ -184,21 +184,22 @@ def _grid_pixels(data: Any) -> int | None:
     return None
 
 
-def _refuse_large_raster(caller: str, data: Any) -> None:
-    """Refuse a raster too large to write into the page, before it is drawn.
+def _refuse_large_replacement(web_map: Any, layer: LayerSpec, cells: Any) -> None:
+    """Refuse a raster too large to write into the page, when it is about to replace a layer's.
+
+    A drawer refuses nothing for its size otherwise, as :func:`_refuse_if_large` explains. `set_data` has no builder in
+    front of it, and only here is the raster known as it will be drawn.
 
     Args:
-        caller: The public method, which opens the message.
-        data: A pyramids `Dataset`, or a `Source` holding one band.
+        web_map: The map being drawn, which knows the layer it is replacing the data of.
+        layer: The layer being drawn.
+        cells: The band's cells in the display CRS.
 
     Raises:
-        ValueError: as :func:`_refuse_if_large` says. A size that cannot be read is not refused.
+        ValueError: as :func:`_refuse_if_large` says.
     """
-    pixels = _grid_pixels(data)
-    if pixels is None:
-        values = getattr(getattr(data, "z", None), "values", None)
-        pixels = getattr(values, "size", None)
-    _refuse_if_large(caller, "raster", pixels)
+    if layer.id == getattr(web_map, "_replacing", None):
+        _refuse_if_large("WebMap.set_data()", "raster", int(cells.size))
 
 
 def _refuse_if_large(caller: str, noun: str, pixels: int | None) -> None:
@@ -629,14 +630,14 @@ def _classed_png(values: Any, classes: BandClasses) -> bytes | None:
 
     The classed counterpart of :func:`_coloured_png`: each cell takes its class's colour — binned by
     :func:`~digitalearth.base.raster_classes.class_index`, the rule the other tiers bin by — rather than a
-    position along a ramp.
+    position along a ramp. Where the classes are codes, a cell with another code takes `MISSING_COLOR`.
 
     Args:
         values: A 2-D (possibly masked) array of band values, already oriented north-up.
         classes: The band's classes and their colours.
 
     Returns:
-        The PNG bytes, or ``None`` when no cell has a value to colour.
+        The PNG bytes, or `None` when no cell has a value to colour.
 
     Examples:
         - Two classes; the NaN cell is transparent:
@@ -1438,9 +1439,10 @@ def draw_field(web_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     A layer whose colour encoding records classes — graduated edges or categorical codes, written by this
     tier's :meth:`RasterMixin.field` or by another tier's — is coloured class by class (:func:`_classed_png`);
-    a continuous or absent scale is coloured along the recorded ``cmap`` between ``vmin`` and ``vmax``. When
+    a continuous or absent scale is coloured along the recorded `cmap` between `vmin` and `vmax`. A limit that
+    is `None` is the scale's own, and is measured from the cells only when there is no scale. When
     the map has no key filed for the layer yet — a layer drawn from a figure rather than built here — one is
-    filed from that colour scale (:meth:`RasterMixin._band_key`), so ``legend()`` can describe it.
+    filed from that colour scale (:meth:`RasterMixin._band_key`), so `legend()` can describe it.
 
     Args:
         web_map: The map being drawn.
@@ -1454,7 +1456,8 @@ def draw_field(web_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     Raises:
         ValueError: when the description records none of the values the image is encoded from — its
-            band, its colour map or its colour limits — naming the layer, its kind and what is missing.
+            band, its colour map or its colour limits — naming the layer, its kind and what is missing. Also when
+            the band holds no value to colour.
         OffLimbError: when the map is `strict` and the band cannot be placed, in place of the `None`.
     """
     import numpy as np
@@ -1468,6 +1471,7 @@ def draw_field(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     if source is None:
         return None
     values = source.z.values
+    _refuse_large_replacement(web_map, layer, values)
     y = np.asarray(source.y.values, dtype=float)
     if y.size > 1 and y[0] < y[-1]:
         # Ascending y → flip so PNG row 0 is the northern edge.
@@ -1573,6 +1577,7 @@ def draw_rgb_composite(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     if data is None:
         return None
     stack = get_stack(data, bands, mask=props["mask_nodata"])
+    _refuse_large_replacement(web_map, layer, stack[..., 0])
     source = web_map._to_display_source(data, band=bands[0])
     y = np.asarray(source.y.values, dtype=float)
     if y.size > 1 and y[0] < y[-1]:
