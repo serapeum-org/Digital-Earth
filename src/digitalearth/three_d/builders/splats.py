@@ -270,6 +270,23 @@ def draw_gaussian_splats(
     return cloud, actor
 
 
+def _holds_splats(renderer: Any) -> bool:
+    """Return whether anything a renderer draws is a cloud of splats.
+
+    Args:
+        renderer: The renderer.
+    """
+    parts = renderer.GetActors()
+    mappers = [
+        parts.GetItemAsObject(index).GetMapper()
+        for index in range(parts.GetNumberOfItems())
+    ]
+    return any(
+        mapper is not None and mapper.IsA("vtkPointGaussianMapper")
+        for mapper in mappers
+    )
+
+
 def _keep_sorted(renderer: Any, cloud: Any, actor: Any) -> None:
     """Put the splats in order from back to front before each picture whose view has turned.
 
@@ -285,6 +302,12 @@ def _keep_sorted(renderer: Any, cloud: Any, actor: Any) -> None:
     def _sort(_renderer: Any, _event: str) -> None:
         if not renderer.HasViewProp(actor):
             renderer.RemoveObserver(watch)
+            if not _holds_splats(renderer):
+                renderer.SetUseOIT(True)
+                smoothing = renderer.GetPass()
+                if smoothing is not None:
+                    # It keeps its last frame when there is nothing left to draw, which would show the splats still.
+                    smoothing.ReleaseGraphicsResources(renderer.GetRenderWindow())
             return
         view = np.array(renderer.GetActiveCamera().GetDirectionOfProjection())
         # Heights are drawn stretched by the scene's vertical exaggeration.

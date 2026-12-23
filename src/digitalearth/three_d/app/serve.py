@@ -150,6 +150,9 @@ class ServeMixin(_MixinBase):
         # served, and importing it eagerly would load the trame stack for every scene that only renders a frame.
         from pyvista.trame.jupyter import show_trame
 
+        if mode == "client":
+            scene: Any = self
+            scene.name_what_no_page_shows()
         view = show_trame(self.plotter, mode=mode, **kwargs)
         # A frozen `mode="html"` page has no viewer, because nothing on it reports back.
         viewer = getattr(view, "viewer", None)

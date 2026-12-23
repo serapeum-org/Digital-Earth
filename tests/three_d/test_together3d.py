@@ -114,6 +114,31 @@ class TestSpread:
         lifted.spread_layers(None)
         assert actor.GetBounds()[4] < 10
 
+    def test_the_sphere_is_where_the_layer_is_seen(self, lifted):
+        """And cuts it there, also when it is dragged."""
+        actor = lifted.clip_sphere("v", radius=2)
+        sphere = lifted.plotter.sphere_widgets[-1]
+        assert sphere.GetCenter()[2] == pytest.approx(1003.5)
+        whole = lifted.mesh_of("v").volume
+        assert actor.mapper.dataset.volume < whole - 20
+        sphere.SetCenter(4, 4, 1006)
+        sphere.InvokeEvent("EndInteractionEvent")
+        moved = lifted.plotter.actors["v-clip-sphere"]
+        assert whole - 20 < moved.mapper.dataset.volume < whole - 5
+
+    def test_so_is_the_plane(self, lifted):
+        """With the slice it makes."""
+        actor = lifted.slice_planes("v", normal="z")
+        plane = lifted.plotter.plane_widgets[-1]
+        assert plane.GetOrigin()[2] == pytest.approx(1003.5)
+        assert actor.GetBounds()[4] == pytest.approx(1003.5)
+
+    def test_two_slices_of_a_layer_both_follow(self, lifted):
+        """One call draws one."""
+        slices = [lifted.slice_planes("v", normal=axis) for axis in "xy"]
+        lifted.spread_layers(None)
+        assert [actor.GetBounds()[4] for actor in slices] == pytest.approx([1, 1])
+
     def test_a_bundle_opens_as_it_was_saved(self, scene, tmp_path):
         """With its layers apart."""
         for name, height in {"low": 0.0, "high": 10.0}.items():
@@ -176,6 +201,34 @@ class TestSplats:
         with caplog.at_level(logging.WARNING):
             scene.save(tmp_path / "page.html")
         assert "'scan'" in caplog.text
+
+    def test_so_does_every_view_the_browser_draws(
+        self, scene, tmp_path, caplog, monkeypatch
+    ):
+        """A scene file for it, and a live page, but not one the server draws."""
+        import pyvista.trame.jupyter as trame_jupyter
+
+        monkeypatch.setattr(trame_jupyter, "show_trame", lambda *_, **__: None)
+        scene.gaussian_splats([[0, 0, 0]], 1.0, name="scan")
+        views = {
+            "file": lambda: scene.save(tmp_path / "scene.vtksz"),
+            "client": lambda: scene.serve(mode="client"),
+            "server": lambda: scene.serve(mode="server"),
+        }
+        named = {}
+        for view, show in views.items():
+            caplog.clear()
+            with caplog.at_level(logging.WARNING):
+                show()
+            named[view] = "'scan'" in caplog.text
+        assert named == {"file": True, "client": True, "server": False}
+
+    def test_a_hidden_scan_is_not_missed(self, scene, tmp_path, caplog):
+        """The page would not show it anyway."""
+        scene.gaussian_splats([[0, 0, 0]], 1.0, name="scan", visible=False)
+        with caplog.at_level(logging.WARNING):
+            scene.save(tmp_path / "page.html")
+        assert "'scan'" not in caplog.text
 
 
 class TestNamesAlongAPath:
@@ -277,6 +330,8 @@ def test_heights_per_cell_do_not_follow_a_reprojection(scene):
     scene.display_crs = 3857
     with pytest.raises(ValueError, match="reproject"):
         scene.volume(steps, levels=levels)
+    with pytest.raises(ValueError, match="reproject"):
+        scene.compare_volumes(steps, steps, levels=levels)
 
 
 def test_a_list_of_three_is_a_field_and_a_tuple_its_parts(scene):

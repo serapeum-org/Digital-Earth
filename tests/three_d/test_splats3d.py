@@ -126,7 +126,20 @@ class TestLayer:
         scene.set_visible("scan", True)
         assert _seen(scene)[100, 100, 0] > 200
         scene.remove_layer("scan")
+        assert [_seen(scene).max() for _ in range(3)] == [0, 0, 0]
+
+    def test_other_layers_are_mixed_as_before_once_the_last_is_gone(self, scene):
+        """Not while another scan is still there."""
+        for name, height in {"a": 0, "b": 3}.items():
+            scene.gaussian_splats([[0, 0, height]], 1.0, colors=[RED], name=name)
+        renderer = scene.plotter.renderer
+        assert not renderer.GetUseOIT()
+        scene.remove_layer("a")
+        _seen(scene)
+        assert not renderer.GetUseOIT()
+        scene.remove_layer("b")
         assert _seen(scene).max() == 0
+        assert renderer.GetUseOIT()
 
     def test_whole_numbers_are_colours_up_to_255(self, scene):
         """And no colour is white."""

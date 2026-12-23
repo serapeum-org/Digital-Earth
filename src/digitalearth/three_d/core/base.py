@@ -2522,7 +2522,7 @@ class Scene3DBase:
         export = (
             self.plotter.export_html if component is None else component.export_html
         )
-        self._name_what_no_page_shows()
+        self.name_what_no_page_shows()
         if frames is None and update is None:
             export(destination)
             return destination
@@ -2539,13 +2539,15 @@ class Scene3DBase:
         write_animated_page(self, destination, steps, update, fps, names, export)
         return destination
 
-    def _name_what_no_page_shows(self) -> None:
+    def name_what_no_page_shows(self) -> None:
         """Log the layers a page the browser draws leaves out, because it has no way to draw them."""
         layers = [self.get_layer(name) for name in self.layer_ids]
         left = [
             layer.id
             for layer in layers
-            if layer.kind in KINDS and not KINDS[layer.kind].paged
+            if layer.kind in KINDS
+            and not KINDS[layer.kind].paged
+            and self.figure_spec.layers.is_visible(layer.id)
         ]
         if left:
             logger.warning(
