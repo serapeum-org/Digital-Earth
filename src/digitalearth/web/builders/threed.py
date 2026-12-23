@@ -56,6 +56,9 @@ _DEFAULT_TERRAIN_TILES = (
 #: What marks a string as a tile-URL template rather than a path to a DEM — MapLibre's own zoom placeholder.
 _TILE_TEMPLATE_MARK = "{z}"
 
+#: The projections the page draws. It takes any other name too, draws Mercator, and says so only in its console.
+_PROJECTIONS = ("globe", "mercator", "vertical-perspective")
+
 #: How long (milliseconds) a `tour()` keyframe eases for when the caller names no `duration` — MapLibre's own
 #: `easeTo`/`flyTo` default, so an unspecified leg moves at the library's native pace.
 _DEFAULT_TOUR_DURATION_MS = 2000.0
@@ -869,11 +872,15 @@ class ThreeDMixin(_MixinBase):
         """Draw the map in another projection, by name.
 
         Args:
-            name: `"globe"` for the sphere, `"mercator"` for the flat Web-Mercator map. MapLibre's other
-                projection names are passed through as they are.
+            name: `"globe"` for the sphere, which flattens as the viewer zooms in; `"vertical-perspective"` for a
+                sphere at every zoom; `"mercator"` for the flat Web-Mercator map. Case and surrounding spaces are
+                ignored.
 
         Returns:
             This map (chainable).
+
+        Raises:
+            ValueError: for any other name. The map is left as it was.
 
         Examples:
             - The globe is a projection, which is what the interactive tier already calls it:
@@ -891,7 +898,12 @@ class ThreeDMixin(_MixinBase):
 
                 ```
         """
-        return self._set_projection(str(name))
+        known = str(name).strip().lower()
+        if known not in _PROJECTIONS:
+            raise ValueError(
+                f"WebMap.projection() name must be one of {list(_PROJECTIONS)}; got {name!r}"
+            )
+        return self._set_projection(known)
 
     def _set_projection(self, projection: str) -> Self:
         """Switch the map's projection and record it on the view.

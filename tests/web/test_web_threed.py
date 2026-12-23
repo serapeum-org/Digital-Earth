@@ -86,6 +86,24 @@ class TestThreeDNeedEngine:
         assert len(m.layers) == 3
         assert isinstance(m.render(), MapWidget)
 
+    @pytest.mark.parametrize("name", ["mollweide", "", None])
+    def test_an_unknown_projection_is_refused_by_name(self, name):
+        """The page would draw Mercator instead, and say so only in the browser's console."""
+        m = WebMap().projection("globe")
+        with pytest.raises(ValueError, match="mercator.*vertical-perspective"):
+            m.projection(name)
+        assert m.viewport.globe is True, "a refused call must leave the map as it was"
+
+    def test_a_projection_name_is_read_whatever_its_case(self):
+        """A capital letter used to lose the globe."""
+        assert WebMap().projection(" Globe ").viewport.globe is True
+
+    def test_the_third_projection_the_page_draws_is_accepted(self):
+        """The page's name for a globe that stays one at every zoom."""
+        widget = WebMap().projection("vertical-perspective").render()
+        calls = [args for name, args in widget.to_dict()["calls"]]
+        assert [{"type": "vertical-perspective"}] in [list(c) for c in calls], calls
+
     def test_point_cloud_is_a_described_deck_layer(self, points_gdf):
         """The cloud is recorded as a layer and its deck.gl spec is built from that description.
 
