@@ -52,6 +52,7 @@ from digitalearth.base.spec import (
 from digitalearth.three_d.builders.bigdata import DEFAULT_CELL_BUDGET
 from digitalearth.three_d.capabilities import CAPABILITIES
 from digitalearth.three_d.core.layer import next_layer_id, stored_props
+from digitalearth.three_d.core.spread import settle_spread
 from digitalearth.three_d.render.animated_page import write_animated_page
 from digitalearth.three_d.render.exporters import EXPORTERS, Exporter
 from digitalearth.three_d.render.renderer import Renderer3D
@@ -994,6 +995,7 @@ class Scene3DBase:
         if self._plotter is not None:
             self._plotter.set_scale(zscale=float(factor), render=False)
         self._renderer.stretch_labels()
+        settle_spread(self, self._renderer)
         if self._plotter is not None and self._decoration.get("lights"):
             from digitalearth.three_d.decoration.look import place_lights
 

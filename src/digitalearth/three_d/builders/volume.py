@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
+from digitalearth.base.compare import compared
 from digitalearth.base.opacity import OpacityCurve
 from digitalearth.base.spec import Encoding
 from digitalearth.three_d.builders.bigdata import (
@@ -24,7 +25,12 @@ from digitalearth.three_d.builders.bigdata import (
     reduce_surface,
     reduce_volume,
 )
-from digitalearth.three_d.builders.cubes import FIELD, FieldCube, written_levels
+from digitalearth.three_d.builders.cubes import (
+    FIELD,
+    FieldCube,
+    in_scene_crs,
+    written_levels,
+)
 
 #: The blending modes :meth:`pyvista.Plotter.add_volume` accepts — how samples along a ray are combined.
 #: ``"composite"`` is front-to-back alpha compositing (the default); ``"maximum"``/``"minimum"`` are
@@ -161,6 +167,78 @@ class VolumeMixin(_MixinBase):
             ),
             **kwargs,
         )
+
+    def compare_volumes(
+        self,
+        first: Any,
+        second: Any,
+        *,
+        mode: str = "checkerboard",
+        share: float = 0.5,
+        tiles: int = 4,
+        origin: tuple[float, float, float] | None = None,
+        spacing: tuple[float, float, float] | None = None,
+        levels: Any = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Draw two volumes as one, to see where they differ: two model runs, or a model and what was measured.
+
+        Args:
+            first: The first cube, as :meth:`volume` takes it.
+            second: The second, with the same cells.
+            mode: `"checkerboard"` shows them in turns, block by block, so an edge that does not run on is a difference;
+                `"blend"` mixes them; `"difference"` draws the second less the first, in colours centred on 0.
+            share: How much of a blend is the second, from 0 to 1.
+            tiles: How many blocks a checkerboard has along each axis.
+            origin: World `(x, y, z)` of the cubes' corner, as :meth:`volume`.
+            spacing: World cell size `(dx, dy, dz)`, as :meth:`volume`.
+            levels: Where the levels are, in metres, when they are not evenly spaced, as :meth:`volume`.
+            **kwargs: Anything else :meth:`volume` takes, such as `name`, `cmap` and `opacity`.
+
+        Returns:
+            The registered volume actor.
+
+        Raises:
+            ValueError: for cubes that do not cover the same cells, another mode, a `share` outside 0 to 1, or fewer
+                than 1 tile.
+
+        Examples:
+            - What changed between two runs:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.three_d import Scene3D
+                >>> before, after = np.zeros((4, 4, 4)), np.full((4, 4, 4), 3.0)
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.compare_volumes(before, after, mode="difference", name="change")
+                >>> [float(v) for v in scene.actor_of("change").mapper.lookup_table.scalar_range]
+                [-3.0, 3.0]
+                >>> scene.close()
+
+                ```
+        """
+        cubes = [
+            FieldCube.of(
+                in_scene_crs(self, data, "compare_volumes"),
+                origin=origin,
+                spacing=spacing,
+                levels=levels,
+            )
+            for data in (first, second)
+        ]
+        values = compared(
+            cubes[0].values, cubes[1].values, mode, share=share, tiles=int(tiles)
+        )
+        here, there = ((*cube.origin, *cube.spacing) for cube in cubes)
+        if not np.allclose(here, there):
+            raise ValueError(
+                "compare_volumes() needs two cubes in the same place with the same cells; align one to the other in "
+                f"pyramids first. They have origins {cubes[0].origin} and {cubes[1].origin}, and cells of "
+                f"{cubes[0].spacing} and {cubes[1].spacing}"
+            )
+        if mode == "difference":
+            most = float(np.nanmax(np.abs(values), initial=0.0)) or 1.0
+            kwargs = {"cmap": "RdBu_r", "clim": (-most, most), **kwargs}
+        return self.volume(with_fields(cubes[0], values=values), **kwargs)
 
     def restyle_volume(
         self, layer_id: str, *, opacity: Any = None, cmap: Any = None

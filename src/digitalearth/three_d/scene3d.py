@@ -24,7 +24,8 @@ verbs from mixins — exactly mirroring the 2-D ``Map(GeoLayerBase, RasterMixin,
   optional, lazily-imported geovista).
 - :class:`~digitalearth.three_d.decoration.decoration.DecorationMixin` → :meth:`set_title` / :meth:`text` / :meth:`axes` /
   :meth:`orientation_axes` (what the scene says about itself, rather than what it draws).
-- :class:`~digitalearth.three_d.decoration.look.LookMixin` → :meth:`light` / :meth:`inset` (lamps, and a scene in a corner).
+- :class:`~digitalearth.three_d.decoration.look.LookMixin` → :meth:`light` / :meth:`inset` /
+  :meth:`spread_layers` (lamps, a scene in a corner, layers drawn apart).
 - :class:`~digitalearth.three_d.legends.legend.GuideMixin` → :meth:`colorbar` / :meth:`legend` (the colour key, as a
   guide on the layer's own encoding rather than figure decoration a tier draws and forgets).
 - :class:`~digitalearth.three_d.app.interaction.InteractionMixin` → :meth:`clip_plane` / :meth:`slice_planes` /

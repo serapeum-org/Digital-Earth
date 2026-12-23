@@ -49,7 +49,7 @@ def _georeference(data: Any) -> Any:
     return None
 
 
-def _in_scene_crs(scene: Any, data: Any, layer: str) -> Any:
+def in_scene_crs(scene: Any, data: Any, layer: str) -> Any:
     """Return `data` in the scene's CRS, giving the scene the data's CRS when it has none.
 
     A collection keeps its CRS on its first raster, which `Scene3DBase._place` does not look at, so that one case is
@@ -228,7 +228,7 @@ class FieldCube:
 
         Args:
             data: A 3-D array, or an object with 3-D `values` such as a pyramids `DatasetCollection`. Its
-                `geotransform`, or its first raster's, places it.
+                `geotransform`, or its first raster's, places it. A cube that is placed already is returned as it is.
             origin: World `(x, y, z)` of the south-west-bottom corner. `None`, whole or in part, derives it.
             spacing: World size `(dx, dy, dz)` of a cell. `None`, whole or in part, derives it. A geotransform says
                 nothing about levels, so a level is as thick as a cell is wide unless this says otherwise.
@@ -242,6 +242,8 @@ class FieldCube:
             ValueError: when the data is not 3-dimensional, when the levels do not fit it, or when `origin` or `spacing`
                 gives a height as well.
         """
+        if isinstance(data, cls):
+            return data
         reference = _georeference(data)
         values = _values(data, reference)
         corner, cell = (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)
@@ -287,7 +289,7 @@ class FieldCube:
             The placed cube.
         """
         props = layer.symbology.props
-        placed = _in_scene_crs(scene, data, layer.kind)
+        placed = in_scene_crs(scene, data, layer.kind)
         cube = cls.of(
             placed,
             origin=props.get("origin"),

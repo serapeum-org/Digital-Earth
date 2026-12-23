@@ -406,6 +406,7 @@ class MeshMixin(_MixinBase):
         # Written down without the redraw a changed layer gets, which would read the file again.
         self._figure = self._figure_with(layers=self._figure.layers.replace(placed))
         put_model(self.actor_of(layer_id), transform)
+        self.renderer.settle_lifts(self._figure)
         return self
 
     def model_animations(self, layer_id: str) -> dict[str, float]:
