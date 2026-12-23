@@ -663,6 +663,10 @@ def as_finite(value: Any, argument: str, caller: str) -> float:
     return number
 
 
+#: The kinds drawn from the cells of a raster, which a table cannot stand in for.
+_RASTER_KINDS = frozenset({"raster", "rgb", "hillshade"})
+
+
 def placed_features(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Return a vector drawer's source placed in the display CRS, ready to serve as GeoJSON.
 
@@ -1462,7 +1466,13 @@ class WebMapBase:
             },
         )
 
-    def _change(self, figure: FigureSpec, *, before: FigureSpec | None = None) -> None:
+    def _change(
+        self,
+        figure: FigureSpec,
+        *,
+        before: FigureSpec | None = None,
+        must_draw: str | None = None,
+    ) -> None:
         """Move the map to another figure: reconcile what is drawn, then install the description.
 
         The one path every layer-management method goes through, and the 3-D scene's `_change` in this tier's
@@ -1476,8 +1486,10 @@ class WebMapBase:
         Args:
             figure: The figure the map should draw. Its panel is ignored — :meth:`_figure_with` derives one
                 from the tree — so a caller may hand in a tree wrapped by either.
-            before: The figure that is drawn now. `None` reads it off the map, which is right unless the caller has
-                already changed what a source id refers to.
+            before: The figure to compare with, which decides the layers that are drawn again. `None` reads the one
+                drawn now off the map, which is right unless the caller has already changed what a source id refers to,
+                or wants a layer drawn again whose description is the same.
+            must_draw: A layer the change is for, which may not be skipped.
 
         Raises:
             KeyError: when a layer names a kind this tier does not draw.
@@ -1486,7 +1498,7 @@ class WebMapBase:
         """
         candidate = self._figure_with(figure.layers)
         drawn = self.figure_spec if before is None else before
-        self._renderer.apply(drawn, candidate)
+        self._renderer.apply(drawn, candidate, must_draw=must_draw)
         self._layer_tree = candidate.layers
         # The reference goes out of this map's figure and the object stays registered: a `figure_spec`
         # captured before the change still names it, and `close()` is where a map lets its data go — which is
@@ -2421,9 +2433,11 @@ class WebMapBase:
         itself. A table or raster in memory can be written into a page, and a figure that names one cannot be stored,
         as with the data a layer was first given.
 
-        The colour and size scales stay those of the first data, so two results can be compared on one key. The view
-        widens to take in the new data beside the old, unless `set_bounds` has fixed it. Cells drawn from their ids do
-        not widen it. A path given again is read again, so a file that was rewritten is drawn as it is now.
+        The colour and size scales stay those of the first data, so two results can be compared on one key.
+
+        The view widens to take in the new data beside the old, unless `set_bounds` or the map's `center` or `zoom` has
+        fixed it. Cells drawn from their ids do not widen it. A path given again is read again, so a file that was
+        rewritten is drawn as it is now.
 
         Display the map again to see the change: a map already on screen does not follow it. Tables that were
         replaced are held until :meth:`close`, because an earlier figure may still name them.
@@ -2439,9 +2453,9 @@ class WebMapBase:
         Raises:
             KeyError: if no layer has that id, naming the ids that do; or if the data lacks a column that the layer is
                 drawn from, or that a popup or tooltip with a formatted value shows.
-            ValueError: if the layer draws from no data source (a graticule, a tile basemap), so there is no
-                source to replace.
-            TypeError: if the data is of another kind than the layer draws, such as a raster for a point layer.
+            ValueError: if the layer draws from no data source (a graticule, a tile basemap, a `field` written out as
+                tiles), so there is no source to replace.
+            TypeError: if the data is a raster and the layer draws features, or the other way round.
             FileNotFoundError: if a path names no file. Data that is refused leaves the layer as it was. So does a
                 raster that cannot be placed, which is warned about, or raised when the map is `strict`.
 
@@ -2478,32 +2492,33 @@ class WebMapBase:
                 f"layer {layer_id!r} draws from no data source, so there is nothing to replace; set_data "
                 f"applies to a data layer such as points / polygons / field"
             )
+        from digitalearth.web.render.renderer import LayerSkippedError
+
         self._require_read_columns(layer, data)
         self._data_revision += 1
         name = f"{self._objects_ns}:{layer.source_id}:{self._data_revision}"
         held, view = self._sources[layer.source_id], self._data_bounds
         try:
-            self._draw_from(layer.source_id, DataRef.of(data, name=name))
-            declined = layer_id not in self._renderer.drawn
-        except BaseException:
+            self._draw_from(layer, DataRef.of(data, name=name))
+        except BaseException as refusal:
             self._sources[layer.source_id], self._data_bounds = held, view
             forget_object(name)
-            raise
-        if declined:
-            # The drawer has warned that nothing of the data can be placed, and skipped it. The figure would name data
-            # the page does not draw.
-            self._data_bounds = view
-            self._draw_from(layer.source_id, held)
-            forget_object(name)
+            if not isinstance(refusal, LayerSkippedError):
+                raise
+            # Nothing of the data can be placed. The drawer has warned about it, as it does for a builder.
         return self
 
-    def _draw_from(self, source_id: str, reference: DataRef) -> None:
-        """Point a source at other data, and draw the layers that read it again.
+    def _draw_from(self, layer: LayerSpec, reference: DataRef) -> None:
+        """Point a layer's source at other data, and draw it again.
 
         Args:
-            source_id: The source, which the figure names already.
+            layer: The layer, which draws from a source.
             reference: The data to read.
+
+        Raises:
+            LayerSkippedError: when nothing of the data can be placed. What was drawn is still drawn.
         """
+        source_id = str(layer.source_id)
         figure = self.figure_spec
         # A layer is drawn again when its source changed, and the same path is the same reference whatever its file
         # holds by now. So the figure it is compared with names something else.
@@ -2512,19 +2527,23 @@ class WebMapBase:
         self._change(
             self._figure_with(self._layer_tree),
             before=replace_fields(figure, sources=sources),
+            must_draw=layer.id,
         )
 
     def _require_read_columns(self, layer: LayerSpec, data: Any) -> None:
         """Refuse new data without a column the layer is drawn from, or shows in a popup or tooltip.
 
         A builder refuses such a table. Drawn from one, a layer would lose its colours, sizes or text and say nothing.
+        The columns are those `columns_read` names. One that the data drawn now lacks too is not asked for.
 
         Args:
             layer: The layer's description.
-            data: The features, or a path or URL to them. A path is read here only for a layer that reads a column.
+            data: The features, or a path or URL to them. A path is read here only for a layer that reads or shows a
+                column.
 
         Raises:
             KeyError: when a column is missing, naming the layer and the column.
+            TypeError: when the data is a table and the layer draws a raster.
         """
         from digitalearth.web.decoration.decoration import column_names
         from digitalearth.web.decoration.details import recorded_details
@@ -2539,6 +2558,10 @@ class WebMapBase:
         if labels is None or isinstance(labels, int):
             # Not a table, and a raster's `columns` is how many it has: the drawer says what the layer takes.
             return
+        if layer.kind in _RASTER_KINDS:
+            raise TypeError(
+                f"WebMap.set_data(): layer {layer.id!r} draws a raster; got {type(held).__name__}"
+            )
         columns = [str(column) for column in labels]
         missing = [name for name in wanted if name not in columns]
         if missing and layer.id in self._renderer.drawn:

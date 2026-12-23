@@ -7,12 +7,15 @@ which is what a saved page and a re-render are built from.
 Lives under ``tests/web/``, which the ``test-web`` pixi task runs in the ``web`` env.
 """
 
+import pathlib
+
 import geopandas as gpd
 import numpy as np
 import pytest
-from shapely.geometry import Point
+from shapely.geometry import LineString, Point
 
 from digitalearth.base import registry
+from digitalearth.base.crs import OffLimbError
 from digitalearth.web import DetailField, WebMap
 
 
@@ -90,6 +93,18 @@ READS_V = {
     "extrusion": lambda m, table: m.extrusion(table, height="v"),
     "deck height": lambda m, table: m.columns(table, "v"),
     "deck weight": lambda m, table: m.hexbin(table, weight="v"),
+    "cluster total": lambda m, table: m.cluster(table, color_by="v"),
+    "elevation": lambda m, table: m.point_cloud(table, z_column="v"),
+    "filter": lambda m, table: m.points(table, name="p").filter(
+        "p", [">", ["get", "v"], 0]
+    ),
+    "cell ids": lambda m, table: m.cells(
+        table.assign(v=["8928308280fffff", "89283082803ffff"]), "v"
+    ),
+    "timestamps": lambda m, table: m.trips(
+        table.assign(v=[[0, 1]] * 2).set_geometry([LineString([(4, 52), (5, 53)])] * 2),
+        timestamps="v",
+    ),
 }
 
 
@@ -244,7 +259,7 @@ class TestSetData:
         """The picture is drawn from the values, so it changes with them."""
         web_map = WebMap().field(_raster(3), name="r")
         before = _source(web_map)["url"]
-        assert _source(web_map.set_data("r", _raster(99)))["url"] != before
+        assert _source(web_map.set_data("r", _raster(0)))["url"] != before
 
     def test_a_deck_layer_draws_the_new_data(self, points, moved):
         """deck.gl takes its rows with the overlay, which is built from the same drawing."""
@@ -318,9 +333,64 @@ class TestSetData:
         """It is warned about and skipped, as a builder skips it, and the map still draws what it names."""
         web_map = WebMap().field(_raster(3), name="r")
         before, held = _source(web_map)["url"], web_map.figure_spec.sources["r"]
+        registered = set(registry._OBJECTS)
         web_map.set_data("r", _raster(99, corner_at=1e9, epsg=3857))
         assert _source(web_map)["url"] == before
         assert web_map.figure_spec.sources["r"] == held
+        assert set(registry._OBJECTS) == registered
+
+    def test_a_strict_map_raises_for_data_that_cannot_be_placed(self):
+        """The layer is kept there too."""
+        web_map = WebMap(strict=True).field(_raster(3), name="r")
+        before, held = _source(web_map)["url"], web_map.figure_spec.sources["r"]
+        far = _raster(99, corner_at=1e9, epsg=3857)
+        with pytest.raises(OffLimbError):
+            web_map.set_data("r", far)
+        assert _source(web_map)["url"] == before
+        assert web_map.figure_spec.sources["r"] == held
+
+    def test_a_hidden_layer_takes_the_data_and_stays_hidden(self, points, moved):
+        """Hidden is not the same as skipped, which would put the old data back."""
+        web_map = WebMap().points(points, name="obs").set_visible("obs", False)
+        assert _drawn(web_map.set_data("obs", moved)) == [[6.0, 53.0]]
+        ((layer, _),) = _calls(web_map, "addLayer")
+        assert layer["layout"]["visibility"] == "none"
+
+    @pytest.mark.parametrize("change", ["rewritten", "gone"])
+    def test_the_first_file_is_not_needed_to_keep_the_layer(self, tmp_path, change):
+        """What was drawn is put back, and not read again from a file that may have changed since."""
+        path = str(tmp_path / "result.tif")
+        _raster(3).io.to_file(path)
+        web_map = WebMap().field(path, name="r")
+        before = _source(web_map)["url"]
+        pathlib.Path(path).unlink()
+        far = _raster(99, corner_at=1e9, epsg=3857)
+        if change == "rewritten":
+            far.io.to_file(path)
+            far = path
+        assert web_map.set_data("r", far) is web_map
+        assert _source(web_map)["url"] == before
+        assert [layer["id"] for layer, *_ in _calls(web_map, "addLayer")] == ["r"]
+
+    def test_a_raster_is_coloured_on_the_scale_its_key_shows(self):
+        """Ten times the values were drawn in the same colours, under a key that ended at the old ones."""
+        web_map = WebMap().field(_raster(3), name="r").colorbar()
+        key = _calls(web_map, "addControl")
+        web_map.set_data("r", _raster(300))
+        assert _calls(web_map, "addControl") == key
+        fixed = WebMap().field(_raster(300), name="r", vmin=0, vmax=3)
+        assert _source(web_map)["url"] == _source(fixed)["url"]
+
+    @pytest.mark.parametrize("build", ["field", "rgb_composite"])
+    def test_a_table_for_a_raster_layer_is_refused(self, points, build):
+        """By what the layer draws, and not by a band the table happens to lack."""
+        web_map = WebMap()
+        if build == "field":
+            web_map.field(_raster(3), name="r")
+        else:
+            web_map.rgb_composite(_raster(3), bands=(1, 1, 1), name="r")
+        with pytest.raises(TypeError, match="'r' draws a raster; got GeoDataFrame"):
+            web_map.set_data("r", points)
 
     def test_refused_data_leaves_nothing_behind(self, points, moved):
         """Neither a view that takes it in, nor the table itself, which no figure can name."""

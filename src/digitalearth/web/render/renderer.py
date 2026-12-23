@@ -74,6 +74,10 @@ DECK_ROUTE = "deck"
 CALL_ROUTE = "call"
 
 
+class LayerSkippedError(Exception):
+    """A layer a change was made for was skipped, because nothing of its data can be placed."""
+
+
 @dataclass(frozen=True)
 class DrawnLayer:
     """What one drawer produced: a MapLibre source and the layer(s) reading it.
@@ -1018,7 +1022,9 @@ class Renderer:
             return None
         return figure.sources[layer.source_id].open()
 
-    def apply(self, before: FigureSpec, after: FigureSpec) -> None:
+    def apply(
+        self, before: FigureSpec, after: FigureSpec, *, must_draw: str | None = None
+    ) -> None:
         """Bring what the page is built from one figure to another, or leave it as it was.
 
         **It reaches the queue, since order 23.** The widget is built by replaying `WebMap._queued`, and only
@@ -1042,8 +1048,11 @@ class Renderer:
         Args:
             before: The figure the record currently holds.
             after: The figure it should hold.
+            must_draw: A layer the change is for. Its drawer may skip data it cannot place, with a warning; the
+                record then goes back to what it was, instead of losing the layer.
 
         Raises:
+            LayerSkippedError: when `must_draw` was skipped. The record is rolled back first, as for the others.
             KeyError: when a layer names a kind this tier does not draw. The record is rolled back first, as
                 it is for the two below.
             ValueError: when a layer's description does not carry what its drawer needs.
@@ -1064,6 +1073,8 @@ class Renderer:
         bands = self._band_counts()
         try:
             self._reconcile(before, after)
+            if must_draw is not None and must_draw not in self._drawn:
+                raise LayerSkippedError(must_draw)
             # Inside the `try`, so the queue's restore below is a live path rather than a comment about one:
             # the arrangement writes the list and the three counts in two steps, and anything that stops it
             # between them would leave a count addressing a slot the list no longer has.

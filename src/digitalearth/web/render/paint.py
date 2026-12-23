@@ -16,18 +16,19 @@ from digitalearth.base.spec import Encoding, LayerSpec, Scale
 __all__ = ["columns_read", "numeric_encoding", "numeric_expression"]
 
 #: The values a deck.gl builder records that name a column of its rows.
-_ROW_COLUMNS = ("column", "height", "ids", "timestamps", "weight")
+_ROW_COLUMNS = ("column", "height", "ids", "timestamps", "weight", "z_column")
 
 
 def columns_read(layer: LayerSpec) -> list[str]:
-    """Return the names a layer's drawing looks up in each feature.
+    """Return the names a layer's drawing looks up in its data.
 
     Args:
         layer: The layer's description.
 
     Returns:
-        Each name once: the columns that drive an encoding, those a MapLibre expression gets, and those a deck.gl
-        layer's rows are built from. An expression may also get a property that is only sometimes there.
+        Each name once: those that drive an encoding, those a paint, layout, cluster or filter expression gets, and
+        those the rows of a deck.gl layer are built from. An expression may also get a property that is only sometimes
+        there. A `field` names its band, and a `cluster` coloured by a column the total as well as the column.
 
     Examples:
         - A label names its column in the text expression, and nowhere else:
@@ -46,7 +47,12 @@ def columns_read(layer: LayerSpec) -> list[str]:
     props = layer.symbology.props
     named = [encoding.field for encoding in layer.symbology.encodings.values()]
     named += [props.get(key) for key in _ROW_COLUMNS]
-    expressions = (props.get("paint"), props.get("layout"))
+    expressions = (
+        props.get("paint"),
+        props.get("layout"),
+        props.get("cluster_properties"),
+        layer.filter,
+    )
     return list(
         dict.fromkeys(
             name for name in (*named, *_gotten(expressions)) if isinstance(name, str)
