@@ -167,7 +167,7 @@ class TestLandCover:
     def test_a_stored_figure_keeps_the_names(self, cover, tmp_path):
         """They are part of the layer's description."""
         path = tmp_path / "lc.tif"
-        cover.to_file(str(path))
+        cover.io.to_file(str(path))
         m = WebMap().field(str(path), scheme="worldcover", name="lc")
         again = WebMap.from_figure(
             type(m.figure_spec).from_dict(m.figure_spec.to_dict())
