@@ -12,6 +12,7 @@ import pytest
 
 pv = pytest.importorskip("pyvista")
 
+from digitalearth.base.crs import OffLimbError
 from digitalearth.base.sources import get_source
 from digitalearth.three_d import Scene3D
 
@@ -104,3 +105,69 @@ class TestBandedTerrain:
         dem = _dem()
         with pytest.raises(ValueError, match="bands"):
             scene.terrain(dem, bands=0)
+
+
+class TestBandsOfAFlatRaster:
+    """A raster of one elevation is one band. It used to raise a `ValueError` about an empty array."""
+
+    @pytest.mark.parametrize("bands", [1, 4])
+    @pytest.mark.parametrize("noise", [0.0, 1e-15])
+    def test_it_is_drawn_whole(self, scene, bands, noise):
+        """Also when the elevations differ by no more than rounding, which left holes."""
+        values = np.full((5, 5), 2.0)
+        values[2:] += noise
+        scene.terrain(get_source(values), bands=bands)
+        banded = scene.layers[0][0]
+        assert banded.area == pytest.approx(16)
+        assert set(banded.cell_data["Scalars"]) == {2.0}
+
+    def test_its_missing_cells_stay_out(self, scene):
+        """The four squares round the gap."""
+        values = np.zeros((5, 5))
+        values[2, 2] = np.nan
+        scene.terrain(get_source(values), bands=4)
+        assert scene.layers[0][0].area == pytest.approx(12)
+
+
+class TestBandsAroundMissingCells:
+    """A missing cell is left out of the bands. It used to end the Python process (#829)."""
+
+    @pytest.mark.parametrize(
+        "rows, cols, cells_left",
+        [
+            pytest.param(slice(3, 4), slice(3, 4), 45, id="one"),
+            pytest.param(slice(0, 1), slice(3, 4), 47, id="at the edge"),
+            pytest.param(slice(2, 5), slice(2, 5), 33, id="a block"),
+        ],
+    )
+    def test_the_hole_is_the_one_drawn_without_bands(
+        self, scene, rows, cols, cells_left
+    ):
+        """The 49 squares of the grid, less those that touch a missing cell, each one unit wide."""
+        values = np.add.outer(np.arange(8.0), np.arange(8.0))
+        values[rows, cols] = np.nan
+        scene.terrain(get_source(values), bands=4)
+        banded = scene.layers[0][0]
+        flat = banded.project_points_to_plane(normal=(0, 0, 1))
+        assert flat.area == pytest.approx(cells_left)
+        assert np.isfinite(banded["elevation"]).all()
+        assert len(np.unique(banded.cell_data["Scalars"])) == 4
+
+    def test_a_raster_file_with_gaps(self, scene):
+        """The raster of the report."""
+        scene.terrain("examples/data/acc4000.tif", bands=6)
+        banded = scene.layers[0][0]
+        assert banded.n_cells > 0
+        assert np.isfinite(banded["elevation"]).all()
+
+    def test_no_square_left_is_reported(self):
+        """The middle of three by three touches all four."""
+        values = np.ones((3, 3))
+        values[1, 1] = np.nan
+        source = get_source(values)
+        with Scene3D(off_screen=True) as scene:
+            scene.terrain(source, bands=2)
+            assert scene.layers == []
+        with Scene3D(off_screen=True, strict=True) as scene:
+            with pytest.raises(OffLimbError, match="terrain"):
+                scene.terrain(source, bands=2)

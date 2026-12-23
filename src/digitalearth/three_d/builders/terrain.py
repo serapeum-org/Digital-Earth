@@ -74,6 +74,29 @@ def _terrain_mesh(
     return grid
 
 
+def _in_bands(surface: "pv.PolyData", scalar_name: str, bands: int) -> "pv.PolyData":
+    """Cut a surface into bands of equal height.
+
+    Args:
+        surface: The surface, without missing values: VTK's filter ends the Python process on a NaN.
+        scalar_name: The point array to cut by.
+        bands: How many bands.
+
+    Returns:
+        The surface with the lower edge of each cell's band in the cell array `Scalars`. A flat surface is one band.
+    """
+    # In the precision of the bands. Of values that are the same in it, the filter draws nothing, or only a part.
+    values = np.asarray(surface[scalar_name], dtype="float32")
+    if values.min() == values.max():
+        surface.cell_data["Scalars"] = np.full(surface.n_cells, values[0])
+        return surface
+    # `contour_banded` counts contour *lines*, which bound one fewer band than there are lines, so `bands` filled
+    # bands need `bands + 1` contours. This also keeps `bands=1` valid: it asks for two contours and one band, where
+    # `n_contours=1` would yield zero bands and crash PyVista with a cryptic reduction error.
+    banded, _edges = surface.contour_banded(bands + 1, scalars=scalar_name)
+    return banded
+
+
 def _as_texture(image: Any) -> "pv.Texture":
     """Turn an image into a :class:`pyvista.Texture` to drape on the relief (#202).
 
@@ -237,11 +260,12 @@ class TerrainMixin(_MixinBase):
                 four — falling back to ``"terrain"`` only when the lookup yields nothing.
             scalars: Scalar array to colour by (default the elevation); ``None`` for a flat colour. Ignored
                 when ``texture`` is given — a draped image colours the surface instead of a scalar ramp.
-            bands: Cut the surface into this many filled elevation bands with ``PolyData.contour_banded`` — the
+            bands: Cut the surface into this many filled elevation bands with `PolyData.contour_banded` — the
                 3-D filled-contour relief, so the DEM reads as discrete stepped bands rather than a continuous
-                ramp. ``None`` (default) draws the smooth ramp. Must be a positive count, and cannot be combined
-                with ``texture`` (a draped image colours the surface instead of the band scalar); both are
-                refused with a ``ValueError`` naming ``bands``.
+                ramp. A missing cell leaves the same hole as in the ramp, and a flat raster is one band. `None`
+                (default) draws the smooth ramp. Must be a positive count, and cannot be combined with `texture`
+                (a draped image colours the surface instead of the band scalar); both are refused with a
+                `ValueError` naming `bands`.
             base: Close the terrain down to this height, in metres, so it reads as a solid block of ground from the side
                 rather than a sheet. It must be below all of the terrain. A missing cell is a shaft through the block.
             base_color: The colour of the block's sides and bottom. They are as see-through as the terrain, so an
@@ -261,14 +285,15 @@ class TerrainMixin(_MixinBase):
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh` (``opacity``, ``show_edges``, ``pbr`` …).
 
         Returns:
-            The registered :class:`pyvista.Actor` for the terrain surface, or ``None`` when the raster held
-            no elevation to build a surface from (see ``strict`` on
+            The registered :class:`pyvista.Actor` for the terrain surface, or `None` when the raster held
+            no elevation to build a surface from, or no cell to cut into `bands` (see `strict` on
             :class:`~digitalearth.three_d.core.base.Scene3DBase`).
 
         Raises:
-            OffLimbError: only when the scene was built with ``strict=True`` and the raster is empty or
-                entirely nodata; by default that layer is skipped with a warning instead, so one blank tile
-                does not cost a composed scene its other layers.
+            OffLimbError: only when the scene was built with `strict=True` and the raster is empty or
+                entirely nodata, or `bands` is given and every cell touches a missing one; by default that layer
+                is skipped with a warning instead, so one blank tile does not cost a composed scene its other
+                layers.
             ValueError: if `data` is a `Source` in a CRS other than the scene's — extracted coordinates cannot be
                 reprojected; or if ``big_data_threshold`` is negative or not a whole number of cells.
 
@@ -630,8 +655,8 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
             `scalars` and whatever else was passed to PyVista.
 
     Returns:
-        The `(mesh, actor)` pair, or `None` when the raster held no finite elevation and the scene is not
-        `strict`.
+        The `(mesh, actor)` pair, or `None` when the raster held no finite elevation, or bands were asked for and
+        every cell touches a missing one, and the scene is not `strict`.
 
     Raises:
         OffLimbError: when the raster holds nothing to draw and the scene is `strict`.
@@ -675,16 +700,16 @@ def draw_terrain(scene: Any, data: Any, layer: LayerSpec) -> Any:
     if bands is not None:
         # Filled banded contours (PV6): cut the surface into `bands` elevation bands with
         # `contour_banded`, a PolyData filter — so the StructuredGrid is first turned into a PolyData
-        # (keeping its ELEVATION point scalar). `algorithm="dataset_surface"` pins the extractor so the
-        # default-change deprecation does not fire. The banded body carries a per-cell band index ("Scalars"),
+        # (keeping its ELEVATION point scalar). The banded body carries a per-cell band index ("Scalars"),
         # which is what colours the stepped fill; the original scalar is replaced by it.
         scalar_name = props.pop("scalars", None) or ELEVATION
-        # `contour_banded` counts contour *lines*, which bound one fewer band than there are lines, so `bands`
-        # filled bands need `bands + 1` contours. This also keeps `bands=1` valid: it asks for two contours and
-        # one band, where `n_contours=1` would yield zero bands and crash PyVista with a cryptic reduction error.
-        banded, _edges = mesh.extract_surface(
-            algorithm="dataset_surface"
-        ).contour_banded(bands + 1, scalars=scalar_name)
+        # The missing cells are only hidden in the mesh, and `contour_banded` ends the process on their NaN. The
+        # extractor is named so that the deprecation of its default does not fire.
+        known = without_gaps(mesh).extract_surface(algorithm="dataset_surface")
+        if known.n_cells == 0:
+            scene._skip_empty("terrain", "every cell touches a missing elevation")
+            return None
+        banded = _in_bands(known, scalar_name, bands)
         return banded, scene.plotter.add_mesh(
             banded,
             scalars="Scalars",

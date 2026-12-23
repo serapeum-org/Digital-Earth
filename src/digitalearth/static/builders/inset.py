@@ -25,7 +25,7 @@ from numbers import Real
 from typing import TYPE_CHECKING, Any, Optional, Self
 
 import numpy as np
-from matplotlib.patches import Polygon
+from matplotlib.patches import ConnectionPatch, Polygon
 from pyramids.base.crs import reproject_coordinates
 
 from digitalearth.base.crs import is_geographic
@@ -789,6 +789,7 @@ class InsetMixin(_MixinBase):
         size: Any = _DEFAULT_SIZE,
         extent: Sequence[float] | None = None,
         reference: Sequence[str] = _DEFAULT_REFERENCE,
+        connectors: bool = False,
     ) -> Self:
         """Add a locator map: a small inset showing where this map's extent sits on a wider area.
 
@@ -862,6 +863,10 @@ class InsetMixin(_MixinBase):
             reference: The Natural-Earth layers drawn into the locator, in order. Default
                 `("land", "coastlines")`; `()` draws none, for a caller supplying their own geography
                 on the locator afterwards.
+            connectors: Draw detail-indicator lines between the extent box on the locator and this map's
+                frame (PAR-F2), the way matplotlib-map-utils / EOmaps mark an inset. `False` (default)
+                draws none. Drawn only when the locator can place the box; the lines are read back from
+                :attr:`inset_connectors`.
 
         Returns:
             This map, so the call chains like every other builder on the tier. The locator it built is
@@ -1043,13 +1048,62 @@ class InsetMixin(_MixinBase):
             locator.set_bounds(checked_extent)
         # The seam guard runs only for a recentred locator: there a wrapping box means the marked map was
         # framed with an inverted axis, while a plain locator's antimeridian-spanning box is legitimate (L1).
-        locator._mark(box, guard_seam=recentred)
+        box_patch = locator._mark(box, guard_seam=recentred)
         # The frame goes on here rather than at render time: nothing else renders the locator, and the
         # geography and the box have to be on the axes before they can be clipped to the limb. `render`
         # answers a flat locator with nothing, so this is the globe case only.
         locator.render()
         self._locator = locator
+        self._inset_connectors = (
+            self._draw_inset_connectors(locator, box_patch) if connectors else []
+        )
         return self
+
+    def _draw_inset_connectors(
+        self, locator: "InsetMixin", box_patch: Polygon | None
+    ) -> list[ConnectionPatch]:
+        """Draw detail-indicator lines from the locator's extent box to this map's frame (PAR-F2).
+
+        The matplotlib-map-utils / EOmaps *detail indicator*: two lines link the small extent box on the
+        overview to this map's own frame, so the eye connects "this box" to "that whole map". Each line is a
+        :class:`~matplotlib.patches.ConnectionPatch` from a corner of the box (in the locator's data
+        coordinates) to the matching corner of this map's axes (in axes fractions), drawn on this map's axes
+        so it spans both. Nothing is drawn when the locator could not place the box (``box_patch is None``),
+        since there is then no box to point at.
+
+        Args:
+            locator: The locator map built by :meth:`inset`.
+            box_patch: The extent-box polygon :meth:`_mark` drew on the locator, or ``None``.
+
+        Returns:
+            The connector patches added (empty when the box was absent).
+        """
+        if box_patch is None:
+            return []
+        ring = box_patch.get_xy()
+        xmin, ymin = float(ring[:, 0].min()), float(ring[:, 1].min())
+        xmax, ymax = float(ring[:, 0].max()), float(ring[:, 1].max())
+        style: dict[str, Any] = {"color": "0.4", "linewidth": 0.6, "zorder": 4.0}
+        connectors: list[ConnectionPatch] = []
+        for (bx, by), (fx, fy) in (
+            ((xmin, ymin), (0.0, 0.0)),
+            ((xmax, ymax), (1.0, 1.0)),
+        ):
+            patch = ConnectionPatch(
+                xyA=(bx, by),
+                coordsA=locator.ax.transData,
+                xyB=(fx, fy),
+                coordsB=self.ax.transAxes,
+                **style,
+            )
+            self.ax.add_artist(patch)
+            connectors.append(patch)
+        return connectors
+
+    @property
+    def inset_connectors(self) -> list[ConnectionPatch]:
+        """The detail-indicator lines drawn by the last ``inset(connectors=True)``, else an empty list."""
+        return list(getattr(self, "_inset_connectors", []))
 
     def _checked_extent(
         self, extent: Sequence[float], crs: Any

@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from pyramids.dataset import Dataset, GeoReference
 
+from digitalearth.base.sources import get_source
 from digitalearth.three_d import Scene3D
 
 pv = pytest.importorskip("pyvista")
@@ -45,6 +46,38 @@ class TestSolidTerrain:
         assert sides.bounds[4] == -50
         assert sides.bounds[5] == pytest.approx(290)
         assert scene.mesh_of("t").bounds[4:] == pytest.approx((100, 290))
+
+    @pytest.mark.parametrize(
+        "low, high, gap",
+        [
+            pytest.param(100, 290, True, id="missing cells"),
+            pytest.param(100, 100, False, id="flat"),
+        ],
+    )
+    def test_the_block_is_the_same_under_bands(self, low, high, gap):
+        """The bands are cut from the relief that the block was closed under."""
+        blocks, reliefs = [], []
+        for bands in (None, 4):
+            with Scene3D(off_screen=True) as scene:
+                rows = np.tile(np.linspace(low, high, 20), (20, 1))
+                if gap:
+                    rows[8:12, 8:12] = np.nan
+                scene.terrain(get_source(rows), base=0, bands=bands, name="t")
+                blocks.append(_block(scene).mapper.dataset.copy())
+                flat = _solid(scene.mesh_of("t")).project_points_to_plane(
+                    normal=(0, 0, 1)
+                )
+                reliefs.append(flat.area)
+        assert blocks[0] == blocks[1]
+        assert reliefs[0] == pytest.approx(reliefs[1])
+
+    def test_no_block_is_left_when_there_is_nothing_to_cut_into_bands(self, scene):
+        """The middle of three by three touches all four squares, so the layer is skipped."""
+        rows = np.ones((3, 3))
+        rows[1, 1] = np.nan
+        scene.terrain(get_source(rows), base=0, bands=2)
+        assert scene.layers == []
+        assert not [a for a in scene.plotter.actors.values() if isinstance(a, pv.Actor)]
 
     def test_a_hole_has_walls(self, scene):
         """It goes all the way through."""
