@@ -792,10 +792,10 @@ def get_wms_service(name: str) -> dict[str, str]:
         - An unknown name says what is available:
             ```python
             >>> from digitalearth.base.basemaps import get_wms_service
-            >>> get_wms_service("NASA.Nope")
+            >>> get_wms_service("NASA.Nope")  # doctest: +ELLIPSIS
             Traceback (most recent call last):
                 ...
-            ValueError: unknown WMS service 'NASA.Nope'; available: ESA.WorldCover, GEBCO, NASA.GIBS.BlueMarble, S2Cloudless
+            ValueError: unknown WMS service 'NASA.Nope'; available: ESA.WorldCover, ...
 
             ```
     """

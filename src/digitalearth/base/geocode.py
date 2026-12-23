@@ -13,7 +13,7 @@ Nominatim (OpenStreetMap), whose usage policy asks for a real user-agent and rat
 
 from typing import Any
 
-__all__ = ["geocode_bbox"]
+__all__ = ["DEFAULT_USER_AGENT", "geocode_bbox"]
 
 #: The user-agent sent to the geocoding service when the caller names none. Nominatim's policy requires a
 #: non-generic identifier; a caller doing more than occasional lookups should pass their own.

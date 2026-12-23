@@ -74,7 +74,7 @@ from digitalearth.base.basemaps import (
     is_wms_service,
 )
 from digitalearth.base.domains import resolve_domain
-from digitalearth.base.geocode import geocode_bbox
+from digitalearth.base.geocode import DEFAULT_USER_AGENT, geocode_bbox
 from digitalearth.base.registry import furniture_info
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
 from digitalearth.base.spec._serial import crs_to_json
@@ -3944,7 +3944,7 @@ class DecorationMixin(_MixinBase):
         *,
         margin: float = 0.05,
         basemap: Any = None,
-        user_agent: str = "digitalearth-geocoder",
+        user_agent: str = DEFAULT_USER_AGENT,
         **basemap_kwargs: Any,
     ) -> Self:
         """Frame the map on a named place (and optionally tile it) by geocoding the name (PAR-H1).
