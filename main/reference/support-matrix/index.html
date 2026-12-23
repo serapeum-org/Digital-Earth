@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -2482,6 +2482,34 @@
     
   
     Cartographic furniture &amp; styling (3-D)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/threed/22_layers_on_terrain_and_globe/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Layers on a terrain and a globe
   
 
     
@@ -5254,6 +5282,13 @@ only what their extra adds:</p>
 <td>✓</td>
 </tr>
 <tr>
+<td><code>blocks</code></td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>✓</td>
+</tr>
+<tr>
 <td><code>borders</code></td>
 <td>✓</td>
 <td>—</td>
@@ -5289,14 +5324,28 @@ only what their extra adds:</p>
 <td>✓</td>
 </tr>
 <tr>
+<td><code>columns</code></td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>✓</td>
+</tr>
+<tr>
 <td><code>contours</code></td>
 <td>✓</td>
 <td>✓</td>
 <td>✓</td>
-<td>—</td>
+<td>✓</td>
 </tr>
 <tr>
 <td><code>cross_section</code></td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>✓</td>
+</tr>
+<tr>
+<td><code>curtain</code></td>
 <td>—</td>
 <td>—</td>
 <td>—</td>
@@ -5406,6 +5455,13 @@ only what their extra adds:</p>
 <td>—</td>
 <td>✓</td>
 <td>—</td>
+</tr>
+<tr>
+<td><code>flow_texture</code></td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>✓</td>
 </tr>
 <tr>
 <td><code>geodesic_line</code></td>
@@ -5611,6 +5667,13 @@ only what their extra adds:</p>
 <td>—</td>
 </tr>
 <tr>
+<td><code>slices</code></td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>✓</td>
+</tr>
+<tr>
 <td><code>states</code></td>
 <td>—</td>
 <td>—</td>
@@ -5622,6 +5685,13 @@ only what their extra adds:</p>
 <td>✓</td>
 <td>—</td>
 <td>✓</td>
+<td>✓</td>
+</tr>
+<tr>
+<td><code>tensors</code></td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
 <td>✓</td>
 </tr>
 <tr>
@@ -5644,6 +5714,20 @@ only what their extra adds:</p>
 <td>—</td>
 <td>✓</td>
 <td>—</td>
+</tr>
+<tr>
+<td><code>trajectories</code></td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>✓</td>
+</tr>
+<tr>
+<td><code>trips</code></td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>✓</td>
 </tr>
 <tr>
 <td><code>unstructured</code></td>
@@ -6135,7 +6219,6 @@ omissions with no positive counterpart on any backend, so they appear only in th
 <ul>
 <li><strong><code>fullscreen</code></strong> — the render window is resized by the window manager, not by a control in the scene</li>
 <li><strong><code>layer_switcher</code></strong> — layers are switched by id through the scene's own API rather than from a panel</li>
-<li><strong><code>measure</code></strong> — PyVista's own measurement widget is the tier's answer, and is not part of a figure</li>
 <li><strong><code>navigation</code></strong> — the render window pans, zooms and rotates with the mouse rather than with buttons</li>
 <li><strong><code>raster_renderer</code></strong> — a raster becomes a surface, a volume or a globe here — which one is the builder that
   was called, not a rendering choice on top of one</li>
