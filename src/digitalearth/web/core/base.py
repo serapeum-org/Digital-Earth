@@ -2423,7 +2423,8 @@ class WebMapBase:
         in-memory source, cannot be written to a page). The layer is then drawn from it.
 
         The colour and size scales stay those of the first data, so two results can be compared on one key. The view
-        widens to take in the new data beside the old, unless `set_bounds` has fixed it. A map already on screen is displayed again to show the change.
+        widens to take in the new data beside the old, unless `set_bounds` has fixed it. A map already on screen is
+        displayed again to show the change.
 
         Args:
             layer_id: The layer whose data to replace.
