@@ -196,6 +196,24 @@ class TestPointsShadeDraw:
         assert m.artist().get_cmap().name == "viridis", m.artist().get_cmap().name
         m.close()
 
+    def test_missing_extra_surfaces_end_to_end(self, points_path):
+        """points(shade=True) surfaces the actionable [datashade] ImportError when datashader is absent.
+
+        Exercises the headline path end-to-end (builder -> drawer -> shade_points -> _require_datashader),
+        not just the guard in isolation (review R2-M2). Unmocked, so it needs datashader absent — the
+        coverage/dev envs it runs in; skipped where the extra is installed.
+        """
+        import importlib.util
+
+        if importlib.util.find_spec("datashader") is not None:
+            pytest.skip(
+                "datashader is installed; the missing-extra path cannot be exercised here"
+            )
+        m = Map(crs=4326)
+        with pytest.raises(ImportError, match="digitalearth\\[datashade\\]"):
+            m.points(points_path, shade=True)
+        m.close()
+
     def test_non_numeric_column_is_refused_by_name(self, points_path, fake_shade):
         """A value reduction over a string column is refused by name, not left to crash in the aggregator.
 
