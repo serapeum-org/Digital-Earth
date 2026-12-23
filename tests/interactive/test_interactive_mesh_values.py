@@ -221,6 +221,20 @@ class TestTheDescription:
         again = m._renderer.draw_layer(m.figure_spec, layer.id).element
         assert _values(again, "value") == [7.0, 7.0, 8.0]
 
+    @pytest.mark.parametrize(
+        "values", [np.array([np.nan, 8.0]), np.ma.masked_equal([-9999.0, 8.0], -9999.0)]
+    )
+    def test_a_missing_value_is_written_as_missing(self, ugrid_mesh, values):
+        """Not as the number behind the mask, nor as a NaN, which JSON has no word for."""
+        m = InteractiveMap().trimesh(
+            ugrid_mesh("face", epsg=3857), values=values, location="face"
+        )
+        (layer,) = m.figure_spec.layers
+        assert layer.to_dict()["symbology"]["props"]["values"] == [None, 8.0]
+        m._layer_held.clear()
+        again = m._renderer.draw_layer(m.figure_spec, layer.id).element
+        assert np.isnan(_values(again, "value")).tolist() == [True, True, False]
+
 
 class TestContours:
     """`contours` traces lines on the mesh itself."""
@@ -256,6 +270,49 @@ class TestContours:
         m = InteractiveMap()
         with pytest.raises(ValueError, match="from 0 to 3"):
             m.contours(triangles, levels=[50.0])
+
+    @pytest.mark.parametrize("missing", [-9999.0, np.nan])
+    @pytest.mark.parametrize("location", ["node", "face"])
+    def test_a_missing_value_is_left_out_not_traced(self, missing, location):
+        """A no-data number would add levels in the thousands, and a NaN would stop the tracing."""
+        from pyramids.netcdf.ugrid import MeshDataset
+
+        gx, gy = np.meshgrid(np.arange(6.0), np.arange(6.0))
+        corner = (np.arange(5)[:, None] * 6 + np.arange(5)).ravel()
+        quads = np.stack([corner, corner + 1, corner + 7, corner + 6], axis=1)
+        values = (gx + gy).ravel() if location == "node" else gx.ravel()[corner]
+        values[14 if location == "node" else 12] = missing
+        mesh = MeshDataset.from_arrays(
+            gx.ravel(),
+            gy.ravel(),
+            quads,
+            data={"depth": values},
+            data_locations={"depth": location},
+            epsg=3857,
+        )
+        mesh.variables["depth"].nodata = -9999.0
+        layer = InteractiveMap().contours(mesh).layers[0]
+        assert min(_levels(layer, "depth")) >= 0
+        assert max(_levels(layer, "depth")) <= 10
+
+    def test_a_mesh_with_no_value_at_all_is_refused(self, ugrid_mesh):
+        """There is nothing left to trace."""
+        mesh = ugrid_mesh("face", epsg=3857)
+        mesh.variables["depth"]._data = np.array([np.nan, np.nan])
+        m = InteractiveMap()
+        with pytest.raises(ValueError, match="no face of the mesh"):
+            m.contours(mesh, levels=[1.0])
+
+    def test_a_mesh_without_a_crs_is_contoured_as_given(self, ugrid_mesh):
+        """The rule `trimesh` follows, with the same warning."""
+        messages = []
+        sink = logger.add(messages.append, level="WARNING", format="{message}")
+        try:
+            m = InteractiveMap().contours(ugrid_mesh("node"), levels=[2.5])
+        finally:
+            logger.remove(sink)
+        assert m.layers[0].range(0)[1] <= 2.0
+        assert messages[0].startswith("contours: the mesh declares no CRS")
 
     def test_a_mesh_without_variables_is_refused(self, ugrid_mesh):
         """There is nothing to trace."""

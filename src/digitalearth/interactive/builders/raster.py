@@ -1050,7 +1050,8 @@ class RasterMixin(_MixinBase):
 
         Args:
             dataset: A pyramids ``Dataset`` / ``NetCDF`` / ``Source``; reprojected through pyramids. A
-                ``MeshDataset`` is contoured on its own triangles, as lines only.
+                ``MeshDataset`` is contoured on its own triangles, as lines only, by its first variable; drop the
+                others with ``mesh.variables.drop_variables([...])`` to choose another.
             band: 1-based band to contour, or the step of a mesh variable with a time axis.
             levels: Contour levels — an int (count) or explicit sequence; ``None`` takes the
                 variable's canonical levels from ``autostyle.auto_style`` (#230), falling back to 10.
@@ -1073,9 +1074,10 @@ class RasterMixin(_MixinBase):
 
         Raises:
             ValueError: when both ``levels`` and ``interval`` are given — two ways of asking for one thing,
-                so neither can be silently preferred; when ``interval`` is not a positive finite number; when
-                a mesh is asked for ``filled`` bands, or no level crosses its values; or when no multiple of it lies inside the band's range. The last two are refused as the layer
-                is drawn, which is where the band is read.
+                so neither can be silently preferred; or when ``interval`` is not a positive finite number.
+                Also as the layer is drawn, which is where the band is read: when no multiple of
+                ``interval`` lies inside its range, when a mesh is asked for ``filled`` bands, and when no
+                level crosses a mesh's values.
 
         Examples:
             - Contour a raster at five levels:

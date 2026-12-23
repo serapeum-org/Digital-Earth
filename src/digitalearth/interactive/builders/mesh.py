@@ -148,6 +148,14 @@ def mesh_element(source: MeshSource, crs: Any) -> Any:
     )
 
 
+def _written_values(values: Any) -> list[float | None] | None:
+    """Return the caller's numbers as a figure can store them, a missing one as `None`."""
+    if values is None:
+        return None
+    numbers = np.ma.filled(np.ma.asarray(values, dtype="float64"), np.nan)
+    return [None if np.isnan(number) else float(number) for number in numbers]
+
+
 def value_name(source: MeshSource) -> str:
     """Return what a mesh's values are called."""
     return source.metadata("variable", None) or UNNAMED_VALUES
@@ -211,6 +219,61 @@ def draw_trimesh(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     return DrawnLayer(element=element, style=common)
 
 
+def _with_values_only(data: Any, name: str, band: int) -> Any:
+    """Return one step of one variable on the part of a mesh that holds it.
+
+    pyramids traces a variable's numbers as they are stored, so a missing face or node would be contoured as its
+    no-data number, or stop the tracing as `NaN`. The faces that have a missing value, or stand on a node that has
+    one, are left out instead, as they are when the mesh is filled.
+
+    Args:
+        data: The `MeshDataset`.
+        name: The variable.
+        band: The 1-based step of a variable with a time or layer axis.
+
+    Returns:
+        A `MeshDataset` holding that variable alone, one value per element.
+
+    Raises:
+        ValueError: when no face is left.
+    """
+    from pyramids.netcdf.ugrid import MeshDataset
+
+    values = np.ma.filled(
+        np.ma.asarray(data.analysis.masked_values(name), dtype="float64"), np.nan
+    )
+    if values.ndim > 1:
+        values = values[band - 1]
+    location = data.variables[name].location
+    faces = np.ma.filled(data.mesh.face_node_connectivity.as_masked(), -1)
+    held = np.isfinite(values)
+    if location == "node":
+        held = np.where(faces >= 0, held[faces], True).all(axis=1)
+    if not held.any():
+        raise ValueError(f"no face of the mesh holds a value of {name!r}")
+    return MeshDataset.from_arrays(
+        data.mesh.node_x,
+        data.mesh.node_y,
+        faces[held],
+        data={name: values if location == "node" else values[held]},
+        data_locations={name: location},
+    )
+
+
+def _warn_no_crs(caller: str, crs: Any) -> None:
+    """Say that a mesh with no CRS is drawn as given.
+
+    Args:
+        caller: The builder that draws it.
+        crs: The display CRS its coordinates are taken to be in.
+    """
+    from loguru import logger
+
+    logger.warning(
+        f"{caller}: the mesh declares no CRS, so its coordinates are taken to be in EPSG:{crs}"
+    )
+
+
 def draw_mesh_contours(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Draw the contour lines pyramids traces on a mesh, without gridding it first.
 
@@ -246,15 +309,17 @@ def draw_mesh_contours(interactive_map: Any, data: Any, layer: LayerSpec) -> Any
         if interval is not None
         else interactive_map._auto_levels(source, props.get("levels"))
     )
-    step = data
-    if np.ndim(data.variables[name].data) > 1:
-        step = data.selection.isel(time=band - 1)
-    traced = step.vector.contour(levels, name)
+    traced = _with_values_only(data, name, band).vector.contour(levels, name)
     if traced.empty:
         low, high = np.nanmin(source.z.values), np.nanmax(source.z.values)
         raise ValueError(
             f"no contour level crosses {name!r}, whose values run from {low:g} to {high:g}"
         )
+    if source.crs is None:
+        _warn_no_crs("contours", interactive_map.crs)
+        traced = traced.set_crs(interactive_map.crs, allow_override=True)
+    else:
+        traced = traced.set_crs(source.crs, allow_override=True)
     gdf = interactive_map._display_gdf(
         FeatureCollection(traced.rename(columns={"level": name})), method="contours"
     )
@@ -423,7 +488,7 @@ class MeshMixin(_MixinBase):
                             held,
                             "values",
                             values,
-                            None if values is None else np.asarray(values).tolist(),
+                            _written_values(values),
                         ),
                         "location": location,
                         "band": band,
@@ -442,7 +507,7 @@ class MeshMixin(_MixinBase):
         """Return the mesh to draw, in the display CRS and with the values it is coloured by.
 
         Args:
-            data: A UGRID mesh, or points to triangulate — or a path to either.
+            data: A UGRID mesh, or points to triangulate — or a path to the points.
             shading: What to colour it by.
 
         Returns:
@@ -453,9 +518,5 @@ class MeshMixin(_MixinBase):
             return shading.of_points(self._display_gdf(opened, method="trimesh"))
         source = shading.of_mesh(opened)
         if source.crs is None:
-            from loguru import logger
-
-            logger.warning(
-                f"trimesh: the mesh declares no CRS, so its coordinates are taken to be in EPSG:{self.crs}"
-            )
+            _warn_no_crs("trimesh", self.crs)
         return source.to_crs(self.crs)
