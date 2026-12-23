@@ -305,6 +305,7 @@ class TestComposedClassMro:
                     "InteractiveMap",
                     "RasterMixin",
                     "VectorMixin",
+                    "MeshMixin",
                     "BigDataMixin",
                     "TemporalMixin",
                     "DecorationMixin",

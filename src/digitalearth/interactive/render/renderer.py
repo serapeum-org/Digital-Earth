@@ -333,7 +333,7 @@ def _recipes() -> dict[str, dict[str, Any]]:
     """
     # Imported here rather than at module level: every builder module imports the map, so a
     # module-level import would close a cycle.
-    from digitalearth.interactive.builders import bigdata, raster, vector
+    from digitalearth.interactive.builders import bigdata, mesh, raster, vector
     from digitalearth.interactive.decoration import decoration
     from digitalearth.interactive.temporal import temporal
     from digitalearth.interactive.view import projection
@@ -382,7 +382,7 @@ def _recipes() -> dict[str, dict[str, Any]]:
         # `vectors` entry already says ("static quiver/barbs, interactive vectorfield/barbs").
         "vectors": {"vectorfield": vector.draw_uv_field, "barbs": vector.draw_uv_field},
         "streamlines": {"streamlines": vector.draw_uv_field},
-        "unstructured": {"trimesh": vector.draw_trimesh},
+        "unstructured": {"trimesh": mesh.draw_trimesh},
         "filled_contours": {"contours": raster.draw_contours},
     }
 

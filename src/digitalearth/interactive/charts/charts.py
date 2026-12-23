@@ -37,6 +37,7 @@ calling a chart builder does, and a missing extra raises an actionable :class:`I
 builders register the ``.hvplot`` accessor the same way, via ``_require_hvplot``.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
@@ -81,6 +82,7 @@ __all__ = [
     "resample",
     "rolling_outlier_std",
     "heatmap",
+    "mesh_quality",
 ]
 
 _INSTALL_HINT = (
@@ -891,3 +893,58 @@ def heatmap(
     )
     element = hv.HeatMap(grid)
     return element.opts(**opts) if opts else element
+
+
+#: What :func:`mesh_quality` can measure, with the label its axis takes.
+MESH_METRICS: Mapping[str, str] = {
+    "area": "face area (squared CRS units)",
+    "aspect_ratio": "aspect ratio (1 is equilateral)",
+}
+
+
+def mesh_quality(
+    mesh: Any, *, metric: str = "area", bins: int = 15, **opts: Any
+) -> Any:
+    """Interactive histogram of how the size or the shape of a mesh's faces spreads.
+
+    The measurements are pyramids'. To see *where* the bad faces are, colour the mesh by the same numbers with
+    `InteractiveMap.trimesh(mesh, values=..., location="face")`.
+
+    Args:
+        mesh: A pyramids `MeshDataset` or `Mesh2d`.
+        metric: `"area"`, in the squared units of the mesh's own CRS, so reproject a lon/lat mesh first for
+            square metres; or `"aspect_ratio"`, which is 1 for an equilateral triangle and grows as a triangle
+            gets thinner. Faces of no area have an infinite ratio and are left out.
+        bins: Number of histogram bins.
+        **opts: HoloViews options applied to the element (e.g. `color`, `width`, `height`).
+
+    Returns:
+        An `hv.Histogram` of the binned counts.
+
+    Raises:
+        ImportError: when the `interactive` extra is not installed.
+        ValueError: when `metric` is unknown, or `"aspect_ratio"` is asked of a mesh that has a face with more
+            than three nodes, which pyramids does not score.
+
+    Examples:
+        - Two right triangles of half a square unit each:
+            ```python
+            >>> import numpy as np                                            # doctest: +SKIP
+            >>> from pyramids.netcdf.ugrid import MeshDataset                 # doctest: +SKIP
+            >>> from digitalearth.interactive.charts.charts import mesh_quality      # doctest: +SKIP
+            >>> mesh = MeshDataset.from_arrays(                               # doctest: +SKIP
+            ...     node_x=np.array([0.0, 1.0, 1.0, 0.0]),
+            ...     node_y=np.array([0.0, 0.0, 1.0, 1.0]),
+            ...     face_node_connectivity=np.array([[0, 1, 2], [0, 2, 3]]),
+            ... )
+            >>> int(mesh_quality(mesh, bins=1).dimension_values(1).sum())     # doctest: +SKIP
+            2
+
+            ```
+    """
+    if metric not in MESH_METRICS:
+        raise ValueError(f"metric={metric!r} is not one of {list(MESH_METRICS)}")
+    faces = getattr(mesh, "mesh", mesh)
+    values = faces.face_areas if metric == "area" else faces.aspect_ratios()
+    element = histogram(values, bins=bins)
+    return element.opts(**{"xlabel": MESH_METRICS[metric], "ylabel": "faces", **opts})

@@ -479,8 +479,14 @@ def draw_contours(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     Returns:
         A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
     """
+    from digitalearth.interactive.builders.mesh import (
+        draw_mesh_contours,
+        is_mesh_dataset,
+    )
     from digitalearth.interactive.render.renderer import DrawnLayer
 
+    if is_mesh_dataset(data):
+        return draw_mesh_contours(interactive_map, data, layer)
     # Guarded before holoviews is reached, so a missing stack is refused by the message that names the
     # extra to install rather than by holoviews' own ImportError.
     _require_holoviz()
@@ -1043,8 +1049,9 @@ class RasterMixin(_MixinBase):
         HoloViews, which refused it as an unknown *style* option.
 
         Args:
-            dataset: A pyramids ``Dataset`` / ``NetCDF`` / ``Source``; reprojected through pyramids.
-            band: 1-based band to contour.
+            dataset: A pyramids ``Dataset`` / ``NetCDF`` / ``Source``; reprojected through pyramids. A
+                ``MeshDataset`` is contoured on its own triangles, as lines only.
+            band: 1-based band to contour, or the step of a mesh variable with a time axis.
             levels: Contour levels — an int (count) or explicit sequence; ``None`` takes the
                 variable's canonical levels from ``autostyle.auto_style`` (#230), falling back to 10.
                 Give at most one of this or ``interval``.
@@ -1066,8 +1073,8 @@ class RasterMixin(_MixinBase):
 
         Raises:
             ValueError: when both ``levels`` and ``interval`` are given — two ways of asking for one thing,
-                so neither can be silently preferred; when ``interval`` is not a positive finite number; or
-                when no multiple of it lies inside the band's range. The last two are refused as the layer
+                so neither can be silently preferred; when ``interval`` is not a positive finite number; when
+                a mesh is asked for ``filled`` bands, or no level crosses its values; or when no multiple of it lies inside the band's range. The last two are refused as the layer
                 is drawn, which is where the band is read.
 
         Examples:
