@@ -91,7 +91,7 @@ class InteractionMixin(_MixinBase):
         return self
 
     def forget_callback(self, callback: Callable[..., Any]) -> Self:
-        """Stop calling a function given to `on_click` or `on_view_change`.
+        """Stop calling a function given to `on_click`, `on_view_change` or `on_select`.
 
         Args:
             callback: The function, as it was given.
@@ -272,7 +272,27 @@ class InteractionMixin(_MixinBase):
         See Also:
             tooltip: names the feature under the cursor.
         """
-        call = "WebMap.highlight()"
+        return self._outlined(layer_id, "highlight", color, width)
+
+    def _outlined(
+        self, layer_id: str, what: str, color: str | None, width: float
+    ) -> Self:
+        """Record that a layer's features are outlined, when the viewer points at them or selects them.
+
+        Args:
+            layer_id: The layer.
+            what: The public method, which is also the prop it is recorded under.
+            color: The outline's colour, or `None` to take it off.
+            width: The outline's width in pixels.
+
+        Returns:
+            This map.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when `width` is not above zero, or the browser holds no whole features for the layer.
+        """
+        call = f"WebMap.{what}()"
         layer = self.get_layer(layer_id)
         pixels = as_finite(width, "width", call)
         if pixels <= 0:
@@ -283,7 +303,7 @@ class InteractionMixin(_MixinBase):
                 f"{layer.kind!r} layer. It can for points, lines and flat polygons drawn from a table"
             )
         outline = None if color is None else {"color": str(color), "width": pixels}
-        self._describe(layer, highlight=outline)
+        self._describe(layer, **{what: outline})
         return self
 
     def filter_control(
@@ -367,6 +387,260 @@ class InteractionMixin(_MixinBase):
             kept.append(chosen.record())
         self._describe(layer, viewer_filters=tuple(kept) or None)
         return self
+
+    def selectable(
+        self, layer_id: str, *, color: str | None = "#1a73e8", width: float = 3.0
+    ) -> Self:
+        """Let the viewer select features of a layer.
+
+        A click selects a feature. With Shift or Ctrl it adds to the selection, or takes the feature out again. A click
+        beside every feature clears it. Dragging with Shift held selects what the box touches, in place of zooming to
+        it. Selected features are outlined, in a notebook and on a saved page. In a notebook, `selected_features()`
+        returns them and `on_select()` calls a function each time.
+
+        Args:
+            layer_id: A layer of points, lines or polygons.
+            color: The outline's colour, as CSS writes it. `None` makes the layer unselectable again.
+            width: The outline's width in pixels.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when `width` is not above zero, or when the browser holds no whole features for the layer: an
+                image, a deck.gl layer, extruded polygons, or vector tiles.
+
+        Examples:
+            - The layer's description records it:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> m = WebMap().points(wells, name="wells").selectable("wells")
+                >>> dict(m.get_layer("wells").symbology.props["selectable"])
+                {'color': '#1a73e8', 'width': 3.0}
+
+                ```
+
+        See Also:
+            highlight: outlines the feature under the cursor.
+        """
+        return self._outlined(layer_id, "selectable", color, width)
+
+    def on_select(
+        self,
+        callback: Callable[[Any], Any],
+        *,
+        kind: str = "index",
+        layer_id: str | None = None,
+    ) -> Self:
+        """Call a function each time the viewer changes what is selected.
+
+        The layer is made selectable when it is not. A saved page has no Python behind it, so nothing is called there.
+
+        Args:
+            callback: With `kind="index"`, called with the row numbers of the selected features in the layer's data,
+                counted from 0; an empty list when the selection was cleared. With `kind="box"`, called with the box
+                that was dragged, as `(west, south, east, north)` in degrees.
+            kind: `"index"` or `"box"`.
+            layer_id: The layer to select in. `None` takes the topmost one that can be selected in.
+
+        Returns:
+            The same map instance, so builder calls chain.
+
+        Raises:
+            KeyError: when no layer has that id.
+            TypeError: when `callback` cannot be called.
+            ValueError: when `kind` is not one of the two, or there is no layer to select in.
+
+        Examples:
+            - Keep the rows of the latest selection:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> latest = []
+                >>> m = WebMap().points(wells, name="wells").on_select(latest.extend)
+                >>> m.get_layer("wells").symbology.props["selectable"] is not None
+                True
+
+                ```
+
+        See Also:
+            selected_features: returns the selected rows themselves.
+        """
+        call = "WebMap.on_select()"
+        if kind not in {"index", "box"}:
+            raise ValueError(f'{call} kind must be "index" or "box"; got {kind!r}')
+        if not callable(callback):
+            raise TypeError(
+                f"a map callback must be callable; got {type(callback).__name__}"
+            )
+        chosen = self._selection_layer(layer_id, call)
+        if not self.get_layer(chosen).symbology.props.get("selectable"):
+            self.selectable(chosen)
+        self._events.subscribe("box" if kind == "box" else f"select:{chosen}", callback)
+        return self
+
+    def selected_features(self, layer_id: str | None = None) -> Any:
+        """Return the features the viewer has selected, with all their columns.
+
+        Args:
+            layer_id: The layer to read. `None` takes the topmost selectable one.
+
+        Returns:
+            A pyramids `FeatureCollection` of the selected rows of the layer's data, in the data's own CRS and order.
+            It has no rows when nothing is selected, and until the map has been on screen in a notebook.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when the layer is not `selectable()`, or no layer is.
+
+        Examples:
+            - Nothing is selected until someone does:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame({"depth": [7]}, geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> m = WebMap().points(wells, name="wells").selectable("wells")
+                >>> len(m.selected_features("wells")), list(m.selected_features().columns)
+                (0, ['depth', 'geometry'])
+
+                ```
+
+        See Also:
+            features_within: returns the features inside a shape the viewer drew.
+        """
+        call = "WebMap.selected_features()"
+        chosen = self._selection_layer(layer_id, call, selectable=True)
+        state = getattr(self._widget, "selected", None) or {}
+        numbers = (state.get("selected") or {}).get(chosen, [])
+        shown = self._on_screen.get(chosen)
+        source = str(self.get_layer(chosen).source_id)
+        reference = self._sources[source] if shown is None else shown[0]
+        return _rows_of(reference, self._rows_on_screen(chosen, numbers))
+
+    def features_within(self, layer_id: str, *, whole: bool = False) -> Any:
+        """Return the features of a layer that the shapes drawn on the map touch or contain.
+
+        The viewer draws the shapes with the control `measure()` adds. Pyramids decides what they touch.
+
+        Args:
+            layer_id: A layer drawn from a table. It does not have to be selectable.
+            whole: `True` returns only the features that lie inside a shape entirely.
+
+        Returns:
+            A pyramids `FeatureCollection` of the rows, in the data's own CRS and order. It has no rows when nothing is
+            drawn.
+
+        Raises:
+            KeyError: when no layer has that id.
+            RuntimeError: when the map has not been on screen yet.
+            ValueError: when the layer is not drawn from a table of features.
+
+        See Also:
+            drawn_features: returns the shapes themselves.
+        """
+        call = "WebMap.features_within()"
+        layer = self.get_layer(layer_id)
+        reference = self._sources.get(str(layer.source_id))
+        table: Any = None if reference is None else reference.open()
+        if not hasattr(table, "geometry"):
+            raise ValueError(
+                f"{call} needs a layer drawn from a table of features; {layer_id!r} is a {layer.kind!r} layer"
+            )
+        host: Any = self  # drawing is another mixin of the same map
+        shapes = host.drawn_features()
+        if not len(shapes):
+            return _rows_of(reference, [])
+        drawn = shapes if table.crs is None else shapes.to_crs(table.crs)
+        area = drawn.union_all()
+        inside = table.within(area) if whole else table.intersects(area)
+        return _rows_of(reference, [int(row) for row in inside.to_numpy().nonzero()[0]])
+
+    def _selection_layer(
+        self, layer_id: str | None, call: str, *, selectable: bool = False
+    ) -> str:
+        """Resolve the layer a selection is made in.
+
+        Args:
+            layer_id: The caller's choice, or `None` for the topmost.
+            call: The public method, for the messages.
+            selectable: Whether it has to be selectable already.
+
+        Returns:
+            The layer's id.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when no layer will do.
+        """
+
+        def fits(layer: Any) -> bool:
+            """Whether a selection can be made in a layer."""
+            if selectable:
+                return bool(layer.symbology.props.get("selectable"))
+            return self._has_outlines(layer.id)
+
+        if layer_id is not None:
+            if selectable and not fits(self.get_layer(layer_id)):
+                raise ValueError(
+                    f"{call}: layer {layer_id!r} is not selectable; call selectable({layer_id!r}) first"
+                )
+            return self.get_layer(layer_id).id
+        able = [layer for layer in self._layer_tree if fits(layer)]
+        held = [layer for layer in able if layer.symbology.props.get("selectable")]
+        if not able:
+            raise ValueError(
+                f"{call} has no layer to select in: "
+                + (
+                    "call selectable() on one first"
+                    if selectable
+                    else "draw points, lines or polygons first"
+                )
+            )
+        return (held or able)[-1].id
+
+    def _selectable_rows(self) -> dict[str, tuple[Any, Any]]:
+        """Return the data of every selectable layer, as it is drawn now.
+
+        Returns:
+            By layer id, the reference to the caller's data and the table the page was given.
+        """
+        return {
+            layer.id: (
+                self._sources[str(layer.source_id)],
+                self._renderer.drawn[layer.id].source_spec,
+            )
+            for layer in self._layer_tree
+            if layer.symbology.props.get("selectable")
+            and layer.id in self._renderer.drawn
+        }
+
+    def _rows_on_screen(self, layer_id: str, numbers: list[int]) -> list[int]:
+        """Turn the numbers features have on the page into rows of the caller's data.
+
+        The page numbers the features it was given. Those are the rows of the data unless some could not be placed on
+        the map, and then the table's index says which row each one was.
+
+        Args:
+            layer_id: A selectable layer.
+            numbers: The features' numbers.
+
+        Returns:
+            The rows, counted from 0.
+        """
+        if layer_id not in self._on_screen:
+            return []
+        reference, table = self._on_screen[layer_id]
+        own = reference.open()
+        if len(own) == len(table):
+            return [int(number) for number in numbers]
+        return [int(row) for row in own.index.get_indexer(table.index[list(numbers)])]
 
     def _filterable(self, layer_id: str, column: str, call: str) -> Any:
         """Return a column of the features the page holds for a layer.
@@ -512,3 +786,22 @@ class InteractionMixin(_MixinBase):
             else float(value)
             for raw, value, marker in zip(stored, meant, markers)
         )
+
+
+def _rows_of(reference: Any, rows: list[int]) -> Any:
+    """Return some rows of a layer's data as pyramids' own type.
+
+    Args:
+        reference: The reference to the data.
+        rows: The rows, counted from 0.
+
+    Returns:
+        A `FeatureCollection`.
+    """
+    from pyramids.feature import FeatureCollection
+
+    table = reference.open()
+    picked = table.iloc[rows]
+    return (
+        picked if isinstance(picked, FeatureCollection) else FeatureCollection(picked)
+    )

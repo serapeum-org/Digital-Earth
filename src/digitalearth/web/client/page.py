@@ -13,7 +13,9 @@ __all__ = ["OWN_CALLS", "PageWriter"]
 
 #: The calls only the tier's own runtime answers, each a handler in one of its `RUNTIME_SCRIPTS`. py-maplibregl's page
 #: stops at a call it does not know, so a map that records one of these is drawn by ours.
-OWN_CALLS = frozenset({"addCursorPosition", "addFilterControl", "highlightLayer"})
+OWN_CALLS = frozenset(
+    {"addCursorPosition", "addFilterControl", "highlightLayer", "selectLayer"}
+)
 
 #: The height a page gives its map when nobody asks for one, in CSS pixels.
 _PAGE_HEIGHT = 600

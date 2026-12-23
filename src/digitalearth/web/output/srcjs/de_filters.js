@@ -32,7 +32,11 @@
       if (!map.getLayer(id)) continue;
       const { drawn, conditions } = map._deFilters.get(id);
       const active = [drawn, ...conditions.values()].filter(Boolean);
-      map.setFilter(id, active.length > 1 ? ["all", ...active] : active[0] || null);
+      const filter = active.length > 1 ? ["all", ...active] : active[0] || null;
+      // The outlines of the features that are left out go with them.
+      for (const drawnFor of [id, id + "-highlight", id + "-selected"]) {
+        if (map.getLayer(drawnFor)) map.setFilter(drawnFor, filter);
+      }
     }
   }
 

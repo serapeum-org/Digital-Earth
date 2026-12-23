@@ -187,3 +187,12 @@
   border-radius: 4px;
   font-size: 11px;
 }
+
+/* The box a viewer drags to select what it touches. */
+.de-select-box {
+  position: absolute;
+  z-index: 2;
+  border: 1px dashed #1a73e8;
+  background: rgba(26, 115, 232, 0.12);
+  pointer-events: none;
+}

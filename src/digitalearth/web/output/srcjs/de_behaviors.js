@@ -88,35 +88,42 @@
     }),
   };
 
-  // An outline layer is laid over the features, unseen, and shown for the one under the cursor. The layer itself is
-  // left as it was drawn, so its colours, sizes and legend still hold.
-  DE.calls.highlightLayer = function (map, layerId, options) {
+  // Lay an outline of every feature over a layer, unseen, and show it for those whose `state` is set. The layer itself
+  // is left as it was drawn, so its colours, sizes and legend still hold. Returns the source that holds the features.
+  DE.addOutline = function (map, layerId, suffix, state, options) {
     const layer = map.getLayer(layerId);
     if (!layer || !OUTLINES[layer.type]) {
-      throw new Error("de_behaviors: cannot highlight layer " + layerId);
+      throw new Error("de_behaviors: cannot outline the features of layer " + layerId);
     }
-    const key = "hover:" + layerId;
-    const seen = ["case", ["boolean", ["feature-state", key], false], 1, 0];
+    const seen = ["case", ["boolean", ["feature-state", state], false], 1, 0];
     // Copied only where the layer has them. MapLibre refuses a layer whose `minzoom` is there and undefined, and says
     // so in an event instead of an error.
-    const zooms = {};
-    for (const end of ["minzoom", "maxzoom"]) if (layer[end] !== undefined) zooms[end] = layer[end];
+    const copied = {};
+    for (const end of ["minzoom", "maxzoom"]) if (layer[end] !== undefined) copied[end] = layer[end];
+    const filter = map.getFilter(layerId);
+    if (filter) copied.filter = filter;
     const order = map.getStyle().layers.map((each) => each.id);
     map.addLayer(
       {
-        id: layerId + "-highlight",
+        id: layerId + suffix,
         source: layer.source,
-        ...zooms,
+        ...copied,
         ...OUTLINES[layer.type](map, layerId, options, seen),
       },
       order[order.indexOf(layerId) + 1]
     );
+    return layer.source;
+  };
+
+  DE.calls.highlightLayer = function (map, layerId, options) {
+    const key = "hover:" + layerId;
+    const source = DE.addOutline(map, layerId, "-highlight", key, options);
     let held = null;
     const point = (id) => {
       if (id === held) return;
-      if (held !== null) map.setFeatureState({ source: layer.source, id: held }, { [key]: false });
+      if (held !== null) map.setFeatureState({ source, id: held }, { [key]: false });
       held = id;
-      if (held !== null) map.setFeatureState({ source: layer.source, id: held }, { [key]: true });
+      if (held !== null) map.setFeatureState({ source, id: held }, { [key]: true });
     };
     map.on("mousemove", layerId, (event) => point(event.features[0].id ?? null));
     map.on("mouseleave", layerId, () => point(null));

@@ -992,6 +992,8 @@ class WebMapBase:
         #: Who is told when the viewer clicks or moves the map. Held here and not on a widget, because every
         #: `render` draws on a new one.
         self._events = MapEvents()
+        #: The data of each selectable layer as the last widget shows it, so a selection names the rows it was made in.
+        self._on_screen: dict[str, tuple[DataRef, Any]] = {}
 
     @staticmethod
     def _validate_display_crs(crs: Any) -> int:
@@ -3857,6 +3859,9 @@ class WebMapBase:
             if outline:
                 # Straight after the layer, so the outline lies over it and under whatever is drawn next.
                 widget.add_call("highlightLayer", described.id, dict(outline))
+            picked = described.symbology.props.get("selectable")
+            if picked:
+                widget.add_call("selectLayer", described.id, dict(picked))
             for chosen in drawn_filters(described.symbology.props):
                 widget.add_call(
                     "addFilterControl",
@@ -4338,7 +4343,8 @@ class WebMapBase:
         # directory, so a tiled reference is expressed relative to it — not as an absolute path (#628, review M1).
         widget = self._build_map_widget(base_dir=".")
         self._widget = widget
-        self._events.bind(widget)
+        self._on_screen = self._selectable_rows()
+        self._events.bind(widget, self._rows_on_screen)
         result: Any = widget
         wrap = getattr(self, "_wrap_temporal", None)
         if wrap is not None and self._temporal is not None:

@@ -28,6 +28,7 @@ const map = {
   on: (event, layer, run) => (bound[run ? event + ":" + layer : event] = run || layer),
   getLayer: (id) => types[id] && { type: types[id], source: id + "-src", minzoom: 3 },
   getPaintProperty: (id, name) => ({ "line-width": 4, "circle-radius": 7 })[name],
+  getFilter: () => undefined,
   getStyle: () => ({ layers: [{ id: "area" }, { id: "river" }, { id: "well" }] }),
   addLayer: (layer, before) => log.push(["layer", layer, before ?? null]),
   addSource: (id, source) => log.push(["source", id, source]),

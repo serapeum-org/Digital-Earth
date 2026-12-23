@@ -97,6 +97,7 @@ function reportTo(model, map) {
   map.on("click", (event) => report("clicked", { ...place(event.lngLat), count: ++clicks }));
   map.on("moveend", () => report("view_state", viewOf(map)));
   map.once("load", () => report("view_state", viewOf(map)));
+  map.on("de.select", ({ selected, bounds }) => report("selected", { selected, bounds }));
   map.on("draw.selectionchange", (event) => report("draw_features_selected", event.features));
   for (const [event, property] of [
     ["draw.create", "draw_features_created"],

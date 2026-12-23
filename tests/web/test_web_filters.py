@@ -40,7 +40,7 @@ globalThis.document = {
 const map = {
   controls: [],
   addControl(control, position) { control.onAdd(this); this.controls.push([control, position]); },
-  getLayer: () => true,
+  getLayer: (id) => id === "wells" || globalThis.outlined,
   getFilter: (id) => filters[id],
   setFilter: (id, filter) => log.push([id, filter]),
 };
@@ -264,6 +264,15 @@ class TestTheScript:
             ["all", own, deep, town],
             ["all", own, town],
             own,
+        ]
+
+    def test_the_outlines_of_hidden_features_go_too(self):
+        """A selected feature would otherwise leave its outline behind."""
+        logged = _run("globalThis.outlined = true;" + _add(self.RANGE))
+        assert [layer for layer, _ in logged] == [
+            "wells",
+            "wells-highlight",
+            "wells-selected",
         ]
 
     def test_the_two_ends_of_a_range_do_not_cross(self):

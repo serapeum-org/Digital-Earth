@@ -888,3 +888,31 @@ class TestTheViewersControls:
         )
         assert page_errors == []
         assert seen == [[1, 2], [1, 2, 3]]
+
+    def test_a_click_and_a_box_select_features(self, visits, tmp_path):
+        """And what is selected is outlined."""
+        m = WebMap(center=(0, 0), zoom=4, style=self.BLANK).points(visits, name="obs")
+        page = m.selectable("obs").save(tmp_path / "m.html")
+        page_errors, _, seen = _render_and_probe(
+            page.as_uri(),
+            f"""async () => {{ {self.READY}
+              await shown();
+              const said = [];
+              map.on("de.select", (event) => said.push(event.selected.obs));
+              const edge = map.getCanvas().getBoundingClientRect();
+              const mouse = (type, lng, lat, keys = {{}}) => {{
+                const at = map.project([lng, lat]);
+                map.getCanvasContainer().dispatchEvent(new MouseEvent(type, {{
+                  bubbles: true, clientX: edge.left + at.x, clientY: edge.top + at.y, ...keys }}));
+              }};
+              for (const type of ["mousedown", "mouseup", "click"]) mouse(type, -1, 0);
+              await settle();
+              const outlined = [0, 1].map((id) => map.getFeatureState({{ source: map.getLayer("obs").source, id }}));
+              const shift = {{ shiftKey: true }};
+              mouse("mousedown", 0, 1, shift); mouse("mousemove", 4, -1, shift); mouse("mouseup", 4, -1, shift);
+              return [said, outlined, map.getCenter().lng];
+            }}""",
+            settle_ms=0,
+        )
+        assert page_errors == []
+        assert seen == [[[1], [2, 3]], [{}, {"selected:obs": True}], 0]

@@ -6,6 +6,7 @@ drawn on.
 """
 
 from collections.abc import Callable, Mapping
+from functools import partial
 from typing import Any
 
 from loguru import logger
@@ -149,14 +150,43 @@ class MapEvents:
             except Exception:
                 logger.exception(f"a map {event!r} callback failed")
 
-    def bind(self, widget: Any) -> None:
+    def bind(
+        self, widget: Any, rows: Callable[[str, list[int]], list[int]] | None = None
+    ) -> None:
         """Listen to one widget the map is drawn on.
 
         Args:
-            widget: The widget, whose `clicked` and `view_state` the browser writes.
+            widget: The widget, whose `clicked`, `view_state` and `selected` the browser writes.
+            rows: Turns a layer and the numbers its features have on the page into rows of the caller's data. `None`
+                passes the numbers on.
         """
         widget.observe(self._clicked, names="clicked")
         widget.observe(self._moved, names="view_state")
+        if widget.has_trait("selected"):
+            widget.observe(partial(self._selected, rows), names="selected")
+
+    def _selected(
+        self,
+        rows: Callable[[str, list[int]], list[int]] | None,
+        change: Mapping[str, Any],
+    ) -> None:
+        """Pass on a new selection, to those who asked about a layer in which it changed.
+
+        Args:
+            rows: As :meth:`bind` was given it.
+            change: The widget's change, whose new value holds the numbers by layer and the box, if one was dragged.
+        """
+        before = (change.get("old") or {}).get("selected") or {}
+        for layer_id, numbers in (change["new"].get("selected") or {}).items():
+            if numbers != before.get(layer_id, []):
+                self.emit(
+                    f"select:{layer_id}", rows(layer_id, numbers) if rows else numbers
+                )
+        box = change["new"].get("bounds")
+        if box:
+            west, south, east, north = box
+            turns = whole_turns(west)
+            self.emit("box", (west - turns, south, east - turns, north))
 
     def _clicked(self, change: Mapping[str, Any]) -> None:
         """Pass on a click.

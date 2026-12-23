@@ -89,10 +89,14 @@ def map_widget_class() -> Any:
     Returns:
         The class.
     """
+    import traitlets
     from maplibre.ipywidget import MapWidget
 
     class LiveMap(MapWidget):
         """A MapLibre map drawn in a notebook by the tier's own script."""
+
+        #: What the viewer has selected: the numbers of the features by layer, and the box they were dragged with.
+        selected = traitlets.Dict().tag(sync=True)
 
         _esm = widget_module()
         _css = widget_style()
