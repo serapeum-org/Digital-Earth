@@ -76,8 +76,9 @@ class TestContoursOnAMesh:
 
     def test_a_raster_has_its_own(self, scene):
         """And takes no others."""
+        raster = np.zeros((3, 3))
         with pytest.raises(ValueError, match="values="):
-            scene.contours(np.zeros((3, 3)), values=[1, 2])
+            scene.contours(raster, values=[1, 2])
 
 
 class TestVtkFiles:

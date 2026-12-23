@@ -222,7 +222,7 @@ class VolumeMixin(_MixinBase):
         """
         cubes = [
             FieldCube.of(
-                in_scene_crs(self, data, "compare_volumes"),
+                in_scene_crs(self, data, "compare_volumes", levels),
                 origin=origin,
                 spacing=spacing,
                 levels=levels,

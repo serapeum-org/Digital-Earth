@@ -153,6 +153,24 @@ class TestLevelsThatFollowTheGround:
         east = held.extract_cells(held.cell_centers().points[:, 0] > 4).bounds
         assert (east[4] - west[4], east[5] - west[5]) == pytest.approx((40, 40), abs=12)
 
+    @pytest.mark.parametrize("slope", [-300.0, 300.0])
+    @pytest.mark.parametrize("falling", [False, True])
+    @pytest.mark.parametrize("across", [False, True])
+    def test_ground_steeper_than_the_levels_are_thick(
+        self, scene, slope, falling, across
+    ):
+        """Whichever way it slopes, and whichever level is listed first."""
+        rows, columns = np.mgrid[0:4, 0:5]
+        ground = slope * (columns if across else rows)
+        edges = np.array(EDGES[::-1] if falling else EDGES)
+        levels = ground + edges[:, None, None]
+        cube = FieldCube.of(CUBE, levels=levels)
+        assert (np.diff(cube.levels, axis=0) > 0).all()
+        assert cube.values[0, 0, 0] == (3 if falling else 1)
+        scene.volume(CUBE, levels=levels, name="v")
+        bounds = scene.mesh_of("v").bounds
+        assert np.ptp(bounds[4:]) == pytest.approx(np.ptp(ground) + 100)
+
     def test_a_surface_through_the_middle_level_is_as_steep_as_the_ground(self, scene):
         """Where every column holds the same values."""
         scene.isosurface(CUBE, isosurfaces=[2], levels=HEIGHTS, name="i")

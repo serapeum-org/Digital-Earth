@@ -49,7 +49,7 @@ def _georeference(data: Any) -> Any:
     return None
 
 
-def in_scene_crs(scene: Any, data: Any, layer: str) -> Any:
+def in_scene_crs(scene: Any, data: Any, layer: str, levels: Any = None) -> Any:
     """Return `data` in the scene's CRS, giving the scene the data's CRS when it has none.
 
     A collection keeps its CRS on its first raster, which `Scene3DBase._place` does not look at, so that one case is
@@ -59,9 +59,30 @@ def in_scene_crs(scene: Any, data: Any, layer: str) -> Any:
         scene: The scene being drawn into.
         data: The layer's source object.
         layer: The verb's name, for a refusal.
+        levels: The heights of its levels, as the caller gave them, or `None`.
 
     Returns:
         The data, reprojected through pyramids when it is in another CRS.
+
+    Raises:
+        ValueError: when it has to be reprojected and has a height for every cell, which cannot follow.
+    """
+    placed = _reprojected(scene, data, layer)
+    if placed is not data and np.ndim(levels) > 1:
+        raise ValueError(
+            f"{layer}() has to reproject this cube into {scene.display_crs!r}, and a height for every cell cannot "
+            "follow; reproject the cube and its heights in pyramids first, or give one height per level"
+        )
+    return placed
+
+
+def _reprojected(scene: Any, data: Any, layer: str) -> Any:
+    """Return `data` in the scene's CRS, as :func:`in_scene_crs` does, without a word about its levels.
+
+    Args:
+        scene: The scene being drawn into.
+        data: The layer's source object.
+        layer: The verb's name, for a refusal.
     """
     reference = _georeference(data)
     if reference is None or reference is data:
@@ -288,7 +309,8 @@ class FieldCube:
             bounds = _boundaries(levels, values.shape)
             if bounds.ndim == 3 and reference is not None and dy < 0:
                 bounds = bounds[:, ::-1, :]
-            if bounds.flat[-1] < bounds.flat[0]:
+            # Within one cell. On steep ground the top level of one place is below the bottom one of another.
+            if np.ravel(bounds[-1])[0] < np.ravel(bounds[0])[0]:
                 values, bounds = values[::-1], bounds[::-1]
         return cls(
             values,
@@ -311,12 +333,7 @@ class FieldCube:
             The placed cube.
         """
         props = layer.symbology.props
-        placed = in_scene_crs(scene, data, layer.kind)
-        if placed is not data and np.ndim(props.get("levels")) > 1:
-            raise ValueError(
-                f"{layer.kind}() has to reproject this cube into {scene.display_crs!r}, and a height for every cell of "
-                "it cannot follow; reproject the cube and its heights in pyramids first, or give one height per level"
-            )
+        placed = in_scene_crs(scene, data, layer.kind, props.get("levels"))
         cube = cls.of(
             placed,
             origin=props.get("origin"),
