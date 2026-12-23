@@ -70,6 +70,7 @@ def test_dots_are_even_over_the_ground():
         (["name"], {}, ValueError, "needs numbers in the column 'name'"),
         (["cows"], {"per_dot": 0}, ValueError, "per_dot above zero"),
         (["cows"], {"per_dot": 1e9}, ValueError, "no dot to draw"),
+        (["pigs"], {"per_dot": 1e9}, ValueError, "no dot to draw"),
     ],
 )
 def test_what_cannot_be_drawn_is_refused(areas, columns, options, error, message):

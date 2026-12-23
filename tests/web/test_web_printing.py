@@ -1,6 +1,8 @@
 """A web map on a page for print: `save_print()`."""
 
+import io
 import sys
+import types
 
 import pytest
 
@@ -150,3 +152,101 @@ def test_a_missing_browser_says_how_to_get_one(monkeypatch):
     monkeypatch.setitem(sys.modules, "playwright.sync_api", None)
     with pytest.raises(ImportError, match="playwright install chromium"):
         page_picture("<html/>", "print", (100, 100), 100)
+
+
+class _Browser:
+    """A stand-in for a headless browser that hands back a picture it was given."""
+
+    def __init__(self, view):
+        """Hold what the page would say of its map."""
+        self.view, self.log = view, {}
+
+    def __enter__(self):
+        """Start."""
+        return self
+
+    def __exit__(self, *_):
+        """Stop."""
+
+    @property
+    def chromium(self):
+        """Be the launcher too."""
+        return self
+
+    def launch(self):
+        """Be the browser."""
+        return self
+
+    def new_page(self, **options):
+        """Remember the window, and be the page."""
+        self.log.update(options)
+        return self
+
+    def goto(self, uri):
+        """Remember the address."""
+        self.log["uri"] = uri
+
+    def add_style_tag(self, content):
+        """Remember what is hidden."""
+        self.log["css"] = content
+
+    def set_default_timeout(self, wait):
+        """Remember the patience."""
+        self.log["wait"] = wait
+
+    def evaluate(self, script, container):
+        """Answer for the map."""
+        self.log["container"] = container
+        return self.view
+
+    def locator(self, selector):
+        """Be the element."""
+        self.log["selector"] = selector
+        return self
+
+    def screenshot(self):
+        """Return a picture as a file holds it."""
+        held = io.BytesIO()
+        Image.new("RGB", (6, 4), "#0000ff").save(held, format="PNG")
+        return held.getvalue()
+
+    def close(self):
+        """Remember it was closed."""
+        self.log["closed"] = True
+
+
+@pytest.fixture
+def stand_in(monkeypatch):
+    """Put a stand-in where Playwright would be, and return a function that makes one."""
+
+    def install(view):
+        """Install a browser whose page answers `view`."""
+        browser = _Browser(view)
+        module = types.ModuleType("playwright.sync_api")
+        module.sync_playwright = lambda: browser
+        monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
+        monkeypatch.setitem(sys.modules, "playwright.sync_api", module)
+        return browser
+
+    return install
+
+
+def test_the_browser_draws_the_map_as_fine_as_the_print(stand_in):
+    """A window of the map's size, with more pixels in it."""
+    browser = stand_in(VIEW)
+    picture, view = page_picture("<html/>", "print", (600, 400), 288)
+    assert (picture.size, view) == ((6, 4), VIEW)
+    assert browser.log["viewport"] == {"width": 600, "height": 400}
+    assert (browser.log["device_scale_factor"], browser.log["selector"]) == (
+        3,
+        "#print",
+    )
+    assert browser.log["closed"]
+
+
+def test_a_page_without_a_map_is_told(stand_in):
+    """And the browser is closed all the same."""
+    browser = stand_in(None)
+    with pytest.raises(RuntimeError, match="drew no map"):
+        page_picture("<html/>", "print", (600, 400), 96)
+    assert browser.log["closed"]

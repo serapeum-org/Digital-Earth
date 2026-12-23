@@ -41,10 +41,8 @@ def round_step(total: float, wanted: int = _DOTS_WANTED) -> float:
         return 1.0
     power = 10.0 ** np.floor(np.log10(least))
     # Rounded, because 2.0000000000000004 steps is still two.
-    for step in (1.0, 2.0, 5.0, 10.0):
-        if round(least / power, 9) <= step:
-            return float(step * power)
-    return float(10.0 * power)
+    steps = (1.0, 2.0, 5.0, 10.0)
+    return float(power * next(s for s in steps if round(least / power, 9) <= s))
 
 
 def _counts(features: Any, column: str, caller: str) -> np.ndarray:

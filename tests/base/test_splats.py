@@ -38,3 +38,32 @@ def test_a_splat_with_an_unknown_number_is_left_out():
     scan = Splats.read([[0, 0, 0], [np.nan, 0, 0], [1, 1, 1]], [1, 1, np.nan])
     assert scan.known().places.tolist() == [[0, 0, 0]]
     assert len(scan.known().colours) == 1
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"centers": [0, 0, 0]}, "places, got shape"),
+        ({"scales": 0}, "must be above 0"),
+        ({"scales": [1, 2]}, "3 numbers for each of the 1 splats"),
+        ({"rotations": [0, 0, 0, 0]}, "quaternion of length 0"),
+        ({"opacities": 1.5}, "from 0 to 1"),
+        ({"transform": np.eye(3)}, "4 by 4"),
+        ({"transform": np.diag([1, 1, -1, 1])}, "mirrors or stretches"),
+        ({"transform": np.diag([1, 1, 2, 1])}, "mirrors or stretches"),
+    ],
+)
+def test_numbers_that_make_no_splats_are_refused(options, message):
+    """The message says which, whichever tier asked."""
+    held = {"centers": [[0, 0, 0]], "scales": 1, **options}
+    with pytest.raises(ValueError, match=message):
+        Splats.read(**held)
+
+
+@pytest.mark.parametrize(
+    ("colors", "expected"),
+    [([1, 0, 0], 255), ([1.0, 0.0, 0.0], 255), ([200, 0, 0], 200)],
+)
+def test_colours_are_shares_or_bytes(colors, expected):
+    """Whole numbers that are all 0 and 1 are shares, which is how plain colours are written."""
+    assert Splats.read([[0, 0, 0]], 1, colors=colors).colours[0, 0] == expected
