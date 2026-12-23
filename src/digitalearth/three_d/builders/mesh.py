@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
+from digitalearth.three_d.builders.model_files import MODEL_FILES, read_model
 from digitalearth.three_d.core.layer import drawing_props
 
 #: The flat colour a mesh's faces take when the caller names none. A soft steel blue; a bare ``Mesh2d`` has no
@@ -318,7 +319,7 @@ class MeshMixin(_MixinBase):
         )
 
     def import_model(self, path: Any, *, name: Any = None, visible: bool = True) -> Any:
-        """Import a 3-D model file as one layer, choosing VTK's importer by file suffix (PV4).
+        """Import a 3-D model file as one layer, choosing the reader by file suffix (PV4).
 
         The general form of :meth:`import_gltf`: ``.gltf`` / ``.glb`` keep their PBR materials and textures
         (VTK's glTF importer), while ``.obj``, ``.wrl`` / ``.vrml`` and ``.3ds`` import geometry through VTK's
@@ -328,9 +329,16 @@ class MeshMixin(_MixinBase):
         bundle-round-tripping, since the path string serialises cleanly. The scene-importer formats group their
         surfaces under one assembly, so the layer toggles and removes as a unit.
 
+        FBX (`.fbx`), COLLADA (`.dae`) and 3MF (`.3mf`) need the `models` extra, `pip install digitalearth[models]`. They
+        arrive in metres and in their own colours and pictures; their animations are left out, and so are pictures
+        packed inside the file.
+
+        A model keeps the direction its file calls up. That is y for glTF and for most FBX and COLLADA files, where a
+        scene's is z; :meth:`place_model` stands it upright and puts it on the map.
+
         Args:
             path: A filesystem path whose suffix is one of ``.gltf``, ``.glb``, ``.obj``, ``.wrl``, ``.vrml``,
-                ``.3ds`` (scene importers) or ``.stl`` / ``.ply`` (single-mesh reads).
+                ``.3ds`` (scene importers), ``.stl`` / ``.ply`` (single-mesh reads), or `.fbx`, `.dae` and `.3mf`.
             name: The layer's name; ``None`` numbers it by kind.
             visible: Whether the layer is drawn when it is added.
 
@@ -339,7 +347,9 @@ class MeshMixin(_MixinBase):
             surface and the scene is not ``strict``.
 
         Raises:
-            ValueError: when ``path``'s suffix is not one these importers read.
+            ValueError: when ``path``'s suffix is not one these importers read, or the file is no such model.
+            FileNotFoundError: when a glTF, FBX, COLLADA or 3MF file is not there.
+            ImportError: when the file needs the `models` extra and it is not installed.
 
         Examples:
             - Import a one-triangle OBJ model as a layer (``chr(10)`` is the line separator, so the OBJ's own
@@ -363,10 +373,10 @@ class MeshMixin(_MixinBase):
         import os
 
         suffix = os.path.splitext(os.fspath(path))[1].lower()
-        if suffix not in _MODEL_IMPORTERS and suffix not in _MESH_READERS:
+        known = {*_MODEL_IMPORTERS, *_MESH_READERS, *MODEL_FILES}
+        if suffix not in known:
             raise ValueError(
-                f"import_model() cannot import a {suffix!r} file; supported suffixes are "
-                f"{sorted(set(_MODEL_IMPORTERS) | _MESH_READERS)}"
+                f"import_model() cannot import a {suffix!r} file; supported suffixes are {sorted(known)}"
             )
         return self._add_described_layer(
             kind="gltf",
@@ -1005,16 +1015,21 @@ def _import_model(plotter: Any, path: str) -> tuple[list[Any], Any]:
 
     Args:
         plotter: The plotter.
-        path: The model's file. A `.gltf` or `.glb` keeps its materials; OBJ, VRML and 3DS have readers of their own.
+        path: The model's file. A `.gltf` or `.glb` keeps its materials; OBJ, VRML and 3DS have readers of their own, and
+            FBX, COLLADA and 3MF share one.
 
     Returns:
-        The actors it added, and the reader of a glTF model, which can move its parts (`None` for the others).
+        The model's actors, and the reader of a glTF model, which can move its parts (`None` for the others).
 
     Raises:
-        FileNotFoundError: when a glTF file is not there.
+        FileNotFoundError: when a glTF, FBX, COLLADA or 3MF file is not there.
+        ImportError: when the file needs the `models` extra and it is not installed.
+        ValueError: when an FBX, COLLADA or 3MF file cannot be read.
     """
     import os
 
+    if os.path.splitext(path)[1].lower() in MODEL_FILES:
+        return read_model(path), None
     before = {id(actor) for actor in plotter.renderer.actors.values()}
     name = _MODEL_IMPORTERS.get(os.path.splitext(path)[1].lower(), "import_gltf")
     importer = None

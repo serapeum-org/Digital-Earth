@@ -63,6 +63,31 @@ with Scene3D() as scene:
     scene.labels(towns, "name", drape=True, offset=500, pole=True)
 ```
 
+## Models from other programs
+
+`import_model()` picks the reader from the file ending:
+
+| Ending                          | From                                  | What is kept                              | Needs              |
+|---------------------------------|---------------------------------------|-------------------------------------------|--------------------|
+| `.gltf`, `.glb`                 | most programs, city model exports     | materials, pictures, animations           | the `3d` extra     |
+| `.fbx`, `.dae`, `.3mf`          | Blender, 3ds Max, SketchUp, 3-D print | colours, pictures beside the file, metres | the `models` extra |
+| `.obj`, `.wrl`, `.vrml`, `.3ds` | older programs                        | the shape                                 | the `3d` extra     |
+| `.stl`, `.ply`                  | scans and 3-D printing                | one surface                               | the `3d` extra     |
+
+The `models` extra is installed with `pip install digitalearth[models]`. An animation in an FBX or COLLADA file is left
+out, and so is a picture packed inside the file; a warning names every picture that could not be shown.
+
+A model keeps the direction its file calls up, which is mostly y, where a scene's is z. `place_model()` stands it up and
+puts it on the map:
+
+```python
+import numpy as np
+
+east, north, height = 500_300, 5_000_200, 120
+scene.import_model("turbine.fbx", name="turbine")
+scene.place_model("turbine", np.array([[1, 0, 0, east], [0, 0, -1, north], [0, 1, 0, height], [0, 0, 0, 1]]))
+```
+
 ## Files, windows and other apps
 
 `save()` picks what to write from the file ending:

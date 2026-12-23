@@ -87,6 +87,13 @@ qt = [
     "pyvistaqt >=0.11",
     "pyside6 >=6.6",
 ]
+# FBX, COLLADA and 3MF models for `Scene3D.import_model()`, which VTK cannot read. An extra of its own because few scenes
+# need it. The reader is a small wheel around the Assimp C++ library, and reads geometry and materials, nothing
+# geographic. Releases from 1.2 need Python 3.12; on 3.11 pip takes 1.1, which reads the same.
+models = [
+    "digitalearth[3d]",
+    "assimp-py >=1.1",
+]
 # Photorealistic path-traced stills for the 3-D tier (spike #496, option B): Mitsuba 3's CPU path tracer plus
 # the Intel OIDN denoiser — both pure-PyPI wheels — imported lazily via `_require_photoreal` so the rest of the
 # tier (and the [3d] extra) works without them. This is a SECOND renderer for the PyVista tier, not a
@@ -654,7 +661,7 @@ notebook = { features = ["notebook"], solve-group = "default" }
 docs = { features = ["docs", "3d", "interactive", "web", "citymodels"], solve-group = "docs" }
 # 3D tier (PyVista). Uses the `3d` feature that pixi derives from the `[3d]` optional-dependencies extra.
 # Separate solve-group so VTK stays out of the lean default/dev envs. Run: pixi run -e viz3d test-3d
-viz3d = { features = ["dev", "3d", "citymodels"], solve-group = "viz3d" }
+viz3d = { features = ["dev", "3d", "models", "citymodels"], solve-group = "viz3d" }
 # Interactive tier (HoloViz). Uses the `interactive` feature pixi derives from the `[interactive]` extra.
 # Separate solve-group so geoviews/datashader/panel stay out of default/dev. Run: pixi run -e interactive test-interactive
 interactive = { features = ["dev", "interactive"], solve-group = "interactive" }
