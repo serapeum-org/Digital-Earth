@@ -43,6 +43,7 @@ class LayerKind3D:
         carries: Whether other layers can be draped on it.
         hangs: Whether it can be measured from a terrain although it is drawn on a flat map only, as a well is. What can
             be drawn on either ground can always be draped.
+        paged: Whether a page the browser draws can show it.
     """
 
     name: str
@@ -52,6 +53,7 @@ class LayerKind3D:
     unreduced: str | None = None
     carries: bool = False
     hangs: bool = False
+    paged: bool = True
 
     @property
     def drapes(self) -> bool:
@@ -245,6 +247,7 @@ _DECLARED: tuple[LayerKind3D, ...] = (
             "splats are fitted together, so leaving some out makes holes in what they show; a lighter scan comes from "
             "the program that made it"
         ),
+        paged=False,
     ),
     LayerKind3D(
         "extrusion",

@@ -90,7 +90,7 @@ scene.boreholes(log, top="from", bottom="to", column="rock", drape=True)
 ```
 
 With `drape`, or a `collar` column that holds the height of the mouth of the well, `top` and `bottom` are depths.
-Otherwise they are heights. `trajectories()` draws wells that bend.
+Otherwise they are heights. `trajectories()` draws wells that bend. The block is as see-through as the terrain.
 
 `clip_to("model", surface="terrain-1")` cuts a volume off at the ground, and `profile("model", line)` reads its values
 along a line through it.
@@ -153,6 +153,9 @@ A glTF model is drawn as it is written, with y up. To stand it upright too, use 
 
 `gaussian_splats()` draws a scan kept as Gaussian splats, from arrays of places, sizes, rotations, colours and
 opacities. `transform=` puts it on the map. It does not read the files such scans come in.
+
+Pictures, films and pages the server draws show the splats. A page the browser draws, such as one written by
+`save("page.html")`, leaves them out and logs a warning, and a model file such as `.glb` holds them as points.
 
 ## Files, windows and other apps
 

@@ -45,13 +45,17 @@ class SplatMixin(_MixinBase):
         Each is solid in its middle and fades outwards. They are sorted by distance as the view turns, so that the
         nearer ones cover the others. See-through layers in the same scene are then drawn in the order they were added.
 
+        A page the browser draws, which is what `save("page.html")` writes, leaves them out and logs a warning.
+        Pictures, films, and a page the server draws (`serve(mode="server")`)
+        show them. A model file such as `.glb` holds them as points.
+
         Args:
             centers: The `(N, 3)` places.
             scales: How large each is: `(N, 3)` standard deviations along its own axes, one number per splat, or one for
                 all of them.
             rotations: Which way each is turned, as `(N, 4)` quaternions `(w, x, y, z)`. `None` leaves their axes along
                 the scene's.
-            colors: Their `(N, 3)` colours, from 0 to 1, or whole numbers to 255. `None` is white.
+            colors: Their `(N, 3)` colours, from 0 to 1, or as bytes or other whole numbers up to 255. `None` is white.
             opacities: How solid each is in its middle, from 0 to 1; one number per splat, or one for all. `None` is 1.
             transform: The 4 by 4 matrix from the splats' own coordinates to the scene's, which puts a scan on the map.
                 It may move, turn and scale them, the same in every direction.
@@ -105,7 +109,11 @@ class SplatMixin(_MixinBase):
         if ((solid < 0) | (solid > 1)).any():
             raise ValueError("gaussian_splats(opacities=) are from 0 to 1")
         paint = np.asarray((1.0, 1.0, 1.0) if colors is None else colors)
-        whole = paint.dtype.kind in "iu"
+        # Bytes are bytes. Other whole numbers are too, unless they are all 0 and 1, which is how plain colours are
+        # written.
+        whole = paint.dtype == np.uint8 or (
+            paint.dtype.kind in "iu" and paint.size > 0 and paint.max() > 1
+        )
         paint = _per_splat("colors", paint, count, 3)
         shown = np.hstack([paint if whole else paint * 255, solid * 255])
         turns = turns / length
@@ -136,7 +144,7 @@ def _per_splat(name: str, given: Any, count: int, width: int) -> np.ndarray:
         ValueError: when it is none of these.
     """
     held = np.asarray(given, dtype="float64")
-    if held.shape in ((), (count,)) and width != 4 and not (name == "colors"):
+    if held.shape in ((), (count,)) and name not in ("rotations", "colors"):
         held = held.reshape(-1, 1)
     if held.shape in ((1,), (width,)):
         held = held[None]

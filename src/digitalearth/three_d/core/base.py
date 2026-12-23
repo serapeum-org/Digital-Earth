@@ -55,6 +55,7 @@ from digitalearth.three_d.core.layer import next_layer_id, stored_props
 from digitalearth.three_d.core.spread import settle_spread
 from digitalearth.three_d.render.animated_page import write_animated_page
 from digitalearth.three_d.render.exporters import EXPORTERS, Exporter
+from digitalearth.three_d.render.kinds import KINDS
 from digitalearth.three_d.render.renderer import Renderer3D
 from digitalearth.three_d.view.views import named_view
 
@@ -2521,6 +2522,7 @@ class Scene3DBase:
         export = (
             self.plotter.export_html if component is None else component.export_html
         )
+        self._name_what_no_page_shows()
         if frames is None and update is None:
             export(destination)
             return destination
@@ -2536,6 +2538,20 @@ class Scene3DBase:
             )
         write_animated_page(self, destination, steps, update, fps, names, export)
         return destination
+
+    def _name_what_no_page_shows(self) -> None:
+        """Log the layers a page the browser draws leaves out, because it has no way to draw them."""
+        layers = [self.get_layer(name) for name in self.layer_ids]
+        left = [
+            layer.id
+            for layer in layers
+            if layer.kind in KINDS and not KINDS[layer.kind].paged
+        ]
+        if left:
+            logger.warning(
+                "the page leaves out %s: a browser cannot draw them; save a picture, or use serve(mode='server')",
+                ", ".join(map(repr, left)),
+            )
 
     def export_vector(self, path: Destination) -> Path:
         """Export the current view as a vector graphic (SVG/PDF/EPS/PS/TEX) through VTK's GL2PS exporter.
@@ -2858,6 +2874,8 @@ class Scene3DBase:
         )
         scene._decoration = dict(manifest.get("decoration", {}))
         redraw_decoration(scene)
+        # The layers were drawn before the scene knew that they are drawn apart.
+        settle_spread(scene, scene._renderer)
         return scene
 
     def show(self, **kwargs: Any) -> Any:
