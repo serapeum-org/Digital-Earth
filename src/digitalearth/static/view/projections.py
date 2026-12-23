@@ -33,7 +33,18 @@ __all__ = [
     "polar_north",
     "polar_south",
     "web_mercator",
+    "geostationary",
+    "nearside_perspective",
+    "utm",
+    "stereographic",
+    "albers_equal_area",
+    "lambert_conformal",
+    "sinusoidal",
+    "equal_earth",
 ]
+
+#: Nominal geostationary satellite height above the ellipsoid, metres (≈ the GOES/Meteosat orbit).
+_GEO_HEIGHT_M = 35785831.0
 
 
 # ---------------------------------------------------------------- named projections
@@ -69,6 +80,81 @@ def mollweide(lon: float = 0.0) -> str:
     return f"+proj=moll +lon_0={lon} +datum=WGS84 +units=m +no_defs"
 
 
+def geostationary(lon: float = 0.0, height: float = _GEO_HEIGHT_M, sweep: str = "y") -> str:
+    """Geostationary satellite view — a proj4 string for a sub-point at ``lon``.
+
+    Args:
+        lon: Sub-satellite longitude (the orbital slot), degrees.
+        height: Satellite height above the ellipsoid, metres (defaults to the nominal GEO orbit).
+        sweep: Scan-sweep axis, ``"y"`` (GOES/Meteosat) or ``"x"``.
+    """
+    return (
+        f"+proj=geos +h={height:.0f} +lon_0={lon} +sweep={sweep} "
+        "+datum=WGS84 +units=m +no_defs"
+    )
+
+
+def nearside_perspective(lon: float = 0.0, lat: float = 0.0, height: float = _GEO_HEIGHT_M) -> str:
+    """Near-sided perspective ('view from height ``height``') centred on ``(lon, lat)`` — a proj4 string."""
+    return (
+        f"+proj=nsper +h={height:.0f} +lat_0={lat} +lon_0={lon} "
+        "+datum=WGS84 +units=m +no_defs"
+    )
+
+
+def utm(zone: int, south: bool = False) -> int:
+    """Universal Transverse Mercator (WGS84) — the EPSG code for ``zone`` (1–60).
+
+    Args:
+        zone: UTM zone number, 1–60.
+        south: ``True`` for the southern-hemisphere band (327zz), else the northern band (326zz).
+
+    Returns:
+        The EPSG integer code, e.g. ``32631`` for zone 31 north.
+
+    Raises:
+        ValueError: if ``zone`` is not in 1–60.
+    """
+    if not 1 <= int(zone) <= 60:
+        raise ValueError(f"UTM zone must be in 1..60, got {zone!r}")
+    return (32700 if south else 32600) + int(zone)
+
+
+def stereographic(lon: float = 0.0, lat: float = 0.0) -> str:
+    """Stereographic projection centred on ``(lon, lat)`` — a proj4 string."""
+    return f"+proj=stere +lat_0={lat} +lon_0={lon} +datum=WGS84 +units=m +no_defs"
+
+
+def albers_equal_area(
+    lat_1: float = 20.0, lat_2: float = 50.0, lat_0: float = 0.0, lon_0: float = 0.0
+) -> str:
+    """Albers equal-area conic between standard parallels ``lat_1``/``lat_2`` — a proj4 string."""
+    return (
+        f"+proj=aea +lat_1={lat_1} +lat_2={lat_2} +lat_0={lat_0} +lon_0={lon_0} "
+        "+datum=WGS84 +units=m +no_defs"
+    )
+
+
+def lambert_conformal(
+    lat_1: float = 33.0, lat_2: float = 45.0, lat_0: float = 0.0, lon_0: float = 0.0
+) -> str:
+    """Lambert conformal conic between standard parallels ``lat_1``/``lat_2`` — a proj4 string."""
+    return (
+        f"+proj=lcc +lat_1={lat_1} +lat_2={lat_2} +lat_0={lat_0} +lon_0={lon_0} "
+        "+datum=WGS84 +units=m +no_defs"
+    )
+
+
+def sinusoidal(lon: float = 0.0) -> str:
+    """Sinusoidal equal-area world projection centred on ``lon`` — a proj4 string."""
+    return f"+proj=sinu +lon_0={lon} +datum=WGS84 +units=m +no_defs"
+
+
+def equal_earth(lon: float = 0.0) -> str:
+    """Equal Earth equal-area world projection centred on ``lon`` — a proj4 string."""
+    return f"+proj=eqearth +lon_0={lon} +datum=WGS84 +units=m +no_defs"
+
+
 #: Registry of projection-name → factory. ``get(name, **kw)`` resolves a CRS spec.
 PROJECTIONS: dict[str, Callable[..., Any]] = {
     "web_mercator": web_mercator,
@@ -77,6 +163,14 @@ PROJECTIONS: dict[str, Callable[..., Any]] = {
     "orthographic": orthographic,
     "robinson": robinson,
     "mollweide": mollweide,
+    "geostationary": geostationary,
+    "nearside_perspective": nearside_perspective,
+    "utm": utm,
+    "stereographic": stereographic,
+    "albers_equal_area": albers_equal_area,
+    "lambert_conformal": lambert_conformal,
+    "sinusoidal": sinusoidal,
+    "equal_earth": equal_earth,
 }
 
 
