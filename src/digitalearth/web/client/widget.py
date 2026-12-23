@@ -46,6 +46,7 @@ def widget_module() -> str:
         "deckJson": {"script": htmldoc._DECK_JSON_JS},
         "draw": {"script": htmldoc._DRAW_JS, "style": htmldoc._DRAW_CSS},
         "pmtiles": {"script": htmldoc._PMTILES_JS},
+        "cog": {"script": htmldoc._COG_JS},
     }
     # maplibre-gl registers itself with whatever module loader the page has. Shadowing the three names it looks for
     # leaves it one choice, the global the runtime reads. A page that has it already keeps the one it has: two copies
@@ -58,8 +59,7 @@ def widget_module() -> str:
     return "\n".join(
         [
             engine,
-            htmldoc._asset("de_maplibre.js"),
-            htmldoc._asset("de_behaviors.js"),
+            *(htmldoc._asset(name) for name in htmldoc.RUNTIME_SCRIPTS),
             f"const LIBRARIES = {json.dumps(libraries)};",
             htmldoc._asset("de_widget.js"),
         ]

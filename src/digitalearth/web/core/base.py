@@ -3988,12 +3988,10 @@ class WebMapBase:
         """
         from digitalearth.web.builders.raster import _tile_directory, _tile_reference
 
-        if route == "xyz" and "://" in reference:
-            # A remote xyz URL has the same `/{z}/{x}/{y}.png` shape as a local pyramid; a local path never
-            # carries a URL scheme, so a reference with one is remote and must be left as given (review H1).
-            return None
         directory = _tile_directory(route, reference)
-        if directory is None:
+        if directory is None or "://" in directory:
+            # A remote address has the same shape as a local one; a local path never carries a URL scheme, so a
+            # reference with one is remote and must be left as given (review H1).
             return None
         try:
             relative = os.path.relpath(

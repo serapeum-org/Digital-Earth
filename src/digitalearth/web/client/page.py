@@ -19,6 +19,18 @@ OWN_CALLS = frozenset({"addCursorPosition", "highlightLayer"})
 _PAGE_HEIGHT = 600
 
 
+def _reads_a_cog(source: Mapping[str, Any]) -> bool:
+    """Whether a recorded source is a raster file the page reads by itself.
+
+    Args:
+        source: The source, as `addSource` was given it.
+
+    Returns:
+        `True` for a `cog://` address.
+    """
+    return str(source.get("url") or "").startswith("cog://")
+
+
 @dataclass(frozen=True)
 class PageWriter:
     """Writes one built map as an HTML document.
@@ -36,10 +48,12 @@ class PageWriter:
         """Whether the page is drawn by the tier's own script.
 
         Returns:
-            `True` when the map does something py-maplibregl's page cannot host.
+            `True` when the map does something py-maplibregl's page cannot host, or reads a file that page has no
+            reader for.
         """
         return self.animation is not None or any(
-            call[0] in OWN_CALLS for call in self.widget.to_dict()["calls"]
+            name in OWN_CALLS or (name == "addSource" and _reads_a_cog(args[1]))
+            for name, args in self.widget.to_dict()["calls"]
         )
 
     def html(

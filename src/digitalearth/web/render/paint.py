@@ -1,4 +1,4 @@
-"""Compile a numeric channel into the MapLibre expression that draws it.
+"""Compile what a layer describes into what the page draws it with.
 
 `Encoding` says what drives a channel in terms every tier shares: a field, a scale and the range it is stretched into.
 MapLibre draws from its own expression language, evaluated in the browser for each feature. This is the translation for
@@ -14,11 +14,15 @@ import numpy as np
 from digitalearth.base.spec import Encoding, LayerSpec, Scale
 
 __all__ = [
+    "cog_colors",
     "columns_read",
     "numeric_encoding",
     "numeric_expression",
     "require_numbers",
 ]
+
+#: The recipe whose three bands are read as hue, saturation and value.
+_HSV = "hsv_composite"
 
 #: The values a deck.gl builder records that name a column of its rows.
 _ROW_COLUMNS = ("column", "height", "ids", "timestamps", "weight", "z_column")
@@ -226,3 +230,57 @@ def numeric_expression(encoding: Encoding, *, missing: float) -> Any:
         small, large = encoding.output_range
         body = ["interpolate", ["linear"], value, lowest, small, highest, large]
     return ["case", ["==", ["typeof", value], "number"], body, missing]
+
+
+def cog_colors(props: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Work out how the page paints the values of a raster file it reads by itself.
+
+    Args:
+        props: A raster layer's recorded props: a colormap and its limits for one band, or a composite's bands and the
+            limits of each.
+
+    Returns:
+        The `bands` to read, the `ranges` they span, and either a `table` of colours or the `recipe` that mixes three
+        bands. The table's first and last entries are for values below and above the range. `None` when the file is
+        painted as it describes itself.
+
+    Examples:
+        - The ends of the range take the ends of the colormap:
+            ```python
+            >>> from digitalearth.web.render.paint import cog_colors
+            >>> colors = cog_colors({"cmap": "gray", "vmin": 0, "vmax": 10, "band": 1})
+            >>> colors["bands"], colors["ranges"], len(colors["table"])
+            ([1], [[0.0, 10.0]], 258)
+            >>> colors["table"][1], colors["table"][-2]
+            ([0, 0, 0, 255], [255, 255, 255, 255])
+
+            ```
+        - Three bands are mixed in the page:
+            ```python
+            >>> cog_colors({"via": "rgb_composite", "bands": (3, 2, 1), "limits": ((0, 1), (0, 1), (0, 1))})["recipe"]
+            'rgb'
+
+            ```
+    """
+    if props.get("as_stored"):
+        return None
+    if props.get("via") is not None:
+        # A band with nothing to measure has no value to stretch either; the page draws those cells transparent.
+        spans = [
+            [0.0, 1.0] if None in pair else [float(value) for value in pair]
+            for pair in props["limits"]
+        ]
+        return {
+            "bands": [int(band) for band in props["bands"]],
+            "ranges": spans,
+            "recipe": "hsv" if props["via"] == _HSV else "rgb",
+        }
+    from digitalearth.base.symbology import as_colormap
+
+    ramp = as_colormap(props["cmap"])
+    entries = [-1, *range(ramp.N), ramp.N]
+    return {
+        "bands": [int(props.get("band", 1))],
+        "ranges": [[float(props["vmin"]), float(props["vmax"])]],
+        "table": np.asarray(ramp(np.array(entries), bytes=True)).tolist(),
+    }

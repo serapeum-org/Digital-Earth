@@ -8,8 +8,12 @@ the swipe counterpart of ``test_web_deck_smoke.py`` and runs in the same browser
 skips cleanly where no browser is installed).
 """
 
+import functools
+import http.server
 import pathlib
+import re
 import tempfile
+import threading
 
 import pytest
 
@@ -704,3 +708,111 @@ class TestWhatFollowsTheCursor:
         assert page_errors == [], page_errors
         assert probe["on"]["outlined"] == ["A"], probe
         assert probe["off"] == {"outlined": [], "position": "1° N, 2° E"}, probe
+
+
+class _Ranges(http.server.SimpleHTTPRequestHandler):
+    """A file server that sends parts of a file, which Python's own does not."""
+
+    def log_message(self, *args):
+        """Keep the test output clean."""
+
+    def do_GET(self):
+        """Answer a `Range` request with that part."""
+        asked = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+        file = pathlib.Path(self.translate_path(self.path))
+        if asked is None or not file.is_file():
+            return super().do_GET()
+        whole = file.read_bytes()
+        first = int(asked[1])
+        last = min(int(asked[2] or len(whole)), len(whole) - 1)
+        self.send_response(206)
+        self.send_header("Content-Range", f"bytes {first}-{last}/{len(whole)}")
+        self.send_header("Content-Length", str(last - first + 1))
+        self.end_headers()
+        self.wfile.write(whole[first : last + 1])
+        return None
+
+
+class TestARasterFileReadByThePage:
+    """A `cog://` layer, on a saved page and in a notebook."""
+
+    @pytest.fixture
+    def folder(self, tmp_path):
+        """Serve a folder; return it with its address."""
+        handler = functools.partial(_Ranges, directory=str(tmp_path))
+        running = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=running.serve_forever, daemon=True).start()
+        yield tmp_path, f"http://127.0.0.1:{running.server_port}"
+        running.shutdown()
+
+    @staticmethod
+    def _drawn(folder):
+        """Return a map of a written file, coloured red below 1000 m and blue above 3000 m."""
+        from matplotlib.colors import ListedColormap
+        from pyramids.dataset import Dataset
+
+        from digitalearth.web import TileRoute
+
+        dem = Dataset.read_file("examples/data/real_dem_mont_blanc.tif")
+        blank = {"version": 8, "sources": {}, "layers": []}
+        return WebMap(center=(6.865, 45.833), zoom=11, style=blank).field(
+            dem,
+            cmap=ListedColormap(["#ff0000", "#0000ff"], name="two"),
+            vmin=1000,
+            vmax=3000,
+            tiles=TileRoute("cog", folder / "dem.tif"),
+        )
+
+    #: Wait until the tiles are drawn, then read the pixel in the middle of the map: Mont Blanc.
+    PROBE = """async () => {
+      const map = MAP;
+      const drawn = () => map.loaded() && map.areTilesLoaded();
+      for (let i = 0; i < 80 && !drawn(); i++) await new Promise((r) => setTimeout(r, 100));
+      const pixel = await new Promise((done) => {
+        map.once("render", () => {
+          const gl = map.getCanvas().getContext("webgl2") || map.getCanvas().getContext("webgl");
+          const at = new Uint8Array(4);
+          gl.readPixels(gl.drawingBufferWidth / 2, gl.drawingBufferHeight / 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, at);
+          done([...at]);
+        });
+        map.triggerRepaint();
+      });
+      const note = document.querySelector(".de-live-problem");
+      return { pixel, note: note && note.textContent };
+    }"""
+
+    def test_a_saved_page_draws_it(self, folder):
+        """The summit takes the colour of the values above the limits."""
+        path, address = folder
+        self._drawn(path).save(path / "m.html")
+        probe = self.PROBE.replace("MAP", "Object.values(DE.maps)[0]")
+        page_errors, _, seen = _render_and_probe(
+            f"{address}/m.html", probe, settle_ms=500
+        )
+        assert page_errors == []
+        assert seen == {"pixel": [0, 0, 255, 255], "note": None}
+
+    def test_a_page_opened_from_disk_says_why_it_is_empty(self, folder):
+        """The browser does not let such a page read the file beside it."""
+        path, _ = folder
+        page = self._drawn(path).save(path / "m.html")
+        _, _, seen = _render_and_probe(
+            page.as_uri(),
+            "() => document.querySelector('.de-live-problem').textContent",
+            settle_ms=2500,
+        )
+        assert "dem.tif" in seen and "web server" in seen
+
+    def test_a_notebook_draws_it(self, folder, monkeypatch):
+        """With the same script, which the widget loads on demand."""
+        path, address = folder
+        drawn = self._drawn(path)
+        monkeypatch.chdir(path)  # a notebook runs, and opens, in its own folder
+        (path / "nb.html").write_text(_notebook_page(drawn), encoding="utf-8")
+        probe = self.PROBE.replace("MAP", "DE.live[0]")
+        page_errors, _, seen = _render_and_probe(
+            f"{address}/nb.html", probe, settle_ms=3000
+        )
+        assert page_errors == []
+        assert seen["note"] is None, seen
+        assert seen["pixel"] == [0, 0, 255, 255]

@@ -60,6 +60,16 @@ _PMTILES_JS = f"https://unpkg.com/pmtiles@{PMTILES_VERSION}/dist/pmtiles.js"
 #: The scheme a PMTiles archive source names, used both to detect it in a panel and as the protocol to register.
 _PMTILES_SCHEME = "pmtiles://"
 
+#: The reader of Cloud Optimized GeoTIFFs, loaded only when a panel reads a `cog://` source.
+COG_VERSION = "0.10.0"
+_COG_JS = (
+    f"https://unpkg.com/@geomatico/maplibre-cog-protocol@{COG_VERSION}/dist/index.js"
+)
+_COG_SCHEME = "cog://"
+
+#: The scripts every map drawn by the tier runs, in a notebook or on a page, in the order they are loaded.
+RUNTIME_SCRIPTS = ("de_maplibre.js", "de_behaviors.js", "de_cog.js")
+
 _SRCJS = Path(__file__).parent / "srcjs"
 
 
@@ -358,27 +368,30 @@ class HtmlDocument:
             for call in panel.data.get("calls", [])
         )
 
-    def _uses_pmtiles(self) -> bool:
-        """Return ``True`` if any panel reads a ``pmtiles://`` source.
+    def _reads(self, scheme: str) -> bool:
+        """Return ``True`` if any panel reads a source whose address starts with ``scheme``.
 
         Unlike the live widget and single-map ``to_html`` — which embed a runtime that registers the
         ``pmtiles`` protocol already — this multi-panel page ships the lean ``de_maplibre.js`` runtime, so it
-        must load the ``pmtiles`` library and register the protocol itself. It does so only when a panel
-        actually names a ``pmtiles://`` source, read off the serialized panel data so the library tracks the
-        content rather than loading on every page.
+        must load the ``pmtiles`` library and register the protocol itself. The same holds for the reader of
+        ``cog://`` files, which neither of those has. Each is loaded only when a panel actually names such a
+        source, read off the serialized panel data.
+
+        Args:
+            scheme: The scheme to look for, such as ``"pmtiles://"``.
 
         Returns:
-            Whether any panel's serialized data names a ``pmtiles://`` source.
+            Whether any panel's serialized data names a source under it.
         """
-        return any(_PMTILES_SCHEME in json.dumps(panel.data) for panel in self.panels)
+        return any(scheme in json.dumps(panel.data) for panel in self.panels)
 
     def render(self, *, title: str = "Digital-Earth map") -> str:
         """Return the standalone HTML string.
 
         Loads maplibre-gl from the CDN always, and deck.gl / mapbox-gl-draw / pmtiles only when the maps
         need them — deck.gl when a map records a deck.gl overlay, mapbox-gl-draw when a map has a draw
-        control or the page is a measure page, and the ``pmtiles`` library (with its protocol
-        registration) when a panel reads a ``pmtiles://`` source.
+        control or the page is a measure page, and the ``pmtiles`` and COG readers (with their protocol
+        registrations) when a panel reads a ``pmtiles://`` or a ``cog://`` source.
 
         Args:
             title: The document ``<title>``.
@@ -387,7 +400,7 @@ class HtmlDocument:
             A complete HTML document: the needed CDN libraries + our CSS/runtime/feature scripts, the
             feature markup, and the bootstrap that builds the maps and starts the feature.
         """
-        scripts = [_asset("de_maplibre.js"), _asset("de_behaviors.js")]
+        scripts = [_asset(name) for name in RUNTIME_SCRIPTS]
         if self.feature_js:
             scripts.append(_asset("de_features.js"))
         scripts.append(self.bootstrap_js)
@@ -406,7 +419,13 @@ class HtmlDocument:
         pmtiles_js = (
             f'<script src="{_PMTILES_JS}"></script>\n'
             '<script>maplibregl.addProtocol("pmtiles", new pmtiles.Protocol().tile);</script>\n'
-            if self._uses_pmtiles()
+            if self._reads(_PMTILES_SCHEME)
+            else ""
+        )
+        cog_js = (
+            f'<script src="{_COG_JS}"></script>\n'
+            '<script>maplibregl.addProtocol("cog", MaplibreCOGProtocol.cogProtocol);</script>\n'
+            if self._reads(_COG_SCHEME)
             else ""
         )
         return (
@@ -421,6 +440,7 @@ class HtmlDocument:
             f"{self.body_html}\n"
             f'<script src="{_MAPLIBRE_JS}"></script>\n'
             f"{pmtiles_js}"
+            f"{cog_js}"
             f"{deck_js}"
             f"{draw_js}"
             f"{script_tags}\n"

@@ -7,11 +7,11 @@ own — every pixel is inside the HTML.
 
 **A raster too big to inline takes a tiled route instead (#189).** ``tiles=TileRoute("xyz", path)``
 writes a ``{z}/{x}/{y}.png`` pyramid beside the page and points a MapLibre ``raster`` source at it, needing nothing of
-the page; ``TileRoute("cog", path)`` writes one Cloud-Optimized GeoTIFF and addresses it as ``cog://<file>``, which only
-resolves on a page that has registered a ``cog://`` protocol — MapLibre has none built in, and
-``WebMapBase.save`` has no hook to add the script, so that route is for a map embedded in a page somebody
-else writes. Both change what this tier *produces*: the output is a **folder** — the HTML plus the pyramid or
-the COG — rather than one file, which is why neither is the default and why the caller names the destination. Above
+the page; ``TileRoute("cog", path)`` writes one Cloud-Optimized GeoTIFF in Web Mercator and addresses it as
+``cog://<file>``. The page loads a reader for it and fetches the parts it shows, which needs a web server that sends
+parts of a file; a page opened from disk cannot read it. Both change what this tier *produces*: the output is a
+**folder** — the HTML plus the pyramid or the COG — rather than one file, which is why neither is the default and why
+the caller names the destination. Above
 :data:`_LARGE_RASTER_PIXELS` the inline path is **refused** rather than warned about: 4 M pixels is a
 2000x2000 raster, so a national-scale band used to be warned about and then inlined anyway, into a
 multi-hundred-megabyte page.
@@ -63,7 +63,9 @@ from digitalearth.base.spec import (
     Symbology,
 )
 from digitalearth.base.stretch import DEFAULT_COMPOSITE_BANDS, require_three_bands
+from digitalearth.web.builders.cog import READER_CRS, chosen_bands, value_range
 from digitalearth.web.core.base import _require_layer_api, as_finite
+from digitalearth.web.render.paint import cog_colors
 
 #: Pixel count above which the inline image-source path is refused (name a ``tiles=`` route for big rasters).
 _LARGE_RASTER_PIXELS = 4_000_000
@@ -247,9 +249,8 @@ class TileRoute:
 
     Attributes:
         kind: ``"xyz"`` writes a ``{z}/{x}/{y}.png`` pyramid a MapLibre ``raster`` source reads with no
-            client-side dependency; ``"cog"`` writes one Cloud-Optimized GeoTIFF addressed as ``cog://<file>``,
-            which only a page that has registered a ``cog://`` protocol can read. Case and surrounding spaces
-            are ignored.
+            client-side dependency; ``"cog"`` writes one Cloud-Optimized GeoTIFF in Web Mercator, which the page reads
+            in parts and so needs a web server for. Case and surrounding spaces are ignored.
         path: Where the route writes: the pyramid's root directory for ``"xyz"``, the ``.tif`` to write for
             ``"cog"``. Save the page into the same folder — the layer addresses what sits next to it.
         zooms: ``(lowest, highest)`` zoom levels for the ``"xyz"`` pyramid; ``None`` derives ``(0, native)``,
@@ -906,9 +907,12 @@ def _tiled_reference(
             destination, encode, bounds=bounds, zooms=levels, caller=caller
         )
     else:
-        # A COG is one file, so the directory it goes in has to exist before pyramids writes it.
+        from pyramids.dataset.cog import Tiling
+
+        # A COG is one file, so the directory it goes in has to exist before pyramids writes it. The page places its
+        # tiles and does not reproject, so the file is written on the grid the page draws.
         destination.parent.mkdir(parents=True, exist_ok=True)
-        dataset.cog.to_cog(destination)
+        dataset.cog.to_cog(destination, tiling=Tiling(scheme="GoogleMapsCompatible"))
     return _tile_props(route, destination, bounds=bounds, zooms=levels)
 
 
@@ -1354,6 +1358,10 @@ def _tiled_layer(web_map: Any, layer: LayerSpec, props: dict) -> Any:
     }
     reference = str(props["tiles_url"])
     spec[_TILE_ROUTES[str(route)]] = [reference] if route == "xyz" else reference
+    if route == "cog":
+        colors = cog_colors(props)
+        if colors is not None:
+            spec["colors"] = colors
     zooms = props.get("tiles_zooms")
     if zooms is not None:
         spec["minzoom"], spec["maxzoom"] = int(zooms[0]), int(zooms[1])
@@ -1811,12 +1819,10 @@ class RasterMixin(_MixinBase):
                 argument. ``TileRoute("xyz", path)`` writes a ``{z}/{x}/{y}.png`` pyramid under ``path`` and
                 points a MapLibre ``raster`` source at it, with **no client-side dependency** — it is the
                 route that works as written. ``"cog"``
-                writes one Cloud-Optimized GeoTIFF there instead and addresses it as ``cog://<file>``: fewer,
-                larger files, read by range request, but MapLibre has no built-in reader for one, so the page
-                showing it must register a ``cog://`` protocol itself. This tier cannot put that script in a
-                page it writes — :meth:`~digitalearth.web.core.base.WebMapBase.save` has no hook for one — so take
-                the COG route when you control the page the map is embedded in, and ``"xyz"`` when
-                :meth:`~digitalearth.web.core.base.WebMapBase.save` is the whole pipeline. **Either route makes
+                writes one Cloud-Optimized GeoTIFF there instead, in Web Mercator: one file instead of many, read
+                by range request with a reader the page loads. It draws only when the page comes from a web server
+                that sends parts of a file. A page opened by double-clicking cannot read it, and neither can one
+                from ``python -m http.server``; take ``"xyz"`` for those. **Either route makes
                 the output a folder** — the HTML plus the pyramid or the COG — rather than a single file, and
                 the page addresses what sits beside it, so save it into the same directory. The route's
                 ``zooms`` default to ``(0, native)``, where *native* is the zoom at which a tile pixel is about
@@ -2132,6 +2138,124 @@ class RasterMixin(_MixinBase):
                 ),
                 props=props,
             ),
+        ):
+            self._last_layer_id = layer_id
+        return self
+
+    def cog(
+        self,
+        url: str,
+        *,
+        bands: int | Sequence[int] | None = None,
+        rescale: tuple[float, float] | None = None,
+        cmap: str | None = None,
+        units: str | None = None,
+        opacity: Maybe[float] = UNSET,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Draw a Cloud Optimized GeoTIFF from its address, without copying it.
+
+        The page fetches only the parts it shows, in a notebook and on a saved page. The server has to send parts of a
+        file (HTTP range requests) and to let other sites read it (CORS); most object stores do once told to. When it
+        does not, the map says so in its corner.
+
+        Args:
+            url: The file's `http(s)` address. It has to be in Web Mercator (EPSG:3857).
+            bands: The 1-based band to colour, or three for red, green and blue. `None` draws a picture of three or more
+                byte bands as the file describes itself, and otherwise colours band 1.
+            rescale: The two values the colours span, for every band. `None` measures them from a small overview.
+            cmap: The colormap for a single band; `None` takes the one the band's name suggests.
+            units: The band's units, for `colorbar()`.
+            opacity: Layer opacity from 0 to 1.
+            name: The layer's id, and what a layer switcher calls it. `None` numbers it.
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            ValueError: when `url` is not an `http(s)` address, when the file is not in Web Mercator, when `bands` names
+                a band it does not have or is neither one nor three, or when `cmap` is given for three bands.
+
+        Examples:
+            - A local file has a route of its own:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap().cog("dem.tif")
+                Traceback (most recent call last):
+                    ...
+                ValueError: WebMap.cog() needs an http(s) address; got 'dem.tif'. For a file of your own, use field() \
+with tiles=TileRoute("cog", path)
+
+                ```
+
+        See Also:
+            field: draws a raster you can open, inline or as tiles.
+            tiles: draws the tiles of a server that has already coloured them.
+        """
+        call = "WebMap.cog()"
+        address = str(url)
+        if not address.lower().startswith(("http://", "https://")):
+            raise ValueError(
+                f"{call} needs an http(s) address; got {address!r}. For a file of your own, use field() with "
+                'tiles=TileRoute("cog", path)'
+            )
+        ask = Ask()
+        alpha = as_finite(ask("opacity", opacity, RASTER_OPACITY), "opacity", call)
+        limits = None if rescale is None else value_range(rescale, call)
+        _require_layer_api()
+        from pyramids.dataset import Dataset
+
+        dataset = Dataset.read_file(address)
+        if dataset.epsg != READER_CRS:
+            raise ValueError(
+                f"{call} draws a file in Web Mercator (EPSG:{READER_CRS}) only, because the page does not "
+                f"reproject; {address} is in EPSG:{dataset.epsg}. Open it with pyramids and pass it to field(), whose "
+                'TileRoute("cog", path) writes one the page can read'
+            )
+        chosen = chosen_bands(dataset, bands, call=call)
+        if len(chosen) == 3 and cmap is not None:
+            raise ValueError(
+                f"{call} takes a cmap for a single band; three bands are red, green and blue"
+            )
+        props: dict[str, Any] = {
+            "opacity": alpha,
+            **ask.record,
+            "tiles": "cog",
+            "tiles_url": f"cog://{address}",
+            "tiles_bounds": tuple(
+                float(value) for value in _lonlat_bounds(dataset).as_bbox()
+            ),
+            "tiles_size": 256,
+            "tiles_zooms": None,
+        }
+        encodings: dict = {}
+        if len(chosen) == 1:
+            band = chosen[0]
+            styling = _styling_source(dataset, band)
+            low, high = limits or _scan_limits(dataset, band, vmin=None, vmax=None)
+            ramp = self._auto_cmap(styling, cmap)
+            props.update(cmap=ramp, vmin=low, vmax=high, band=band)
+            self.last_units = self._auto_units(styling, units)
+            encodings = self._band_colour(
+                dataset, band=band, cmap=ramp, limits=(low, high)
+            )
+        else:
+            props.update(via="rgb_composite", bands=chosen, mask_nodata=True)
+            if bands is None and limits is None:
+                props.update(limits=None, as_stored=True)
+            else:
+                spans = [limits] * 3 if limits else _composite_limits(dataset, chosen)
+                props["limits"] = _recorded_limits(spans)
+        kind = "raster" if len(chosen) == 1 else "rgb"
+        layer_id = self._layer_id(kind, name)
+        if self._index_layer(
+            layer_id,
+            name,
+            kind=kind,
+            visible=visible,
+            symbology=Symbology(encodings=encodings, props=props),
         ):
             self._last_layer_id = layer_id
         return self
