@@ -41,6 +41,10 @@ VOLUME_BLENDING: frozenset[str] = frozenset(
 )
 
 
+#: How far apart two cubes may be and still cover the same cells, as a share of a cell.
+_SAME_PLACE = 0.01
+
+
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
@@ -228,8 +232,11 @@ class VolumeMixin(_MixinBase):
         values = compared(
             cubes[0].values, cubes[1].values, mode, share=share, tiles=int(tiles)
         )
-        here, there = ((*cube.origin, *cube.spacing) for cube in cubes)
-        if not np.allclose(here, there):
+        cell = np.array(cubes[0].spacing)
+        apart = np.subtract(cubes[0].origin, cubes[1].origin) / cell
+        # How far the last cells have drifted from each other, for cells that are not quite the same size.
+        drift = (np.array(cubes[1].spacing) / cell - 1) * values.shape[::-1]
+        if np.abs([apart, drift]).max() > _SAME_PLACE:
             raise ValueError(
                 "compare_volumes() needs two cubes in the same place with the same cells; align one to the other in "
                 f"pyramids first. They have origins {cubes[0].origin} and {cubes[1].origin}, and cells of "
@@ -532,7 +539,7 @@ def draw_volume(scene: Any, data: Any, layer: LayerSpec) -> Any:
             cube.cells(), budget, kind="volume", scalars=FIELD, preference="cell"
         )
     else:
-        grid = reduce_cube(cube.evenly(), budget).cells()
+        grid = reduce_cube(cube, budget).cells()
     curve = props.get("opacity")
     if isinstance(curve, Mapping):
         props["opacity"] = "linear"

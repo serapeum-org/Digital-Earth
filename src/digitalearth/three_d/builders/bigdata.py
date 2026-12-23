@@ -316,13 +316,13 @@ def reduce_cube(cube: Any, budget: int) -> Any:
         budget: The most cells to draw.
 
     Returns:
-        The cube itself, or a coarser one that keeps all its levels.
+        The cube with one height per level, coarser on the map when it had to be, and with all its levels.
     """
-    smaller = cube.thinned(budget)
-    if smaller is not cube:
+    smaller = cube.evenly(budget).thinned(budget)
+    if smaller.values.shape[1:] != cube.values.shape[1:]:
         _report_reduction(
             "volume",
-            cube.values.size,
+            len(smaller.values) * cube.values[0].size,
             smaller.values.size,
             budget,
             "joining neighbouring cells",

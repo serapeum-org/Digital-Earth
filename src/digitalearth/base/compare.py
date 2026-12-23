@@ -24,7 +24,7 @@ def compared(
         mode: `"checkerboard"` shows them in turns, tile by tile; `"blend"` mixes them; `"difference"` is the second
             less the first.
         share: How much of a blend is the second, from 0 to 1.
-        tiles: How many tiles a checkerboard has along each axis.
+        tiles: How many tiles a checkerboard has along each axis, at most one for each value there.
 
     Returns:
         The array. A value that is missing in either is missing in a blend and in a difference.
@@ -61,6 +61,7 @@ def compared(
         return np.asarray(second - first)
     turn = np.zeros(first.shape, dtype=int)
     for axis, count in enumerate(first.shape):
-        tile = np.arange(count) * tiles // count
+        # More tiles than cells would pass over cells, and could land on one array's turn every time.
+        tile = np.arange(count) * min(tiles, count) // count
         turn += tile.reshape([-1 if i == axis else 1 for i in range(first.ndim)])
     return np.where(turn % 2, second, first)

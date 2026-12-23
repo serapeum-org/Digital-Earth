@@ -177,6 +177,28 @@ def _at_corners(heights: np.ndarray) -> np.ndarray:
     return np.asarray((rows[:, :, :-1] + rows[:, :, 1:]) / 4)
 
 
+def _block_means(values: np.ndarray, step: int) -> np.ndarray:
+    """Return a cube with every `step` by `step` cells of a level joined into their mean, without the missing ones.
+
+    Args:
+        values: The `(n, ny, nx)` values.
+        step: How many cells to join along each side. The last block of a row or a column may hold fewer.
+    """
+    held = np.isfinite(values)
+
+    def _summed(cells: np.ndarray) -> np.ndarray:
+        for axis in (1, 2):
+            starts = np.arange(0, cells.shape[axis], step)
+            cells = np.add.reduceat(cells, starts, axis=axis)
+        return cells
+
+    total = _summed(np.where(held, values, 0.0))
+    known = _summed(held.astype("float64"))
+    return np.asarray(
+        np.divide(total, known, out=np.full(total.shape, np.nan), where=known > 0)
+    )
+
+
 @dataclass(frozen=True)
 class FieldCube:
     """A 3-D field with its place on the map.
@@ -290,6 +312,11 @@ class FieldCube:
         """
         props = layer.symbology.props
         placed = in_scene_crs(scene, data, layer.kind)
+        if placed is not data and np.ndim(props.get("levels")) > 1:
+            raise ValueError(
+                f"{layer.kind}() has to reproject this cube into {scene.display_crs!r}, and a height for every cell of "
+                "it cannot follow; reproject the cube and its heights in pyramids first, or give one height per level"
+            )
         cube = cls.of(
             placed,
             origin=props.get("origin"),
@@ -316,11 +343,14 @@ class FieldCube:
         """
         return self.origin[index] + self.spacing[index] * (np.arange(count) + shift)
 
-    def evenly(self) -> "FieldCube":
+    def evenly(self, budget: int) -> "FieldCube":
         """Return a cube with one height per level, for ray-casting, which cannot follow the ground.
 
         A cube whose levels differ from cell to cell is cut into even steps, thin enough for its thinnest level where
         256 of them reach. Each step holds the value of the level it is in, and is missing outside all of them.
+
+        Args:
+            budget: The most cells to make. Neighbours on the map are joined first to stay under it.
         """
         bounds = self.levels
         if bounds is None or bounds.ndim == 1:
@@ -329,14 +359,17 @@ class FieldCube:
         steps = min(
             math.ceil((high - low) / float(np.diff(bounds, axis=0).min())), _MOST_STEPS
         )
+        cube = self._joined(budget, steps)
+        bounds = cube.levels
+        assert bounds is not None  # joining keeps the levels
         edges = np.linspace(low, high, steps + 1)
         middles = (edges[:-1] + edges[1:])[:, None, None] / 2
-        level = (middles[:, None] >= bounds[None]).sum(axis=1) - 1
-        inside = (level >= 0) & (level < len(self.values))
-        held = np.take_along_axis(
-            self.values, np.clip(level, 0, len(self.values) - 1), axis=0
-        )
-        return replace(self, values=np.where(inside, held, np.nan), levels=edges)
+        held = np.full((steps, *cube.values.shape[1:]), np.nan)
+        for values, floor, top in zip(
+            cube.values, bounds[:-1], bounds[1:], strict=True
+        ):
+            np.copyto(held, values, where=(middles >= floor) & (middles < top))
+        return replace(cube, values=held, levels=edges)
 
     def thinned(self, budget: int) -> "FieldCube":
         """Return the cube with at most `budget` cells, by joining neighbours on the map. Its levels are all kept.
@@ -344,32 +377,33 @@ class FieldCube:
         Args:
             budget: The most cells to keep. One per level is the fewest there can be.
         """
+        return self._joined(budget, len(self.values))
+
+    def _joined(self, budget: int, levels: int) -> "FieldCube":
+        """Return the cube with neighbours on the map joined until it would fit.
+
+        Args:
+            budget: The most cells there can be.
+            levels: How many levels they will be counted over.
+        """
         _, ny, nx = self.values.shape
         step = 1
         while (
             step < max(ny, nx)
-            and len(self.values) * math.ceil(ny / step) * math.ceil(nx / step) > budget
+            and levels * math.ceil(ny / step) * math.ceil(nx / step) > budget
         ):
             step += 1
         if step == 1:
             return self
-        rows, columns = math.ceil(ny / step), math.ceil(nx / step)
-        wide = np.pad(
-            self.values,
-            ((0, 0), (0, rows * step - ny), (0, columns * step - nx)),
-            constant_values=np.nan,
-        ).reshape(len(self.values), rows, step, columns, step)
-        known = np.isfinite(wide)
-        count = known.sum(axis=(2, 4))
-        total = np.where(known, wide, 0.0).sum(axis=(2, 4))
-        joined = np.divide(
-            total, count, out=np.full(total.shape, np.nan), where=count > 0
-        )
+        values = _block_means(self.values, step)
+        bounds = self.levels
+        if bounds is not None and bounds.ndim == 3:
+            bounds = _block_means(bounds, step)
         dx, dy, dz = self.spacing
+        _, rows, columns = values.shape
         # The cells are stretched over the same ground, so a remainder does not widen the cube.
-        return replace(
-            self, values=joined, spacing=(dx * nx / columns, dy * ny / rows, dz)
-        )
+        spacing = (dx * nx / columns, dy * ny / rows, dz)
+        return replace(self, values=values, spacing=spacing, levels=bounds)
 
     def cells(self) -> "pv.DataSet":
         """Return the cube as a grid with one value per cell, for ray-casting and blocks."""
