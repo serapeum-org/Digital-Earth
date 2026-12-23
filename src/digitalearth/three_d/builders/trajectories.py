@@ -35,7 +35,7 @@ __all__ = ["TrajectoryMixin"]
 #: How thick a tube is when no radius is given, as a share of the layer's extent.
 _RADIUS = 0.004
 #: The array holding how thick a path is at each vertex, when that changes along it.
-_WIDTH = "width"
+_WIDTH = "digitalearth:width"
 #: How many places a trail is drawn through, so it follows the ground under it.
 _TRAIL_STEPS = 64
 
@@ -105,9 +105,7 @@ class TrajectoryMixin(_MixinBase):
             data=features,
             name=name,
             visible=visible,
-            encodings=None
-            if values is None
-            else {"color": Encoding.by_field("color", values)},
+            encodings=_path_encoding(features, values, scheme, k, cmap),
             values=values,
             radius=radius
             if radius is None or isinstance(radius, str)
@@ -173,7 +171,8 @@ class TrajectoryMixin(_MixinBase):
 
         Raises:
             KeyError: when a named column is not one of the features'.
-            ValueError: for a `radius` or `factor` that is not above 0, or fewer than 3 sides.
+            ValueError: for `collar` together with `drape`, a `radius` or `factor` that is not above 0, or fewer than 3
+                sides.
 
         Examples:
             - One well through sand and clay, its mouth at 30 m:
@@ -193,6 +192,10 @@ class TrajectoryMixin(_MixinBase):
 
                 ```
         """
+        if collar is not None and drape:
+            raise ValueError(
+                "boreholes() measures depths from collar= or drape=, not both: each says where the ground is"
+            )
         if (
             radius is not None
             and not isinstance(radius, str)
@@ -515,6 +518,28 @@ def _widths(placed: Any, radius: Any, index: int, count: int) -> np.ndarray:
     return _along(held, count, radius, "trajectories(radius=")
 
 
+def _measured_path(
+    placed: Any, index: int, column: str | None, radius: Any, metres: float
+) -> list[Any]:
+    """Return the lines of one path, with its measurements and its widths.
+
+    Args:
+        placed: The paths.
+        index: Which one.
+        column: The column holding the measurements, or `None`.
+        radius: The column holding the widths, or anything else for none.
+        metres: What a height is multiplied by to draw it.
+    """
+    parts = list(_line_parts(placed.geometry.iloc[index]))
+    count = sum(map(len, parts))
+    held = {}
+    if column is not None:
+        held[column] = _along(placed[column].iloc[index], count, column)
+    if isinstance(radius, str):
+        held[_WIDTH] = _widths(placed, radius, index, count) * metres
+    return _measured_lines(parts, held, metres)
+
+
 def _named_stretches(
     parts: Sequence[Any], names: Any, column: str
 ) -> list[tuple[Any, Any]]:
@@ -529,7 +554,8 @@ def _named_stretches(
         ValueError: when there is another number of names than vertices.
     """
     count = sum(map(len, parts))
-    held = [names] * count if isinstance(names, str) else list(names)
+    one = isinstance(names, str) or np.ndim(names) == 0
+    held = [names] * count if one else list(names)
     if len(held) != count:
         raise ValueError(
             f"trajectories(values={column!r}) needs one value per vertex; a path of {count} vertices has {len(held)}"
@@ -587,13 +613,14 @@ def _draw_named(
     rows, names, lines = zip(*named, strict=True)
     paths = pv.MultiBlock(list(lines))
     thick = _extent(paths) * _RADIUS if radius is None else radius * metres
+    encoding = layer.symbology.encoding("color")
     style, scalars = _classify_or_refuse(
         np.array(names, dtype=object),
         scheme=scheme or "categorical",
         k=k,
         cmap=cmap,
         pinned=props,
-        scale=None,
+        scale=None if encoding is None else encoding.scale,
         caller="trajectories",
     )
     assert scalars is not None  # there is a name for every line
@@ -637,7 +664,7 @@ def draw_trajectories(
     column, sides = props.pop("values", None), props.pop("sides", 12)
     color = props.pop("color", None)
     placed = scene._place(data, layer="trajectories")
-    if column is not None and _holds_names(_column(placed, column, "trajectories")):
+    if column is not None and _names_in(_column(placed, column, "trajectories")):
         drawn = _draw_named(scene, layer, placed, column, sides, props)
         if drawn is None:
             scene._skip_empty("trajectories", "there are no paths to draw")
@@ -646,18 +673,12 @@ def draw_trajectories(
     props.pop("scheme", None)
     props.pop("k", None)
     metres = vertical_unit_scale(scene.display_crs)
-    lines = []
-    for index, geometry in enumerate(placed.geometry):
-        parts = [] if geometry is None else list(_line_parts(geometry))
-        if not parts:
-            continue
-        count = sum(map(len, parts))
-        held = {}
-        if column is not None:
-            held[column] = _along(placed[column].iloc[index], count, column)
-        if isinstance(radius, str):
-            held[_WIDTH] = _widths(placed, radius, index, count) * metres
-        lines += _measured_lines(parts, held, metres)
+    lines = [
+        line
+        for index, geometry in enumerate(placed.geometry)
+        if geometry is not None
+        for line in _measured_path(placed, index, column, radius, metres)
+    ]
     if not lines:
         scene._skip_empty("trajectories", "there are no paths to draw")
         return None
@@ -670,6 +691,7 @@ def draw_trajectories(
         thick = paths.length * _RADIUS if radius is None else radius * metres
         tubes = paths.tube(radius=thick, n_sides=sides)
     tubes.clear_cell_data()
+    tubes.point_data.pop(_WIDTH, None)
     if column is None:
         if color is not None:
             props["color"] = color
@@ -677,14 +699,46 @@ def draw_trajectories(
     return tubes, scene.plotter.add_mesh(tubes, scalars=column, cmap=cmap, **props)
 
 
-def _holds_names(held: Any) -> bool:
-    """Whether a column holds names, or sequences of them, rather than numbers.
+def _names_in(held: Any) -> list[Any]:
+    """Return the names a column holds, alone or in sequences, and nothing for a column of numbers.
 
     Args:
         held: The column.
     """
-    first = next((v for v in held if v is not None and np.size(v)), None)
-    return first is not None and np.asarray(first).dtype.kind in "OUS"
+    return [name for cell in held for name in np.ravel(cell) if isinstance(name, str)]
+
+
+def _path_encoding(
+    features: Any, values: str | None, scheme: Any, k: int, cmap: Any
+) -> dict[str, Encoding] | None:
+    """Return what paths are coloured by, with the classes of a column of names, which a legend lists.
+
+    Args:
+        features: The paths.
+        values: The column, or `None` for one colour.
+        scheme: How names are classified, or `None`.
+        k: How many classes a graduated scheme cuts.
+        cmap: The colormap.
+    """
+    from digitalearth.three_d.legends.legend import color_scale
+
+    if values is None:
+        return None
+    # A column that is not there is refused by the drawer, which can name the ones that are.
+    names = (
+        _names_in(features[values])
+        if values in getattr(features, "columns", ())
+        else []
+    )
+    scale = None
+    if names:
+        scale = color_scale(
+            np.array(names, dtype=object),
+            scheme=scheme or "categorical",
+            k=k,
+            cmap=cmap,
+        )
+    return {"color": Encoding.by_field("color", values, scale=scale)}
 
 
 @dataclass(frozen=True)
