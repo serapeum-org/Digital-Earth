@@ -306,6 +306,30 @@ def reduce_volume(
     return smaller
 
 
+def reduce_cube(cube: Any, budget: int) -> Any:
+    """Return a cube with unevenly spaced levels at or under `budget` cells, joining neighbours on the map.
+
+    `resample` would space the levels evenly, and lose the thin ones that uneven spacing is for.
+
+    Args:
+        cube: The :class:`~digitalearth.three_d.builders.cubes.FieldCube`.
+        budget: The most cells to draw.
+
+    Returns:
+        The cube itself, or a coarser one that keeps all its levels.
+    """
+    smaller = cube.thinned(budget)
+    if smaller is not cube:
+        _report_reduction(
+            "volume",
+            cube.values.size,
+            smaller.values.size,
+            budget,
+            "joining neighbouring cells",
+        )
+    return smaller
+
+
 def reduce_points(cloud: Any, budget: int, *, kind: str = "point_cloud") -> Any:
     """Return `cloud` drawing at most `budget` points, subsampled by an even stride if it has more.
 

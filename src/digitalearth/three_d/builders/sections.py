@@ -19,7 +19,7 @@ from digitalearth.base.levels import levels_every
 from digitalearth.base.map_path import MapPath
 from digitalearth.base.sources import Source, get_source
 from digitalearth.base.spec import DEFAULT_BAND, Encoding, LayerSpec, Selection
-from digitalearth.three_d.builders.cubes import FIELD, FieldCube
+from digitalearth.three_d.builders.cubes import FIELD, FieldCube, written_levels
 from digitalearth.three_d.builders.terrain import (
     ELEVATION,
     _as_texture,
@@ -154,6 +154,7 @@ class SectionMixin(_MixinBase):
         between: tuple[float | None, float | None] | None = None,
         origin: tuple[float | None, ...] | None = None,
         spacing: tuple[float | None, ...] | None = None,
+        levels: Any = None,
         name: Any = None,
         visible: bool = True,
         **kwargs: Any,
@@ -172,6 +173,7 @@ class SectionMixin(_MixinBase):
             between: Draw only the cells from the first value to the second. Either may be `None`.
             origin: World `(x, y, z)` of the cube's south-west-bottom corner, as :meth:`volume`.
             spacing: World size `(dx, dy, dz)` of a cell, as :meth:`volume`.
+            levels: Where the levels are, in metres, when they are not evenly spaced, as :meth:`volume`.
             name: The layer's name; `None` numbers it by kind.
             visible: Whether the layer is drawn when added.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`, such as `show_edges` and `opacity`.
@@ -215,6 +217,7 @@ class SectionMixin(_MixinBase):
             between=None if between is None else list(between),
             origin=origin,
             spacing=spacing,
+            levels=written_levels(levels),
             **kwargs,
         )
         return self
@@ -231,6 +234,7 @@ class SectionMixin(_MixinBase):
         cmap: Any = "viridis",
         origin: tuple[float | None, ...] | None = None,
         spacing: tuple[float | None, ...] | None = None,
+        levels: Any = None,
         name: Any = None,
         visible: bool = True,
         **kwargs: Any,
@@ -248,6 +252,7 @@ class SectionMixin(_MixinBase):
             cmap: The colormap the sheets are coloured by.
             origin: World `(x, y, z)` of the cube's south-west-bottom corner, as :meth:`volume`.
             spacing: World size `(dx, dy, dz)` of a cell, as :meth:`volume`.
+            levels: Where the levels are, in metres, when they are not evenly spaced, as :meth:`volume`.
             name: The layer's name; `None` numbers it by kind.
             visible: Whether the layer is drawn when added.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
@@ -296,6 +301,7 @@ class SectionMixin(_MixinBase):
             cmap=cmap,
             origin=origin,
             spacing=spacing,
+            levels=written_levels(levels),
             **kwargs,
         )
         return self
@@ -523,6 +529,7 @@ def draw_blocks(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | No
     keep, between = props.pop("keep", None), props.pop("between", None)
     props.pop("origin", None)
     props.pop("spacing", None)
+    props.pop("levels", None)
     grid = FieldCube.for_layer(scene, data, layer).cells()
     values = np.asarray(grid.cell_data[FIELD])
     shown = np.isfinite(values)
@@ -572,6 +579,7 @@ def draw_slices(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | No
     along, along_crs = props.pop("along", None), props.pop("along_crs", None)
     props.pop("origin", None)
     props.pop("spacing", None)
+    props.pop("levels", None)
     grid = FieldCube.for_layer(scene, data, layer).nodes()
     if along is None:
         index = "xyz".index(axis)
