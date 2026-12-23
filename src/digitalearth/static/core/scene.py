@@ -55,6 +55,7 @@ from digitalearth.base.registry import (
 )
 from digitalearth.base.sources import Source, get_source
 from digitalearth.base.spec import (
+    DEFAULT_BAND,
     DataRef,
     Encoding,
     FigureSpec,
@@ -2586,7 +2587,7 @@ class Scene(WatermarkMixin):
         data: Any,
         template: str,
         *,
-        band: int = 1,
+        band: int = DEFAULT_BAND,
         style_units: str | None = None,
         **kwargs: Any,
     ) -> Self:
