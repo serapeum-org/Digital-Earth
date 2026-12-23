@@ -529,6 +529,43 @@ def _is_categorical_scheme(scheme: Any) -> bool:
     return isinstance(scheme, str) and scheme.lower() == "categorical"
 
 
+#: The ``points`` size-scaling options whose value is a sequence — the data-driven proportional-symbol knobs
+#: forwarded to ``ScatterGlyph``. A figure carries a ``list`` but not a ``tuple`` (a tuple flattens to a list
+#: through JSON, so :func:`~digitalearth.base.spec._serial.travels_in_a_figure` refuses it as class-changing),
+#: so a ``size_limits=(4, 20)`` tuple was silently dropped on a round trip and the reloaded figure fell back to
+#: cleopatra's default range (PAR-B1).
+_SIZE_SEQUENCE_OPTS = ("size_limits", "size_legend_values")
+
+
+def _travel_safe_size_opts(opts: dict[str, Any]) -> None:
+    """Coerce the sequence size-scaling options to lists in place so they survive a figure round trip.
+
+    Data-driven proportional symbol size works through ``size_column`` plus ``ScatterGlyph``'s ``size_limits``
+    / ``size_scale`` / ``size_legend`` options; of these only the sequence ones fail to round-trip, because a
+    ``tuple`` is not carried by a figure (:func:`~digitalearth.base.spec._serial.travels_in_a_figure`). Turning
+    each into a ``list`` keeps the proportional sizing of a stored figure, and ``ScatterGlyph`` takes a list in
+    place of a tuple unchanged.
+
+    Args:
+        opts: The glyph options, mutated in place.
+
+    Examples:
+        - A ``size_limits`` tuple is coerced to a list; scalar options are left alone:
+            ```python
+            >>> from digitalearth.static.builders.vector import _travel_safe_size_opts
+            >>> opts = {"size_limits": (4, 20), "size_scale": "sqrt", "size_legend": True}
+            >>> _travel_safe_size_opts(opts)
+            >>> opts == {"size_limits": [4, 20], "size_scale": "sqrt", "size_legend": True}
+            True
+
+            ```
+    """
+    for key in _SIZE_SEQUENCE_OPTS:
+        value = opts.get(key)
+        if isinstance(value, tuple):
+            opts[key] = list(value)
+
+
 def _require_numeric_ramp(values: np.ndarray | None, column: str, caller: str) -> None:
     """Refuse a continuous or graduated colour ramp over a non-numeric column, by name (#332).
 
@@ -2139,6 +2176,7 @@ class VectorMixin(_MixinBase):
         if opacity is not None:
             # Named `opacity` here and `alpha` where it reaches matplotlib, as on choropleth.
             opts["alpha"] = opacity
+        _travel_safe_size_opts(opts)
         self._draw(
             LayerRecord(
                 "points",
