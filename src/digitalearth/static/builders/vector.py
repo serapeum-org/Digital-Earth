@@ -666,6 +666,88 @@ def _require_numeric_ramp(values: np.ndarray | None, column: str, caller: str) -
     )
 
 
+def _shaded_points_record(
+    features: Any,
+    *,
+    column: str | None,
+    scheme: Any,
+    size: float | None,
+    size_column: str | None,
+    cmap: Any,
+    opacity: float | None,
+    name: str | None,
+    visible: bool,
+    opts: dict[str, Any],
+) -> LayerRecord:
+    """Validate and describe a ``points(shade=True)`` density layer (kept out of ``points`` for simplicity).
+
+    A density image replaces the per-point markers, so the scatter-only channels (``scheme``/``size``/
+    ``size_column``) are refused by name rather than silently ignored (the package's rule everywhere); the
+    aggregation name is validated here, before the drawer reaches the optional datashader import, so a bad
+    reduction fails fast even without the extra; and a ``column`` with the default ``agg="count"`` is refused
+    because count ignores the column and would otherwise mislabel the colorbar with it (review M1).
+
+    Args:
+        features: The point ``FeatureCollection`` or a path/URL to one.
+        column: The column a value reduction aggregates, or ``None`` for a plain count.
+        scheme: Must be ``None`` — a classification scheme has no markers to classify under shading.
+        size: Must be ``None`` — a density image has no per-point marker size.
+        size_column: Must be ``None`` — likewise.
+        cmap: The colormap the density is drawn through, or ``None`` for cleopatra's default.
+        opacity: Marker opacity in ``[0, 1]`` (reaches matplotlib as ``alpha``), or ``None``.
+        name: The caller's layer name, or ``None`` to generate one.
+        visible: Whether the layer is drawn.
+        opts: The remaining keyword styling, mutated here: ``agg``/``shade_width``/``shade_height``/``scale``
+            are popped into the recorded props and ``cmap``/``alpha`` folded in.
+
+    Returns:
+        The ``via="shade"`` :class:`~digitalearth.static.core.scene.LayerRecord` for ``points`` to draw.
+
+    Raises:
+        ValueError: when a per-marker channel is given, the ``agg`` is unknown or needs a column it lacks, or a
+            column is paired with the default count.
+    """
+    for channel, given in (
+        ("scheme", scheme),
+        ("size", size),
+        ("size_column", size_column),
+    ):
+        if given is not None:
+            raise ValueError(
+                f"{_POINTS_CALLER}: shade=True draws a density image, not markers, so {channel}= "
+                "does not apply; drop it (or drop shade=)"
+            )
+    agg = opts.pop("agg", "count")
+    _resolve_agg(agg, has_values=column is not None)
+    if column is not None and agg == "count":
+        raise ValueError(
+            f"{_POINTS_CALLER}: shade=True with agg='count' counts points and ignores "
+            f"column={column!r}; pass a value reduction (agg='mean', 'sum', 'min', 'max', 'std' or "
+            "'var') to aggregate the column, or drop column="
+        )
+    if cmap is not None:
+        opts["cmap"] = cmap
+    if opacity is not None:
+        opts["alpha"] = opacity
+    return LayerRecord(
+        "points",
+        source=features,
+        name=name,
+        visible=visible,
+        symbology=Symbology(
+            props={
+                "via": "shade",
+                "column": column,
+                "agg": agg,
+                "width": int(opts.pop("shade_width", DEFAULT_SHADE_WIDTH)),
+                "height": int(opts.pop("shade_height", DEFAULT_SHADE_HEIGHT)),
+                "scale": opts.pop("scale", None),
+            }
+        ),
+        opts=opts,
+    )
+
+
 def _skips_off_limb(builder: Callable) -> Callable:
     """Wrap a vector builder so data the display CRS cannot place skips the layer instead of raising (#257).
 
@@ -2313,53 +2395,19 @@ class VectorMixin(_MixinBase):
 
         """
         if shade:
-            # A density image replaces the per-point markers, so the scatter-only channels have nothing to
-            # apply — refuse them by name rather than silently ignore (the package's rule everywhere). agg is
-            # validated here, before the drawer reaches the (optional) datashader import, so a bad reduction
-            # fails fast even without the extra.
-            for channel, given in (
-                ("scheme", scheme),
-                ("size", size),
-                ("size_column", size_column),
-            ):
-                if given is not None:
-                    raise ValueError(
-                        f"{_POINTS_CALLER}: shade=True draws a density image, not markers, so {channel}= "
-                        "does not apply; drop it (or drop shade=)"
-                    )
-            agg = opts.pop("agg", "count")
-            _resolve_agg(agg, has_values=column is not None)
-            if column is not None and agg == "count":
-                # count ignores the column, so a column with the default count is contradictory: the image
-                # would be counts while the colorbar is labelled with the column, silently discarding its
-                # values (review M1). Refuse it rather than mislabel — name the fix either way.
-                raise ValueError(
-                    f"{_POINTS_CALLER}: shade=True with agg='count' counts points and ignores "
-                    f"column={column!r}; pass a value reduction (agg='mean', 'sum', 'min', 'max', 'std' or "
-                    "'var') to aggregate the column, or drop column="
-                )
-            if cmap is not None:
-                opts["cmap"] = cmap
-            if opacity is not None:
-                opts["alpha"] = opacity
+            # A density image is validated and described in its own helper, so this builder stays a thin
+            # dispatch (SonarCloud S3776 cognitive complexity).
             self._draw(
-                LayerRecord(
-                    "points",
-                    source=features,
+                _shaded_points_record(
+                    features,
+                    column=column,
+                    scheme=scheme,
+                    size=size,
+                    size_column=size_column,
+                    cmap=cmap,
+                    opacity=opacity,
                     name=name,
                     visible=visible,
-                    symbology=Symbology(
-                        props={
-                            "via": "shade",
-                            "column": column,
-                            "agg": agg,
-                            "width": int(opts.pop("shade_width", DEFAULT_SHADE_WIDTH)),
-                            "height": int(
-                                opts.pop("shade_height", DEFAULT_SHADE_HEIGHT)
-                            ),
-                            "scale": opts.pop("scale", None),
-                        }
-                    ),
                     opts=opts,
                 )
             )
