@@ -55,6 +55,9 @@ only what their extra adds:
 | `custom:matplotlib` | ✓ | — | — | — |
 | `custom:pyvista` | — | — | — | ✓ |
 | `deck_arc` | — | ✓ | — | — |
+| `deck_cells` | — | ✓ | — | — |
+| `deck_columns` | — | ✓ | — | — |
+| `deck_grid` | — | ✓ | — | — |
 | `deck_hexbin` | — | ✓ | — | — |
 | `deck_polygons` | — | ✓ | — | — |
 | `deck_scatter` | — | ✓ | — | — |
@@ -120,8 +123,9 @@ only what their extra adds:
 | --- | --- | --- | --- | --- |
 | `color` | — | ✓ | ✓ | ✓ |
 | `height` | — | ✓ | — | ✓ |
-| `size` | — | — | ✓ | — |
+| `size` | — | ✓ | ✓ | — |
 | `text` | — | ✓ | — | — |
+| `width` | — | ✓ | — | — |
 
 ## Classification schemes
 
@@ -143,6 +147,7 @@ only what their extra adds:
 | `attribution` | — | ✓ | — | ✓ |
 | `coastline_overlay` | ✓ | — | ✓ | — |
 | `colorbar` | ✓ | ✓ | ✓ | ✓ |
+| `cursor_position` | — | ✓ | — | — |
 | `depth_of_field` | — | — | — | ✓ |
 | `display_crs` | ✓ | ✓ | ✓ | ✓ |
 | `domain` | ✓ | — | — | ✓ |

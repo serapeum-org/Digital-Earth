@@ -19,6 +19,7 @@ for pyramids to compute geodesic distance/area (the GIS part).
 
 import html
 import re
+from collections.abc import Sequence
 from dataclasses import replace as _with_fields
 from typing import TYPE_CHECKING, Any, Self
 
@@ -38,9 +39,17 @@ from digitalearth.web.core.base import (
     _require_maplibre,
     as_finite,
 )
+from digitalearth.web.decoration.details import (
+    SHOWN_PREFIX,
+    DetailField,
+    FeatureDetails,
+)
 
 # #268: `tiles()` takes a URL while `basemap()` takes a provider name — the split that settles the overloaded
 # `provider=` collision, now applied on every tier (the interactive tier was the last to carry it).
+
+#: What `popup` and `tooltip` take as fields: one or several column names or described fields, or `None` for all.
+Fields = str | DetailField | Sequence[str | DetailField] | None
 
 #: The attribution every OpenStreetMap-derived tile set must carry, and the CARTO variant three of them add
 #: to it. Written once because they are a legal requirement rather than a label: a typo in one copy is a
@@ -349,6 +358,18 @@ def _legend_panel(spec: dict, guide: Guide, labels: Any | None) -> tuple:
         None if labels is None else list(labels),
     )
     return (f"<div>{head}{rows}</div>", guide.anchor or _DEFAULT_LEGEND_ANCHOR)
+
+
+def refresh_keys(web_map: Any) -> None:
+    """Rebuild every key derived from the live layers: the colour key and the size key.
+
+    Args:
+        web_map: The map whose panels to rebuild.
+    """
+    from digitalearth.web.legends.sizekey import refresh_size_panel
+
+    refresh_legend_panel(web_map)
+    refresh_size_panel(web_map)
 
 
 def refresh_legend_panel(web_map: Any) -> None:
@@ -679,6 +700,40 @@ def draw_graticule(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
         layer=line,
         extra_layers=tuple(extra),
     )
+
+
+def column_names(source: Any) -> list[str] | None:
+    """Return the attribute columns of what a layer is drawn from.
+
+    Args:
+        source: A table, or a GeoJSON source holding its features.
+
+    Returns:
+        The names in order, without the geometry and the properties this tier adds. `None` for a source that holds no
+        features to look at.
+
+    Examples:
+        - A GeoJSON source is read by its first feature, and one that only names a file cannot be:
+            ```python
+            >>> from digitalearth.web.decoration.decoration import column_names
+            >>> town = {"type": "Feature", "properties": {"name": "Edam", "pop": 7}, "geometry": None}
+            >>> column_names({"data": {"type": "FeatureCollection", "features": [town]}})
+            ['name', 'pop']
+            >>> column_names({"data": "towns.geojson"}) is None
+            True
+
+            ```
+    """
+    if hasattr(source, "columns"):
+        shape = getattr(getattr(source, "geometry", None), "name", None)
+        names = [str(column) for column in source.columns if column != shape]
+    else:
+        held = isinstance(source, dict)
+        data = source.get("data") if held else getattr(source, "data", None)
+        if not isinstance(data, dict) or not data.get("features"):
+            return None
+        names = list(data["features"][0].get("properties") or {})
+    return [name for name in names if not name.startswith(SHOWN_PREFIX)]
 
 
 class DecorationMixin(_MixinBase):
@@ -1493,8 +1548,8 @@ class DecorationMixin(_MixinBase):
             popup: Column whose value becomes each marker's popup text, or ``None``.
 
         Returns:
-            One ``(lng, lat, text)`` per feature, captured at call time so the queued closure holds plain
-            values rather than the frame.
+            One `(lng, lat, text)` per feature, the text HTML-escaped, captured at call time so the queued closure
+            holds plain values rather than the frame.
 
         Raises:
             KeyError: when `popup` names a column absent from `points`, reported at the call with the available
@@ -1511,7 +1566,8 @@ class DecorationMixin(_MixinBase):
         rows: list[tuple[float, float, str | None]] = []
         for _, row in points.iterrows():
             geometry = row.geometry
-            text = None if popup is None else str(row[popup])
+            # Escaped here: the page sets a marker's popup as HTML, and this value is data.
+            text = None if popup is None else html.escape(str(row[popup]))
             rows.append((float(geometry.x), float(geometry.y), text))
         return rows
 
@@ -2657,77 +2713,264 @@ class DecorationMixin(_MixinBase):
         properties.setdefault("id", None)
         return properties
 
-    @staticmethod
-    def _attribute_template(fields: list[str] | None) -> dict:
-        """Build the ``add_popup``/``add_tooltip`` kwargs for ``fields``.
+    def _attribute_columns(self, layer_id: str) -> list[str] | None:
+        """Return the attribute columns one layer's features carry, or `None` when this map cannot know.
 
         Args:
-            fields: Attribute column names to show. ``None``/empty shows the feature's raw properties; a
-                single field uses ``prop=``; several use an HTML ``template=`` with ``{field}`` placeholders.
+            layer_id: The MapLibre layer id, which may be one a builder derived — a cluster's loose points.
 
         Returns:
-            A kwargs dict for ``add_popup``/``add_tooltip`` (``{}``, ``{"prop": ...}`` or ``{"template": ...}``).
+            The column names in order, without the geometry. A cluster's bubbles carry only their count.
+            `None` for a layer whose data the browser reads itself, such as vector tiles, or that serves no
+            features at all.
         """
-        if not fields:
-            return {}
-        if len(fields) == 1:
-            return {"prop": fields[0]}
-        template = "".join(f"<b>{f}</b>: {{{f}}}<br>" for f in fields)
-        return {"template": template}
+        owner = self._owner_of(layer_id)
+        if owner is None:
+            return None
+        if self._is_bubble(layer_id):
+            return ["point_count"]
+        if self._drawn_by_deck(owner):
+            # A deck.gl row holds only what the layer draws, so its attributes are read off the caller's data.
+            source_id = self._layer_tree.get(owner).source_id
+            reference = None if source_id is None else self._sources.get(source_id)
+            names = None if reference is None else column_names(reference.open())
+            return names or []
+        return column_names(self._renderer.drawn[owner].source_spec)
+
+    def _owner_of(self, layer_id: str) -> str | None:
+        """Return the described layer that draws `layer_id`.
+
+        Args:
+            layer_id: A MapLibre layer id, which may be one a builder derived — a cluster's loose points.
+
+        Returns:
+            The id of the description, or `None` when no drawn layer owns it.
+        """
+        drawn = self._renderer.drawn
+        if layer_id in drawn:
+            return layer_id
+        for owner, built in drawn.items():
+            if layer_id in {extra.id for extra in built.extra_layers}:
+                return str(owner)
+        return None
+
+    def _is_bubble(self, layer_id: str) -> bool:
+        """Whether this layer draws a cluster's bubbles, whose features the browser makes up.
+
+        Args:
+            layer_id: The layer to ask about.
+
+        Returns:
+            `True` for the layer that carries a cluster's own id.
+        """
+        tree = self._layer_tree
+        return layer_id in tree.ids and tree.get(layer_id).kind == "clusters"
+
+    def _details_for(
+        self, layer_id: str, fields: list[Any], title: str | None, caller: str
+    ) -> FeatureDetails | None:
+        """Work out what one layer's popup or tooltip shows, refusing what it cannot.
+
+        Args:
+            layer_id: The layer being bound.
+            fields: What the caller named; empty means every attribute the layer carries.
+            title: The column that heads the box.
+            caller: `"popup()"` or `"tooltip()"`, for the messages.
+
+        Returns:
+            The details, or `None` for a hexagon layer, whose cells show their own count and value.
+
+        Raises:
+            ValueError: when the layer has no attributes to show, when they are unknown and none was named, or when
+                a format is asked for on values this map does not hold.
+            KeyError: when a column this layer would have to serve is not one of its attributes.
+        """
+        deck = self._drawn_by_deck(layer_id)
+        if deck and self._shows_bins(
+            layer_id, bool(fields) or title is not None, caller
+        ):
+            return None
+        columns = self._attribute_columns(layer_id)
+        if not fields and columns is None:
+            raise ValueError(
+                f"{caller} cannot list the attributes of layer {layer_id!r}, because the browser reads its data "
+                f"and this map does not; name the ones to show with fields=[...]"
+            )
+        if not fields and not columns:
+            raise ValueError(
+                f"{caller} has nothing to show for layer {layer_id!r}: its features carry no attributes"
+            )
+        details = FeatureDetails.of(fields or columns or [], title=title)
+        if details.is_plain and not deck:
+            return details
+        if columns is None or self._is_bubble(layer_id):
+            raise ValueError(
+                f"{caller} cannot format a value of layer {layer_id!r}: it is worked out here and served with each "
+                f"feature, and the browser makes up this layer's features itself. Name plain columns instead"
+            )
+        missing = [name for name in details.names if name not in columns]
+        if missing:
+            raise KeyError(
+                f"{caller}: layer {layer_id!r} has no attribute {missing[0]!r}; it has {columns}"
+            )
+        return details
+
+    def _shows_bins(self, layer_id: str, named: bool, caller: str) -> bool:
+        """Whether a deck.gl layer's rows are bins it made itself, which show their own count and value.
+
+        Args:
+            layer_id: A layer deck.gl draws.
+            named: Whether the caller named a field or a title.
+            caller: `"popup()"` or `"tooltip()"`, for the messages.
+
+        Returns:
+            `False` for a layer whose rows are the caller's features.
+
+        Raises:
+            ValueError: when fields are named for bins, or when the layer has no rows to describe.
+        """
+        from digitalearth.web.builders.deckrows import (
+            BINNED_DECK_KINDS,
+            FEATURE_DECK_KINDS,
+        )
+
+        kind = self._layer_tree.get(layer_id).kind
+        if kind not in BINNED_DECK_KINDS | FEATURE_DECK_KINDS:
+            raise ValueError(
+                f"{caller} has nothing to show for layer {layer_id!r}: a {kind!r} layer carries no attributes"
+            )
+        if kind in BINNED_DECK_KINDS and named:
+            raise ValueError(
+                f"{caller} on layer {layer_id!r} takes no fields: each cell stands for many points, "
+                f"so it shows its own count and value"
+            )
+        return kind in BINNED_DECK_KINDS
+
+    def _record_details(
+        self, layer_id: str, slot: str, details: FeatureDetails
+    ) -> None:
+        """Write the details into the layer's description and draw it again, so its features carry the text.
+
+        Args:
+            layer_id: The layer that shows them.
+            slot: `"click"` or `"hover"`.
+            details: What is shown.
+        """
+        owner = self._owner_of(layer_id)
+        if owner is None or self._is_bubble(layer_id):
+            # A bubble shows its count, which the browser works out. The record is the loose points', drawn under the
+            # same description.
+            return
+        layer = self._layer_tree.get(owner)
+        held = dict(layer.symbology.props.get("details") or {})
+        wanted = {key: value for key, value in held.items() if key != slot}
+        if self._drawn_by_deck(owner) or not details.is_plain:
+            wanted[slot] = details.to_dict()
+        if wanted == held:
+            return
+        described = _with_fields(
+            layer, symbology=layer.symbology.with_props(details=wanted)
+        )
+        self._change(self._figure_with(self._layer_tree.replace(described)))
 
     def popup(
         self,
-        fields: list[str] | None = None,
+        fields: Fields = None,
         *,
         layer: str | list[str] | None = None,
+        title: str | None = None,
     ) -> Self:
         """Show an attribute popup on **click** for one or several layers' features (recipe W2, WB-11).
 
         Args:
-            fields: Attribute columns to display (one → that property; several → an HTML table). ``None``
-                shows the feature's raw properties.
+            fields: What to display — a column name, a :class:`~digitalearth.web.decoration.details.DetailField` for
+                a label, a number format, a link or an image, or several of either. One plain column shows its bare
+                value; several show a labelled line each. `None` shows every attribute the layer carries. Values
+                are escaped, so markup in the data is shown as text.
             layer: Which layer(s) to bind. A single id binds that layer; a **list of ids** binds each one,
                 so a map with several queryable layers is inspected in one call (``layer=map.layer_ids``
                 binds them all). ``None`` defaults to the most recently added data layer, as before.
+            title: The column whose value heads the box; `None` draws no heading.
 
         Returns:
-            The same map instance, so builder calls chain.
+            The same map instance, so builder calls chain. A second popup on a layer replaces its first.
 
         Raises:
             ValueError: when there is no layer to attach to (no ``layer`` and nothing drawn yet), or when
-                ``layer`` is an empty list, which names nothing to inspect.
-            KeyError: when a named id — alone or in the list — is not a layer on this map.
+                `layer` is an empty list, which names nothing to inspect. Also when `fields` is left out
+                for a layer whose attributes this map cannot list, such as vector tiles, or that has none; when a
+                format is asked for on such a layer; and for a deck.gl layer, which answers a hover only.
+            KeyError: when a named id — alone or in the list — is not a layer on this map, or when a formatted
+                field names a column the layer does not have.
+
+        Examples:
+            - A heading, a formatted number and a link:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import DetailField, WebMap
+                >>> gauges = gpd.GeoDataFrame(
+                ...     {"name": ["Lobith"], "flow": [2215.4], "page": ["https://example.org/lobith"]},
+                ...     geometry=[Point(6.11, 51.85)], crs=4326,
+                ... )
+                >>> fields = [
+                ...     DetailField("flow", label="Flow", kind="number", digits=0, suffix=" m³/s"),
+                ...     DetailField("page", label="Station page", kind="link"),
+                ... ]
+                >>> m = WebMap().points(gauges, name="gauges").popup(fields, title="name")
+                >>> m.get_layer("gauges").symbology.props["interactions"]["click"]
+                ('flow', 'page')
+
+                ```
+
+        See Also:
+            tooltip: the same on hover, which is also what a deck.gl layer answers.
         """
-        return self._bind_attribute(fields, layer, trigger="click", add="add_popup")
+        return self._bind_attribute(
+            fields, title, layer, trigger="click", add="add_popup"
+        )
 
     def tooltip(
         self,
-        fields: list[str] | None = None,
+        fields: Fields = None,
         *,
         layer: str | list[str] | None = None,
+        title: str | None = None,
     ) -> Self:
         """Show an attribute tooltip on **hover** for one or several layers' features (recipe W2, WB-11).
 
+        A deck.gl layer drawn from features — `deck_scatter`, `deck_polygons`, `arcs`, `trips` and `point_cloud` —
+        shows its attributes the same way. A `hexbin` cell stands for many points, so it shows its count, and the
+        value it is coloured by when it has a weight.
+
         Args:
-            fields: Attribute columns to display (one → that property; several → an HTML table). ``None``
-                shows the feature's raw properties.
+            fields: What to display — a column name, a :class:`~digitalearth.web.decoration.details.DetailField` for
+                a label, a number format, a link or an image, or several of either. One plain column shows its bare
+                value; several show a labelled line each. `None` shows every attribute the layer carries. Values
+                are escaped, so markup in the data is shown as text.
             layer: Which layer(s) to bind. A single id binds that layer; a **list of ids** binds each one
                 (``layer=map.layer_ids`` binds them all). ``None`` defaults to the most recently added data
-                layer, as before.
+                layer, or to the topmost deck.gl layer on a map that draws nothing else to hover.
+            title: The column whose value heads the box; `None` draws no heading.
 
         Returns:
-            The same map instance, so builder calls chain.
+            The same map instance, so builder calls chain. A second tooltip on a layer replaces its first.
 
         Raises:
             ValueError: when there is no layer to attach to (no ``layer`` and nothing drawn yet), or when
-                ``layer`` is an empty list, which names nothing to inspect.
+                `layer` is an empty list, which names nothing to inspect. Also when `fields` is left out
+                for a layer whose attributes this map cannot list, such as vector tiles, or that has none; when a
+                format is asked for on such a layer; and when fields are named for a hexagon layer.
             KeyError: when a named id — alone or in the list — is not a layer on this map.
         """
-        return self._bind_attribute(fields, layer, trigger="hover", add="add_tooltip")
+        return self._bind_attribute(
+            fields, title, layer, trigger="hover", add="add_tooltip"
+        )
 
     def _bind_attribute(
         self,
-        fields: list[str] | None,
+        fields: Fields,
+        title: str | None,
         layer: str | list[str] | None,
         *,
         trigger: str,
@@ -2742,7 +2985,8 @@ class DecorationMixin(_MixinBase):
         right popup off.
 
         Args:
-            fields: The attribute columns to show, as :meth:`popup` documents.
+            fields: What to show, as :meth:`popup` documents.
+            title: The column that heads the box, as :meth:`popup` documents.
             layer: The caller's target — ``None`` for the last layer, one id, or a list of ids.
             trigger: ``"click"`` for a popup, ``"hover"`` for a tooltip.
             add: The widget method each closure calls — ``"add_popup"`` or ``"add_tooltip"``.
@@ -2755,7 +2999,8 @@ class DecorationMixin(_MixinBase):
             KeyError: as :meth:`popup` documents.
         """
         _require_layer_api()
-        targets = self._inspector_targets(layer)
+        caller = "popup()" if trigger == "click" else "tooltip()"
+        targets = self._inspector_targets(layer, trigger)
         explicit = layer is not None
         if explicit:
             # Validate the whole caller-named list up front — mirror `layer_control`'s `named`/`unknown`
@@ -2777,27 +3022,79 @@ class DecorationMixin(_MixinBase):
             deck = [
                 layer_id
                 for layer_id in targets
-                if self.get_layer(layer_id).kind in {"deck_scatter", "deck_polygons"}
+                if trigger == "click" and self._drawn_by_deck(layer_id)
             ]
             if deck:
                 raise ValueError(
-                    f"popup()/tooltip() cannot bind to {deck[0]!r}: it is a deck.gl overlay (kind "
-                    f"{self.get_layer(deck[0]).kind!r}), which MapLibre's click handler cannot reach, so the "
-                    f"binding would never fire. Bind a vector layer (points/lines/polygons) instead."
+                    f"popup() cannot bind to {deck[0]!r}: it is a deck.gl overlay (kind "
+                    f"{self.get_layer(deck[0]).kind!r}), which MapLibre's click handler cannot reach. Use "
+                    f"tooltip() to show its attributes on hover."
                 )
-        kwargs = self._attribute_template(fields)
-        for layer_id in targets:
+        named = (
+            [fields] if isinstance(fields, (str, DetailField)) else list(fields or ())
+        )
+        # Worked out for every target before the first is bound, so a layer that cannot be shown leaves the whole
+        # call without effect, as an unknown id does above.
+        shown = {
+            layer_id: self._details_for(layer_id, named, title, caller)
+            for layer_id in targets
+        }
+        names = [f.name if isinstance(f, DetailField) else f for f in named]
+        for layer_id, details in shown.items():
             # Nothing below refuses an id now: a caller-named list was validated above, and a tier-chosen id
             # is recorded as the undescribed layer it is. The record then the queue stay paired per layer.
-            self._record_tooltip(layer_id, fields, trigger=trigger, explicit=explicit)
-            self._queue(self._attribute_closure(layer_id, add, kwargs))
+            self._record_tooltip(layer_id, names, trigger=trigger, explicit=explicit)
+            if details is None:
+                continue
+            self._record_details(layer_id, trigger, details)
+            # deck.gl takes its tooltips with the overlay, from the descriptions; only MapLibre has a call to queue.
+            if not self._drawn_by_deck(layer_id):
+                template = {"template": details.template(trigger)}
+                self._bind_once(self._attribute_closure(layer_id, add, template))
         return self
 
-    def _inspector_targets(self, layer: str | list[str] | None) -> list[str]:
+    def _bind_once(self, closure: Any) -> None:
+        """Queue a layer's popup or tooltip, in place of the one it had.
+
+        Two popups on one layer would open two boxes on each click, one over the other. They would also read the same
+        added text, which belongs to the later call.
+
+        Args:
+            closure: What :meth:`_attribute_closure` built.
+        """
+        binding = closure._digitalearth_binding
+        for place, queued in enumerate(self._queued):
+            if getattr(queued, "_digitalearth_binding", None) == binding:
+                self._queued[place] = closure
+                return
+        self._queue(closure)
+
+    def _drawn_by_deck(self, layer_id: str) -> bool:
+        """Whether deck.gl draws this layer, rather than MapLibre's own layer stack.
+
+        Asked of the drawing and not of the layer's kind, so a kind added later is answered without being
+        listed here.
+
+        Args:
+            layer_id: The layer to ask about.
+
+        Returns:
+            `True` when the layer is part of the page's deck.gl overlay.
+        """
+        from digitalearth.web.render.renderer import DECK_ROUTE
+
+        drawn = self._renderer.drawn.get(layer_id)
+        return drawn is not None and drawn.route == DECK_ROUTE
+
+    def _inspector_targets(
+        self, layer: str | list[str] | None, trigger: str
+    ) -> list[str]:
         """Resolve a ``popup``/``tooltip`` ``layer=`` into the list of layer ids to bind.
 
         Args:
             layer: ``None`` for the most recent data layer, one id, or a list of ids.
+            trigger: `"click"` or `"hover"`. A deck.gl layer answers a hover only, so it can be the default of a
+                tooltip — when the map draws nothing MapLibre could answer for — and never of a popup.
 
         Returns:
             The ids to bind, in the order the caller gave them.
@@ -2807,6 +3104,8 @@ class DecorationMixin(_MixinBase):
         """
         if layer is None:
             last = self._last_layer_id
+            if last is None and trigger == "hover":
+                last = next(filter(self._drawn_by_deck, reversed(self.layer_ids)), None)
             if last is None:
                 # A deck.gl / big-data layer draws but never becomes the default target: MapLibre cannot
                 # click it, so it does not set `_last_layer_id` (review L2). Say so rather than claim nothing
@@ -2838,7 +3137,7 @@ class DecorationMixin(_MixinBase):
         Args:
             layer_id: The layer this closure binds.
             add: The widget method to call — ``"add_popup"`` or ``"add_tooltip"``.
-            kwargs: The ``prop``/``template`` kwargs that method takes.
+            kwargs: The `template` kwargs that method takes.
 
         Returns:
             The ``apply(widget)`` callable, tagged with its layer id for removal.
@@ -2848,6 +3147,9 @@ class DecorationMixin(_MixinBase):
             getattr(widget, add)(layer_id, **kwargs)
 
         # Tagged with the layer it belongs to, so `remove_layer` takes the popup off with it rather than
-        # leaving a page that pops up over a layer nobody can see.
-        apply._digitalearth_layer_id = layer_id  # type: ignore[attr-defined]
+        # leaving a page that pops up over a layer nobody can see — and with what it binds, so the next
+        # popup on the layer is put in its place.
+        vars(apply).update(
+            _digitalearth_layer_id=layer_id, _digitalearth_binding=(layer_id, add)
+        )
         return apply

@@ -379,22 +379,6 @@ class TestDecorationNeedsEngine:
             webMap.scale_bar(position="nowhere")
 
 
-class TestAttributeTemplate:
-    """``_attribute_template`` builds the right popup/tooltip kwargs (no engine needed)."""
-
-    def test_no_fields_is_empty(self):
-        assert WebMap()._attribute_template(None) == {}
-
-    def test_single_field_uses_prop(self):
-        assert WebMap()._attribute_template(["pop"]) == {"prop": "pop"}
-
-    def test_multiple_fields_build_html_template(self):
-        out = WebMap()._attribute_template(["a", "b"])
-        assert "template" in out
-        assert "{a}" in out["template"]
-        assert "{b}" in out["template"]
-
-
 class TestVectorBuilderRasterGuard:
     """Every vector builder rejects a raster at the shared ``_display_gdf`` choke point.
 

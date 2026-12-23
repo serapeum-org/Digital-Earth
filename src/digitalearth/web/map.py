@@ -12,12 +12,14 @@ without touching this composition. Builder methods return ``self`` so calls chai
 """
 
 from digitalearth.web.builders.bigdata import BigDataMixin
+from digitalearth.web.builders.cells import CellsMixin
 from digitalearth.web.builders.mesh import MeshMixin
 from digitalearth.web.builders.raster import RasterMixin
 from digitalearth.web.builders.threed import ThreeDMixin
 from digitalearth.web.builders.vector import VectorMixin
 from digitalearth.web.core.base import WebMapBase
 from digitalearth.web.decoration.decoration import DecorationMixin
+from digitalearth.web.interaction.interaction import InteractionMixin
 from digitalearth.web.legends.legend import LegendMixin
 from digitalearth.web.output.export import ExportMixin
 from digitalearth.web.temporal.temporal import TemporalMixin
@@ -27,11 +29,13 @@ class WebMap(
     RasterMixin,
     VectorMixin,
     BigDataMixin,
+    CellsMixin,
     MeshMixin,
     ThreeDMixin,
     TemporalMixin,
     DecorationMixin,
     LegendMixin,
+    InteractionMixin,
     ExportMixin,
     WebMapBase,
 ):

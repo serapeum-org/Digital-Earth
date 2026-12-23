@@ -161,3 +161,21 @@ class TestDeckRendersInBrowser:
         WebMap().point_cloud(points_gdf).save(str(out))
         _assert_html_has_deck_spec(out)
         _assert_clean_deck_render(*_render_and_collect(out.as_uri()))
+
+    def test_cells_columns_and_squares_render(self, tmp_path, points_gdf):
+        """An H3 cell needs a library deck.gl does not bundle, so only a browser shows that it is there."""
+        import pandas as pd
+
+        from digitalearth.web import WebMap
+
+        out = tmp_path / "deck_cells.html"
+        cells = pd.DataFrame({"h3": ["85754e67fffffff"], "n": [3.0]})
+        (
+            WebMap(center=(0, 0), zoom=6)
+            .cells(cells, value="n")
+            .columns(points_gdf, "v")
+            .gridbin(points_gdf, cell_size=5000)
+            .save(str(out))
+        )
+        _assert_html_has_deck_spec(out)
+        _assert_clean_deck_render(*_render_and_collect(out.as_uri()))

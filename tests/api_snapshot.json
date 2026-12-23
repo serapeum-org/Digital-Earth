@@ -256,12 +256,15 @@
       "data_driven": [
         "color",
         "height",
-        "text"
+        "size",
+        "text",
+        "width"
       ],
       "features": [
         "animation",
         "attribution",
         "colorbar",
+        "cursor_position",
         "display_crs",
         "export_html",
         "export_image",
@@ -285,6 +288,9 @@
         "contours",
         "custom:maplibre",
         "deck_arc",
+        "deck_cells",
+        "deck_columns",
+        "deck_grid",
         "deck_hexbin",
         "deck_polygons",
         "deck_scatter",

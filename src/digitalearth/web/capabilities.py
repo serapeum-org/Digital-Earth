@@ -48,6 +48,9 @@ CAPABILITIES = Capabilities(
             "deck_polygons",
             "deck_arc",
             "deck_hexbin",
+            "deck_grid",
+            "deck_cells",
+            "deck_columns",
             "deck_trips",
             "point_cloud",
             "extrusion",
@@ -69,7 +72,7 @@ CAPABILITIES = Capabilities(
     channels=frozenset(
         {"color", "opacity", "size", "width", "height", "text", "tooltip"}
     ),
-    data_driven=frozenset({"color", "height", "text"}),
+    data_driven=frozenset({"color", "height", "size", "text", "width"}),
     schemes=frozenset(
         {
             "categorical",
@@ -103,6 +106,7 @@ CAPABILITIES = Capabilities(
             "geolocate",
             "globe_control",
             "terrain_control",
+            "cursor_position",
             # The tier's colour key: `colorbar()` selects a layer's classification and `legend()` draws it.
             # It was listed as absent, on the grounds that the key is a builder rather than a toggle — but
             # the method exists and `quickmap(colorbar=...)` reaches it, so "not here" was untrue (M19).

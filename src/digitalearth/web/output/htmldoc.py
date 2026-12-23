@@ -19,10 +19,13 @@ exported this way loads the same library the widget path does.
 
 from __future__ import annotations
 
+import html
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 #: The maplibre-gl version py-maplibregl's template references; pinned so both export paths agree.
 MAPLIBRE_VERSION = "5.3.0"
@@ -41,11 +44,17 @@ _DRAW_CSS = f"https://unpkg.com/@mapbox/mapbox-gl-draw@{MAPBOX_DRAW_VERSION}/dis
 #: layer directly from its class rather than through a ``JSONConverter`` (see ``de_maplibre.js``).
 DECK_VERSION = "9.0.38"
 _DECK_JS = f"https://unpkg.com/deck.gl@{DECK_VERSION}/dist.min.js"
+#: deck.gl's own reader of its JSON layers. A saved page resolves the simple accessors the tier writes and needs no
+#: more; a notebook also takes layers a caller wrote, which may use the whole language.
+_DECK_JSON_JS = f"https://unpkg.com/@deck.gl/json@{DECK_VERSION}/dist.min.js"
 
 #: The ``pmtiles`` client library — loaded only when a panel reads a ``pmtiles://`` source, to register the
 #: protocol MapLibre needs for a PMTiles archive. (The live widget / single-map ``to_html`` ship their own
 #: bundle that registers it already; only this lean multi-panel runtime must add it.)
 PMTILES_VERSION = "4.3.0"
+#: deck.gl asks this library for the shape of an H3 cell, and does not bundle it.
+H3_VERSION = "4.1.0"
+_H3_JS = f"https://unpkg.com/h3-js@{H3_VERSION}/dist/h3-js.umd.js"
 _PMTILES_JS = f"https://unpkg.com/pmtiles@{PMTILES_VERSION}/dist/pmtiles.js"
 
 #: The scheme a PMTiles archive source names, used both to detect it in a panel and as the protocol to register.
@@ -70,7 +79,7 @@ def _asset(name: str) -> str:
     return (_SRCJS / name).read_text(encoding="utf-8")
 
 
-def _embed_json(data: dict) -> str:
+def _embed_json(data: Mapping[str, Any] | None) -> str:
     """Serialize ``data`` to JSON safe to embed inline inside a ``<script>`` block.
 
     ``json.dumps`` does not escape ``<`` / ``>`` / ``&``, so a serialized string containing
@@ -278,46 +287,49 @@ class HtmlDocument:
         )
 
     @classmethod
-    def animated(
+    def single(
         cls,
         main: dict,
-        spec: dict,
+        animation: Mapping[str, Any] | None = None,
         *,
         height: int = 600,
-        container_id: str = "de-map-animated",
+        container_id: str = "de-map",
+        style: str | None = None,
     ) -> HtmlDocument:
-        """Build the document for an animated single map — trips playback and/or a scripted camera tour.
+        """Build the document for one map drawn by the tier's own runtime.
 
         The map is built into one container; once the style has loaded and the calls have replayed, the
-        runtime's ``DE.startAnimation`` drives the embedded ``spec``: the ``requestAnimationFrame`` trips clock
-        (sweeping each ``deck_trips`` layer's ``currentTime``) and/or the camera tour (easing through its
-        keyframes). Unlike the cross-map features (swipe / minimap / measure) the animation lives entirely in
-        ``de_maplibre.js``, so this page needs no ``de_features.js``; deck.gl is loaded on demand when the map
-        records a deck overlay, as for any page.
+        runtime's `DE.startAnimation` drives the embedded `animation`, when there is one: the
+        `requestAnimationFrame` trips clock (sweeping each `deck_trips` layer's `currentTime`) and/or the camera
+        tour (easing through its keyframes). Unlike the cross-map features (swipe / minimap / measure) the
+        animation lives entirely in ``de_maplibre.js``, so this page needs no ``de_features.js``; deck.gl is
+        loaded on demand when the map records a deck overlay, as for any page.
 
         Args:
             main: The map's ``to_dict()`` state (``{mapOptions, calls}``).
-            spec: The animation spec from
+            animation: The animation spec from
                 :meth:`~digitalearth.web.core.base.WebMapBase._animation_spec` —
-                ``{"trips": [...], "camera": {...} | None}``.
+                `{"trips": [...], "camera": {...} | None}` — or `None` for a map that plays nothing.
             height: The map height in CSS pixels.
             container_id: The id of the map's own ``<div>`` (and the stem of its wrapper's id). Defaults to a
                 fixed id, which is fine for a standalone one-map page; the inline-export fallback passes a
-                per-map unique id so several animated maps on one exported page do not collide (#642).
+                per-map unique id so several maps on one exported page do not collide (#642).
+            style: CSS for the map's box, in place of `height`, as py-maplibregl's page takes it.
 
         Returns:
-            The :class:`HtmlDocument` for the animated page.
+            The :class:`HtmlDocument` for the page.
         """
         main_id = container_id
         wrap = f"{container_id}-wrap"
+        box = html.escape(style or f"height:{int(height)}px")
         body = (
-            f'<div id="{wrap}" class="de-animated-wrap" style="height:{int(height)}px">'
+            f'<div id="{wrap}" class="de-animated-wrap" style="{box}">'
             f'<div id="{main_id}" style="width:100%;height:100%"></div>'
             f"</div>"
         )
         bootstrap = (
             f'window.DE.buildMap("{main_id}",{_embed_json(main)},function(m){{'
-            f"window.DE.startAnimation(m,{_embed_json(spec)});}});"
+            f"window.DE.startAnimation(m,{_embed_json(animation)});}});"
         )
         return cls(
             panels=(MapPanel(main_id, main),),
@@ -375,7 +387,7 @@ class HtmlDocument:
             A complete HTML document: the needed CDN libraries + our CSS/runtime/feature scripts, the
             feature markup, and the bootstrap that builds the maps and starts the feature.
         """
-        scripts = [_asset("de_maplibre.js")]
+        scripts = [_asset("de_maplibre.js"), _asset("de_behaviors.js")]
         if self.feature_js:
             scripts.append(_asset("de_features.js"))
         scripts.append(self.bootstrap_js)
@@ -387,6 +399,10 @@ class HtmlDocument:
         )
         draw_js = f'<script src="{_DRAW_JS}"></script>\n' if needs_draw else ""
         deck_js = f'<script src="{_DECK_JS}"></script>\n' if needs_deck else ""
+        if needs_deck and '"H3HexagonLayer"' in json.dumps(
+            [panel.data for panel in self.panels]
+        ):
+            deck_js = f'<script src="{_H3_JS}"></script>\n{deck_js}'
         pmtiles_js = (
             f'<script src="{_PMTILES_JS}"></script>\n'
             '<script>maplibregl.addProtocol("pmtiles", new pmtiles.Protocol().tile);</script>\n'
