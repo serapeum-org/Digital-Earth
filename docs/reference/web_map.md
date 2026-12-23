@@ -242,6 +242,19 @@ length = DetailField("km", kind="number", digits=0, suffix=" km")
 WebMap().labels(rivers, length, placement=LabelPlacement(along_line=True, priority="km"))
 ```
 
+## A map on paper
+
+```python
+m.save_print("flood.pdf", title="Flood depth", caption="Source: Rhine model, 2026")
+```
+
+This writes a page for print with the map, its legends, a scale bar and a north arrow. `paper=` takes `"A0"` to `"A5"`,
+`"letter"` or your own size in millimetres, and `dpi=` says how sharp the map is. The map is a picture on the page,
+drawn by a headless browser, so this needs Playwright, which is not part of `digitalearth[web]`.
+
+`to_backend(m.figure_spec, "static")` draws the map again with matplotlib, as lines and text. It carries the layers both
+tiers have, but not every style.
+
 ## Styles from and for other programs
 
 `save_style("rivers.qml")` writes how a layer of points, lines or polygons is drawn as QGIS's own style file, and a name
@@ -297,6 +310,7 @@ means anything on it.
         - save_animation
         - layer_style
         - save_style
+        - save_print
         - popup
         - tooltip
         - highlight

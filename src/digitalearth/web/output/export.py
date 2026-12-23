@@ -522,6 +522,82 @@ class ExportMixin(_MixinBase):
             "a driver."
         )
 
+    def save_print(
+        self,
+        path: str | os.PathLike[str],
+        *,
+        title: str | None = None,
+        caption: str | None = None,
+        paper: str | tuple[float, float] = "A4",
+        landscape: bool = True,
+        dpi: int = 300,
+        scale_bar: bool = True,
+        north_arrow: bool = True,
+    ) -> pathlib.Path:
+        """Write the map on a page for print: a PDF, or a picture of one.
+
+        The page has the map, a title, a scale bar and a north arrow, and the legends the map has. The map is drawn as
+        many pixels to the inch as `dpi` asks for, so it is sharp on paper, and shows the credits of its basemap. In a
+        PDF it is a picture, and what stands around it is text and lines. Buttons, sliders and tables are left out.
+
+        Args:
+            path: Where. The ending says as what: `.pdf`, `.png`, `.svg` or `.jpg`.
+            title: The line over the map.
+            caption: The line under it, for a source or a date.
+            paper: `"A0"` to `"A5"`, `"letter"`, `"legal"`, `"tabloid"`, or a width and a height in millimetres.
+            landscape: Whether the longer side of a named paper lies across.
+            dpi: How many pixels to the inch the map is drawn with.
+            scale_bar: Whether to draw one. It holds in the middle of the map. A tilted map gets none, because what is
+                far away is drawn smaller there.
+            north_arrow: Whether to draw one.
+
+        Returns:
+            The path written.
+
+        Raises:
+            ImportError: when Playwright is not installed; it is not part of `digitalearth[web]`.
+            ValueError: for another ending, a paper nobody named or without room for a map, or a `dpi` out of range.
+
+        Examples:
+            - A landscape A4 page:
+                ```python
+                >>> from digitalearth.web import WebMap                                    # doctest: +SKIP
+                >>> m = WebMap(style="positron").field("examples/data/acc4000.tif")        # doctest: +SKIP
+                >>> m.save_print("flow.pdf", title="Flow accumulation", caption="Source: HydroSHEDS")  # doctest: +SKIP
+                WindowsPath('flow.pdf')
+
+                ```
+
+        See Also:
+            save: writes the page a browser shows, or a snapshot of it.
+            digitalearth.api.to_backend: draws the map again as a figure of lines, for the layers both tiers have.
+        """
+        from digitalearth.web.output.htmldoc import HtmlDocument
+        from digitalearth.web.output.printing import (
+            PrintPage,
+            check_format,
+            page_picture,
+        )
+
+        check_format(path, "WebMap.save_print()")
+        page = PrintPage(
+            paper=paper,
+            landscape=landscape,
+            dpi=dpi,
+            title=title,
+            caption=caption,
+            scale_bar=scale_bar,
+            north_arrow=north_arrow,
+        )
+        widget = self._build_map_widget(with_controls=False)
+        document = HtmlDocument.single(
+            widget.to_dict(), height=page.pixels[1], container_id="print"
+        )
+        picture, view = page_picture(
+            document.render(title=title or DEFAULT_TITLE), "print", page.pixels, dpi
+        )
+        return page.write(picture, view, path)
+
     def layer_style(self, layer_id: str | None = None) -> LayerStyle:
         """Return how a layer of features is drawn, in the terms other mapping programs have.
 

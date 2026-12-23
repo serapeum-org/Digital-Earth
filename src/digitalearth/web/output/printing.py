@@ -1,0 +1,305 @@
+"""A web map on paper: the browser's own picture of it, on a page with a title, a scale bar and a north arrow.
+
+The map is drawn by the browser, because nothing else draws every layer of it alike. It is drawn once more for the page,
+as many pixels to the inch as the print asks for, so its lines and its letters are sharp. What stands around it is drawn
+as lines and text, which a PDF keeps as such.
+"""
+
+import io
+import math
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+__all__ = ["PAPER_SIZES", "PrintPage", "page_picture"]
+
+#: The papers that go by a name, as millimetres across and down.
+PAPER_SIZES: dict[str, tuple[float, float]] = {
+    "a0": (841, 1189),
+    "a1": (594, 841),
+    "a2": (420, 594),
+    "a3": (297, 420),
+    "a4": (210, 297),
+    "a5": (148, 210),
+    "letter": (215.9, 279.4),
+    "legal": (215.9, 355.6),
+    "tabloid": (279.4, 431.8),
+}
+
+#: What a page can be written as.
+_FORMATS = (".pdf", ".png", ".svg", ".jpg", ".jpeg")
+
+_INCH = 25.4
+#: How many of a page's pixels are an inch, whatever the screen has.
+_CSS_DPI = 96
+#: The space around the map, and what a line of text above or below it takes, in millimetres.
+_MARGIN, _TITLE, _CAPTION = 10.0, 12.0, 7.0
+
+#: How long to wait for the map's last tile, in milliseconds.
+_PATIENCE = 60_000
+
+#: What a reader of paper has no use for. The credits of the basemap are kept, and shown whole.
+_PAPER_CSS = """
+body { margin: 0; }
+.maplibregl-ctrl-group, .maplibregl-ctrl-scale, .maplibregl-ctrl-attrib-button, .maplibregl-ctrl-logo
+  { display: none !important; }
+"""
+
+#: Wait until everything is drawn, and tell how the map is seen.
+_WHEN_DRAWN = """(id) => new Promise((resolve) => {
+  const map = window.DE && window.DE.maps[id];
+  if (!map) return resolve(null);
+  const tell = () => {
+    const at = map.getCenter();
+    resolve({ lat: at.lat, zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });
+  };
+  const wait = () => (map.loaded() && map.areTilesLoaded() ? tell() : map.once("idle", tell));
+  if (map.isStyleLoaded()) wait(); else map.once("load", () => map.once("idle", tell));
+})"""
+
+
+@dataclass(frozen=True)
+class PrintPage:
+    """What a printed map stands on, and what stands around it.
+
+    Attributes:
+        paper: The name of a paper, such as `"A4"`, or its width and height in millimetres.
+        landscape: Whether the longer side of a named paper lies across.
+        dpi: How many pixels to the inch the map is drawn with.
+        title: The line over the map; `None` leaves no room for one.
+        caption: The line under it, for a source or a date.
+        scale_bar: Whether to draw one.
+        north_arrow: Whether to draw one.
+
+    Raises:
+        ValueError: for a paper nobody named, one too small for a map, or a `dpi` out of range.
+
+    Examples:
+        - The space an A4 page leaves for the map, in millimetres:
+            ```python
+            >>> from digitalearth.web.output.printing import PrintPage
+            >>> PrintPage("A4", title="Rivers").map_size
+            (277.0, 178.0)
+            >>> PrintPage((100, 80)).map_size
+            (80.0, 60.0)
+
+            ```
+    """
+
+    paper: str | tuple[float, float] = "A4"
+    landscape: bool = True
+    dpi: int = 300
+    title: str | None = None
+    caption: str | None = None
+    scale_bar: bool = True
+    north_arrow: bool = True
+
+    def __post_init__(self) -> None:
+        """Refuse a page no map fits on."""
+        if isinstance(self.paper, str) and self.paper.lower() not in PAPER_SIZES:
+            raise ValueError(
+                f"paper is one of {[name.upper() for name in PAPER_SIZES]}, or a width and a height in millimetres; "
+                f"got {self.paper!r}"
+            )
+        if not 50 <= self.dpi <= 1200:
+            raise ValueError(f"dpi is from 50 to 1200; got {self.dpi!r}")
+        if min(self.map_size) < 20:
+            raise ValueError(f"a page of {self.size} mm leaves no room for a map")
+
+    @property
+    def size(self) -> tuple[float, float]:
+        """The page's width and height, in millimetres."""
+        if not isinstance(self.paper, str):
+            width, height = self.paper
+            return float(width), float(height)
+        short, long = PAPER_SIZES[self.paper.lower()]
+        return (long, short) if self.landscape else (short, long)
+
+    @property
+    def map_size(self) -> tuple[float, float]:
+        """The map's width and height, in millimetres."""
+        width, height = self.size
+        used = (_TITLE if self.title else 0) + (_CAPTION if self.caption else 0)
+        return width - 2 * _MARGIN, height - 2 * _MARGIN - used
+
+    @property
+    def pixels(self) -> tuple[int, int]:
+        """The map's width and height as a page counts them, 96 to the inch."""
+        across, down = self.map_size
+        return round(across / _INCH * _CSS_DPI), round(down / _INCH * _CSS_DPI)
+
+    def write(
+        self, picture: Any, view: dict[str, float], path: str | os.PathLike[str]
+    ) -> Path:
+        """Put a picture of the map on the page, and write it.
+
+        Args:
+            picture: The picture.
+            view: How the map was seen: the `lat` of its centre, its `zoom`, `bearing` and `pitch`.
+            path: Where. Its ending says as what.
+
+        Returns:
+            The path.
+        """
+        from cleopatra.styling.furniture import (
+            NorthArrow,
+            ScaleBar,
+            add_north_arrow,
+            add_scale_bar,
+        )
+        from matplotlib.figure import Figure
+
+        width, height = self.size
+        across, down = self.map_size
+        bottom = _MARGIN + (_CAPTION if self.caption else 0)
+        figure = Figure(figsize=(width / _INCH, height / _INCH), facecolor="white")
+        axes = figure.add_axes(
+            (_MARGIN / width, bottom / height, across / width, down / height)
+        )
+        wide, high = self.pixels
+        # Measured in the page's pixels, which is what the map's scale is known in.
+        axes.imshow(
+            picture, extent=(0, wide, 0, high), aspect="auto", interpolation="none"
+        )
+        axes.set_xticks([])
+        axes.set_yticks([])
+        if self.title:
+            above = (bottom + down + _TITLE / 2) / height
+            figure.text(
+                0.5, above, self.title, ha="center", va="center", size=16, weight="bold"
+            )
+        if self.caption:
+            below = (_MARGIN + _CAPTION / 2 - 1) / height
+            figure.text(
+                _MARGIN / width, below, self.caption, ha="left", va="center", size=8
+            )
+        # A tilted map has no one scale: what is far away is drawn smaller.
+        if self.scale_bar and abs(view["pitch"]) < 0.5:
+            length, label = _bar(metres_per_pixel(view["lat"], view["zoom"]), wide)
+            place = ScaleBar(
+                label=label, location="lower left", ticks=False, label_size=8, box=True
+            )
+            add_scale_bar(axes, length, place)
+        if self.north_arrow:
+            # MapLibre turns the map; the arrow turns the other way.
+            add_north_arrow(
+                axes,
+                -view["bearing"],
+                NorthArrow(location="upper right", pad=(0.02, 0.05)),
+            )
+        target = Path(path)
+        # The picture is stored as it was taken. Without this a PDF would draw it again at another size.
+        figure.savefig(target, dpi=self.dpi)
+        return target
+
+
+def metres_per_pixel(latitude: float, zoom: float) -> float:
+    """Return how many metres on the ground a page's pixel is, in the middle of a flat web map.
+
+    Args:
+        latitude: The latitude of the middle.
+        zoom: The zoom level, as MapLibre counts it.
+
+    Returns:
+        The metres.
+
+    Examples:
+        - Half as many for each level:
+            ```python
+            >>> from digitalearth.web.output.printing import metres_per_pixel
+            >>> round(metres_per_pixel(0, 0)), round(metres_per_pixel(0, 1)), round(metres_per_pixel(60, 0))
+            (78272, 39136, 39136)
+
+            ```
+    """
+    around = 2 * math.pi * 6_378_137.0
+    return float(around * math.cos(math.radians(latitude)) / (512 * 2**zoom))
+
+
+def _bar(metres: float, wide: int) -> tuple[float, str]:
+    """Choose a scale bar: a round distance that takes at most a quarter of the map.
+
+    Args:
+        metres: How many metres a pixel is.
+        wide: The map's width in pixels.
+
+    Returns:
+        The bar's length in pixels, and its label.
+    """
+    most = metres * wide / 4
+    power = 10.0 ** math.floor(math.log10(most))
+    distance = max(step * power for step in (1, 2, 5) if step * power <= most)
+    label = f"{distance / 1000:,.12g} km" if distance >= 1000 else f"{distance:,.12g} m"
+    return distance / metres, label
+
+
+def check_format(path: str | os.PathLike[str], caller: str) -> None:
+    """Refuse a file a page cannot be written as.
+
+    Args:
+        path: The file.
+        caller: The public method, for the message.
+
+    Raises:
+        ValueError: for another ending.
+    """
+    ending = Path(path).suffix.lower()
+    if ending not in _FORMATS:
+        raise ValueError(
+            f"{caller} writes {', '.join(_FORMATS)}; got {ending or path!r}"
+        )
+
+
+def page_picture(
+    html: str, container: str, pixels: tuple[int, int], dpi: int
+) -> tuple[Any, dict[str, float]]:
+    """Draw a map's page in a browser nobody sees, and take a picture of the map.
+
+    Args:
+        html: The page.
+        container: The id of the map's element.
+        pixels: The map's width and height, 96 to the inch.
+        dpi: How many pixels to the inch the picture has.
+
+    Returns:
+        The picture, as a Pillow image, and how the map was seen.
+
+    Raises:
+        ImportError: when Playwright is not installed.
+        RuntimeError: when the page does not draw the map.
+    """
+    import tempfile
+
+    from PIL import Image
+
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as error:
+        raise ImportError(
+            "a printed map is drawn by a headless browser, which is not part of digitalearth[web]. Install it with "
+            "`pip install playwright && python -m playwright install chromium`"
+        ) from error
+
+    wide, high = pixels
+    with tempfile.TemporaryDirectory() as folder, sync_playwright() as play:
+        page_file = Path(folder) / "map.html"
+        page_file.write_text(html, encoding="utf-8")
+        browser = play.chromium.launch()
+        try:
+            page = browser.new_page(
+                viewport={"width": wide, "height": high},
+                device_scale_factor=dpi / _CSS_DPI,
+            )
+            page.goto(page_file.as_uri())
+            page.add_style_tag(content=_PAPER_CSS)
+            page.set_default_timeout(_PATIENCE)
+            view = page.evaluate(_WHEN_DRAWN, container)
+            if view is None:
+                raise RuntimeError(
+                    "the browser drew no map; open it with show() to see why"
+                )
+            shot = page.locator(f"#{container}").screenshot()
+        finally:
+            browser.close()
+    return Image.open(io.BytesIO(shot)).convert("RGB"), view
