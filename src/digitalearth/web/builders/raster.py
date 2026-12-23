@@ -1447,8 +1447,14 @@ def draw_field(web_map: Any, data: Any, layer: LayerSpec) -> Any:
         values = values[::-1]
     scale = getattr(dict(layer.symbology.encodings).get("color"), "scale", None)
     classes = classes_of(scale, props["cmap"])
+    vmin, vmax = props["vmin"], props["vmax"]
+    if scale is not None and classes is None:
+        # The scale the key shows. Measured from the cells again, other data would be drawn in the same colours.
+        lowest, highest = scale.as_limits()
+        vmin = lowest if vmin is None else vmin
+        vmax = highest if vmax is None else vmax
     url = web_map._rgba_png_datauri(
-        values, props["cmap"], vmin=props["vmin"], vmax=props["vmax"], classes=classes
+        values, props["cmap"], vmin=vmin, vmax=vmax, classes=classes
     )
     coordinates = _placed_corners(web_map, source, "field")
     if coordinates is None:
