@@ -358,6 +358,7 @@ class TestComposedClassMro:
                     "FlowMixin",
                     "TrajectoryMixin",
                     "GlyphMixin",
+                    "SplatMixin",
                     "GlobeMixin",
                     "DecorationMixin",
                     "LookMixin",

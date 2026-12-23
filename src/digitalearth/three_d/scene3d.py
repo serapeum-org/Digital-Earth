@@ -20,6 +20,7 @@ verbs from mixins — exactly mirroring the 2-D ``Map(GeoLayerBase, RasterMixin,
   :meth:`boreholes` (wells from a table) /
   :meth:`trips` / :meth:`set_time` (things moving along them).
 - :class:`~digitalearth.three_d.builders.glyphs.GlyphMixin` → :meth:`columns` / :meth:`tensors` (a solid per place).
+- :class:`~digitalearth.three_d.builders.splats.SplatMixin` → :meth:`gaussian_splats` (a scanned scene).
 - :class:`~digitalearth.three_d.builders.globe.GlobeMixin` → :meth:`globe` (global field on a textured sphere, via the
   optional, lazily-imported geovista).
 - :class:`~digitalearth.three_d.decoration.decoration.DecorationMixin` → :meth:`set_title` / :meth:`text` / :meth:`axes` /
@@ -65,6 +66,7 @@ from digitalearth.three_d.builders.glyphs import GlyphMixin
 from digitalearth.three_d.builders.mesh import MeshMixin
 from digitalearth.three_d.builders.point_cloud import PointCloudMixin
 from digitalearth.three_d.builders.sections import SectionMixin
+from digitalearth.three_d.builders.splats import SplatMixin
 from digitalearth.three_d.builders.terrain import TerrainMixin
 from digitalearth.three_d.builders.trajectories import TrajectoryMixin
 from digitalearth.three_d.builders.vector import VectorMixin
@@ -91,6 +93,7 @@ class Scene3D(
     FlowMixin,
     TrajectoryMixin,
     GlyphMixin,
+    SplatMixin,
     GlobeMixin,
     DecorationMixin,
     LookMixin,

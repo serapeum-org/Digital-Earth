@@ -53,6 +53,7 @@
         "custom:pyvista",
         "extrusion",
         "flow_texture",
+        "gaussian_splats",
         "geodesic_line",
         "globe_base",
         "globe_mesh",

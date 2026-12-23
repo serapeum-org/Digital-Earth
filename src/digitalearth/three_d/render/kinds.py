@@ -238,6 +238,15 @@ _DECLARED: tuple[LayerKind3D, ...] = (
         ),
     ),
     LayerKind3D(
+        "gaussian_splats",
+        "digitalearth.three_d.builders.splats:draw_gaussian_splats",
+        Ground.FLAT,
+        unreduced=(
+            "splats are fitted together, so leaving some out makes holes in what they show; a lighter scan comes from "
+            "the program that made it"
+        ),
+    ),
+    LayerKind3D(
         "extrusion",
         "digitalearth.three_d.builders.vector:draw_extruded_polygons",
         Ground.FLAT,
