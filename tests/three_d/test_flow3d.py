@@ -126,8 +126,9 @@ class TestSeeds:
     )
     def test_what_is_refused(self, scene, asked, message):
         """Places without a height, and two ways to start at once."""
+        flow = _eastward()
         with pytest.raises(ValueError, match=message):
-            scene.streamlines(_eastward(), **asked)
+            scene.streamlines(flow, **asked)
 
     def test_components_of_different_shapes(self, scene):
         """They are not one flow."""
@@ -193,5 +194,6 @@ class TestVectorSlices:
     )
     def test_what_is_refused(self, scene, asked, message):
         """Before anything is drawn."""
+        flow = _eastward()
         with pytest.raises(ValueError, match=message):
-            scene.vector_slices(_eastward(), **asked)
+            scene.vector_slices(flow, **asked)

@@ -71,8 +71,9 @@ class TestSolidTerrain:
 
     def test_a_base_above_the_ground_is_refused(self, scene):
         """There would be nothing to stand on it."""
+        hill = _hill()
         with pytest.raises(ValueError, match="base=150"):
-            scene.terrain(_hill(), base=150)
+            scene.terrain(hill, base=150)
 
 
 def _solid(mesh):

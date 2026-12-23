@@ -9,7 +9,7 @@ import numpy as np
 
 from digitalearth.base.guards import above_zero
 from digitalearth.base.spec import Encoding, LayerSpec
-from digitalearth.three_d.builders.glyphs import _unit_column, stamped
+from digitalearth.three_d.builders.glyphs import _unit_column, add_stamped, stamped
 from digitalearth.three_d.builders.vector import (
     FEATURE,
     VALUE,
@@ -17,7 +17,6 @@ from digitalearth.three_d.builders.vector import (
     _color_encoding,
     _line_parts,
     _polyline,
-    uncoloured,
 )
 from digitalearth.three_d.core.layer import drawing_props
 from digitalearth.three_d.core.placement import (
@@ -353,6 +352,54 @@ def _column(placed: Any, name: str, caller: str) -> Any:
     return placed[name]
 
 
+def _numbers(placed: Any, name: str) -> np.ndarray:
+    """Return a column of a drilling log as numbers, with NaN where there is none.
+
+    Args:
+        placed: The log.
+        name: The column.
+    """
+    held = _column(placed, name, "boreholes")
+    return np.asarray(held.to_numpy(dtype="float64", na_value=np.nan))
+
+
+def _log_spans(
+    placed: Any, top: str, bottom: str, collar: str | None, from_ground: bool
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return where each layer of a log begins and ends, lowest first, in metres.
+
+    Args:
+        placed: The log.
+        top: The column holding where a layer begins.
+        bottom: The column holding where it ends.
+        collar: The column holding the height of the mouth of the well, or `None`.
+        from_ground: Whether the two are depths below the ground under the well.
+    """
+    ends = [_numbers(placed, top), _numbers(placed, bottom)]
+    if collar is not None or from_ground:
+        mouth = 0.0 if collar is None else _numbers(placed, collar)
+        ends = [mouth - end for end in ends]
+    return np.minimum(*ends), np.maximum(*ends)
+
+
+def _log_widths(
+    placed: Any, radius: Any, factor: float, sizes: Sequence[float], metres: float
+) -> np.ndarray:
+    """Return how thick each layer of a log is drawn, in the scene's units.
+
+    Args:
+        placed: The log.
+        radius: The thickness in metres, the column that says it, or `None` for one that can be seen.
+        factor: What a column is multiplied by.
+        sizes: How far the log reaches along each axis, in the scene's units.
+        metres: What a metre is multiplied by to draw it.
+    """
+    if isinstance(radius, str):
+        return _numbers(placed, radius) * factor * metres
+    wide = 2 * _RADIUS * float(np.linalg.norm(np.nan_to_num(sizes)))
+    return np.full(len(placed), wide if radius is None else radius * metres)
+
+
 def draw_boreholes(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
     """Stand the cylinders a `boreholes` layer describes.
 
@@ -365,39 +412,28 @@ def draw_boreholes(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] |
         The `(mesh, actor)` pair, or `None` when no layer has a top, a bottom and a place and the scene is not `strict`.
     """
     props = drawing_props(layer.symbology.props)
-    names = {key: props.pop(key) for key in ("top", "bottom", "collar", "column")}
+    top, bottom, collar, column = (
+        props.pop(key) for key in ("top", "bottom", "collar", "column")
+    )
     radius, factor = props.pop("radius"), props.pop("factor")
     sides, scheme = props.pop("sides"), props.pop("scheme")
     k, cmap = props.pop("k"), props.pop("cmap")
     placed = scene._place(data, layer="boreholes")
-
-    def _numbers(name: str) -> np.ndarray:
-        held = _column(placed, name, "boreholes")
-        return np.asarray(held.to_numpy(dtype="float64", na_value=np.nan))
-
     middles = placed.geometry.representative_point()
     xy = np.column_stack([middles.x, middles.y]).astype("float64")
-    begin, end = _numbers(names["top"]), _numbers(names["bottom"])
     metres = vertical_unit_scale(scene.display_crs)
     ground = scene.renderer.placement_for(layer).points(xy)
-    if names["collar"] is not None or layer.symbology.props.get("drape"):
-        mouth = 0.0 if names["collar"] is None else _numbers(names["collar"])
-        begin, end = mouth - begin, mouth - end
-    low, high = np.minimum(begin, end) * metres, np.maximum(begin, end) * metres
-    wide = _numbers(radius) * factor if isinstance(radius, str) else radius
-    if wide is None:
-        reach = float(
-            np.linalg.norm(
-                np.nan_to_num([*np.ptp(xy, axis=0), np.nanmax(high - low, initial=0)])
-            )
-        )
-        wide = reach * _RADIUS * 2 / metres
-    wide = np.broadcast_to(np.asarray(wide, dtype="float64") * metres, len(placed))
+    draped = bool(layer.symbology.props.get("drape"))
+    low, high = (
+        end * metres for end in _log_spans(placed, top, bottom, collar, draped)
+    )
+    tall = high - low
+    reach = [*np.ptp(xy, axis=0), np.nanmax(tall, initial=0.0)] if len(xy) else [0.0]
+    wide = _log_widths(placed, radius, factor, reach, metres)
     encoding = layer.symbology.encoding("color")
+    held = None if column is None else _column(placed, column, "boreholes").to_numpy()
     style, scalars = _classify_or_refuse(
-        None
-        if names["column"] is None
-        else _column(placed, names["column"], "boreholes").to_numpy(),
+        held,
         scheme=scheme,
         k=k,
         cmap=cmap,
@@ -405,20 +441,16 @@ def draw_boreholes(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] |
         scale=None if encoding is None else encoding.scale,
         caller="boreholes",
     )
-    drawn = (high > low) & (wide > 0) & np.isfinite(ground).all(axis=1)
+    drawn = (tall > 0) & (wide > 0) & np.isfinite(ground).all(axis=1)
     if not drawn.any():
         scene._skip_empty("boreholes", "no layer has a top, a bottom and a place")
         return None
-    foot = ground[drawn] + np.column_stack([np.zeros((drawn.sum(), 2)), low[drawn]])
-    size = np.column_stack([wide[drawn], wide[drawn], (high - low)[drawn]])
+    foot = ground[drawn]
+    foot[:, 2] += low[drawn]
+    size = np.column_stack([wide, wide, tall])[drawn]
     mesh = stamped(_unit_column(sides), foot, np.eye(3)[None] * size[:, None, :])
-    each = mesh.n_cells // len(foot)
-    mesh.cell_data[FEATURE] = np.repeat(np.flatnonzero(drawn), each)
     props.setdefault("smooth_shading", False)
-    if scalars is None:
-        return mesh, scene.plotter.add_mesh(uncoloured(mesh), scalars=None, **props)
-    mesh.cell_data[VALUE] = np.repeat(np.asarray(scalars)[drawn], each)
-    return mesh, scene.plotter.add_mesh(mesh, scalars=VALUE, **style, **props)
+    return add_stamped(scene, mesh, np.flatnonzero(drawn), scalars, style, props)
 
 
 def _along(

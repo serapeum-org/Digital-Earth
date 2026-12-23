@@ -12,8 +12,7 @@ from typing import Any
 import numpy as np
 
 from digitalearth.base.guards import above_zero
-from digitalearth.three_d.builders.glyphs import _upright, stamped
-from digitalearth.three_d.builders.vector import FEATURE, VALUE, uncoloured
+from digitalearth.three_d.builders.glyphs import _upright, add_stamped, stamped
 from digitalearth.three_d.core.placement import SpherePlacement, vertical_unit_scale
 
 __all__ = ["SHAPES", "asked_symbols", "draw_symbols", "sizes_for", "symbol_props"]
@@ -227,9 +226,6 @@ def draw_symbols(
     else:
         frames = _upright(up[standing]) * wide[:, None, None]
     mesh = stamped(shape, places, frames)
-    mesh.cell_data[FEATURE] = np.repeat(np.flatnonzero(standing), shape.n_cells)
-    if style is None:
-        return mesh, scene.plotter.add_mesh(uncoloured(mesh), scalars=None, **props)
-    colours = np.asarray(style.pop("scalars"), dtype="float64")[standing]
-    mesh.cell_data[VALUE] = np.repeat(colours, shape.n_cells)
-    return mesh, scene.plotter.add_mesh(mesh, scalars=VALUE, **style, **props)
+    style = {} if style is None else dict(style)
+    scalars = style.pop("scalars", None)
+    return add_stamped(scene, mesh, np.flatnonzero(standing), scalars, style, props)

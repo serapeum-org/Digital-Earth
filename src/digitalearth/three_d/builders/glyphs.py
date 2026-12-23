@@ -70,6 +70,35 @@ def stamped(shape: Any, places: np.ndarray, frames: np.ndarray) -> "pv.PolyData"
     return pv.PolyData.from_regular_faces(points.reshape(-1, 3), faces.reshape(-1, 3))
 
 
+def add_stamped(
+    scene: Any,
+    mesh: Any,
+    rows: np.ndarray,
+    scalars: Any,
+    style: dict[str, Any],
+    props: dict[str, Any],
+) -> tuple[Any, Any]:
+    """Add a mesh of :func:`stamped` shapes to a scene, each coloured by its own feature.
+
+    Args:
+        scene: The scene being drawn into.
+        mesh: The shapes, in the order of `rows`.
+        rows: Which feature each shape belongs to.
+        scalars: One value per feature to colour by, or `None` for one colour.
+        style: What maps the values to colours.
+        props: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
+
+    Returns:
+        The `(mesh, actor)` pair.
+    """
+    each = mesh.n_cells // len(rows)
+    mesh.cell_data[FEATURE] = np.repeat(rows, each)
+    if scalars is None:
+        return mesh, scene.plotter.add_mesh(uncoloured(mesh), scalars=None, **props)
+    mesh.cell_data[VALUE] = np.repeat(np.asarray(scalars, dtype="float64")[rows], each)
+    return mesh, scene.plotter.add_mesh(mesh, scalars=VALUE, **style, **props)
+
+
 class GlyphMixin(_MixinBase):
     """Adds :meth:`columns` and :meth:`tensors` to a :class:`~digitalearth.three_d.scene3d.Scene3D`."""
 
@@ -297,12 +326,7 @@ def draw_columns(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | N
     )
     mesh = stamped(_unit_column(sides), base, frames)
     props.setdefault("smooth_shading", False)
-    per_column = mesh.n_cells // len(base)
-    mesh.cell_data[FEATURE] = np.repeat(np.flatnonzero(standing), per_column)
-    if scalars is None:
-        return mesh, scene.plotter.add_mesh(uncoloured(mesh), scalars=None, **props)
-    mesh.cell_data[VALUE] = np.repeat(np.asarray(scalars)[standing], per_column)
-    return mesh, scene.plotter.add_mesh(mesh, scalars=VALUE, **style, **props)
+    return add_stamped(scene, mesh, np.flatnonzero(standing), scalars, style, props)
 
 
 def _unit_column(sides: int) -> "pv.PolyData":

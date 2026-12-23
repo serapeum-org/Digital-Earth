@@ -688,19 +688,8 @@ def draw_point_cloud(scene: Any, data: Any, layer: LayerSpec) -> Any:
         props.update(scalars=SCALAR, **style)
 
     if asked:
-        for marker in ("point_size", "render_points_as_spheres", "scalars"):
-            props.pop(marker, None)
-        drawn = draw_symbols(
-            scene,
-            asked,
-            points,
-            sizes_for(placed, asked.get("size_column"), len(points)),
-            style=None if scalar is None else {"scalars": cloud[SCALAR]},
-            **props,
-        )
-        if drawn is None:
-            scene._skip_empty("point_cloud", "no point has a size above 0")
-        return drawn
+        sizes = sizes_for(placed, asked.get("size_column"), len(points))
+        return _draw_balls(scene, asked, cloud, sizes, props)
 
     # Thin the cloud to the budget last, once its colour scalar is attached, so `extract_points` carries the
     # scalar through and the subsample is of the finished cloud rather than of bare coordinates (#207).
@@ -709,3 +698,34 @@ def draw_point_cloud(scene: Any, data: Any, layer: LayerSpec) -> Any:
     if eye_dome_lighting:
         scene.plotter.enable_eye_dome_lighting()
     return cloud, actor
+
+
+def _draw_balls(
+    scene: Any,
+    asked: dict[str, Any],
+    cloud: Any,
+    sizes: np.ndarray,
+    props: dict[str, Any],
+) -> Any:
+    """Draw a cloud as balls of different sizes, centred on its points.
+
+    Args:
+        scene: The scene being drawn into.
+        asked: What the layer says about its symbols.
+        cloud: The points, with what they are coloured by.
+        sizes: How big each is.
+        props: The layer's drawing properties, some of which only markers have.
+
+    Returns:
+        The `(mesh, actor)` pair, or `None` when no point has a size and the scene is not `strict`.
+    """
+    for marker in ("point_size", "render_points_as_spheres", "scalars"):
+        props.pop(marker, None)
+    colours = cloud.point_data.get(SCALAR)
+    style = None if colours is None else {"scalars": colours}
+    drawn = draw_symbols(
+        scene, asked, np.asarray(cloud.points), sizes, style=style, **props
+    )
+    if drawn is None:
+        scene._skip_empty("point_cloud", "no point has a size above 0")
+    return drawn

@@ -113,14 +113,16 @@ class TestBoreholes:
     @pytest.mark.parametrize("missing", ["top", "bottom", "collar", "radius", "column"])
     def test_a_column_that_is_not_there(self, scene, missing):
         """Is named."""
+        log = _log()
         with pytest.raises(KeyError, match="nope"):
-            scene.boreholes(_log(), **{missing: "nope"})
+            scene.boreholes(log, **{missing: "nope"})
 
     @pytest.mark.parametrize("asked", [{"radius": 0}, {"factor": -1}, {"sides": 2}])
     def test_what_is_refused(self, scene, asked):
         """Before anything is drawn."""
+        log = _log()
         with pytest.raises(ValueError, match="boreholes"):
-            scene.boreholes(_log(), **asked)
+            scene.boreholes(log, **asked)
 
 
 class TestWellsThatBend:

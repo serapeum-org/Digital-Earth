@@ -338,18 +338,11 @@ def draw_points(scene: Any, data: Any, layer: LayerSpec) -> Any:
         scene._skip_empty("points", "the point table is empty")
         return None
     asked = asked_symbols(props)
-    encoding = layer.symbology.encoding("color")
-    style = (
-        None
-        if values is None
-        else classified_scalars(
-            values,
-            scheme=scheme,
-            k=k,
-            cmap=cmap,
-            scale=None if encoding is None else encoding.scale,
-        )
-    )
+    style = None
+    if values is not None:
+        encoding = layer.symbology.encoding("color")
+        scale = None if encoding is None else encoding.scale
+        style = classified_scalars(values, scheme=scheme, k=k, cmap=cmap, scale=scale)
     placement = scene.renderer.placement_for(layer)
     # The input's own heights are dropped, which is what distinguishes this from point_cloud: a marker stands on
     # whatever the scene's ground is.

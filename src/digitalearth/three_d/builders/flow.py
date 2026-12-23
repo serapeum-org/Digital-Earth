@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
+from digitalearth.base.crs import is_geographic
 from digitalearth.base.guards import above_zero
 from digitalearth.base.spec import Encoding, LayerSpec
 from digitalearth.three_d.builders.cubes import FieldCube, written_levels
@@ -298,10 +299,9 @@ def _flow_grid(scene: Any, data: Any, layer: LayerSpec) -> Any:
     vectors[missing] = 0.0
     grid.clear_data()
     grid.point_data[_SPEED] = np.linalg.norm(vectors, axis=1)
-    metres = vertical_unit_scale(scene.display_crs)
-    if metres != 1.0:
+    if is_geographic(scene.display_crs):
         shrink = np.cos(np.radians(np.clip(grid.points[:, 1], -89.9, 89.9)))
-        vectors = vectors * metres
+        vectors = vectors * vertical_unit_scale(scene.display_crs)
         vectors[:, 0] /= shrink
     grid.point_data[VECTORS] = vectors
     if not missing.any():

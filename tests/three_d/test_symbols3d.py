@@ -133,8 +133,9 @@ class TestShapes:
 
     def test_what_is_refused(self, scene):
         """A shape there is not."""
+        quakes = _quakes()
         with pytest.raises(ValueError, match="cylinder"):
-            scene.points(_quakes(), symbol="cylnder")
+            scene.points(quakes, symbol="cylnder")
 
 
 class TestOnTheGround:
