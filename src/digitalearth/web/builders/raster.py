@@ -1565,8 +1565,10 @@ def _four_corners(corners: Any, call: str) -> list[list[float]]:
         pairs = [[float(value) for value in corner] for corner in corners]
     except (TypeError, ValueError):
         pairs = []
-    whole = all(len(corner) == 2 for corner in pairs)
-    if len(pairs) != 4 or not whole or not all(map(math.isfinite, sum(pairs, []))):
+    whole = all(
+        len(corner) == 2 and all(map(math.isfinite, corner)) for corner in pairs
+    )
+    if len(pairs) != 4 or not whole:
         raise ValueError(
             f"{call}(corners=...) takes four [lon, lat] corners clockwise from the north-west; "
             f"got {corners!r}"
