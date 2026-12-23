@@ -939,6 +939,9 @@ class WebMapBase:
         #: This map's prefix in the process-global object registry. Every map restarts its layer numbering,
         #: so without one two maps in a session both wrote `circle-2` and the second won (review H2).
         self._objects_ns: str = object_namespace()
+        #: How many times `set_data` has replaced a source. It names each in-memory replacement, because a figure tells
+        #: two sources apart by their references alone.
+        self._data_revision = 0
         #: The controls the map draws, as furniture on its panel (#292).
         self._furniture: list[Furniture] = []
         #: The panel's title, as `set_title()` set it.
@@ -1459,7 +1462,7 @@ class WebMapBase:
             },
         )
 
-    def _change(self, figure: FigureSpec) -> None:
+    def _change(self, figure: FigureSpec, *, before: FigureSpec | None = None) -> None:
         """Move the map to another figure: reconcile what is drawn, then install the description.
 
         The one path every layer-management method goes through, and the 3-D scene's `_change` in this tier's
@@ -1473,6 +1476,8 @@ class WebMapBase:
         Args:
             figure: The figure the map should draw. Its panel is ignored — :meth:`_figure_with` derives one
                 from the tree — so a caller may hand in a tree wrapped by either.
+            before: The figure that is drawn now. `None` reads it off the map, which is right unless the caller has
+                already changed what a source id refers to.
 
         Raises:
             KeyError: when a layer names a kind this tier does not draw.
@@ -1480,7 +1485,8 @@ class WebMapBase:
             OffLimbError: when the map is `strict` and a layer cannot be placed.
         """
         candidate = self._figure_with(figure.layers)
-        self._renderer.apply(self.figure_spec, candidate)
+        drawn = self.figure_spec if before is None else before
+        self._renderer.apply(drawn, candidate)
         self._layer_tree = candidate.layers
         # The reference goes out of this map's figure and the object stays registered: a `figure_spec`
         # captured before the change still names it, and `close()` is where a map lets its data go — which is
@@ -2414,7 +2420,10 @@ class WebMapBase:
         The layer keeps its id, kind and style; only the features it draws change. The new data is referenced
         the way a builder references its own — a path or URL records as itself (and the figure stays savable),
         an in-memory GeoDataFrame / ``FeatureCollection`` records as an ``object:`` reference (and, like any
-        in-memory source, cannot be written to a page). The figure is then redrawn through ``_change``.
+        in-memory source, cannot be written to a page). The layer is then drawn from it.
+
+        The colour and size scales stay those of the first data, so two results can be compared on one key. The view
+        widens to take in the new data beside the old, unless `set_bounds` has fixed it. A map already on screen is displayed again to show the change.
 
         Args:
             layer_id: The layer whose data to replace.
@@ -2451,10 +2460,18 @@ class WebMapBase:
                 f"applies to a data layer such as points / polygons / field"
             )
         self._require_shown_columns(layer, data)
+        # The figure and the sources as they are drawn, taken before either changes: compared with itself, the new figure
+        # has nothing to redraw.
+        before, held = self.figure_spec, dict(self._sources)
+        self._data_revision += 1
         self._sources[layer.source_id] = DataRef.of(
-            data, name=f"{self._objects_ns}:{layer.source_id}"
+            data, name=f"{self._objects_ns}:{layer.source_id}:{self._data_revision}"
         )
-        self._change(self._figure_with(self._layer_tree))
+        try:
+            self._change(self._figure_with(self._layer_tree), before=before)
+        except BaseException:
+            self._sources = held
+            raise
         return self
 
     @staticmethod

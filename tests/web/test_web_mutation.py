@@ -8,10 +8,11 @@ Lives under ``tests/web/``, which the ``test-web`` pixi task runs in the ``web``
 """
 
 import geopandas as gpd
+import numpy as np
 import pytest
 from shapely.geometry import Point
 
-from digitalearth.web import WebMap
+from digitalearth.web import DetailField, WebMap
 
 
 @pytest.fixture(autouse=True)
@@ -31,6 +32,43 @@ def points():
         {"klass": ["a", "b"]},
         geometry=[Point(4.9, 52.4), Point(5.0, 52.5)],
         crs=4326,
+    )
+
+
+@pytest.fixture
+def moved():
+    """Return one point elsewhere, with a class of its own."""
+    return gpd.GeoDataFrame({"klass": ["c"]}, geometry=[Point(6.0, 53.0)], crs=4326)
+
+
+def _as_given(form, table, path):
+    """Return a table as the caller hands it over: itself, or the path it was written to."""
+    if form == "memory":
+        return table
+    table.to_file(path, driver="GeoJSON")
+    return str(path)
+
+
+def _source(web_map):
+    """Return the first source the page is given."""
+    calls = web_map.render().to_dict()["calls"]
+    return next(args[1] for name, args in calls if name == "addSource")
+
+
+def _drawn(web_map):
+    """Return the coordinates of the features the page is given."""
+    features = _source(web_map)["data"]["features"]
+    return [feature["geometry"]["coordinates"] for feature in features]
+
+
+def _raster(corner):
+    """Return a two by two raster whose last cell is `corner`."""
+    from pyramids.dataset import Dataset, GeoReference
+
+    return Dataset.from_array(
+        arr=np.array([[0, 1], [2, corner]], dtype="float32"),
+        geo_ref=GeoReference(geo=(0.0, 1.0, 0.0, 2.0, 0.0, -1.0), epsg=4326),
+        no_data_value=-9999.0,
     )
 
 
@@ -163,6 +201,69 @@ class TestSetData:
         other.to_file(second, driver="GeoJSON")
         drawn = WebMap().points(str(first), name="obs").set_data("obs", str(second))
         assert "second.geojson" in drawn.figure_spec.sources["obs"].uri
+
+    @pytest.mark.parametrize("before", ["path", "memory"])
+    @pytest.mark.parametrize("after", ["path", "memory"])
+    def test_the_page_draws_the_new_data(self, tmp_path, points, moved, before, after):
+        """The figure named the new data while the page kept drawing the old."""
+        old, new = (
+            _as_given(form, table, tmp_path / f"{name}.geojson")
+            for form, table, name in ((before, points, "a"), (after, moved, "b"))
+        )
+        web_map = WebMap().points(old, name="obs").set_data("obs", new)
+        assert _drawn(web_map) == [[6.0, 53.0]]
+
+    def test_data_may_be_swapped_again_and_back(self, points, moved):
+        """Each in-memory table is told apart from the one before it."""
+        web_map = WebMap().points(points, name="obs").set_data("obs", moved)
+        assert _drawn(web_map.set_data("obs", points)) == [[4.9, 52.4], [5.0, 52.5]]
+        assert _drawn(web_map.set_data("obs", moved)) == [[6.0, 53.0]]
+
+    def test_a_raster_layer_draws_the_new_raster(self):
+        """The picture is drawn from the values, so it changes with them."""
+        web_map = WebMap().field(_raster(3), name="r")
+        before = _source(web_map)["url"]
+        assert _source(web_map.set_data("r", _raster(99)))["url"] != before
+
+    def test_a_deck_layer_draws_the_new_data(self, points, moved):
+        """deck.gl takes its rows with the overlay, which is built from the same drawing."""
+        web_map = WebMap().deck_scatter(points, name="gpu").set_data("gpu", moved)
+        rows = web_map.to_deck_spec()["layers"][0]["data"]["features"]
+        assert [row["geometry"]["coordinates"] for row in rows] == [[6.0, 53.0]]
+
+    def test_a_popup_shows_the_new_values(self, points, moved):
+        """The formatted text is worked out from the data the layer now draws."""
+        web_map = WebMap().points(points, name="obs")
+        web_map.popup(DetailField("klass", prefix="class ")).set_data("obs", moved)
+        (feature,) = _source(web_map)["data"]["features"]
+        assert feature["properties"]["de:click:0"] == "class c"
+
+    def test_refused_data_leaves_the_layer_as_it_was(self, tmp_path, points):
+        """Drawn, and named in the figure."""
+        web_map = WebMap().points(points, name="obs")
+        held = web_map.figure_spec.sources["obs"]
+        missing = str(tmp_path / "missing.geojson")
+        with pytest.raises(FileNotFoundError):
+            web_map.set_data("obs", missing)
+        assert _drawn(web_map) == [[4.9, 52.4], [5.0, 52.5]]
+        assert web_map.figure_spec.sources["obs"] == held
+
+    def test_a_figure_taken_before_the_swap_still_draws_the_old_data(
+        self, points, moved
+    ):
+        """It is a value: what the map does next is not its business."""
+        web_map = WebMap().points(points, name="obs")
+        taken = web_map.figure_spec
+        web_map.set_data("obs", moved)
+        assert _drawn(WebMap.from_figure(taken)) == [[4.9, 52.4], [5.0, 52.5]]
+
+    def test_closing_the_map_lets_every_table_go(self, points, moved):
+        """Not only the one it drew last."""
+        web_map = WebMap().points(points, name="obs").set_data("obs", moved)
+        taken = web_map.figure_spec.sources["obs"]
+        web_map.close()
+        with pytest.raises(KeyError):
+            taken.open()
 
     def test_it_refuses_a_layer_with_no_source(self):
         """A graticule draws from no data, so there is nothing for set_data to replace."""
