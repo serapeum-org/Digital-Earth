@@ -261,8 +261,9 @@ class TerrainMixin(_MixinBase):
             bands: Cut the surface into this many filled elevation bands with ``PolyData.contour_banded`` — the
                 3-D filled-contour relief, so the DEM reads as discrete stepped bands rather than a continuous
                 ramp. A missing cell leaves the same hole as in the ramp, and a flat raster is one band. ``None``
-                (default) draws the smooth ramp. Must be a positive count, and cannot be combined with ``texture`` (a draped image colours the
-                surface instead of the band scalar); both are refused with a ``ValueError`` naming ``bands``.
+                (default) draws the smooth ramp. Must be a positive count, and cannot be combined with ``texture``
+                (a draped image colours the surface instead of the band scalar); both are refused with a
+                ``ValueError`` naming ``bands``.
             texture: Imagery to drape over the relief (#202) — a path to an image file, a numpy
                 ``(H, W, 3|4)`` RGB(A) array, or a band-first ``(3|4, H, W)`` array as a pyramids RGB raster's
                 ``values``. The image is mapped orthographically from the surface's own x/y extent (planar
