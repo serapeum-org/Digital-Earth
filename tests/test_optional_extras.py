@@ -133,6 +133,25 @@ def test_no_dependency_table_hand_lists_the_trame_stack():
     )
 
 
+def test_datashader_is_a_core_dependency():
+    """datashader is a core dependency so big-data density shading is always available.
+
+    `points(shade=True)` aggregates with datashader; it is declared in `[project].dependencies` (not an extra)
+    so every install can shade. It is imported lazily inside `static/render/datashade.py`, so a plain
+    `import digitalearth` still does not load the numba/llvmlite stack until a shaded layer is drawn.
+    """
+    from packaging.requirements import Requirement
+
+    core = [
+        Requirement(spec)
+        for spec in _pyproject()["project"]["dependencies"]
+        if canonicalize_name(Requirement(spec).name) == "datashader"
+    ]
+    assert core, (
+        "datashader must be a core [project].dependencies entry for shading to always work"
+    )
+
+
 def test_declaration_sites_reads_every_table_shape():
     """`_declaration_sites` reaches per-platform pixi tables and skips a dependency group's include entries.
 
