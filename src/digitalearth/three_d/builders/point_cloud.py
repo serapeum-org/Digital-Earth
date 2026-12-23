@@ -21,6 +21,12 @@ import numpy as np
 
 from digitalearth.base.points import PointArrays
 from digitalearth.three_d.builders.bigdata import DEFAULT_CELL_BUDGET, reduce_points
+from digitalearth.three_d.builders.symbols import (
+    asked_symbols,
+    draw_symbols,
+    sizes_for,
+    symbol_props,
+)
 from digitalearth.three_d.core.base import classified_scalars
 
 #: Attribute name the per-point colour scalar is stored under on the generated cloud.
@@ -269,6 +275,8 @@ class PointCloudMixin(_MixinBase):
         value_column: str | None = None,
         read_options: Mapping[str, Any] | None = None,
         size: float = 5.0,
+        symbol_size: float | None = None,
+        size_column: Any = None,
         scheme: Any | None = None,
         k: int = 5,
         render_points_as_spheres: bool = True,
@@ -301,6 +309,11 @@ class PointCloudMixin(_MixinBase):
                 ``None`` reads the whole file.
             size: Marker size in pixels (default ``5.0``). Named ``size`` on every tier, so one number means
                 one visual marker size whichever backend drew it.
+            symbol_size: What each value of `size_column` is multiplied by to give the width of its sphere, in metres.
+                `None` picks widths that can be seen.
+            size_column: The column that says how big each point is, such as an earthquake's magnitude, or one number
+                per point. The points are drawn as spheres of that size, centred where they are, and `size` is not used. A
+                point whose size is missing, 0 or less is left out.
             scheme: How the colour values are classified, when the cloud is coloured at all. ``None`` (the
                 default) is a continuous ramp over the raw values; ``"categorical"`` gives every distinct
                 value its own colour; any other ``cleopatra.styling.styles.classify`` scheme name
@@ -408,6 +421,7 @@ class PointCloudMixin(_MixinBase):
             values=values,
             value_column=value_column,
             size=size,
+            **symbol_props(None, symbol_size, size_column),
             scheme=scheme,
             k=k,
             render_points_as_spheres=render_points_as_spheres,
@@ -632,6 +646,7 @@ def draw_point_cloud(scene: Any, data: Any, layer: LayerSpec) -> Any:
     points, gdf_values = _placed_coords(placed, value_column)
 
     scalar = np.asarray(values) if values is not None else gdf_values
+    asked = asked_symbols(props)
     if len(points) == 0:
         # Validate the scalar length first so an empty cloud paired with values is still a caller error,
         # not a silently skipped layer.
@@ -671,6 +686,21 @@ def draw_point_cloud(scene: Any, data: Any, layer: LayerSpec) -> Any:
         if chosen_nan_color is not None:
             style["nan_color"] = chosen_nan_color
         props.update(scalars=SCALAR, **style)
+
+    if asked:
+        for marker in ("point_size", "render_points_as_spheres", "scalars"):
+            props.pop(marker, None)
+        drawn = draw_symbols(
+            scene,
+            asked,
+            points,
+            sizes_for(placed, asked.get("size_column"), len(points)),
+            style=None if scalar is None else {"scalars": cloud[SCALAR]},
+            **props,
+        )
+        if drawn is None:
+            scene._skip_empty("point_cloud", "no point has a size above 0")
+        return drawn
 
     # Thin the cloud to the budget last, once its colour scalar is attached, so `extract_points` carries the
     # scalar through and the subsample is of the finished cloud rather than of bare coordinates (#207).
