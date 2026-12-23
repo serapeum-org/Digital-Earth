@@ -100,8 +100,10 @@ class TestFragment:
     def test_it_is_one_element_holding_the_page(self, points):
         """With its scripts kept apart from the page around it."""
         piece = points.to_html(fragment=True)
-        assert piece.startswith("<iframe") and piece.endswith("</iframe>")
-        assert "allow-downloads" in piece and "allowfullscreen" in piece
+        assert piece.startswith("<iframe")
+        assert piece.endswith("</iframe>")
+        assert "allow-downloads" in piece
+        assert "allowfullscreen" in piece
         assert "allow-same-origin" not in piece
 
     def test_the_frame_has_room_for_the_toolbar(self, points):
@@ -127,7 +129,8 @@ class TestServers:
             "https://ows.example/wms", "roads", parameters={"time": "2024"}, alpha=0.5
         )
         url = _tile_url(m)
-        assert "layers=roads" in url and "time=2024" in url
+        assert "layers=roads" in url
+        assert "time=2024" in url
         assert url.endswith("bbox={XMIN},{YMIN},{XMAX},{YMAX}")
 
     def test_a_cog_is_drawn_by_the_named_server(self):

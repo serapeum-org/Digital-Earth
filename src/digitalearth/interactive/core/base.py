@@ -80,7 +80,7 @@ _IFRAME_TOOLBAR_HEADROOM: int = 60
 #: A script with everything in it, or a link. A script is matched whole so that nothing *inside* one is taken for a
 #: tag: Bokeh's and deck.gl's own code hold both words in their messages.
 _HEAD_TAG = re.compile(
-    r"<(?:script\b(?P<script>[^>]*)>.*?</script\s*>|link\b(?P<link>[^>]*)>)",
+    r"<(?:script\b(?P<script>[^>]*)>.*?</script[^>]*>|link\b(?P<link>[^>]*)>)",
     re.DOTALL | re.IGNORECASE,
 )
 
