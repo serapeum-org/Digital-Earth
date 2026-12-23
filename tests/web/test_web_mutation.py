@@ -12,11 +12,15 @@ import pathlib
 import geopandas as gpd
 import numpy as np
 import pytest
+from matplotlib.colors import to_rgba
 from shapely.geometry import LineString, Point
 
 from digitalearth.base import registry
 from digitalearth.base.crs import OffLimbError
+from digitalearth.base.sources import get_source
+from digitalearth.base.symbology import MISSING_COLOR
 from digitalearth.web import DetailField, WebMap
+from digitalearth.web.builders import raster
 
 
 @pytest.fixture(autouse=True)
@@ -106,6 +110,17 @@ READS_V = {
         timestamps="v",
     ),
 }
+
+
+def _codes(*codes):
+    """Return a two by two raster of land-cover codes."""
+    from pyramids.dataset import Dataset, GeoReference
+
+    return Dataset.from_array(
+        arr=np.array(codes, dtype="int16").reshape(2, 2),
+        geo_ref=GeoReference(geo=(0.0, 1.0, 0.0, 2.0, 0.0, -1.0), epsg=4326),
+        no_data_value=-9999,
+    )
 
 
 class TestRestyle:
@@ -381,16 +396,66 @@ class TestSetData:
         fixed = WebMap().field(_raster(300), name="r", vmin=0, vmax=3)
         assert _source(web_map)["url"] == _source(fixed)["url"]
 
+    def test_a_cluster_recovers_from_an_empty_result(self, points):
+        """Its total is made in the browser, so no table has a column of that name."""
+        table = points.assign(v=[1.0, 2.0])
+        web_map = WebMap().cluster(table, color_by="v")
+        (layer_id,) = web_map.layer_ids
+        web_map.set_data(layer_id, table.iloc[:0]).set_data(layer_id, table)
+        assert len(_drawn(web_map)) == 2
+
+    def test_a_code_the_key_does_not_list_is_drawn_as_missing(self, monkeypatch):
+        """A new land-cover class took the colour of the nearest known one, and the key confirmed it."""
+        drawn = []
+        encode = raster._png_bytes
+        monkeypatch.setattr(
+            raster, "_png_bytes", lambda c: drawn.append(c) or encode(c)
+        )
+        web_map = WebMap().field(_codes(1, 1, 2, 3), name="r", scheme="categorical")
+        web_map.set_data("r", _codes(1, 2, 3, 7))
+        first, second = drawn[0].reshape(-1, 4), drawn[-1].reshape(-1, 4)
+        assert (second[:3] == first[[0, 2, 3]]).all()
+        assert tuple(second[3]) == to_rgba(MISSING_COLOR)
+
+    def test_a_raster_too_large_for_the_page_is_refused(self, monkeypatch):
+        """As the builder refuses it, before its pixels are written into the page."""
+        web_map = WebMap().field(_raster(3), name="r")
+        monkeypatch.setattr(raster, "_LARGE_RASTER_PIXELS", 3)
+        larger = _raster(9)
+        with pytest.raises(ValueError, match="too large to inline"):
+            web_map.set_data("r", larger)
+
+    def test_an_object_without_columns_is_registered_once(self, points):
+        """Under the map's own name, which closing the map lets go."""
+        web_map = WebMap().field(_raster(3), name="r")
+        registered = set(registry._OBJECTS)
+        web_map.set_data("r", get_source(_raster(9)))
+        web_map.close()
+        assert set(registry._OBJECTS) <= registered
+
+    @pytest.mark.parametrize("build", ["heatmap", "cluster", "hexbin", "columns"])
+    def test_a_layer_of_points_refuses_other_shapes(self, points, build):
+        """As its builder does: it would draw nothing, or fail on a shape without an x."""
+        table = points.assign(v=[1.0, 2.0])
+        height = ("v",) if build == "columns" else ()
+        web_map = getattr(WebMap(), build)(table, *height)
+        (layer_id,) = web_map.layer_ids
+        areas = table.set_geometry(table.to_crs(3857).buffer(1e3).to_crs(4326))
+        with pytest.raises(TypeError, match="point"):
+            web_map.set_data(layer_id, areas)
+
+    @pytest.mark.parametrize("form", ["path", "memory"])
     @pytest.mark.parametrize("build", ["field", "rgb_composite"])
-    def test_a_table_for_a_raster_layer_is_refused(self, points, build):
+    def test_a_table_for_a_raster_layer_is_refused(self, tmp_path, points, build, form):
         """By what the layer draws, and not by a band the table happens to lack."""
         web_map = WebMap()
         if build == "field":
             web_map.field(_raster(3), name="r")
         else:
             web_map.rgb_composite(_raster(3), bands=(1, 1, 1), name="r")
-        with pytest.raises(TypeError, match="'r' draws a raster; got GeoDataFrame"):
-            web_map.set_data("r", points)
+        table = _as_given(form, points, tmp_path / "a.geojson")
+        with pytest.raises(TypeError, match="'r' draws a raster; got "):
+            web_map.set_data("r", table)
 
     def test_refused_data_leaves_nothing_behind(self, points, moved):
         """Neither a view that takes it in, nor the table itself, which no figure can name."""

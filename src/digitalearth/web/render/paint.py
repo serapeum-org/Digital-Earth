@@ -28,7 +28,7 @@ def columns_read(layer: LayerSpec) -> list[str]:
     Returns:
         Each name once: those that drive an encoding, those a paint, layout, cluster or filter expression gets, and
         those the rows of a deck.gl layer are built from. An expression may also get a property that is only sometimes
-        there. A `field` names its band, and a `cluster` coloured by a column the total as well as the column.
+        there. A `field` names its band.
 
     Examples:
         - A label names its column in the text expression, and nowhere else:
@@ -45,6 +45,8 @@ def columns_read(layer: LayerSpec) -> list[str]:
             ```
     """
     props = layer.symbology.props
+    # The browser adds these up for each cluster, so no feature has them.
+    made = props.get("cluster_properties") or {}
     named = [encoding.field for encoding in layer.symbology.encodings.values()]
     named += [props.get(key) for key in _ROW_COLUMNS]
     expressions = (
@@ -55,7 +57,9 @@ def columns_read(layer: LayerSpec) -> list[str]:
     )
     return list(
         dict.fromkeys(
-            name for name in (*named, *_gotten(expressions)) if isinstance(name, str)
+            name
+            for name in (*named, *_gotten(expressions))
+            if isinstance(name, str) and name not in made
         )
     )
 

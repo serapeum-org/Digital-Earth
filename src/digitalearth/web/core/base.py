@@ -666,6 +666,11 @@ def as_finite(value: Any, argument: str, caller: str) -> float:
 #: The kinds drawn from the cells of a raster, which a table cannot stand in for.
 _RASTER_KINDS = frozenset({"raster", "rgb", "hillshade"})
 
+#: The kinds whose builders take points only.
+_POINT_KINDS = frozenset(
+    {"heatmap", "clusters", "deck_hexbin", "deck_grid", "deck_columns"}
+)
+
 
 def placed_features(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Return a vector drawer's source placed in the display CRS, ready to serve as GeoJSON.
@@ -2433,7 +2438,9 @@ class WebMapBase:
         itself. A table or raster in memory can be written into a page, and a figure that names one cannot be stored,
         as with the data a layer was first given.
 
-        The colour and size scales stay those of the first data, so two results can be compared on one key.
+        The colour and size scales stay those of the first data, so two results can be compared on one key. A code that
+        a categorical raster did not have is drawn in the colour of missing data. A composite has no key, and is
+        stretched to the new raster unless it was given `limits`.
 
         The view widens to take in the new data beside the old, unless `set_bounds` or the map's `center` or `zoom` has
         fixed it. Cells drawn from their ids do not widen it. A path given again is read again, so a file that was
@@ -2452,10 +2459,12 @@ class WebMapBase:
 
         Raises:
             KeyError: if no layer has that id, naming the ids that do; or if the data lacks a column that the layer is
-                drawn from, or that a popup or tooltip with a formatted value shows.
+                drawn from, or that a deck.gl tooltip or a popup with a formatted value shows.
             ValueError: if the layer draws from no data source (a graticule, a tile basemap, a `field` written out as
-                tiles), so there is no source to replace.
-            TypeError: if the data is a raster and the layer draws features, or the other way round.
+                tiles), so there is no source to replace. Also if a raster is too large to write into the page, or
+                holds no value to draw.
+            TypeError: if the data is a raster and the layer draws features, or the other way round, or if a layer of
+                points is given other shapes.
             FileNotFoundError: if a path names no file. Data that is refused leaves the layer as it was. So does a
                 raster that cannot be placed, which is warned about, or raised when the map is `strict`.
 
@@ -2494,7 +2503,7 @@ class WebMapBase:
             )
         from digitalearth.web.render.renderer import LayerSkippedError
 
-        self._require_read_columns(layer, data)
+        self._require_drawable(layer, data)
         self._data_revision += 1
         name = f"{self._objects_ns}:{layer.source_id}:{self._data_revision}"
         held, view = self._sources[layer.source_id], self._data_bounds
@@ -2530,42 +2539,65 @@ class WebMapBase:
             must_draw=layer.id,
         )
 
-    def _require_read_columns(self, layer: LayerSpec, data: Any) -> None:
-        """Refuse new data without a column the layer is drawn from, or shows in a popup or tooltip.
+    def _require_drawable(self, layer: LayerSpec, data: Any) -> None:
+        """Refuse new data that the layer's builder would refuse.
 
-        A builder refuses such a table. Drawn from one, a layer would lose its colours, sizes or text and say nothing.
-        The columns are those `columns_read` names. One that the data drawn now lacks too is not asked for.
+        A drawer does not ask what its builder has settled, so data like this was drawn wrongly, or failed with an error
+        that names neither the layer nor what is the matter.
 
         Args:
             layer: The layer's description.
-            data: The features, or a path or URL to them. A path is read here only for a layer that reads or shows a
-                column.
+            data: The new data, or a path or URL to it, which is opened here to be looked at.
+
+        Raises:
+            KeyError: when a table lacks a column the layer is drawn from, or shows in a popup or tooltip.
+            TypeError: when the data is a table and the layer draws a raster, or when a layer of points is given other
+                shapes.
+            ValueError: when a raster is too large to write into the page.
+        """
+        from digitalearth.web.builders.bigdata import BigDataMixin
+        from digitalearth.web.builders.raster import _refuse_large_raster
+
+        call = "WebMap.set_data()"
+        # A reference is opened. Any other object is used as it is: registered here, nothing would let go of it.
+        named = isinstance(data, (str, os.PathLike, DataRef))
+        held = DataRef.of(data).open() if named else data
+        labels = getattr(held, "columns", None)
+        columns = None
+        # A raster has `columns` too: how many there are.
+        if labels is not None and not isinstance(labels, int):
+            columns = [str(label) for label in labels]
+        if layer.kind in _RASTER_KINDS:
+            if columns is not None:
+                raise TypeError(
+                    f"{call}: layer {layer.id!r} draws a raster; got {type(held).__name__}"
+                )
+            _refuse_large_raster(call, held)
+        elif columns is not None:
+            self._require_read_columns(layer, columns)
+            if layer.kind in _POINT_KINDS and hasattr(held, "geometry"):
+                BigDataMixin._require_points(held, f"{call}: a {layer.kind!r} layer")
+
+    def _require_read_columns(self, layer: LayerSpec, columns: list[str]) -> None:
+        """Refuse a table without a column the layer is drawn from, or shows in a popup or tooltip.
+
+        The columns are those `columns_read` names. One that the data drawn now lacks too is not asked for: a caller's
+        own expression may get a property that is only sometimes there.
+
+        Args:
+            layer: The layer's description.
+            columns: The table's columns.
 
         Raises:
             KeyError: when a column is missing, naming the layer and the column.
-            TypeError: when the data is a table and the layer draws a raster.
         """
         from digitalearth.web.decoration.decoration import column_names
         from digitalearth.web.decoration.details import recorded_details
         from digitalearth.web.render.paint import columns_read
 
         shown = [n for d in recorded_details(layer).values() for n in d.names]
-        wanted = [*columns_read(layer), *shown]
-        held = data
-        if wanted and not hasattr(data, "columns"):
-            held = DataRef.of(data).open()
-        labels = getattr(held, "columns", None)
-        if labels is None or isinstance(labels, int):
-            # Not a table, and a raster's `columns` is how many it has: the drawer says what the layer takes.
-            return
-        if layer.kind in _RASTER_KINDS:
-            raise TypeError(
-                f"WebMap.set_data(): layer {layer.id!r} draws a raster; got {type(held).__name__}"
-            )
-        columns = [str(column) for column in labels]
-        missing = [name for name in wanted if name not in columns]
+        missing = [n for n in (*columns_read(layer), *shown) if n not in columns]
         if missing and layer.id in self._renderer.drawn:
-            # A caller's own expression may get a property that the first data did not have either.
             before = column_names(self._renderer.drawn[layer.id].source_spec)
             missing = [name for name in missing if before is None or name in before]
         if missing:
