@@ -116,6 +116,14 @@ class TestFilter:
         m.filter("w", CategoryFilter("depth", (5, 10, 40)))
         assert m.layers[0].dframe()[["x0", "x1"]].to_numpy().tolist() == [[0, 1]]
 
+    @pytest.mark.parametrize("values", [np.nan, 3.0])
+    def test_a_column_without_a_range_can_be_filtered(self, frame, values):
+        """All of it missing, or one value throughout."""
+        frame["old"] = values
+        m = InteractiveMap().points(frame, column="old", name="w")
+        m.filter("w", RangeFilter("depth", high=10))
+        assert _shown(m.layers[0]) == [5, 10]
+
     @pytest.mark.parametrize("draw", ["points", "tracks"])
     def test_a_filter_does_not_change_the_colours(self, frame, draw):
         """The ramp still runs over every row."""

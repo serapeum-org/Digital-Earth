@@ -474,9 +474,9 @@ def _with_steady_colours(layer: LayerSpec, data: Any) -> LayerSpec:
         or data[encoding.field].dtype.kind not in "iuf"
     ):
         return layer
-    column = data[encoding.field]
+    column = data[encoding.field].dropna()
     low, high = float(column.min()), float(column.max())
-    if not low < high:
+    if column.empty or low >= high:
         return layer
     props["opts"] = {**opts, "clim": [low, high]}
     return with_fields(layer, symbology=with_fields(layer.symbology, props=props))

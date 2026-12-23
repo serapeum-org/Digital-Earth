@@ -163,14 +163,14 @@ def _categorical_style(gdf: Any, column: str, *, cmap: str) -> tuple:
     missing = gdf[column].isna()
     # A sentinel label for missing rows that is guaranteed not to collide with a real category (which
     # could itself stringify to "n/a"/"nan"), so a genuine category is never overwritten by the fallback.
-    sentinel = "n/a"
-    while sentinel in cmap_by_label:
-        sentinel += "_"
+    missing_label = "n/a"
+    while missing_label in cmap_by_label:
+        missing_label += "_"
     if missing.any():
         # Missing values get an explicit neutral fallback, shared with the web and static tiers.
-        cmap_by_label[sentinel] = MISSING_COLOR
+        cmap_by_label[missing_label] = MISSING_COLOR
     styling = {"color": column, "cmap": cmap_by_label, "colorbar": False}
-    return styling, list(categories), {"column": column, "missing": sentinel}
+    return styling, list(categories), {"column": column, "missing": missing_label}
 
 
 def _graduated_style(gdf: Any, column: str, *, scheme: Any, k: int, cmap: str) -> dict:
