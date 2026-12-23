@@ -276,28 +276,14 @@ class SectionMixin(_MixinBase):
 
                 ```
         """
-        if axis not in ("x", "y", "z"):
-            raise ValueError(f"slices(axis=) is 'x', 'y' or 'z', got {axis!r}")
-        if count < 1:
-            raise ValueError(f"slices(count=) is at least 1, got {count!r}")
-        if at is not None and along is not None:
-            raise ValueError("slices() takes at= or along=, not both")
-        path, crs = (
-            (None, None)
-            if along is None
-            else _transect_coords(along, along_crs, "slices")
-        )
+        cuts = written_cuts("slices", axis, count, at, along, along_crs)
         self._add_described_layer(
             kind="slices",
             data=data,
             name=name,
             visible=visible,
             encodings={"color": Encoding.by_field("color", FIELD)},
-            axis=axis,
-            count=int(count),
-            at=None if at is None else [float(v) for v in at],
-            along=path,
-            along_crs=crs,
+            **cuts,
             cmap=cmap,
             origin=origin,
             spacing=spacing,
@@ -561,6 +547,66 @@ def draw_blocks(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | No
     return blocks, scene.plotter.add_mesh(blocks, scalars=FIELD, **style, **props)
 
 
+def written_cuts(
+    caller: str, axis: str, count: int, at: Any, along: Any, along_crs: Any
+) -> dict[str, Any]:
+    """Return the properties that record where a cube is cut.
+
+    Args:
+        caller: The verb, for the refusals.
+        axis: What the cuts are stacked along.
+        count: How many there are.
+        at: Where along the axis, or `None`.
+        along: A path to stand them across, or `None`.
+        along_crs: What the path is in, when it does not say.
+
+    Raises:
+        ValueError: for an unknown axis, a `count` below 1, or `at` together with `along`.
+    """
+    if axis not in ("x", "y", "z"):
+        raise ValueError(f"{caller}(axis=) is 'x', 'y' or 'z', got {axis!r}")
+    if count < 1:
+        raise ValueError(f"{caller}(count=) is at least 1, got {count!r}")
+    if at is not None and along is not None:
+        raise ValueError(f"{caller}() takes at= or along=, not both")
+    path, crs = (
+        (None, None) if along is None else _transect_coords(along, along_crs, caller)
+    )
+    return {
+        "axis": axis,
+        "count": int(count),
+        "at": None if at is None else [float(v) for v in at],
+        "along": path,
+        "along_crs": crs,
+    }
+
+
+def cut_planes(
+    scene: Any, grid: Any, props: dict[str, Any]
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Return the planes a layer cuts a cube with, each as its normal and a point on it.
+
+    Args:
+        scene: The scene being drawn into.
+        grid: The cube.
+        props: The layer's properties, out of which what :func:`written_cuts` stored is taken.
+    """
+    axis, count, at = (props.pop(key) for key in ("axis", "count", "at"))
+    along, along_crs = props.pop("along", None), props.pop("along_crs", None)
+    if along is not None:
+        path = MapPath(reprojected_path(scene, along, along_crs))
+        return [path.across((i + 0.5) / count) for i in range(count)]
+    index = "xyz".index(axis)
+    low, high = grid.bounds[2 * index : 2 * index + 2]
+    places = low + (np.arange(count) + 0.5) / count * (high - low)
+    middle, normal = np.array(grid.center), np.eye(3)[index]
+    cuts = []
+    for place in places if at is None else at:
+        middle[index] = place
+        cuts.append((normal, middle.copy()))
+    return cuts
+
+
 def draw_slices(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
     """Cut the sheets a `slices` layer describes and draw them.
 
@@ -575,24 +621,10 @@ def draw_slices(scene: Any, data: Any, layer: LayerSpec) -> tuple[Any, Any] | No
     import pyvista as pv
 
     props = drawing_props(layer.symbology.props)
-    axis, count, at = (props.pop(key) for key in ("axis", "count", "at"))
-    along, along_crs = props.pop("along", None), props.pop("along_crs", None)
-    props.pop("origin", None)
-    props.pop("spacing", None)
-    props.pop("levels", None)
     grid = FieldCube.for_layer(scene, data, layer).nodes()
-    if along is None:
-        index = "xyz".index(axis)
-        low, high = grid.bounds[2 * index : 2 * index + 2]
-        middle, normal = np.array(grid.center), np.eye(3)[index]
-        places = low + (np.arange(count) + 0.5) / count * (high - low)
-        cuts = []
-        for place in places if at is None else at:
-            middle[index] = place
-            cuts.append((normal, middle.copy()))
-    else:
-        path = MapPath(reprojected_path(scene, along, along_crs))
-        cuts = [path.across((i + 0.5) / count) for i in range(count)]
+    cuts = cut_planes(scene, grid, props)
+    for placed in ("origin", "spacing", "levels"):
+        props.pop(placed, None)
     sheets = [grid.slice(normal=normal, origin=place) for normal, place in cuts]
     sheets = [sheet for sheet in sheets if sheet.n_points]
     if not sheets:

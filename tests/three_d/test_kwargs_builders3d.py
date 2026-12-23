@@ -56,6 +56,7 @@ DRAWS_WITH_KWARGS = {
     ),
     "lines": "`add_mesh(merged, scalars=VALUE, **style, **props)` — Python's duplicate-keyword TypeError",
     "streamlines": "`add_mesh(mesh, scalars=_SPEED, **props)` — Python's duplicate-keyword TypeError",
+    "vector_slices": "`add_mesh(mesh, scalars=_SPEED, **props)` — Python's duplicate-keyword TypeError",
     "volume": "the caller's array name is honoured; VTK refuses one the grid does not carry",
     "isosurface": "`add_mesh(mesh, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
     "cross_section": "`add_mesh(section, scalars=FIELD, **props)` — Python's duplicate-keyword TypeError",
@@ -289,6 +290,7 @@ def _draw(scene, builder: str, extra: dict):
         "columns": lambda: scene.columns(
             _point_gdf(), height=1.0, radius=0.1, column="pop", **extra
         ),
+        "vector_slices": lambda: scene.vector_slices(_flow_field(), **extra),
         "tensors": lambda: scene.tensors(np.zeros((1, 3)), [np.eye(3)], **extra),
         "curtain": lambda: scene.curtain([(0, 0), (9, 0)], _cube()[0], top=5, **extra),
         "globe": lambda: scene.globe(_dem(), coastlines=False, **extra),

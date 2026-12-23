@@ -75,6 +75,7 @@
         "text",
         "trajectories",
         "trips",
+        "vector_slices",
         "vectors",
         "volume"
       ],

@@ -300,7 +300,7 @@ class FieldCube:
             cube, levels=cube.levels * vertical_unit_scale(scene.display_crs)
         )
 
-    def _scalars(self) -> np.ndarray:
+    def scalars(self) -> np.ndarray:
         """Return the values in the order VTK fills a grid: columns fastest, then rows, then levels."""
         return self.values.transpose(2, 1, 0).ravel(order="F")
 
@@ -385,7 +385,7 @@ class FieldCube:
             origin=self.origin,
             spacing=self.spacing,
         )
-        grid.cell_data[FIELD] = self._scalars()
+        grid.cell_data[FIELD] = self.scalars()
         return grid
 
     def _uneven(self, x: np.ndarray, y: np.ndarray, z: np.ndarray) -> "pv.DataSet":
@@ -409,7 +409,7 @@ class FieldCube:
                 )
             )
         held = grid.point_data if grid.n_points == self.values.size else grid.cell_data
-        held[FIELD] = self._scalars()
+        held[FIELD] = self.scalars()
         return grid
 
     def nodes(self) -> "pv.DataSet":
@@ -433,5 +433,5 @@ class FieldCube:
         grid = pv.ImageData(
             dimensions=self.values.shape[::-1], origin=corner, spacing=self.spacing
         )
-        grid.point_data[FIELD] = self._scalars()
+        grid.point_data[FIELD] = self.scalars()
         return grid

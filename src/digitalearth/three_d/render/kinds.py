@@ -261,12 +261,20 @@ _DECLARED: tuple[LayerKind3D, ...] = (
     ),
     LayerKind3D(
         "streamlines",
-        "digitalearth.three_d.builders.vector:draw_streamlines",
+        "digitalearth.three_d.builders.flow:draw_streamlines",
         Ground.FLAT,
         unreduced=(
             "a streamline is an integrated path already bounded by its seed count and integration time; fewer "
             "or shorter lines come from seeding fewer points (n_points) or a smaller max_length, not from "
             "simplifying the traced geometry after the fact"
+        ),
+    ),
+    LayerKind3D(
+        "vector_slices",
+        "digitalearth.three_d.builders.flow:draw_vector_slices",
+        Ground.FLAT,
+        unreduced=(
+            "the arrows are placed in even rows, however fine the field is; fewer come from a smaller density="
         ),
     ),
     LayerKind3D(

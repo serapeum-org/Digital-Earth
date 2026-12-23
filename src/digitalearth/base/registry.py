@@ -1245,6 +1245,12 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "vector_slices",
+        "volume",
+        "arrows on slices through a 3-D flow — 3-D vector_slices",
+        "data",
+    ),
+    (
         "curtain",
         "none",
         "a section hung along a path — 3-D curtain",

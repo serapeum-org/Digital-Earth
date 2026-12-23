@@ -312,8 +312,8 @@ class PointCloudMixin(_MixinBase):
             symbol_size: What each value of `size_column` is multiplied by to give the width of its sphere, in metres.
                 `None` picks widths that can be seen.
             size_column: The column that says how big each point is, such as an earthquake's magnitude, or one number
-                per point. The points are drawn as spheres of that size, centred where they are, and `size` is not used. A
-                point whose size is missing, 0 or less is left out.
+                per point. The points are drawn as spheres of that size, centred where they are, and `size` is not
+                used. A point whose size is missing, 0 or less is left out.
             scheme: How the colour values are classified, when the cloud is coloured at all. ``None`` (the
                 default) is a continuous ramp over the raw values; ``"categorical"`` gives every distinct
                 value its own colour; any other ``cleopatra.styling.styles.classify`` scheme name

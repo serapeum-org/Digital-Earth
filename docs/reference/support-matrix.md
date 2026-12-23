@@ -108,6 +108,7 @@ only what their extra adds:
 | `trajectories` | — | — | — | ✓ |
 | `trips` | — | — | — | ✓ |
 | `unstructured` | ✓ | — | ✓ | — |
+| `vector_slices` | — | — | — | ✓ |
 | `vector_tiles` | — | ✓ | — | — |
 | `vectors` | ✓ | — | ✓ | ✓ |
 | `volume` | — | — | — | ✓ |
