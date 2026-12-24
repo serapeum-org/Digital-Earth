@@ -160,6 +160,25 @@ def measure_ramps(figure: FigureSpec) -> FigureSpec:
 
     Raises:
         ValueError: when the data of such a layer has no column of the name it is coloured by.
+
+    Examples:
+        - Two areas with the values 2 and 8, of which the layer says nothing:
+            ```python
+            >>> import geopandas as gpd
+            >>> from shapely.geometry import box
+            >>> from digitalearth.base.areafills import measure_ramps
+            >>> from digitalearth.base.spec import DataRef, Encoding, FigureSpec, LayerSpec, LayerTree
+            >>> from digitalearth.base.spec import PanelSpec, Symbology
+            >>> areas = gpd.GeoDataFrame({"size": [2, 8]}, geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)], crs=4326)
+            >>> ramp = Symbology(encodings={"color": Encoding.by_field("color", "size")})
+            >>> layer = LayerSpec("areas", "choropleth", source_id="table", symbology=ramp)
+            >>> panels, sources = (PanelSpec("map"),), {"table": DataRef.of(areas)}
+            >>> figure = FigureSpec(panels=panels, layers=LayerTree((layer,)), sources=sources)
+            >>> (drawn,) = measure_ramps(figure).layers
+            >>> drawn.symbology.encoding("color").scale.as_limits()
+            (2.0, 8.0)
+
+            ```
     """
     tree = figure.layers
     for layer in figure.layers:
