@@ -25,14 +25,18 @@ from digitalearth.web.render.renderer import (  # noqa: E402
     hydrate_foreign_props,
 )
 
+#: Vector kinds hydrated by a COMPUTED path (``_foreign_props``) rather than a static default dict: a labels
+#: layer's symbol ``maplibre_type``/``paint``/``layout`` are built from the carried ``column`` and style (#878),
+#: which a flat default cannot express.
+_COMPUTED_HYDRATION = frozenset({"labels"})
+
 #: Web vector kinds deliberately NOT given cross-tier defaults yet — they need more than ``maplibre_type``/
-#: ``paint`` (a label's text field, a contour's levels) and are uncommon cross-tier, so a foreign figure of one
-#: raises inside the drawer, as :func:`digitalearth.api.to_backend` documents. Listed so a *new* ``draw_vector``
-#: kind forces a choice rather than silently losing cross-tier support.
+#: ``paint`` (a contour's levels) and are uncommon cross-tier, so a foreign figure of one raises inside the
+#: drawer, as :func:`digitalearth.api.to_backend` documents. Listed so a *new* ``draw_vector`` kind forces a
+#: choice rather than silently losing cross-tier support.
 _NOT_HYDRATED = frozenset(
     {
         "bivariate_choropleth",  # no other tier draws it
-        "labels",
         "contours",
         "filled_contours",
     }
@@ -55,7 +59,9 @@ def test_the_foreign_default_tables_match_the_web_drawers():
             f"{kind!r} default is not a draw_vector kind"
         )
     serves = {kind for kind in DRAWN_KINDS if drawer_for(kind) is vector.draw_vector}
-    unaccounted = serves - set(_FOREIGN_VECTOR_DEFAULTS) - _NOT_HYDRATED
+    unaccounted = (
+        serves - set(_FOREIGN_VECTOR_DEFAULTS) - _COMPUTED_HYDRATION - _NOT_HYDRATED
+    )
     assert not unaccounted, (
         f"draw_vector kind(s) neither hydrated nor listed not-hydrated: {sorted(unaccounted)}"
     )
@@ -135,3 +141,64 @@ class TestHydrateForeignProps:
         assert hydrate_foreign_props(figure) is figure, (
             "a graticule-only figure needs no hydration"
         )
+
+    def test_a_foreign_labels_is_built_into_a_symbol(self, points):
+        """A labels layer another tier described gets a symbol type/paint and a text-field from its column.
+
+        Args:
+            points: The point fixture with an ``fid`` column, labelled by the static tier (foreign to web).
+        """
+        source = Map(crs=4326)
+        source.labels(FeatureCollection(points), "fid")
+        layer_id = source.figure_spec.layers.ids[0]
+        props = dict(
+            hydrate_foreign_props(source.figure_spec)
+            .layers.get(layer_id)
+            .symbology.props
+        )
+        assert props["maplibre_type"] == "symbol", props.get("maplibre_type")
+        # The props freeze lists to tuples; the drawer thaws them back, so compare as a sequence of values.
+        assert list(props["layout"]["text-field"]) == ["get", "fid"], props["layout"]
+        assert props["paint"]["text-color"] == "#ffffff", props["paint"]
+
+    def test_a_foreign_text_gets_the_shared_style(self, dataset):
+        """A text another tier described (lon/lat/s, no style) is filled with TEXT_STYLE's size and colour.
+
+        Args:
+            dataset: Unused; the text carries its own coordinates and string.
+        """
+        source = Map(crs=4326)
+        source.text(5.0, 52.0, "Utrecht")
+        layer_id = source.figure_spec.layers.ids[0]
+        props = dict(
+            hydrate_foreign_props(source.figure_spec)
+            .layers.get(layer_id)
+            .symbology.props
+        )
+        assert props["text_size"] == 12.0, props.get("text_size")
+        assert props["color"] == "#ffffff", props.get("color")
+
+    def test_a_foreign_labels_without_a_column_is_left_for_the_drawer(self, points):
+        """With no column there is nothing to read, so it is not hydrated — draw_vector refuses it by name.
+
+        Args:
+            points: The point fixture; its labels layer is stripped of the column to model a broken foreign one.
+        """
+        from dataclasses import replace
+
+        source = Map(crs=4326)
+        source.labels(FeatureCollection(points), "fid")
+        figure = source.figure_spec
+        layer = figure.layers.get(figure.layers.ids[0])
+        stripped = replace(
+            figure,
+            layers=figure.layers.replace(
+                replace(
+                    layer, symbology=replace(layer.symbology, props={"via": "labels"})
+                )
+            ),
+        )
+        props = dict(
+            hydrate_foreign_props(stripped).layers.get(layer.id).symbology.props
+        )
+        assert "maplibre_type" not in props, "a column-less labels must not be hydrated"

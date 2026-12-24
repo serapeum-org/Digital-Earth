@@ -47,6 +47,7 @@ from digitalearth.base.registry import band_of
 from digitalearth.base.spec import Encoding, FigureSpec, LayerSpec, Symbology
 from digitalearth.base.spec._serial import thawed_value
 from digitalearth.base.spec.style import asked_constants
+from digitalearth.base.symbology import TEXT_STYLE
 from digitalearth.web.capabilities import CAPABILITIES
 from digitalearth.web.render.images import MapImage
 
@@ -874,6 +875,64 @@ def _foreign_defaults(kind: str) -> Mapping[str, Any]:
     return _FOREIGN_VECTOR_DEFAULTS.get(kind, {})
 
 
+def _foreign_symbol_props(current: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Build the MapLibre symbol props for a ``labels`` layer carried from another tier (#878).
+
+    The other tiers record a labels layer by the ``column`` it reads and the shared text style, not by a
+    symbol layer's ``maplibre_type``/``paint``/``layout``. Those are synthesised from the recorded ``column``
+    — as a plain ``["get", column]`` text-field, since a number or date format is the web tier's own and does
+    not travel, so a carried label shows the plain value — and the style, defaulting a missing one from
+    :data:`~digitalearth.base.symbology.TEXT_STYLE`. Returns ``{}`` when no column was recorded, so
+    :func:`draw_vector` refuses the layer by name through :func:`required_props` rather than drawing blanks.
+
+    Args:
+        current: The foreign labels layer's recorded props.
+
+    Returns:
+        The web symbol props to fill (``maplibre_type``/``paint``/``layout``), or ``{}`` when no column.
+    """
+    column = current.get("column")
+    if column is None:
+        return {}
+    style = {**TEXT_STYLE, **{k: v for k, v in current.items() if v is not None}}
+    layout: dict[str, Any] = {
+        "text-field": ["get", column],
+        "text-size": float(style["text_size"]),
+    }
+    offset = current.get("offset")
+    if offset:
+        layout["text-offset"] = [float(value) for value in offset]
+    return {
+        "maplibre_type": "symbol",
+        "paint": {
+            "text-color": style["color"],
+            "text-halo-color": style["halo_color"],
+            "text-halo-width": float(style["halo_width"]),
+        },
+        "layout": layout,
+    }
+
+
+def _foreign_props(kind: str, current: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Return the web props to fill for a foreign layer of ``kind``.
+
+    Computed for ``labels`` (a symbol built from the carried column and style) and ``text`` (the style a
+    foreign text does not carry — it already records ``lon``/``lat``/``s``); a plain default dict otherwise.
+
+    Args:
+        kind: The layer's engine-neutral kind.
+        current: The layer's recorded props.
+
+    Returns:
+        The props this tier would fill for a foreign layer of that kind.
+    """
+    if kind == "labels":
+        return _foreign_symbol_props(current)
+    if kind == "text":
+        return dict(TEXT_STYLE)
+    return _foreign_defaults(kind)
+
+
 def hydrate_foreign_props(figure: FigureSpec) -> FigureSpec:
     """Fill the per-layer style props this tier's drawers require but a foreign figure does not carry.
 
@@ -893,10 +952,10 @@ def hydrate_foreign_props(figure: FigureSpec) -> FigureSpec:
     tree = figure.layers
     changed = False
     for layer in figure.layers:
-        defaults = _foreign_defaults(layer.kind)
+        current = dict(layer.symbology.props)
+        defaults = _foreign_props(layer.kind, current)
         if not defaults:
             continue
-        current = dict(layer.symbology.props)
         # Fill a key that is absent, or one recorded as ``None`` whose default is a real value: another tier's
         # raster records ``cmap=None`` when it chose none (auto), which this tier cannot colour with, so that
         # ``None`` is treated as "not carried". A default that is itself ``None`` (``vmin``/``vmax``) does not
