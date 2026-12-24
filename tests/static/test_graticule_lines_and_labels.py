@@ -224,6 +224,95 @@ class TestDegreeLabels:
         assert recorded is False, recorded
 
 
+class TestLabelStyleAndRotation:
+    """`label_style` and `rotate` restyle the degree labels (PAR-D1)."""
+
+    def test_dms_labels_use_degrees_minutes_seconds(self):
+        """`label_style="dms"` labels each degree in degrees/minutes/seconds, not plain decimal degrees.
+
+        Test scenario:
+            The dms spelling comes from cleopatra's ``LonLatFormatter``, so the drawn label for +30°
+            longitude equals that formatter's own output and differs from the ``30°E`` the default draws.
+        """
+        from cleopatra.styling.graticule import LonLatFormatter
+
+        canvas = Map(crs=4326)
+        canvas.set_bounds([-35, -5, 35, 65])
+        canvas.graticule(spacing=STEP, label_style="dms")
+        drawn = set(_label_texts(canvas))
+        canvas.close()
+        expected = LonLatFormatter("lon", style="dms")(30.0)
+        assert expected in drawn, (expected, sorted(drawn))
+        assert "30°E" not in drawn, sorted(drawn)
+
+    def test_the_default_style_is_still_decimal(self):
+        """Omitting `label_style` leaves the tier's own decimal spelling, shared with the web tier.
+
+        Test scenario:
+            A grid drawn without ``label_style`` reads ``30°E`` / ``60°N``, unchanged by PAR-D1.
+        """
+        canvas = Map(crs=4326)
+        canvas.set_bounds([-35, -5, 35, 65])
+        canvas.graticule(spacing=STEP)
+        drawn = set(_label_texts(canvas))
+        canvas.close()
+        assert "30°E" in drawn and "60°N" in drawn, sorted(drawn)
+
+    def test_rotate_turns_every_label(self):
+        """`rotate=` rotates each degree label by the given angle.
+
+        Test scenario:
+            ``rotate=45`` sets a 45° rotation on every placed label, leaving the default (no rotation)
+            otherwise.
+        """
+        canvas = Map(crs=4326)
+        canvas.set_bounds([-35, -5, 35, 65])
+        canvas.graticule(spacing=STEP, rotate=45)
+        rotations = {text.get_rotation() for text in canvas.ax.texts}
+        canvas.close()
+        assert rotations == {45.0}, rotations
+
+    def test_an_unknown_label_style_is_refused(self):
+        """A `label_style` outside {decimal, dms} is refused by name before anything is drawn.
+
+        Test scenario:
+            ``label_style="hex"`` is a presentation choice the tier does not offer, so it raises rather
+            than silently falling back to decimal.
+        """
+        canvas = Map(crs=4326)
+        with pytest.raises(ValueError, match="not a label style"):
+            canvas.graticule(spacing=STEP, label_style="hex")
+        canvas.close()
+
+    def test_the_style_and_rotation_survive_a_round_trip(self):
+        """A stored figure redraws the grid in the same style and rotation (the declarative contract).
+
+        Test scenario:
+            A dms, 30°-rotated grid is described, serialised and read back into a fresh map; the redrawn
+            grid carries the same ``label_style`` and ``rotate`` props and draws dms labels again.
+        """
+        from cleopatra.styling.graticule import LonLatFormatter
+
+        from digitalearth.base.spec import FigureSpec
+
+        src = Map(crs=4326)
+        src.set_bounds([-35, -5, 35, 65])
+        src.graticule(spacing=STEP, label_style="dms", rotate=30)
+        stored = src.figure_spec.to_dict()
+        src.close()
+
+        redrawn = Map(crs=4326)
+        redrawn.set_bounds([-35, -5, 35, 65])
+        redrawn.draw_figure(FigureSpec.from_dict(stored))
+        props = redrawn.figure_spec.layers.layers[-1].symbology.props
+        drawn = set(_label_texts(redrawn))
+        rotations = {text.get_rotation() for text in redrawn.ax.texts}
+        redrawn.close()
+        assert props["label_style"] == "dms" and props["rotate"] == 30, props
+        assert LonLatFormatter("lon", style="dms")(30.0) in drawn, sorted(drawn)
+        assert rotations == {30.0}, rotations
+
+
 class TestWhatCannotBePlacedIsRefusedByName:
     """A degree label on a globe's limb is cleopatra's to place; asking for one here is refused, not dropped."""
 
