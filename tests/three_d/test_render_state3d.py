@@ -138,18 +138,27 @@ def _changed(before, after) -> int:
     return int((np.abs(before.astype(int) - after.astype(int)).max(axis=-1) > 8).sum())
 
 
-@pytest.fixture
-def two_balls():
-    """Yield a scene with the default theme: a red ball in front of a blue one, both see-through."""
+def _two_balls(order=("near", "far")):
+    """Return a scene with the default theme: a red ball in front of a blue one, both see-through.
+
+    Args:
+        order: Which one is added first.
+    """
+    balls = {"near": ((0, 0, 0), "red"), "far": ((3, 9, 0), "blue")}
     built = Scene3D(off_screen=True, window_size=(300, 200), crs=4326)
-    for name, center, color in (
-        ("near", (0, 0, 0), "red"),
-        ("far", (3, 9, 0), "blue"),
-    ):
+    for name in order:
+        center, color = balls[name]
         built.add_mesh(
             pv.Sphere(radius=5, center=center), color=color, opacity=0.6, name=name
         )
     built.view_angles(180, 12, distance=34)
+    return built
+
+
+@pytest.fixture
+def two_balls():
+    """Yield the two balls, the nearer one added first."""
+    built = _two_balls()
     yield built
     built.close()
 
@@ -157,13 +166,23 @@ def two_balls():
 class TestEffectsWithTheDefaultTheme:
     """The default theme smooths by supersampling, under which VTK leaves these effects out (#902)."""
 
-    def test_the_nearer_ball_is_drawn_over_the_farther_one(self, two_balls):
-        """Without sorting the blue ball, which was added last, is the one that shows where they overlap."""
-        before = two_balls.screenshot()
-        after = two_balls.transparency().screenshot()
-        red_wins = after[..., 0].astype(int) > after[..., 2].astype(int) + 60
-        blue_won = before[..., 2].astype(int) > before[..., 0].astype(int)
-        assert (red_wins & blue_won).sum() > 1000, "the far ball still covers the near"
+    def test_the_nearer_ball_is_drawn_over_the_farther_one(self):
+        """Whichever was added first. Without sorting, the one added last covers the other or the two are mixed."""
+        seen = {}
+        for order in (("near", "far"), ("far", "near")):
+            with _two_balls(order) as scene:
+                shapes = []
+                for hidden in order:
+                    scene.set_visible(hidden, False)
+                    shapes.append((scene.screenshot() < 250).any(axis=-1))
+                    scene.set_visible(hidden, True)
+                both = shapes[0] & shapes[1]
+                before = scene.screenshot()[both].mean(axis=0)
+                after = scene.transparency().screenshot()[both].mean(axis=0)
+                seen[order[0]] = (before.round(), after.round())
+        red, _, blue = seen["near"][1]
+        assert red > blue + 40, f"(before, after) with each one first: {seen}"
+        assert seen["near"][1] == pytest.approx(seen["far"][1], abs=6), seen
 
     def test_hidden_lines_are_left_out(self):
         """A wireframe ball shows its back until they are."""
