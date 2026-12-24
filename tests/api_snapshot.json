@@ -744,6 +744,7 @@
     "bar_by",
     "boxplot",
     "envelope",
+    "errorbar",
     "facet",
     "gallery",
     "get_option",
@@ -765,10 +766,14 @@
     "set_option",
     "shared_colorbar",
     "shared_colorbars",
+    "stackplot",
+    "stairs",
     "statistics",
+    "step",
     "stripes",
     "table",
     "to_backend",
-    "twin"
+    "twin",
+    "violin"
   ]
 }
