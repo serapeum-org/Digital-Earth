@@ -37,7 +37,13 @@ from digitalearth.base.arrays import NAN_REDUCERS, read_masked_band
 from digitalearth.base.crs import declared_crs, reproject
 from digitalearth.base.points import PointArrays
 from digitalearth.base.sources import MeshSource, get_source, require_drawable
-from digitalearth.base.spec import DEFAULT_BAND, DataRef, LayerSpec, Symbology
+from digitalearth.base.spec import (
+    DEFAULT_BAND,
+    DataRef,
+    LayerSpec,
+    Scale,
+    Symbology,
+)
 from digitalearth.base.spec._serial import crs_to_json, thawed_value
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.base.stylefiles import LayerStyle, StyleClass
@@ -545,6 +551,46 @@ def _categorical_fill(
 def _is_categorical_scheme(scheme: Any) -> bool:
     """Return whether ``scheme`` asks for the categorical fill (case-insensitive ``"categorical"``)."""
     return isinstance(scheme, str) and scheme.lower() == "categorical"
+
+
+def _classify_features(opts: dict[str, Any], values: Any) -> None:
+    """Cut the classes of a named scheme from one value per feature, and ask for those limits instead.
+
+    A drawer hands the glyph one value per **part**, because every part needs its colour. Cut from those, the
+    classes would count an area once for each of its islands, and differ from the ones the other tiers cut from
+    the same table. A list of limits, `"categorical"` and no scheme at all do not go by a count, so they are left
+    as they are.
+
+    Args:
+        opts: The keywords the layer is drawn with; a named `scheme` in them is replaced by its limits.
+        values: One value per feature, before they are repeated for the parts.
+
+    Raises:
+        ValueError: when the values cannot be cut by the scheme, naming the scheme and `k`.
+
+    Examples:
+        - The name becomes the limits it cuts:
+            ```python
+            >>> from digitalearth.static.builders.vector import _classify_features
+            >>> opts = {"scheme": "quantiles", "k": 2}
+            >>> _classify_features(opts, [0.0, 1.0, 2.0, 9.0])
+            >>> opts["scheme"]
+            [0.0, 1.5, 9.0]
+
+            ```
+        - Limits the caller chose stay as they are:
+            ```python
+            >>> from digitalearth.static.builders.vector import _classify_features
+            >>> opts = {"scheme": [0, 5, 10]}
+            >>> _classify_features(opts, [0.0, 1.0, 2.0, 9.0])
+            >>> opts
+            {'scheme': [0, 5, 10]}
+
+            ```
+    """
+    scheme = opts.get("scheme")
+    if isinstance(scheme, str) and not _is_categorical_scheme(scheme):
+        opts["scheme"] = list(Scale.breaks_of(values, scheme, opts.get("k", 5)))
 
 
 def _resolve_user_defined(scheme: Any, opts: dict[str, Any]) -> Any:
@@ -1635,6 +1681,7 @@ def draw_choropleth(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     scheme = props["scheme"]
     if scheme is not None:  # None means a continuous ramp: classify nothing
         opts["scheme"], opts["k"] = scheme, props["k"]
+        _classify_features(opts, gdf[props["column"]])
     return scene._polygon_layer(polygons, values, **opts)
 
 
@@ -1696,11 +1743,16 @@ def draw_voronoi(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         raise ValueError("voronoi: no finite points in the display CRS")
     cells = voronoi_polygons(MultiPoint(list(zip(xs, ys))), ordered=True)
     boundary = scene._clip_geometry(scene._layer_keys.get(layer.id))
-    polygons, values = _clipped_cell_rings(cells, boundary, col_vals, column)
-    values_arr = np.asarray(values) if values is not None else None
+    opts = drawing_style(scene, layer)
+    # Which cell each ring is of: a cell the boundary cuts into several is one value for the classes.
+    polygons, owners = _clipped_cell_rings(cells, boundary, np.arange(xs.size), column)
+    values_arr = None
+    if col_vals is not None:
+        _classify_features(opts, col_vals[np.unique(owners)])
+        values_arr = col_vals[owners]
     # drop far-side cells on a globe
     polygons, values_arr = scene._finite_polygons(polygons, values_arr)
-    return scene._polygon_layer(polygons, values_arr, **drawing_style(scene, layer))
+    return scene._polygon_layer(polygons, values_arr, **opts)
 
 
 def draw_cartogram(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
@@ -1738,6 +1790,7 @@ def draw_cartogram(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         polygons, _ = scene._finite_polygons(polygons)
         return scene._polygon_layer(polygons, **opts)
     _require_column(gdf, column, "column", _CARTOGRAM_CALLER)
+    _classify_features(opts, gdf[column])
     values = np.repeat(gdf[column].to_numpy(), repeats)
     polygons, values = scene._finite_polygons(polygons, values)
     return scene._polygon_layer(polygons, values, **opts)
@@ -1786,10 +1839,14 @@ def draw_quadtree(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         raise ValueError("quadtree: no finite points in the display CRS")
     agg_fn = _quadtree_reducer(agg, column, col_vals)
     cells = scene._quadtree_cells(xs, ys, agg_fn, props["nmax"], props["nmin"])
-    polygons, values = _clipped_cell_boxes(cells, scene._clip_geometry(clip))
-    values_arr = np.asarray(values, dtype=float)
-    polygons, values_arr = scene._finite_polygons(polygons, values_arr)
-    drawn = scene._polygon_layer(polygons, values_arr, **drawing_style(scene, layer))
+    opts = drawing_style(scene, layer)
+    # Which cell each ring is of: a cell the boundary cuts into several is one value for the classes.
+    numbered = [(*cell[:4], index) for index, cell in enumerate(cells)]
+    polygons, owners = _clipped_cell_boxes(numbered, scene._clip_geometry(clip))
+    cell_values = np.array([cell[4] for cell in cells], dtype=float)
+    _classify_features(opts, cell_values[np.unique(owners)])
+    polygons, values_arr = scene._finite_polygons(polygons, cell_values[owners])
+    drawn = scene._polygon_layer(polygons, values_arr, **opts)
     # Without a column the reducer counts the points in each cell, whatever `agg` names, so the cells are
     # coloured by a count rather than by any attribute (see :func:`_quadtree_reducer`).
     return drawn.colored_by(column or COUNT_FIELD)
@@ -1959,11 +2016,11 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
     )
     paths, repeats = _line_parts(gdf)
     column, width = props.get("column"), props.get("width")
-    values = (
-        np.repeat(_numeric_column(gdf, column, "column", _LINES_CALLER), repeats)
-        if column is not None
-        else None
-    )
+    values = None
+    if column is not None:
+        per_line = _numeric_column(gdf, column, "column", _LINES_CALLER)
+        _classify_features(opts, per_line)
+        values = np.repeat(per_line, repeats)
     widths = None
     if isinstance(width, str):
         widths = np.repeat(_numeric_column(gdf, width, "width", _LINES_CALLER), repeats)
@@ -2022,6 +2079,8 @@ def draw_sankey(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         if scale is not None
         else None
     )
+    if col_vals is not None:
+        _classify_features(opts, col_vals)
     values = np.repeat(col_vals, rep) if col_vals is not None else None
     widths = np.repeat(scale_vals, rep) if scale_vals is not None else None
     opts.setdefault("add_colorbar", False)  # the Scene owns the aggregated colorbar
