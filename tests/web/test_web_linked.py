@@ -234,6 +234,16 @@ class TestFollow:
         with pytest.raises(ValueError, match="cannot follow 'mix'.*set_data"):
             m.follow("mix", FEED)
 
+    def test_python_does_not_have_what_the_page_reads(self, web_map):
+        """The numbers it would be told are rows of another table."""
+        web_map.selectable("wells").follow("wells", FEED)
+        with pytest.raises(ValueError, match="reads the features of 'wells' by itself"):
+            web_map.selected_features("wells")
+        with pytest.raises(ValueError, match="reads the features of 'wells' by itself"):
+            web_map.on_select(print, layer_id="wells")
+        with pytest.raises(ValueError, match="no layer to select in"):
+            web_map.selected_features()
+
     def test_a_layer_of_another_engine_is_refused(self, wells):
         """deck.gl keeps its rows to itself."""
         m = WebMap().deck_scatter(wells, name="wells")
@@ -289,6 +299,57 @@ class TestThePagesScript:
         console.log(JSON.stringify(held.sort((a, b) => DE.linked.compare(a, b, {down}))));
         """
         assert _node(script) == expected
+
+    def test_a_read_has_an_end_and_a_picture_waits_for_the_first(self):
+        """An answer that never comes would stop all the others, and a print would show the features before it."""
+        script = """
+        const log = [];
+        AbortSignal.timeout = (wait) => { log.push(["ends after", wait]); return "signal"; };
+        let answer;
+        globalThis.fetch = (_, { signal }) => { log.push(signal); return new Promise((_, no) => { answer = no; }); };
+        globalThis.document = { hidden: false };
+        globalThis.setInterval = () => 1;
+        DE.showProblem = (_, error) => log.push(error.message);
+        const map = { getSource: () => ({}), getContainer: () => null, once: () => {} };
+        (async () => {
+          const first = DE.calls.followData(map, "s", { url: "u", every: 45 });
+          log.push(map._deAwaited);
+          answer(new Error("too late"));
+          await first;
+          log.push(map._deAwaited);
+          console.log(JSON.stringify(log));
+        })();
+        """
+        assert _node(script) == [
+            ["ends after", 45000],
+            "signal",
+            1,
+            "Live data: too late",
+            0,
+        ]
+
+    def test_a_selection_ends_when_other_features_come_in(self):
+        """The third feature of one answer is not the third of the next."""
+        script = """
+        const cleared = [];
+        globalThis.fetch = async () => ({ ok: true, text: async () => '{"type":"FeatureCollection","features":[]}' });
+        globalThis.document = { hidden: false };
+        let tick;
+        globalThis.setInterval = (run) => { tick = run; };
+        const held = (source, ...chosen) => ({ source, chosen: new Set(chosen) });
+        const layers = new Map([["w", held("s", 2)], ["empty", held("s")], ["other", held("t", 1)]]);
+        const map = {
+          getSource: () => source, getContainer: () => null, once: () => {},
+          _deSelection: { layers, chooseIn: (id, ids) => cleared.push([id, ids.size]) },
+        };
+        const source = { setData: () => cleared.push("drawn") };
+        (async () => {
+          await DE.calls.followData(map, "s", { url: "u", every: 5 });
+          await tick();
+          console.log(JSON.stringify(cleared));
+        })();
+        """
+        assert _node(script) == [["w", 0], "drawn"]
 
     def test_a_slow_answer_does_not_replace_a_newer_one(self):
         """While one is on its way no other is asked for."""

@@ -197,20 +197,33 @@
     let last = "";
     let failed = false;
     let reading = false;
+    // One read may take as long as the wait between two, and half a minute at least. Without an end, one answer that
+    // never comes would stop them all.
+    const longest = Math.max(every, 30) * 1000;
+    // Features are numbered by their place in the answer, so a number stands for another feature in the next one.
+    const forget = () => {
+      const selection = map._deSelection;
+      for (const [id, held] of selection ? selection.layers : []) {
+        if (held.source === sourceId && held.chosen.size) selection.chooseIn(id, new Set());
+      }
+    };
     const read = async () => {
       // A page nobody looks at asks for nothing. While an answer is on its way none is asked for either: the late one
       // would replace what came after it.
       if (document.hidden || reading) return;
       reading = true;
       try {
-        const answer = await fetch(url, { cache: "no-store" });
+        const answer = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(longest) });
         if (!answer.ok) throw new Error("the server answered " + answer.status);
         const text = await answer.text();
         if (text !== last) {
           const data = JSON.parse(text);
           if (data.type !== "FeatureCollection") throw new Error("the answer is not a GeoJSON FeatureCollection");
           last = text;
-          if (map.getSource(sourceId) === source) source.setData(data);
+          if (map.getSource(sourceId) === source) {
+            forget();
+            source.setData(data);
+          }
         }
         if (failed) DE.clearProblem(map.getContainer());
         failed = false;
@@ -224,7 +237,9 @@
     };
     const timer = setInterval(read, every * 1000);
     map.once("remove", () => clearInterval(timer));
-    return read();
+    // Whoever takes a picture of the map waits for these.
+    map._deAwaited = (map._deAwaited || 0) + 1;
+    return read().finally(() => (map._deAwaited -= 1));
   };
 
   DE.linked = { barOf, countsOf, conditionOf, compare };

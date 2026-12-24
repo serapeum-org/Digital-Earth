@@ -630,6 +630,9 @@ class InteractionMixin(_MixinBase):
             nothing to show for the features read this way, because Python writes that text; one that only names fields
             does.
 
+            A selection ends when other features come in, because they have no name to be found again by. Python does
+            not get them, so `selected_features()` and `on_select()` refuse a layer that is followed.
+
         Examples:
             - Buses, read again every ten seconds:
                 ```python
@@ -834,11 +837,18 @@ class InteractionMixin(_MixinBase):
 
         def fits(layer: Any) -> bool:
             """Whether a selection can be made in a layer."""
+            props = layer.symbology.props
+            if props.get("follow"):
+                return False
             if selectable:
-                return bool(layer.symbology.props.get("selectable"))
+                return bool(props.get("selectable"))
             return self._has_outlines(layer.id) and self._holds_rows(layer.id)
 
         if layer_id is not None:
+            if self.get_layer(layer_id).symbology.props.get("follow"):
+                raise ValueError(
+                    f"{call}: the page reads the features of {layer_id!r} by itself, and Python does not have them"
+                )
             if selectable and not fits(self.get_layer(layer_id)):
                 raise ValueError(
                     f"{call}: layer {layer_id!r} is not selectable; call selectable({layer_id!r}) first"
