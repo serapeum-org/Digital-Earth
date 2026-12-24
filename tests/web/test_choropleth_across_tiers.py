@@ -91,6 +91,24 @@ class TestRedrawn:
             assert artist.norm.boundaries.tolist() == [0.0, 5.0, 10.0, 15.0]
             assert (artist.get_cmap().name, artist.get_alpha()) == ("YlGnBu", 0.4)
 
+    def test_a_ramp_on_the_static_tier(self, states):
+        """The ramp runs between the two values the web map measured, in its colours."""
+        web = WebMap().choropleth(states, "size", scheme=None, cmap="magma")
+        with to_backend(web.figure_spec, "static") as copy:
+            artist = copy.artist(copy.layer_ids[0])
+            assert (artist.norm.vmin, artist.norm.vmax) == (0.0, 15.0)
+            assert (artist.get_cmap().name, artist.get_alpha()) == ("magma", None)
+
+    def test_its_own_layers_are_left_alone(self, states):
+        """A web map drawn on the web keeps the paint it was given, whatever it is."""
+        web = WebMap().choropleth(
+            states, "size", outline_color="#ff0000", name="states"
+        )
+        web.restyle("states", fill_opacity=0.1)
+        copy = to_backend(web.figure_spec, "web")
+        assert _fill(copy) == _fill(web)
+        assert _fill(copy)["fill-outline-color"] == "#ff0000"
+
     @pytest.mark.parametrize("backend", ["static", "web"])
     def test_a_layer_without_a_column_is_refused_by_name(self, states, backend):
         """It used to be a `KeyError`, or one flat blue."""
