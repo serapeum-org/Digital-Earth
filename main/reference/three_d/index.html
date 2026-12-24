@@ -19776,8 +19776,7 @@ move, turn and scale.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/digitalearth/three_d/builders/splats.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-31"> 31</a></span>
-<span class="normal"><a href="#__codelineno-0-32"> 32</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-32"> 32</a></span>
 <span class="normal"><a href="#__codelineno-0-33"> 33</a></span>
 <span class="normal"><a href="#__codelineno-0-34"> 34</a></span>
 <span class="normal"><a href="#__codelineno-0-35"> 35</a></span>
@@ -19852,131 +19851,82 @@ move, turn and scale.</p>
 <span class="normal"><a href="#__codelineno-0-104">104</a></span>
 <span class="normal"><a href="#__codelineno-0-105">105</a></span>
 <span class="normal"><a href="#__codelineno-0-106">106</a></span>
-<span class="normal"><a href="#__codelineno-0-107">107</a></span>
-<span class="normal"><a href="#__codelineno-0-108">108</a></span>
-<span class="normal"><a href="#__codelineno-0-109">109</a></span>
-<span class="normal"><a href="#__codelineno-0-110">110</a></span>
-<span class="normal"><a href="#__codelineno-0-111">111</a></span>
-<span class="normal"><a href="#__codelineno-0-112">112</a></span>
-<span class="normal"><a href="#__codelineno-0-113">113</a></span>
-<span class="normal"><a href="#__codelineno-0-114">114</a></span>
-<span class="normal"><a href="#__codelineno-0-115">115</a></span>
-<span class="normal"><a href="#__codelineno-0-116">116</a></span>
-<span class="normal"><a href="#__codelineno-0-117">117</a></span>
-<span class="normal"><a href="#__codelineno-0-118">118</a></span>
-<span class="normal"><a href="#__codelineno-0-119">119</a></span>
-<span class="normal"><a href="#__codelineno-0-120">120</a></span>
-<span class="normal"><a href="#__codelineno-0-121">121</a></span>
-<span class="normal"><a href="#__codelineno-0-122">122</a></span>
-<span class="normal"><a href="#__codelineno-0-123">123</a></span>
-<span class="normal"><a href="#__codelineno-0-124">124</a></span>
-<span class="normal"><a href="#__codelineno-0-125">125</a></span>
-<span class="normal"><a href="#__codelineno-0-126">126</a></span>
-<span class="normal"><a href="#__codelineno-0-127">127</a></span>
-<span class="normal"><a href="#__codelineno-0-128">128</a></span>
-<span class="normal"><a href="#__codelineno-0-129">129</a></span>
-<span class="normal"><a href="#__codelineno-0-130">130</a></span>
-<span class="normal"><a href="#__codelineno-0-131">131</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-31" name="__codelineno-0-31"></a><span class="k">def</span><span class="w"> </span><span class="nf">gaussian_splats</span><span class="p">(</span>
-<a id="__codelineno-0-32" name="__codelineno-0-32"></a>    <span class="bp">self</span><span class="p">,</span>
-<a id="__codelineno-0-33" name="__codelineno-0-33"></a>    <span class="n">centers</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-<a id="__codelineno-0-34" name="__codelineno-0-34"></a>    <span class="n">scales</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-<a id="__codelineno-0-35" name="__codelineno-0-35"></a>    <span class="o">*</span><span class="p">,</span>
-<a id="__codelineno-0-36" name="__codelineno-0-36"></a>    <span class="n">rotations</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-37" name="__codelineno-0-37"></a>    <span class="n">colors</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-38" name="__codelineno-0-38"></a>    <span class="n">opacities</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-39" name="__codelineno-0-39"></a>    <span class="n">transform</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-40" name="__codelineno-0-40"></a>    <span class="n">name</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-0-41" name="__codelineno-0-41"></a>    <span class="n">visible</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-0-42" name="__codelineno-0-42"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
-<a id="__codelineno-0-43" name="__codelineno-0-43"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Draw Gaussian splats: soft blobs that together show a scanned scene.</span>
-<a id="__codelineno-0-44" name="__codelineno-0-44"></a>
-<a id="__codelineno-0-45" name="__codelineno-0-45"></a><span class="sd">    Each is solid in its middle and fades outwards. They are sorted by distance as the view turns, so that the</span>
-<a id="__codelineno-0-46" name="__codelineno-0-46"></a><span class="sd">    nearer ones cover the others. See-through layers in the same scene are then drawn in the order they were added.</span>
-<a id="__codelineno-0-47" name="__codelineno-0-47"></a>
-<a id="__codelineno-0-48" name="__codelineno-0-48"></a><span class="sd">    A page the browser draws, which is what `save(&quot;page.html&quot;)` writes, leaves them out and logs a warning.</span>
-<a id="__codelineno-0-49" name="__codelineno-0-49"></a><span class="sd">    Pictures, films, and a page the server draws (`serve(mode=&quot;server&quot;)`)</span>
-<a id="__codelineno-0-50" name="__codelineno-0-50"></a><span class="sd">    show them. A model file such as `.glb` holds them as points.</span>
-<a id="__codelineno-0-51" name="__codelineno-0-51"></a>
-<a id="__codelineno-0-52" name="__codelineno-0-52"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-53" name="__codelineno-0-53"></a><span class="sd">        centers: The `(N, 3)` places.</span>
-<a id="__codelineno-0-54" name="__codelineno-0-54"></a><span class="sd">        scales: How large each is: `(N, 3)` standard deviations along its own axes, one number per splat, or one for</span>
-<a id="__codelineno-0-55" name="__codelineno-0-55"></a><span class="sd">            all of them.</span>
-<a id="__codelineno-0-56" name="__codelineno-0-56"></a><span class="sd">        rotations: Which way each is turned, as `(N, 4)` quaternions `(w, x, y, z)`. `None` leaves their axes along</span>
-<a id="__codelineno-0-57" name="__codelineno-0-57"></a><span class="sd">            the scene&#39;s.</span>
-<a id="__codelineno-0-58" name="__codelineno-0-58"></a><span class="sd">        colors: Their `(N, 3)` colours, from 0 to 1, or as bytes or other whole numbers up to 255. `None` is white.</span>
-<a id="__codelineno-0-59" name="__codelineno-0-59"></a><span class="sd">        opacities: How solid each is in its middle, from 0 to 1; one number per splat, or one for all. `None` is 1.</span>
-<a id="__codelineno-0-60" name="__codelineno-0-60"></a><span class="sd">        transform: The 4 by 4 matrix from the splats&#39; own coordinates to the scene&#39;s, which puts a scan on the map.</span>
-<a id="__codelineno-0-61" name="__codelineno-0-61"></a><span class="sd">            It may move, turn and scale them, the same in every direction.</span>
-<a id="__codelineno-0-62" name="__codelineno-0-62"></a><span class="sd">        name: The layer&#39;s name; `None` numbers it by kind.</span>
-<a id="__codelineno-0-63" name="__codelineno-0-63"></a><span class="sd">        visible: Whether the layer is drawn when added.</span>
-<a id="__codelineno-0-64" name="__codelineno-0-64"></a>
-<a id="__codelineno-0-65" name="__codelineno-0-65"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-66" name="__codelineno-0-66"></a><span class="sd">        This scene.</span>
-<a id="__codelineno-0-67" name="__codelineno-0-67"></a>
-<a id="__codelineno-0-68" name="__codelineno-0-68"></a><span class="sd">    Raises:</span>
-<a id="__codelineno-0-69" name="__codelineno-0-69"></a><span class="sd">        ValueError: for numbers that do not fit the splats or are out of range, or a matrix that does more than</span>
-<a id="__codelineno-0-70" name="__codelineno-0-70"></a><span class="sd">            move, turn and scale.</span>
-<a id="__codelineno-0-71" name="__codelineno-0-71"></a>
-<a id="__codelineno-0-72" name="__codelineno-0-72"></a><span class="sd">    Examples:</span>
-<a id="__codelineno-0-73" name="__codelineno-0-73"></a><span class="sd">        - Two blobs, the second stretched along x:</span>
-<a id="__codelineno-0-74" name="__codelineno-0-74"></a><span class="sd">            ```python</span>
-<a id="__codelineno-0-75" name="__codelineno-0-75"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.three_d import Scene3D</span>
-<a id="__codelineno-0-76" name="__codelineno-0-76"></a><span class="sd">            &gt;&gt;&gt; scene = Scene3D(off_screen=True)</span>
-<a id="__codelineno-0-77" name="__codelineno-0-77"></a><span class="sd">            &gt;&gt;&gt; _ = scene.gaussian_splats(</span>
-<a id="__codelineno-0-78" name="__codelineno-0-78"></a><span class="sd">            ...     [[0, 0, 0], [5, 0, 0]],</span>
-<a id="__codelineno-0-79" name="__codelineno-0-79"></a><span class="sd">            ...     [[1, 1, 1], [3, 1, 1]],</span>
-<a id="__codelineno-0-80" name="__codelineno-0-80"></a><span class="sd">            ...     colors=[[1, 0, 0], [0, 0, 1]],</span>
-<a id="__codelineno-0-81" name="__codelineno-0-81"></a><span class="sd">            ...     name=&quot;scan&quot;,</span>
-<a id="__codelineno-0-82" name="__codelineno-0-82"></a><span class="sd">            ... )</span>
-<a id="__codelineno-0-83" name="__codelineno-0-83"></a><span class="sd">            &gt;&gt;&gt; scene.mesh_of(&quot;scan&quot;).n_points</span>
-<a id="__codelineno-0-84" name="__codelineno-0-84"></a><span class="sd">            2</span>
-<a id="__codelineno-0-85" name="__codelineno-0-85"></a><span class="sd">            &gt;&gt;&gt; scene.close()</span>
-<a id="__codelineno-0-86" name="__codelineno-0-86"></a>
-<a id="__codelineno-0-87" name="__codelineno-0-87"></a><span class="sd">            ```</span>
-<a id="__codelineno-0-88" name="__codelineno-0-88"></a><span class="sd">    &quot;&quot;&quot;</span>
-<a id="__codelineno-0-89" name="__codelineno-0-89"></a>    <span class="n">places</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">centers</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">&quot;float64&quot;</span><span class="p">)</span>
-<a id="__codelineno-0-90" name="__codelineno-0-90"></a>    <span class="k">if</span> <span class="n">places</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">2</span> <span class="ow">or</span> <span class="n">places</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">3</span><span class="p">:</span>
-<a id="__codelineno-0-91" name="__codelineno-0-91"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-<a id="__codelineno-0-92" name="__codelineno-0-92"></a>            <span class="sa">f</span><span class="s2">&quot;gaussian_splats(centers) are (N, 3) places, got shape </span><span class="si">{</span><span class="n">places</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">&quot;</span>
-<a id="__codelineno-0-93" name="__codelineno-0-93"></a>        <span class="p">)</span>
-<a id="__codelineno-0-94" name="__codelineno-0-94"></a>    <span class="n">count</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">places</span><span class="p">)</span>
-<a id="__codelineno-0-95" name="__codelineno-0-95"></a>    <span class="n">size</span> <span class="o">=</span> <span class="n">_per_splat</span><span class="p">(</span><span class="s2">&quot;scales&quot;</span><span class="p">,</span> <span class="n">scales</span><span class="p">,</span> <span class="n">count</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>
-<a id="__codelineno-0-96" name="__codelineno-0-96"></a>    <span class="n">turns</span> <span class="o">=</span> <span class="n">_per_splat</span><span class="p">(</span>
-<a id="__codelineno-0-97" name="__codelineno-0-97"></a>        <span class="s2">&quot;rotations&quot;</span><span class="p">,</span> <span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="k">if</span> <span class="n">rotations</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">rotations</span><span class="p">,</span> <span class="n">count</span><span class="p">,</span> <span class="mi">4</span>
-<a id="__codelineno-0-98" name="__codelineno-0-98"></a>    <span class="p">)</span>
-<a id="__codelineno-0-99" name="__codelineno-0-99"></a>    <span class="n">length</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">turns</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">keepdims</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<a id="__codelineno-0-100" name="__codelineno-0-100"></a>    <span class="k">if</span> <span class="p">(</span><span class="n">size</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
-<a id="__codelineno-0-101" name="__codelineno-0-101"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;gaussian_splats(scales=) must be above 0&quot;</span><span class="p">)</span>
-<a id="__codelineno-0-102" name="__codelineno-0-102"></a>    <span class="k">if</span> <span class="p">(</span><span class="n">length</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
-<a id="__codelineno-0-103" name="__codelineno-0-103"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-<a id="__codelineno-0-104" name="__codelineno-0-104"></a>            <span class="s2">&quot;gaussian_splats(rotations=) holds a quaternion of length 0&quot;</span>
-<a id="__codelineno-0-105" name="__codelineno-0-105"></a>        <span class="p">)</span>
-<a id="__codelineno-0-106" name="__codelineno-0-106"></a>    <span class="n">solid</span> <span class="o">=</span> <span class="n">_per_splat</span><span class="p">(</span>
-<a id="__codelineno-0-107" name="__codelineno-0-107"></a>        <span class="s2">&quot;opacities&quot;</span><span class="p">,</span> <span class="mf">1.0</span> <span class="k">if</span> <span class="n">opacities</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">opacities</span><span class="p">,</span> <span class="n">count</span><span class="p">,</span> <span class="mi">1</span>
-<a id="__codelineno-0-108" name="__codelineno-0-108"></a>    <span class="p">)</span>
-<a id="__codelineno-0-109" name="__codelineno-0-109"></a>    <span class="k">if</span> <span class="p">((</span><span class="n">solid</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span> <span class="o">|</span> <span class="p">(</span><span class="n">solid</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
-<a id="__codelineno-0-110" name="__codelineno-0-110"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;gaussian_splats(opacities=) are from 0 to 1&quot;</span><span class="p">)</span>
-<a id="__codelineno-0-111" name="__codelineno-0-111"></a>    <span class="n">paint</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">((</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span> <span class="k">if</span> <span class="n">colors</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">colors</span><span class="p">)</span>
-<a id="__codelineno-0-112" name="__codelineno-0-112"></a>    <span class="c1"># Bytes are bytes. Other whole numbers are too, unless they are all 0 and 1, which is how plain colours are</span>
-<a id="__codelineno-0-113" name="__codelineno-0-113"></a>    <span class="c1"># written.</span>
-<a id="__codelineno-0-114" name="__codelineno-0-114"></a>    <span class="n">whole</span> <span class="o">=</span> <span class="n">paint</span><span class="o">.</span><span class="n">dtype</span> <span class="o">==</span> <span class="n">np</span><span class="o">.</span><span class="n">uint8</span> <span class="ow">or</span> <span class="p">(</span>
-<a id="__codelineno-0-115" name="__codelineno-0-115"></a>        <span class="n">paint</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">kind</span> <span class="ow">in</span> <span class="s2">&quot;iu&quot;</span> <span class="ow">and</span> <span class="n">paint</span><span class="o">.</span><span class="n">size</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">paint</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">&gt;</span> <span class="mi">1</span>
-<a id="__codelineno-0-116" name="__codelineno-0-116"></a>    <span class="p">)</span>
-<a id="__codelineno-0-117" name="__codelineno-0-117"></a>    <span class="n">paint</span> <span class="o">=</span> <span class="n">_per_splat</span><span class="p">(</span><span class="s2">&quot;colors&quot;</span><span class="p">,</span> <span class="n">paint</span><span class="p">,</span> <span class="n">count</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>
-<a id="__codelineno-0-118" name="__codelineno-0-118"></a>    <span class="n">shown</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">hstack</span><span class="p">([</span><span class="n">paint</span> <span class="k">if</span> <span class="n">whole</span> <span class="k">else</span> <span class="n">paint</span> <span class="o">*</span> <span class="mi">255</span><span class="p">,</span> <span class="n">solid</span> <span class="o">*</span> <span class="mi">255</span><span class="p">])</span>
-<a id="__codelineno-0-119" name="__codelineno-0-119"></a>    <span class="n">turns</span> <span class="o">=</span> <span class="n">turns</span> <span class="o">/</span> <span class="n">length</span>
-<a id="__codelineno-0-120" name="__codelineno-0-120"></a>    <span class="k">if</span> <span class="n">transform</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-0-121" name="__codelineno-0-121"></a>        <span class="n">places</span><span class="p">,</span> <span class="n">size</span><span class="p">,</span> <span class="n">turns</span> <span class="o">=</span> <span class="n">_moved</span><span class="p">(</span><span class="n">places</span><span class="p">,</span> <span class="n">size</span><span class="p">,</span> <span class="n">turns</span><span class="p">,</span> <span class="n">transform</span><span class="p">)</span>
-<a id="__codelineno-0-122" name="__codelineno-0-122"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_add_described_layer</span><span class="p">(</span>
-<a id="__codelineno-0-123" name="__codelineno-0-123"></a>        <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;gaussian_splats&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-124" name="__codelineno-0-124"></a>        <span class="n">data</span><span class="o">=</span><span class="n">places</span><span class="p">,</span>
-<a id="__codelineno-0-125" name="__codelineno-0-125"></a>        <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
-<a id="__codelineno-0-126" name="__codelineno-0-126"></a>        <span class="n">visible</span><span class="o">=</span><span class="n">visible</span><span class="p">,</span>
-<a id="__codelineno-0-127" name="__codelineno-0-127"></a>        <span class="n">sizes</span><span class="o">=</span><span class="n">size</span><span class="p">,</span>
-<a id="__codelineno-0-128" name="__codelineno-0-128"></a>        <span class="n">rotations</span><span class="o">=</span><span class="n">turns</span><span class="p">,</span>
-<a id="__codelineno-0-129" name="__codelineno-0-129"></a>        <span class="n">colours</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nan_to_num</span><span class="p">(</span><span class="n">shown</span><span class="p">),</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">255</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">()</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s2">&quot;uint8&quot;</span><span class="p">),</span>
-<a id="__codelineno-0-130" name="__codelineno-0-130"></a>    <span class="p">)</span>
-<a id="__codelineno-0-131" name="__codelineno-0-131"></a>    <span class="k">return</span> <span class="bp">self</span>
+<span class="normal"><a href="#__codelineno-0-107">107</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-32" name="__codelineno-0-32"></a><span class="k">def</span><span class="w"> </span><span class="nf">gaussian_splats</span><span class="p">(</span>
+<a id="__codelineno-0-33" name="__codelineno-0-33"></a>    <span class="bp">self</span><span class="p">,</span>
+<a id="__codelineno-0-34" name="__codelineno-0-34"></a>    <span class="n">centers</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+<a id="__codelineno-0-35" name="__codelineno-0-35"></a>    <span class="n">scales</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+<a id="__codelineno-0-36" name="__codelineno-0-36"></a>    <span class="o">*</span><span class="p">,</span>
+<a id="__codelineno-0-37" name="__codelineno-0-37"></a>    <span class="n">rotations</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-38" name="__codelineno-0-38"></a>    <span class="n">colors</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-39" name="__codelineno-0-39"></a>    <span class="n">opacities</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-40" name="__codelineno-0-40"></a>    <span class="n">transform</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-41" name="__codelineno-0-41"></a>    <span class="n">name</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-42" name="__codelineno-0-42"></a>    <span class="n">visible</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-0-43" name="__codelineno-0-43"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+<a id="__codelineno-0-44" name="__codelineno-0-44"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Draw Gaussian splats: soft blobs that together show a scanned scene.</span>
+<a id="__codelineno-0-45" name="__codelineno-0-45"></a>
+<a id="__codelineno-0-46" name="__codelineno-0-46"></a><span class="sd">    Each is solid in its middle and fades outwards. They are sorted by distance as the view turns, so that the</span>
+<a id="__codelineno-0-47" name="__codelineno-0-47"></a><span class="sd">    nearer ones cover the others. See-through layers in the same scene are then drawn in the order they were added.</span>
+<a id="__codelineno-0-48" name="__codelineno-0-48"></a>
+<a id="__codelineno-0-49" name="__codelineno-0-49"></a><span class="sd">    A page the browser draws, which is what `save(&quot;page.html&quot;)` writes, leaves them out and logs a warning.</span>
+<a id="__codelineno-0-50" name="__codelineno-0-50"></a><span class="sd">    Pictures, films, and a page the server draws (`serve(mode=&quot;server&quot;)`)</span>
+<a id="__codelineno-0-51" name="__codelineno-0-51"></a><span class="sd">    show them. A model file such as `.glb` holds them as points.</span>
+<a id="__codelineno-0-52" name="__codelineno-0-52"></a>
+<a id="__codelineno-0-53" name="__codelineno-0-53"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-54" name="__codelineno-0-54"></a><span class="sd">        centers: The `(N, 3)` places.</span>
+<a id="__codelineno-0-55" name="__codelineno-0-55"></a><span class="sd">        scales: How large each is: `(N, 3)` standard deviations along its own axes, one number per splat, or one for</span>
+<a id="__codelineno-0-56" name="__codelineno-0-56"></a><span class="sd">            all of them.</span>
+<a id="__codelineno-0-57" name="__codelineno-0-57"></a><span class="sd">        rotations: Which way each is turned, as `(N, 4)` quaternions `(w, x, y, z)`. `None` leaves their axes along</span>
+<a id="__codelineno-0-58" name="__codelineno-0-58"></a><span class="sd">            the scene&#39;s.</span>
+<a id="__codelineno-0-59" name="__codelineno-0-59"></a><span class="sd">        colors: Their `(N, 3)` colours, from 0 to 1, or as bytes or other whole numbers up to 255. `None` is white.</span>
+<a id="__codelineno-0-60" name="__codelineno-0-60"></a><span class="sd">        opacities: How solid each is in its middle, from 0 to 1; one number per splat, or one for all. `None` is 1.</span>
+<a id="__codelineno-0-61" name="__codelineno-0-61"></a><span class="sd">        transform: The 4 by 4 matrix from the splats&#39; own coordinates to the scene&#39;s, which puts a scan on the map.</span>
+<a id="__codelineno-0-62" name="__codelineno-0-62"></a><span class="sd">            It may move, turn and scale them, the same in every direction.</span>
+<a id="__codelineno-0-63" name="__codelineno-0-63"></a><span class="sd">        name: The layer&#39;s name; `None` numbers it by kind.</span>
+<a id="__codelineno-0-64" name="__codelineno-0-64"></a><span class="sd">        visible: Whether the layer is drawn when added.</span>
+<a id="__codelineno-0-65" name="__codelineno-0-65"></a>
+<a id="__codelineno-0-66" name="__codelineno-0-66"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-67" name="__codelineno-0-67"></a><span class="sd">        This scene.</span>
+<a id="__codelineno-0-68" name="__codelineno-0-68"></a>
+<a id="__codelineno-0-69" name="__codelineno-0-69"></a><span class="sd">    Raises:</span>
+<a id="__codelineno-0-70" name="__codelineno-0-70"></a><span class="sd">        ValueError: for numbers that do not fit the splats or are out of range, or a matrix that does more than</span>
+<a id="__codelineno-0-71" name="__codelineno-0-71"></a><span class="sd">            move, turn and scale.</span>
+<a id="__codelineno-0-72" name="__codelineno-0-72"></a>
+<a id="__codelineno-0-73" name="__codelineno-0-73"></a><span class="sd">    Examples:</span>
+<a id="__codelineno-0-74" name="__codelineno-0-74"></a><span class="sd">        - Two blobs, the second stretched along x:</span>
+<a id="__codelineno-0-75" name="__codelineno-0-75"></a><span class="sd">            ```python</span>
+<a id="__codelineno-0-76" name="__codelineno-0-76"></a><span class="sd">            &gt;&gt;&gt; from digitalearth.three_d import Scene3D</span>
+<a id="__codelineno-0-77" name="__codelineno-0-77"></a><span class="sd">            &gt;&gt;&gt; scene = Scene3D(off_screen=True)</span>
+<a id="__codelineno-0-78" name="__codelineno-0-78"></a><span class="sd">            &gt;&gt;&gt; _ = scene.gaussian_splats(</span>
+<a id="__codelineno-0-79" name="__codelineno-0-79"></a><span class="sd">            ...     [[0, 0, 0], [5, 0, 0]],</span>
+<a id="__codelineno-0-80" name="__codelineno-0-80"></a><span class="sd">            ...     [[1, 1, 1], [3, 1, 1]],</span>
+<a id="__codelineno-0-81" name="__codelineno-0-81"></a><span class="sd">            ...     colors=[[1, 0, 0], [0, 0, 1]],</span>
+<a id="__codelineno-0-82" name="__codelineno-0-82"></a><span class="sd">            ...     name=&quot;scan&quot;,</span>
+<a id="__codelineno-0-83" name="__codelineno-0-83"></a><span class="sd">            ... )</span>
+<a id="__codelineno-0-84" name="__codelineno-0-84"></a><span class="sd">            &gt;&gt;&gt; scene.mesh_of(&quot;scan&quot;).n_points</span>
+<a id="__codelineno-0-85" name="__codelineno-0-85"></a><span class="sd">            2</span>
+<a id="__codelineno-0-86" name="__codelineno-0-86"></a><span class="sd">            &gt;&gt;&gt; scene.close()</span>
+<a id="__codelineno-0-87" name="__codelineno-0-87"></a>
+<a id="__codelineno-0-88" name="__codelineno-0-88"></a><span class="sd">            ```</span>
+<a id="__codelineno-0-89" name="__codelineno-0-89"></a><span class="sd">    &quot;&quot;&quot;</span>
+<a id="__codelineno-0-90" name="__codelineno-0-90"></a>    <span class="n">splats</span> <span class="o">=</span> <span class="n">Splats</span><span class="o">.</span><span class="n">read</span><span class="p">(</span>
+<a id="__codelineno-0-91" name="__codelineno-0-91"></a>        <span class="n">centers</span><span class="p">,</span>
+<a id="__codelineno-0-92" name="__codelineno-0-92"></a>        <span class="n">scales</span><span class="p">,</span>
+<a id="__codelineno-0-93" name="__codelineno-0-93"></a>        <span class="n">rotations</span><span class="o">=</span><span class="n">rotations</span><span class="p">,</span>
+<a id="__codelineno-0-94" name="__codelineno-0-94"></a>        <span class="n">colors</span><span class="o">=</span><span class="n">colors</span><span class="p">,</span>
+<a id="__codelineno-0-95" name="__codelineno-0-95"></a>        <span class="n">opacities</span><span class="o">=</span><span class="n">opacities</span><span class="p">,</span>
+<a id="__codelineno-0-96" name="__codelineno-0-96"></a>        <span class="n">transform</span><span class="o">=</span><span class="n">transform</span><span class="p">,</span>
+<a id="__codelineno-0-97" name="__codelineno-0-97"></a>    <span class="p">)</span>
+<a id="__codelineno-0-98" name="__codelineno-0-98"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_add_described_layer</span><span class="p">(</span>
+<a id="__codelineno-0-99" name="__codelineno-0-99"></a>        <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;gaussian_splats&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-100" name="__codelineno-0-100"></a>        <span class="n">data</span><span class="o">=</span><span class="n">splats</span><span class="o">.</span><span class="n">places</span><span class="p">,</span>
+<a id="__codelineno-0-101" name="__codelineno-0-101"></a>        <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
+<a id="__codelineno-0-102" name="__codelineno-0-102"></a>        <span class="n">visible</span><span class="o">=</span><span class="n">visible</span><span class="p">,</span>
+<a id="__codelineno-0-103" name="__codelineno-0-103"></a>        <span class="n">sizes</span><span class="o">=</span><span class="n">splats</span><span class="o">.</span><span class="n">sizes</span><span class="p">,</span>
+<a id="__codelineno-0-104" name="__codelineno-0-104"></a>        <span class="n">rotations</span><span class="o">=</span><span class="n">splats</span><span class="o">.</span><span class="n">rotations</span><span class="p">,</span>
+<a id="__codelineno-0-105" name="__codelineno-0-105"></a>        <span class="n">colours</span><span class="o">=</span><span class="n">splats</span><span class="o">.</span><span class="n">colours</span><span class="p">,</span>
+<a id="__codelineno-0-106" name="__codelineno-0-106"></a>    <span class="p">)</span>
+<a id="__codelineno-0-107" name="__codelineno-0-107"></a>    <span class="k">return</span> <span class="bp">self</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
