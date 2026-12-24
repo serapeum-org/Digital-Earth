@@ -2565,7 +2565,7 @@ class VectorMixin(_MixinBase):
             replace(each, value=own.get(str(each.value), each.value))
             for each in style.classes
         ]
-        return replace(style, classes=tuple(classes))
+        return LayerStyle(shape, tuple(classes), column=style.column, **look)
 
     def save_style(
         self, path: str | os.PathLike[str], layer_id: str | None = None
