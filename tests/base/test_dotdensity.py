@@ -3,7 +3,7 @@
 import geopandas as gpd
 import numpy as np
 import pytest
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, MultiPolygon, Polygon, box
 
 from digitalearth.base.dotdensity import dots_for, round_step
 
@@ -104,3 +104,15 @@ def test_a_sliver_does_not_take_for_ever():
     dots, _ = dots_for(areas, ["n"], per_dot=1)
     assert len(dots) == 8
     assert int(dots.within(areas.geometry[1]).sum()) == 5
+
+
+def test_a_state_of_far_islands_gets_its_dots_on_all_of_them():
+    """The box around them is nearly empty, and neither is a sliver."""
+    islands = MultiPolygon([box(-179, 0, -178.9, 0.1), box(179, 0, 179.1, 0.3)])
+    state = gpd.GeoDataFrame({"n": [400]}, geometry=[islands], crs=4326)
+    dots, _ = dots_for(state, ["n"], per_dot=1)
+    west = int(dots.within(islands.geoms[0]).sum())
+    assert dots.geometry.nunique() == 400
+    # The eastern one is three times as large.
+    assert 70 < west < 130
+    assert int(dots.within(islands.geoms[1]).sum()) == 400 - west

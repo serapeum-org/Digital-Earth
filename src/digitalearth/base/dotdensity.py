@@ -93,6 +93,20 @@ def _placed(areas: Any, dots: np.ndarray, rng: np.random.Generator) -> list[Any]
     Returns:
         The points.
     """
+    # An area of several pieces, such as a state of islands, is divided over them first: the box around them all may be
+    # nearly empty, and none of them a sliver.
+    pieces: list[Any] = []
+    counts: list[int] = []
+    for area, count in zip(areas, dots):
+        held = list(getattr(area, "geoms", [area]))
+        sizes = np.array([each.area for each in held])
+        whole = sizes.sum()
+        shares = sizes / whole if whole > 0 else np.full(len(held), 1 / len(held))
+        pieces.extend(held)
+        counts.extend(rng.multinomial(count, shares))
+    dots = np.array(counts)
+    areas = type(areas)(pieces, crs=areas.crs)[dots > 0]
+    dots = dots[dots > 0]
     boxes = areas.envelope.area.to_numpy()
     share = np.divide(
         areas.area.to_numpy(), boxes, out=np.zeros(len(boxes)), where=boxes > 0
