@@ -2107,6 +2107,7 @@ class Scene(WatermarkMixin):
         *,
         label: str | None = None,
         visible: bool = True,
+        histogram: bool = False,
         **kwargs: Any,
     ) -> Self:
         """Show the continuous colour key of a layer.
@@ -2133,6 +2134,12 @@ class Scene(WatermarkMixin):
                 not have to branch — and takes an already-drawn bar off again. The layer is resolved and
                 checked **before** the flag is read, so one spelling of a call is not valid only half the
                 time.
+            histogram: ``True`` draws the layer's value distribution as a histogram beside the bar
+                (cleopatra's ``histogram_colorbar``), sharing the bar's value axis and taking its colours
+                from the same colormap. Like the other styling keywords below it is *this* call's choice and
+                is **not** part of the record, so a bar redrawn from the description comes back as a plain
+                bar — the web tier draws one key and no histogram, so a figure ported there would otherwise
+                carry an option that tier cannot honour.
             **kwargs: Forwarded to ``cleopatra.styling.styles.colorbar_legend`` and on to
                 ``Figure.colorbar`` (``orientation``, ``shrink``, ``ticks``, ``extend``, …). Styling for
                 *this* call: it is not part of the record, so a bar redrawn from the description — after a
@@ -2224,6 +2231,7 @@ class Scene(WatermarkMixin):
             title=self._title_for(layer.id, label),
             visible=visible,
             labels=None,
+            histogram=histogram,
             **kwargs,
         )
         return self
