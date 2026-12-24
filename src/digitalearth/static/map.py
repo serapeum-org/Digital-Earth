@@ -189,6 +189,7 @@ class Map(
         Raises:
             KeyError: when a layer names a kind this tier does not draw, or a recipe it does not know —
                 `"the static tier does not draw 'terrain' layers; it draws [...]"`.
+            ValueError: when a choropleth does not say which column colours it, or its data has no such column.
             OffLimbError: when a layer's data cannot be placed and the map is ``strict``.
 
         Warns:
@@ -363,6 +364,8 @@ class Map(
         Raises:
             KeyError: from :meth:`draw_figure`, when a layer names a kind this tier does not draw or a
                 recipe it does not know. The map has been constructed by then, so its figure is left open.
+            ValueError: from :meth:`draw_figure`, when a choropleth does not say which column colours it, or its data
+                has no such column.
             OffLimbError: from :meth:`draw_figure`, when a layer's data cannot be placed and `strict=True`
                 was passed through `**scene_kwargs`.
 
