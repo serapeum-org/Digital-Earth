@@ -74,8 +74,10 @@ class TestForeignLabels:
         source.labels(POINTS, "fid")
         foreign = _with_props(source, {"via": "labels"})
         source.close()
+        # from_figure replays (draws) eagerly, so it is the one call that raises — keep it alone in the block
+        # (SonarCloud S5778: a pytest.raises body should have a single possibly-throwing call).
         with pytest.raises(ValueError, match="no column to read label text"):
-            Map.from_figure(foreign).render()
+            Map.from_figure(foreign)
 
 
 class TestForeignText:

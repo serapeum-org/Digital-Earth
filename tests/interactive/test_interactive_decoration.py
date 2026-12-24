@@ -411,8 +411,10 @@ class TestTextTravelsWithLonLatCrs:
         m = InteractiveMap(crs=3857)
         m.text(5.0, 52.0, "Utrecht")
         props = list(m.figure_spec.layers)[-1].symbology.props
-        assert props["lon"] == 5.0 and props["lat"] == 52.0, props
-        assert "x" not in props and "y" not in props, props
+        assert props["lon"] == 5.0, props
+        assert props["lat"] == 52.0, props
+        assert "x" not in props, props
+        assert "y" not in props, props
 
     def test_text_reprojects_from_its_recorded_crs_when_redrawn(self):
         """A text recorded at lon/lat 5,52 is reprojected to the target map's display CRS on redraw.
