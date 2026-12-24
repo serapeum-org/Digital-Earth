@@ -223,6 +223,7 @@
         "basemap",
         "borders",
         "choropleth",
+        "cities",
         "coastlines",
         "contours",
         "custom:matplotlib",
@@ -242,10 +243,12 @@
         "raster",
         "rgb",
         "rivers",
+        "states",
         "streamlines",
         "text",
         "tissot",
         "unstructured",
+        "urban_areas",
         "vectors"
       ],
       "schemes": [

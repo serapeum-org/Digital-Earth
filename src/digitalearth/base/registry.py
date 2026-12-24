@@ -1448,6 +1448,18 @@ _BUILT_IN_KINDS = (
         "overlay",
     ),
     (
+        "urban_areas",
+        "none",
+        "Natural Earth urban-area polygons — urban_areas",
+        "overlay",
+    ),
+    (
+        "cities",
+        "none",
+        "Natural Earth populated places as point markers — cities",
+        "overlay",
+    ),
+    (
         "reference",
         "none",
         "a horizontal/vertical reference line or shaded band at a display-coordinate constant — reference",

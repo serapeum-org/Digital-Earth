@@ -49,6 +49,7 @@ only what their extra adds:
 | `boreholes` | — | — | — | ✓ |
 | `buildings` | — | ✓ | — | ✓ |
 | `choropleth` | ✓ | ✓ | ✓ | ✓ |
+| `cities` | ✓ | — | — | — |
 | `clusters` | — | ✓ | — | — |
 | `coastlines` | ✓ | — | ✓ | ✓ |
 | `columns` | — | — | — | ✓ |
@@ -102,7 +103,7 @@ only what their extra adds:
 | `rivers` | ✓ | — | ✓ | — |
 | `segments` | — | — | ✓ | — |
 | `slices` | — | — | — | ✓ |
-| `states` | — | — | ✓ | — |
+| `states` | ✓ | — | ✓ | — |
 | `streamlines` | ✓ | — | ✓ | ✓ |
 | `tensors` | — | — | — | ✓ |
 | `terrain` | — | ✓ | — | ✓ |
@@ -111,6 +112,7 @@ only what their extra adds:
 | `trajectories` | — | — | — | ✓ |
 | `trips` | — | — | — | ✓ |
 | `unstructured` | ✓ | — | ✓ | — |
+| `urban_areas` | ✓ | — | — | — |
 | `vector_slices` | — | — | — | ✓ |
 | `vector_tiles` | — | ✓ | — | — |
 | `vectors` | ✓ | — | ✓ | ✓ |
