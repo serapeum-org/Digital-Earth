@@ -165,15 +165,15 @@ def missing_value(data: Any, band: int) -> float | None:
     sentinels = getattr(data, "no_data_value", None)
     if not sentinels or band - 1 >= len(sentinels):
         return None
-    sentinel = sentinels[band - 1]
-    if sentinel is None:
+    missing = sentinels[band - 1]
+    if missing is None:
         return None
     scales = getattr(getattr(data, "bands", None), "scale", None) or [1.0]
     offsets = getattr(getattr(data, "bands", None), "offset", None) or [0.0]
     index = band - 1 if band - 1 < len(scales) else 0
     scale = scales[index] if scales[index] is not None else 1.0
     offset = (offsets[index] if index < len(offsets) else 0.0) or 0.0
-    return float(sentinel) * float(scale) + float(offset)
+    return float(missing) * float(scale) + float(offset)
 
 
 def read_masked_band(dataset: Any, band: int = DEFAULT_BAND) -> np.ndarray:

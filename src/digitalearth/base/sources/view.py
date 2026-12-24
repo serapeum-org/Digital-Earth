@@ -763,9 +763,9 @@ class SourceView(Source):
             -3.4e38 on `acc4000.tif` — which flattens every real value onto one end of the ramp.
         """
         values = np.asarray(array, dtype="float64")
-        sentinel = missing_value(data, band)
-        if sentinel is not None:
-            values = np.where(values == sentinel, np.nan, values)
+        missing = missing_value(data, band)
+        if missing is not None:
+            values = np.where(values == missing, np.nan, values)
         return values
 
     @classmethod

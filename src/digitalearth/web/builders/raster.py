@@ -1091,9 +1091,9 @@ def _tile_stack(
     channels = []
     for band in bands:
         channel = values[band - 1]
-        sentinel = missing_value(dataset, band)
-        if sentinel is not None and np.isfinite(sentinel):
-            channel = np.where(channel == float(sentinel), np.nan, channel)
+        missing = missing_value(dataset, band)
+        if missing is not None and np.isfinite(missing):
+            channel = np.where(channel == float(missing), np.nan, channel)
         channels.append(channel)
     return np.stack(channels, axis=-1)
 

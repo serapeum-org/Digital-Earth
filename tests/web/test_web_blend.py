@@ -41,7 +41,8 @@ def test_what_a_layer_draws_beside_itself_is_mixed_too():
     lines = gpd.GeoDataFrame(geometry=[LineString([(4, 52), (5, 53)])], crs=4326)
     m = WebMap().lines(lines, arrows=True, name="flow").blend("flow", "add")
     ((ids, _),) = _blends(m)
-    assert ids[0] == "flow" and len(ids) == 2
+    assert len(ids) == 2
+    assert ids[0] == "flow"
 
 
 def test_normal_lays_the_layer_over_the_others_again(parks):

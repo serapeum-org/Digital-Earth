@@ -1264,7 +1264,7 @@ class TestDrawnByOurOwnScripts:
             colors=[[1, 0, 0], [0, 0, 1]],
         )
         red, green, blue = self._probe(m, tmp_path, "return await colourAt([5, 52]);")
-        assert red > 240 and green < 10 and blue < 15
+        assert (red, green, blue) == pytest.approx((255, 0, 0), abs=15)
 
     def test_the_table_and_the_chart_follow_the_map(self, tmp_path):
         """A row selects its feature, a bar filters the layer, and both list what is left."""

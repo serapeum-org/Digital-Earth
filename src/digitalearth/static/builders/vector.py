@@ -981,6 +981,32 @@ _STYLE_ARTISTS = {
 _STYLED_KINDS = frozenset({"points", "lines", "polygons", "choropleth"})
 
 
+def _artist_look(artist: Any, shape: str) -> dict[str, Any]:
+    """Return what every feature of a drawn collection shares, in the terms of a style file.
+
+    Args:
+        artist: The matplotlib collection.
+        shape: What a style file calls its features.
+
+    Returns:
+        The opacity, the outline, the width and, for markers, the size. The figure measures in points and a style file
+        in pixels.
+    """
+    edges, widths = artist.get_edgecolor(), artist.get_linewidths()
+    alpha = artist.get_alpha()
+    # A marker's edge is its own colour unless the caller gave it one.
+    own = shape == "point" and np.array_equal(edges[:1], artist.get_facecolor()[:1])
+    lined = shape != "line" and len(edges) > 0 and not own
+    look: dict[str, Any] = {
+        "opacity": 1.0 if alpha is None else float(alpha),
+        "outline_color": to_hex(edges[0]) if lined else None,
+        "width": float(widths[0]) * _POINT if len(widths) else 1.0,
+    }
+    if shape == "point":
+        look["size"] = float(np.sqrt(artist.get_sizes()[0])) * _POINT
+    return look
+
+
 def _labelled_features(features: Any, crs: Any) -> Any:
     """Return the features with a CRS to reproject from, settling ``labels(crs=)`` against their own.
 
@@ -2502,26 +2528,13 @@ class VectorMixin(_MixinBase):
                 f"layer {chosen!r} ({layer.kind}) is not drawn as points, lines or polygons, which is what a style "
                 "file describes"
             )
-        edges, faces = artist.get_edgecolor(), artist.get_facecolor()
-        widths = artist.get_linewidths()
-        alpha = artist.get_alpha()
-        # A marker's edge is its own colour unless the caller gave it one.
-        lined = shape == "polygon" or not np.array_equal(edges[:1], faces[:1])
-        lined = lined and shape != "line" and len(edges) > 0
-        look: dict[str, Any] = {
-            "opacity": 1.0 if alpha is None else float(alpha),
-            "outline_color": to_hex(edges[0]) if lined else None,
-            # The figure measures in points, and a style file in pixels.
-            "width": float(widths[0]) * _POINT if len(widths) else 1.0,
-            "name": layer.label or chosen,
-        }
-        if shape == "point":
-            look["size"] = float(np.sqrt(artist.get_sizes()[0])) * _POINT
+        look = {**_artist_look(artist, shape), "name": layer.label or chosen}
         encoding = layer.symbology.encoding("color")
         if encoding is None or encoding.field is None or encoding.scale is None:
-            drawn = edges if shape == "line" or not len(faces) else faces
+            edges, faces = artist.get_edgecolor(), artist.get_facecolor()
             if shape == "polygon" and not len(faces):
                 look["opacity"] = 0.0
+            drawn = edges if shape == "line" or not len(faces) else faces
             one = StyleClass(to_hex(drawn[0]) if len(drawn) else "#808080")
             return LayerStyle(shape, (one,), **look)
         key = _legend_spec(encoding.scale, artist, None)

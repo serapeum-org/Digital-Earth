@@ -388,6 +388,81 @@ class _Tags(HTMLParser):
 # ---------------------------------------------------------------------------------------------------------------- SLD
 
 
+def _sld_test(column: str, name: str, value: Any) -> str:
+    """Write one comparison of a filter.
+
+    Args:
+        column: The column.
+        name: What is asked of it, such as `LessThan`.
+        value: The value it is compared with.
+    """
+    return (
+        f"<ogc:PropertyIs{name}><ogc:PropertyName>{escape(column)}</ogc:PropertyName>"
+        f"<ogc:Literal>{escape(_as_text(value))}</ogc:Literal></ogc:PropertyIs{name}>"
+    )
+
+
+def _sld_filter(column: str, each: StyleClass, last: bool) -> str:
+    """Write which features a class is for.
+
+    Args:
+        column: The column.
+        each: The class.
+        last: Whether it is the last, whose range takes in its upper end.
+    """
+    if each.low is None:
+        chosen = _sld_test(column, "EqualTo", each.value)
+    else:
+        upper = "LessThanOrEqualTo" if last else "LessThan"
+        ends = (("GreaterThanOrEqualTo", each.low), (upper, each.high))
+        tests = [
+            _sld_test(column, name, end)
+            for name, end in ends
+            if end is not None and math.isfinite(end)
+        ]
+        chosen = "".join(tests)
+        if len(tests) > 1:
+            chosen = f"<ogc:And>{chosen}</ogc:And>"
+    return f'<ogc:Filter xmlns:ogc="http://www.opengis.net/ogc">{chosen}</ogc:Filter>'
+
+
+def _sld_paint(kind: str, **values: Any) -> str:
+    """Write a fill or a stroke.
+
+    Args:
+        kind: `Fill` or `Stroke`.
+        **values: Its settings, with `_` where SLD has `-`.
+    """
+    held = "".join(
+        f'<se:SvgParameter name="{name.replace("_", "-")}">{value}</se:SvgParameter>'
+        for name, value in values.items()
+    )
+    return f"<se:{kind}>{held}</se:{kind}>"
+
+
+def _sld_symbol(style: LayerStyle, color: str) -> str:
+    """Write what a class is drawn with.
+
+    Args:
+        style: The style it is of.
+        color: Its colour.
+    """
+    clear, width = f"{style.opacity:g}", f"{style.width:g}"
+    if style.shape == "line":
+        stroke = _sld_paint(
+            "Stroke", stroke=color, stroke_width=width, stroke_opacity=clear
+        )
+        return f"<se:LineSymbolizer>{stroke}</se:LineSymbolizer>"
+    paint = _sld_paint("Fill", fill=color, fill_opacity=clear)
+    if style.outline_color:
+        paint += _sld_paint("Stroke", stroke=style.outline_color, stroke_width=width)
+    if style.shape == "polygon":
+        return f"<se:PolygonSymbolizer>{paint}</se:PolygonSymbolizer>"
+    mark = f"<se:Mark><se:WellKnownName>circle</se:WellKnownName>{paint}</se:Mark>"
+    size = f"<se:Size>{style.size:g}</se:Size>"
+    return f"<se:PointSymbolizer><se:Graphic>{mark}{size}</se:Graphic></se:PointSymbolizer>"
+
+
 def _sld_rule(style: LayerStyle, each: StyleClass, last: bool) -> str:
     """Write one class as an SLD rule.
 
@@ -396,68 +471,16 @@ def _sld_rule(style: LayerStyle, each: StyleClass, last: bool) -> str:
         each: The class.
         last: Whether it is the last, whose range takes in its upper end.
     """
-    column = escape(style.column or "")
-
-    def test(name: str, value: Any) -> str:
-        """Write one comparison."""
-        return (
-            f"<ogc:PropertyIs{name}><ogc:PropertyName>{column}</ogc:PropertyName>"
-            f"<ogc:Literal>{escape(_as_text(value))}</ogc:Literal></ogc:PropertyIs{name}>"
-        )
-
-    chosen = ""
-    if style.column is not None:
-        if style.is_categorical:
-            chosen = test("EqualTo", each.value)
-        else:
-            upper = "LessThanOrEqualTo" if last else "LessThan"
-            ends = (("GreaterThanOrEqualTo", each.low), (upper, each.high))
-            tests = [test(name, end) for name, end in ends if math.isfinite(end or 0)]
-            chosen = "".join(tests)
-            if len(tests) > 1:
-                chosen = f"<ogc:And>{chosen}</ogc:And>"
-        chosen = (
-            f'<ogc:Filter xmlns:ogc="http://www.opengis.net/ogc">{chosen}</ogc:Filter>'
-        )
     title = escape(_label_of(style, each))
-
-    def parameters(kind: str, **values: Any) -> str:
-        """Write a fill or a stroke."""
-        held = "".join(
-            f'<se:SvgParameter name="{name.replace("_", "-")}">{value}</se:SvgParameter>'
-            for name, value in values.items()
-        )
-        return f"<se:{kind}>{held}</se:{kind}>"
-
-    clear = f"{style.opacity:g}"
-    fill = parameters("Fill", fill=each.color, fill_opacity=clear)
-    outline = (
-        parameters(
-            "Stroke", stroke=style.outline_color, stroke_width=f"{style.width:g}"
-        )
-        if style.outline_color
-        else ""
-    )
-    if style.shape == "polygon":
-        drawn = f"<se:PolygonSymbolizer>{fill}{outline}</se:PolygonSymbolizer>"
-    elif style.shape == "line":
-        stroke = parameters(
-            "Stroke",
-            stroke=each.color,
-            stroke_width=f"{style.width:g}",
-            stroke_opacity=clear,
-        )
-        drawn = f"<se:LineSymbolizer>{stroke}</se:LineSymbolizer>"
-    else:
-        mark = f"<se:Mark><se:WellKnownName>circle</se:WellKnownName>{fill}{outline}</se:Mark>"
-        size = f"<se:Size>{style.size:g}</se:Size>"
-        drawn = f"<se:PointSymbolizer><se:Graphic>{mark}{size}</se:Graphic></se:PointSymbolizer>"
-    return (
-        f"        <se:Rule>\n          <se:Name>{title}</se:Name>\n"
-        f"          <se:Description><se:Title>{title}</se:Title></se:Description>\n"
-        + (f"          {chosen}\n" if chosen else "")
-        + f"          {drawn}\n        </se:Rule>"
-    )
+    lines = [
+        f"<se:Name>{title}</se:Name>",
+        f"<se:Description><se:Title>{title}</se:Title></se:Description>",
+    ]
+    if style.column is not None:
+        lines.append(_sld_filter(style.column, each, last))
+    lines.append(_sld_symbol(style, each.color))
+    held = "".join(f"          {line}\n" for line in lines)
+    return f"        <se:Rule>\n{held}        </se:Rule>"
 
 
 def _write_sld(style: LayerStyle) -> str:
@@ -493,6 +516,32 @@ def _write_sld(style: LayerStyle) -> str:
 """
 
 
+def _sld_asked(test: _Tag) -> tuple[str, dict[str, Any]] | None:
+    """Read one comparison of a filter.
+
+    Args:
+        test: The comparison.
+
+    Returns:
+        The column, and the `value`, or the `low` or `high` end, it is compared with; `None` for any other question.
+    """
+    named = test.first("propertyname")
+    literals = [each.words() for each in test.all("literal")]
+    if named is None or not literals:
+        return None
+    first, last = literals[0], literals[-1]
+    readers: dict[str, Callable[[], dict[str, Any]]] = {
+        "propertyisequalto": lambda: {"value": first},
+        "propertyisgreaterthan": lambda: {"low": _number(first)},
+        "propertyisgreaterthanorequalto": lambda: {"low": _number(first)},
+        "propertyislessthan": lambda: {"high": _number(first)},
+        "propertyislessthanorequalto": lambda: {"high": _number(first)},
+        "propertyisbetween": lambda: {"low": _number(first), "high": _number(last)},
+    }
+    read = readers.get(test.name)
+    return None if read is None else (named.words(), read())
+
+
 def _sld_class(rule: _Tag, color: str) -> tuple[str | None, StyleClass]:
     """Read what one SLD rule is about.
 
@@ -511,36 +560,62 @@ def _sld_class(rule: _Tag, color: str) -> tuple[str | None, StyleClass]:
     asked = rule.first("filter")
     if asked is None:
         return None, StyleClass(color, label)
-    refusal = ValueError(
-        f"the rule {label!r} is not one value or one range of one column"
-    )
-    if asked.first("or", "not", "function", "propertyislike", "propertyisnull"):
-        raise refusal
-    held: dict[str, Any] = {}
-    columns = set()
-    both = asked.first("and")
-    for test in (asked if both is None else both).children:
-        named = test.first("propertyname")
-        literals = [each.words() for each in test.all("literal")]
-        if named is None or not literals:
-            raise refusal
-        columns.add(named.words())
-        if test.name == "propertyisequalto":
-            held["value"] = literals[0]
-        elif test.name.startswith("propertyisgreaterthan"):
-            held["low"] = _number(literals[0])
-        elif test.name.startswith("propertyislessthan"):
-            held["high"] = _number(literals[0])
-        elif test.name == "propertyisbetween" and len(literals) == 2:
-            held["low"], held["high"] = map(_number, literals)
-        else:
-            raise refusal
-    ends = held.keys() & {"low", "high"}
-    if len(columns) != 1 or (ends if "value" in held else not ends):
-        raise refusal
-    if ends:
+    worked = asked.first("or", "not", "function")
+    tests = [_sld_asked(each) for each in (asked.first("and") or asked).children]
+    columns = {each[0] for each in tests if each}
+    held = {name: end for each in tests if each for name, end in each[1].items()}
+    one = held.keys() == {"value"} or (held and held.keys() <= {"low", "high"})
+    if worked or None in tests or len(columns) != 1 or not one:
+        raise ValueError(
+            f"the rule {label!r} is not one value or one range of one column"
+        )
+    if "value" not in held:
         held = {"low": -math.inf, "high": math.inf, **held}
     return columns.pop(), StyleClass(color, label, **held)
+
+
+def _sld_settings(symbol: _Tag, name: str) -> dict[str, str]:
+    """Return the settings of a rule's symbol, in the spelling of both versions of SLD.
+
+    Args:
+        symbol: The symbol.
+        name: The file's name, for the message.
+
+    Raises:
+        ValueError: when one is worked out by a function.
+    """
+    held = list(symbol.all("svgparameter", "cssparameter"))
+    if any(each.first("function") for each in held):
+        raise ValueError(f"{name} works out a colour or a size with a function")
+    return {each.options.get("name", ""): each.words() for each in held}
+
+
+def _sld_look(
+    shape: str, symbol: _Tag, paint: dict[str, str], called: _Tag | None
+) -> LayerStyle:
+    """Read what the classes of a file share, from the first of them.
+
+    Args:
+        shape: What the features are.
+        symbol: The first rule's symbol.
+        paint: Its settings.
+        called: The element with the layer's name.
+
+    Returns:
+        A style, whose class is still to be put in.
+    """
+    line = shape == "line"
+    outline = None if line else paint.get("stroke")
+    size = symbol.first("size")
+    return LayerStyle(
+        shape,
+        (StyleClass(_NO_COLOR),),
+        opacity=float(paint.get("stroke-opacity" if line else "fill-opacity", 1)),
+        outline_color=None if outline is None else hex_color(outline),
+        width=float(paint.get("stroke-width", 1)),
+        size=float(size.words()) if size else 8.0,
+        name=called.words() if called else "layer",
+    )
 
 
 def _read_sld(root: _Tag, name: str) -> LayerStyle:
@@ -558,40 +633,23 @@ def _read_sld(root: _Tag, name: str) -> LayerStyle:
     """
     kinds = {f"{shape}symbolizer": shape for shape in _SHAPES}
     drawn = [(rule, rule.first(*kinds)) for rule in root.all("rule")]
+    rules = [(rule, symbol) for rule, symbol in drawn if symbol is not None]
     # A rule without a filter beside rules that have one draws something over all of them, such as their outlines.
-    ruled = any(rule.first("filter") for rule, symbol in drawn if symbol)
+    chosen = [each for each in rules if each[0].first("filter")] or rules
+    if not chosen:
+        raise ValueError(f"{name} holds no style for points, lines or polygons")
     columns, classes = set(), []
-    style: LayerStyle | None = None
-    for rule, symbol in drawn:
-        if symbol is None or (ruled and rule.first("filter") is None):
-            continue
-        paint = {}
-        for each in symbol.all("svgparameter", "cssparameter"):
-            if each.first("function"):
-                raise ValueError(f"{name} works out a colour or a size with a function")
-            paint[each.options.get("name", "")] = each.words()
-        shape = kinds[symbol.name]
-        color = paint.get("stroke" if shape == "line" else "fill")
+    for rule, symbol in chosen:
+        paint = _sld_settings(symbol, name)
+        color = paint.get("stroke" if kinds[symbol.name] == "line" else "fill")
         column, one = _sld_class(rule, hex_color(color or _NO_COLOR))
         columns.add(column)
         classes.append(one)
-        if style is None:
-            clear = "stroke-opacity" if shape == "line" else "fill-opacity"
-            size = symbol.first("size")
-            called = root.first("name")
-            outline = paint.get("stroke") if shape != "line" else None
-            style = LayerStyle(
-                shape,
-                (one,),
-                opacity=float(paint.get(clear, 1)),
-                outline_color=None if outline is None else hex_color(outline),
-                width=float(paint.get("stroke-width", 1)),
-                size=float(size.words()) if size else 8.0,
-                name=called.words() if called else "layer",
-            )
-    if style is None:
-        raise ValueError(f"{name} holds no style for points, lines or polygons")
-    return _joined(style, columns, classes, name)
+    first = chosen[0][1]
+    look = _sld_look(
+        kinds[first.name], first, _sld_settings(first, name), root.first("name")
+    )
+    return _joined(look, columns, classes, name)
 
 
 def _joined(
@@ -618,7 +676,10 @@ def _joined(
         classes = classes[:1]
     elif False in ranges:
         classes = sorted(classes, key=lambda each: (each.low, each.high))
-    return replace(style, classes=tuple(classes), column=next(iter(columns)))
+    joined: LayerStyle = replace(
+        style, classes=tuple(classes), column=next(iter(columns))
+    )
+    return joined
 
 
 def hex_color(color: str) -> str:
@@ -780,17 +841,79 @@ def _qml_length(paint: dict[str, str], name: str, default: float) -> float:
     return round(float(paint[name]) * _PIXELS.get(unit, _PIXELS["mm"]), 3)
 
 
-def _qml_value(category: _Tag) -> Any:
+def _qml_value(category: dict[str, str]) -> Any:
     """Return the value a category stands for, as the kind of value the file says it is.
 
     Args:
-        category: The category.
+        category: The category's settings.
     """
-    text = category.options.get("value", "")
-    kind = category.options.get("type", "string").lower()
+    text = category.get("value", "")
+    kind = category.get("type", "string").lower()
     if kind in {"long", "integer", "int", "longlong", "ulonglong"}:
         return int(text)
     return float(text) if kind == "double" else text
+
+
+#: The ways of drawing features a style here has a place for.
+_QML_KINDS = ("singleSymbol", "categorizedSymbol", "graduatedSymbol")
+
+
+def _qml_classes(renderer: _Tag, colors: dict[str, str]) -> list[StyleClass]:
+    """Read the classes of a file.
+
+    Args:
+        renderer: How the file draws its features.
+        colors: The colour of each symbol, by its name.
+    """
+    kind = renderer.options["type"]
+    if kind == "singleSymbol":
+        return [StyleClass(next(iter(colors.values())))]
+    # The category with no value stands for all the others, which a style here has no class for.
+    listed = [
+        each.options
+        for each in renderer.all("category" if kind == _QML_KINDS[1] else "range")
+        if each.options.get("value") != ""
+    ]
+    return [
+        StyleClass(
+            colors.get(held.get("symbol", ""), _NO_COLOR),
+            held.get("label", ""),
+            **(
+                {"value": _qml_value(held)}
+                if kind == _QML_KINDS[1]
+                else {"low": float(held["lower"]), "high": float(held["upper"])}
+            ),
+        )
+        for held in listed
+    ]
+
+
+def _qml_look(shape: str, symbol: _Tag, name: str) -> LayerStyle:
+    """Read what the classes of a file share, from the first of its symbols.
+
+    Args:
+        shape: What the features are.
+        symbol: The symbol.
+        name: What to call the style.
+
+    Returns:
+        A style, whose class is still to be put in.
+    """
+    paint = _qml_paint(symbol)
+    line = shape == "line"
+    lined = not line and paint.get("outline_style", "solid") != "no"
+    outline = paint.get("outline_color") if lined else None
+    channels = paint.get("line_color" if line else "color", "").split(",")
+    clear = _number(channels[3]) / 255 if len(channels) > 3 else 1.0
+    return LayerStyle(
+        shape,
+        (StyleClass(_NO_COLOR),),
+        opacity=round(float(symbol.options.get("alpha", 1)) * clear, 2),
+        outline_color=None if outline is None else hex_color(outline),
+        width=_qml_length(paint, "line_width" if line else "outline_width", 1.0),
+        size=_qml_length(paint, "size", 8.0),
+        name=name,
+    )
 
 
 def _read_qml(root: _Tag, name: str) -> LayerStyle:
@@ -808,81 +931,29 @@ def _read_qml(root: _Tag, name: str) -> LayerStyle:
     """
     renderer = root.first("renderer-v2")
     kind = "" if renderer is None else renderer.options.get("type", "")
-    if renderer is None or kind not in {
-        "singleSymbol",
-        "categorizedSymbol",
-        "graduatedSymbol",
-    }:
+    if renderer is None or kind not in _QML_KINDS:
         raise ValueError(
             f"{name} draws its features in a way that is not one symbol, categories or ranges"
             + (f": {kind}" if kind else "")
         )
     held = renderer.first("symbols") or _Tag("")
-    symbols = {
-        each.options.get("name", ""): each
-        for each in held.children
-        if each.name == "symbol"
-    }
+    symbols = [each for each in held.children if each.name == "symbol"]
     shapes = {each: shape for shape, (each, *_) in _QML_SYMBOLS.items()}
-    first = next(iter(symbols.values()), None)
-    if first is None or first.options.get("type") not in shapes:
+    if not symbols or symbols[0].options.get("type") not in shapes:
         raise ValueError(f"{name} holds no symbol for points, lines or polygons")
-    shape = shapes[first.options["type"]]
+    shape = shapes[symbols[0].options["type"]]
     main = "line_color" if shape == "line" else "color"
-
-    def color_of(symbol: str) -> str:
-        """Return the colour of one of the symbols."""
-        tag = symbols.get(symbol)
-        return hex_color((_qml_paint(tag) if tag else {}).get(main, _NO_COLOR))
-
-    # An expression is written the same way as a column, which has quotes around it or not.
-    column = renderer.options.get("attr", "")
-    quoted = re.fullmatch(r'"([^"]+)"', column)
-    column = quoted[1] if quoted else column
-    if kind == "categorizedSymbol":
-        # The one with no value stands for all the others, which a style here has no class for.
-        classes = [
-            StyleClass(
-                color_of(each.options.get("symbol", "")),
-                each.options.get("label", ""),
-                value=_qml_value(each),
-            )
-            for each in renderer.all("category")
-            if each.options.get("value", "") != ""
-        ]
-    elif kind == "graduatedSymbol":
-        classes = [
-            StyleClass(
-                color_of(each.options.get("symbol", "")),
-                each.options.get("label", ""),
-                low=float(each.options["lower"]),
-                high=float(each.options["upper"]),
-            )
-            for each in renderer.all("range")
-        ]
-    else:
-        classes = [StyleClass(color_of(first.options.get("name", "")))]
+    colors = {
+        each.options.get("name", ""): hex_color(_qml_paint(each).get(main, _NO_COLOR))
+        for each in symbols
+    }
+    classes = _qml_classes(renderer, colors)
     if not classes:
         raise ValueError(f"{name} names no class with a colour")
-    paint = _qml_paint(first)
-    lined = shape != "line" and paint.get("outline_style", "solid") != "no"
-    channels = paint.get(main, "").split(",")
-    clear = _number(channels[3]) / 255 if len(channels) > 3 else 1.0
-    width = "line_width" if shape == "line" else "outline_width"
-    style = LayerStyle(
-        shape,
-        tuple(classes[:1]),
-        opacity=round(float(first.options.get("alpha", 1)) * clear, 2),
-        outline_color=(
-            hex_color(paint["outline_color"])
-            if lined and "outline_color" in paint
-            else None
-        ),
-        width=_qml_length(paint, width, 1.0),
-        size=_qml_length(paint, "size", 8.0),
-        name=Path(name).stem,
-    )
-    return _joined(style, {column if kind != "singleSymbol" else None}, classes, name)
+    # A column is written as an expression, with quotes around it or without.
+    column = re.sub(r'^"([^"]+)"$', r"\1", renderer.options.get("attr", ""))
+    look = _qml_look(shape, symbols[0], Path(name).stem)
+    return _joined(look, {None if kind == _QML_KINDS[0] else column}, classes, name)
 
 
 # ------------------------------------------------------------------------------------------------------------ formats

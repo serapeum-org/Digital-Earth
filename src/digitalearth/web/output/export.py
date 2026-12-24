@@ -24,7 +24,7 @@ import os
 import pathlib
 import re
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Self
 
 from loguru import logger
@@ -304,6 +304,29 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
 
 #: What a style file calls the features of each kind of MapLibre layer.
 _STYLE_SHAPES = {"circle": "point", "line": "line", "fill": "polygon"}
+
+
+def _constant_paint(
+    layer_id: str, paint: Mapping[str, Any], name: str, default: Any
+) -> Any:
+    """Return a paint value, or the default where it changes from feature to feature.
+
+    Args:
+        layer_id: The layer, for the warning.
+        paint: The layer's paint, in MapLibre's spelling.
+        name: The property.
+        default: What a style file gets when it cannot say what the layer has.
+    """
+    value = paint.get(name, default)
+    if isinstance(value, (str, int, float)):
+        return value
+    logger.warning(
+        "layer {!r}: {} follows a column, which a style file cannot say; {} is written",
+        layer_id,
+        name,
+        default,
+    )
+    return default
 
 
 class ExportMixin(_MixinBase):
@@ -631,34 +654,25 @@ class ExportMixin(_MixinBase):
         paint = dict(props.get("paint") or {})
         kind = {"point": "circle", "polygon": "fill"}.get(shape, "line")
 
-        def constant(name: str, default: Any) -> Any:
-            """Return a paint value, or the default where it changes from feature to feature."""
-            value = paint.get(name, default)
-            if isinstance(value, (str, int, float)):
-                return value
-            logger.warning(
-                "layer {!r}: {} follows a column, which a style file cannot say; {} is written",
-                chosen,
-                name,
-                default,
-            )
-            return default
-
         look: dict[str, Any] = {
-            "opacity": float(constant(f"{kind}-opacity", 1.0)),
+            "opacity": float(_constant_paint(chosen, paint, f"{kind}-opacity", 1.0)),
             "outline_color": None,
             "name": layer.label or chosen,
         }
         if shape == "line":
-            look["width"] = float(constant("line-width", 1.0))
+            look["width"] = float(_constant_paint(chosen, paint, "line-width", 1.0))
         elif shape == "polygon":
             outline = paint.get("fill-outline-color")
             look["outline_color"] = None if outline is None else hex_color(outline)
         else:
-            look["size"] = 2 * float(constant("circle-radius", 5.0))
+            look["size"] = 2 * float(
+                _constant_paint(chosen, paint, "circle-radius", 5.0)
+            )
         encoding = layer.symbology.encoding("color")
         if encoding is None or encoding.field is None or encoding.scale is None:
-            color = hex_color(constant(f"{kind}-color", "#3388ff"))
+            color = hex_color(
+                _constant_paint(chosen, paint, f"{kind}-color", "#3388ff")
+            )
             return LayerStyle(shape, (StyleClass(color),), **look)
         colors = (self._legends.get(chosen) or {}).get("colors") or []
         return LayerStyle.from_scale(
