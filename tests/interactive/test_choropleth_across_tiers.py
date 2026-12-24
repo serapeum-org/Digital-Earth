@@ -104,3 +104,10 @@ def test_a_ramp_that_measured_itself_has_a_key_and_a_style(states, tmp_path):
         assert scale.as_limits() == (0.0, 15.0)
         with pytest.raises(ValueError, match="without steps"):
             copy.save_style(tmp_path / "w.sld")
+
+
+def test_a_ramp_over_text_is_refused_with_a_way_out(states):
+    """The browser colours it by value; the static tier has no numbers to run a ramp through."""
+    figure = InteractiveMap().choropleth(states, "shapeName").figure_spec
+    with pytest.raises(ValueError, match='scheme="categorical"'):
+        to_backend(figure, "static")

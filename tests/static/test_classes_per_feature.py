@@ -105,6 +105,17 @@ class TestClassesPerFeature:
         with pytest.raises(ValueError, match="quantiles"):
             draw(points, **asked)
 
+    def test_turning_the_globe_moves_no_limit(self):
+        """The areas on the far side count too, so a colour means the same from every side."""
+        shapes = [box(-180 + 10 * i, 0, -172 + 10 * i, 8) for i in range(36)]
+        areas = gpd.GeoDataFrame({"size": np.arange(36.0)}, geometry=shapes, crs=4326)
+        for seen_from in (0, 90):
+            with Map(crs=f"+proj=ortho +lat_0=0 +lon_0={seen_from}") as globe:
+                globe.choropleth(
+                    FeatureCollection(areas), column="size", scheme="quantiles", k=5
+                )
+                assert globe.last_breaks == pytest.approx([0, 7, 14, 21, 28, 35])
+
     def test_every_part_has_the_colour_of_its_area(self, scene):
         """The parts are painted with the value of the area they belong to."""
         scene.choropleth(_features(_areas), column="size", scheme="quantiles", k=3)
