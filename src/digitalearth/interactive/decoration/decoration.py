@@ -33,6 +33,7 @@ from digitalearth.base.basemaps import (
     is_keyed_basemap,
 )
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
+from digitalearth.base.spec._serial import crs_to_json
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.base.thinning import thin_labels
 from digitalearth.base.tile_urls import titiler_url, without_credentials, wms_url
@@ -431,9 +432,19 @@ def draw_text(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
 
     gv, _ = _require_holoviz()
     props = held_props(interactive_map, layer)
+    if "lon" in props:
+        # The canonical shape (#878): reproject the caller's lon/lat/crs to this map's display CRS, so a text
+        # carried from another tier lands in the right place. A web-tier text records display lon/lat and no
+        # crs, so a missing crs defaults to EPSG:4326 (lon/lat).
+        (x,), (y,) = interactive_map._to_display_xy(
+            props["lon"], props["lat"], props.get("crs") or 4326
+        )
+    else:
+        # A figure saved before #878 recorded display x/y with no crs; draw it as it was written.
+        x, y = props["x"], props["y"]
     element = gv.Text(
-        props["x"],
-        props["y"],
+        x,
+        y,
         props["s"],
         crs=gv.util.process_crs(interactive_map.crs),
     )
@@ -1813,9 +1824,9 @@ class DecorationMixin(_MixinBase):
             The same map instance, so builder calls chain.
         """
         _require_holoviz()
-        # Reprojected here, because `crs=` is the caller's own argument and this is where it is answered;
-        # the element itself is built by `draw_text` from the display coordinates this records.
-        (x,), (y,) = self._to_display_xy(lon, lat, crs)
+        # Record the caller's own lon/lat/crs rather than pre-reprojected display coordinates, so the layer
+        # carries to another tier whose display CRS differs (#878); `draw_text` reprojects at draw time. crs
+        # is held in the shared spelling so it survives a JSON round trip.
         held: dict = {}
         described_opts = describe_opts(held, opts)
         return self.add_layer(
@@ -1827,8 +1838,9 @@ class DecorationMixin(_MixinBase):
             symbology=Symbology(
                 props={
                     "via": "text",
-                    "x": float(x),
-                    "y": float(y),
+                    "lon": float(lon),
+                    "lat": float(lat),
+                    "crs": crs_to_json(crs, "InteractiveMap.text(crs=)"),
                     "s": s,
                     "opts": described_opts,
                 }

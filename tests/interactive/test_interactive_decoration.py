@@ -401,3 +401,26 @@ class TestANamedLayerSaysWhereItIsDrawn:
             f"{builder}() reads as {stated or 'nothing'}, but the registry draws {kind!r} "
             f"in the {band_of(kind)} band"
         )
+
+
+class TestTextTravelsWithLonLatCrs:
+    """#878 — `text()` records lon/lat/crs so the layer carries to another tier, and reprojects on draw."""
+
+    def test_text_records_lon_lat_crs_not_display_xy(self):
+        """The builder records the caller's lon/lat/crs, not pre-reprojected display x/y."""
+        m = InteractiveMap(crs=3857)
+        m.text(5.0, 52.0, "Utrecht")
+        props = list(m.figure_spec.layers)[-1].symbology.props
+        assert props["lon"] == 5.0 and props["lat"] == 52.0, props
+        assert "x" not in props and "y" not in props, props
+
+    def test_text_reprojects_from_its_recorded_crs_when_redrawn(self):
+        """A text at (5, 52) built on a Web-Mercator map is at (5, 52) when redrawn on a lon/lat map."""
+        from digitalearth import to_backend
+
+        origin = InteractiveMap(crs=3857)
+        origin.text(5.0, 52.0, "Utrecht")
+        redrawn = to_backend(origin.figure_spec, backend="interactive", crs=4326)
+        element = _element_of(redrawn, gv.Text)
+        assert abs(float(element.x) - 5.0) < 1e-6, element.x
+        assert abs(float(element.y) - 52.0) < 1e-6, element.y
