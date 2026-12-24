@@ -594,3 +594,25 @@ class TestALabelsDefaultsAreDeclaredOnce:
             f"WebMap.labels({keyword}=) reads {self._web_declared(keyword)} where the shared default is "
             f"{self.LABEL_DEFAULTS[keyword]}; one call must give one picture on both tiers"
         )
+
+    def test_text_style_is_built_from_the_four_constants(self):
+        """`TEXT_STYLE` is the four shared defaults as one mapping — the cross-tier source for #878.
+
+        Test scenario:
+            A figure redrawn on another tier fills a style it does not carry from `TEXT_STYLE`; it must be the
+            same four values the signatures read, not a fifth copy that could drift.
+        """
+        from digitalearth.base.symbology import (
+            DEFAULT_LABEL_COLOR,
+            DEFAULT_LABEL_HALO_COLOR,
+            DEFAULT_LABEL_HALO_WIDTH,
+            DEFAULT_LABEL_TEXT_SIZE,
+            TEXT_STYLE,
+        )
+
+        assert TEXT_STYLE == {
+            "text_size": DEFAULT_LABEL_TEXT_SIZE,
+            "color": DEFAULT_LABEL_COLOR,
+            "halo_color": DEFAULT_LABEL_HALO_COLOR,
+            "halo_width": DEFAULT_LABEL_HALO_WIDTH,
+        }, TEXT_STYLE
