@@ -1,0 +1,67 @@
+# Codecov configuration.
+#
+# Coverage is aggregated across the tests.yml matrix, which uploads once per cell from several jobs
+# (main-package across OS x Pythons, plus the per-tier jobs). Each cell covers a different slice --
+# a different marker selector, a different set of extras installed -- so Codecov has to merge them
+# all before the aggregate means anything. `wait_for_ci: true` is what makes it wait for CI to
+# finish before scoring.
+#
+# There is deliberately NO `after_n_builds` here. It would carry the matrix size so Codecov holds
+# the statuses until that many uploads arrive, but the matrix size lives in tests.yml and the count
+# would live here, with nothing connecting them -- a duplicated constant that drifts. It is
+# especially wrong for this repo now: tests.yml resolves `main-package`'s `os` list from the event
+# (macOS only on pushes to main, not on pull requests), so a pull request and a push produce a
+# DIFFERENT number of uploads. A single hardcoded count could not match both, and the failure is
+# silent -- a count above what a run produces means Codecov waits for uploads that never arrive and
+# never posts `project`/`patch` at all, no red check, just a missing one. `wait_for_ci: true`
+# scores whatever actually uploaded, so it needs no count. (Same decision as
+# serapeum-org/pyramids-core#1932.)
+codecov:
+  require_ci_to_pass: true
+  notify:
+    wait_for_ci: true
+
+coverage:
+  status:
+    project:
+      default:
+        # Absorb small, legitimate cross-platform coverage jitter (some code is OS/Python-gated),
+        # so a fraction-of-a-percent difference does not fail this advisory check; a genuine drop
+        # beyond the threshold still fails it.
+        threshold: 1%
+    patch:
+      default:
+        informational: false
+
+# Per-subpackage coverage breakdown. The suite reports one aggregate number, which hides thin spots
+# in a single area (e.g. a single backend tier). Components slice the same uploaded coverage by
+# source path -- no extra CI uploads or flags needed -- so each layer's coverage is visible on the
+# PR and in the Codecov UI, and can be targeted. The layout mirrors src/digitalearth: one
+# engine-neutral base, one component per rendering backend, ops, and the public facade.
+component_management:
+  individual_components:
+    - component_id: base
+      name: base
+      paths: [src/digitalearth/base/**]
+    - component_id: static
+      name: static
+      paths: [src/digitalearth/static/**]
+    - component_id: interactive
+      name: interactive
+      paths: [src/digitalearth/interactive/**]
+    - component_id: three_d
+      name: three_d
+      paths: [src/digitalearth/three_d/**]
+    - component_id: web
+      name: web
+      paths: [src/digitalearth/web/**]
+    - component_id: ops
+      name: ops
+      paths: [src/digitalearth/ops/**]
+    - component_id: api
+      name: api
+      paths:
+        - src/digitalearth/api.py
+        - src/digitalearth/pyramids_backend.py
+        - src/digitalearth/__init__.py
+        - src/digitalearth/__main__.py
