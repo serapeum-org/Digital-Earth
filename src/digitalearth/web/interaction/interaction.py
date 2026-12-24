@@ -305,6 +305,15 @@ class InteractionMixin(_MixinBase):
                 f"{call} cannot outline a feature of {layer_id!r}: the browser holds no whole features for this "
                 f"{layer.kind!r} layer. It can for points, lines and flat polygons drawn from a table"
             )
+        if (
+            color is None
+            and what == "selectable"
+            and layer.symbology.props.get("table")
+        ):
+            raise ValueError(
+                f"{call}: the table of {layer_id!r} selects in it; take that off first with "
+                f"attribute_table({layer_id!r}, visible=False)"
+            )
         outline = None if color is None else {"color": str(color), "width": pixels}
         self._describe(layer, **{what: outline})
         return self
@@ -415,7 +424,8 @@ class InteractionMixin(_MixinBase):
             KeyError: when no layer has that id.
             ValueError: when `width` is not above zero, or when the browser does not hold the layer's features one by
                 one, in a shape it can outline: an image, labels, a heat map, clusters, a deck.gl layer, extruded
-                polygons, or vector tiles.
+                polygons, or vector tiles. Also when `color` is `None` and the layer has an `attribute_table()`, which
+                selects in it.
 
         Examples:
             - The layer's description records it:
@@ -613,7 +623,7 @@ class InteractionMixin(_MixinBase):
         Raises:
             KeyError: when no layer has that id.
             ValueError: when `url` is not an `http(s)` address, when `every` is below one, or when the page does not
-                hold the layer's features one by one.
+                hold the layer's features one by one, or the layer is one of `feature_charts`.
 
         Note:
             The address is written into the page as it is, a key in it included. A popup that formats a value has
@@ -650,6 +660,11 @@ class InteractionMixin(_MixinBase):
                 f"{call} needs every= of one second or more; got {every!r}"
             )
         self._page_rows(layer_id, f"{call} cannot follow")
+        if layer.kind == "feature_charts":
+            raise ValueError(
+                f"{call} cannot follow {layer_id!r}: Python works out how the charts of a {layer.kind!r} layer divide, "
+                "and the page cannot. set_data() draws them again from Python"
+            )
         self._describe(layer, follow={"url": str(url), "every": wait})
         return self
 

@@ -196,9 +196,12 @@
     if (!source) return;
     let last = "";
     let failed = false;
+    let reading = false;
     const read = async () => {
-      // A page nobody looks at asks for nothing.
-      if (document.hidden) return;
+      // A page nobody looks at asks for nothing. While an answer is on its way none is asked for either: the late one
+      // would replace what came after it.
+      if (document.hidden || reading) return;
+      reading = true;
       try {
         const answer = await fetch(url, { cache: "no-store" });
         if (!answer.ok) throw new Error("the server answered " + answer.status);
@@ -215,6 +218,8 @@
         failed = true;
         // What was read last stays on the map, and the next time may go better.
         DE.showProblem(map.getContainer(), new Error("Live data: " + error.message));
+      } finally {
+        reading = false;
       }
     };
     const timer = setInterval(read, every * 1000);

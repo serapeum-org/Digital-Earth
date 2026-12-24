@@ -80,6 +80,16 @@ class TestAttributeTable:
         names = [name for name, _ in calls]
         assert names.index("selectLayer") < names.index("addAttributeTable")
 
+    def test_the_selection_it_shares_cannot_be_taken_from_under_it(self, web_map):
+        """The rows would select in nothing."""
+        web_map.attribute_table("wells")
+        with pytest.raises(
+            ValueError, match="attribute_table\\('wells', visible=False\\)"
+        ):
+            web_map.selectable("wells", color=None)
+        web_map.attribute_table("wells", visible=False).selectable("wells", color=None)
+        assert _calls(web_map, "selectLayer") == []
+
     def test_it_is_taken_off_again(self, web_map):
         """With the call every other addition is taken off with."""
         web_map.attribute_table("wells").attribute_table("wells", visible=False)
@@ -218,6 +228,12 @@ class TestFollow:
         with pytest.raises(ValueError, match=message):
             web_map.follow("wells", url, every=every)
 
+    def test_small_charts_are_refused(self, wells):
+        """The page cannot divide them, so they would all go at the first read."""
+        m = WebMap().feature_charts(wells.assign(n=1.0), ["depth", "n"], name="mix")
+        with pytest.raises(ValueError, match="cannot follow 'mix'.*set_data"):
+            m.follow("mix", FEED)
+
     def test_a_layer_of_another_engine_is_refused(self, wells):
         """deck.gl keeps its rows to itself."""
         m = WebMap().deck_scatter(wells, name="wells")
@@ -273,6 +289,32 @@ class TestThePagesScript:
         console.log(JSON.stringify(held.sort((a, b) => DE.linked.compare(a, b, {down}))));
         """
         assert _node(script) == expected
+
+    def test_a_slow_answer_does_not_replace_a_newer_one(self):
+        """While one is on its way no other is asked for."""
+        script = """
+        const log = [];
+        let answer;
+        globalThis.fetch = () => new Promise((resolve) => { log.push("asked"); answer = resolve; });
+        globalThis.document = { hidden: false };
+        let tick;
+        globalThis.setInterval = (run) => { tick = run; };
+        const source = { setData: (data) => log.push(data.features[0]) };
+        const map = { getSource: () => source, getContainer: () => null, once: () => {} };
+        const say = (n) => answer({ ok: true, text: async () => `{"type":"FeatureCollection","features":[${n}]}` });
+        (async () => {
+          const first = DE.calls.followData(map, "s", { url: "u", every: 1 });
+          await tick();
+          await tick();
+          say(1);
+          await first;
+          const second = tick();
+          say(2);
+          await second;
+          console.log(JSON.stringify(log));
+        })();
+        """
+        assert _node(script) == ["asked", 1, "asked", 2]
 
     def test_live_features_replace_the_last_and_a_failure_does_not(self):
         """A failure is told on the map until a read goes well again."""
