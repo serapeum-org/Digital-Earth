@@ -144,11 +144,18 @@ only what their extra adds:
 
 | capability | static | web | interactive | 3d |
 | --- | --- | --- | --- | --- |
+| `boxplot` | ✓ | ✓ | ✓ | ✓ |
 | `categorical` | ✓ | ✓ | ✓ | ✓ |
 | `equal_interval` | ✓ | ✓ | ✓ | ✓ |
 | `fisher_jenks` | ✓ | ✓ | ✓ | ✓ |
+| `headtail_breaks` | ✓ | ✓ | ✓ | ✓ |
+| `jenks_caspall` | ✓ | ✓ | ✓ | ✓ |
+| `jenks_caspall_forced` | ✓ | ✓ | ✓ | ✓ |
+| `maximum_breaks` | ✓ | ✓ | ✓ | ✓ |
+| `maxp` | ✓ | ✓ | ✓ | ✓ |
 | `natural_breaks` | ✓ | ✓ | ✓ | ✓ |
 | `percentiles` | ✓ | ✓ | ✓ | ✓ |
+| `pretty_breaks` | ✓ | ✓ | ✓ | ✓ |
 | `quantiles` | ✓ | ✓ | ✓ | ✓ |
 | `std_mean` | ✓ | ✓ | ✓ | ✓ |
 

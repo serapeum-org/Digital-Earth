@@ -80,6 +80,14 @@ CAPABILITIES = Capabilities(
             "fisher_jenks",
             "percentiles",
             "std_mean",
+            # Added in cleopatra 0.47.0; cut by the shared classifier, declared on every tier (C4).
+            "boxplot",
+            "headtail_breaks",
+            "maximum_breaks",
+            "pretty_breaks",
+            "jenks_caspall",
+            "jenks_caspall_forced",
+            "maxp",
         }
     ),
     features=frozenset(
