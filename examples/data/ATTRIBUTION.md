@@ -80,7 +80,8 @@ elevation grid from it by masking everything at or below sea level.
 The 18 named storms of the 2024 North Atlantic season, 919 positions, cut from `ibtracs.last3years.list.v04r01.csv` as
 downloaded from NOAA on 2026-12-24. Times are UTC. `wind_kn` and `pressure_hpa` are the US agency's (`USA_WIND`,
 `USA_PRES`), `moving_kn` and `heading` are `STORM_SPEED` and `STORM_DIR`, and `status` is the number in `USA_SSHS` in
-words. Positions are rounded to 0.01 degrees.
+words. Positions are rounded to 0.01 degrees. IBTrACS interpolates to every three
+hours, so not every position was measured.
 
 - Source: **NOAA NCEI, IBTrACS v04r01**, <https://www.ncei.noaa.gov/products/international-best-track-archive>
 - Licence: US Government work, public domain.
@@ -95,7 +96,27 @@ variables renamed. The original states no CRS; its coordinates are UTM zone 37S 
 this copy.
 
 - Source: **MDAL**, Lutra Consulting, <https://github.com/lutraconsulting/MDAL>
-- Licence: **MIT**
+- Licence: **MIT**, which asks for this notice to stay with the data:
+
+  > Copyright (c) 2018 - 2021 MDAL Authors.
+  >
+  > Permission is hereby granted, free of charge, to any person obtaining a copy
+  > of this software and associated documentation files (the "Software"), to deal
+  > in the Software without restriction, including without limitation the rights
+  > to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  > copies of the Software, and to permit persons to whom the Software is
+  > furnished to do so, subject to the following conditions:
+  >
+  > The above copyright notice and this permission notice shall be included in all
+  > copies or substantial portions of the Software.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  > IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  > FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  > AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  > LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  > SOFTWARE.
 
 ## Pre-existing fixtures
 
