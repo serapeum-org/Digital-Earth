@@ -23,6 +23,7 @@ from typing import (
 
 import numpy as np
 from cleopatra.basemap.projection import apply_projection_frame
+from cleopatra.styling.graticule import LonLatFormatter
 from matplotlib.collections import LineCollection
 from matplotlib.text import Text
 from pyramids.base.crs import reproject_coordinates
@@ -475,11 +476,29 @@ class _DegreeLabel(NamedTuple):
         x: Position in the display CRS.
         y: Position in the display CRS.
         line: The meridian or parallel it labels, which is what it reads and how it hangs.
+        style: `"decimal"` for the tier's own `30°E` spelling, or `"dms"` for degrees/minutes/seconds
+            through cleopatra's :class:`~cleopatra.styling.graticule.LonLatFormatter`.
+        rotate: Degrees to rotate the label text, or `None` to leave it horizontal.
     """
 
     x: float
     y: float
     line: _GridLine
+    style: str = "decimal"
+    rotate: float | None = None
+
+    def _text(self) -> str:
+        """The label string in the requested style.
+
+        Returns:
+            The degree in `"decimal"` (the tier's own `f"{abs(value):g}°{suffix}"`, matching the web
+            tier) or, for `"dms"`, degrees/minutes/seconds with a hemisphere suffix from cleopatra's
+            :class:`~cleopatra.styling.graticule.LonLatFormatter`.
+        """
+        if self.style == "dms":
+            axis = "lon" if self.line.axis.along_longitude else "lat"
+            return LonLatFormatter(axis, style="dms")(self.line.value)
+        return self.line.text
 
     def draw(self, axes: Any) -> Text:
         """Put this label on an axes.
@@ -491,12 +510,14 @@ class _DegreeLabel(NamedTuple):
             The :class:`~matplotlib.text.Text` it added, which the layer then owns — so hiding or removing
             the graticule reaches its degrees as well as its lines.
         """
+        extra = {} if self.rotate is None else {"rotation": self.rotate}
         return axes.text(
             self.x,
             self.y,
-            self.line.text,
+            self._text(),
             ha=self.line.axis.ha,
             va=self.line.axis.va,
+            **extra,
             **_GRATICULE_LABEL_STYLE,
         )
 
@@ -583,6 +604,10 @@ class _Graticule:
         self._lon_step = props["lon_step"]
         self._lat_step = props["lat_step"]
         self._labelled = bool(props.get("labels", True))
+        # A figure stored before these existed carries neither key and reads as the tier's own decimal,
+        # un-rotated labels — the behaviour before PAR-D1.
+        self._label_style = props.get("label_style", "decimal")
+        self._rotate = props.get("rotate")
         window = None if scene.globe else self.window()
         # The line-count budget is enforced **here**, at the one place every draw of a graticule generates
         # its lines — the `graticule()` entry, a reframe's re-cut (`_relabel_graticule`), an animation frame,
@@ -728,7 +753,11 @@ class _Graticule:
             if not (isfinite(px) and isfinite(py)) or outside:
                 dropped.append(line.text)
             else:
-                placed.append(_DegreeLabel(float(px), float(py), line))
+                placed.append(
+                    _DegreeLabel(
+                        float(px), float(py), line, self._label_style, self._rotate
+                    )
+                )
         if dropped:
             warnings.warn(
                 f"graticule() could not place {len(dropped)} degree label(s): {', '.join(dropped)}. The "
@@ -1030,11 +1059,18 @@ class _GraticuleSteps(NamedTuple):
         labels: Whether each line carries its degree. Settled by
             :meth:`ProjectionMixin._labels_asked` before this value is built, because it is the one of the
             three that depends on the *frame* rather than on what the caller wrote.
+        label_style: `"decimal"` (the default, the tier's own `30°E` spelling) or `"dms"`
+            (degrees/minutes/seconds). A presentation choice, so — unlike `labels` — it is independent of
+            the frame and carried forward verbatim when a replacing call does not name it.
+        rotate: Degrees to rotate each label, or `None` to leave them horizontal. Carried forward like
+            `label_style`.
     """
 
     lon: float
     lat: float
     labels: bool = True
+    label_style: str = "decimal"
+    rotate: float | None = None
 
     @classmethod
     def held_by(cls, layer: LayerSpec | None) -> Optional["_GraticuleSteps"]:
@@ -1060,6 +1096,8 @@ class _GraticuleSteps(NamedTuple):
             float(props.get("lon_step", DEFAULT_GRATICULE_STEP)),
             float(props.get("lat_step", DEFAULT_GRATICULE_STEP)),
             bool(props.get("labels", True)),
+            str(props.get("label_style", "decimal")),
+            props.get("rotate"),
         )
 
     @classmethod
@@ -1142,6 +1180,8 @@ class _GraticuleSteps(NamedTuple):
                 "lon_step": self.lon,
                 "lat_step": self.lat,
                 "labels": self.labels,
+                "label_style": self.label_style,
+                "rotate": self.rotate,
             }
         )
 
@@ -1656,6 +1696,8 @@ class ProjectionMixin(_MixinBase):
         *,
         spacing: float | None = None,
         labels: bool | None = None,
+        label_style: str | None = None,
+        rotate: float | None = None,
         name: str | None = None,
         visible: bool | None = None,
     ) -> Self:
@@ -1719,6 +1761,14 @@ class ProjectionMixin(_MixinBase):
                 its own line, just inside the lower edge of the view for a meridian and the left edge for a
                 parallel, and a degree the display CRS cannot place there is **named in a warning** rather
                 than dropped in silence.
+            label_style: How each degree reads — `"decimal"` (the default, this tier's own `30°E` /
+                `7.5°S` spelling, shared with the web tier) or `"dms"` for degrees/minutes/seconds
+                through cleopatra's :class:`~cleopatra.styling.graticule.LonLatFormatter` (`30°00'00"E`).
+                `None` (default) keeps the style the grid already carries on a *replacing* call, and is
+                `"decimal"` on the call that creates it. A presentation choice, so unlike `labels` it is
+                refused outright for an unknown value (see *Raises*) rather than negotiated against the frame.
+            rotate: Degrees to rotate each label, or `None` to leave it horizontal (and, on a *replacing*
+                call, to keep whatever rotation the grid already carries).
             name: The caller's own name for the layer, used as its id and its label on the call that
                 **creates** it; ``None`` (default) generates one from the kind (#321). A *replacing*
                 call cannot rename the layer, so one that names a different name **warns** rather than
@@ -1775,9 +1825,10 @@ class ProjectionMixin(_MixinBase):
                 degree label cannot be placed, which names it.
 
         Raises:
-            ValueError: for ``labels=True`` on a ``globe=True`` map, which cannot carry them — see
-                :meth:`_labels_asked`; and for a step that is not a finite number of degrees greater than
-                zero, naming the keyword that carried it — see :func:`_checked_step`. ``0`` used to divide
+            ValueError: for a `label_style` other than `"decimal"` or `"dms"`, refused before
+                anything is described; for `labels=True` on a `globe=True` map, which cannot carry them
+                — see :meth:`_labels_asked`; and for a step that is not a finite number of degrees greater
+                than zero, naming the keyword that carried it — see :func:`_checked_step`. `0` used to divide
                 by zero inside the projection, ``nan`` and ``inf`` to come back as ``arange: cannot
                 compute length``, and a **negative** step to describe a layer and draw an empty grid for
                 it without a word (review R2-L4). Both refusals land before anything is described, so they
@@ -1872,6 +1923,11 @@ class ProjectionMixin(_MixinBase):
         """
         # Read before anything is described: a replacing call keeps every option it does not name, and
         # the layer it replaces is the only record of what those options were.
+        if label_style is not None and label_style not in ("decimal", "dms"):
+            raise ValueError(
+                f"graticule(label_style={label_style!r}) is not a label style: pass 'decimal' (the "
+                "default, 30°E) or 'dms' (30°00'00\"E)."
+            )
         carried = _GraticuleSteps.held_by(self._graticule_held())
         steps = _GraticuleSteps.asked(
             lon_step,
@@ -1881,6 +1937,22 @@ class ProjectionMixin(_MixinBase):
             carried,
             window=None if self.globe else _view_window(self),
         )
+        # label_style/rotate are presentation, not part of the step/label collapse, so they are settled
+        # here with the same "a name the caller omits is kept from the replaced grid" rule: the caller's
+        # value wins, else the replaced grid's, else the creating default.
+        if label_style is not None:
+            resolved_style = label_style
+        elif carried is not None:
+            resolved_style = carried.label_style
+        else:
+            resolved_style = "decimal"
+        if rotate is not None:
+            resolved_rotate: float | None = rotate
+        elif carried is not None:
+            resolved_rotate = carried.rotate
+        else:
+            resolved_rotate = None
+        steps = steps._replace(label_style=resolved_style, rotate=resolved_rotate)
         edit = self._describe_graticule(steps.symbology(), name=name, visible=visible)
         # Described first, then drawn — but through the renderer directly rather than through
         # `Scene._draw`, because a second call replaces the layer it already has rather than adding one,
