@@ -1938,19 +1938,21 @@ class ProjectionMixin(_MixinBase):
             window=None if self.globe else _view_window(self),
         )
         # label_style/rotate are presentation, not part of the step/label collapse, so they are settled
-        # here with the same "a name the caller omits is kept from the replaced grid" rule.
-        steps = steps._replace(
-            label_style=(
-                label_style
-                if label_style is not None
-                else (carried.label_style if carried is not None else "decimal")
-            ),
-            rotate=(
-                rotate
-                if rotate is not None
-                else (carried.rotate if carried is not None else None)
-            ),
-        )
+        # here with the same "a name the caller omits is kept from the replaced grid" rule: the caller's
+        # value wins, else the replaced grid's, else the creating default.
+        if label_style is not None:
+            resolved_style = label_style
+        elif carried is not None:
+            resolved_style = carried.label_style
+        else:
+            resolved_style = "decimal"
+        if rotate is not None:
+            resolved_rotate: float | None = rotate
+        elif carried is not None:
+            resolved_rotate = carried.rotate
+        else:
+            resolved_rotate = None
+        steps = steps._replace(label_style=resolved_style, rotate=resolved_rotate)
         edit = self._describe_graticule(steps.symbology(), name=name, visible=visible)
         # Described first, then drawn — but through the renderer directly rather than through
         # `Scene._draw`, because a second call replaces the layer it already has rather than adding one,
