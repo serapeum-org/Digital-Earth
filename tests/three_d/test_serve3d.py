@@ -158,7 +158,7 @@ def test_the_page_shows_the_scene_as_it_was_built(live_page, opener):
     renderer = scene.plotter.renderer
 
     def _look():
-        box = renderer.bounding_box_actor.prop
+        box = scene.plotter._de_bbox_actor.prop
         titles = renderer.cube_axes_actor.GetXTitle()
         return (
             bool(scene.actor_of("relief").prop.show_edges),
@@ -177,6 +177,42 @@ def test_the_page_shows_the_scene_as_it_was_built(live_page, opener):
     assert built[0] is True
     assert opened == built
     assert clicked == built
+
+
+@pytest.mark.parametrize("drawn", [True, False])
+def test_the_box_button_switches_the_box_of_the_scene(live_page, drawn):
+    """It opens in step with the scene, and brings the box back as it was, round the stretched relief.
+
+    Args:
+        live_page: Builds the page without a browser.
+        drawn: Whether the scene has a box when the page opens.
+    """
+    scene = Scene3D(off_screen=True)
+    scene.vertical_exaggeration = 3
+    scene.terrain(_dem(), name="relief")
+    if drawn:
+        scene.bounding_box(line_width=5)
+    page = scene.serve(mode="server")
+    state, button = page.viewer.server.state, page.viewer.OUTLINE
+    opened = state[button]
+    seen = scene.plotter.camera.position = (4.0, 4.5, 10.0)
+
+    def _click():
+        state[button] = not state[button]
+        state.flush()
+        return scene.plotter._de_bbox_actor
+
+    boxes = [_click(), _click(), _click()]
+    shown = boxes[1] if drawn else boxes[2]
+    height = scene.actor_of("relief").GetBounds()[4:]
+    camera, own = scene.plotter.camera.position, scene.plotter.renderer
+    scene.close()
+    assert opened is drawn
+    assert [box is not None for box in boxes] == [not drawn, drawn, not drawn]
+    assert shown.GetBounds()[4:] == pytest.approx(height)
+    assert shown.prop.line_width == (5 if drawn else 1)
+    assert own.bounding_box_actor is None, "PyVista's own box is there too"
+    assert tuple(camera) == pytest.approx(seen)
 
 
 @pytest.mark.parametrize("edges", [True, False])

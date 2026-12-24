@@ -198,3 +198,121 @@ def test_turning_furniture_off_when_never_drawn_is_a_noop(scene):
     assert _actor_count(scene) == before, (
         "floor(False) changed the actor count with no floor drawn"
     )
+
+
+def _drawn(scene, attribute):
+    """Return the box a piece of furniture is drawn in, after a frame."""
+    scene.screenshot()
+    return getattr(scene.plotter, attribute).GetBounds()
+
+
+FLOOR, BOX = "_de_floor_actor", "_de_bbox_actor"
+
+
+class TestFurnitureFitsTheData:
+    """The floor and the box lie at the edge of the data, whatever is done to the scene (#903)."""
+
+    @pytest.fixture
+    def block(self):
+        """Yield a scene with one block, from 5 to 7 high."""
+        with Scene3D(off_screen=True, window_size=(200, 150)) as built:
+            built.add_mesh(pv.Box((10, 20, 10, 20, 5, 7)), name="block")
+            yield built
+
+    @pytest.mark.parametrize("before", [True, False])
+    @pytest.mark.parametrize("factor", [1, 3])
+    def test_heights_are_stretched_once(self, block, factor, before):
+        """Whether the exaggeration is set before or after they are drawn."""
+        if before:
+            block.vertical_exaggeration = factor
+        block.floor().bounding_box()
+        if not before:
+            block.vertical_exaggeration = factor
+        assert _drawn(block, FLOOR)[4:] == pytest.approx((5 * factor, 5 * factor))
+        assert _drawn(block, BOX) == pytest.approx(
+            (10, 20, 10, 20, 5 * factor, 7 * factor)
+        )
+
+    def test_they_follow_the_layers(self, block):
+        """One is added, hidden and removed."""
+        block.floor().bounding_box()
+        block.add_mesh(pv.Box((30, 40, 10, 20, 0, 9)), name="other")
+        assert _drawn(block, BOX) == pytest.approx((10, 40, 10, 20, 0, 9))
+        assert _drawn(block, FLOOR) == pytest.approx((10, 40, 10, 20, 0, 0))
+        block.set_visible("other", False)
+        assert _drawn(block, BOX) == pytest.approx((10, 20, 10, 20, 5, 7))
+        block.set_visible("other", True).remove_layer("other")
+        assert _drawn(block, FLOOR) == pytest.approx((10, 20, 10, 20, 5, 5))
+
+    def test_they_keep_their_look(self, block):
+        """Fitting them again is not drawing them again."""
+        block.bounding_box(line_width=7, color="red")
+        block.floor(color="blue", opacity=0.4)
+        block.add_mesh(pv.Sphere(), name="other")
+        block.screenshot()
+        box, floor = (getattr(block.plotter, name).prop for name in (BOX, FLOOR))
+        assert (box.line_width, box.color.name) == (7, "red")
+        assert (floor.opacity, floor.color.name) == (0.4, "blue")
+
+    @pytest.mark.parametrize("axes_first", [True, False])
+    def test_the_origin_is_not_data(self, block, axes_first):
+        """The axes at (0, 0, 0) are beside the block."""
+        steps = [block.origin_axes, block.bounding_box, block.floor]
+        for step in steps if axes_first else reversed(steps):
+            step()
+        assert _drawn(block, BOX) == pytest.approx((10, 20, 10, 20, 5, 7))
+        assert _drawn(block, FLOOR) == pytest.approx((10, 20, 10, 20, 5, 5))
+
+    @pytest.mark.parametrize(
+        "face, expected",
+        [
+            ("-z", (10, 20, 10, 20, 5, 5)),
+            ("+z", (10, 20, 10, 20, 7, 7)),
+            ("-x", (10, 10, 10, 20, 5, 7)),
+            ("+x", (20, 20, 10, 20, 5, 7)),
+            ("-y", (10, 20, 10, 10, 5, 7)),
+            ("+y", (10, 20, 20, 20, 5, 7)),
+        ],
+    )
+    def test_each_face(self, block, face, expected):
+        """The plane covers that side of the box."""
+        block.floor(face=face)
+        assert _drawn(block, FLOOR) == pytest.approx(expected)
+
+    def test_room_around_and_below(self, block):
+        """`pad` widens it on both sides, and `offset` moves it out by a share of the widened size."""
+        block.floor(pad=0.2, offset=0.5)
+        assert _drawn(block, FLOOR) == pytest.approx((9, 21, 9, 21, 3.8, 3.8))
+
+    def test_corners_only(self, block):
+        """A small corner factor leaves the middle of each edge open."""
+        block.bounding_box(corner_factor=0.1)
+        whole = block.plotter._de_bbox_actor.mapper.dataset.length
+        lengths = block.plotter._de_bbox_actor.mapper.dataset.compute_cell_sizes()
+        assert lengths["Length"].max() < whole / 5
+
+    def test_a_solid_box(self, block):
+        """`outline=False` draws its sides."""
+        block.bounding_box(outline=False)
+        assert block.plotter._de_bbox_actor.mapper.dataset.n_faces == 6
+
+    @pytest.mark.parametrize("verb", ["floor", "bounding_box"])
+    def test_what_is_refused(self, block, verb):
+        """A keyword it does not know."""
+        draw = getattr(block, verb)
+        with pytest.raises(TypeError, match="colour"):
+            draw(colour="red")
+        # The scene can still be drawn, and given one that is right.
+        assert draw(color="red") is block
+
+    def test_a_side_there_is_not(self, block):
+        """The message lists the ones there are."""
+        with pytest.raises(ValueError, match="'-z'"):
+            block.floor(face="down")
+
+    def test_an_empty_scene_has_them_too(self):
+        """They fit the first layer once it is there."""
+        with Scene3D(off_screen=True, window_size=(200, 150)) as scene:
+            scene.floor().bounding_box()
+            scene.add_mesh(pv.Box((10, 20, 10, 20, 5, 7)), name="block")
+            assert _drawn(scene, BOX) == pytest.approx((10, 20, 10, 20, 5, 7))

@@ -62,6 +62,11 @@ from digitalearth.three_d.core.placement import (
     placement_props,
     vertical_unit_scale,
 )
+from digitalearth.three_d.decoration.furniture import (
+    DataBox,
+    DataFloor,
+    set_beside_data,
+)
 from digitalearth.three_d.decoration.look import place_lights, show_inset
 
 logger = logging.getLogger(__name__)
@@ -668,29 +673,27 @@ def _drop_chart(plotter: Any) -> None:
 
 
 def _draw_floor(plotter: Any, style: dict[str, Any]) -> None:
-    """Draw a datum reference plane at a face of the data bounds (`add_floor`).
+    """Draw a datum reference plane at a face of the data bounds.
 
     Args:
         plotter: The plotter to draw on.
-        style: The keywords :meth:`DecorationMixin.floor` recorded; ``face`` picks the bounds face, the rest
-            are forwarded to :meth:`pyvista.Plotter.add_floor`.
+        style: The keywords :meth:`DecorationMixin.floor` recorded, for
+            :class:`~digitalearth.three_d.decoration.furniture.DataFloor`.
     """
-    kwargs = {key: value for key, value in style.items() if key != "face"}
-    face = style.get("face", "-z")
-    _redraw_actor(
-        plotter, "_de_floor_actor", lambda: plotter.add_floor(face=face, **kwargs)
-    )
+    floor = DataFloor(plotter, **style)
+    _redraw_actor(plotter, "_de_floor_actor", floor.draw)
 
 
 def _draw_bounding_box(plotter: Any, style: dict[str, Any]) -> None:
-    """Draw an outline round the data bounds (`add_bounding_box`).
+    """Draw an outline round the data bounds.
 
     Args:
         plotter: The plotter to draw on.
-        style: The keywords :meth:`DecorationMixin.bounding_box` recorded, forwarded to
-            :meth:`pyvista.Plotter.add_bounding_box`.
+        style: The keywords :meth:`DecorationMixin.bounding_box` recorded, for
+            :class:`~digitalearth.three_d.decoration.furniture.DataBox`.
     """
-    _redraw_actor(plotter, "_de_bbox_actor", lambda: plotter.add_bounding_box(**style))
+    box = DataBox(plotter, **style)
+    _redraw_actor(plotter, "_de_bbox_actor", box.draw)
 
 
 def _draw_origin_axes(plotter: Any, style: dict[str, Any]) -> None:
@@ -702,7 +705,9 @@ def _draw_origin_axes(plotter: Any, style: dict[str, Any]) -> None:
             :meth:`pyvista.Plotter.add_axes_at_origin`.
     """
     _redraw_actor(
-        plotter, "_de_origin_axes_actor", lambda: plotter.add_axes_at_origin(**style)
+        plotter,
+        "_de_origin_axes_actor",
+        lambda: set_beside_data(plotter.add_axes_at_origin(**style)),
     )
 
 
@@ -2821,8 +2826,8 @@ class DecorationMixin(_MixinBase):
         Args:
             show: Whether the floor is drawn. ``False`` removes it and keeps it off the next window.
             face: Which bounds face the plane sits on — ``"-z"`` (bottom, the default), ``"+z"``, ``"-x"``, ….
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_floor` — ``color``, ``opacity``, ``line_width``,
-                ``show_edges``, ….
+            **kwargs: How it looks, as :meth:`pyvista.Plotter.add_floor` takes it — `color`, `opacity`, `line_width`,
+                `show_edges`, `pad`, `offset`, …. It follows the data when layers are added, hidden or taken away.
 
         Returns:
             This scene, so decoration chains.
@@ -2848,9 +2853,7 @@ class DecorationMixin(_MixinBase):
             self._decoration.pop("floor", None)
             _drop_actor(self._plotter, "_de_floor_actor")
             return self
-        self._decoration["floor"] = {"face": face, **kwargs}
-        redraw_decoration(self)
-        return self
+        return self._furnish("floor", {"face": face, **kwargs})
 
     def bounding_box(self, show: bool = True, **kwargs: Any) -> Self:
         """Draw an outline round the data's bounding box.
@@ -2860,8 +2863,29 @@ class DecorationMixin(_MixinBase):
 
         Args:
             show: Whether the box is drawn. ``False`` removes it and keeps it off the next window.
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_bounding_box` — ``color``, ``line_width``,
-                ``corner_factor``, ``opacity``, ….
+            **kwargs: How it looks, as :meth:`pyvista.Plotter.add_bounding_box` takes it — `color`, `line_width`,
+                `corner_factor`, `opacity`, …. It follows the data when layers are added, hidden or taken away.
+    def _furnish(self, key: str, style: dict[str, Any]) -> Self:
+        """Record a piece of furniture and draw it, or leave the scene as it was when its style is refused.
+
+        Args:
+            key: The name it is recorded under.
+            style: Its keywords.
+
+        Returns:
+            This scene.
+        """
+        before = dict(self._decoration)
+        self._decoration[key] = style
+        try:
+            redraw_decoration(self)
+        except (TypeError, ValueError):
+            # Every later redraw would meet the refused style again.
+            self._decoration.clear()
+            self._decoration.update(before)
+            raise
+        return self
+
 
         Returns:
             This scene, so decoration chains.
@@ -2878,6 +2902,10 @@ class DecorationMixin(_MixinBase):
                 >>> _ = scene.screenshot()
                 >>> scene.close()
 
+        Raises:
+            ValueError: for a `face` there is not.
+            TypeError: for a keyword it does not take.
+
                 ```
 
         See Also:
@@ -2887,9 +2915,7 @@ class DecorationMixin(_MixinBase):
             self._decoration.pop("bounding_box", None)
             _drop_actor(self._plotter, "_de_bbox_actor")
             return self
-        self._decoration["bounding_box"] = dict(kwargs)
-        redraw_decoration(self)
-        return self
+        return self._furnish("bounding_box", dict(kwargs))
 
     def origin_axes(self, show: bool = True, **kwargs: Any) -> Self:
         """Draw an axis triad at the scene origin.
@@ -2917,6 +2943,9 @@ class DecorationMixin(_MixinBase):
                 >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
                 >>> _ = scene.origin_axes()
                 >>> _ = scene.screenshot()
+        Raises:
+            TypeError: for a keyword it does not take.
+
                 >>> scene.close()
 
                 ```
