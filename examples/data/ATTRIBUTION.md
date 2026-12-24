@@ -1,8 +1,8 @@
 # Example data sources
 
-Third-party data bundled here for the documentation notebooks. Every file below was downloaded with
-[earthlens](https://github.com/serapeum-org/earthlens), which names the source, the licence and the
-citation each provider requires.
+Third-party data bundled here for the documentation notebooks. Unless its section says otherwise, a file was
+downloaded with [earthlens](https://github.com/serapeum-org/earthlens), which names the source, the licence and
+the citation each provider requires.
 
 ## `germany_adm1.geojson` — Germany's 16 federal states
 
@@ -74,6 +74,28 @@ elevation grid from it by masking everything at or below sea level.
 - Licence: US Government work, public domain.
 - Citation: Amante, C. and Eakins, B.W. (2009) *ETOPO1 1 Arc-Minute Global Relief Model.* NOAA
   Technical Memorandum NESDIS NGDC-24.
+
+## `atlantic_hurricanes_2024.geojson` — storm positions
+
+The 18 named storms of the 2024 North Atlantic season, 919 positions, cut from `ibtracs.last3years.list.v04r01.csv` as
+downloaded from NOAA on 2026-12-24. Times are UTC. `wind_kn` and `pressure_hpa` are the US agency's (`USA_WIND`,
+`USA_PRES`), `moving_kn` and `heading` are `STORM_SPEED` and `STORM_DIR`, and `status` is the number in `USA_SSHS` in
+words. Positions are rounded to 0.01 degrees.
+
+- Source: **NOAA NCEI, IBTrACS v04r01**, <https://www.ncei.noaa.gov/products/international-best-track-archive>
+- Licence: US Government work, public domain.
+- Citation: Knapp, K. R. et al. (2010) *The International Best Track Archive for Climate Stewardship (IBTrACS):
+  Unifying tropical cyclone best track data.* Bulletin of the American Meteorological Society 91(3): 363-376.
+
+## `manzese_flood_mesh.nc` — a flood model on an unstructured mesh
+
+Water depth and water level at six moments of a D-Flow FM simulation of Manzese, Dar es Salaam: 1,824 square cells, as
+UGRID. Taken from the 2-D part of the MDAL test file `tests/data/ugrid/D-Flow1.1/manzese_1d2d_small_map.nc`, with the
+variables renamed. The original states no CRS; its coordinates are UTM zone 37S (EPSG:32737), which is written into
+this copy.
+
+- Source: **MDAL**, Lutra Consulting, <https://github.com/lutraconsulting/MDAL>
+- Licence: **MIT**
 
 ## Pre-existing fixtures
 
