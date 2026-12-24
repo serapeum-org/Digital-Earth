@@ -37,7 +37,8 @@ class AreaFill:
         column: The column.
         scheme: The limits of the classes, `"categorical"` for a colour per value, or `None` for a ramp. The limits are
             the ones the layer was drawn with, so another tier does not cut the column again.
-        cmap: The colormap's name or a list of colours; `None` when the layer does not say.
+        cmap: The colormap's name or a list of colours, which for `"categorical"` are those of the values in
+            their order; `None` when the layer does not say.
         limits: The two values a ramp runs between; `None` when the layer does not say, or has classes.
         opacity: How opaque the caller asked the areas to be, from 0 to 1; `None` when they did not.
     """
@@ -99,16 +100,20 @@ class AreaFill:
                 "colours it"
             )
         scheme: str | tuple[float, ...] | None = None
+        cmap = _colormap(props)
         limits = None
         scale = None if encoding is None else encoding.scale
         if scale is not None:
             if scale.is_categorical:
                 scheme = "categorical"
+                # The colour of each value, which may have been chosen by hand and be in no colormap.
+                colours = map(scale.color_for, scale.categories)
+                cmap = tuple(each for each in colours if each is not None)
             elif scale.breaks:
                 scheme = tuple(scale.breaks)
             else:
                 limits = scale.as_limits()
-        return cls(str(column), scheme, _colormap(props), limits, _opacity(props))
+        return cls(str(column), scheme, cmap, limits, _opacity(props))
 
     def values(self, layer: LayerSpec, table: Any) -> Any:
         """Return the column the areas are coloured by.

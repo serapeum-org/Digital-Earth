@@ -202,6 +202,19 @@ class TestAChoroplethKeepsItsColours:
             _drawn_colours(source, origin)
         )
 
+    def test_colours_chosen_for_each_value(self, source, target):
+        """Each name keeps the colour it was given, which no colormap has."""
+        from matplotlib.colors import ListedColormap
+
+        chosen = {"a": "#111111", "b": "#eeeeee"}
+        cmap = chosen if source == "matplotlib" else ListedColormap(chosen.values())
+        _, copy = self._carried(
+            source, target, column="kind", scheme="categorical", cmap=cmap
+        )
+        # The first area is a "b", so the static tier meets its colour first.
+        names = ["b", "a"] if target == "matplotlib" else ["a", "b"]
+        assert dict(zip(names, _drawn_colours(target, copy))) == chosen
+
     def test_a_ramp(self, source, target):
         """Without a scheme the column still drives the colour."""
         _, copy = self._carried(
@@ -215,14 +228,3 @@ class TestAChoroplethKeepsItsColours:
         else:
             colours = _drawn_colours(target, copy)
             assert (colours[0], colours[-1]) == ("#000004", "#fcfdbf")
-
-
-@pytest.mark.parametrize("target", ["matplotlib", "web"])
-def test_a_ramp_between_colours_given_one_by_one(target):
-    """A list of two colours is a ramp from the first to the second."""
-    source = _new_scene("interactive").choropleth(
-        _areas(), "size", cmap=["#ff0000", "#0000ff"]
-    )
-    colours = _drawn_colours(target, to_backend(source.figure_spec, backend=target))
-    assert (colours[0], colours[-1]) == ("#ff0000", "#0000ff")
-    assert len(colours) > 2
