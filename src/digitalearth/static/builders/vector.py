@@ -44,6 +44,7 @@ from digitalearth.base.symbology import (
     DEFAULT_LABEL_HALO_WIDTH,
     DEFAULT_LABEL_TEXT_SIZE,
     MISSING_COLOR,
+    TEXT_STYLE,
     categorical_cmap_from_mapping,
     is_null,
     nulls_to_none,
@@ -1116,7 +1117,18 @@ def draw_labels(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
         ValueError: when the features declare no CRS and the call named none, or named a different one (see
             :func:`_labelled_features`); or when the collection is empty.
     """
-    props = dict(layer.symbology.props)
+    # Fill the crs, style and offset that a labels layer carried from another tier does not record (#878):
+    # the interactive tier records only the column, the web tier the column and style. A same-tier labels
+    # records all of them, so its own values win over these defaults. TEXT_STYLE supplies text_size/color/
+    # halo_color/halo_width; crs=None lets `_labelled_features` fall back to the collection's own CRS.
+    props = {**TEXT_STYLE, "offset": None, "crs": None, **dict(layer.symbology.props)}
+    if props.get("column") is None:
+        # A labels layer with no column has no text to read; refuse it by name rather than with a bare
+        # KeyError, the same way the web tier's required_props names the layer and what is missing.
+        raise ValueError(
+            f"{_LABELS_CALLER}: the layer records no column to read label text from, so it cannot be "
+            "redrawn here; it must name the feature column its labels come from"
+        )
     placed = _labelled_features(data, props["crs"])
     features = scene._vector_input(placed, name="labels")
     points = PointArrays.from_features(features, centroids=True)

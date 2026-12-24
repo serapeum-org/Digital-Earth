@@ -61,6 +61,7 @@ from matplotlib.cbook import normalize_kwargs
 from matplotlib.collections import PolyCollection
 from matplotlib.colors import to_rgba
 from matplotlib.font_manager import font_family_aliases, fontManager
+from matplotlib.patheffects import withStroke
 from matplotlib.text import Text
 from pyramids.base.crs import CRSError, crs_from_user_input, reproject_coordinates
 
@@ -79,6 +80,7 @@ from digitalearth.base.registry import furniture_info
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
 from digitalearth.base.spec._serial import crs_to_json
 from digitalearth.base.spec.bounds import same_crs
+from digitalearth.base.symbology import TEXT_STYLE
 from digitalearth.static.core.scene import LayerRecord, drawing_style
 from digitalearth.static.render.renderer import DrawnLayer, artists_added
 from digitalearth.static.view import projections
@@ -874,13 +876,48 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> DrawnLayer | None:
         empty one.
     """
     props = dict(layer.symbology.props)
-    xy = scene._reproject_point(props["lon"], props["lat"], props["crs"])
+    crs = props.get("crs")
+    if crs is None:
+        # A tier that resolved the CRS away records the point already in display coordinates (the web tier),
+        # so it is placed as-is rather than reprojected from a CRS it does not carry (#878).
+        xy: tuple[float, float] | None = (props["lon"], props["lat"])
+    else:
+        xy = scene._reproject_point(props["lon"], props["lat"], crs)
     if xy is None:
         return None
     style = drawing_style(scene, layer)
+    # A text carried from the web tier records its look under the cross-tier style names (text_size/color/
+    # halo_*) rather than as matplotlib kwargs; fold those in, defaulting a missing one from TEXT_STYLE, so it
+    # keeps its size, colour and halo. A same-tier text carries none of them, so this is a no-op for it (#878).
+    carried = {k: props[k] for k in TEXT_STYLE if k in props}
+    if carried:
+        style = {**_matplotlib_text_style({**TEXT_STYLE, **carried}), **style}
     style.update(_font_family_a_name_still_stands_for(layer.label, style))
     drawn = scene.ax.text(xy[0], xy[1], props["s"], **style)
     return DrawnLayer(artist=drawn, artists=(drawn,))
+
+
+def _matplotlib_text_style(style: Mapping[str, Any]) -> dict[str, Any]:
+    """Translate the cross-tier text style (``text_size``/``color``/``halo_*``) to ``Axes.text`` kwargs.
+
+    The size becomes ``fontsize``, the colour ``color``, and the halo a ``path_effects`` stroke — matplotlib's
+    equivalent of MapLibre's text halo, the same translation :func:`~digitalearth.static.builders.vector._label_style`
+    makes for a per-feature label. A ``halo_width`` of 0 asks for no halo (#878).
+
+    Args:
+        style: The four cross-tier style values (already defaulted from ``TEXT_STYLE``).
+
+    Returns:
+        The matplotlib ``Axes.text`` keyword subset for the size, colour and halo.
+    """
+    out: dict[str, Any] = {"fontsize": style["text_size"], "color": style["color"]}
+    if float(style["halo_width"]) > 0:
+        out["path_effects"] = [
+            withStroke(
+                linewidth=float(style["halo_width"]), foreground=style["halo_color"]
+            )
+        ]
+    return out
 
 
 def draw_annotate(scene: Any, _data: Any, layer: LayerSpec) -> DrawnLayer | None:
