@@ -1,5 +1,7 @@
 """A choropleth carried between the interactive tier and the static one (#886)."""
 
+from dataclasses import replace
+
 import pytest
 from pyramids.feature import FeatureCollection
 
@@ -111,3 +113,24 @@ def test_a_ramp_over_text_is_refused_with_a_way_out(states):
     figure = InteractiveMap().choropleth(states, "shapeName").figure_spec
     with pytest.raises(ValueError, match='scheme="categorical"'):
         to_backend(figure, "static")
+
+
+def test_a_ramp_of_flat_colours_stays_flat(states):
+    """The browser gives each colour of a list an equal part of the ramp, and the static copy does too."""
+    asked = ["#ff0000", "#00ff00", "#0000ff"]
+    source = InteractiveMap().choropleth(states, "size", cmap=asked)
+    with to_backend(source.figure_spec, "static") as copy:
+        edges = copy.artist(copy.layer_ids[0]).norm.boundaries
+        assert edges.tolist() == pytest.approx([0, 5, 10, 15])
+
+
+def test_a_ramp_that_was_blended_stays_blended(states):
+    """The web tier records the list it blends, and the browser would draw it as bands."""
+    with Map(crs=4326) as static:
+        figure = static.choropleth(states, column="size").figure_spec
+        (layer,) = figure.layers
+        listed = replace(layer.symbology, props={"palette": ["#ff0000", "#0000ff"]})
+        layers = figure.layers.replace(replace(layer, symbology=listed))
+        copy = to_backend(replace(figure, layers=layers), "interactive")
+    cmap = _style(copy)["cmap"]
+    assert (len(cmap), cmap[0], cmap[-1]) == (256, "#ff0000", "#0000ff")

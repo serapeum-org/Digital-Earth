@@ -1,5 +1,7 @@
 """A choropleth has the same classes on the web tier and on the static one."""
 
+from dataclasses import replace
+
 import pytest
 from matplotlib import colormaps
 from pyramids.feature import FeatureCollection
@@ -98,6 +100,20 @@ class TestRedrawn:
             artist = copy.artist(copy.layer_ids[0])
             assert (artist.norm.vmin, artist.norm.vmax) == (0.0, 15.0)
             assert (artist.get_cmap().name, artist.get_alpha()) == ("magma", None)
+
+    def test_a_figure_saved_before_the_colormap_was_recorded(self, states):
+        """It keeps its classes, and is drawn in the static tier's own colours."""
+        web = WebMap().choropleth(states, "size", scheme="quantiles", k=3)
+        (layer,) = web.figure_spec.layers
+        props = {**layer.symbology.props}
+        del props["palette"]
+        older = replace(layer, symbology=replace(layer.symbology, props=props))
+        figure = replace(web.figure_spec, layers=web.figure_spec.layers.replace(older))
+        with to_backend(figure, "static") as copy, Map(crs=4326) as own:
+            own.choropleth(states, column="size", scheme="quantiles", k=3)
+            drawn, usual = (m.artist(m.layer_ids[0]) for m in (copy, own))
+            assert drawn.norm.boundaries.tolist() == [0.0, 5.0, 10.0, 15.0]
+            assert drawn.get_cmap().name == usual.get_cmap().name
 
     def test_its_own_layers_are_left_alone(self, states):
         """A web map drawn on the web keeps the paint it was given, whatever it is."""
