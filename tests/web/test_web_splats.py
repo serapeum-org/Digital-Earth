@@ -83,8 +83,9 @@ class TestOtherData:
 
     def test_anything_else_is_refused(self, scan):
         """And the scan stays."""
+        places = np.zeros((2, 3))
         with pytest.raises(TypeError, match="draws splats"):
-            scan.set_data("scan", np.zeros((2, 3)))
+            scan.set_data("scan", places)
         assert len(base64.b64decode(_added(scan)["scan"]["splats"])) == 64
 
 

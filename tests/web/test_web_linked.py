@@ -156,8 +156,9 @@ class TestLinkedChart:
     )
     def test_a_column_with_too_many_names_or_none_has_no_bars(self, values, message):
         """A chart nobody can read is not drawn."""
+        chart, held = LinkedChart("use"), pd.Series(values)
         with pytest.raises(ValueError, match=message):
-            LinkedChart("use").control(pd.Series(values))
+            chart.control(held)
 
     @pytest.mark.parametrize(
         ("values", "labels"),
@@ -183,8 +184,9 @@ class TestLinkedChart:
         )
         with pytest.raises(ValueError, match="has a chart, and in the new data"):
             web_map.set_data("wells", many)
+        less = wells.drop(columns="use")
         with pytest.raises(KeyError, match="use"):
-            web_map.set_data("wells", wells.drop(columns="use"))
+            web_map.set_data("wells", less)
 
 
 class TestFollow:
