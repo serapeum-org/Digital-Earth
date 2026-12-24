@@ -27,7 +27,6 @@ from cleopatra.glyphs.stats.hexbin_glyph import HexbinGlyph
 from cleopatra.glyphs.stats.kde_glyph import KDEGlyph
 from matplotlib.collections import LineCollection, PathCollection, PolyCollection
 from matplotlib.colors import (
-    LinearSegmentedColormap,
     ListedColormap,
     Normalize,
     is_color_like,
@@ -39,7 +38,7 @@ from pyramids.dataset import Dataset
 from shapely import MultiPoint, box, voronoi_polygons
 from shapely.affinity import scale as affine_scale
 
-from digitalearth.base.areafills import AreaFill, palette_record
+from digitalearth.base.areafills import AreaFill, blended, palette_record
 from digitalearth.base.arrays import NAN_REDUCERS, read_masked_band
 from digitalearth.base.crs import declared_crs, reproject
 from digitalearth.base.points import PointArrays
@@ -1682,11 +1681,9 @@ def _foreign_fill(layer: LayerSpec) -> tuple[dict[str, Any], dict[str, Any]]:
     scheme = list(fill.scheme) if isinstance(fill.scheme, tuple) else fill.scheme
     opts: dict[str, Any] = {}
     if isinstance(fill.cmap, tuple):
-        # One colour a class comes out as it went in: as many even steps as there are colours.
+        # Classes are picked at even steps of a colormap, so each gets its own colour, give or take a rounding.
         opts["cmap"] = (
-            ListedColormap(fill.cmap)
-            if scheme == "categorical"
-            else LinearSegmentedColormap.from_list(layer.id, fill.cmap)
+            ListedColormap(fill.cmap) if scheme == "categorical" else blended(fill.cmap)
         )
     elif fill.cmap is not None:
         opts["cmap"] = fill.cmap

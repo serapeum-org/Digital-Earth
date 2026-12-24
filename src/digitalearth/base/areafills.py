@@ -4,7 +4,7 @@ A tier draws such a layer with its own engine and records the result in its own 
 colormap are what the others need to draw the same map.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -12,7 +12,7 @@ from digitalearth.base.ask import ASKED_PROP
 from digitalearth.base.spec import LayerSpec
 from digitalearth.base.symbology import described_cmap
 
-__all__ = ["AreaFill", "palette_record"]
+__all__ = ["AreaFill", "blended", "palette_record"]
 
 #: The paint key a web map records a fill's opacity under.
 _WEB_OPACITY = "fill-opacity"
@@ -117,6 +117,30 @@ class AreaFill:
                 "has no such column"
             )
         return table[self.column]
+
+
+def blended(colours: Sequence[str]) -> Any:
+    """Return a colormap that runs evenly through a list of colours.
+
+    Args:
+        colours: The colours, at least two of them.
+
+    Returns:
+        The colormap, a `matplotlib.colors.Colormap`.
+
+    Examples:
+        - The middle of a ramp from red to blue:
+            ```python
+            >>> from digitalearth.base.areafills import blended
+            >>> from digitalearth.base.symbology import sample_cmap
+            >>> sample_cmap(blended(["#ff0000", "#0000ff"]), 3)
+            ['#ff0000', '#7f0080', '#0000ff']
+
+            ```
+    """
+    from matplotlib.colors import LinearSegmentedColormap
+
+    return LinearSegmentedColormap.from_list("blended", list(colours))
 
 
 def palette_record(cmap: Any) -> dict[str, Any]:

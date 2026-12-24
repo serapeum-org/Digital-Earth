@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 from loguru import logger
 
-from digitalearth.base.areafills import AreaFill, palette_record
+from digitalearth.base.areafills import AreaFill, blended, palette_record
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.spec import (
     DEFAULT_BAND,
@@ -2102,8 +2102,10 @@ class VectorMixin(_MixinBase):
             if fill.limits is not None:
                 values = fill.limits  # the ramp runs where it ran
             cmap = fill.cmap or "viridis"
+            # A ramp is drawn at more places than a list may have colours; classes have one each.
+            shades = cmap if fill.scheme or isinstance(cmap, str) else blended(cmap)
             colour, encoding = self._color_expr(
-                values, fill.column, fill.scheme, 5, cmap
+                values, fill.column, fill.scheme, 5, shades
             )
             opacity = CHOROPLETH_OPACITY if fill.opacity is None else fill.opacity
             asked = () if fill.opacity is None else ("fill-opacity",)

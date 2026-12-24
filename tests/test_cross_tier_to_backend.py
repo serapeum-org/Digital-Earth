@@ -215,3 +215,14 @@ class TestAChoroplethKeepsItsColours:
         else:
             colours = _drawn_colours(target, copy)
             assert (colours[0], colours[-1]) == ("#000004", "#fcfdbf")
+
+
+@pytest.mark.parametrize("target", ["matplotlib", "web"])
+def test_a_ramp_between_colours_given_one_by_one(target):
+    """A list of two colours is a ramp from the first to the second."""
+    source = _new_scene("interactive").choropleth(
+        _areas(), "size", cmap=["#ff0000", "#0000ff"]
+    )
+    colours = _drawn_colours(target, to_backend(source.figure_spec, backend=target))
+    assert (colours[0], colours[-1]) == ("#ff0000", "#0000ff")
+    assert len(colours) > 2
