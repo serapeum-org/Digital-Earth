@@ -595,7 +595,9 @@ class ExportMixin(_MixinBase):
 
         Raises:
             ImportError: when Playwright is not installed; it is not part of `digitalearth[web]`.
-            ValueError: for another ending, a paper nobody named or without room for a map, or a `dpi` out of range.
+            RuntimeError: when the basemap does not load within a minute.
+            ValueError: for another ending, a paper nobody named or without room for a map, or a `dpi` out of range or
+                too high for the paper.
 
         Examples:
             - A landscape A4 page:
@@ -692,14 +694,13 @@ class ExportMixin(_MixinBase):
         encoding = layer.symbology.encoding("color")
         drawn = paint.get(f"{kind}-color", "#3388ff")
         # Asked of what is drawn: a layer another tier described may have classes, and be drawn here in one colour.
-        if (
-            isinstance(drawn, str)
-            or encoding is None
-            or encoding.field is None
-            or encoding.scale is None
-        ):
-            color = _constant_paint(chosen, paint, f"{kind}-color", "#3388ff")
-            return LayerStyle(shape, (StyleClass(hex_color(color)),), **look)
+        if isinstance(drawn, str):
+            return LayerStyle(shape, (StyleClass(hex_color(drawn)),), **look)
+        if encoding is None or encoding.field is None or encoding.scale is None:
+            raise ValueError(
+                f"the colours of layer {chosen!r} ({layer.kind}) are not those of one column's values or ranges, which "
+                "is what a style file describes"
+            )
         return LayerStyle.from_scale(
             shape, encoding.field, encoding.scale, _class_colors(drawn), **look
         )

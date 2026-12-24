@@ -5,6 +5,7 @@ import pytest
 pytest.importorskip("maplibre", reason="the web tier needs the web environment")
 
 import geopandas as gpd
+import pandas as pd
 from pyramids.feature import FeatureCollection
 from shapely.geometry import box
 
@@ -156,3 +157,46 @@ class TestALayerFromAnotherMap:
         """The browser draws it, so the file has to hold it."""
         style = WebMap().polygons(areas, color="rgb(255, 0, 0)").layer_style()
         assert style.classes[0].color == "#ff0000"
+
+
+@pytest.mark.parametrize("ending", ["sld", "qml"])
+@pytest.mark.parametrize(
+    "values",
+    [
+        [True, False, True, False],
+        [1.0, 2.0, 1.0, 3.0],
+        [7, 8, 7, 9],
+        ["07", "8", "07", "9"],
+        "dates",
+    ],
+    ids=["true or false", "decimals", "whole numbers", "codes", "dates"],
+)
+def test_values_of_every_kind_come_back(new_map, areas, tmp_path, values, ending):
+    """Each keeps its colour through a file, on both tiers."""
+    if values == "dates":
+        values = pd.to_datetime(
+            ["2020-01-01", "2021-06-01", "2020-01-01", "2022-01-01"]
+        )
+    areas["kind"] = values
+    first = new_map().choropleth(areas, column="kind", scheme="categorical")
+    style = LayerStyle.read(first.save_style(tmp_path / f"a.{ending}"))
+    again = new_map().choropleth(areas, **style.options(areas))
+    colors = [each.color for each in first.layer_style().classes]
+    assert [each.color for each in again.layer_style().classes] == colors
+    assert "#cccccc" not in colors
+
+
+def test_true_and_false_are_written_as_such_on_both_tiers(new_map, areas, tmp_path):
+    """QGIS knows the kind, and the text `False` is not it."""
+    areas["wet"] = [True, False, True, False]
+    m = new_map().choropleth(areas, column="wet", scheme="categorical")
+    text = m.save_style(tmp_path / "a.qml").read_text(encoding="utf-8")
+    assert 'value="false" type="bool"' in text
+
+
+def test_two_columns_in_one_colour_are_refused(areas):
+    """Neither format has a place for them, and one blue for all would be a lie."""
+    areas["age"] = [4.0, 1.0, 3.0, 2.0]
+    m = WebMap().bivariate(areas, "depth", "age", name="both")
+    with pytest.raises(ValueError, match="'both'.*not those of one column"):
+        m.layer_style()

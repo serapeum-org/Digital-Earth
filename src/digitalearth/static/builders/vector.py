@@ -8,7 +8,7 @@ vector field (quiver/barbs/streamplot/quiverkey) — all wired onto the matching
 import logging
 import os
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import wraps
 from math import isfinite
 from numbers import Integral
@@ -52,7 +52,7 @@ from digitalearth.base.symbology import (
     nulls_to_none,
     resolve_categorical_cmap,
 )
-from digitalearth.base.textlayers import needed_props, text_style
+from digitalearth.base.textlayers import needed_props, readable_color, text_style
 from digitalearth.static.builders.base import OffLimbError
 from digitalearth.static.capabilities import CAPABILITIES
 from digitalearth.static.core.scene import LayerRecord, drawing_style
@@ -981,6 +981,25 @@ _STYLE_ARTISTS = {
 _STYLED_KINDS = frozenset({"points", "lines", "polygons", "choropleth"})
 
 
+def _plain_style(artist: Any, shape: str, look: dict[str, Any]) -> LayerStyle:
+    """Return the style of a collection drawn in one colour.
+
+    Args:
+        artist: The matplotlib collection.
+        shape: What a style file calls its features.
+        look: What :func:`_artist_look` read of it.
+
+    Returns:
+        The style. Polygons without a fill take the colour of their outline, and are clear.
+    """
+    edges, faces = artist.get_edgecolor(), artist.get_facecolor()
+    if shape == "polygon" and not len(faces):
+        look = {**look, "opacity": 0.0}
+    drawn = edges if shape == "line" or not len(faces) else faces
+    one = StyleClass(to_hex(drawn[0]) if len(drawn) else "#808080")
+    return LayerStyle(shape, (one,), **look)
+
+
 def _artist_look(artist: Any, shape: str) -> dict[str, Any]:
     """Return what every feature of a drawn collection shares, in the terms of a style file.
 
@@ -1099,11 +1118,11 @@ def _label_style(scene: Any, layer: LayerSpec, props: dict) -> dict:
     style.setdefault("ha", "center")
     style.setdefault("va", "center")
     style["fontsize"] = props["text_size"]
-    style["color"] = props["color"]
+    style["color"] = readable_color(props["color"], DEFAULT_LABEL_COLOR)
     if props["halo_width"] > 0:
+        edge = readable_color(props["halo_color"], DEFAULT_LABEL_HALO_COLOR)
         style.setdefault(
-            "path_effects",
-            [withStroke(linewidth=props["halo_width"], foreground=props["halo_color"])],
+            "path_effects", [withStroke(linewidth=props["halo_width"], foreground=edge)]
         )
     return style
 
@@ -2531,17 +2550,22 @@ class VectorMixin(_MixinBase):
         look = {**_artist_look(artist, shape), "name": layer.label or chosen}
         encoding = layer.symbology.encoding("color")
         if encoding is None or encoding.field is None or encoding.scale is None:
-            edges, faces = artist.get_edgecolor(), artist.get_facecolor()
-            if shape == "polygon" and not len(faces):
-                look["opacity"] = 0.0
-            drawn = edges if shape == "line" or not len(faces) else faces
-            one = StyleClass(to_hex(drawn[0]) if len(drawn) else "#808080")
-            return LayerStyle(shape, (one,), **look)
+            return _plain_style(artist, shape, look)
         key = _legend_spec(encoding.scale, artist, None)
         colors = [str(entry.color) for entry in key.entries]
-        return LayerStyle.from_scale(
+        style = LayerStyle.from_scale(
             shape, encoding.field, encoding.scale, colors, **look
         )
+        if not style.is_categorical:
+            return style
+        # The scale holds its categories as text, and a file says whether a value is text, a number, or true or false.
+        table = self.figure_spec.sources[str(layer.source_id)].open()
+        own = {str(value): value for value in table[encoding.field].dropna().unique()}
+        classes = [
+            replace(each, value=own.get(str(each.value), each.value))
+            for each in style.classes
+        ]
+        return replace(style, classes=tuple(classes))
 
     def save_style(
         self, path: str | os.PathLike[str], layer_id: str | None = None

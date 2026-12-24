@@ -49,6 +49,17 @@ class TestTheStaticTierDrawsWebText:
         assert text.get_position() == pytest.approx((5.0, 52.0))
         assert len(text.get_path_effects()) == 1
 
+    @pytest.mark.parametrize(
+        ("color", "expected"),
+        [("rgb(255, 0, 0)", "#ff0000"), ("hsl(0, 100%, 50%)", "#ffffff")],
+    )
+    def test_a_colour_only_a_browser_reads(self, color, expected):
+        """It is translated, or the usual one is taken: one colour is no reason to lose the map."""
+        web = WebMap().text(5.0, 52.0, "Utrecht", color=color)
+        web.labels(PLACES, "fid", color=color, halo_color="rgb(0, 0, 0)")
+        texts = to_backend(web.figure_spec, "static").ax.texts
+        assert {text.get_color() for text in texts} == {expected}
+
     def test_text_without_a_halo_gets_none(self):
         """A halo of zero is none, not a line of no width."""
         web = WebMap().text(5.0, 52.0, "Utrecht", halo_width=0)

@@ -8,7 +8,10 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
+from loguru import logger
+
 from digitalearth.base.spec import LayerSpec
+from digitalearth.base.stylefiles import hex_color
 from digitalearth.base.symbology import (
     DEFAULT_LABEL_COLOR,
     DEFAULT_LABEL_HALO_COLOR,
@@ -16,7 +19,14 @@ from digitalearth.base.symbology import (
     DEFAULT_LABEL_TEXT_SIZE,
 )
 
-__all__ = ["TEXT_STYLE", "drawn_style", "needed_props", "text_place", "text_style"]
+__all__ = [
+    "TEXT_STYLE",
+    "drawn_style",
+    "needed_props",
+    "readable_color",
+    "text_place",
+    "text_style",
+]
 
 #: How a text is written when its description does not say.
 TEXT_STYLE: Mapping[str, Any] = MappingProxyType(
@@ -51,6 +61,39 @@ def text_style(props: Mapping[str, Any]) -> dict[str, Any]:
         name: default if props.get(name) is None else props[name]
         for name, default in TEXT_STYLE.items()
     }
+
+
+def readable_color(color: Any, default: str) -> Any:
+    """Return a colour matplotlib reads, for a text another tier wrote in one that a browser reads.
+
+    Args:
+        color: The colour.
+        default: What to write in when nobody can read it here.
+
+    Returns:
+        The colour as it is when matplotlib reads it, as `#rrggbb` when it is CSS's `rgb()`, and `default` otherwise,
+        with a warning.
+
+    Examples:
+        - A browser's red:
+            ```python
+            >>> from digitalearth.base.textlayers import readable_color
+            >>> readable_color("rgb(255, 0, 0)", "#ffffff"), readable_color("red", "#ffffff")
+            ('#ff0000', 'red')
+
+            ```
+    """
+    from matplotlib.colors import is_color_like
+
+    if is_color_like(color):
+        return color
+    try:
+        return hex_color(color)
+    except (TypeError, ValueError, AttributeError):
+        logger.warning(
+            "the colour {!r} cannot be read here; {} is used", color, default
+        )
+        return default
 
 
 def drawn_style(props: Mapping[str, Any]) -> dict[str, Any]:

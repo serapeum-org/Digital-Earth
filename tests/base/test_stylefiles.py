@@ -342,3 +342,13 @@ def test_classes_without_a_colour_are_refused():
     scale = Scale(0.0, 9.0, breaks=(0.0, 4.0, 9.0))
     with pytest.raises(ValueError, match="2 classes and 1 colours"):
         LayerStyle.from_scale("line", "depth", scale, ["#ffffff"])
+
+
+def test_empty_text_is_not_all_other_values(tmp_path):
+    """QGIS reads a category without a value as the one for the rest, so it is left out there. SLD can say it."""
+    classes = (StyleClass("#aa0000", value=""), StyleClass("#00bb00", value="x"))
+    style = LayerStyle("polygon", classes, column="use")
+    qml = LayerStyle.read(style.write(tmp_path / "a.qml"))
+    sld = LayerStyle.read(style.write(tmp_path / "a.sld"))
+    assert [each.value for each in qml.classes] == ["x"]
+    assert [each.value for each in sld.classes] == ["", "x"]

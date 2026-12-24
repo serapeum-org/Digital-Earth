@@ -17,6 +17,9 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+from loguru import logger
+
 from digitalearth.base.spec import Scale
 from digitalearth.base.symbology import MISSING_COLOR, categorical_colors
 
@@ -334,7 +337,8 @@ def _as_text(value: Any) -> str:
         return str(value).lower()
     if isinstance(value, float):
         return str(int(value)) if value.is_integer() else repr(value)
-    return str(value)
+    # A date the way the web tier writes one: 2026-12-24T00:00:00.
+    return str(value.isoformat() if hasattr(value, "isoformat") else value)
 
 
 def _plain(value: Any) -> Any:
@@ -343,6 +347,10 @@ def _plain(value: Any) -> Any:
     Args:
         value: The value.
     """
+    if isinstance(value, np.datetime64):
+        from pandas import Timestamp
+
+        return Timestamp(value)
     return value.item() if hasattr(value, "item") else value
 
 
@@ -774,10 +782,16 @@ def _joined(
         classes = classes[:1]
     elif False in ranges:
         classes = sorted(classes, key=lambda each: (each.low, each.high))
-    joined: LayerStyle = replace(
-        style, classes=tuple(classes), column=next(iter(columns))
+    return LayerStyle(
+        shape=style.shape,
+        classes=tuple(classes),
+        column=next(iter(columns)),
+        opacity=style.opacity,
+        outline_color=style.outline_color,
+        width=style.width,
+        size=style.size,
+        name=style.name,
     )
-    return joined
 
 
 def hex_color(color: str) -> str:
@@ -888,8 +902,15 @@ def _write_qml(style: LayerStyle) -> str:
         style: The style.
 
     Returns:
-        The file's text.
+        The file's text. Without a class for empty text: a category with no value is QGIS's way to say all other values.
     """
+    named = tuple(each for each in style.classes if each.value != "")
+    if named and len(named) < len(style.classes):
+        logger.warning(
+            "the class of {!r} for empty text is left out: a QML file has no way to say it",
+            style.column,
+        )
+        style = replace(style, classes=named)
     shared = 'forceraster="0" symbollevels="0" enableorderby="0"'
     column = escape(style.column or "")
     listed = ""

@@ -80,7 +80,16 @@ from digitalearth.base.registry import furniture_info
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
 from digitalearth.base.spec._serial import crs_to_json
 from digitalearth.base.spec.bounds import same_crs
-from digitalearth.base.textlayers import needed_props, text_place, text_style
+from digitalearth.base.symbology import (
+    DEFAULT_LABEL_COLOR,
+    DEFAULT_LABEL_HALO_COLOR,
+)
+from digitalearth.base.textlayers import (
+    needed_props,
+    readable_color,
+    text_place,
+    text_style,
+)
 from digitalearth.static.core.scene import LayerRecord, drawing_style
 from digitalearth.static.render.renderer import DrawnLayer, artists_added
 from digitalearth.static.view import projections
@@ -868,10 +877,11 @@ def _written_like(props: Mapping[str, Any]) -> dict[str, Any]:
     if props.get("text_size") is None and props.get("color") is None:
         return {}
     look = text_style(props)
-    halo = [withStroke(linewidth=look["halo_width"], foreground=look["halo_color"])]
+    edge = readable_color(look["halo_color"], DEFAULT_LABEL_HALO_COLOR)
+    halo = [withStroke(linewidth=look["halo_width"], foreground=edge)]
     return {
         "fontsize": look["text_size"],
-        "color": look["color"],
+        "color": readable_color(look["color"], DEFAULT_LABEL_COLOR),
         **({"path_effects": halo} if look["halo_width"] > 0 else {}),
     }
 
