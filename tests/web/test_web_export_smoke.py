@@ -1299,6 +1299,30 @@ class TestDrawnByOurOwnScripts:
             "now": ["2", "0"],
         }
 
+    def test_a_picture_is_saved_while_a_loop_runs(self, tmp_path):
+        """A cell of a notebook runs in an event loop, and saves a map as a script does (#887)."""
+        import asyncio
+
+        import geopandas as gpd
+        from PIL import Image
+        from playwright.async_api import Error
+        from shapely.geometry import box
+
+        areas = gpd.GeoDataFrame(geometry=[box(-20, -20, 20, 20)], crs=4326)
+        m = self._blank().polygons(areas, color="#00aa00", opacity=1)
+
+        async def cell():
+            """Save as a cell does."""
+            return m.save(tmp_path / "map.png")
+
+        try:
+            path = asyncio.run(cell())
+        except Error as error:  # the browser is not installed
+            pytest.skip(f"Chromium not available for Playwright: {error}")
+        picture = Image.open(path).convert("RGB")
+        assert picture.size == (1024, 768)
+        assert picture.getpixel((512, 384)) == (0, 170, 0)
+
     def test_a_printed_map_has_its_layers(self, tmp_path):
         """The page is drawn by a browser, and the map is in the middle of it."""
         import geopandas as gpd

@@ -5,7 +5,11 @@ The offline-asset regex/inliner is tested without the engine or network; HTML/PN
 test does not depend on Playwright/Selenium being installed.
 """
 
+import asyncio
 import pathlib
+import sys
+import threading
+import types
 
 import pytest
 
@@ -162,69 +166,97 @@ class TestTheHeadlessBrowserBackends:
     and a leaked browser process only shows up under a long batch.
     """
 
-    def test_playwright_screenshots_the_url_and_closes_the_browser(self, monkeypatch):
-        """Playwright is tried first, so its wrapper must write the file and release the browser.
+    @pytest.fixture
+    def browser(self, monkeypatch):
+        """Put a recording browser where Playwright would be, and return what it is asked.
 
         Args:
             monkeypatch: pytest's patcher.
         """
-        import sys
-        import types
-
         calls = {}
 
-        class _Page:
-            """Record what the wrapper asks the page to do."""
+        class _Browser:
+            """What starts Playwright, the launcher, the browser and the page in one."""
 
-            def goto(self, url, wait_until=None):
+            async def __aenter__(self):
+                """Record where the browser is driven from."""
+                calls["loop"] = asyncio.get_running_loop()
+                calls["thread"] = threading.current_thread()
+                return self
+
+            async def __aexit__(self, *exc):
+                """Leave the context."""
+
+            @property
+            def chromium(self):
+                """Be the launcher too."""
+                return self
+
+            async def launch(self):
+                """Be the browser."""
+                return self
+
+            async def new_page(self, viewport=None):
+                """Record the window, and be the page."""
+                calls["viewport"] = viewport
+                return self
+
+            async def goto(self, url, wait_until=None):
                 """Record the navigation."""
                 calls["url"] = url
 
-            def wait_for_timeout(self, milliseconds):
+            async def wait_for_timeout(self, milliseconds):
                 """Record the settle time given to MapLibre's first render."""
                 calls["settle"] = milliseconds
 
-            def screenshot(self, path):
+            async def screenshot(self, path):
                 """Record the output path."""
                 calls["path"] = path
+                if calls.get("broken"):
+                    raise RuntimeError("the page crashed")
 
-        class _Browser:
-            """A browser that remembers being closed."""
-
-            def new_page(self, viewport=None):
-                """Return the recording page."""
-                calls["viewport"] = viewport
-                return _Page()
-
-            def close(self):
+            async def close(self):
                 """Record the close."""
                 calls["closed"] = True
 
-        class _Play:
-            """The object `sync_playwright()` yields."""
-
-            chromium = types.SimpleNamespace(launch=lambda: _Browser())
-
-            def __enter__(self):
-                """Enter the context."""
-                return self
-
-            def __exit__(self, *exc):
-                """Leave the context."""
-                return False
-
-        module = types.ModuleType("playwright.sync_api")
-        module.sync_playwright = _Play
+        module = types.ModuleType("playwright.async_api")
+        module.async_playwright = _Browser
         monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
-        monkeypatch.setitem(sys.modules, "playwright.sync_api", module)
+        monkeypatch.setitem(sys.modules, "playwright.async_api", module)
+        return calls
 
+    def test_playwright_screenshots_the_url_and_closes_the_browser(self, browser):
+        """Playwright is tried first, so its wrapper must write the file and release the browser."""
         WebMap._png_via_playwright("file:///map.html", "out.png")
-        assert calls["url"] == "file:///map.html", calls
-        assert calls["path"] == "out.png", calls
-        assert calls["settle"] > 0, (
+        assert browser["url"] == "file:///map.html", browser
+        assert browser["path"] == "out.png", browser
+        assert browser["settle"] > 0, (
             "no settle time: MapLibre is screenshotted mid-render"
         )
-        assert calls["closed"] is True, "the browser was left running"
+        assert browser["closed"] is True, "the browser was left running"
+
+    def test_a_page_that_fails_leaves_no_browser_behind(self, browser):
+        """The browser is closed when the picture cannot be taken, and the reason is told."""
+        browser["broken"] = True
+        with pytest.raises(RuntimeError, match="the page crashed"):
+            WebMap._png_via_playwright("file:///map.html", "out.png")
+        assert browser["closed"] is True, "the browser was left running"
+
+    def test_a_notebook_can_save_a_picture(self, browser, tmp_path):
+        """A loop runs in every cell; on Windows it cannot start a browser, so the browser has one of its own (#887)."""
+        cell_loop = []
+
+        async def cell():
+            """Save as a cell of a notebook does."""
+            cell_loop.append(asyncio.get_running_loop())
+            return WebMap().save(tmp_path / "map.png")
+
+        assert asyncio.run(cell()) == tmp_path / "map.png"
+        assert browser["path"] == str(tmp_path / "map.png")
+        assert browser["loop"] is not cell_loop[0]
+        assert browser["thread"] is not threading.main_thread()
+        if sys.platform == "win32":
+            assert isinstance(browser["loop"], asyncio.ProactorEventLoop)
 
 
 class _FakeWebDriverError(Exception):
@@ -240,8 +272,6 @@ class TestSeleniumIsTheFallback:
         Args:
             monkeypatch: pytest's patcher.
         """
-        import sys
-        import types
 
         calls = {"args": []}
 

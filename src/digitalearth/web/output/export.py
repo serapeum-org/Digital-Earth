@@ -33,6 +33,7 @@ from digitalearth.base.animation import DEFAULT_FPS
 from digitalearth.base.stylefiles import LayerStyle, StyleClass, hex_color
 from digitalearth.web.client.page import PageWriter
 from digitalearth.web.core.base import DEFAULT_TITLE
+from digitalearth.web.output.browser import drive
 
 # `DEFAULT_FPS` is imported above rather than declared here: the rate every tier's animation entry point
 # defaults to lives in `digitalearth.base.animation`, so one number means one speed whichever backend renders
@@ -907,16 +908,33 @@ class ExportMixin(_MixinBase):
 
     @staticmethod
     def _png_via_playwright(url: str, path: str) -> None:
-        """Screenshot ``url`` to ``path`` with Playwright (raises ImportError if it is not installed)."""
-        from playwright.sync_api import sync_playwright
+        """Screenshot `url` to `path` with Playwright, in a notebook too.
 
-        with sync_playwright() as play:
-            browser = play.chromium.launch()
-            page = browser.new_page(viewport={"width": 1024, "height": 768})
-            page.goto(url, wait_until="networkidle")
-            page.wait_for_timeout(1500)  # let MapLibre finish the first render
-            page.screenshot(path=path)
-            browser.close()
+        Args:
+            url: The page's address.
+            path: The PNG file to write.
+
+        Raises:
+            ImportError: when Playwright is not installed.
+        """
+        from playwright.async_api import async_playwright
+
+        async def shoot() -> None:
+            """Open the page, let the map draw, and take the picture."""
+            async with async_playwright() as play:
+                browser = await play.chromium.launch()
+                try:
+                    page = await browser.new_page(
+                        viewport={"width": 1024, "height": 768}
+                    )
+                    await page.goto(url, wait_until="networkidle")
+                    # let MapLibre finish the first render
+                    await page.wait_for_timeout(1500)
+                    await page.screenshot(path=path)
+                finally:
+                    await browser.close()
+
+        drive(shoot)
 
     @staticmethod
     def _png_via_selenium(url: str, path: str) -> None:
