@@ -923,16 +923,37 @@ _LABEL_TOLERANCE = 0.006
 def _leave_ssaa(plotter: Any) -> None:
     """Smooth a plotter with MSAA if its theme asked for SSAA, as the house theme does.
 
-    Two things cannot be seen under SSAA. PyVista decides whether a label is hidden by reading the depth buffer, which
-    is empty then, so every label counts as hidden; and charts are not drawn at all.
+    SSAA draws the scene into a buffer of its own, and VTK leaves several things out there. The window's depth buffer
+    stays empty, so every label counts as hidden and `depth_image()` has nothing to read. Charts, a picture behind the
+    scene, the sorting of see-through surfaces, the removal of hidden lines and stereo are not drawn at all (#902).
+
+    It is done once for a plotter. A volume turns smoothing off altogether, which a second time would undo.
 
     Args:
         plotter: The plotter about to be given one of them.
     """
-    if getattr(getattr(plotter, "theme", None), "anti_aliasing", None) == "ssaa":
-        # Turning one kind on leaves the other running, so SSAA is switched off first.
-        plotter.disable_anti_aliasing()
-        plotter.enable_anti_aliasing("msaa")
+    theme = getattr(plotter, "theme", None)
+    if getattr(theme, "anti_aliasing", None) != "ssaa":
+        return
+    if getattr(plotter, "_de_left_ssaa", False):
+        return
+    # Turning one kind on leaves the other running, so SSAA is switched off first.
+    plotter.disable_anti_aliasing()
+    plotter.enable_anti_aliasing("msaa")
+    setattr(plotter, "_de_left_ssaa", True)
+
+
+def _draw_a_frame_first(plotter: Any) -> None:
+    """Draw one frame before the depth-of-field pass is turned on.
+
+    The first frame a window draws with that pass is black, unless SSAA is on (#902).
+
+    Args:
+        plotter: The plotter about to be given the pass. A window that is not open yet is left alone, since drawing in
+            it would open it; its second frame is right.
+    """
+    if getattr(plotter, "off_screen", False) and hasattr(plotter, "render_window"):
+        plotter.render_window.Render()
 
 
 def _add_labels(
@@ -1494,6 +1515,10 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
     _toggle_pass(
         plotter, "_de_ssao", "enable_ssao", "disable_ssao", bool(held.get("ssao"))
     )
+    if held.get("depth_peeling") or held.get("stereo") or held.get("hidden_line"):
+        _leave_ssaa(plotter)
+    if held.get("depth_of_field") and not getattr(plotter, "_de_depth_of_field", False):
+        _draw_a_frame_first(plotter)
     _toggle_pass(
         plotter,
         "_de_depth_peeling",
@@ -2537,6 +2562,7 @@ class DecorationMixin(_MixinBase):
         Returns:
             This scene, so decoration chains.
         """
+        _leave_ssaa(self.plotter)
         self.plotter.add_background_image(image_path, **kwargs)
         return self
 
@@ -2563,12 +2589,37 @@ class DecorationMixin(_MixinBase):
         depth-of-field pass computed outside the renderer. Unlike the decoration toggles this is a **query**,
         so it returns the array rather than the scene.
 
+        Distances are negative, as they are along the camera's own axis, which points back at the viewer. See-through
+        surfaces are not counted: what lies behind them is.
+
         Args:
             fill_value: The value written where nothing was drawn (the background); ``nan`` by default.
 
         Returns:
             A 2-D numpy array of per-pixel depth.
+
+        Examples:
+            - A ball whose nearest point is 9 units away:
+                ```python
+                >>> import numpy as np
+                >>> import pyvista as pv
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True, window_size=(120, 90))
+                >>> _ = scene.add_mesh(pv.Sphere(radius=1))
+                >>> _ = scene.view_angles(180, 0, distance=10)
+                >>> depth = scene.depth_image()
+                >>> round(float(np.nanmax(depth)))
+                -9
+                >>> bool(np.isnan(depth[0, 0]))
+                True
+                >>> scene.close()
+
+                ```
         """
+        _leave_ssaa(self.plotter)
+        if self.plotter.off_screen:
+            # The distances are those of the last frame, so one is drawn as the scene is now.
+            self.screenshot()
         return self.plotter.get_image_depth(fill_value=fill_value)
 
     def _overlay_filtered(
@@ -2816,6 +2867,27 @@ class DecorationMixin(_MixinBase):
         redraw_decoration(self)
         return self
 
+    def _furnish(self, key: str, style: dict[str, Any]) -> Self:
+        """Record a piece of furniture and draw it, or leave the scene as it was when its style is refused.
+
+        Args:
+            key: The name it is recorded under.
+            style: Its keywords.
+
+        Returns:
+            This scene.
+        """
+        before = dict(self._decoration)
+        self._decoration[key] = style
+        try:
+            redraw_decoration(self)
+        except (TypeError, ValueError):
+            # Every later redraw would meet the refused style again.
+            self._decoration.clear()
+            self._decoration.update(before)
+            raise
+        return self
+
     def floor(self, show: bool = True, *, face: str = "-z", **kwargs: Any) -> Self:
         """Draw a datum reference plane at a face of the data bounds.
 
@@ -2831,6 +2903,10 @@ class DecorationMixin(_MixinBase):
 
         Returns:
             This scene, so decoration chains.
+
+        Raises:
+            ValueError: for a `face` there is not.
+            TypeError: for a keyword it does not take.
 
         Examples:
             - A floor under relief:
@@ -2865,30 +2941,12 @@ class DecorationMixin(_MixinBase):
             show: Whether the box is drawn. ``False`` removes it and keeps it off the next window.
             **kwargs: How it looks, as :meth:`pyvista.Plotter.add_bounding_box` takes it — `color`, `line_width`,
                 `corner_factor`, `opacity`, …. It follows the data when layers are added, hidden or taken away.
-    def _furnish(self, key: str, style: dict[str, Any]) -> Self:
-        """Record a piece of furniture and draw it, or leave the scene as it was when its style is refused.
-
-        Args:
-            key: The name it is recorded under.
-            style: Its keywords.
-
-        Returns:
-            This scene.
-        """
-        before = dict(self._decoration)
-        self._decoration[key] = style
-        try:
-            redraw_decoration(self)
-        except (TypeError, ValueError):
-            # Every later redraw would meet the refused style again.
-            self._decoration.clear()
-            self._decoration.update(before)
-            raise
-        return self
-
 
         Returns:
             This scene, so decoration chains.
+
+        Raises:
+            TypeError: for a keyword it does not take.
 
         Examples:
             - A bounds outline round relief:
@@ -2901,10 +2959,6 @@ class DecorationMixin(_MixinBase):
                 >>> _ = scene.bounding_box()
                 >>> _ = scene.screenshot()
                 >>> scene.close()
-
-        Raises:
-            ValueError: for a `face` there is not.
-            TypeError: for a keyword it does not take.
 
                 ```
 
@@ -2943,9 +2997,6 @@ class DecorationMixin(_MixinBase):
                 >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
                 >>> _ = scene.origin_axes()
                 >>> _ = scene.screenshot()
-        Raises:
-            TypeError: for a keyword it does not take.
-
                 >>> scene.close()
 
                 ```

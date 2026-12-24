@@ -108,6 +108,30 @@ class TestPolishToggles:
         depth = scene.depth_image()
         assert np.asarray(depth).ndim == 2, np.asarray(depth).shape
 
+    def test_depth_image_tells_near_from_far_and_from_nothing(self):
+        """With the default theme, and without a picture having been made first (#902)."""
+        with Scene3D(off_screen=True, window_size=(300, 200)) as built:
+            for x in (0, 40):
+                built.add_mesh(pv.Sphere(radius=5, center=(x / 4, x, 0)))
+            built.view_angles(180, 10, distance=60)
+            depth = np.abs(built.depth_image())
+        seen = depth[np.isfinite(depth)]
+        assert 0 < seen.size < depth.size, "the background has a distance"
+        assert np.ptp(seen) > 30, "near and far are the same distance"
+
+    def test_a_backdrop_shows_with_the_default_theme(self, tmp_path):
+        """It was black (#902)."""
+        from matplotlib.image import imsave
+
+        path = tmp_path / "green.png"
+        imsave(path, np.tile([[[0.0, 1.0, 0.0]]], (200, 300, 1)))
+        with Scene3D(off_screen=True, window_size=(300, 200)) as built:
+            built.add_mesh(pv.Sphere(radius=0.1), color="red")
+            built.backdrop(str(path))
+            picture = built.screenshot().astype(int)
+        green = (picture[..., 1] > 200) & (picture[..., 0] < 60)
+        assert green.mean() > 0.5, f"only {green.mean():.0%} shows the picture"
+
 
 class TestMeshFilterOverlays:
     """feature_edges / slab_clip / threshold_percent / slice_orthogonal / smooth overlay a filtered mesh."""
