@@ -252,8 +252,8 @@ This writes a page for print with the map, its legends, a scale bar and a north 
 `"letter"` or your own size in millimetres, and `dpi=` says how sharp the map is. The map is a picture on the page,
 drawn by a headless browser, so this needs Playwright, which is not part of `digitalearth[web]`.
 
-`to_backend(m.figure_spec, "static")` draws the map again with matplotlib, as lines and text. It carries the layers both
-tiers have, but not every style.
+`to_backend(m.figure_spec, "static")` draws the map again with matplotlib, as lines and text. It carries fields, lines,
+polygons, labels and text, but not a choropleth, and not every style.
 
 ## Styles from and for other programs
 
