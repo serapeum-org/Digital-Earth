@@ -11,7 +11,12 @@ import matplotlib
 
 matplotlib.use("Agg")
 
-from digitalearth import Map
+from unittest.mock import patch
+
+import numpy as np
+
+import digitalearth.static.builders.decoration as decoration
+from digitalearth import Map, projections
 from digitalearth.base.spec import FigureSpec
 
 
@@ -86,6 +91,42 @@ class TestCities:
             m.cities(capital=True)
             capitals = len(m.artist("cities-1").get_offsets())
         assert 0 < capitals < every, (capitals, every)
+
+    def test_a_globe_drops_the_far_side_places(self):
+        """On a globe, places whose anchor the projection cannot image are dropped, not drawn garbage.
+
+        Test scenario:
+            An orthographic globe sees one hemisphere, so `_draw_reference_points`' finite mask keeps fewer
+            markers than the flat map draws, and every drawn offset is finite.
+        """
+        with Map(crs=4326) as flat:
+            flat.cities()
+            n_flat = len(flat.artist("cities-1").get_offsets())
+        with Map(crs=projections.orthographic(0, 0), globe=True) as globe:
+            globe.cities()
+            offsets = np.asarray(globe.artist("cities-1").get_offsets())
+        assert 0 < len(offsets) < n_flat, (len(offsets), n_flat)
+        assert np.isfinite(offsets).all(), offsets
+
+    def test_a_layer_with_no_visible_place_draws_nothing(self):
+        """When no place has a finite position in the view, the layer draws nothing (no registered id).
+
+        Test scenario:
+            `natural_earth_points` is stubbed to one point on the far side of an orthographic globe, so the
+            finite mask is empty and `_draw_reference_points` returns None — a layer that was not drawn,
+            exactly as the line path returns None for a wholly far-side layer.
+        """
+
+        def one_far_side_point(_name, _resolution):
+            return (
+                np.array([[180.0, 0.0]]),
+                {"featurecla": np.array(["Admin-0 capital"])},
+            )
+
+        with patch.object(decoration, "natural_earth_points", one_far_side_point):
+            with Map(crs=projections.orthographic(0, 0), globe=True) as m:
+                m.cities()
+                assert "cities-1" not in m.layer_ids, m.layer_ids
 
 
 class TestGenericNaturalEarth:
