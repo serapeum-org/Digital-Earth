@@ -476,9 +476,9 @@ class _DegreeLabel(NamedTuple):
         x: Position in the display CRS.
         y: Position in the display CRS.
         line: The meridian or parallel it labels, which is what it reads and how it hangs.
-        style: ``"decimal"`` for the tier's own ``30°E`` spelling, or ``"dms"`` for degrees/minutes/seconds
+        style: `"decimal"` for the tier's own `30°E` spelling, or `"dms"` for degrees/minutes/seconds
             through cleopatra's :class:`~cleopatra.styling.graticule.LonLatFormatter`.
-        rotate: Degrees to rotate the label text, or ``None`` to leave it horizontal.
+        rotate: Degrees to rotate the label text, or `None` to leave it horizontal.
     """
 
     x: float
@@ -491,8 +491,8 @@ class _DegreeLabel(NamedTuple):
         """The label string in the requested style.
 
         Returns:
-            The degree in ``"decimal"`` (the tier's own ``f"{abs(value):g}°{suffix}"``, matching the web
-            tier) or, for ``"dms"``, degrees/minutes/seconds with a hemisphere suffix from cleopatra's
+            The degree in `"decimal"` (the tier's own `f"{abs(value):g}°{suffix}"`, matching the web
+            tier) or, for `"dms"`, degrees/minutes/seconds with a hemisphere suffix from cleopatra's
             :class:`~cleopatra.styling.graticule.LonLatFormatter`.
         """
         if self.style == "dms":
@@ -1059,11 +1059,11 @@ class _GraticuleSteps(NamedTuple):
         labels: Whether each line carries its degree. Settled by
             :meth:`ProjectionMixin._labels_asked` before this value is built, because it is the one of the
             three that depends on the *frame* rather than on what the caller wrote.
-        label_style: ``"decimal"`` (the default, the tier's own ``30°E`` spelling) or ``"dms"``
-            (degrees/minutes/seconds). A presentation choice, so — unlike ``labels`` — it is independent of
+        label_style: `"decimal"` (the default, the tier's own `30°E` spelling) or `"dms"`
+            (degrees/minutes/seconds). A presentation choice, so — unlike `labels` — it is independent of
             the frame and carried forward verbatim when a replacing call does not name it.
-        rotate: Degrees to rotate each label, or ``None`` to leave them horizontal. Carried forward like
-            ``label_style``.
+        rotate: Degrees to rotate each label, or `None` to leave them horizontal. Carried forward like
+            `label_style`.
     """
 
     lon: float
@@ -1761,13 +1761,13 @@ class ProjectionMixin(_MixinBase):
                 its own line, just inside the lower edge of the view for a meridian and the left edge for a
                 parallel, and a degree the display CRS cannot place there is **named in a warning** rather
                 than dropped in silence.
-            label_style: How each degree reads — ``"decimal"`` (the default, this tier's own ``30°E`` /
-                ``7.5°S`` spelling, shared with the web tier) or ``"dms"`` for degrees/minutes/seconds
-                through cleopatra's :class:`~cleopatra.styling.graticule.LonLatFormatter` (``30°00'00"E``).
-                ``None`` (default) keeps the style the grid already carries on a *replacing* call, and is
-                ``"decimal"`` on the call that creates it. A presentation choice, so unlike ``labels`` it is
+            label_style: How each degree reads — `"decimal"` (the default, this tier's own `30°E` /
+                `7.5°S` spelling, shared with the web tier) or `"dms"` for degrees/minutes/seconds
+                through cleopatra's :class:`~cleopatra.styling.graticule.LonLatFormatter` (`30°00'00"E`).
+                `None` (default) keeps the style the grid already carries on a *replacing* call, and is
+                `"decimal"` on the call that creates it. A presentation choice, so unlike `labels` it is
                 refused outright for an unknown value (see *Raises*) rather than negotiated against the frame.
-            rotate: Degrees to rotate each label, or ``None`` to leave it horizontal (and, on a *replacing*
+            rotate: Degrees to rotate each label, or `None` to leave it horizontal (and, on a *replacing*
                 call, to keep whatever rotation the grid already carries).
             name: The caller's own name for the layer, used as its id and its label on the call that
                 **creates** it; ``None`` (default) generates one from the kind (#321). A *replacing*
@@ -1825,10 +1825,10 @@ class ProjectionMixin(_MixinBase):
                 degree label cannot be placed, which names it.
 
         Raises:
-            ValueError: for a ``label_style`` other than ``"decimal"`` or ``"dms"``, refused before
-                anything is described; for ``labels=True`` on a ``globe=True`` map, which cannot carry them
+            ValueError: for a `label_style` other than `"decimal"` or `"dms"`, refused before
+                anything is described; for `labels=True` on a `globe=True` map, which cannot carry them
                 — see :meth:`_labels_asked`; and for a step that is not a finite number of degrees greater
-                than zero, naming the keyword that carried it — see :func:`_checked_step`. ``0`` used to divide
+                than zero, naming the keyword that carried it — see :func:`_checked_step`. `0` used to divide
                 by zero inside the projection, ``nan`` and ``inf`` to come back as ``arange: cannot
                 compute length``, and a **negative** step to describe a layer and draw an empty grid for
                 it without a word (review R2-L4). Both refusals land before anything is described, so they

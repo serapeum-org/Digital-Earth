@@ -2134,8 +2134,8 @@ class Scene(WatermarkMixin):
                 not have to branch — and takes an already-drawn bar off again. The layer is resolved and
                 checked **before** the flag is read, so one spelling of a call is not valid only half the
                 time.
-            histogram: ``True`` draws the layer's value distribution as a histogram beside the bar
-                (cleopatra's ``histogram_colorbar``), sharing the bar's value axis and taking its colours
+            histogram: `True` draws the layer's value distribution as a histogram beside the bar
+                (cleopatra's `histogram_colorbar`), sharing the bar's value axis and taking its colours
                 from the same colormap. Like the other styling keywords below it is *this* call's choice and
                 is **not** part of the record, so a bar redrawn from the description comes back as a plain
                 bar — the web tier draws one key and no histogram, so a figure ported there would otherwise

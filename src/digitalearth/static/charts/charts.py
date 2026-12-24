@@ -605,16 +605,16 @@ def errorbar(
     ax: Axes | None = None,
     **kwargs,
 ) -> Axes:
-    """Draw an x–y series with error bars (cleopatra ``LineGlyph.errorbar``); returns the Axes.
+    """Draw an x–y series with error bars (cleopatra `LineGlyph.errorbar`); returns the Axes.
 
     Args:
         x: 1-D sequence of x positions.
-        y: 1-D series the error bars hang from, the same length as ``x``.
-        yerr: Symmetric (scalar/array) or asymmetric (``2×N``) vertical error, or ``None`` for none.
-        xerr: Horizontal error, in the same shapes as ``yerr``, or ``None``.
-        ax: Existing axes to draw on; a new figure/axes is created when ``None``.
-        **kwargs: Forwarded to ``LineGlyph.errorbar`` / ``Axes.errorbar`` (e.g. ``fmt``, ``capsize``,
-            ``color``, ``label``).
+        y: 1-D series the error bars hang from, the same length as `x`.
+        yerr: Symmetric (scalar/array) or asymmetric (`2×N`) vertical error, or `None` for none.
+        xerr: Horizontal error, in the same shapes as `yerr`, or `None`.
+        ax: Existing axes to draw on; a new figure/axes is created when `None`.
+        **kwargs: Forwarded to `LineGlyph.errorbar` / `Axes.errorbar` (e.g. `fmt`, `capsize`,
+            `color`, `label`).
 
     Returns:
         The :class:`matplotlib.axes.Axes` the series was drawn on (one error-bar container).
@@ -639,14 +639,14 @@ def errorbar(
 def step(
     x: Any, y: Any, *, where: str = "pre", ax: Axes | None = None, **kwargs
 ) -> Axes:
-    """Draw a piecewise-constant step line (cleopatra ``LineGlyph.step``); returns the Axes.
+    """Draw a piecewise-constant step line (cleopatra `LineGlyph.step`); returns the Axes.
 
     Args:
         x: 1-D sequence of x positions.
-        y: 1-D series, the same length as ``x``.
-        where: Where the step falls between points — ``"pre"`` (default), ``"post"`` or ``"mid"``.
-        ax: Existing axes to draw on; a new figure/axes is created when ``None``.
-        **kwargs: Forwarded to ``LineGlyph.step`` / ``Axes.step`` (e.g. ``color``, ``alpha``, ``label``).
+        y: 1-D series, the same length as `x`.
+        where: Where the step falls between points — `"pre"` (default), `"post"` or `"mid"`.
+        ax: Existing axes to draw on; a new figure/axes is created when `None`.
+        **kwargs: Forwarded to `LineGlyph.step` / `Axes.step` (e.g. `color`, `alpha`, `label`).
 
     Returns:
         The :class:`matplotlib.axes.Axes` the step line was drawn on.
@@ -669,18 +669,18 @@ def step(
 
 
 def stairs(values: Any, *, edges: Any = None, ax: Axes | None = None, **kwargs) -> Axes:
-    """Draw a stair outline of ``N`` bin values (cleopatra ``LineGlyph.stairs``); returns the Axes.
+    """Draw a stair outline of `N` bin values (cleopatra `LineGlyph.stairs`); returns the Axes.
 
-    The histogram-step idiom: ``values`` are ``N`` bin heights and ``edges`` the ``N + 1`` bin boundaries.
+    The histogram-step idiom: `values` are `N` bin heights and `edges` the `N + 1` bin boundaries.
 
     Args:
-        values: 1-D sequence of ``N`` bin values.
-        edges: The ``N + 1`` bin edges; ``None`` (default) uses unit bins ``0..N``.
-        ax: Existing axes to draw on; a new figure/axes is created when ``None``.
-        **kwargs: Forwarded to ``LineGlyph.stairs`` / ``Axes.stairs`` (e.g. ``fill``, ``color``, ``label``).
+        values: 1-D sequence of `N` bin values.
+        edges: The `N + 1` bin edges; `None` (default) uses unit bins `0..N`.
+        ax: Existing axes to draw on; a new figure/axes is created when `None`.
+        **kwargs: Forwarded to `LineGlyph.stairs` / `Axes.stairs` (e.g. `fill`, `color`, `label`).
 
     Returns:
-        The :class:`matplotlib.axes.Axes` the stair outline was drawn on (one ``StepPatch``).
+        The :class:`matplotlib.axes.Axes` the stair outline was drawn on (one `StepPatch`).
 
     Examples:
         - Five bin values with explicit edges add one patch:
@@ -708,14 +708,14 @@ def stackplot(
     ax: Axes | None = None,
     **kwargs,
 ) -> Axes:
-    """Draw a stacked area chart (cleopatra ``LineGlyph.stackplot``); returns the Axes.
+    """Draw a stacked area chart (cleopatra `LineGlyph.stackplot`); returns the Axes.
 
     Args:
         x: 1-D sequence of x positions shared by every stacked series.
-        ys: The series to stack — a list of 1-D arrays, or a 2-D array of shape ``(series, len(x))``.
-        labels: One legend label per stacked series, or ``None``.
-        ax: Existing axes to draw on; a new figure/axes is created when ``None``.
-        **kwargs: Forwarded to ``LineGlyph.stackplot`` / ``Axes.stackplot`` (e.g. ``colors``, ``alpha``).
+        ys: The series to stack — a list of 1-D arrays, or a 2-D array of shape `(series, len(x))`.
+        labels: One legend label per stacked series, or `None`.
+        ax: Existing axes to draw on; a new figure/axes is created when `None`.
+        **kwargs: Forwarded to `LineGlyph.stackplot` / `Axes.stackplot` (e.g. `colors`, `alpha`).
 
     Returns:
         The :class:`matplotlib.axes.Axes` the stack was drawn on (one filled collection per series).
@@ -741,14 +741,14 @@ def stackplot(
 def violin(
     datasets: Any, *, positions: Any = None, ax: Axes | None = None, **kwargs
 ) -> Axes:
-    """Draw a violin plot of one or more distributions (cleopatra ``ViolinGlyph``); returns the Axes.
+    """Draw a violin plot of one or more distributions (cleopatra `ViolinGlyph`); returns the Axes.
 
     Args:
         datasets: One distribution (1-D sequence) or several (a list of 1-D sequences), one violin each.
-        positions: x positions for the violins, one per dataset; ``None`` places them at ``1..N``.
-        ax: Existing axes to draw on; a new figure/axes is created when ``None``.
-        **kwargs: Forwarded to ``ViolinGlyph.violin`` / ``Axes.violinplot`` (e.g. ``showmeans``,
-            ``showmedians``, ``color``).
+        positions: x positions for the violins, one per dataset; `None` places them at `1..N`.
+        ax: Existing axes to draw on; a new figure/axes is created when `None`.
+        **kwargs: Forwarded to `ViolinGlyph.violin` / `Axes.violinplot` (e.g. `showmeans`,
+            `showmedians`, `color`).
 
     Returns:
         The :class:`matplotlib.axes.Axes` the violins were drawn on.

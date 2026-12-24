@@ -104,8 +104,8 @@ _NATURAL_EARTH_STYLE: dict[str, dict[str, Any]] = {
     "populated_places": {"color": "#333333", "s": 8.0},
 }
 
-#: The Natural-Earth attribute value marking a national capital in the ``populated_places`` ``featurecla``
-#: column — what ``cities(capital=True)`` filters the point layer down to.
+#: The Natural-Earth attribute value marking a national capital in the `populated_places` `featurecla`
+#: column — what `cities(capital=True)` filters the point layer down to.
 _ADMIN0_CAPITAL = "Admin-0 capital"
 
 #: The canonical :class:`matplotlib.text.Text` properties that set a font family. Every keyword matplotlib
@@ -308,7 +308,7 @@ def _font_family_a_name_still_stands_for(
 _POLYGON_LAYERS = frozenset({"land", "ocean", "lakes", "urban_areas"})
 
 #: The Natural-Earth layers that are point features (scatter markers), drawn by :func:`_draw_reference_points`
-#: rather than ``add_features`` so a ``capital`` filter can select rows by attribute before projecting.
+#: rather than `add_features` so a `capital` filter can select rows by attribute before projecting.
 _POINT_LAYERS = frozenset({"populated_places"})
 
 #: The Natural-Earth layer name cleopatra takes -> the registered kind the figure records (#303). Only
@@ -1314,20 +1314,20 @@ def _draw_reference_points(
     """Scatter a Natural-Earth point layer, optionally filtered to national capitals.
 
     The point counterpart of :func:`draw_natural_earth`'s line/polygon paths. Point layers carry their names
-    and classes as attributes, so this fetches both with ``natural_earth_points``, drops every row but the
-    ``Admin-0 capital`` ones when ``props["capital"]`` is set, reprojects the kept coordinates to the display
+    and classes as attributes, so this fetches both with `natural_earth_points`, drops every row but the
+    `Admin-0 capital` ones when `props["capital"]` is set, reprojects the kept coordinates to the display
     CRS and scatters them. One path serves a flat map and a globe alike: a point whose anchor the projection
     has no finite image of (the far side of a globe) is dropped, exactly as the line path drops a split run.
 
     Args:
         scene: The map being drawn on.
-        props: The layer's recorded props — ``via`` (the dataset), ``resolution`` and ``capital``.
-        style: The merged Natural-Earth default / caller style, in ``Axes.scatter`` keys (``s``, ``color``).
+        props: The layer's recorded props — `via` (the dataset), `resolution` and `capital`.
+        style: The merged Natural-Earth default / caller style, in `Axes.scatter` keys (`s`, `color`).
         zorder: Draw order for the markers.
 
     Returns:
-        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the one ``PathCollection``, or
-        ``None`` when no point has a finite position in the view (a layer that was not drawn).
+        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the one `PathCollection`, or
+        `None` when no point has a finite position in the view (a layer that was not drawn).
     """
     coordinates, attributes = natural_earth_points(props["via"], props["resolution"])
     lon = coordinates[:, 0]
@@ -3514,16 +3514,16 @@ class DecorationMixin(_MixinBase):
         visible: bool = True,
         **kwargs: Any,
     ) -> Self:
-        """Overlay Natural-Earth state/province boundaries (the ``"states"`` line layer).
+        """Overlay Natural-Earth state/province boundaries (the `"states"` line layer).
 
         The admin-1 counterpart of :meth:`borders` (admin-0 country boundaries): the internal provincial
         lines, drawn through the same line path.
 
         Args:
-            resolution: Natural-Earth resolution — ``"110m"`` (default), ``"50m"`` or ``"10m"``.
-            name: The caller's own name for the layer, used as its id and its label; ``None`` (default)
-                generates one from the kind, and a name already on the figure is suffixed ``-2``, ``-3``, …
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it hidden.
+            resolution: Natural-Earth resolution — `"110m"` (default), `"50m"` or `"10m"`.
+            name: The caller's own name for the layer, used as its id and its label; `None` (default)
+                generates one from the kind, and a name already on the figure is suffixed `-2`, `-3`, …
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it hidden.
             **kwargs: Style overrides laid over this layer's Natural-Earth defaults, recorded on the
                 description exactly as :meth:`borders` records them.
 
@@ -3560,20 +3560,20 @@ class DecorationMixin(_MixinBase):
         visible: bool = True,
         **kwargs: Any,
     ) -> Self:
-        """Overlay Natural-Earth urban areas as filled polygons (the ``"urban_areas"`` layer).
+        """Overlay Natural-Earth urban areas as filled polygons (the `"urban_areas"` layer).
 
         A polygon layer like :meth:`land`, so it is filled and (on a globe) re-closed at the limb. Natural
-        Earth publishes it only at ``"50m"`` and ``"10m"`` — there is no ``"110m"`` urban-areas dataset — so
-        the default is ``"50m"``.
+        Earth publishes it only at `"50m"` and `"10m"` — there is no `"110m"` urban-areas dataset — so
+        the default is `"50m"`.
 
         Args:
-            resolution: Natural-Earth resolution — ``"50m"`` (default) or ``"10m"`` (``"110m"`` is not
+            resolution: Natural-Earth resolution — `"50m"` (default) or `"10m"` (`"110m"` is not
                 published for this layer and cleopatra refuses it by name).
-            name: The caller's own name for the layer, used as its id and its label; ``None`` (default)
-                generates one from the kind, suffixed ``-2``, ``-3``, … when taken.
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it hidden.
+            name: The caller's own name for the layer, used as its id and its label; `None` (default)
+                generates one from the kind, suffixed `-2`, `-3`, … when taken.
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it hidden.
             **kwargs: Style overrides laid over this layer's Natural-Earth defaults (a polygon layer's
-                ``color``/``edgecolor``/``alpha``), recorded on the description.
+                `color`/`edgecolor`/`alpha`), recorded on the description.
 
         Returns:
             This map (chainable). The fill is reached through
@@ -3601,30 +3601,30 @@ class DecorationMixin(_MixinBase):
         visible: bool = True,
         **kwargs: Any,
     ) -> Self:
-        """Mark Natural-Earth populated places as points (the ``"populated_places"`` layer).
+        """Mark Natural-Earth populated places as points (the `"populated_places"` layer).
 
         A point layer, scattered rather than drawn as lines or fills: each place is one marker, reprojected
-        to the display CRS (and dropped where a globe has no finite image of it). ``capital=True`` keeps only
-        the national capitals (``featurecla == "Admin-0 capital"``). The city **names** are not drawn — the
+        to the display CRS (and dropped where a globe has no finite image of it). `capital=True` keeps only
+        the national capitals (`featurecla == "Admin-0 capital"`). The city **names** are not drawn — the
         dataset carries them, but labelling every place is a separate composition; this marks their
         positions.
 
         Args:
-            resolution: Natural-Earth resolution — ``"110m"`` (default), ``"50m"`` or ``"10m"``.
-            capital: ``True`` draws only national capitals; ``False`` (default) draws every populated place
+            resolution: Natural-Earth resolution — `"110m"` (default), `"50m"` or `"10m"`.
+            capital: `True` draws only national capitals; `False` (default) draws every populated place
                 at the resolution. The flag is recorded, so it survives a figure round trip.
-            name: The caller's own name for the layer, used as its id and its label; ``None`` (default)
-                generates one from the kind, suffixed ``-2``, ``-3``, … when taken.
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it hidden.
-            **kwargs: ``Axes.scatter`` style overrides laid over this layer's Natural-Earth defaults
-                (``s``, ``color``, ``marker``, ``alpha``), recorded on the description.
+            name: The caller's own name for the layer, used as its id and its label; `None` (default)
+                generates one from the kind, suffixed `-2`, `-3`, … when taken.
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it hidden.
+            **kwargs: `Axes.scatter` style overrides laid over this layer's Natural-Earth defaults
+                (`s`, `color`, `marker`, `alpha`), recorded on the description.
 
         Returns:
-            This map (chainable). The marker ``PathCollection`` is reached through
+            This map (chainable). The marker `PathCollection` is reached through
             :meth:`~digitalearth.static.core.scene.Scene.artist` by this layer's id.
 
         Examples:
-            - Capitals only register a ``cities`` layer and chain:
+            - Capitals only register a `cities` layer and chain:
                 ```python
                 >>> import matplotlib
                 >>> matplotlib.use("Agg")
@@ -3661,20 +3661,20 @@ class DecorationMixin(_MixinBase):
 
         The generic form behind :meth:`coastlines`/:meth:`borders`/:meth:`states`/:meth:`urban_areas`/
         :meth:`land`/:meth:`ocean`/:meth:`lakes`/:meth:`rivers`: it reaches any dataset
-        ``cleopatra.basemap.reference`` publishes, including ones without a named builder. Pass
-        ``polygon=True`` for a filled layer so it is treated as polygons (hole-aware on a flat map,
+        `cleopatra.basemap.reference` publishes, including ones without a named builder. Pass
+        `polygon=True` for a filled layer so it is treated as polygons (hole-aware on a flat map,
         re-closed at the limb on a globe) rather than lines.
 
         Args:
-            layer: The cleopatra dataset name (e.g. ``"land"``, ``"states"``,
+            layer: The cleopatra dataset name (e.g. `"land"`, `"states"`,
                 :func:`cleopatra.basemap.reference.available_layers`); cleopatra refuses an unknown one by
                 name.
-            resolution: Natural-Earth resolution — ``"110m"`` (default), ``"50m"`` or ``"10m"`` where the
+            resolution: Natural-Earth resolution — `"110m"` (default), `"50m"` or `"10m"` where the
                 layer is published at it.
-            polygon: ``True`` treats the layer as filled polygons; ``False`` (default) as lines.
-            name: The caller's own name for the layer, used as its id and its label; ``None`` (default)
+            polygon: `True` treats the layer as filled polygons; `False` (default) as lines.
+            name: The caller's own name for the layer, used as its id and its label; `None` (default)
                 generates one from the kind.
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it hidden.
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it hidden.
             **kwargs: Style overrides laid over this layer's Natural-Earth defaults, recorded on the
                 description.
 
@@ -3683,10 +3683,10 @@ class DecorationMixin(_MixinBase):
             its artist is reached through :meth:`~digitalearth.static.core.scene.Scene.artist` by that id.
 
         Raises:
-            KeyError: when ``layer`` is a name this tier registers no kind for (not in
-                :data:`_NATURAL_EARTH_KINDS`). ``"populated_places"`` **is** registered and draws the
-                ``cities`` point layer, but without a capital filter — use :meth:`cities` for
-                ``capital=True``.
+            KeyError: when `layer` is a name this tier registers no kind for (not in
+                :data:`_NATURAL_EARTH_KINDS`). `"populated_places"` **is** registered and draws the
+                `cities` point layer, but without a capital filter — use :meth:`cities` for
+                `capital=True`.
         """
         return self._natural_earth(
             layer,
@@ -4315,11 +4315,11 @@ class DecorationMixin(_MixinBase):
                 takes the registered default (``"bottom-left"``).
             **spec: Presentation options forwarded to cleopatra's ``ScaleBar`` — ``label``, ``location``,
                 ``segments``, ``ticks``, ``color``, ``edge_color``, ``height``, ``pad``, ``label_location``.
-                ``units="metric"`` (or ``"imperial"`` / ``"astro"``) rounds the bar down to a readable ground
-                length and captions it in that system, with ``metres_per_unit`` giving the ground distance one x
-                data unit covers (``1.0`` suits a projected CRS in metres; pass e.g. the metres-per-degree at the
-                frame latitude for a geographic display CRS). Omit ``units`` to draw exactly ``length`` data
-                units with the caller's own ``label``. Both ride the furniture description, so a unit-system bar
+                `units="metric"` (or `"imperial"` / `"astro"`) rounds the bar down to a readable ground
+                length and captions it in that system, with `metres_per_unit` giving the ground distance one x
+                data unit covers (`1.0` suits a projected CRS in metres; pass e.g. the metres-per-degree at the
+                frame latitude for a geographic display CRS). Omit `units` to draw exactly `length` data
+                units with the caller's own `label`. Both ride the furniture description, so a unit-system bar
                 redraws identically from a stored figure.
 
         Returns:
