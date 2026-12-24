@@ -85,6 +85,12 @@ class TestTheWebTierDrawsStaticText:
         )
         assert layer.paint["text-color"] == "#cc0000"
 
+    def test_text_keeps_its_size_and_colour(self):
+        """The static tier takes them as matplotlib's keywords, in any spelling of a colour."""
+        static = Map(crs=4326).text(5.0, 52.0, "Utrecht", color="red", fontsize=20)
+        layer, _ = _drawn(to_backend(static.figure_spec, "web"))
+        assert (layer.paint["text-color"], layer.layout["text-size"]) == ("#ff0000", 20)
+
     def test_text_in_another_crs_is_placed_where_it_was(self):
         """The static tier records a place in the caller's CRS."""
         static = Map(crs=4326).text(556597.45, 6800125.45, "Utrecht", crs=3857)

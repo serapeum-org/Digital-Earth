@@ -16,7 +16,7 @@ from digitalearth.base.symbology import (
     DEFAULT_LABEL_TEXT_SIZE,
 )
 
-__all__ = ["TEXT_STYLE", "needed_props", "text_place", "text_style"]
+__all__ = ["TEXT_STYLE", "drawn_style", "needed_props", "text_place", "text_style"]
 
 #: How a text is written when its description does not say.
 TEXT_STYLE: Mapping[str, Any] = MappingProxyType(
@@ -51,6 +51,42 @@ def text_style(props: Mapping[str, Any]) -> dict[str, Any]:
         name: default if props.get(name) is None else props[name]
         for name, default in TEXT_STYLE.items()
     }
+
+
+def drawn_style(props: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the size and the colour a static map wrote a text in, under the names every tier reads.
+
+    The static tier takes them as matplotlib's own keywords, and records them as such.
+
+    Args:
+        props: The layer's recorded properties.
+
+    Returns:
+        `text_size` and `color`, each only when the caller gave one another tier can read: a size as a number, and a
+        colour by name or in numbers.
+
+    Examples:
+        - A red text of twenty points:
+            ```python
+            >>> from digitalearth.base.textlayers import drawn_style
+            >>> drawn_style({"opts": {"color": "red", "fontsize": 20}})
+            {'color': '#ff0000', 'text_size': 20.0}
+            >>> drawn_style({"opts": {"fontsize": "large"}})
+            {}
+
+            ```
+    """
+    from matplotlib.colors import is_color_like, to_hex
+
+    opts = props.get("opts") or {}
+    style: dict[str, Any] = {}
+    color = opts.get("color", opts.get("c"))
+    if color is not None and is_color_like(color):
+        style["color"] = to_hex(color)
+    size = opts.get("fontsize", opts.get("size"))
+    if isinstance(size, (int, float)):
+        style["text_size"] = float(size)
+    return style
 
 
 def needed_props(layer: LayerSpec, props: Mapping[str, Any], *names: str) -> None:

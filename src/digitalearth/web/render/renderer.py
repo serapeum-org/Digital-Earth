@@ -47,7 +47,7 @@ from digitalearth.base.registry import band_of
 from digitalearth.base.spec import Encoding, FigureSpec, LayerSpec, Symbology
 from digitalearth.base.spec._serial import thawed_value
 from digitalearth.base.spec.style import asked_constants
-from digitalearth.base.textlayers import text_place, text_style
+from digitalearth.base.textlayers import drawn_style, text_place, text_style
 from digitalearth.web.capabilities import CAPABILITIES
 from digitalearth.web.render.images import PageImages
 
@@ -906,7 +906,7 @@ def _foreign_text(
         if props.get("lon") is None and props.get("x") is not None:
             lon, lat, crs = text_place(layer, props, drawn_in=figure.panels[0].view.crs)
             place = {"lon": lon, "lat": lat, "crs": crs}
-        return {**text_style(props), **place}
+        return {**text_style({**drawn_style(props), **props}), **place}
     if "paint" in props or props.get("column") is None:
         return {}
     look = text_style(props)
