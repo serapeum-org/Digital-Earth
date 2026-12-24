@@ -9,6 +9,7 @@ import asyncio
 import io
 import math
 import os
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,10 @@ PAPER_SIZES: dict[str, tuple[float, float]] = {
     "legal": (215.9, 355.6),
     "tabloid": (279.4, 431.8),
 }
+
+#: The most pixels a printed map may have. The browser and the program that reads its picture both give up above about
+#: this.
+_MOST_PIXELS = 170_000_000
 
 #: What a page can be written as.
 _FORMATS = (".pdf", ".png", ".svg", ".jpg", ".jpeg")
@@ -61,9 +66,11 @@ _WHEN_DRAWN = """([id, patience]) => new Promise((resolve) => {
   const look = () => {
     const map = window.DE && window.DE.maps[id];
     const ready = Boolean(map && map._deReady);
-    const whole = ready && map.loaded() && map.areTilesLoaded();
+    // Features read from an address come after the map has loaded.
+    const whole = ready && !map._deAwaited && map.loaded() && map.areTilesLoaded();
     if (!whole && Date.now() - started < patience) return setTimeout(look, 100);
-    if (!ready) return resolve(null);
+    if (!map) return resolve(null);
+    if (!ready) return resolve({ late: true });
     const view = { lat: map.getCenter().lat, zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
     // What was added last fades in for a moment.
     const note = map.getContainer().querySelector(".de-live-problem");
@@ -88,7 +95,8 @@ class PrintPage:
         north_arrow: Whether to draw one.
 
     Raises:
-        ValueError: for a paper nobody named, one too small for a map, or a `dpi` out of range.
+        ValueError: for a paper nobody named, one too small for a map, or a `dpi` out of range or too high for the
+        paper.
 
     Examples:
         - The space an A4 page leaves for the map, in millimetres:
@@ -121,6 +129,12 @@ class PrintPage:
             raise ValueError(f"dpi is from 50 to 1200; got {self.dpi!r}")
         if min(self.map_size) < 20:
             raise ValueError(f"a page of {self.size} mm leaves no room for a map")
+        across, down = self.map_size
+        most = math.floor(math.sqrt(_MOST_PIXELS / (across * down)) * _INCH)
+        if self.dpi > most:
+            raise ValueError(
+                f"a map of {across:g} by {down:g} mm can be printed with at most {most} dpi; got {self.dpi}"
+            )
 
     @property
     def size(self) -> tuple[float, float]:
@@ -380,8 +394,16 @@ async def _pictured(
                     raise RuntimeError(
                         "the browser drew no map; open it with show() to see why"
                     )
+                if view.get("late"):
+                    raise RuntimeError(
+                        f"the map's background had not loaded after {_PATIENCE // 1000} seconds, and nothing is drawn "
+                        "before it; try again, or take another style="
+                    )
                 _warn_of(view, round(wide * dpi / _CSS_DPI), dpi)
                 shot = await page.locator(f"#{container}").screenshot()
             finally:
                 await browser.close()
-    return Image.open(io.BytesIO(shot)).convert("RGB"), view
+    with warnings.catch_warnings():
+        # Pillow warns of a large picture, which might come from a stranger. This one is our own.
+        warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+        return Image.open(io.BytesIO(shot)).convert("RGB"), view

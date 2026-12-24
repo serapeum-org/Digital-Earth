@@ -88,6 +88,7 @@ class TestThePage:
             ({"paper": "B5"}, "got 'B5'"),
             ({"paper": (30, 200)}, "no room"),
             ({"dpi": 5000}, "50 to 1200"),
+            ({"paper": "A3", "dpi": 1200}, "at most 994 dpi; got 1200"),
         ],
     )
     def test_a_page_no_map_fits_on_is_refused(self, options, message):
@@ -307,7 +308,7 @@ globalThis.window = { DE: { maps: { print: map } } };
                 "problem": None,
             },
         ),
-        ("false", "3", None),
+        ("false", "3", {"late": True}),
     ],
     ids=["busy for a while", "never done", "never started"],
 )
@@ -342,7 +343,16 @@ def test_a_map_that_is_not_whole_is_printed_with_a_warning(stand_in):
     assert "had not arrived" in "".join(said)
 
 
-def test_a_notebook_can_print(stand_in, web_map, tmp_path):
+def test_a_background_that_does_not_load_is_told(stand_in):
+    """Nothing is drawn before it, so there is nothing to print."""
+    stand_in({"late": True})
+    with pytest.raises(
+        RuntimeError, match="background had not loaded after 60 seconds"
+    ):
+        page_picture("<html/>", "print", (600, 400), 96)
+
+
+def test_a_notebook_can_print(stand_in, web_map, tmp_path, monkeypatch):
     """A loop runs in every cell. On Windows it cannot start a browser, so the print has one of its own that can."""
     stand_in(VIEW)
     ran = {}
@@ -352,7 +362,9 @@ def test_a_notebook_can_print(stand_in, web_map, tmp_path):
         ran.update(loop=asyncio.get_running_loop(), thread=threading.current_thread())
         return _Browser(dict(VIEW))
 
-    sys.modules["playwright.async_api"].async_playwright = started
+    monkeypatch.setattr(
+        sys.modules["playwright.async_api"], "async_playwright", started
+    )
 
     async def cell():
         """Print as a cell of a notebook does."""
