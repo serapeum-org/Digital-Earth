@@ -8,7 +8,7 @@ map is built, so new data brings new limits.
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
-from typing import Any, Self
+from typing import Any, ClassVar, Self
 
 __all__ = ["FILTER_KINDS", "ViewerFilter", "drawn_filters"]
 
@@ -52,6 +52,9 @@ class ViewerFilter:
 
             ```
     """
+
+    #: What a message calls it.
+    named: ClassVar[str] = "a filter control"
 
     column: str
     kind: str

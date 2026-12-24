@@ -1030,18 +1030,14 @@ class VectorMixin(_MixinBase):
             layout=layout,
             source=features,
             asked=ask.named,
-            # Also record the engine-neutral names the other tiers read (the column lives only inside the
-            # MapLibre text-field expression above, so a cross-tier redraw could not find it otherwise), so
-            # this labels layer travels via to_backend() (#878).
+            # The other tiers read these; MapLibre's own spelling of the same values is in the paint and the layout.
             props={
                 "column": read.name,
                 "text_size": float(text_size),
                 "color": paint["text-color"],
                 "halo_color": halo_color,
                 "halo_width": float(halo_width),
-                "offset": None
-                if offset is None
-                else [float(value) for value in offset],
+                "offset": None if offset is None else layout["text-offset"],
             },
         )
 

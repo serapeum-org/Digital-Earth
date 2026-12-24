@@ -1167,3 +1167,151 @@ class TestAValueInAPage:
         )
         assert page_errors == []
         assert seen == [False, 1]
+
+
+#: Read the colour the map has at a place, in the frame it was drawn in: the canvas is cleared after each.
+_COLOUR_AT = """
+const map = Object.values(DE.maps)[0];
+const colourAt = (place) => new Promise((resolve) => {
+  map.once("render", () => {
+    const gl = map.painter.context.gl;
+    const at = map.project(place);
+    const pixel = new Uint8Array(4);
+    const ratio = gl.drawingBufferWidth / map.getContainer().clientWidth;
+    gl.readPixels(at.x * ratio, gl.drawingBufferHeight - at.y * ratio, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    resolve([...pixel].slice(0, 3));
+  });
+  map.triggerRepaint();
+});
+"""
+
+
+class TestDrawnByOurOwnScripts:
+    """What no engine draws for us: mixed layers, small charts, splats, and the panels that follow the map."""
+
+    @staticmethod
+    def _probe(web_map, folder, script):
+        """Save a map, open it, and return what an async `script` returns.
+
+        Args:
+            web_map: The map.
+            folder: Where to save it.
+            script: The body of an async function, which has `map` and `colourAt`.
+        """
+        path = web_map.save(folder / "map.html")
+        errors, console, probe = _render_and_probe(
+            path.as_uri(), f"async () => {{ {_COLOUR_AT} {script} }}", settle_ms=2500
+        )
+        assert errors == []
+        assert _ignore_network_console(console) == []
+        return probe
+
+    @staticmethod
+    def _blank(**options):
+        """Return a map with a white ground, which needs nothing from the network."""
+        ground = {
+            "id": "ground",
+            "type": "background",
+            "paint": {"background-color": "#ffffff"},
+        }
+        style = {"version": 8, "sources": {}, "layers": [ground]}
+        return WebMap(style=style, **options)
+
+    def test_a_layer_is_mixed_with_what_is_under_it(self, tmp_path):
+        """Yellow on half grey is half yellow, and a solid layer above both stays as it is."""
+        import geopandas as gpd
+        from shapely.geometry import box
+
+        def area(*corners):
+            """Return one rectangle."""
+            return gpd.GeoDataFrame(geometry=[box(*corners)], crs=4326)
+
+        m = self._blank().polygons(area(0, 0, 4, 4), color="#808080", opacity=1)
+        m.polygons(area(1, 1, 3, 3), color="#ffff00", opacity=1, name="mixed")
+        m.polygons(area(1.8, 1.8, 2.2, 2.2), color="#0000ff", opacity=1)
+        m.blend("mixed", "multiply")
+        script = "return [await colourAt([1.4, 1.4]), await colourAt([2, 2]), await colourAt([0.5, 0.5])];"
+        mixed, above, under = self._probe(m, tmp_path, script)
+        assert mixed == pytest.approx([128, 128, 0], abs=2)
+        assert (above, under) == ([0, 0, 255], [128, 128, 128])
+
+    def test_a_chart_shows_its_parts(self, tmp_path):
+        """Half red and half blue: the first part is on the right."""
+        import geopandas as gpd
+        from shapely.geometry import Point
+
+        town = gpd.GeoDataFrame({"a": [1], "b": [1]}, geometry=[Point(5, 52)], crs=4326)
+        m = self._blank(center=(5, 52), zoom=8)
+        m.feature_charts(town, ["a", "b"], colors=["#ff0000", "#0000ff"], size=60)
+        script = """
+        const at = map.project([5, 52]);
+        const beside = (x) => map.unproject([at.x + x, at.y]);
+        return [await colourAt(beside(15)), await colourAt(beside(-15)), await colourAt(beside(60))];
+        """
+        assert self._probe(m, tmp_path, script) == [
+            [255, 0, 0],
+            [0, 0, 255],
+            [255, 255, 255],
+        ]
+
+    def test_the_nearer_splat_covers_the_other(self, tmp_path):
+        """Seen from above, the higher one is nearer, whichever is listed first."""
+        m = self._blank(center=(5, 52), zoom=17)
+        m.gaussian_splats(
+            [[0, 0, 30], [0, 0, 1]],
+            [[15, 15, 1], [15, 15, 1]],
+            at=(5, 52),
+            colors=[[1, 0, 0], [0, 0, 1]],
+        )
+        red, green, blue = self._probe(m, tmp_path, "return await colourAt([5, 52]);")
+        assert (red, green, blue) == pytest.approx((255, 0, 0), abs=15)
+
+    def test_the_table_and_the_chart_follow_the_map(self, tmp_path):
+        """A row selects its feature, a bar filters the layer, and both list what is left."""
+        import geopandas as gpd
+        from shapely.geometry import Point
+
+        wells = gpd.GeoDataFrame(
+            {"use": ["farm", "town", "town"]},
+            geometry=[Point(x, 52) for x in (5, 6, 7)],
+            crs=4326,
+        )
+        m = self._blank().points(wells, name="wells")
+        m.attribute_table("wells").linked_chart("wells", "use")
+        script = """
+        const rest = () => new Promise((resolve) => setTimeout(resolve, 1500));
+        const rows = () => [...document.querySelectorAll(".de-table tbody tr")];
+        const counts = () => [...document.querySelectorAll(".de-bar-count")].map((each) => each.textContent);
+        const seen = { rows: rows().length, counts: counts() };
+        rows()[1].click();
+        seen.selected = [...map._deSelection.layers.get("wells").chosen];
+        seen.marked = rows().map((row) => row.className);
+        document.querySelector(".de-bar").click();
+        await rest();
+        return { ...seen, left: rows().length, now: counts() };
+        """
+        assert self._probe(m, tmp_path, script) == {
+            "rows": 3,
+            "counts": ["2", "1"],
+            "selected": [1],
+            "marked": ["", "de-chosen", ""],
+            "left": 2,
+            "now": ["2", "0"],
+        }
+
+    def test_a_printed_map_has_its_layers(self, tmp_path):
+        """The page is drawn by a browser, and the map is in the middle of it."""
+        import geopandas as gpd
+        from PIL import Image
+        from playwright.sync_api import Error
+        from shapely.geometry import box
+
+        areas = gpd.GeoDataFrame(geometry=[box(0, 0, 4, 4)], crs=4326)
+        m = self._blank().polygons(areas, color="#00aa00", opacity=1).navigation()
+        try:
+            path = m.save_print(tmp_path / "map.png", paper=(100, 80), dpi=96)
+        except Error as error:  # the browser is not installed
+            pytest.skip(f"Chromium not available for Playwright: {error}")
+        page = Image.open(path).convert("RGB")
+        assert page.getpixel((page.width // 2, page.height // 2)) == (0, 170, 0)
+        assert page.getpixel((3, 3)) == (255, 255, 255)

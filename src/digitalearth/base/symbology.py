@@ -43,7 +43,6 @@ __all__ = [
     "DEFAULT_LABEL_HALO_WIDTH",
     "DEFAULT_LABEL_TEXT_SIZE",
     "MISSING_COLOR",
-    "TEXT_STYLE",
     "categorical_colors",
     "categorical_cmap_from_mapping",
     "is_null",
@@ -88,19 +87,6 @@ DEFAULT_LABEL_TEXT_SIZE: float = 12.0
 DEFAULT_LABEL_COLOR: str = "#ffffff"
 DEFAULT_LABEL_HALO_COLOR: str = "#000000"
 DEFAULT_LABEL_HALO_WIDTH: float = 1.0
-
-#: The text/halo style a `text` or `labels` layer carries, as one mapping, so a figure redrawn on another tier
-#: (`to_backend`) can fill the style a portable description does not carry from one agreed source (#878). The
-#: keys are the engine-neutral names every tier's `labels()` already records (`text_size`/`color`/`halo_color`/
-#: `halo_width`); a tier's drawer merges this under the layer's own props, so a recorded value always wins and
-#: only a missing one falls back here. Built from the four constants above rather than restating their values,
-#: for the same single-source reason those exist.
-TEXT_STYLE: dict[str, float | str] = {
-    "text_size": DEFAULT_LABEL_TEXT_SIZE,
-    "color": DEFAULT_LABEL_COLOR,
-    "halo_color": DEFAULT_LABEL_HALO_COLOR,
-    "halo_width": DEFAULT_LABEL_HALO_WIDTH,
-}
 
 
 def resolve_categorical_cmap(cmap: Any = None) -> Any:

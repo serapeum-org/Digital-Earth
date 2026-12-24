@@ -140,23 +140,28 @@
     }
   }
 
+  // Put one condition in force on some layers, beside the others that are, or take it off with `null`.
+  DE.filterBy = function (map, layerIds, name, condition) {
+    map._deFilters = map._deFilters || new Map();
+    for (const id of layerIds) {
+      if (!map._deFilters.has(id)) map._deFilters.set(id, { drawn: map.getFilter(id), conditions: new Map() });
+      map._deFilters.get(id).conditions.set(name, condition);
+    }
+    applyFilters(map, layerIds);
+  };
+
+  DE.shownValue = shown;
+
   DE.calls.addFilterControl = function (map, position, asked, spec) {
     // A layer the page could not draw has nothing to filter, and is no reason to stop drawing the others.
     const layerIds = asked.filter((id) => map.getLayer(id));
     if (!layerIds.length) return;
-    map._deFilters = map._deFilters || new Map();
     map._deFilterPanels = map._deFilterPanels || {};
-    for (const id of layerIds) {
-      if (!map._deFilters.has(id)) map._deFilters.set(id, { drawn: map.getFilter(id), conditions: new Map() });
-    }
     if (!map._deFilterPanels[position]) {
       map._deFilterPanels[position] = new FilterPanel();
       map.addControl(map._deFilterPanels[position], position);
     }
-    const set = (condition) => {
-      for (const id of layerIds) map._deFilters.get(id).conditions.set(spec.column, condition);
-      applyFilters(map, layerIds);
-    };
+    const set = (condition) => DE.filterBy(map, layerIds, spec.column, condition);
     const heading = make("div", { className: "de-filter-name", textContent: spec.label });
     const row = make("div", { className: "de-filter" }, [heading, ...ROWS[spec.kind](spec, set)]);
     map._deFilterPanels[position].box.appendChild(row);

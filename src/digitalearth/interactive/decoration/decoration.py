@@ -35,6 +35,7 @@ from digitalearth.base.basemaps import (
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
 from digitalearth.base.spec._serial import crs_to_json
 from digitalearth.base.spec.bounds import same_crs
+from digitalearth.base.textlayers import needed_props, text_place
 from digitalearth.base.thinning import thin_labels
 from digitalearth.base.tile_urls import titiler_url, without_credentials, wms_url
 from digitalearth.interactive.core.base import (
@@ -346,11 +347,13 @@ def draw_labels(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         KeyError: when the recorded column is absent from the reprojected frame. The builder refuses a
             column it can see is missing, but a features object that exposes no ``columns`` — a pyramids
             ``FeatureCollection`` rather than a GeoDataFrame — is only read here.
+        ValueError: when the description names no column.
     """
     from digitalearth.interactive.render.renderer import DrawnLayer
 
     gv, _ = _require_holoviz()
     props = held_props(interactive_map, layer)
+    needed_props(layer, props, "column")
     column = props["column"]
     gdf = interactive_map._display_gdf(data, method="labels")
     if props.get("priority"):
@@ -427,24 +430,21 @@ def draw_text(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
 
     Returns:
         A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
+
+    Raises:
+        ValueError: when the description does not say what to write, or where.
     """
     from digitalearth.interactive.render.renderer import DrawnLayer
 
     gv, _ = _require_holoviz()
     props = held_props(interactive_map, layer)
-    if "lon" in props:
-        # The canonical shape (#878): reproject the caller's lon/lat/crs to this map's display CRS, so a text
-        # carried from another tier lands in the right place. A web-tier text records display lon/lat and no
-        # crs, so a missing crs defaults to EPSG:4326 (lon/lat).
-        (x,), (y,) = interactive_map._to_display_xy(
-            props["lon"], props["lat"], props.get("crs") or 4326
-        )
-    else:
-        # A figure saved before #878 recorded display x/y with no crs; draw it as it was written.
-        x, y = props["x"], props["y"]
+    needed_props(layer, props, "s")
+    (x,), (y,) = interactive_map._to_display_xy(
+        *text_place(layer, props, drawn_in=interactive_map.crs)
+    )
     element = gv.Text(
-        x,
-        y,
+        float(x),
+        float(y),
         props["s"],
         crs=gv.util.process_crs(interactive_map.crs),
     )
@@ -1824,9 +1824,6 @@ class DecorationMixin(_MixinBase):
             The same map instance, so builder calls chain.
         """
         _require_holoviz()
-        # Record the caller's own lon/lat/crs rather than pre-reprojected display coordinates, so the layer
-        # carries to another tier whose display CRS differs (#878); `draw_text` reprojects at draw time. crs
-        # is held in the shared spelling so it survives a JSON round trip.
         held: dict = {}
         described_opts = describe_opts(held, opts)
         return self.add_layer(
@@ -1840,8 +1837,8 @@ class DecorationMixin(_MixinBase):
                     "via": "text",
                     "lon": float(lon),
                     "lat": float(lat),
-                    "crs": crs_to_json(crs, "InteractiveMap.text(crs=)"),
                     "s": s,
+                    "crs": crs_to_json(crs, "InteractiveMap.text(crs=)"),
                     "opts": described_opts,
                 }
             ),

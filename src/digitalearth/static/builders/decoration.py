@@ -80,7 +80,16 @@ from digitalearth.base.registry import furniture_info
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
 from digitalearth.base.spec._serial import crs_to_json
 from digitalearth.base.spec.bounds import same_crs
-from digitalearth.base.symbology import TEXT_STYLE
+from digitalearth.base.symbology import (
+    DEFAULT_LABEL_COLOR,
+    DEFAULT_LABEL_HALO_COLOR,
+)
+from digitalearth.base.textlayers import (
+    needed_props,
+    readable_color,
+    text_place,
+    text_style,
+)
 from digitalearth.static.core.scene import LayerRecord, drawing_style
 from digitalearth.static.render.renderer import DrawnLayer, artists_added
 from digitalearth.static.view import projections
@@ -856,6 +865,27 @@ def _resolve_tile_source(source: Any) -> Any:
     return name
 
 
+def _written_like(props: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the size and the colours of a text the web tier described, as `Axes.text` keywords.
+
+    Args:
+        props: The layer's recorded properties.
+
+    Returns:
+        The keywords. Empty for a text of this tier, which records a style only as the caller's own keywords.
+    """
+    if props.get("text_size") is None and props.get("color") is None:
+        return {}
+    look = text_style(props)
+    edge = readable_color(look["halo_color"], DEFAULT_LABEL_HALO_COLOR)
+    halo = [withStroke(linewidth=look["halo_width"], foreground=edge)]
+    return {
+        "fontsize": look["text_size"],
+        "color": readable_color(look["color"], DEFAULT_LABEL_COLOR),
+        **({"path_effects": halo} if look["halo_width"] > 0 else {}),
+    }
+
+
 def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> DrawnLayer | None:
     """Place the text label a described layer asks for, at the lon/lat it recorded.
 
@@ -874,51 +904,19 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> DrawnLayer | None:
         A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the ``Text``, or ``None`` when the point
         is on the far side of a globe and reprojects to nothing: a layer that was not drawn rather than an
         empty one.
+
+    Raises:
+        ValueError: when the description does not say what to write, or where.
     """
     props = dict(layer.symbology.props)
-    crs = props.get("crs")
-    if crs is None:
-        # Legacy only: a figure written before every tier recorded a crs on text (#878) carries the point in
-        # display coordinates with none, so it is placed as-is. Every tier now records one — the web tier its
-        # DISPLAY_CRS — so a current figure takes the reprojecting branch below.
-        xy: tuple[float, float] | None = (props["lon"], props["lat"])
-    else:
-        xy = scene._reproject_point(props["lon"], props["lat"], crs)
+    needed_props(layer, props, "s")
+    xy = scene._reproject_point(*text_place(layer, props, drawn_in=scene.crs))
     if xy is None:
         return None
-    style = drawing_style(scene, layer)
-    # A text carried from the web tier records its look under the cross-tier style names (text_size/color/
-    # halo_*) rather than as matplotlib kwargs; fold those in, defaulting a missing one from TEXT_STYLE, so it
-    # keeps its size, colour and halo. A same-tier text carries none of them, so this is a no-op for it (#878).
-    carried = {k: props[k] for k in TEXT_STYLE if k in props}
-    if carried:
-        style = {**_matplotlib_text_style({**TEXT_STYLE, **carried}), **style}
+    style = {**_written_like(props), **drawing_style(scene, layer)}
     style.update(_font_family_a_name_still_stands_for(layer.label, style))
     drawn = scene.ax.text(xy[0], xy[1], props["s"], **style)
     return DrawnLayer(artist=drawn, artists=(drawn,))
-
-
-def _matplotlib_text_style(style: Mapping[str, Any]) -> dict[str, Any]:
-    """Translate the cross-tier text style (``text_size``/``color``/``halo_*``) to ``Axes.text`` kwargs.
-
-    The size becomes ``fontsize``, the colour ``color``, and the halo a ``path_effects`` stroke — matplotlib's
-    equivalent of MapLibre's text halo, the same translation :func:`~digitalearth.static.builders.vector._label_style`
-    makes for a per-feature label. A ``halo_width`` of 0 asks for no halo (#878).
-
-    Args:
-        style: The four cross-tier style values (already defaulted from ``TEXT_STYLE``).
-
-    Returns:
-        The matplotlib ``Axes.text`` keyword subset for the size, colour and halo.
-    """
-    out: dict[str, Any] = {"fontsize": style["text_size"], "color": style["color"]}
-    if float(style["halo_width"]) > 0:
-        out["path_effects"] = [
-            withStroke(
-                linewidth=float(style["halo_width"]), foreground=style["halo_color"]
-            )
-        ]
-    return out
 
 
 def draw_annotate(scene: Any, _data: Any, layer: LayerSpec) -> DrawnLayer | None:

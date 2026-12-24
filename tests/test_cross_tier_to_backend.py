@@ -49,9 +49,9 @@ def _build(tier: str, kind: str, dataset, features):
 
     Args:
         tier: The source backend.
-        kind: ``"field"`` (raster), ``"points"`` (vectors), ``"labels"`` (per-feature labels) or ``"text"``.
+        kind: ``"field"`` (a raster), ``"points"`` (a vector point layer), ``"labels"`` or ``"text"``.
         dataset: The raster fixture, for ``"field"``.
-        features: A pyramids ``FeatureCollection`` of points, for ``"points"``.
+        features: A pyramids ``FeatureCollection`` of points, for ``"points"`` and ``"labels"``.
 
     Returns:
         The built tier scene, with one layer.
@@ -59,12 +59,12 @@ def _build(tier: str, kind: str, dataset, features):
     scene = _new_scene(tier)
     if kind == "field":
         scene.field(dataset)
-    elif kind == "points":
-        scene.points(features)
     elif kind == "labels":
         scene.labels(features, "fid")
-    else:  # text
-        scene.text(5.0, 52.0, "here")
+    elif kind == "text":
+        scene.text(5.0, 52.0, "Utrecht")
+    else:
+        scene.points(features)
     return scene
 
 
@@ -89,7 +89,7 @@ def test_a_layer_described_by_one_2d_tier_draws_on_another(
     Args:
         source: The tier that describes the figure.
         target: The tier ``to_backend`` draws it on.
-        kind: The layer kind under test (``field``/``points``/``labels``/``text``).
+        kind: The layer kind under test.
         dataset: The raster fixture.
         points: The point-geometry fixture (a GeoDataFrame), wrapped in a ``FeatureCollection``.
 

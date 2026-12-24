@@ -20,13 +20,17 @@ these are hooks it calls, not overrides). urllib / browser libs are imported laz
 
 import itertools
 import math
+import os
 import pathlib
 import re
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Self
 
+from loguru import logger
+
 from digitalearth.base.animation import DEFAULT_FPS
+from digitalearth.base.stylefiles import LayerStyle, StyleClass, hex_color
 from digitalearth.web.client.page import PageWriter
 from digitalearth.web.core.base import DEFAULT_TITLE
 
@@ -298,6 +302,48 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
     _MixinBase = object
 
 
+#: What a style file calls the features of each kind of MapLibre layer.
+_STYLE_SHAPES = {"circle": "point", "line": "line", "fill": "polygon"}
+
+
+def _class_colors(expression: Any) -> list[str]:
+    """Return the colours an expression gives the classes of a column, in their order.
+
+    Args:
+        expression: A colour as a builder writes it: a `match` over names, or a `step` over ranges inside a `case`.
+
+    Returns:
+        The colours, without the one of missing data. Empty for a ramp, which has no classes.
+    """
+    if expression[0] == "match":
+        return list(expression[3:-1:2])
+    stepped = expression[2] if expression[0] == "case" else expression
+    return list(stepped[2::2]) if stepped[0] == "step" else []
+
+
+def _constant_paint(
+    layer_id: str, paint: Mapping[str, Any], name: str, default: Any
+) -> Any:
+    """Return a paint value, or the default where it changes from feature to feature.
+
+    Args:
+        layer_id: The layer, for the warning.
+        paint: The layer's paint, in MapLibre's spelling.
+        name: The property.
+        default: What a style file gets when it cannot say what the layer has.
+    """
+    value = paint.get(name, default)
+    if isinstance(value, (str, int, float)):
+        return value
+    logger.warning(
+        "layer {!r}: {} follows a column, which a style file cannot say; {} is written",
+        layer_id,
+        name,
+        default,
+    )
+    return default
+
+
 class ExportMixin(_MixinBase):
     """Export builders (HTML / offline HTML / PNG) for :class:`~digitalearth.web.map.WebMap`.
 
@@ -513,6 +559,192 @@ class ExportMixin(_MixinBase):
             "Playwright (`pip install playwright && python -m playwright install chromium`) or Selenium + "
             "a driver."
         )
+
+    def save_print(
+        self,
+        path: str | os.PathLike[str],
+        *,
+        title: str | None = None,
+        caption: str | None = None,
+        paper: str | tuple[float, float] = "A4",
+        landscape: bool = True,
+        dpi: int = 300,
+        scale_bar: bool = True,
+        north_arrow: bool = True,
+    ) -> pathlib.Path:
+        """Write the map on a page for print: a PDF, or a picture of one.
+
+        The page has the map, a title, a scale bar and a north arrow, and the legends the map has. The map is drawn as
+        many pixels to the inch as `dpi` asks for, so it is sharp on paper, and shows the credits of its basemap. In a
+        PDF it is a picture, and what stands around it is text and lines. Buttons, sliders and tables are left out.
+
+        Args:
+            path: Where. The ending says as what: `.pdf`, `.png`, `.svg` or `.jpg`.
+            title: The line over the map.
+            caption: The line under it, for a source or a date.
+            paper: `"A0"` to `"A5"`, `"letter"`, `"legal"`, `"tabloid"`, or a width and a height in millimetres.
+            landscape: Whether the longer side of a named paper lies across.
+            dpi: How many pixels to the inch the map is drawn with. A graphics card has a limit, often 16384 pixels
+                across; a print beyond it is drawn as finely as the card can, and a warning says how finely.
+            scale_bar: Whether to draw one. It holds in the middle of the map. A tilted map gets none, because what is
+                far away is drawn smaller there.
+            north_arrow: Whether to draw one.
+
+        Returns:
+            The path written.
+
+        Raises:
+            ImportError: when Playwright is not installed; it is not part of `digitalearth[web]`.
+            RuntimeError: when the basemap does not load within a minute.
+            ValueError: for another ending, a paper nobody named or without room for a map, or a `dpi` out of range or
+                too high for the paper.
+
+        Examples:
+            - A landscape A4 page:
+                ```python
+                >>> from digitalearth.web import WebMap                                    # doctest: +SKIP
+                >>> m = WebMap(style="positron").field("examples/data/acc4000.tif")        # doctest: +SKIP
+                >>> m.save_print("flow.pdf", title="Flow accumulation", caption="Source: HydroSHEDS")  # doctest: +SKIP
+                WindowsPath('flow.pdf')
+
+                ```
+
+        See Also:
+            save: writes the page a browser shows, or a snapshot of it.
+            digitalearth.api.to_backend: draws fields, lines, polygons, labels and text again as a figure of lines.
+        """
+        from digitalearth.web.output.htmldoc import HtmlDocument
+        from digitalearth.web.output.printing import (
+            MAX_CANVAS,
+            PrintPage,
+            check_format,
+            page_picture,
+        )
+
+        check_format(path, "WebMap.save_print()")
+        page = PrintPage(
+            paper=paper,
+            landscape=landscape,
+            dpi=dpi,
+            title=title,
+            caption=caption,
+            scale_bar=scale_bar,
+            north_arrow=north_arrow,
+        )
+        state = self._build_map_widget(with_controls=False).to_dict()
+        # MapLibre draws no wider than 4096 pixels unless it is told that it may.
+        options = {**state["mapOptions"], "maxCanvasSize": MAX_CANVAS}
+        document = HtmlDocument.single(
+            {**state, "mapOptions": options},
+            height=page.pixels[1],
+            container_id="print",
+        )
+        picture, view = page_picture(
+            document.render(title=title or DEFAULT_TITLE), "print", page.pixels, dpi
+        )
+        return page.write(picture, view, path)
+
+    def layer_style(self, layer_id: str | None = None) -> LayerStyle:
+        """Return how a layer of features is drawn, in the terms other mapping programs have.
+
+        Args:
+            layer_id: The layer; `None` takes the one drawn last.
+
+        Returns:
+            Its shape, its classes and their colours, its outline, width and size.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when the layer is not one of points, lines or polygons, or its colours follow a column without
+                steps.
+
+        See Also:
+            save_style: writes it to a file.
+        """
+        chosen = self._last_layer_id if layer_id is None else layer_id
+        if chosen is None:
+            raise ValueError(
+                "WebMap.layer_style() has no layer to read: draw one first"
+            )
+        layer = self.get_layer(chosen)
+        props = layer.symbology.props
+        shape = _STYLE_SHAPES.get(str(props.get("maplibre_type")))
+        if shape is None:
+            raise ValueError(
+                f"layer {chosen!r} ({layer.kind}) is not drawn as points, lines or polygons, which is what a style "
+                "file describes"
+            )
+        paint = dict(props.get("paint") or {})
+        kind = {"point": "circle", "polygon": "fill"}.get(shape, "line")
+
+        look: dict[str, Any] = {
+            "opacity": float(_constant_paint(chosen, paint, f"{kind}-opacity", 1.0)),
+            "outline_color": None,
+            "name": layer.label or chosen,
+        }
+        if shape == "line":
+            look["width"] = float(_constant_paint(chosen, paint, "line-width", 1.0))
+        elif shape == "polygon":
+            outline = paint.get("fill-outline-color")
+            look["outline_color"] = None if outline is None else hex_color(outline)
+        else:
+            look["size"] = 2 * float(
+                _constant_paint(chosen, paint, "circle-radius", 5.0)
+            )
+        encoding = layer.symbology.encoding("color")
+        drawn = paint.get(f"{kind}-color", "#3388ff")
+        # Asked of what is drawn: a layer another tier described may have classes, and be drawn here in one colour.
+        if isinstance(drawn, str):
+            return LayerStyle(shape, (StyleClass(hex_color(drawn)),), **look)
+        if encoding is None or encoding.field is None or encoding.scale is None:
+            raise ValueError(
+                f"the colours of layer {chosen!r} ({layer.kind}) are not those of one column's values or ranges, which "
+                "is what a style file describes"
+            )
+        return LayerStyle.from_scale(
+            shape, encoding.field, encoding.scale, _class_colors(drawn), **look
+        )
+
+    def save_style(
+        self, path: str | os.PathLike[str], layer_id: str | None = None
+    ) -> pathlib.Path:
+        """Write a layer's style to a file that QGIS and map servers read.
+
+        Read one with `LayerStyle.read(path)`; its `options(table)` are the options of `choropleth()`.
+
+        Args:
+            path: Where. `.sld` is the open standard and `.qml` is QGIS's own format.
+            layer_id: The layer; `None` takes the one drawn last.
+
+        Returns:
+            The path.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: for another ending, or for a layer whose style neither format has: see `layer_style`.
+
+        Examples:
+            - Take a map's colours to a desktop program:
+                ```python
+                >>> import tempfile
+                >>> from pathlib import Path
+                >>> import geopandas as gpd
+                >>> from pyramids.feature import FeatureCollection
+                >>> from shapely.geometry import box
+                >>> from digitalearth import LayerStyle
+                >>> from digitalearth.web import WebMap
+                >>> areas = FeatureCollection(
+                ...     {"use": ["farm", "town"]}, geometry=[box(4, 52, 5, 53), box(5, 52, 6, 53)], crs=4326
+                ... )
+                >>> m = WebMap().choropleth(areas, column="use", scheme="categorical")
+                >>> with tempfile.TemporaryDirectory() as folder:
+                ...     style = LayerStyle.read(m.save_style(Path(folder) / "use.sld"))
+                >>> [each.value for each in style.classes]
+                ['farm', 'town']
+
+                ```
+        """
+        return self.layer_style(layer_id).write(path)
 
     def save_animation(
         self,

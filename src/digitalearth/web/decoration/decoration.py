@@ -34,6 +34,7 @@ from digitalearth.base.basemaps import (
 from digitalearth.base.controls import check_control_position, resolved_controls
 from digitalearth.base.spec import Guide, LayerSpec, Symbology
 from digitalearth.base.spec.bounds import same_crs
+from digitalearth.base.textlayers import text_place
 from digitalearth.base.tile_urls import BBOX, wms_url
 from digitalearth.web.core.base import (
     DISPLAY_CRS,
@@ -546,8 +547,7 @@ def draw_text(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     symbol reads is built here from those values rather than opened from anywhere.
 
     Args:
-        web_map: The map being drawn on, used to place the anchor in the display CRS — a text carried from
-            another tier records its own ``crs``, which is reprojected to this tier's EPSG:4326 (#878).
+        web_map: The map being drawn, whose CRS the anchor is placed in.
         _data: Unused — an annotation has no source in the figure to open.
         layer: The layer's description.
 
@@ -564,11 +564,7 @@ def draw_text(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     props = required_props(
         layer, "lon", "lat", "s", "text_size", "color", "halo_color", "halo_width"
     )
-    # Place the anchor in the display CRS: a text carried from another tier records lon/lat in its own crs,
-    # which `_as_display_point` reprojects to this tier's EPSG:4326 (a same-tier text already records
-    # DISPLAY_CRS, so this is a no-op for it). A legacy text with no recorded crs is treated as already
-    # placed (#878).
-    lon, lat = web_map._as_display_point(props["lon"], props["lat"], props.get("crs"))
+    lon, lat = web_map._as_display_point(*text_place(layer, props, drawn_in=4326))
     source_id = f"{layer.id}-src"
     return DrawnLayer(
         source_id=source_id,
@@ -578,7 +574,7 @@ def draw_text(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
                 "type": "Feature",
                 "geometry": {
                     "type": "Point",
-                    "coordinates": [float(lon), float(lat)],
+                    "coordinates": [lon, lat],
                 },
                 "properties": {"text": props["s"]},
             },
@@ -1681,9 +1677,6 @@ class DecorationMixin(_MixinBase):
                 props={
                     "lon": float(lon),
                     "lat": float(lat),
-                    # lon/lat are already in this tier's display CRS; record it so a text carried to another
-                    # tier is reprojected from the right system rather than assumed to be lon/lat (#878).
-                    "crs": DISPLAY_CRS,
                     "s": s,
                     "text_size": float(text_size),
                     "color": color,

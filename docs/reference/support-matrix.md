@@ -68,10 +68,11 @@ only what their extra adds:
 | `deck_scatter` | — | ✓ | — | — |
 | `deck_trips` | — | ✓ | — | — |
 | `extrusion` | — | ✓ | — | ✓ |
+| `feature_charts` | — | ✓ | — | — |
 | `filled_contours` | ✓ | ✓ | ✓ | — |
 | `flow` | ✓ | — | ✓ | — |
 | `flow_texture` | — | — | — | ✓ |
-| `gaussian_splats` | — | — | — | ✓ |
+| `gaussian_splats` | — | ✓ | — | ✓ |
 | `geodesic_line` | — | — | — | ✓ |
 | `globe_base` | — | — | — | ✓ |
 | `globe_mesh` | — | — | — | ✓ |
@@ -226,7 +227,8 @@ omissions with no positive counterpart on any backend, so they appear only in th
   coastlines() and borders(); what is absent is the quickmap(coastlines=True) overlay kwarg, whose cross-tier
   wiring is tracked in #398
 - **`domain`** — a web map pans and zooms, so it is framed by a centre and a zoom rather than by a region
-- **`export_vector`** — a page is a raster canvas; a PDF of it would be a screenshot in a wrapper
+- **`export_vector`** — a page is a raster canvas, so its layers cannot be written as lines; save_print() writes
+  a PDF with a picture of the map
 - **`north_arrow`** — the navigation control's compass already shows the bearing, and turns the map back to
   north when it is clicked
 - **`raster_renderer`** — a raster is drawn as an image and contours are their own builder, so there is no

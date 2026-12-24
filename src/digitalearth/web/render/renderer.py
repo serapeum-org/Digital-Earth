@@ -47,9 +47,9 @@ from digitalearth.base.registry import band_of
 from digitalearth.base.spec import Encoding, FigureSpec, LayerSpec, Symbology
 from digitalearth.base.spec._serial import thawed_value
 from digitalearth.base.spec.style import asked_constants
-from digitalearth.base.symbology import TEXT_STYLE
+from digitalearth.base.textlayers import drawn_style, text_place, text_style
 from digitalearth.web.capabilities import CAPABILITIES
-from digitalearth.web.render.images import MapImage
+from digitalearth.web.render.images import PageImages
 
 #: A drawing the widget takes as a MapLibre style layer: ``add_source``, then ``add_layer``. Every kind but
 #: those below, which MapLibre does not draw as style layers at all.
@@ -136,7 +136,7 @@ class DrawnLayer:
     layer: Any
     extra_layers: tuple[Any, ...] = field(default=())
     route: str = STYLE_ROUTE
-    images: tuple[MapImage, ...] = field(default=())
+    images: tuple[PageImages, ...] = field(default=())
 
 
 #: The layer kinds this tier draws **from its description**. Names only, so what is drawable can be asked —
@@ -173,6 +173,8 @@ DRAWN_KINDS: tuple[str, ...] = (
     "polygons",
     "choropleth",
     "bivariate_choropleth",
+    "feature_charts",
+    "gaussian_splats",
     "labels",
     "contours",
     "filled_contours",
@@ -707,7 +709,16 @@ def drawer_for(kind: str) -> Any:
         )
     # Imported here rather than at module level: every builder module imports the map, so a module-level
     # import would close a cycle, and a map that draws nothing should not pay for loading all of them.
-    from digitalearth.web.builders import bigdata, cells, mesh, raster, threed, vector
+    from digitalearth.web.builders import (
+        bigdata,
+        cells,
+        mesh,
+        raster,
+        splats,
+        symbols,
+        threed,
+        vector,
+    )
     from digitalearth.web.decoration import decoration
 
     drawers = {
@@ -728,6 +739,8 @@ def drawer_for(kind: str) -> Any:
         "polygons": vector.draw_vector,
         "choropleth": vector.draw_vector,
         "bivariate_choropleth": vector.draw_vector,
+        "feature_charts": symbols.draw_feature_charts,
+        "gaussian_splats": splats.draw_gaussian_splats,
         "labels": vector.draw_vector,
         # A traced contour is a GeoJSON source and one line or fill layer, recorded with its paint like
         # the vector kinds above, so the same drawer rebuilds it.
@@ -875,62 +888,44 @@ def _foreign_defaults(kind: str) -> Mapping[str, Any]:
     return _FOREIGN_VECTOR_DEFAULTS.get(kind, {})
 
 
-def _foreign_symbol_props(current: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Build the MapLibre symbol props for a ``labels`` layer carried from another tier (#878).
-
-    The other tiers record a labels layer by the ``column`` it reads and the shared text style, not by a
-    symbol layer's ``maplibre_type``/``paint``/``layout``. Those are synthesised from the recorded ``column``
-    — as a plain ``["get", column]`` text-field, since a number or date format is the web tier's own and does
-    not travel, so a carried label shows the plain value — and the style, defaulting a missing one from
-    :data:`~digitalearth.base.symbology.TEXT_STYLE`. Returns ``{}`` when no column was recorded, so
-    :func:`draw_vector` refuses the layer by name through :func:`required_props` rather than drawing blanks.
+def _foreign_text(
+    layer: LayerSpec, props: Mapping[str, Any], figure: FigureSpec
+) -> Mapping[str, Any]:
+    """Return what this tier's drawer needs of a `text` or a `labels` layer that another tier described.
 
     Args:
-        current: The foreign labels layer's recorded props.
+        layer: The layer.
+        props: Its recorded properties.
+        figure: The figure it is in, whose view says what an interactive map's older figures measure a place in.
 
     Returns:
-        The web symbol props to fill (``maplibre_type``/``paint``/``layout``), or ``{}`` when no column.
+        The properties to fill in; empty when the layer is one of this tier's, or says too little to be drawn.
     """
-    column = current.get("column")
-    if column is None:
+    if layer.kind == "text":
+        place = {}
+        if props.get("lon") is None and props.get("x") is not None:
+            lon, lat, crs = text_place(layer, props, drawn_in=figure.panels[0].view.crs)
+            place = {"lon": lon, "lat": lat, "crs": crs}
+        return {**text_style({**drawn_style(props), **props}), **place}
+    if "paint" in props or props.get("column") is None:
         return {}
-    style = {**TEXT_STYLE, **{k: v for k, v in current.items() if v is not None}}
-    layout: dict[str, Any] = {
-        "text-field": ["get", column],
-        "text-size": float(style["text_size"]),
+    look = text_style(props)
+    layout = {
+        "text-field": ["get", props["column"]],
+        "text-size": look["text_size"],
+        "text-allow-overlap": False,
     }
-    offset = current.get("offset")
-    if offset:
-        layout["text-offset"] = [float(value) for value in offset]
+    if props.get("offset") is not None:
+        layout["text-offset"] = list(props["offset"])
     return {
         "maplibre_type": "symbol",
-        "paint": {
-            "text-color": style["color"],
-            "text-halo-color": style["halo_color"],
-            "text-halo-width": float(style["halo_width"]),
-        },
         "layout": layout,
+        "paint": {
+            "text-color": look["color"],
+            "text-halo-color": look["halo_color"],
+            "text-halo-width": look["halo_width"],
+        },
     }
-
-
-def _foreign_props(kind: str, current: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Return the web props to fill for a foreign layer of ``kind``.
-
-    Computed for ``labels`` (a symbol built from the carried column and style) and ``text`` (the style a
-    foreign text does not carry — it already records ``lon``/``lat``/``s``); a plain default dict otherwise.
-
-    Args:
-        kind: The layer's engine-neutral kind.
-        current: The layer's recorded props.
-
-    Returns:
-        The props this tier would fill for a foreign layer of that kind.
-    """
-    if kind == "labels":
-        return _foreign_symbol_props(current)
-    if kind == "text":
-        return dict(TEXT_STYLE)
-    return _foreign_defaults(kind)
 
 
 def hydrate_foreign_props(figure: FigureSpec) -> FigureSpec:
@@ -953,7 +948,10 @@ def hydrate_foreign_props(figure: FigureSpec) -> FigureSpec:
     changed = False
     for layer in figure.layers:
         current = dict(layer.symbology.props)
-        defaults = _foreign_props(layer.kind, current)
+        if layer.kind in ("text", "labels"):
+            defaults = _foreign_text(layer, current, figure)
+        else:
+            defaults = _foreign_defaults(layer.kind)
         if not defaults:
             continue
         # Fill a key that is absent, or one recorded as ``None`` whose default is a real value: another tier's

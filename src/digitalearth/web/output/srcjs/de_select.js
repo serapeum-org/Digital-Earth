@@ -49,6 +49,12 @@
       this.map.fire("de.select", { selected, bounds });
     }
 
+    // Choose features of one layer from outside the map, and leave the other layers as they are.
+    chooseIn(layerId, wanted) {
+      const kept = [...this.layers].map(([each, { chosen }]) => [each, new Set(each === layerId ? wanted : chosen)]);
+      this.choose(new Map(kept), null);
+    }
+
     clicked({ point, originalEvent }) {
       const { features } = this.found(point);
       const top = features.find((feature) => feature.id != null);

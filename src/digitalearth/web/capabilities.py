@@ -42,6 +42,7 @@ CAPABILITIES = Capabilities(
             "polygons",
             "choropleth",
             "bivariate_choropleth",
+            "feature_charts",
             "labels",
             "vector_tiles",
             "heatmap",
@@ -55,6 +56,7 @@ CAPABILITIES = Capabilities(
             "deck_columns",
             "deck_trips",
             "point_cloud",
+            "gaussian_splats",
             "extrusion",
             # Semantic 3-D city-model surfaces (Polygon Z, from pyramids-citymodels) as a deck.gl
             # SimpleMeshLayer — the browser sibling of the 3-D tier's `buildings`, coloured by `surface_type`
@@ -139,6 +141,9 @@ CAPABILITIES = Capabilities(
             "the navigation control's compass already shows the bearing, and turns the map back to north when "
             "it is clicked"
         ),
-        "export_vector": "a page is a raster canvas; a PDF of it would be a screenshot in a wrapper",
+        "export_vector": (
+            "a page is a raster canvas, so its layers cannot be written as lines; save_print() writes a PDF with a "
+            "picture of the map"
+        ),
     },
 )

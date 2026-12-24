@@ -26,6 +26,7 @@ import os
 import pathlib
 import re
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import replace as replace_fields
 from functools import partial
@@ -81,6 +82,7 @@ from digitalearth.web.client.page import PageWriter
 from digitalearth.web.client.widget import map_widget_class
 from digitalearth.web.interaction.events import MapEvents
 from digitalearth.web.interaction.filters import drawn_filters
+from digitalearth.web.interaction.linked import drawn_charts
 
 #: The document title an exported page gets when the caller names none. Shared by every export entry
 #: point, so a page, a PNG snapshot and an animation frame are titled alike.
@@ -255,6 +257,34 @@ def _require_maplibre() -> tuple:
         raise ImportError(_INSTALL_HINT) from err
     _patch_maplibre_html_encoding()
     return MapOptions, widget_class
+
+
+#: What the other tiers call the paint MapLibre writes a text with.
+_TEXT_PAINT = {
+    "text-color": "color",
+    "text-halo-color": "halo_color",
+    "text-halo-width": "halo_width",
+}
+
+
+def _portable_text_paint(kind: str, paint: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a text's paint under the names every tier reads, so a restyled one keeps its look on another tier.
+
+    Args:
+        kind: The layer's kind.
+        paint: Its paint, in MapLibre's spelling.
+
+    Returns:
+        The colours and the halo of a `text` or `labels` layer. Empty for any other kind; a value that is an expression
+        is left out, since only MapLibre can read one.
+    """
+    if kind not in ("text", "labels"):
+        return {}
+    return {
+        name: paint[key]
+        for key, name in _TEXT_PAINT.items()
+        if isinstance(paint.get(key), (str, int, float))
+    }
 
 
 def _is_missing(value: Any) -> bool:
@@ -667,6 +697,9 @@ def as_finite(value: Any, argument: str, caller: str) -> float:
 
 #: The kinds drawn from the cells of a raster, which a table cannot stand in for.
 _RASTER_KINDS = frozenset({"raster", "rgb"})
+
+#: How `blend` can mix a layer with what is under it; the page's `de_blend.js` has the factors of each.
+_BLEND_MODES = ("normal", "multiply", "screen", "add")
 
 #: The kinds whose builders take points only.
 _POINT_KINDS = frozenset(
@@ -2363,7 +2396,10 @@ class WebMapBase:
             {key.replace("_", "-"): value for key, value in paint.items()}
         )
         restyled = replace_fields(
-            layer, symbology=layer.symbology.with_props(paint=merged_paint)
+            layer,
+            symbology=layer.symbology.with_props(
+                paint=merged_paint, **_portable_text_paint(layer.kind, merged_paint)
+            ),
         )
         self._change(self._figure_with(self._layer_tree.replace(restyled)))
         return self
@@ -2455,8 +2491,6 @@ class WebMapBase:
 
                 ```
         """
-        from digitalearth.web.render.renderer import STYLE_ROUTE
-
         self._require_layer(layer_id)
         call = "WebMap.zoom_range()"
         low = None if lowest is None else as_finite(lowest, "lowest", call)
@@ -2466,19 +2500,86 @@ class WebMapBase:
             raise ValueError(
                 f"{call} needs 0 <= lowest < highest <= 24; got lowest={lowest!r}, highest={highest!r}"
             )
-        drawn = self._renderer.drawn.get(layer_id)
+        self._require_style_layer(layer_id, f"{call} cannot limit")
         layer = self.get_layer(layer_id)
-        if drawn is not None and drawn.route != STYLE_ROUTE:
-            raise ValueError(
-                f"{call} cannot limit {layer_id!r}: a {layer.kind!r} layer is not drawn by MapLibre's own layers "
-                f"(deck.gl, terrain, or a caller's function), which are the only ones with a zoom range"
-            )
         zooms = None if low is None and high is None else (low, high)
         limited = replace_fields(
             layer, symbology=layer.symbology.with_props(zooms=zooms)
         )
         self._change(self._figure_with(self._layer_tree.replace(limited)))
         return self
+
+    def blend(self, layer_id: str, mode: str) -> Self:
+        """Mix a drawn layer with what lies under it, instead of laying it over, by id.
+
+        `"multiply"` over a hillshade keeps both the relief and the colours, where an opacity would wash both out.
+
+        Args:
+            layer_id: The layer to mix.
+            mode: `"multiply"` darkens: white leaves what is under it as it is. `"screen"` lightens: black does.
+                `"add"` adds the light of both, for glowing points or lights at night. `"normal"` lays the layer over
+                the others again.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            KeyError: if no layer has that id, naming the ids that do.
+            ValueError: for another mode, or if the layer is not one MapLibre draws — a deck.gl layer, terrain, or a
+                caller's own function.
+
+        Note:
+            A layer is mixed with the layers under it and with the basemap. On a map with nothing there, `"multiply"`
+            draws nothing. A figure drawn on another tier lays the layer over the others.
+
+        Examples:
+            - The mode is recorded on the layer:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import box
+                >>> from digitalearth.web import WebMap
+                >>> parks = gpd.GeoDataFrame(geometry=[box(4, 52, 5, 53)], crs=4326)
+                >>> m = WebMap().polygons(parks, name="parks").blend("parks", "multiply")
+                >>> m.get_layer("parks").symbology.props["blend"]
+                'multiply'
+
+                ```
+        """
+        call = "WebMap.blend()"
+        if mode not in _BLEND_MODES:
+            raise ValueError(
+                f"{call}: mode= is one of {list(_BLEND_MODES)}; got {mode!r}"
+            )
+        self._require_layer(layer_id)
+        self._require_style_layer(layer_id, f"{call} cannot mix")
+        layer = self.get_layer(layer_id)
+        mixed = replace_fields(
+            layer,
+            symbology=layer.symbology.with_props(
+                blend=None if mode == "normal" else mode
+            ),
+        )
+        self._change(self._figure_with(self._layer_tree.replace(mixed)))
+        return self
+
+    def _require_style_layer(self, layer_id: str, refusal: str) -> None:
+        """Refuse a layer that MapLibre does not draw with layers of its own.
+
+        Args:
+            layer_id: The layer.
+            refusal: How the message starts: the public method, and what it cannot do.
+
+        Raises:
+            ValueError: naming the layer and its kind.
+        """
+        from digitalearth.web.render.renderer import STYLE_ROUTE
+
+        drawn = self._renderer.drawn.get(layer_id)
+        if drawn is not None and drawn.route != STYLE_ROUTE:
+            raise ValueError(
+                f"{refusal} {layer_id!r}: a {self.get_layer(layer_id).kind!r} layer is not drawn by MapLibre's own "
+                f"layers (deck.gl, terrain, or a caller's function)"
+            )
 
     def set_data(self, layer_id: str, data: Any) -> Self:
         """Replace the data a drawn layer reads, by id.
@@ -2634,12 +2735,13 @@ class WebMapBase:
             if layer.kind in _POINT_KINDS and hasattr(held, "geometry"):
                 BigDataMixin._require_points(held, "WebMap.set_data")
             require_numbers(layer, held, caller=call)
-            for chosen in drawn_filters(layer.symbology.props):
+            props = layer.symbology.props
+            for chosen in (*drawn_filters(props), *drawn_charts(props)):
                 try:
                     chosen.control(held[chosen.column])
                 except ValueError as refusal:
                     raise ValueError(
-                        f"{call}: layer {layer.id!r} has a filter control, and in the new data {refusal}"
+                        f"{call}: layer {layer.id!r} has {chosen.named}, and in the new data {refusal}"
                     ) from None
 
     def _require_read_columns(self, layer: LayerSpec, columns: list[str]) -> None:
@@ -3915,6 +4017,10 @@ class WebMapBase:
 
             for limits in zoom_limits(built, zooms):
                 widget.add_call("setLayerZoomRange", *limits)
+        mode = described.symbology.props.get("blend")
+        if mode is not None:
+            ids = [each.id for each in (built.layer, *built.extra_layers)]
+            widget.add_call("blendLayers", ids, mode)
         outline = described.symbology.props.get("highlight")
         if outline:
             # Straight after the layer, so the outline lies over it and under whatever is drawn next.
@@ -3922,6 +4028,23 @@ class WebMapBase:
         picked = described.symbology.props.get("selectable")
         if picked:
             widget.add_call("selectLayer", described.id, dict(picked))
+        for charted in drawn_charts(described.symbology.props):
+            widget.add_call(
+                "addLinkedChart",
+                charted.position,
+                [each.id for each in (built.layer, *built.extra_layers)],
+                charted.control(built.source_spec[charted.column]),
+            )
+        listed = described.symbology.props.get("table")
+        if listed:
+            options = dict(listed)
+            corner = options.pop("position")
+            options["columns"] = list(options["columns"])
+            widget.add_call("addAttributeTable", corner, described.id, options)
+        followed = described.symbology.props.get("follow")
+        if followed:
+            # Last, so that what goes with the layer is there when its first features come in.
+            widget.add_call("followData", built.source_id, dict(followed))
         for chosen in drawn_filters(described.symbology.props):
             widget.add_call(
                 "addFilterControl",
@@ -3968,7 +4091,7 @@ class WebMapBase:
                 widget.set_terrain(built.layer["source"], built.layer["exaggeration"])
             return
         for image in built.images:
-            widget.add_call("addImage", *image.call())
+            widget.add_call(image.method, *image.call())
         widget.add_layer(built.layer)
         for extra in built.extra_layers:
             widget.add_layer(extra)
