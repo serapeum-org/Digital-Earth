@@ -8,10 +8,11 @@ vector field (quiver/barbs/streamplot/quiverkey) — all wired onto the matching
 import logging
 import os
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import wraps
 from math import isfinite
 from numbers import Integral
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
@@ -24,6 +25,7 @@ from cleopatra.glyphs.primitives.polygon_glyph import PolygonGlyph
 from cleopatra.glyphs.primitives.scatter_glyph import ScatterGlyph
 from cleopatra.glyphs.stats.hexbin_glyph import HexbinGlyph
 from cleopatra.glyphs.stats.kde_glyph import KDEGlyph
+from matplotlib.collections import LineCollection, PathCollection, PolyCollection
 from matplotlib.colors import Normalize, is_color_like, to_hex
 from matplotlib.path import Path as MplPath
 from matplotlib.patheffects import withStroke
@@ -38,6 +40,7 @@ from digitalearth.base.sources import MeshSource, get_source, require_drawable
 from digitalearth.base.spec import DEFAULT_BAND, DataRef, LayerSpec, Symbology
 from digitalearth.base.spec._serial import crs_to_json, thawed_value
 from digitalearth.base.spec.bounds import same_crs
+from digitalearth.base.stylefiles import LayerStyle, StyleClass
 from digitalearth.base.symbology import (
     DEFAULT_LABEL_COLOR,
     DEFAULT_LABEL_HALO_COLOR,
@@ -49,6 +52,7 @@ from digitalearth.base.symbology import (
     nulls_to_none,
     resolve_categorical_cmap,
 )
+from digitalearth.base.textlayers import needed_props, readable_color, text_style
 from digitalearth.static.builders.base import OffLimbError
 from digitalearth.static.capabilities import CAPABILITIES
 from digitalearth.static.core.scene import LayerRecord, drawing_style
@@ -963,6 +967,65 @@ def draw_shaded_points(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     return drawn.colored_by(column if column is not None else COUNT_FIELD)
 
 
+#: How many pixels a point is, on a screen of 96 dots per inch.
+_POINT = 96 / 72
+
+#: What a style file calls the shapes each matplotlib collection draws.
+_STYLE_ARTISTS = {
+    "point": PathCollection,
+    "line": LineCollection,
+    "polygon": PolyCollection,
+}
+
+#: The kinds a style file can describe.
+_STYLED_KINDS = frozenset({"points", "lines", "polygons", "choropleth"})
+
+
+def _plain_style(artist: Any, shape: str, look: dict[str, Any]) -> LayerStyle:
+    """Return the style of a collection drawn in one colour.
+
+    Args:
+        artist: The matplotlib collection.
+        shape: What a style file calls its features.
+        look: What :func:`_artist_look` read of it.
+
+    Returns:
+        The style. Polygons without a fill take the colour of their outline, and are clear.
+    """
+    edges, faces = artist.get_edgecolor(), artist.get_facecolor()
+    if shape == "polygon" and not len(faces):
+        look = {**look, "opacity": 0.0}
+    drawn = edges if shape == "line" or not len(faces) else faces
+    one = StyleClass(to_hex(drawn[0]) if len(drawn) else "#808080")
+    return LayerStyle(shape, (one,), **look)
+
+
+def _artist_look(artist: Any, shape: str) -> dict[str, Any]:
+    """Return what every feature of a drawn collection shares, in the terms of a style file.
+
+    Args:
+        artist: The matplotlib collection.
+        shape: What a style file calls its features.
+
+    Returns:
+        The opacity, the outline, the width and, for markers, the size. The figure measures in points and a style file
+        in pixels.
+    """
+    edges, widths = artist.get_edgecolor(), artist.get_linewidths()
+    alpha = artist.get_alpha()
+    # A marker's edge is its own colour unless the caller gave it one.
+    own = shape == "point" and np.array_equal(edges[:1], artist.get_facecolor()[:1])
+    lined = shape != "line" and len(edges) > 0 and not own
+    look: dict[str, Any] = {
+        "opacity": 1.0 if alpha is None else float(alpha),
+        "outline_color": to_hex(edges[0]) if lined else None,
+        "width": float(widths[0]) * _POINT if len(widths) else 1.0,
+    }
+    if shape == "point":
+        look["size"] = float(np.sqrt(artist.get_sizes()[0])) * _POINT
+    return look
+
+
 def _labelled_features(features: Any, crs: Any) -> Any:
     """Return the features with a CRS to reproject from, settling ``labels(crs=)`` against their own.
 
@@ -1055,11 +1118,11 @@ def _label_style(scene: Any, layer: LayerSpec, props: dict) -> dict:
     style.setdefault("ha", "center")
     style.setdefault("va", "center")
     style["fontsize"] = props["text_size"]
-    style["color"] = props["color"]
+    style["color"] = readable_color(props["color"], DEFAULT_LABEL_COLOR)
     if props["halo_width"] > 0:
+        edge = readable_color(props["halo_color"], DEFAULT_LABEL_HALO_COLOR)
         style.setdefault(
-            "path_effects",
-            [withStroke(linewidth=props["halo_width"], foreground=props["halo_color"])],
+            "path_effects", [withStroke(linewidth=props["halo_width"], foreground=edge)]
         )
     return style
 
@@ -1114,9 +1177,12 @@ def draw_labels(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
         OffLimbError: when the warp places none of the geometry in the display CRS. The builder is wrapped
             with :func:`_skips_off_limb`, so a caller sees a skipped layer — or, under ``strict``, the error.
         ValueError: when the features declare no CRS and the call named none, or named a different one (see
-            :func:`_labelled_features`); or when the collection is empty.
+            :func:`_labelled_features`); when the collection is empty; or when the description names no column.
     """
     props = dict(layer.symbology.props)
+    needed_props(layer, props, "column")
+    # Another tier names neither the CRS nor an offset, and the interactive one no style.
+    props = {"crs": None, "offset": None, **props, **text_style(props)}
     placed = _labelled_features(data, props["crs"])
     features = scene._vector_input(placed, name="labels")
     points = PointArrays.from_features(features, centroids=True)
@@ -2447,6 +2513,101 @@ class VectorMixin(_MixinBase):
             )
         )
         return self
+
+    def layer_style(self, layer_id: str | None = None) -> LayerStyle:
+        """Return how a layer of features is drawn, in the terms other mapping programs have.
+
+        Args:
+            layer_id: The layer; `None` takes the one drawn last.
+
+        Returns:
+            Its shape, its classes and their colours, its outline, width and size.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: when the layer is not one of points, lines or polygons, or its colours follow a column without
+                steps.
+
+        See Also:
+            save_style: writes it to a file.
+        """
+        from digitalearth.static.legends.legend import _legend_spec
+
+        chosen = layer_id or (self.layer_ids[-1] if self.layer_ids else None)
+        if chosen is None:
+            raise ValueError("Map.layer_style() has no layer to read: draw one first")
+        layer = self.get_layer(chosen)
+        artist = self.artist(chosen)
+        shape = next(
+            (name for name, kind in _STYLE_ARTISTS.items() if isinstance(artist, kind)),
+            None,
+        )
+        if shape is None or layer.kind not in _STYLED_KINDS:
+            raise ValueError(
+                f"layer {chosen!r} ({layer.kind}) is not drawn as points, lines or polygons, which is what a style "
+                "file describes"
+            )
+        look = {**_artist_look(artist, shape), "name": layer.label or chosen}
+        encoding = layer.symbology.encoding("color")
+        if encoding is None or encoding.field is None or encoding.scale is None:
+            return _plain_style(artist, shape, look)
+        key = _legend_spec(encoding.scale, artist, None)
+        colors = [str(entry.color) for entry in key.entries]
+        style = LayerStyle.from_scale(
+            shape, encoding.field, encoding.scale, colors, **look
+        )
+        if not style.is_categorical:
+            return style
+        # The scale holds its categories as text, and a file says whether a value is text, a number, or true or false.
+        table = self.figure_spec.sources[str(layer.source_id)].open()
+        own = {str(value): value for value in table[encoding.field].dropna().unique()}
+        classes = [
+            replace(each, value=own.get(str(each.value), each.value))
+            for each in style.classes
+        ]
+        return LayerStyle(shape, tuple(classes), column=style.column, **look)
+
+    def save_style(
+        self, path: str | os.PathLike[str], layer_id: str | None = None
+    ) -> Path:
+        """Write a layer's style to a file that QGIS and map servers read.
+
+        Read one with `LayerStyle.read(path)`; its `options(table)` are the options of `choropleth()`.
+
+        Args:
+            path: Where. `.sld` is the open standard and `.qml` is QGIS's own format.
+            layer_id: The layer; `None` takes the one drawn last.
+
+        Returns:
+            The path.
+
+        Raises:
+            KeyError: when no layer has that id.
+            ValueError: for another ending, or for a layer whose style neither format has: see `layer_style`.
+
+        Examples:
+            - Take a map's colours to a desktop program:
+                ```python
+                >>> import tempfile
+                >>> from pathlib import Path
+                >>> import geopandas as gpd
+                >>> from pyramids.feature import FeatureCollection
+                >>> from shapely.geometry import box
+                >>> from digitalearth import LayerStyle
+                >>> from digitalearth import Map
+                >>> areas = FeatureCollection(
+                ...     {"use": ["farm", "town"]}, geometry=[box(4, 52, 5, 53), box(5, 52, 6, 53)], crs=4326
+                ... )
+                >>> m = Map(crs=4326).choropleth(areas, column="use", scheme="categorical")
+                >>> with tempfile.TemporaryDirectory() as folder:
+                ...     style = LayerStyle.read(m.save_style(Path(folder) / "use.sld"))
+                >>> [each.value for each in style.classes]
+                ['farm', 'town']
+                >>> m.close()
+
+                ```
+        """
+        return self.layer_style(layer_id).write(path)
 
     @_skips_off_limb
     def labels(

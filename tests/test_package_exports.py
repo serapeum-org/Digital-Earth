@@ -22,6 +22,8 @@ EXPECTED = [
     "Map",
     "Scene",
     "Pick",
+    "LayerStyle",
+    "StyleClass",
     "TexturedGlobe",
     "facet",
     "grid",

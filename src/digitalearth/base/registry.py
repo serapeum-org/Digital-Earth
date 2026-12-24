@@ -1252,7 +1252,7 @@ _BUILT_IN_KINDS = (
     (
         "gaussian_splats",
         "points",
-        "a scanned scene as soft coloured blobs — 3-D gaussian_splats",
+        "a scanned scene as soft coloured blobs — 3-D and web gaussian_splats",
         "data",
     ),
     (
@@ -1397,6 +1397,12 @@ _BUILT_IN_KINDS = (
         "bivariate_choropleth",
         "polygons",
         "polygons coloured by two columns at once from an n×n matrix — web bivariate",
+        "data",
+    ),
+    (
+        "feature_charts",
+        "points",
+        "a pie, a ring or bars on each feature, comparing several columns — web feature_charts",
         "data",
     ),
     (

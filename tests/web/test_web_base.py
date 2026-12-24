@@ -339,6 +339,8 @@ class TestConstructionDefaults:
         from digitalearth.web.builders.bigdata import BigDataMixin
         from digitalearth.web.builders.cells import CellsMixin
         from digitalearth.web.builders.raster import RasterMixin
+        from digitalearth.web.builders.splats import SplatMixin
+        from digitalearth.web.builders.symbols import SymbolsMixin
         from digitalearth.web.builders.threed import ThreeDMixin
         from digitalearth.web.builders.vector import VectorMixin
         from digitalearth.web.core.base import WebMapBase
@@ -354,6 +356,8 @@ class TestConstructionDefaults:
             VectorMixin,
             BigDataMixin,
             CellsMixin,
+            SymbolsMixin,
+            SplatMixin,
             ThreeDMixin,
             TemporalMixin,
             DecorationMixin,

@@ -65,6 +65,7 @@ from matplotlib.cbook import normalize_kwargs
 from matplotlib.collections import PolyCollection
 from matplotlib.colors import to_rgba
 from matplotlib.font_manager import font_family_aliases, fontManager
+from matplotlib.patheffects import withStroke
 from matplotlib.text import Text
 from pyramids.base.crs import CRSError, crs_from_user_input, reproject_coordinates
 
@@ -83,6 +84,16 @@ from digitalearth.base.registry import furniture_info
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
 from digitalearth.base.spec._serial import crs_to_json
 from digitalearth.base.spec.bounds import same_crs
+from digitalearth.base.symbology import (
+    DEFAULT_LABEL_COLOR,
+    DEFAULT_LABEL_HALO_COLOR,
+)
+from digitalearth.base.textlayers import (
+    needed_props,
+    readable_color,
+    text_place,
+    text_style,
+)
 from digitalearth.static.core.scene import LayerRecord, drawing_style
 from digitalearth.static.render.renderer import DrawnLayer, artists_added
 from digitalearth.static.view import projections
@@ -872,6 +883,27 @@ def _resolve_tile_source(source: Any) -> Any:
     return name
 
 
+def _written_like(props: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the size and the colours of a text the web tier described, as `Axes.text` keywords.
+
+    Args:
+        props: The layer's recorded properties.
+
+    Returns:
+        The keywords. Empty for a text of this tier, which records a style only as the caller's own keywords.
+    """
+    if props.get("text_size") is None and props.get("color") is None:
+        return {}
+    look = text_style(props)
+    edge = readable_color(look["halo_color"], DEFAULT_LABEL_HALO_COLOR)
+    halo = [withStroke(linewidth=look["halo_width"], foreground=edge)]
+    return {
+        "fontsize": look["text_size"],
+        "color": readable_color(look["color"], DEFAULT_LABEL_COLOR),
+        **({"path_effects": halo} if look["halo_width"] > 0 else {}),
+    }
+
+
 def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> DrawnLayer | None:
     """Place the text label a described layer asks for, at the lon/lat it recorded.
 
@@ -890,12 +922,16 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> DrawnLayer | None:
         A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the ``Text``, or ``None`` when the point
         is on the far side of a globe and reprojects to nothing: a layer that was not drawn rather than an
         empty one.
+
+    Raises:
+        ValueError: when the description does not say what to write, or where.
     """
     props = dict(layer.symbology.props)
-    xy = scene._reproject_point(props["lon"], props["lat"], props["crs"])
+    needed_props(layer, props, "s")
+    xy = scene._reproject_point(*text_place(layer, props, drawn_in=scene.crs))
     if xy is None:
         return None
-    style = drawing_style(scene, layer)
+    style = {**_written_like(props), **drawing_style(scene, layer)}
     style.update(_font_family_a_name_still_stands_for(layer.label, style))
     drawn = scene.ax.text(xy[0], xy[1], props["s"], **style)
     return DrawnLayer(artist=drawn, artists=(drawn,))
