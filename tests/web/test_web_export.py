@@ -244,6 +244,7 @@ class TestTheHeadlessBrowserBackends:
 
     def test_a_notebook_can_save_a_picture(self, browser, tmp_path):
         """A loop runs in every cell; on Windows it cannot start a browser, so the browser has one of its own (#887)."""
+        pytest.importorskip("maplibre")
         cell_loop = []
 
         async def cell():
