@@ -92,6 +92,19 @@ class TestClassesPerFeature:
             Scale.breaks_of(shown, "quantiles", 3)
         )
 
+    @pytest.mark.parametrize("method", ["voronoi", "quadtree"])
+    def test_a_clip_that_leaves_no_cell(self, scene, method):
+        """There is nothing to cut into classes, and the scheme is named."""
+        points = gpd.GeoDataFrame(
+            {"size": [1.0, 2.0, 3.0]},
+            geometry=[Point(1, 1), Point(5, 5), Point(9, 1)],
+            crs=UTM,
+        )
+        draw, points = getattr(scene, method), FeatureCollection(points)
+        asked = {"column": "size", "scheme": "quantiles", "clip": box(90, 90, 99, 99)}
+        with pytest.raises(ValueError, match="quantiles"):
+            draw(points, **asked)
+
     def test_every_part_has_the_colour_of_its_area(self, scene):
         """The parts are painted with the value of the area they belong to."""
         scene.choropleth(_features(_areas), column="size", scheme="quantiles", k=3)

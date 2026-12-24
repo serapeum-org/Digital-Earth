@@ -600,6 +600,18 @@ def _classify_features(opts: dict[str, Any], values: Any) -> None:
         opts["scheme"] = list(Scale.breaks_of(values, scheme, opts.get("k", 5)))
 
 
+def _drawn_cells(owners: Sequence[int]) -> np.ndarray:
+    """Return the cells that are drawn, each once.
+
+    Args:
+        owners: Which cell each ring is of.
+
+    Returns:
+        Their indices; whole numbers also when the clip left no ring at all, so they can still pick from an array.
+    """
+    return np.unique(np.asarray(owners, dtype=int))
+
+
 def _resolve_user_defined(scheme: Any, opts: dict[str, Any]) -> Any:
     """Translate the mapclassify ``"UserDefined"`` scheme name + ``bins=`` into digitalearth's edge list (PAR-A1).
 
@@ -1795,7 +1807,7 @@ def draw_voronoi(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     polygons, owners = _clipped_cell_rings(cells, boundary, np.arange(xs.size), column)
     values_arr = None
     if col_vals is not None:
-        _classify_features(opts, col_vals[np.unique(owners)])
+        _classify_features(opts, col_vals[_drawn_cells(owners)])
         values_arr = col_vals[owners]
     # drop far-side cells on a globe
     polygons, values_arr = scene._finite_polygons(polygons, values_arr)
@@ -1891,7 +1903,7 @@ def draw_quadtree(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     numbered = [(*cell[:4], index) for index, cell in enumerate(cells)]
     polygons, owners = _clipped_cell_boxes(numbered, scene._clip_geometry(clip))
     cell_values = np.array([cell[4] for cell in cells], dtype=float)
-    _classify_features(opts, cell_values[np.unique(owners)])
+    _classify_features(opts, cell_values[_drawn_cells(owners)])
     polygons, values_arr = scene._finite_polygons(polygons, cell_values[owners])
     drawn = scene._polygon_layer(polygons, values_arr, **opts)
     # Without a column the reducer counts the points in each cell, whatever `agg` names, so the cells are
