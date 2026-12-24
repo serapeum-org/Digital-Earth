@@ -19,6 +19,7 @@ import warnings
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Self
 
+from digitalearth.base.areafills import AreaFill
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.bigdata import refuse_complex_polygons
 from digitalearth.base.crs import reproject
@@ -29,6 +30,7 @@ from digitalearth.base.spec import (
     LayerSpec,
     Symbology,
 )
+from digitalearth.base.symbology import cmap_name, described_cmap
 from digitalearth.interactive.builders.colour import (
     ColourRequest,
     _as_labels,
@@ -46,7 +48,6 @@ from digitalearth.interactive.core.base import (
     _masked_to_nan,
     _require_holoviz,
     _skips_off_limb,
-    cmap_name,
     describe,
     describe_opts,
     describe_style,
@@ -192,11 +193,7 @@ def _palette(scheme: Any, cmap: Any) -> Any:
     The layer is styled with one colour a class, which does not say what they were taken from; a dashboard that cuts
     another column into other classes has to know.
     """
-    if scheme is None:
-        return None
-    if isinstance(cmap, (list, tuple)):
-        return list(cmap)
-    return cmap if isinstance(cmap, str) else cmap_name(cmap)
+    return None if scheme is None else described_cmap(cmap)
 
 
 #: The HoloViews element each vector kind is built as, so a figure another tier described — which carries the
@@ -208,6 +205,34 @@ _HV_TYPE_FOR_KIND = {
     "polygons": "Polygons",
     "choropleth": "Polygons",
 }
+
+
+def _foreign_fill(layer: LayerSpec, gdf: Any) -> dict[str, Any]:
+    """Return what :func:`draw_vector` reads of a choropleth, for one that another tier described.
+
+    Args:
+        layer: The layer.
+        gdf: Its table.
+
+    Returns:
+        The properties this tier's own builder would have recorded for the same column, classes and colours.
+
+    Raises:
+        ValueError: when the layer does not say which column colours it, or its data has no such column.
+    """
+    fill = AreaFill.of(layer)
+    fill.values(layer, gdf)
+    plan = ColourRequest(
+        fill.column, fill.scheme, cmap=fill.cmap or "viridis", clim=fill.limits
+    ).plan(gdf)
+    opts: dict[str, Any] = {} if fill.limits is None else {"clim": fill.limits}
+    apply_opacity(fill.opacity, opts)
+    return {
+        "vdims": [fill.column],
+        "common": plan.styling,
+        "labels": plan.labels,
+        "opts": opts,
+    }
 
 
 def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -235,6 +260,8 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     props = held_props(interactive_map, layer)
     gdf = interactive_map._display_gdf(data, method=layer.kind)
+    if layer.kind == "choropleth" and "common" not in props:
+        props.update(_foreign_fill(layer, gdf))
     hv_type = props.get("hv_type") or _HV_TYPE_FOR_KIND[layer.kind]
     # The size is read before the relabelling below, which turns a column into text.
     gdf, size = sized_frame(gdf, size_channel(layer, hv_type))

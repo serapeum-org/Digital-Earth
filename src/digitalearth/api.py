@@ -1467,11 +1467,14 @@ def to_backend(figure: FigureSpec, backend: str = "static", **scene_kwargs: Any)
     classes travel in the layer's colour encoding and are painted and keyed alike on all three tiers
     (:mod:`digitalearth.base.raster_classes`). ``labels`` and ``text`` travel as well: what they say and where goes to
     every tier, and the static and web tiers also hand each other the size and the colours. A number or date format and
-    a label's placement stay with the tier that offers them. A less-common kind whose target drawer still reads a
-    builder prop not yet defaulted raises from inside that drawer. The **3-D** tier is not a cross-tier target — it
-    draws terrain and volumes, not the flat fields and vectors a 2-D figure carries — so ``to_backend(fig, "3d")`` draws
-    only a figure the 3-D tier itself described. A figure with an ``object:`` (in-memory) source replays in-process but
-    cannot be stored (``to_dict`` refuses it).
+    a label's placement stay with the tier that offers them. A ``choropleth`` keeps its column, the limits of its
+    classes, its colormap and the opacity the caller asked for; without a colormap of its own it takes the new tier's,
+    and its outline stays with the tier that drew it. One coloured by values worked out while it was drawn, such as a
+    count per cell, is refused by name. A less-common kind whose target drawer still reads a builder prop not yet
+    defaulted raises from inside that drawer. The **3-D** tier is not a cross-tier target — it draws terrain and
+    volumes, not the flat fields and vectors a 2-D figure carries — so ``to_backend(fig, "3d")`` draws only a figure the
+    3-D tier itself described. A figure with an ``object:`` (in-memory) source replays in-process but cannot be stored
+    (``to_dict`` refuses it).
 
     Args:
         figure: The :class:`~digitalearth.base.spec.FigureSpec` to draw, from another scene's

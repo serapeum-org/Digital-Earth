@@ -15,16 +15,18 @@ cleopatra / matplotlib / numpy are imported lazily inside the methods; importing
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Self
 
 from loguru import logger
 
+from digitalearth.base.areafills import AreaFill, palette_record
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.spec import (
     DEFAULT_BAND,
     DEFAULT_RAMP_STOPS,
     Encoding,
+    FigureSpec,
     LayerSpec,
     LegendSpec,
     Scale,
@@ -684,7 +686,7 @@ class VectorMixin(_MixinBase):
         column: str,
         scheme: Any | None,
         k: int,
-        cmap: str,
+        cmap: Any,
     ) -> tuple[list, Encoding]:
         """Compile a MapLibre data-driven colour expression for ``column`` and record the breaks.
 
@@ -2074,7 +2076,61 @@ class VectorMixin(_MixinBase):
             source=features,
             asked=ask.named,
             encodings={"color": color_encoding},
+            props=palette_record(cmap),
         )
+
+    def _fill_foreign_areas(self, figure: FigureSpec) -> FigureSpec:
+        """Colour the choropleths of a figure that another tier described.
+
+        Args:
+            figure: The figure about to be drawn.
+
+        Returns:
+            The figure with the paint this tier's own builder would have recorded for the same column, classes and
+            colours; the same object when every choropleth is this tier's.
+
+        Raises:
+            ValueError: when a layer does not say which column colours it, or its data has no such column.
+        """
+        tree = figure.layers
+        for layer in figure.layers:
+            if layer.kind != "choropleth" or "paint" in layer.symbology.props:
+                continue
+            fill = AreaFill.of(layer)
+            source = figure.sources.get(layer.source_id or "")
+            values = fill.values(layer, None if source is None else source.open())
+            if fill.limits is not None:
+                values = fill.limits  # the ramp runs where it ran
+            cmap = fill.cmap or "viridis"
+            colour, encoding = self._color_expr(
+                values, fill.column, fill.scheme, 5, cmap
+            )
+            opacity = CHOROPLETH_OPACITY if fill.opacity is None else fill.opacity
+            asked = () if fill.opacity is None else ("fill-opacity",)
+            drawn = layer.symbology.encoding("color") or encoding
+            tree = tree.replace(
+                replace(
+                    layer,
+                    symbology=Symbology(
+                        encodings={
+                            **dict(layer.symbology.encodings),
+                            "color": replace(encoding, guide=drawn.guide),
+                        },
+                        props={
+                            "maplibre_type": "fill",
+                            "paint": {
+                                "fill-color": colour,
+                                "fill-opacity": opacity,
+                                "fill-outline-color": "#ffffff",
+                            },
+                            "layout": {},
+                            **asked_record(asked),
+                            **palette_record(cmap),
+                        },
+                    ),
+                )
+            )
+        return figure if tree is figure.layers else replace(figure, layers=tree)
 
     def bivariate(
         self,

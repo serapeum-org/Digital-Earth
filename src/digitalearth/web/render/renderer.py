@@ -873,10 +873,6 @@ _FOREIGN_VECTOR_DEFAULTS: Mapping[str, Mapping[str, Any]] = MappingProxyType(
             "maplibre_type": "fill",
             "paint": {"fill-color": "#3388ff", "fill-opacity": 0.5},
         },
-        "choropleth": {
-            "maplibre_type": "fill",
-            "paint": {"fill-color": "#3388ff", "fill-opacity": 0.5},
-        },
     }
 )
 

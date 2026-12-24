@@ -1630,7 +1630,7 @@ class WebMapBase:
         # this is a no-op for it.
         from digitalearth.web.render.renderer import hydrate_foreign_props
 
-        figure = hydrate_foreign_props(figure)
+        figure = self._fill_foreign_areas(hydrate_foreign_props(figure))
         panel = figure.panels[0]
         self._sources = dict(figure.sources)
         self._title = panel.title

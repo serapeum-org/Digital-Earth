@@ -1,11 +1,13 @@
 """A choropleth has the same classes on the web tier and on the static one."""
 
 import pytest
+from matplotlib import colormaps
 from pyramids.feature import FeatureCollection
 
 pytest.importorskip("maplibre")
 
-from digitalearth import Map
+from digitalearth import Map, to_backend
+from digitalearth.base.spec import FigureSpec, LayerSpec
 from digitalearth.web import WebMap
 
 SCHEMES = [
@@ -43,3 +45,62 @@ class TestTheSameClasses:
         with Map(crs=4326) as static:
             static.choropleth(states, **asked)
             assert _scale(static).breaks == pytest.approx(_scale(web).breaks)
+
+
+def _fill(scene):
+    """Return the paint of the one layer of a web map."""
+    return scene.layers[0].paint
+
+
+class TestRedrawn:
+    """A choropleth of one tier drawn on the other (#886)."""
+
+    def test_on_the_web(self, states):
+        """The paint is the one `WebMap.choropleth()` gives for the same request, opacity included."""
+        asked = {"column": "size", "scheme": "quantiles", "k": 3, "cmap": "YlGnBu"}
+        with Map(crs=4326) as static:
+            static.choropleth(states, opacity=0.4, **asked)
+            copy = to_backend(static.figure_spec, "web")
+        direct = WebMap().choropleth(states, opacity=0.4, **asked)
+        assert _fill(copy) == _fill(direct)
+
+    def test_a_colormap_given_as_an_object(self, states):
+        """One matplotlib knows is recorded by its name, for this tier's own figures too."""
+        with Map(crs=4326) as static:
+            static.choropleth(states, column="size", cmap=colormaps["magma"])
+            figure = static.figure_spec
+            assert "#fcfdbf" in _fill(to_backend(figure, "web"))["fill-color"]
+            with to_backend(figure, "static") as copy:
+                assert copy.artist(copy.layer_ids[0]).get_cmap().name == "magma"
+
+    def test_a_ramp_runs_where_it_ran(self, states):
+        """The limits the caller set are kept, and not measured again."""
+        with Map(crs=4326) as static:
+            static.choropleth(states, column="size", vmin=0, vmax=30)
+            copy = to_backend(static.figure_spec, "web")
+        assert _scale(copy).as_limits() == (0.0, 30.0)
+        assert 30.0 in _fill(copy)["fill-color"]
+
+    def test_on_the_static_tier(self, states):
+        """The limits and the opacity of the web map are drawn."""
+        web = WebMap().choropleth(
+            states, "size", scheme="quantiles", k=3, cmap="YlGnBu", opacity=0.4
+        )
+        with to_backend(web.figure_spec, "static") as copy:
+            artist = copy.artist(copy.layer_ids[0])
+            assert artist.norm.boundaries.tolist() == [0.0, 5.0, 10.0, 15.0]
+            assert (artist.get_cmap().name, artist.get_alpha()) == ("YlGnBu", 0.4)
+
+    @pytest.mark.parametrize("backend", ["static", "web"])
+    def test_a_layer_without_a_column_is_refused_by_name(self, states, backend):
+        """It used to be a `KeyError`, or one flat blue."""
+        figure = WebMap().polygons(states, name="states").figure_spec
+        (layer,) = figure.layers
+        bare = LayerSpec("states", "choropleth", source_id=layer.source_id)
+        figure = FigureSpec(
+            panels=figure.panels,
+            layers=figure.layers.replace(bare),
+            sources=figure.sources,
+        )
+        with pytest.raises(ValueError, match="'states'.*does not say which column"):
+            to_backend(figure, backend)

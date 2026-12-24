@@ -26,13 +26,20 @@ from cleopatra.glyphs.primitives.scatter_glyph import ScatterGlyph
 from cleopatra.glyphs.stats.hexbin_glyph import HexbinGlyph
 from cleopatra.glyphs.stats.kde_glyph import KDEGlyph
 from matplotlib.collections import LineCollection, PathCollection, PolyCollection
-from matplotlib.colors import Normalize, is_color_like, to_hex
+from matplotlib.colors import (
+    LinearSegmentedColormap,
+    ListedColormap,
+    Normalize,
+    is_color_like,
+    to_hex,
+)
 from matplotlib.path import Path as MplPath
 from matplotlib.patheffects import withStroke
 from pyramids.dataset import Dataset
 from shapely import MultiPoint, box, voronoi_polygons
 from shapely.affinity import scale as affine_scale
 
+from digitalearth.base.areafills import AreaFill, palette_record
 from digitalearth.base.arrays import NAN_REDUCERS, read_masked_band
 from digitalearth.base.crs import declared_crs, reproject
 from digitalearth.base.points import PointArrays
@@ -1646,6 +1653,38 @@ def draw_tri(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     return drawn.colored_by(drawing.field)
 
 
+def _foreign_fill(layer: LayerSpec) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return what :func:`draw_choropleth` reads, for a layer that another tier described.
+
+    Args:
+        layer: The layer.
+
+    Returns:
+        The properties this tier's own builder would have recorded for the same column and classes, and the glyph's
+        keywords for the same colours. A colormap the layer does not name is this tier's own.
+
+    Raises:
+        ValueError: when the layer does not say which column colours it, naming the layer.
+    """
+    fill = AreaFill.of(layer)
+    scheme = list(fill.scheme) if isinstance(fill.scheme, tuple) else fill.scheme
+    opts: dict[str, Any] = {}
+    if isinstance(fill.cmap, tuple):
+        # One colour a class comes out as it went in: as many even steps as there are colours.
+        opts["cmap"] = (
+            ListedColormap(fill.cmap)
+            if scheme == "categorical"
+            else LinearSegmentedColormap.from_list(layer.id, fill.cmap)
+        )
+    elif fill.cmap is not None:
+        opts["cmap"] = fill.cmap
+    if fill.limits is not None:
+        opts["vmin"], opts["vmax"] = fill.limits
+    if fill.opacity is not None:
+        opts["alpha"] = fill.opacity
+    return {"column": fill.column, "scheme": scheme, "k": 5}, opts
+
+
 def draw_choropleth(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     """Fill the polygons a described choropleth asks for, coloured by the column it names.
 
@@ -1662,7 +1701,13 @@ def draw_choropleth(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         ValueError: when the collection is empty or holds non-polygon geometry.
     """
     props = dict(layer.symbology.props)
-    opts = drawing_style(scene, layer)
+    if "column" in props:
+        opts = drawing_style(scene, layer)
+        if props.get("palette") is not None:
+            # A scene that does not hold the caller's colormap object still knows its name.
+            opts.setdefault("cmap", props["palette"])
+    else:
+        props, opts = _foreign_fill(layer)
     gdf = scene._vector_input(
         data,
         geom_types=("Polygon", "MultiPolygon"),
@@ -3768,6 +3813,8 @@ class VectorMixin(_MixinBase):
                         "column": column,
                         "scheme": scheme,
                         "k": k,
+                        # A name travels among the keywords; a colormap object is held beside the layer.
+                        **({} if isinstance(cmap, str) else palette_record(cmap)),
                     }
                 ),
                 # The classification is folded into the glyph's keywords by the drawer, so what the figure
@@ -3884,6 +3931,8 @@ class VectorMixin(_MixinBase):
                         "column": column,
                         "scheme": scheme,
                         "k": k,
+                        # A name travels among the keywords; a colormap object is held beside the layer.
+                        **({} if isinstance(cmap, str) else palette_record(cmap)),
                     }
                 ),
                 opts=opts,

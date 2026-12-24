@@ -1,0 +1,81 @@
+"""A choropleth carried between the interactive tier and the static one (#886)."""
+
+import pytest
+from pyramids.feature import FeatureCollection
+
+pytest.importorskip("geoviews")
+
+from digitalearth import Map, to_backend
+from digitalearth.base.spec import FigureSpec, LayerSpec
+from digitalearth.interactive import InteractiveMap
+
+ASKED = {"column": "size", "scheme": "quantiles", "k": 3}
+
+
+@pytest.fixture(scope="module")
+def states():
+    """The sixteen German states with the values 0 to 15; `size` is not the first column."""
+    read = FeatureCollection.read_file("examples/data/germany_adm1.geojson")
+    read = read.to_crs(4326)
+    read["size"] = range(len(read))
+    return read
+
+
+def _style(scene):
+    """Return the options the one layer of an interactive map is drawn with."""
+    (drawn,) = scene._renderer.drawn.values()
+    return dict(drawn.style)
+
+
+def test_on_the_interactive_tier(states):
+    """The options are the ones `InteractiveMap.choropleth()` gives for the same request."""
+    with Map(crs=4326) as static:
+        static.choropleth(states, cmap="YlGnBu", opacity=0.4, **ASKED)
+        copy = to_backend(static.figure_spec, "interactive")
+    direct = InteractiveMap().choropleth(states, cmap="YlGnBu", opacity=0.4, **ASKED)
+    assert _style(copy) == _style(direct)
+
+
+def test_a_ramp_runs_where_it_ran(states):
+    """The limits the caller set are kept."""
+    with Map(crs=4326) as static:
+        static.choropleth(states, column="size", vmin=0, vmax=30)
+        copy = to_backend(static.figure_spec, "interactive")
+    style = _style(copy)
+    assert (style["color"], tuple(style["clim"])) == ("size", (0.0, 30.0))
+
+
+@pytest.mark.parametrize(
+    "scheme",
+    ["quantiles", "categorical"],
+)
+def test_colours_given_one_by_one(states, scheme):
+    """A list of colours comes out as it went in, for classes and for values."""
+    from matplotlib.colors import to_hex
+
+    states = states.assign(kind=["a", "b", "c", "a"] * 4)
+    column = "kind" if scheme == "categorical" else "size"
+    asked = ["#ff0000", "#00ff00", "#0000ff"]
+    source = InteractiveMap().choropleth(
+        FeatureCollection(states), column, scheme=scheme, k=3, cmap=asked
+    )
+    with to_backend(source.figure_spec, "static") as copy:
+        artist = copy.artist(copy.layer_ids[0])
+        artist.update_scalarmappable()
+        drawn = {to_hex(colour) for colour in artist.get_facecolor()}
+    assert len(drawn) == 3
+    assert {"#ff0000", "#0000ff"} <= drawn
+
+
+def test_a_layer_without_a_column_is_refused_by_name(states):
+    """It used to be coloured by the first column of the table."""
+    figure = InteractiveMap().polygons(states, name="states").figure_spec
+    (layer,) = figure.layers
+    bare = LayerSpec("states", "choropleth", source_id=layer.source_id)
+    figure = FigureSpec(
+        panels=figure.panels,
+        layers=figure.layers.replace(bare),
+        sources=figure.sources,
+    )
+    with pytest.raises(ValueError, match="'states'.*does not say which column"):
+        to_backend(figure, "interactive")

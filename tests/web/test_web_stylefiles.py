@@ -146,10 +146,19 @@ class TestALayerFromAnotherMap:
         again = WebMap.from_figure(first.figure_spec)
         assert again.layer_style("w").classes == first.layer_style("w").classes
 
-    def test_a_layer_drawn_in_one_colour_has_one(self, areas):
-        """The static tier's classes are drawn plain here, and that is what is written."""
+    def test_the_classes_of_a_static_map_are_written(self, areas):
+        """They are drawn here with the limits the static map cut."""
         with Map(crs=4326) as static:
             static.choropleth(areas, column="depth", scheme=[0, 3, 9], name="w")
+            style = to_backend(static.figure_spec, "web").layer_style("w")
+        limits = [(each.low, each.high) for each in style.classes]
+        assert (style.column, limits) == ("depth", [(0, 3), (3, 9)])
+
+    def test_a_layer_drawn_in_one_colour_has_one(self, areas):
+        """The static tier's classes of points are drawn plain here, and that is what is written."""
+        places = areas.set_geometry(areas.geometry.representative_point())
+        with Map(crs=4326) as static:
+            static.points(places, column="depth", scheme=[0, 3, 9], name="w")
             style = to_backend(static.figure_spec, "web").layer_style("w")
         assert (style.column, len(style.classes)) == (None, 1)
 
