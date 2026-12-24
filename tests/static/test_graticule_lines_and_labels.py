@@ -256,7 +256,8 @@ class TestLabelStyleAndRotation:
         canvas.graticule(spacing=STEP)
         drawn = set(_label_texts(canvas))
         canvas.close()
-        assert "30°E" in drawn and "60°N" in drawn, sorted(drawn)
+        assert "30°E" in drawn, sorted(drawn)
+        assert "60°N" in drawn, sorted(drawn)
 
     def test_rotate_turns_every_label(self):
         """`rotate=` rotates each degree label by the given angle.
@@ -308,7 +309,8 @@ class TestLabelStyleAndRotation:
         drawn = set(_label_texts(redrawn))
         rotations = {text.get_rotation() for text in redrawn.ax.texts}
         redrawn.close()
-        assert props["label_style"] == "dms" and props["rotate"] == 30, props
+        assert props["label_style"] == "dms", props
+        assert props["rotate"] == 30, props
         assert LonLatFormatter("lon", style="dms")(30.0) in drawn, sorted(drawn)
         assert rotations == {30.0}, rotations
 

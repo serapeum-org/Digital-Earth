@@ -62,16 +62,12 @@ class TestColorbarHistogram:
         Test scenario:
             The distribution is opt-in, so the default path draws the bar alone and the spy records nothing.
         """
-        calls = []
         m = Map(crs=4326)
         m.field(dem, name="d")
-        with patch.object(
-            legend_module, "histogram_colorbar", lambda *a, **k: calls.append(1)
-        ):
+        with patch.object(legend_module, "histogram_colorbar") as spy:
             m.colorbar(label="h")
-        drew = len(calls)
         m.close()
-        assert drew == 0, drew
+        spy.assert_not_called()
 
     def test_the_colour_guide_is_still_recorded(self, dem):
         """The histogram is call-time styling, so the recorded guide is unchanged.
@@ -85,4 +81,5 @@ class TestColorbarHistogram:
         m.colorbar(label="h", histogram=True)
         guide = m.get_layer("d").symbology.guide()
         m.close()
-        assert guide.show is True and guide.title == "h", guide
+        assert guide.show is True, guide
+        assert guide.title == "h", guide
