@@ -415,12 +415,23 @@ class TestTextTravelsWithLonLatCrs:
         assert "x" not in props and "y" not in props, props
 
     def test_text_reprojects_from_its_recorded_crs_when_redrawn(self):
-        """A text at (5, 52) built on a Web-Mercator map is at (5, 52) when redrawn on a lon/lat map."""
+        """A text recorded at lon/lat 5,52 is reprojected to the target map's display CRS on redraw.
+
+        Redrawn on an EPSG:3857 map it must land at the Web-Mercator projection of (5, 52), not at the raw
+        (5, 52) — a real reprojection, not the 4326->4326 no-op (review R2-M1). This only holds because the
+        builder records lon/lat/crs rather than pre-reprojected display x/y.
+        """
+        from pyramids.feature.geometry import reproject_coordinates
+
         from digitalearth import to_backend
 
-        origin = InteractiveMap(crs=3857)
+        origin = InteractiveMap(crs=4326)
         origin.text(5.0, 52.0, "Utrecht")
-        redrawn = to_backend(origin.figure_spec, backend="interactive", crs=4326)
+        redrawn = to_backend(origin.figure_spec, backend="interactive", crs=3857)
         element = _element_of(redrawn, gv.Text)
-        assert abs(float(element.x) - 5.0) < 1e-6, element.x
-        assert abs(float(element.y) - 52.0) < 1e-6, element.y
+        (expected_x,), (expected_y,) = reproject_coordinates(
+            [5.0], [52.0], from_crs=4326, to_crs=3857
+        )
+        assert abs(float(element.x) - expected_x) < 1.0, element.x
+        assert abs(float(element.y) - expected_y) < 1.0, element.y
+        assert abs(float(element.x) - 5.0) > 1.0, "the point was not reprojected"

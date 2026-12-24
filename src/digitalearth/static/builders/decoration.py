@@ -878,8 +878,9 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> DrawnLayer | None:
     props = dict(layer.symbology.props)
     crs = props.get("crs")
     if crs is None:
-        # A tier that resolved the CRS away records the point already in display coordinates (the web tier),
-        # so it is placed as-is rather than reprojected from a CRS it does not carry (#878).
+        # Legacy only: a figure written before every tier recorded a crs on text (#878) carries the point in
+        # display coordinates with none, so it is placed as-is. Every tier now records one — the web tier its
+        # DISPLAY_CRS — so a current figure takes the reprojecting branch below.
         xy: tuple[float, float] | None = (props["lon"], props["lat"])
     else:
         xy = scene._reproject_point(props["lon"], props["lat"], crs)

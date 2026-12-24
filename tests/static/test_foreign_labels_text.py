@@ -44,6 +44,30 @@ class TestForeignLabels:
         )
         m.close()
 
+    def test_foreign_labels_keeps_its_recorded_colour_and_size(self):
+        """A labels layer recording a non-default colour/size (the web shape) keeps them on static (R2-M1).
+
+        The matrix only checks ids/kinds; this pins that the carried style actually reaches the drawn labels.
+        """
+        source = Map(crs=4326)
+        source.labels(POINTS, "fid")
+        web_shape = {
+            "via": "labels",
+            "column": "fid",
+            "text_size": 20.0,
+            "color": "#ff0000",
+            "halo_color": "#000000",
+            "halo_width": 1.0,
+        }
+        foreign = _with_props(source, web_shape)
+        source.close()
+        m = Map.from_figure(foreign)
+        m.render()
+        annotations = m.artist(m.layer_ids[0])
+        assert annotations[0].get_fontsize() == 20.0, annotations[0].get_fontsize()
+        assert annotations[0].get_color() == "#ff0000", annotations[0].get_color()
+        m.close()
+
     def test_labels_without_a_column_is_refused_by_name(self):
         """A labels layer that records no column is refused with a named ValueError, not a bare KeyError."""
         source = Map(crs=4326)
