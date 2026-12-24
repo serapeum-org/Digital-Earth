@@ -4063,6 +4063,12 @@ class DecorationMixin(_MixinBase):
                 takes the registered default (``"bottom-left"``).
             **spec: Presentation options forwarded to cleopatra's ``ScaleBar`` — ``label``, ``location``,
                 ``segments``, ``ticks``, ``color``, ``edge_color``, ``height``, ``pad``, ``label_location``.
+                ``units="metric"`` (or ``"imperial"`` / ``"astro"``) rounds the bar down to a readable ground
+                length and captions it in that system, with ``metres_per_unit`` giving the ground distance one x
+                data unit covers (``1.0`` suits a projected CRS in metres; pass e.g. the metres-per-degree at the
+                frame latitude for a geographic display CRS). Omit ``units`` to draw exactly ``length`` data
+                units with the caller's own ``label``. Both ride the furniture description, so a unit-system bar
+                redraws identically from a stored figure.
 
         Returns:
             This map, so the call chains. The drawn inset ``Axes`` is reached through
