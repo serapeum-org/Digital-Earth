@@ -6,10 +6,10 @@ import pytest
 
 pytest.importorskip("geoviews")
 
-from digitalearth import Map, to_backend  # noqa: E402
-from digitalearth.base.spec import LayerSpec, Symbology  # noqa: E402
-from digitalearth.interactive import InteractiveMap  # noqa: E402
-from digitalearth.interactive.decoration.decoration import (  # noqa: E402
+from digitalearth import Map, to_backend
+from digitalearth.base.spec import LayerSpec, Symbology
+from digitalearth.interactive import InteractiveMap
+from digitalearth.interactive.decoration.decoration import (
     draw_labels,
     draw_text,
 )
