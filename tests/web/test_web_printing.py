@@ -1,6 +1,9 @@
 """A web map on a page for print: `save_print()`."""
 
 import io
+import json
+import shutil
+import subprocess
 import sys
 import types
 
@@ -194,9 +197,9 @@ class _Browser:
         """Remember the patience."""
         self.log["wait"] = wait
 
-    def evaluate(self, script, container):
+    def evaluate(self, script, asked):
         """Answer for the map."""
-        self.log["container"] = container
+        self.log["container"] = asked[0]
         return self.view
 
     def locator(self, selector):
@@ -250,3 +253,62 @@ def test_a_page_without_a_map_is_told(stand_in):
     with pytest.raises(RuntimeError, match="drew no map"):
         page_picture("<html/>", "print", (600, 400), 96)
     assert browser.log["closed"]
+
+
+#: A map that has loaded already, and so never tells of it again. It is busy for the first `busy` times it is asked.
+_LOADED_MAP = """
+let asked = 0;
+const map = {
+  _deReady: READY,
+  isStyleLoaded: () => false,
+  loaded: () => ++asked > BUSY,
+  areTilesLoaded: () => true,
+  once: () => {},
+  getCenter: () => ({ lat: 52 }), getZoom: () => 7, getBearing: () => 0, getPitch: () => 0,
+};
+globalThis.window = { DE: { maps: { print: map } } };
+"""
+
+
+@pytest.mark.parametrize(
+    ("ready", "busy", "expected"),
+    [
+        ("true", "3", {"lat": 52, "zoom": 7, "bearing": 0, "pitch": 0, "whole": True}),
+        (
+            "true",
+            "1e9",
+            {"lat": 52, "zoom": 7, "bearing": 0, "pitch": 0, "whole": False},
+        ),
+        ("false", "3", None),
+    ],
+    ids=["busy for a while", "never done", "never started"],
+)
+def test_the_wait_for_the_map_always_ends(ready, busy, expected):
+    """It asks the map again and again, because an event that has been is not told twice."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    stand_in_map = _LOADED_MAP.replace("READY", ready).replace("BUSY", busy)
+    script = f"""{stand_in_map}
+    ({printing._WHEN_DRAWN})(["print", 700]).then((view) => console.log(JSON.stringify(view)));
+    """
+    result = subprocess.run(
+        [node, "-"], input=script, capture_output=True, encoding="utf-8", timeout=20
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip(), "the wait never ended"
+    assert json.loads(result.stdout) == expected
+
+
+def test_a_map_that_is_not_whole_is_printed_with_a_warning(stand_in):
+    """A tile server that does not answer leaves a hole, and the print says so."""
+    from loguru import logger
+
+    said = []
+    sink = logger.add(said.append, level="WARNING", format="{message}")
+    stand_in({**VIEW, "whole": False})
+    try:
+        page_picture("<html/>", "print", (600, 400), 96)
+    finally:
+        logger.remove(sink)
+    assert "had not arrived" in "".join(said)

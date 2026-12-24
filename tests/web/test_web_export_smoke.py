@@ -1279,7 +1279,7 @@ class TestDrawnByOurOwnScripts:
         m = self._blank().points(wells, name="wells")
         m.attribute_table("wells").linked_chart("wells", "use")
         script = """
-        const rest = () => new Promise((resolve) => map.once("idle", () => setTimeout(resolve, 50)));
+        const rest = () => new Promise((resolve) => setTimeout(resolve, 1500));
         const rows = () => [...document.querySelectorAll(".de-table tbody tr")];
         const counts = () => [...document.querySelectorAll(".de-bar-count")].map((each) => each.textContent);
         const seen = { rows: rows().length, counts: counts() };

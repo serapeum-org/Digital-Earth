@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from loguru import logger
+
 __all__ = ["PAPER_SIZES", "PrintPage", "page_picture"]
 
 #: The papers that go by a name, as millimetres across and down.
@@ -46,16 +48,22 @@ body { margin: 0; }
   { display: none !important; }
 """
 
-#: Wait until everything is drawn, and tell how the map is seen.
-_WHEN_DRAWN = """(id) => new Promise((resolve) => {
-  const map = window.DE && window.DE.maps[id];
-  if (!map) return resolve(null);
-  const tell = () => {
-    const at = map.getCenter();
-    resolve({ lat: at.lat, zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });
+#: Wait until everything is drawn, and tell how the map is seen, and whether it was `whole` when the patience ran out.
+#: `null` when the page made no map. The map is asked, and not listened to: it tells of its loading once, which may be
+#: before anybody listens.
+_WHEN_DRAWN = """([id, patience]) => new Promise((resolve) => {
+  const started = Date.now();
+  const look = () => {
+    const map = window.DE && window.DE.maps[id];
+    const ready = Boolean(map && map._deReady);
+    const whole = ready && map.loaded() && map.areTilesLoaded();
+    if (!whole && Date.now() - started < patience) return setTimeout(look, 100);
+    if (!ready) return resolve(null);
+    const view = { lat: map.getCenter().lat, zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
+    // What was added last fades in for a moment.
+    setTimeout(() => resolve({ ...view, whole }), 500);
   };
-  const wait = () => (map.loaded() && map.areTilesLoaded() ? tell() : map.once("idle", tell));
-  if (map.isStyleLoaded()) wait(); else map.once("load", () => map.once("idle", tell));
+  look();
 })"""
 
 
@@ -291,13 +299,19 @@ def page_picture(
                 viewport={"width": wide, "height": high},
                 device_scale_factor=dpi / _CSS_DPI,
             )
+            page.set_default_timeout(_PATIENCE)
             page.goto(page_file.as_uri())
             page.add_style_tag(content=_PAPER_CSS)
-            page.set_default_timeout(_PATIENCE)
-            view = page.evaluate(_WHEN_DRAWN, container)
+            # The script ends by itself: Playwright sets no limit to one.
+            view = page.evaluate(_WHEN_DRAWN, [container, _PATIENCE])
             if view is None:
                 raise RuntimeError(
                     "the browser drew no map; open it with show() to see why"
+                )
+            if not view.pop("whole", True):
+                logger.warning(
+                    "save_print: parts of the map had not arrived after {} seconds, and are missing from the page",
+                    _PATIENCE // 1000,
                 )
             shot = page.locator(f"#{container}").screenshot()
         finally:
