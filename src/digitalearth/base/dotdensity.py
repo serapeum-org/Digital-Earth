@@ -10,6 +10,9 @@ __all__ = ["dots_for", "round_step"]
 #: Equal-area, so that a dot is as likely to land on one square kilometre as on any other.
 _EQUAL_AREA = 6933
 
+#: The share of the box around it that an area has to fill for dots to be placed at random in it.
+_HARDLY = 1e-4
+
 #: About how many dots a map gets when the caller does not say what one stands for.
 _DOTS_WANTED = 5000
 
@@ -76,6 +79,36 @@ def _counts(features: Any, column: str, caller: str) -> np.ndarray:
     return counts
 
 
+def _placed(areas: Any, dots: np.ndarray, rng: np.random.Generator) -> list[Any]:
+    """Place dots at random in areas.
+
+    A place is drawn in the box around an area until it falls inside. In an area that is hardly there, such as the
+    sliver between two borders that do not quite meet, that would take for ever, so its dots all stand in its middle.
+
+    Args:
+        areas: The areas, as a GeoSeries.
+        dots: How many dots each gets.
+        rng: The random numbers.
+
+    Returns:
+        The points.
+    """
+    boxes = areas.envelope.area.to_numpy()
+    share = np.divide(
+        areas.area.to_numpy(), boxes, out=np.zeros(len(boxes)), where=boxes > 0
+    )
+    thin = share < _HARDLY
+    points = [
+        point
+        for point, count in zip(areas[thin].representative_point(), dots[thin])
+        for _ in range(count)
+    ]
+    if not thin.all():
+        held = areas[~thin].sample_points(size=dots[~thin], rng=rng)
+        points.extend(held.explode(ignore_index=True))
+    return points
+
+
 def dots_for(
     features: Any,
     columns: Sequence[str],
@@ -140,8 +173,7 @@ def dots_for(
         some = dots > 0
         if not some.any():
             continue
-        placed = areas.geometry[some].sample_points(size=dots[some], rng=rng)
-        placed = placed.explode(ignore_index=True)
+        placed = _placed(areas.geometry[some], dots[some], rng)
         points.extend(placed)
         named.extend([column] * len(placed))
     if not points:

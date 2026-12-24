@@ -3,7 +3,7 @@
 import geopandas as gpd
 import numpy as np
 import pytest
-from shapely.geometry import LineString, box
+from shapely.geometry import LineString, Polygon, box
 
 from digitalearth.base.dotdensity import dots_for, round_step
 
@@ -93,3 +93,14 @@ def test_lines_are_refused():
     )
     with pytest.raises(TypeError, match="LineString"):
         dots_for(lines, ["n"])
+
+
+def test_a_sliver_does_not_take_for_ever():
+    """Two borders that do not quite meet leave one, a hair wide and a degree long."""
+    sliver = Polygon([(0, 0), (1, 1), (1, 1 + 1e-9), (0, 1e-9)])
+    areas = gpd.GeoDataFrame(
+        {"n": [3, 5]}, geometry=[sliver, box(2, 0, 3, 1)], crs=4326
+    )
+    dots, _ = dots_for(areas, ["n"], per_dot=1)
+    assert len(dots) == 8
+    assert int(dots.within(areas.geometry[1]).sum()) == 5
