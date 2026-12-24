@@ -228,3 +228,29 @@ class TestAChoroplethKeepsItsColours:
         else:
             colours = _drawn_colours(target, copy)
             assert (colours[0], colours[-1]) == ("#000004", "#fcfdbf")
+
+
+@pytest.mark.parametrize("target", ["matplotlib", "web"])
+@pytest.mark.parametrize("clim", [None, (0, 9)])
+def test_a_ramp_of_flat_colours_stays_flat(target, clim):
+    """The browser draws a list of three colours as three bands, and so do the others."""
+    colours = ["#ff0000", "#00ff00", "#0000ff"]
+    source = _new_scene("interactive").choropleth(
+        _areas(), "size", cmap=colours, clim=clim
+    )
+    copy = to_backend(source.figure_spec, backend=target)
+    scale = copy.get_layer(copy.layer_ids[0]).symbology.encoding("color").scale
+    assert scale.breaks == pytest.approx((0, 3, 6, 9))
+    drawn = _drawn_colours(target, copy)
+    assert len(drawn) == 3
+    assert all(map(_near, drawn, colours))
+
+
+@pytest.mark.parametrize("target", ["matplotlib", "interactive"])
+def test_a_ramp_that_was_blended_stays_blended(target):
+    """The web tier runs smoothly through a list of colours."""
+    colours = ["#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff"]
+    source = _new_scene("web").choropleth(_areas(), "size", scheme=None, cmap=colours)
+    drawn = _drawn_colours(target, to_backend(source.figure_spec, backend=target))
+    assert (drawn[0], drawn[-1]) == ("#ff0000", "#0000ff")
+    assert len(drawn) > len(colours)

@@ -19,7 +19,7 @@ import warnings
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Self
 
-from digitalearth.base.areafills import AreaFill
+from digitalearth.base.areafills import AreaFill, blended
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.bigdata import refuse_complex_polygons
 from digitalearth.base.crs import reproject
@@ -30,7 +30,7 @@ from digitalearth.base.spec import (
     LayerSpec,
     Symbology,
 )
-from digitalearth.base.symbology import cmap_name, described_cmap
+from digitalearth.base.symbology import cmap_name, described_cmap, sample_cmap
 from digitalearth.interactive.builders.colour import (
     ColourRequest,
     _as_labels,
@@ -215,16 +215,23 @@ def _foreign_fill(layer: LayerSpec, gdf: Any) -> dict[str, Any]:
         gdf: Its table.
 
     Returns:
-        The properties this tier's own builder would have recorded for the same column, classes and colours.
+        The properties this tier's own builder would have recorded for the same column, classes and colours. Nothing for
+        a layer of another kind, or one this tier described.
 
     Raises:
         ValueError: when the layer does not say which column colours it, or its data has no such column.
     """
+    if layer.kind != "choropleth" or "common" in layer.symbology.props:
+        return {}
     fill = AreaFill.of(layer)
     fill.values(layer, gdf)
-    plan = ColourRequest(
-        fill.column, fill.scheme, cmap=fill.cmap or "viridis", clim=fill.limits
-    ).plan(gdf)
+    cmap = fill.cmap or "viridis"
+    if fill.scheme is None and isinstance(cmap, tuple):
+        # The browser draws each colour of a list as a flat band, and the other tiers blend them.
+        cmap = tuple(sample_cmap(blended(cmap), 256))
+    plan = ColourRequest(fill.column, fill.scheme, cmap=cmap, clim=fill.limits).plan(
+        gdf
+    )
     opts: dict[str, Any] = {} if fill.limits is None else {"clim": fill.limits}
     apply_opacity(fill.opacity, opts)
     return {
@@ -262,10 +269,8 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     )
     from digitalearth.interactive.render.renderer import DrawnLayer
 
-    props = held_props(interactive_map, layer)
     gdf = interactive_map._display_gdf(data, method=layer.kind)
-    if layer.kind == "choropleth" and "common" not in props:
-        props.update(_foreign_fill(layer, gdf))
+    props = {**held_props(interactive_map, layer), **_foreign_fill(layer, gdf)}
     hv_type = props.get("hv_type") or _HV_TYPE_FOR_KIND[layer.kind]
     # The size is read before the relabelling below, which turns a column into text.
     gdf, size = sized_frame(gdf, size_channel(layer, hv_type))

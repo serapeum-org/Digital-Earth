@@ -22,7 +22,7 @@ from loguru import logger
 
 from digitalearth.base.areafills import (
     AreaFill,
-    blended,
+    measure_ramps,
     palette_record,
     table_of,
 )
@@ -2097,46 +2097,52 @@ class VectorMixin(_MixinBase):
         Raises:
             ValueError: when a layer does not say which column colours it, or its data has no such column.
         """
+        figure = measure_ramps(figure)
         tree = figure.layers
         for layer in figure.layers:
-            if layer.kind != "choropleth" or "paint" in layer.symbology.props:
-                continue
-            fill = AreaFill.of(layer)
-            values = fill.values(layer, table_of(figure, layer))
-            if fill.limits is not None:
-                values = fill.limits  # the ramp runs where it ran
-            cmap = fill.cmap or "viridis"
-            # A ramp is drawn at more places than a list may have colours; classes have one each.
-            shades = cmap if fill.scheme or isinstance(cmap, str) else blended(cmap)
-            colour, encoding = self._color_expr(
-                values, fill.column, fill.scheme, 5, shades
-            )
-            opacity = CHOROPLETH_OPACITY if fill.opacity is None else fill.opacity
-            asked = () if fill.opacity is None else ("fill-opacity",)
-            drawn = layer.symbology.encoding("color") or encoding
-            tree = tree.replace(
-                replace(
-                    layer,
-                    symbology=Symbology(
-                        encodings={
-                            **dict(layer.symbology.encodings),
-                            "color": replace(encoding, guide=drawn.guide),
-                        },
-                        props={
-                            "maplibre_type": "fill",
-                            "paint": {
-                                "fill-color": colour,
-                                "fill-opacity": opacity,
-                                "fill-outline-color": "#ffffff",
-                            },
-                            "layout": {},
-                            **asked_record(asked),
-                            **palette_record(cmap),
-                        },
-                    ),
-                )
-            )
+            if layer.kind == "choropleth" and "paint" not in layer.symbology.props:
+                values = AreaFill.of(layer).values(layer, table_of(figure, layer))
+                symbology = self._foreign_fill(layer, values)
+                tree = tree.replace(replace(layer, symbology=symbology))
         return figure if tree is figure.layers else replace(figure, layers=tree)
+
+    def _foreign_fill(self, layer: LayerSpec, values: Any) -> Symbology:
+        """Return how this tier draws a choropleth that another tier described.
+
+        Args:
+            layer: The layer.
+            values: The column it is coloured by.
+
+        Returns:
+            The symbology this tier's own builder would have recorded, with the colour key the layer had.
+        """
+        fill = AreaFill.of(layer)
+        cmap = fill.cmap or "viridis"
+        # A ramp runs where it ran, whatever its column holds.
+        colour, encoding = self._color_expr(
+            fill.limits or values, fill.column, fill.scheme, 5, cmap
+        )
+        had = layer.symbology.encoding("color") or encoding
+        asked = () if fill.opacity is None else ("fill-opacity",)
+        return Symbology(
+            encodings={
+                **dict(layer.symbology.encodings),
+                "color": replace(encoding, guide=had.guide),
+            },
+            props={
+                "maplibre_type": "fill",
+                "paint": {
+                    "fill-color": colour,
+                    "fill-opacity": CHOROPLETH_OPACITY
+                    if fill.opacity is None
+                    else fill.opacity,
+                    "fill-outline-color": "#ffffff",
+                },
+                "layout": {},
+                **asked_record(asked),
+                **palette_record(cmap),
+            },
+        )
 
     def bivariate(
         self,

@@ -8,6 +8,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+import numpy as np
+
 from digitalearth.base.ask import ASKED_PROP
 from digitalearth.base.spec import FigureSpec, LayerSpec, Scale
 from digitalearth.base.symbology import described_cmap
@@ -151,20 +153,44 @@ def table_of(figure: FigureSpec, layer: LayerSpec) -> Any:
     return None if source is None else source.open()
 
 
-def measure_ramps(figure: FigureSpec) -> FigureSpec:
-    """Give every ramp that leaves its limits to the engine the ones its data has.
+def _measured(fill: AreaFill, layer: LayerSpec, table: Any) -> Scale:
+    """Return the scale of a ramp from the lowest value of its column to the highest.
 
-    The interactive tier lets the browser measure a ramp, so its description does not hold the limits a colour bar and a
-    style file need.
+    Args:
+        fill: What the layer is coloured by.
+        layer: The layer, for the message.
+        table: Its data.
+
+    Returns:
+        The scale.
+
+    Raises:
+        ValueError: when the data has no such column, or it does not hold numbers.
+    """
+    values = fill.values(layer, table)
+    if values.dtype.kind not in "biuf":
+        raise ValueError(
+            f"layer {layer.id!r} ({layer.kind}) cannot be drawn: a ramp needs numbers, and {fill.column!r} holds "
+            'none; draw it with scheme="categorical"'
+        )
+    return Scale.from_values(values)
+
+
+def measure_ramps(figure: FigureSpec) -> FigureSpec:
+    """Say of every ramp what the browser makes of it: the limits it measures, and the bands it draws.
+
+    The interactive tier leaves both to the browser. A ramp without limits runs from the lowest value to the highest,
+    and one over a list of colours is not blended: each colour has an equal part of the ramp to itself.
 
     Args:
         figure: The figure about to be drawn.
 
     Returns:
-        The figure with those limits; the same object when every ramp has them.
+        The figure with those limits and bands; the same object when no ramp left them open.
 
     Raises:
-        ValueError: when the data of such a layer has no column of the name it is coloured by.
+        ValueError: when the data of such a layer has no column of the name it is coloured by, or the column does not
+            hold numbers.
 
     Examples:
         - Two areas with the values 2 and 8, of which the layer says nothing:
@@ -188,13 +214,20 @@ def measure_ramps(figure: FigureSpec) -> FigureSpec:
     tree = figure.layers
     for layer in figure.layers:
         encoding = layer.symbology.encoding("color")
-        if layer.kind != "choropleth" or encoding is None or encoding.scale is not None:
+        if layer.kind != "choropleth" or encoding is None:
             continue
-        values = AreaFill.of(layer).values(layer, table_of(figure, layer))
-        if values.dtype.kind not in "biuf":
-            continue  # the drawer refuses a ramp over text, and says what to do
-        measured = replace(encoding, scale=Scale.from_values(values))
-        encodings = {**dict(layer.symbology.encodings), "color": measured}
+        fill = AreaFill.of(layer)
+        banded = isinstance(fill.cmap, tuple) and "common" in layer.symbology.props
+        if fill.scheme is not None or (encoding.scale is not None and not banded):
+            continue
+        scale = encoding.scale or _measured(fill, layer, table_of(figure, layer))
+        if banded:
+            edges = np.linspace(*scale.as_limits(), len(fill.cmap or ()) + 1).tolist()
+            scale = Scale(edges[0], edges[-1], scheme=tuple(edges), breaks=tuple(edges))
+        encodings = {
+            **dict(layer.symbology.encodings),
+            "color": replace(encoding, scale=scale),
+        }
         symbology = replace(layer.symbology, encodings=encodings)
         tree = tree.replace(replace(layer, symbology=symbology))
     return figure if tree is figure.layers else replace(figure, layers=tree)
