@@ -5,6 +5,7 @@ as many pixels to the inch as the print asks for, so its lines and its letters a
 as lines and text, which a PDF keeps as such.
 """
 
+import asyncio
 import io
 import math
 import os
@@ -38,17 +39,21 @@ _CSS_DPI = 96
 #: The space around the map, and what a line of text above or below it takes, in millimetres.
 _MARGIN, _TITLE, _CAPTION = 10.0, 12.0, 7.0
 
+#: The widest and highest a map may be drawn, in pixels. What the graphics card can do is the limit below that.
+MAX_CANVAS = [16384, 16384]
+
 #: How long to wait for the map's last tile, in milliseconds.
 _PATIENCE = 60_000
 
 #: What a reader of paper has no use for. The credits of the basemap are kept, and shown whole.
 _PAPER_CSS = """
 body { margin: 0; }
-.maplibregl-ctrl-group, .maplibregl-ctrl-scale, .maplibregl-ctrl-attrib-button, .maplibregl-ctrl-logo
-  { display: none !important; }
+.maplibregl-ctrl-group, .maplibregl-ctrl-scale, .maplibregl-ctrl-attrib-button, .maplibregl-ctrl-logo,
+.de-live-problem { display: none !important; }
 """
 
-#: Wait until everything is drawn, and tell how the map is seen, and whether it was `whole` when the patience ran out.
+#: Wait until everything is drawn, and tell how the map is seen, whether it was `whole` when the patience ran out, how
+#: many pixels it was `drawn` across, and the `problem` it shows, if any.
 #: `null` when the page made no map. The map is asked, and not listened to: it tells of its loading once, which may be
 #: before anybody listens.
 _WHEN_DRAWN = """([id, patience]) => new Promise((resolve) => {
@@ -61,7 +66,9 @@ _WHEN_DRAWN = """([id, patience]) => new Promise((resolve) => {
     if (!ready) return resolve(null);
     const view = { lat: map.getCenter().lat, zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
     // What was added last fades in for a moment.
-    setTimeout(() => resolve({ ...view, whole }), 500);
+    const note = map.getContainer().querySelector(".de-live-problem");
+    const said = { drawn: map.getCanvas().width, problem: note ? note.textContent : null };
+    setTimeout(() => resolve({ ...view, whole, ...said }), 500);
   };
   look();
 })"""
@@ -157,6 +164,7 @@ class PrintPage:
             add_scale_bar,
         )
         from matplotlib.figure import Figure
+        from matplotlib.patheffects import withStroke
 
         width, height = self.size
         across, down = self.map_size
@@ -191,11 +199,14 @@ class PrintPage:
             add_scale_bar(axes, length, place)
         if self.north_arrow:
             # MapLibre turns the map; the arrow turns the other way.
-            add_north_arrow(
+            arrow = add_north_arrow(
                 axes,
                 -view["bearing"],
                 NorthArrow(location="upper right", pad=(0.02, 0.05)),
             )
+            # A map is dark or light, and the arrow has to be seen on both.
+            for part in (*arrow.patches, *arrow.texts):
+                part.set_path_effects([withStroke(linewidth=3, foreground="white")])
         target = Path(path)
         # The picture is stored as it was taken. Without this a PDF would draw it again at another size.
         figure.savefig(target, dpi=self.dpi)
@@ -259,10 +270,40 @@ def check_format(path: str | os.PathLike[str], caller: str) -> None:
         )
 
 
+def _warn_of(view: dict[str, Any], wanted: int, dpi: int) -> None:
+    """Say what a printed map lacks.
+
+    Args:
+        view: What the page told of its map.
+        wanted: How many pixels across it was to be drawn.
+        dpi: How many to the inch that is.
+    """
+    if not view.get("whole", True):
+        logger.warning(
+            "save_print: parts of the map had not arrived after {} seconds, and are missing from the page",
+            _PATIENCE // 1000,
+        )
+    if view.get("problem"):
+        logger.warning("save_print: the map has a problem: {}", view["problem"])
+    drawn = view.get("drawn") or wanted
+    # A pixel or two is rounding.
+    if drawn < wanted - 2:
+        logger.warning(
+            "save_print: the map was drawn {} pixels across and not {}, which is {} to the inch; take a smaller paper "
+            "or a lower dpi for a sharp print",
+            drawn,
+            wanted,
+            round(dpi * drawn / wanted),
+        )
+
+
 def page_picture(
     html: str, container: str, pixels: tuple[int, int], dpi: int
-) -> tuple[Any, dict[str, float]]:
+) -> tuple[Any, dict[str, Any]]:
     """Draw a map's page in a browser nobody sees, and take a picture of the map.
+
+    The browser is driven from a thread and an event loop of its own. In a notebook a loop runs already, and on Windows
+    it is one of a kind that cannot start another program.
 
     Args:
         html: The page.
@@ -277,43 +318,70 @@ def page_picture(
         ImportError: when Playwright is not installed.
         RuntimeError: when the page does not draw the map.
     """
-    import tempfile
-
-    from PIL import Image
+    from concurrent.futures import ThreadPoolExecutor
 
     try:
-        from playwright.sync_api import sync_playwright
+        from playwright.async_api import async_playwright
     except ImportError as error:
         raise ImportError(
             "a printed map is drawn by a headless browser, which is not part of digitalearth[web]. Install it with "
             "`pip install playwright && python -m playwright install chromium`"
         ) from error
 
+    def draw() -> tuple[Any, dict[str, Any]]:
+        """Run the browser in this thread, to the end."""
+        starts_programs = getattr(asyncio, "ProactorEventLoop", None)
+        with asyncio.Runner(loop_factory=starts_programs) as runner:
+            return runner.run(_pictured(async_playwright, html, container, pixels, dpi))
+
+    with ThreadPoolExecutor(max_workers=1) as own:
+        return own.submit(draw).result()
+
+
+async def _pictured(
+    playwright: Any, html: str, container: str, pixels: tuple[int, int], dpi: int
+) -> tuple[Any, dict[str, Any]]:
+    """Do what :func:`page_picture` says, in the event loop it is run in.
+
+    Args:
+        playwright: What starts Playwright.
+        html: The page.
+        container: The id of the map's element.
+        pixels: The map's width and height, 96 to the inch.
+        dpi: How many pixels to the inch the picture has.
+
+    Returns:
+        The picture, and how the map was seen.
+
+    Raises:
+        RuntimeError: when the page does not draw the map.
+    """
+    import tempfile
+
+    from PIL import Image
+
     wide, high = pixels
-    with tempfile.TemporaryDirectory() as folder, sync_playwright() as play:
+    with tempfile.TemporaryDirectory() as folder:
         page_file = Path(folder) / "map.html"
         page_file.write_text(html, encoding="utf-8")
-        browser = play.chromium.launch()
-        try:
-            page = browser.new_page(
-                viewport={"width": wide, "height": high},
-                device_scale_factor=dpi / _CSS_DPI,
-            )
-            page.set_default_timeout(_PATIENCE)
-            page.goto(page_file.as_uri())
-            page.add_style_tag(content=_PAPER_CSS)
-            # The script ends by itself: Playwright sets no limit to one.
-            view = page.evaluate(_WHEN_DRAWN, [container, _PATIENCE])
-            if view is None:
-                raise RuntimeError(
-                    "the browser drew no map; open it with show() to see why"
+        async with playwright() as play:
+            browser = await play.chromium.launch()
+            try:
+                page = await browser.new_page(
+                    viewport={"width": wide, "height": high},
+                    device_scale_factor=dpi / _CSS_DPI,
                 )
-            if not view.pop("whole", True):
-                logger.warning(
-                    "save_print: parts of the map had not arrived after {} seconds, and are missing from the page",
-                    _PATIENCE // 1000,
-                )
-            shot = page.locator(f"#{container}").screenshot()
-        finally:
-            browser.close()
+                page.set_default_timeout(_PATIENCE)
+                await page.goto(page_file.as_uri())
+                await page.add_style_tag(content=_PAPER_CSS)
+                # The script ends by itself: Playwright sets no limit to one.
+                view = await page.evaluate(_WHEN_DRAWN, [container, _PATIENCE])
+                if view is None:
+                    raise RuntimeError(
+                        "the browser drew no map; open it with show() to see why"
+                    )
+                _warn_of(view, round(wide * dpi / _CSS_DPI), dpi)
+                shot = await page.locator(f"#{container}").screenshot()
+            finally:
+                await browser.close()
     return Image.open(io.BytesIO(shot)).convert("RGB"), view

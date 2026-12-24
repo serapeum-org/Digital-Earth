@@ -306,6 +306,21 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
 _STYLE_SHAPES = {"circle": "point", "line": "line", "fill": "polygon"}
 
 
+def _class_colors(expression: Any) -> list[str]:
+    """Return the colours an expression gives the classes of a column, in their order.
+
+    Args:
+        expression: A colour as a builder writes it: a `match` over names, or a `step` over ranges inside a `case`.
+
+    Returns:
+        The colours, without the one of missing data. Empty for a ramp, which has no classes.
+    """
+    if expression[0] == "match":
+        return list(expression[3:-1:2])
+    stepped = expression[2] if expression[0] == "case" else expression
+    return list(stepped[2::2]) if stepped[0] == "step" else []
+
+
 def _constant_paint(
     layer_id: str, paint: Mapping[str, Any], name: str, default: Any
 ) -> Any:
@@ -569,7 +584,8 @@ class ExportMixin(_MixinBase):
             caption: The line under it, for a source or a date.
             paper: `"A0"` to `"A5"`, `"letter"`, `"legal"`, `"tabloid"`, or a width and a height in millimetres.
             landscape: Whether the longer side of a named paper lies across.
-            dpi: How many pixels to the inch the map is drawn with.
+            dpi: How many pixels to the inch the map is drawn with. A graphics card has a limit, often 16384 pixels
+                across; a print beyond it is drawn as finely as the card can, and a warning says how finely.
             scale_bar: Whether to draw one. It holds in the middle of the map. A tilted map gets none, because what is
                 far away is drawn smaller there.
             north_arrow: Whether to draw one.
@@ -593,10 +609,11 @@ class ExportMixin(_MixinBase):
 
         See Also:
             save: writes the page a browser shows, or a snapshot of it.
-            digitalearth.api.to_backend: draws the map again as a figure of lines, for the layers both tiers have.
+            digitalearth.api.to_backend: draws fields, lines, polygons, labels and text again as a figure of lines.
         """
         from digitalearth.web.output.htmldoc import HtmlDocument
         from digitalearth.web.output.printing import (
+            MAX_CANVAS,
             PrintPage,
             check_format,
             page_picture,
@@ -612,9 +629,13 @@ class ExportMixin(_MixinBase):
             scale_bar=scale_bar,
             north_arrow=north_arrow,
         )
-        widget = self._build_map_widget(with_controls=False)
+        state = self._build_map_widget(with_controls=False).to_dict()
+        # MapLibre draws no wider than 4096 pixels unless it is told that it may.
+        options = {**state["mapOptions"], "maxCanvasSize": MAX_CANVAS}
         document = HtmlDocument.single(
-            widget.to_dict(), height=page.pixels[1], container_id="print"
+            {**state, "mapOptions": options},
+            height=page.pixels[1],
+            container_id="print",
         )
         picture, view = page_picture(
             document.render(title=title or DEFAULT_TITLE), "print", page.pixels, dpi
@@ -669,14 +690,18 @@ class ExportMixin(_MixinBase):
                 _constant_paint(chosen, paint, "circle-radius", 5.0)
             )
         encoding = layer.symbology.encoding("color")
-        if encoding is None or encoding.field is None or encoding.scale is None:
-            color = hex_color(
-                _constant_paint(chosen, paint, f"{kind}-color", "#3388ff")
-            )
-            return LayerStyle(shape, (StyleClass(color),), **look)
-        colors = (self._legends.get(chosen) or {}).get("colors") or []
+        drawn = paint.get(f"{kind}-color", "#3388ff")
+        # Asked of what is drawn: a layer another tier described may have classes, and be drawn here in one colour.
+        if (
+            isinstance(drawn, str)
+            or encoding is None
+            or encoding.field is None
+            or encoding.scale is None
+        ):
+            color = _constant_paint(chosen, paint, f"{kind}-color", "#3388ff")
+            return LayerStyle(shape, (StyleClass(hex_color(color)),), **look)
         return LayerStyle.from_scale(
-            shape, encoding.field, encoding.scale, colors, **look
+            shape, encoding.field, encoding.scale, _class_colors(drawn), **look
         )
 
     def save_style(

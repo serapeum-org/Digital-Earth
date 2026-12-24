@@ -1,10 +1,12 @@
 """A web map on a page for print: `save_print()`."""
 
+import asyncio
 import io
 import json
 import shutil
 import subprocess
 import sys
+import threading
 import types
 
 import pytest
@@ -54,7 +56,11 @@ def _furniture(monkeypatch):
         lambda ax, length, spec: drawn.update(bar=(length, spec.label)),
     )
     monkeypatch.setattr(
-        furniture, "add_north_arrow", lambda ax, turn, spec: drawn.update(arrow=turn)
+        furniture,
+        "add_north_arrow",
+        lambda ax, turn, spec: (
+            drawn.update(arrow=turn) or types.SimpleNamespace(patches=[], texts=[])
+        ),
     )
     return drawn
 
@@ -152,7 +158,7 @@ class TestThePrint:
 def test_a_missing_browser_says_how_to_get_one(monkeypatch):
     """Playwright is not part of the extra."""
     monkeypatch.setitem(sys.modules, "playwright", None)
-    monkeypatch.setitem(sys.modules, "playwright.sync_api", None)
+    monkeypatch.setitem(sys.modules, "playwright.async_api", None)
     with pytest.raises(ImportError, match="playwright install chromium"):
         page_picture("<html/>", "print", (100, 100), 100)
 
@@ -164,11 +170,11 @@ class _Browser:
         """Hold what the page would say of its map."""
         self.view, self.log = view, {}
 
-    def __enter__(self):
+    async def __aenter__(self):
         """Start."""
         return self
 
-    def __exit__(self, *_):
+    async def __aexit__(self, *_):
         """Stop."""
 
     @property
@@ -176,20 +182,20 @@ class _Browser:
         """Be the launcher too."""
         return self
 
-    def launch(self):
+    async def launch(self):
         """Be the browser."""
         return self
 
-    def new_page(self, **options):
+    async def new_page(self, **options):
         """Remember the window, and be the page."""
         self.log.update(options)
         return self
 
-    def goto(self, uri):
+    async def goto(self, uri):
         """Remember the address."""
         self.log["uri"] = uri
 
-    def add_style_tag(self, content):
+    async def add_style_tag(self, content):
         """Remember what is hidden."""
         self.log["css"] = content
 
@@ -197,7 +203,7 @@ class _Browser:
         """Remember the patience."""
         self.log["wait"] = wait
 
-    def evaluate(self, script, asked):
+    async def evaluate(self, script, asked):
         """Answer for the map."""
         self.log["container"] = asked[0]
         return self.view
@@ -207,13 +213,13 @@ class _Browser:
         self.log["selector"] = selector
         return self
 
-    def screenshot(self):
+    async def screenshot(self):
         """Return a picture as a file holds it."""
         held = io.BytesIO()
         Image.new("RGB", (6, 4), "#0000ff").save(held, format="PNG")
         return held.getvalue()
 
-    def close(self):
+    async def close(self):
         """Remember it was closed."""
         self.log["closed"] = True
 
@@ -225,10 +231,10 @@ def stand_in(monkeypatch):
     def install(view):
         """Install a browser whose page answers `view`."""
         browser = _Browser(view)
-        module = types.ModuleType("playwright.sync_api")
-        module.sync_playwright = lambda: browser
+        module = types.ModuleType("playwright.async_api")
+        module.async_playwright = lambda: browser
         monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
-        monkeypatch.setitem(sys.modules, "playwright.sync_api", module)
+        monkeypatch.setitem(sys.modules, "playwright.async_api", module)
         return browser
 
     return install
@@ -264,6 +270,8 @@ const map = {
   loaded: () => ++asked > BUSY,
   areTilesLoaded: () => true,
   once: () => {},
+  getContainer: () => ({ querySelector: () => null }),
+  getCanvas: () => ({ width: 9 }),
   getCenter: () => ({ lat: 52 }), getZoom: () => 7, getBearing: () => 0, getPitch: () => 0,
 };
 globalThis.window = { DE: { maps: { print: map } } };
@@ -273,11 +281,31 @@ globalThis.window = { DE: { maps: { print: map } } };
 @pytest.mark.parametrize(
     ("ready", "busy", "expected"),
     [
-        ("true", "3", {"lat": 52, "zoom": 7, "bearing": 0, "pitch": 0, "whole": True}),
+        (
+            "true",
+            "3",
+            {
+                "lat": 52,
+                "zoom": 7,
+                "bearing": 0,
+                "pitch": 0,
+                "whole": True,
+                "drawn": 9,
+                "problem": None,
+            },
+        ),
         (
             "true",
             "1e9",
-            {"lat": 52, "zoom": 7, "bearing": 0, "pitch": 0, "whole": False},
+            {
+                "lat": 52,
+                "zoom": 7,
+                "bearing": 0,
+                "pitch": 0,
+                "whole": False,
+                "drawn": 9,
+                "problem": None,
+            },
         ),
         ("false", "3", None),
     ],
@@ -306,9 +334,85 @@ def test_a_map_that_is_not_whole_is_printed_with_a_warning(stand_in):
 
     said = []
     sink = logger.add(said.append, level="WARNING", format="{message}")
-    stand_in({**VIEW, "whole": False})
+    stand_in({**VIEW, "whole": False, "drawn": 9, "problem": None})
     try:
         page_picture("<html/>", "print", (600, 400), 96)
     finally:
         logger.remove(sink)
     assert "had not arrived" in "".join(said)
+
+
+def test_a_notebook_can_print(stand_in, web_map, tmp_path):
+    """A loop runs in every cell. On Windows it cannot start a browser, so the print has one of its own that can."""
+    stand_in(VIEW)
+    ran = {}
+
+    def started():
+        """Remember where Playwright is started."""
+        ran.update(loop=asyncio.get_running_loop(), thread=threading.current_thread())
+        return _Browser(dict(VIEW))
+
+    sys.modules["playwright.async_api"].async_playwright = started
+
+    async def cell():
+        """Print as a cell of a notebook does."""
+        ran["cell"] = asyncio.get_running_loop()
+        return web_map.save_print(tmp_path / "map.png", dpi=50)
+
+    assert asyncio.run(cell()).exists()
+    assert ran["loop"] is not ran["cell"]
+    assert ran["thread"] is not threading.main_thread()
+    if sys.platform == "win32":
+        assert isinstance(ran["loop"], asyncio.ProactorEventLoop)
+
+
+@pytest.mark.parametrize(
+    ("told", "said"),
+    [
+        (
+            {"drawn": 500},
+            "drawn 500 pixels across and not 999, which is 144 to the inch",
+        ),
+        ({"problem": "Live data: no answer"}, "the map has a problem: Live data"),
+        ({"drawn": 1000, "problem": None}, ""),
+    ],
+    ids=["too large", "a problem", "as asked"],
+)
+def test_what_a_print_lacks_is_said(stand_in, told, said):
+    """The page itself does not show it."""
+    from loguru import logger
+
+    heard = []
+    sink = logger.add(heard.append, level="WARNING", format="{message}")
+    stand_in({**VIEW, **told})
+    try:
+        page_picture("<html/>", "print", (333, 200), 288)
+    finally:
+        logger.remove(sink)
+    assert said in "".join(heard)
+    assert bool(said) == bool(heard)
+
+
+def test_a_large_print_is_drawn_as_large(web_map, browser, tmp_path):
+    """MapLibre stops at 4096 pixels unless it is told that it may go on; A3 needs 4725."""
+    web_map.save_print(tmp_path / "map.png", paper="A3", dpi=72)
+    assert '"maxCanvasSize": [16384, 16384]' in browser["html"]
+
+
+def test_the_arrow_is_seen_on_a_dark_map(web_map, browser, tmp_path, monkeypatch):
+    """It is black, so it gets a light edge."""
+    from cleopatra.styling import furniture
+
+    held = {}
+    draw = furniture.add_north_arrow
+
+    def drawn(*args):
+        """Draw it, and keep it."""
+        held["arrow"] = draw(*args)
+        return held["arrow"]
+
+    monkeypatch.setattr(furniture, "add_north_arrow", drawn)
+    web_map.save_print(tmp_path / "map.png", dpi=50)
+    parts = [*held["arrow"].patches, *held["arrow"].texts]
+    assert len(parts) > 1
+    assert all(part.get_path_effects() for part in parts)
