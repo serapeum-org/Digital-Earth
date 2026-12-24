@@ -5,14 +5,21 @@ colormap are what the others need to draw the same map.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from digitalearth.base.ask import ASKED_PROP
-from digitalearth.base.spec import LayerSpec
+from digitalearth.base.spec import FigureSpec, LayerSpec, Scale
 from digitalearth.base.symbology import described_cmap
 
-__all__ = ["AreaFill", "blended", "palette_record", "refuse_worked_out"]
+__all__ = [
+    "AreaFill",
+    "blended",
+    "measure_ramps",
+    "palette_record",
+    "refuse_worked_out",
+    "table_of",
+]
 
 #: The recipes of the static tier that work their areas out while they draw: cells around points, cells of a grid, and
 #: areas that are scaled. The figure holds what they were made from, which is not what the map showed.
@@ -123,6 +130,50 @@ class AreaFill:
                 "has no such column"
             )
         return table[self.column]
+
+
+def table_of(figure: FigureSpec, layer: LayerSpec) -> Any:
+    """Open the data of a layer.
+
+    Args:
+        figure: The figure the layer is in.
+        layer: The layer.
+
+    Returns:
+        The table; `None` for a layer drawn from no data.
+    """
+    source = figure.sources.get(layer.source_id or "")
+    return None if source is None else source.open()
+
+
+def measure_ramps(figure: FigureSpec) -> FigureSpec:
+    """Give every ramp that leaves its limits to the engine the ones its data has.
+
+    The interactive tier lets the browser measure a ramp, so its description does not hold the limits a colour bar and a
+    style file need.
+
+    Args:
+        figure: The figure about to be drawn.
+
+    Returns:
+        The figure with those limits; the same object when every ramp has them.
+
+    Raises:
+        ValueError: when the data of such a layer has no column of the name it is coloured by.
+    """
+    tree = figure.layers
+    for layer in figure.layers:
+        encoding = layer.symbology.encoding("color")
+        if layer.kind != "choropleth" or encoding is None or encoding.scale is not None:
+            continue
+        values = AreaFill.of(layer).values(layer, table_of(figure, layer))
+        if values.dtype.kind not in "biuf":
+            continue  # the drawer refuses a ramp over text, and says what to do
+        measured = replace(encoding, scale=Scale.from_values(values))
+        encodings = {**dict(layer.symbology.encodings), "color": measured}
+        symbology = replace(layer.symbology, encodings=encodings)
+        tree = tree.replace(replace(layer, symbology=symbology))
+    return figure if tree is figure.layers else replace(figure, layers=tree)
 
 
 def refuse_worked_out(layer: LayerSpec) -> None:

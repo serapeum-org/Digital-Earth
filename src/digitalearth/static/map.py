@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 from loguru import logger
 
+from digitalearth.base.areafills import measure_ramps
 from digitalearth.static.builders.animation import AnimationMixin
 from digitalearth.static.builders.base import GeoLayerBase
 from digitalearth.static.builders.decoration import (
@@ -285,7 +286,7 @@ class Map(
         # figure omits from its own defaults. A same-tier figure already knows every recipe, so this is a no-op.
         from digitalearth.static.render.renderer import retarget_via
 
-        figure = retarget_via(figure)
+        figure = measure_ramps(retarget_via(figure))
         self._sources = dict(figure.sources)
         self._change(figure)
         # Frame furniture (scale bar, north arrow) is anchored to the panel, not drawn in map coordinates, so

@@ -20,7 +20,12 @@ from typing import TYPE_CHECKING, Any, Self
 
 from loguru import logger
 
-from digitalearth.base.areafills import AreaFill, blended, palette_record
+from digitalearth.base.areafills import (
+    AreaFill,
+    blended,
+    palette_record,
+    table_of,
+)
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.spec import (
     DEFAULT_BAND,
@@ -2097,8 +2102,7 @@ class VectorMixin(_MixinBase):
             if layer.kind != "choropleth" or "paint" in layer.symbology.props:
                 continue
             fill = AreaFill.of(layer)
-            source = figure.sources.get(layer.source_id or "")
-            values = fill.values(layer, None if source is None else source.open())
+            values = fill.values(layer, table_of(figure, layer))
             if fill.limits is not None:
                 values = fill.limits  # the ramp runs where it ran
             cmap = fill.cmap or "viridis"

@@ -94,3 +94,13 @@ def test_areas_worked_out_while_drawn_are_refused_by_name(states, method):
         figure = static.figure_spec
     with pytest.raises(ValueError, match=rf"'cells'.*{method}\(\)"):
         to_backend(figure, "interactive")
+
+
+def test_a_ramp_that_measured_itself_has_a_key_and_a_style(states, tmp_path):
+    """The interactive tier leaves the limits to the browser, so they are measured for the static one."""
+    source = InteractiveMap().choropleth(states, "size", cmap="magma", name="w")
+    with to_backend(source.legend().figure_spec, "static") as copy:
+        scale = copy.get_layer("w").symbology.encoding("color").scale
+        assert scale.as_limits() == (0.0, 15.0)
+        with pytest.raises(ValueError, match="without steps"):
+            copy.save_style(tmp_path / "w.sld")
