@@ -933,6 +933,9 @@ def hydrate_foreign_props(figure: FigureSpec) -> FigureSpec:
     defaults for any layer missing them, so a foreign figure draws here (U-6 cross-tier). A same-tier figure
     already records them, so each ``missing`` set is empty and the figure is returned unchanged.
 
+    A ``choropleth`` is left as it is: its paint is worked out from the data, which
+    :meth:`~digitalearth.web.core.base.WebMapBase.draw_figure` has done next.
+
     Args:
         figure: The figure about to be drawn on this tier.
 

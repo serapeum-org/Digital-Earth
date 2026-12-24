@@ -1622,6 +1622,8 @@ class WebMapBase:
 
         Raises:
             KeyError: when a layer names a kind this tier does not draw.
+            ValueError: when another tier described a choropleth without the column that colours it, or its data has
+                no such column.
             OffLimbError: when the map is ``strict`` and a layer cannot be placed.
         """
         # Fill the resolved style this tier's drawers require but a figure another tier described does not

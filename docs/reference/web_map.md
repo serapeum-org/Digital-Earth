@@ -214,7 +214,7 @@ affected and opens from `file://` directly.
 step picker instead — the steps are labelled with the times you passed, because those labels become the layer
 ids. `save("out.gif")` writes the steps as an animation, which needs a headless browser (Playwright or
 Selenium); that is deliberately not part of `digitalearth[web]`. The method behind that suffix is
-`save_animation(path, fps=...)`.
+`save_animation(path, fps=...)`. `save("out.png")` writes a picture with the same browser. Both work in a notebook.
 
 For features, `mode="window", width=3` shows the last three steps up to the slider's place and `mode="cumulative"`
 every step up to it. The slider and a play button are then on the saved page too, and the page holds the features
@@ -253,7 +253,7 @@ This writes a page for print with the map, its legends, a scale bar and a north 
 drawn by a headless browser, so this needs Playwright, which is not part of `digitalearth[web]`.
 
 `to_backend(m.figure_spec, "static")` draws the map again with matplotlib, as lines and text. It carries fields, lines,
-polygons, labels and text, but not a choropleth, and not every style.
+polygons, choropleths, labels and text, but not every style.
 
 ## Styles from and for other programs
 

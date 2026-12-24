@@ -1698,7 +1698,9 @@ def draw_choropleth(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
 
     Raises:
         OffLimbError: when the warp places none of the geometry in the display CRS.
-        ValueError: when the collection is empty or holds non-polygon geometry.
+        KeyError: when the data has no such column.
+        ValueError: when the collection is empty or holds non-polygon geometry, or when the layer does not say which
+            column colours it.
     """
     props = dict(layer.symbology.props)
     if "column" in props:
@@ -3711,7 +3713,8 @@ class VectorMixin(_MixinBase):
                 ``scheme="categorical"``.
             scheme: How the values are classified. ``None`` (default) is a **continuous** ramp; a named
                 scheme (``"quantiles"``, ``"fisher_jenks"``, ``"equal_interval"``, …) or an explicit
-                sequence of bin edges is graduated into ``k`` classes; ``"categorical"`` gives every
+                sequence of bin edges is graduated into ``k`` classes. An area counts once when they are cut,
+                however many parts it has. ``"categorical"`` gives every
                 distinct value its own colour (an unordered attribute such as a land-use class or region
                 name — ``k`` does not apply, and ``vmin``/``vmax``/``levels``/``color_scale`` are ignored),
                 keyed by a swatch legend rather than a colorbar. Spelled the same way, with the same
@@ -4654,7 +4657,8 @@ class VectorMixin(_MixinBase):
                 down.
             column: Numeric column whose value colours each line; ``None`` (default) draws one colour.
             scheme: A classification scheme cutting ``column`` into ``k`` classes (``"quantiles"``,
-                ``"equal_interval"``, …); ``None`` (default) is a continuous ramp.
+                ``"equal_interval"``, …), for which a line counts once however many parts it has; ``None``
+                (default) is a continuous ramp.
             k: Number of classes for ``scheme``.
             cmap: The colormap ``column`` is coloured through; ``None`` leaves cleopatra's default.
             width: Line width in points — a positive number — or the name of a numeric column whose values

@@ -249,6 +249,10 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     Returns:
         A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
+
+    Raises:
+        ValueError: when another tier described a choropleth without the column that colours it, or its data has no
+            such column.
     """
     from digitalearth.interactive.app.selection import (
         SOURCE_ROW,

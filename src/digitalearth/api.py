@@ -1494,7 +1494,8 @@ def to_backend(figure: FigureSpec, backend: str = "static", **scene_kwargs: Any)
 
     Raises:
         ValueError: if ``backend`` is not one of the four, or if ``figure`` has more than one panel (each
-            tier renders a single panel, so a multi-panel figure is refused rather than silently flattened).
+            tier renders a single panel, so a multi-panel figure is refused rather than silently flattened), or if a
+            ``choropleth`` does not say which column colours it.
         TypeError: if ``figure`` is not a :class:`~digitalearth.base.spec.FigureSpec`.
 
     Examples:
