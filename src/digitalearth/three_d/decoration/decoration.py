@@ -944,6 +944,22 @@ def _leave_ssaa(plotter: Any) -> None:
     setattr(plotter, "_de_left_ssaa", True)
 
 
+def _leave_multisampling(plotter: Any) -> None:
+    """Smooth a plotter with FXAA, because it is about to sort its see-through surfaces.
+
+    VTK sorts them only without multisampling. Some drivers do it all the same; Mesa's software rendering leaves every
+    see-through surface out (#902). FXAA works on the finished picture, so it does not get in the way.
+
+    Args:
+        plotter: The plotter.
+    """
+    if hasattr(plotter, "disable_anti_aliasing"):
+        plotter.disable_anti_aliasing()
+        plotter.enable_anti_aliasing("fxaa")
+        # A label asks for multisampling once, which has to stay off.
+        setattr(plotter, "_de_left_ssaa", True)
+
+
 def _draw_a_frame_first(plotter: Any) -> None:
     """Draw one frame before the depth-of-field pass is turned on.
 
@@ -1516,7 +1532,9 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
     _toggle_pass(
         plotter, "_de_ssao", "enable_ssao", "disable_ssao", bool(held.get("ssao"))
     )
-    if held.get("depth_peeling") or held.get("stereo") or held.get("hidden_line"):
+    if held.get("depth_peeling") and not getattr(plotter, "_de_depth_peeling", False):
+        _leave_multisampling(plotter)
+    if held.get("stereo") or held.get("hidden_line"):
         _leave_ssaa(plotter)
     if held.get("depth_of_field") and not getattr(plotter, "_de_depth_of_field", False):
         _draw_a_frame_first(plotter)
@@ -2456,6 +2474,9 @@ class DecorationMixin(_MixinBase):
         basemap — are blended in draw order, so a nearer translucent surface can wrongly show through a farther
         one. Depth peeling blends them in depth order. It is drawn view state like :meth:`shadows`, re-applied
         on each plotter; ``on=False`` turns it off and keeps it off.
+
+        It has no effect together with :meth:`depth_of_field`, which draws the scene in a way of its own. Edges are
+        smoothed by FXAA from then on, since VTK cannot sort with multisampling.
 
         Args:
             on: Whether depth peeling is enabled.

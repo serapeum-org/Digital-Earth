@@ -184,6 +184,18 @@ class TestEffectsWithTheDefaultTheme:
         assert red > blue + 40, f"(before, after) with each one first: {seen}"
         assert seen["near"][1] == pytest.approx(seen["far"][1], abs=6), seen
 
+    @pytest.mark.parametrize("theme", [None, pv.themes.DocumentTheme()])
+    @pytest.mark.parametrize("label_first", [True, False])
+    def test_sorting_is_done_without_multisampling(self, theme, label_first):
+        """With it, software rendering on Linux draws no see-through surface at all."""
+        with Scene3D(off_screen=True, crs=4326, theme=theme) as scene:
+            scene.add_mesh(pv.Sphere(), opacity=0.5, name="ball")
+            steps = [lambda: scene.text(0, 0, "label"), scene.transparency]
+            for step in steps if label_first else reversed(steps):
+                step()
+            scene.screenshot()
+            assert scene.plotter.render_window.GetMultiSamples() == 0
+
     def test_hidden_lines_are_left_out(self):
         """A wireframe ball shows its back until they are."""
         with Scene3D(off_screen=True, window_size=(300, 200)) as scene:
