@@ -116,3 +116,9 @@ def test_a_state_of_far_islands_gets_its_dots_on_all_of_them():
     # The eastern one is three times as large.
     assert 70 < west < 130
     assert int(dots.within(islands.geoms[1]).sum()) == 400 - west
+
+
+def test_a_dot_stands_for_a_round_number_when_nobody_says(areas):
+    """Fifteen hundred and thirty animals fit on a map one by one."""
+    dots, per_dot = dots_for(areas, ["cows", "pigs"])
+    assert (len(dots), per_dot) == (1530, 1.0)

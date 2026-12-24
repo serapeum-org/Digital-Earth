@@ -1,5 +1,7 @@
 """Labels and text described by the web tier drawn on the static one, and back (#878)."""
 
+from dataclasses import replace
+
 import pytest
 
 from digitalearth import Map, to_backend
@@ -118,11 +120,18 @@ class TestTheWebTierDrawsStaticText:
         tree = figure.layers.replace(
             LayerSpec("town", "text", label=layer.label, symbology=old)
         )
-        from dataclasses import replace
-
         web = to_backend(replace(figure, layers=tree), "web")
         place = _drawn(web)[1]["data"]["geometry"]["coordinates"]
         assert place == pytest.approx([5.0, 52.0], abs=1e-6)
+
+    def test_labels_of_another_tier_without_a_column_are_refused_by_name(self):
+        """There is nothing to fill in for what they should say."""
+        static = Map(crs=4326).labels(PLACES, "fid", name="towns")
+        figure = static.figure_spec
+        less = replace(figure.layers.get("towns"), symbology=Symbology(props={}))
+        figure = replace(figure, layers=figure.layers.replace(less))
+        with pytest.raises(ValueError, match="layer 'towns'"):
+            to_backend(figure, "web")
 
     def test_labels_without_a_column_are_refused_by_name(self):
         """A layer that does not say what to write cannot be drawn."""

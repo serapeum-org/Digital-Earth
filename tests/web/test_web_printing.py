@@ -102,9 +102,11 @@ class TestThePrint:
 
     def test_the_page_has_the_size_of_the_paper(self, web_map, browser, tmp_path):
         """And the map is drawn as large and as fine as the print needs."""
-        path = web_map.save_print(tmp_path / "map.png", dpi=100, title="Areas")
+        path = web_map.save_print(
+            tmp_path / "map.png", dpi=100, title="Areas", caption="Made up"
+        )
         assert Image.open(path).size == (1169, 826)
-        assert (browser["pixels"], browser["dpi"]) == ((1047, 673), 100)
+        assert (browser["pixels"], browser["dpi"]) == ((1047, 646), 100)
         assert f'id="{browser["container"]}"' in browser["html"]
 
     @pytest.mark.parametrize("ending", ["pdf", "svg", "jpg"])

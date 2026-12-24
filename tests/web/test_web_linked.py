@@ -133,6 +133,17 @@ class TestLinkedChart:
         assert second[0] == "top-left"
         assert [bar["value"] for bar in second[2]["bars"]] == ["town", "farm"]
 
+    def test_a_column_of_too_many_names_is_refused_by_the_call(self, wells):
+        """The message starts with what was called."""
+        many = gpd.GeoDataFrame(
+            {"name": [f"n{i}" for i in range(21)]},
+            geometry=[Point(5, 40 + i / 10) for i in range(21)],
+            crs=4326,
+        )
+        m = WebMap().points(many, name="wells")
+        with pytest.raises(ValueError, match=r"WebMap.linked_chart\(\): column 'name'"):
+            m.linked_chart("wells", "name")
+
     def test_a_column_has_one_chart(self, web_map):
         """Asking again replaces it, and `visible=False` takes it off."""
         web_map.linked_chart("wells", "use").linked_chart("wells", "use", color="red")

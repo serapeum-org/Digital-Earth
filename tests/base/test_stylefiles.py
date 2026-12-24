@@ -225,6 +225,22 @@ SYMBOL = "<PolygonSymbolizer><Fill/></PolygonSymbolizer>"
         ),
         ("a.qml", '<qgis><renderer-v2 type="RuleRenderer"/></qgis>', "RuleRenderer"),
         ("a.qml", '<qgis><renderer-v2 type="singleSymbol"/></qgis>', "no symbol"),
+        (
+            "a.qml",
+            '<qgis><renderer-v2 type="categorizedSymbol" attr="a"><categories/>'
+            '<symbols><symbol type="fill" name="0"/></symbols></renderer-v2></qgis>',
+            "names no class",
+        ),
+        (
+            "a.sld",
+            f"<Rule><Filter><PropertyIsEqualTo/></Filter>{SYMBOL}</Rule>",
+            "not one value",
+        ),
+        (
+            "a.sld",
+            f"<Rule>{FILTER.format('PropertyIsLessThan').replace('>1<', '>inf<')}{SYMBOL}</Rule>",
+            "not a finite number",
+        ),
     ],
 )
 def test_a_file_that_says_something_else_is_refused(tmp_path, name, text, message):
@@ -352,3 +368,20 @@ def test_empty_text_is_not_all_other_values(tmp_path):
     sld = LayerStyle.read(style.write(tmp_path / "a.sld"))
     assert [each.value for each in qml.classes] == ["x"]
     assert [each.value for each in sld.classes] == ["", "x"]
+
+
+def test_a_number_a_file_holds_as_text_is_still_that_number():
+    """SLD does not say what kind a value is, and another program may write 1 as `1.0`."""
+    classes = (StyleClass("#aa0000", value="town"), StyleClass("#00bb00", value="1.0"))
+    style = LayerStyle("polygon", classes, column="code")
+    options = style.options(pd.DataFrame({"code": [1, 2]}))
+    assert options["cmap"].colors == ["#00bb00", "#cccccc"]
+
+
+def test_a_tag_that_ends_nothing_is_passed_over(tmp_path):
+    """Files are written by hand too."""
+    path = tmp_path / "a.sld"
+    path.write_text(
+        OLD_SLD.replace("<UserStyle>", "</Nothing><UserStyle>"), encoding="utf-8"
+    )
+    assert len(LayerStyle.read(path).classes) == 3
