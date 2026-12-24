@@ -150,7 +150,9 @@ class TestScaleBarUnitSystems:
         m = Map(crs=3857)
         m.field(dem)
         assert m is m.scale_bar(2000, units=system, metres_per_unit=1.0)
-        item = next(f for f in m.figure_spec.panels[0].furniture if f.kind == "scale_bar")
+        item = next(
+            f for f in m.figure_spec.panels[0].furniture if f.kind == "scale_bar"
+        )
         assert item.options["units"] == system, item.options
         assert item.options["metres_per_unit"] == 1.0, item.options
         assert m.furniture_artist("scale_bar") is not None
