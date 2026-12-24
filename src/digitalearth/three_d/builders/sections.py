@@ -264,8 +264,9 @@ class SectionMixin(_MixinBase):
             data: A 3-D `(level, row, column)` array, or a pyramids `DatasetCollection`.
             axis: What the sheets are stacked along: `"x"`, `"y"` or `"z"`.
             count: How many sheets, spaced evenly.
-            at: Where to cut along the axis, instead of `count` even places: heights in metres along `"z"`, and the
-                coordinates of the map along `"x"` and `"y"`.
+            at: Where to cut along the axis, instead of `count` even places: the coordinates of the map along `"x"`
+                and `"y"`, and heights along `"z"`. Those are in metres with `levels`, and otherwise in the units of
+                `origin` and `spacing`.
             along: A path to stand the sheets across, such as a river: `(N, 2)` coordinates or a `FeatureCollection`
                 whose first feature is the line. `axis` and `at` are not used with it.
             along_crs: What the coordinates of `along` are in, when it does not say.
@@ -668,9 +669,12 @@ def cut_planes(
     middle, normal = np.array(grid.center), np.eye(3)[index]
     cuts = []
     if at is not None:
-        # Heights are given in metres, as the levels are, also where the map is in degrees (#904).
-        metre = vertical_unit_scale(scene.display_crs) if axis == "z" else 1.0
-        places = np.asarray(at) * metre
+        # Heights are given in metres, as the levels are, also where the map is in degrees (#904). A cube without
+        # levels is drawn in the units of its origin and spacing, and so are the places in it.
+        metres = axis == "z" and props.get("levels") is not None
+        places = np.asarray(at) * (
+            vertical_unit_scale(scene.display_crs) if metres else 1.0
+        )
     for place in places:
         middle[index] = place
         cuts.append((normal, middle.copy()))

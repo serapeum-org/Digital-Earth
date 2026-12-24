@@ -65,6 +65,7 @@ from digitalearth.three_d.core.placement import (
 from digitalearth.three_d.decoration.furniture import (
     DataBox,
     DataFloor,
+    DataFurniture,
     set_beside_data,
 )
 from digitalearth.three_d.decoration.look import place_lights, show_inset
@@ -680,7 +681,7 @@ def _draw_floor(plotter: Any, style: dict[str, Any]) -> None:
         style: The keywords :meth:`DecorationMixin.floor` recorded, for
             :class:`~digitalearth.three_d.decoration.furniture.DataFloor`.
     """
-    floor = DataFloor(plotter, **style)
+    floor = DataFloor(plotter, **style).build()
     _redraw_actor(plotter, "_de_floor_actor", floor.draw)
 
 
@@ -692,7 +693,7 @@ def _draw_bounding_box(plotter: Any, style: dict[str, Any]) -> None:
         style: The keywords :meth:`DecorationMixin.bounding_box` recorded, for
             :class:`~digitalearth.three_d.decoration.furniture.DataBox`.
     """
-    box = DataBox(plotter, **style)
+    box = DataBox(plotter, **style).build()
     _redraw_actor(plotter, "_de_bbox_actor", box.draw)
 
 
@@ -2564,7 +2565,19 @@ class DecorationMixin(_MixinBase):
         """
         _leave_ssaa(self.plotter)
         self.plotter.add_background_image(image_path, **kwargs)
+        self._warn_if_backdrop_is_lost()
         return self
+
+    def _warn_if_backdrop_is_lost(self) -> None:
+        """Say that a backdrop cannot be seen under the depth-of-field pass, which draws nothing behind the scene."""
+        behind = getattr(self._plotter, "renderers", None)
+        if self._decoration.get("depth_of_field") and getattr(
+            behind, "has_active_background_renderer", False
+        ):
+            logger.warning(
+                "backdrop() does not show together with depth_of_field(), and the background turns black; use "
+                "environment(show=True) for a sky, or leave one of them out"
+            )
 
     def logo(self, image_path: Any = None, **kwargs: Any) -> Self:
         """Overlay a logo image on the scene (PyVista's ``add_logo_widget``).
@@ -2616,11 +2629,19 @@ class DecorationMixin(_MixinBase):
 
                 ```
         """
-        _leave_ssaa(self.plotter)
-        if self.plotter.off_screen:
-            # The distances are those of the last frame, so one is drawn as the scene is now.
+        plotter = self.plotter
+        if plotter.off_screen:
+            # PyVista reads the distances of the last frame, and only once there has been one.
             self.screenshot()
-        return self.plotter.get_image_depth(fill_value=fill_value)
+        # Smoothing and most effects draw in buffers of their own, which leaves the distances of the window empty (#902).
+        effects = plotter.renderer.GetPass()
+        plotter.renderer.SetPass(None)
+        try:
+            plotter.render()
+            return plotter.get_image_depth(fill_value=fill_value)
+        finally:
+            plotter.renderer.SetPass(effects)
+            plotter.render()
 
     def _overlay_filtered(
         self, layer: Any, apply: Any, add_kwargs: dict[str, Any]
@@ -2832,6 +2853,7 @@ class DecorationMixin(_MixinBase):
         else:
             self._decoration.pop("depth_of_field", None)
         redraw_decoration(self)
+        self._warn_if_backdrop_is_lost()
         return self
 
     def stereo(self, on: bool = True) -> Self:
@@ -2867,16 +2889,20 @@ class DecorationMixin(_MixinBase):
         redraw_decoration(self)
         return self
 
-    def _furnish(self, key: str, style: dict[str, Any]) -> Self:
+    def _furnish(
+        self, key: str, kind: type[DataFurniture], style: dict[str, Any]
+    ) -> Self:
         """Record a piece of furniture and draw it, or leave the scene as it was when its style is refused.
 
         Args:
             key: The name it is recorded under.
+            kind: What draws it.
             style: Its keywords.
 
         Returns:
             This scene.
         """
+        kind.check(style)
         before = dict(self._decoration)
         self._decoration[key] = style
         try:
@@ -2929,7 +2955,7 @@ class DecorationMixin(_MixinBase):
             self._decoration.pop("floor", None)
             _drop_actor(self._plotter, "_de_floor_actor")
             return self
-        return self._furnish("floor", {"face": face, **kwargs})
+        return self._furnish("floor", DataFloor, {"face": face, **kwargs})
 
     def bounding_box(self, show: bool = True, **kwargs: Any) -> Self:
         """Draw an outline round the data's bounding box.
@@ -2969,7 +2995,7 @@ class DecorationMixin(_MixinBase):
             self._decoration.pop("bounding_box", None)
             _drop_actor(self._plotter, "_de_bbox_actor")
             return self
-        return self._furnish("bounding_box", dict(kwargs))
+        return self._furnish("bounding_box", DataBox, dict(kwargs))
 
     def origin_axes(self, show: bool = True, **kwargs: Any) -> Self:
         """Draw an axis triad at the scene origin.

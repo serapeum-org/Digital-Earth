@@ -102,14 +102,15 @@ def _switch_own_box(viewer: Any, scene: Any) -> None:
         scene: The scene on the page.
     """
     state, name = viewer.server.state, viewer.OUTLINE
-    held = scene._decoration.get("bounding_box")
     # Without this a first box would frame the whole scene again, and move the viewer.
-    look = {"reset_camera": False, **(held or {})}
-    state[name] = held is not None
+    look: dict[str, Any] = {"reset_camera": False}
+    state[name] = "bounding_box" in scene._decoration
 
     def _switch(**values: Any) -> None:
         for renderer in viewer.plotter.renderers:
             renderer.remove_bounding_box(render=False)
+        # As it is now, since it can be changed from Python while the page is open.
+        look.update(scene._decoration.get("bounding_box", {}))
         scene.bounding_box(bool(values[name]), **look)
         viewer.update()
 

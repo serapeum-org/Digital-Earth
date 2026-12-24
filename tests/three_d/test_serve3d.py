@@ -195,6 +195,9 @@ def test_the_box_button_switches_the_box_of_the_scene(live_page, drawn):
     page = scene.serve(mode="server")
     state, button = page.viewer.server.state, page.viewer.OUTLINE
     opened = state[button]
+    if drawn:
+        # Changed from Python while the page is open.
+        scene.bounding_box(line_width=7)
     seen = scene.plotter.camera.position = (4.0, 4.5, 10.0)
 
     def _click():
@@ -210,7 +213,7 @@ def test_the_box_button_switches_the_box_of_the_scene(live_page, drawn):
     assert opened is drawn
     assert [box is not None for box in boxes] == [not drawn, drawn, not drawn]
     assert shown.GetBounds()[4:] == pytest.approx(height)
-    assert shown.prop.line_width == (5 if drawn else 1)
+    assert shown.prop.line_width == (7 if drawn else 1)
     assert own.bounding_box_actor is None, "PyVista's own box is there too"
     assert tuple(camera) == pytest.approx(seen)
 

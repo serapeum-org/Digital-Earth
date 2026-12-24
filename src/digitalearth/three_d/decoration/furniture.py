@@ -4,18 +4,21 @@ PyVista has both, but it measures what is drawn, which the vertical exaggeration
 stretches the result again. It also draws them again by itself when something is added, without their look (#903).
 """
 
+import inspect
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     import pyvista as pv
 
-__all__ = ["DataBox", "DataFloor", "DataFurniture"]
+__all__ = ["DataBox", "DataFloor", "DataFurniture", "fit_furniture"]
 
 #: Marks an actor that stands beside the data, so that nothing is fitted to it.
 _BESIDE = "_de_beside_data"
+#: Where a plotter keeps what is fitted to its data.
+_FITTED = "_de_fitted"
 #: The sides a floor can lie at, each as its axis and which end of it.
 FACES = {
     f"{sign}{axis}": (index, end)
@@ -60,6 +63,32 @@ def data_bounds(renderer: Any) -> np.ndarray | None:
     return np.asarray(ends / np.reshape(renderer.scale, (3, 1)))
 
 
+def _side(face: Any) -> str:
+    """Return the name of a side as :data:`FACES` spells it.
+
+    Args:
+        face: The side. A letter alone is the lower end, as PyVista reads it.
+
+    Raises:
+        ValueError: when there is no such side.
+    """
+    side = str(face).lower()
+    side = f"-{side}" if side in ("x", "y", "z") else side
+    if side not in FACES:
+        raise ValueError(f"floor(face=) is one of {list(FACES)}, got {face!r}")
+    return side
+
+
+def fit_furniture(scene: Any) -> None:
+    """Fit the box and the floor of a scene to its data, because that has changed.
+
+    Args:
+        scene: The scene. One without a window has neither yet.
+    """
+    for piece in getattr(getattr(scene, "_plotter", None), _FITTED, []):
+        piece.fit()
+
+
 class DataFurniture(ABC):
     """Something that is fitted to the data again before each frame.
 
@@ -83,6 +112,7 @@ class DataFurniture(ABC):
         reset_camera: bool | None = None,
     ):
         """Record how it looks. Nothing is drawn until :meth:`draw`."""
+        self.plotter = plotter
         self.renderer = plotter.renderer
         self.theme = plotter.theme
         self.color = color
@@ -92,7 +122,29 @@ class DataFurniture(ABC):
         self.reset_camera = reset_camera
         self._fitted = np.zeros((3, 2))
         self._mesh: Any = None
-        self._watch: int | None = None
+        self._actor: Any = None
+
+    @classmethod
+    def check(cls, style: dict[str, Any]) -> None:
+        """Refuse keywords it does not take, before there is a window to draw it in.
+
+        Args:
+            style: The keywords.
+
+        Raises:
+            TypeError: for one it does not take.
+        """
+        taken = {
+            name
+            for kind in (cls, DataFurniture)
+            for name, one in inspect.signature(kind).parameters.items()
+            if one.kind is one.KEYWORD_ONLY
+        }
+        for name in style:
+            if name not in taken:
+                raise TypeError(
+                    f"{name!r} is not a keyword of it; it takes {sorted(taken)}"
+                )
 
     @abstractmethod
     def shape(self, box: np.ndarray) -> "pv.PolyData":
@@ -120,35 +172,53 @@ class DataFurniture(ABC):
             actor, reset_camera=self.reset_camera, pickable=False, render=False
         )
 
-    def draw(self) -> Any:
-        """Draw it round the data there is now, and return its actor."""
+    def build(self) -> Self:
+        """Make its actor, which is where a colour there is not is refused.
+
+        Returns:
+            Itself.
+        """
         import pyvista as pv
 
-        box = data_bounds(self.renderer)
-        # With nothing to go round it is as large as PyVista's empty scene, until the first layer is there.
-        self._fitted = np.array([[-1.0, 1.0]] * 3) if box is None else box
-        self._mesh = self.shape(self._fitted)
-        actor = set_beside_data(pv.Actor(mapper=pv.DataSetMapper(self._mesh)))
-        prop = actor.prop
+        self._mesh = self.shape(np.zeros((3, 2)))
+        self._actor = set_beside_data(pv.Actor(mapper=pv.DataSetMapper(self._mesh)))
+        prop = self._actor.prop
         prop.opacity = self.opacity
         prop.lighting = self.lighting
         if self.line_width:
             prop.line_width = self.line_width
         self.style(prop)
+        return self
+
+    def draw(self) -> Any:
+        """Put it round the data, keep it there, and return its actor."""
+        if self._actor is None:
+            self.build()
+        actor = self._actor
+        self.fit()
         self.add(actor)
+        fitted = [
+            piece
+            for piece in getattr(self.plotter, _FITTED, [])
+            if piece.renderer.HasViewProp(piece._actor)
+        ]
+        setattr(self.plotter, _FITTED, [*fitted, self])
+        watch: list[int] = []
 
         def _fit(*_event: Any) -> None:
             if self.renderer.HasViewProp(actor):
                 self.fit()
-            elif self._watch is not None:
-                self.renderer.RemoveObserver(self._watch)
+            else:
+                self.renderer.RemoveObserver(watch[0])
 
-        self._watch = self.renderer.AddObserver("StartEvent", _fit)
+        # A scene fits it after each change of its own. This is for what is added to the plotter directly.
+        watch.append(self.renderer.AddObserver("StartEvent", _fit))
         return actor
 
     def fit(self) -> None:
-        """Fit it to the data as it is now, when that has changed."""
+        """Fit it to the data as it is now. Without any data it is not seen."""
         box = data_bounds(self.renderer)
+        self._actor.SetVisibility(box is not None)
         if box is None or np.array_equal(box, self._fitted):
             return
         self._fitted = box
@@ -279,11 +349,7 @@ class DataFloor(DataFurniture):
         **look: Any,
     ):
         """Record where the floor lies and how it looks."""
-        side = str(face).lower()
-        # PyVista reads a letter alone as the lower end.
-        self.face = f"-{side}" if side in ("x", "y", "z") else side
-        if self.face not in FACES:
-            raise ValueError(f"floor(face=) is one of {list(FACES)}, got {face!r}")
+        self.face = _side(face)
         super().__init__(plotter, color=color, lighting=lighting, **look)
         self.resolution = (int(i_resolution), int(j_resolution))
         self.show_edges = show_edges
@@ -291,6 +357,20 @@ class DataFloor(DataFurniture):
         self.pad = pad
         self.offset = offset
         self.pickable = pickable
+
+    @classmethod
+    def check(cls, style: dict[str, Any]) -> None:
+        """Refuse keywords it does not take and a side there is not, before there is a window to draw it in.
+
+        Args:
+            style: The keywords.
+
+        Raises:
+            TypeError: for a keyword it does not take.
+            ValueError: for a side there is not.
+        """
+        super().check(style)
+        _side(style.get("face", "-z"))
 
     def shape(self, box: np.ndarray) -> "pv.PolyData":
         """Return the plane at its side of a box.

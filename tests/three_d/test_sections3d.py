@@ -177,6 +177,12 @@ class TestSlices:
             scene.slices(ROCK, axis="x", at=[2.0], levels=[0, 1000, 2000], name="s")
             assert np.unique(scene.mesh_of("s").points[:, 0]).tolist() == [2.0]
 
+    def test_without_levels_a_height_is_in_the_units_of_the_cube(self):
+        """The cube is drawn from 0 to 3 then, on a map in degrees too."""
+        with Scene3D(crs=4326) as scene:
+            scene.slices(ROCK, at=[1.5], name="s")
+            assert np.unique(scene.mesh_of("s").points[:, 2]).tolist() == [1.5]
+
     def test_sheets_stand_across_a_path(self):
         """A path along x is crossed by sheets at right angles to it."""
         path = gpd.GeoDataFrame(geometry=[LineString([(0, 1), (4, 1)])], crs=None)

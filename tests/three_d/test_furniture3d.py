@@ -316,3 +316,65 @@ class TestFurnitureFitsTheData:
             scene.floor().bounding_box()
             scene.add_mesh(pv.Box((10, 20, 10, 20, 5, 7)), name="block")
             assert _drawn(scene, BOX) == pytest.approx((10, 20, 10, 20, 5, 7))
+
+    @pytest.mark.parametrize("asked_first", [True, False])
+    def test_they_do_not_move_the_view(self, asked_first):
+        """Data far from the origin fills the picture, also when they were asked for before there was any."""
+        with Scene3D(off_screen=True, window_size=(200, 150)) as scene:
+            if asked_first:
+                scene.floor().bounding_box()
+            scene.add_mesh(pv.Box((5e5, 5e5 + 10, 4e6, 4e6 + 10, 0, 5)), color="red")
+            if not asked_first:
+                scene.floor().bounding_box()
+            assert (scene.screenshot()[..., 1] < 200).mean() > 0.1, "nothing is in view"
+
+    def test_the_view_forgets_a_layer_that_is_gone(self, block):
+        """Without a picture after it was taken away."""
+        block.floor().bounding_box()
+        block.add_mesh(pv.Box((900, 910, 10, 20, 5, 7)), name="other")
+        block.screenshot()
+        block.remove_layer("other").reset_camera()
+        assert (block.screenshot()[..., 1] < 200).mean() > 0.1, "it is far away"
+
+    @pytest.mark.parametrize("name", ["z.gltf", "z.html"])
+    def test_a_file_holds_them_as_they_fit(self, block, name, tmp_path):
+        """No picture is drawn when one is written."""
+        block.floor().bounding_box()
+        block.add_mesh(pv.Box((30, 40, 10, 20, 0, 9)), name="other")
+        block.save(tmp_path / name)
+        assert getattr(block.plotter, BOX).GetBounds() == (10, 40, 10, 20, 0, 9)
+        assert getattr(block.plotter, FLOOR).GetBounds() == (10, 40, 10, 20, 0, 0)
+
+    def test_without_data_they_are_not_seen(self, block):
+        """They come back with the next layer."""
+        block.floor().bounding_box()
+        block.remove_layer("block")
+        assert (block.screenshot() == 255).all()
+        block.add_mesh(pv.Box((0, 1, 0, 1, 0, 1)), name="next")
+        assert _drawn(block, BOX) == pytest.approx((0, 1, 0, 1, 0, 1))
+        assert getattr(block.plotter, BOX).GetVisibility()
+
+    def test_a_refused_colour_leaves_the_old_one(self, block):
+        """The box that was there is still drawn."""
+        block.bounding_box(color="red", line_width=9)
+        with pytest.raises(ValueError, match="notacolour"):
+            block.bounding_box(color="notacolour")
+        box = getattr(block.plotter, BOX)
+        assert block.plotter.renderer.HasViewProp(box)
+        assert box.prop.line_width == 9
+
+    @pytest.mark.parametrize(
+        "verb, asked, error",
+        [
+            ("floor", {"face": "down"}, ValueError),
+            ("floor", {"colour": "red"}, TypeError),
+            ("bounding_box", {"pad": 1}, TypeError),
+        ],
+    )
+    def test_it_is_refused_before_there_is_a_window(self, verb, asked, error):
+        """Not by the layer that is drawn next."""
+        with Scene3D(off_screen=True, window_size=(200, 150)) as scene:
+            draw = getattr(scene, verb)
+            with pytest.raises(error):
+                draw(**asked)
+            assert scene.add_mesh(pv.Cube(), name="cube") is not None
