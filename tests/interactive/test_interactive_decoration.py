@@ -416,6 +416,36 @@ class TestTextTravelsWithLonLatCrs:
         assert "x" not in props, props
         assert "y" not in props, props
 
+    def test_legacy_text_with_display_xy_still_draws(self):
+        """A figure saved before #878 (display x/y, no lon/crs) still draws via the x/y fallback."""
+        from dataclasses import replace
+
+        source = InteractiveMap(crs=4326)
+        source.text(5.0, 52.0, "Utrecht")
+        figure = source.figure_spec
+        layer = list(figure.layers)[-1]
+        legacy = replace(
+            figure,
+            layers=figure.layers.replace(
+                replace(
+                    layer,
+                    symbology=replace(
+                        layer.symbology,
+                        props={
+                            "via": "text",
+                            "x": 5.0,
+                            "y": 52.0,
+                            "s": "Utrecht",
+                            "opts": {},
+                        },
+                    ),
+                )
+            ),
+        )
+        element = _element_of(InteractiveMap.from_figure(legacy), gv.Text)
+        assert float(element.x) == 5.0, element.x
+        assert float(element.y) == 52.0, element.y
+
     def test_text_reprojects_from_its_recorded_crs_when_redrawn(self):
         """A text recorded at lon/lat 5,52 is reprojected to the target map's display CRS on redraw.
 

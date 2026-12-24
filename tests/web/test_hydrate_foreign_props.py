@@ -178,6 +178,22 @@ class TestHydrateForeignProps:
         assert props["text_size"] == 12.0, props.get("text_size")
         assert props["color"] == "#ffffff", props.get("color")
 
+    def test_a_foreign_labels_offset_becomes_a_text_offset(self, points):
+        """A labels layer carrying an offset hydrates it into the symbol layout's ``text-offset``.
+
+        Args:
+            points: The point fixture with an ``fid`` column, labelled with an offset by the static tier.
+        """
+        source = Map(crs=4326)
+        source.labels(FeatureCollection(points), "fid", offset=(0.0, -1.0))
+        layer_id = source.figure_spec.layers.ids[0]
+        props = dict(
+            hydrate_foreign_props(source.figure_spec)
+            .layers.get(layer_id)
+            .symbology.props
+        )
+        assert list(props["layout"]["text-offset"]) == [0.0, -1.0], props["layout"]
+
     def test_a_foreign_labels_without_a_column_is_left_for_the_drawer(self, points):
         """With no column there is nothing to read, so it is not hydrated — draw_vector refuses it by name.
 

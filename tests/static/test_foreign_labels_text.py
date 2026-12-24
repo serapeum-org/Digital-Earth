@@ -104,3 +104,52 @@ class TestForeignText:
         assert art.get_fontsize() == 20.0, art.get_fontsize()
         assert art.get_color() == "#ff0000", art.get_color()
         m.close()
+
+    def test_text_with_a_recorded_crs_is_reprojected(self):
+        """A text that records a crs takes the reprojecting branch (not the as-is one)."""
+        source = Map(crs=4326)
+        source.text(5.0, 52.0, "Utrecht")
+        foreign = _with_props(
+            source,
+            {
+                "lon": 5.0,
+                "lat": 52.0,
+                "crs": 4326,
+                "s": "Utrecht",
+                "text_size": 12.0,
+                "color": "#ffffff",
+                "halo_color": "#000000",
+                "halo_width": 1.0,
+            },
+        )
+        source.close()
+        m = Map.from_figure(foreign)
+        m.render()
+        assert m.artist(m.layer_ids[0]).get_position() == (5.0, 52.0), m.artist(
+            m.layer_ids[0]
+        ).get_position()
+        m.close()
+
+    def test_text_without_a_halo_draws_no_stroke(self):
+        """``halo_width`` of 0 folds to no ``path_effects`` stroke (the no-halo branch)."""
+        source = Map(crs=4326)
+        source.text(5.0, 52.0, "Utrecht")
+        foreign = _with_props(
+            source,
+            {
+                "lon": 5.0,
+                "lat": 52.0,
+                "s": "Utrecht",
+                "text_size": 14.0,
+                "color": "#00ff00",
+                "halo_color": "#000000",
+                "halo_width": 0.0,
+            },
+        )
+        source.close()
+        m = Map.from_figure(foreign)
+        m.render()
+        assert m.artist(m.layer_ids[0]).get_path_effects() == [], m.artist(
+            m.layer_ids[0]
+        ).get_path_effects()
+        m.close()
