@@ -12,7 +12,11 @@ from digitalearth.base.ask import ASKED_PROP
 from digitalearth.base.spec import LayerSpec
 from digitalearth.base.symbology import described_cmap
 
-__all__ = ["AreaFill", "blended", "palette_record"]
+__all__ = ["AreaFill", "blended", "palette_record", "refuse_worked_out"]
+
+#: The recipes of the static tier that work their areas out while they draw: cells around points, cells of a grid, and
+#: areas that are scaled. The figure holds what they were made from, which is not what the map showed.
+_WORKED_OUT = frozenset({"cartogram", "grid_cells", "hexbin", "quadtree", "voronoi"})
 
 #: The paint key a web map records a fill's opacity under.
 _WEB_OPACITY = "fill-opacity"
@@ -48,7 +52,8 @@ class AreaFill:
             Its fill.
 
         Raises:
-            ValueError: when the layer does not say which column colours it, naming the layer.
+            ValueError: when the layer does not say which column colours it, or its areas were worked out while it was
+                drawn, naming the layer.
 
         Examples:
             - Three classes in the colours of a named colormap, as a web map records them:
@@ -77,6 +82,7 @@ class AreaFill:
 
                 ```
         """
+        refuse_worked_out(layer)
         props = layer.symbology.props
         encoding = layer.symbology.encoding("color")
         column = props.get("column") if encoding is None else encoding.field
@@ -117,6 +123,37 @@ class AreaFill:
                 "has no such column"
             )
         return table[self.column]
+
+
+def refuse_worked_out(layer: LayerSpec) -> None:
+    """Refuse a layer whose areas only the tier that drew it can make again.
+
+    Args:
+        layer: The layer, as that tier described it.
+
+    Raises:
+        ValueError: naming the layer and the method that drew it.
+
+    Examples:
+        - Cells around points are not in the figure, the points are:
+            ```python
+            >>> from digitalearth.base.areafills import refuse_worked_out
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> cells = LayerSpec("cells", "choropleth", symbology=Symbology(props={"via": "voronoi"}))
+            >>> try:
+            ...     refuse_worked_out(cells)
+            ... except ValueError as error:
+            ...     print(error)
+            layer 'cells' (choropleth) cannot be drawn: voronoi() works out its areas, which only the static tier can do
+
+            ```
+    """
+    via = layer.symbology.props.get("via")
+    if layer.kind == "choropleth" and via in _WORKED_OUT:
+        raise ValueError(
+            f"layer {layer.id!r} ({layer.kind}) cannot be drawn: {via}() works out its areas, which only the static "
+            "tier can do"
+        )
 
 
 def blended(colours: Sequence[str]) -> Any:

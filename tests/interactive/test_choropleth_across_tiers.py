@@ -50,7 +50,7 @@ def test_a_ramp_runs_where_it_ran(states):
     ["quantiles", "categorical"],
 )
 def test_colours_given_one_by_one(states, scheme):
-    """A list of colours comes out as it went in, for classes and for values."""
+    """A list of colours is drawn, for classes and for values."""
     from matplotlib.colors import to_hex
 
     states = states.assign(kind=["a", "b", "c", "a"] * 4)
@@ -78,4 +78,19 @@ def test_a_layer_without_a_column_is_refused_by_name(states):
         sources=figure.sources,
     )
     with pytest.raises(ValueError, match="'states'.*does not say which column"):
+        to_backend(figure, "interactive")
+
+
+@pytest.mark.parametrize("method", ["voronoi", "quadtree", "hexbin", "cartogram"])
+def test_areas_worked_out_while_drawn_are_refused_by_name(states, method):
+    """The figure holds the points or the shapes they were made from, which are not what the map showed."""
+    data, asked = states, {"column": "size"}
+    if method == "cartogram":
+        asked["scale"] = "size"
+    else:
+        data = states.set_geometry(states.geometry.representative_point())
+    with Map(crs=4326) as static:
+        getattr(static, method)(data, name="cells", **asked)
+        figure = static.figure_spec
+    with pytest.raises(ValueError, match=rf"'cells'.*{method}\(\)"):
         to_backend(figure, "interactive")
