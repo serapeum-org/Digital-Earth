@@ -2,10 +2,12 @@
 
 import math
 
+import numpy as np
 import pandas as pd
 import pytest
 
-from digitalearth.base.stylefiles import LayerStyle, StyleClass
+from digitalearth.base.spec import Scale
+from digitalearth.base.stylefiles import LayerStyle, StyleClass, hex_color
 
 RANGES = LayerStyle(
     "polygon",
@@ -252,3 +254,91 @@ def test_a_style_that_says_nothing_is_refused(shape, classes, message):
     """Neither format has a place for it."""
     with pytest.raises(ValueError, match=message):
         LayerStyle(shape, classes)
+
+
+@pytest.mark.parametrize("ending", ["sld", "qml"])
+def test_a_code_is_written_as_the_text_it_is(tmp_path, ending):
+    """A municipality `0363` is not the number 363, and another program looks for the text."""
+    classes = (StyleClass("#aa0000", value="0363"), StyleClass("#00bb00", value="1E5"))
+    path = LayerStyle("polygon", classes, column="code").write(tmp_path / f"a.{ending}")
+    text = path.read_text(encoding="utf-8")
+    assert "0363" in text
+    assert "1E5" in text
+    assert [each.value for each in LayerStyle.read(path).classes] == ["0363", "1E5"]
+
+
+def test_a_code_is_told_from_the_number_it_looks_like():
+    """The very text comes first, and the same number only after it."""
+    classes = (StyleClass("#aa0000", value="363"), StyleClass("#00bb00", value="0363"))
+    style = LayerStyle("polygon", classes, column="code")
+    options = style.options(pd.DataFrame({"code": ["0363", "363"]}))
+    assert options["cmap"].colors == ["#00bb00", "#aa0000"]
+
+
+def test_a_true_or_false_column_comes_back(tmp_path):
+    """QML says what kind of value a category is, and SLD does not."""
+    classes = (
+        StyleClass("#aa0000", value=np.False_),
+        StyleClass("#00bb00", value=True),
+    )
+    style = LayerStyle("polygon", classes, column="wet")
+    qml = LayerStyle.read(style.write(tmp_path / "a.qml"))
+    assert [each.value for each in qml.classes] == [False, True]
+    sld = LayerStyle.read(style.write(tmp_path / "a.sld"))
+    options = sld.options(pd.DataFrame({"wet": [True, False]}))
+    assert options["cmap"].colors == ["#aa0000", "#00bb00"]
+
+
+@pytest.mark.parametrize("ending", ["sld", "qml"])
+def test_a_limit_keeps_every_digit(tmp_path, ending):
+    """The smallest value of the data is often where the first range starts, and has to be in it."""
+    low, high = np.float64(0.20091172890374362), 0.1 + 0.7
+    style = LayerStyle("line", (StyleClass("#aa0000", low=low, high=high),), column="n")
+    (again,) = LayerStyle.read(style.write(tmp_path / f"a.{ending}")).classes
+    assert (again.low, again.high) == (low, high)
+
+
+@pytest.mark.parametrize(
+    ("value", "color"), [(10, "#4d4dff"), (3, "#4dff4d"), (40, "#4d4dff")]
+)
+def test_data_of_one_value_gets_the_colour_of_its_range(value, color):
+    """Also when it lies on the limit between two ranges without an end."""
+    classes = (
+        StyleClass("#4dff4d", low=-math.inf, high=10),
+        StyleClass("#4d4dff", low=10, high=math.inf),
+    )
+    style = LayerStyle("polygon", classes, column="n")
+    options = style.options(pd.DataFrame({"n": [value, value]}))
+    edges = options["scheme"]
+    assert all(low < high for low, high in zip(edges, edges[1:]))
+    held = [low <= value <= high for low, high in zip(edges, edges[1:])]
+    assert options["cmap"].colors[held.index(True)] == color
+
+
+def test_a_file_in_another_encoding(tmp_path):
+    """The first line says which, and older servers write Latin-1."""
+    text = OLD_SLD.replace("Boundary", "Fronti\u00e8re").replace("&gt; 4M", "\u00eatre")
+    path = tmp_path / "a.sld"
+    path.write_bytes(text.encode("latin-1"))
+    assert LayerStyle.read(path).classes[-1].label == "\u00eatre"
+
+
+def test_a_file_in_an_encoding_it_does_not_name_is_refused(tmp_path):
+    """By name, and not from inside a decoder."""
+    path = tmp_path / "a.sld"
+    path.write_bytes("<Rule>\u00ea</Rule>".encode("latin-1"))
+    with pytest.raises(ValueError, match="a.sld cannot be read as utf-8"):
+        LayerStyle.read(path)
+
+
+def test_a_colour_nobody_can_write_is_named():
+    """A browser reads `hsl()`, and a style file does not."""
+    with pytest.raises(ValueError, match=r"'hsl\(0, 100%, 50%\)' is not a colour"):
+        hex_color("hsl(0, 100%, 50%)")
+
+
+def test_classes_without_a_colour_are_refused():
+    """A class must not go missing because a colour did."""
+    scale = Scale(0.0, 9.0, breaks=(0.0, 4.0, 9.0))
+    with pytest.raises(ValueError, match="2 classes and 1 colours"):
+        LayerStyle.from_scale("line", "depth", scale, ["#ffffff"])

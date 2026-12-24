@@ -8,7 +8,7 @@ import geopandas as gpd
 from pyramids.feature import FeatureCollection
 from shapely.geometry import box
 
-from digitalearth import LayerStyle, Map
+from digitalearth import LayerStyle, Map, to_backend
 from digitalearth.web import WebMap
 
 
@@ -134,3 +134,25 @@ class TestTheStaticTiersLook:
             style = m.layer_style()
         assert (style.shape, style.outline_color) == ("point", None)
         assert style.size == pytest.approx(8.0)
+
+
+class TestALayerFromAnotherMap:
+    """What `layer_style` reads is what is drawn, not what the builder kept."""
+
+    def test_a_stored_figure_has_its_colours(self, areas):
+        """A map read back from its figure keeps no legend of its own."""
+        first = WebMap().choropleth(areas, column="use", scheme="categorical", name="w")
+        again = WebMap.from_figure(first.figure_spec)
+        assert again.layer_style("w").classes == first.layer_style("w").classes
+
+    def test_a_layer_drawn_in_one_colour_has_one(self, areas):
+        """The static tier's classes are drawn plain here, and that is what is written."""
+        with Map(crs=4326) as static:
+            static.choropleth(areas, column="depth", scheme=[0, 3, 9], name="w")
+            style = to_backend(static.figure_spec, "web").layer_style("w")
+        assert (style.column, len(style.classes)) == (None, 1)
+
+    def test_a_colour_as_css_writes_it(self, areas):
+        """The browser draws it, so the file has to hold it."""
+        style = WebMap().polygons(areas, color="rgb(255, 0, 0)").layer_style()
+        assert style.classes[0].color == "#ff0000"

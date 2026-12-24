@@ -94,11 +94,21 @@ class LayerStyle:
     name: str = "layer"
 
     def __post_init__(self) -> None:
-        """Refuse a style that says nothing."""
+        """Refuse a style that says nothing, and hold its numbers as Python's own."""
         if self.shape not in _SHAPES:
             raise ValueError(f"shape is one of {list(_SHAPES)}; got {self.shape!r}")
         if not self.classes:
             raise ValueError("a style needs one or more classes")
+        plain = tuple(
+            replace(
+                each,
+                value=_plain(each.value),
+                low=None if each.low is None else float(each.low),
+                high=None if each.high is None else float(each.high),
+            )
+            for each in self.classes
+        )
+        object.__setattr__(self, "classes", plain)
 
     @classmethod
     def from_scale(
@@ -117,7 +127,8 @@ class LayerStyle:
             The style, with a class for each of the scale's.
 
         Raises:
-            ValueError: when the scale is a continuous ramp, which neither format has for features.
+            ValueError: when the scale is a continuous ramp, which neither format has for features, or when there is not
+                one colour for each class.
 
         Examples:
             - Two classes of depth:
@@ -132,20 +143,21 @@ class LayerStyle:
                 ```
         """
         if scale.is_categorical:
-            classes = [
-                StyleClass(hex_color(color), value=value)
-                for value, color in zip(scale.categories, colors)
-            ]
+            parts = [{"value": value} for value in scale.categories]
         elif scale.is_classified:
-            classes = [
-                StyleClass(hex_color(color), low=low, high=high)
-                for (low, high), color in zip(scale.class_ranges(), colors)
-            ]
+            parts = [{"low": low, "high": high} for low, high in scale.class_ranges()]
         else:
             raise ValueError(
                 f"the colours follow {column!r} without steps, and a style file has classes only; draw the layer with "
                 "scheme= first"
             )
+        if len(parts) != len(colors):
+            raise ValueError(
+                f"{column!r} has {len(parts)} classes and {len(colors)} colours"
+            )
+        classes = [
+            StyleClass(hex_color(color), **part) for part, color in zip(parts, colors)
+        ]
         return cls(shape, tuple(classes), column=column, **look)
 
     @property
@@ -188,9 +200,31 @@ class LayerStyle:
         source = Path(path)
         form = _format_of(source)
         reader = _Tags()
-        reader.feed(source.read_text(encoding="utf-8-sig"))
+        reader.feed(_text_of(source))
         reader.close()
         return form.read(reader.root, source.name)
+
+    def _one_value(self, value: float) -> dict[str, Any]:
+        """Return the options for data that is one value, on the limit between two ranges without an end.
+
+        Args:
+            value: The value.
+
+        Returns:
+            The colour of the range that takes the value in, over a span around it.
+        """
+        from matplotlib.colors import ListedColormap
+
+        colors = [
+            each.color
+            for each in self.classes
+            if each.low is not None and each.low <= value
+        ]
+        return {
+            "column": self.column,
+            "scheme": [value - 1, value + 1],
+            "cmap": ListedColormap([colors[-1]]),
+        }
 
     def _edges(self, features: Any) -> list[float]:
         """Return where the ranges start and end, the first and the last at the data's own ends when they have none.
@@ -254,6 +288,8 @@ class LayerStyle:
             edges = self._edges(features)
             # A range the data does not reach has shrunk to nothing, and a map cannot draw one.
             kept = [at for at in range(len(self.classes)) if edges[at] < edges[at + 1]]
+            if not kept:
+                return self._one_value(edges[0])
             return {
                 "column": self.column,
                 "scheme": [edges[kept[0]], *(edges[at + 1] for at in kept)],
@@ -263,33 +299,75 @@ class LayerStyle:
             raise ValueError(
                 "a style by category needs the table to be drawn: options(features)"
             )
-        named = {_as_text(each.value): each.color for each in self.classes}
         present = categorical_colors(features[self.column].to_numpy(), "tab10")[0]
         return {
             "column": self.column,
             "scheme": "categorical",
             "cmap": ListedColormap(
-                [named.get(_as_text(value), MISSING_COLOR) for value in present]
+                [_color_of(value, self.classes) for value in present]
             ),
         }
 
 
 def _as_text(value: Any) -> str:
-    """Return a value as a file writes it, so that 1, 1.0 and "1" are the same category.
+    """Return a value as a file writes it.
+
+    Text is written as it is: a code such as `"0363"` is not the number 363. A number is written with every digit it
+    has, because the smallest value of the data is often where the first range starts.
 
     Args:
         value: The value.
 
     Returns:
         The text.
+
+    Examples:
+        - A whole number has no decimals, and a code keeps its zeros:
+            ```python
+            >>> from digitalearth.base.stylefiles import _as_text
+            >>> _as_text(3.0), _as_text(0.1 + 0.2), _as_text("0363"), _as_text(True)
+            ('3', '0.30000000000000004', '0363', 'true')
+
+            ```
     """
     if isinstance(value, bool):
         return str(value).lower()
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return str(value)
-    return f"{number:.15g}"
+    if isinstance(value, float):
+        return str(int(value)) if value.is_integer() else repr(value)
+    return str(value)
+
+
+def _plain(value: Any) -> Any:
+    """Return a NumPy value as Python's own.
+
+    Args:
+        value: The value.
+    """
+    return value.item() if hasattr(value, "item") else value
+
+
+def _color_of(value: Any, classes: Sequence[StyleClass]) -> str:
+    """Return the colour a style by category gives a value of the data.
+
+    Args:
+        value: The value.
+        classes: The style's classes.
+
+    Returns:
+        The colour of the class with that very text. A file may write the number 1 as `1.0` or as text, so the class
+        with the same number is looked for next. The colour of missing data when there is neither.
+    """
+    text = _as_text(_plain(value))
+    for each in classes:
+        if _as_text(each.value) == text:
+            return each.color
+    for each in classes:
+        try:
+            if float(_as_text(each.value)) == float(text):
+                return each.color
+        except ValueError:
+            continue
+    return MISSING_COLOR
 
 
 def _label_of(style: LayerStyle, each: StyleClass) -> str:
@@ -307,6 +385,26 @@ def _label_of(style: LayerStyle, each: StyleClass) -> str:
     if style.is_categorical:
         return _as_text(each.value)
     return f"{each.low:g} – {each.high:g}"
+
+
+def _text_of(path: Path) -> str:
+    """Return the text of a style file, in the encoding its first line names.
+
+    Args:
+        path: The file.
+
+    Raises:
+        ValueError: when it is not in that encoding, or nobody knows the encoding.
+    """
+    held = path.read_bytes()
+    named = re.search(rb"""<\?xml[^>]*encoding=["']([\w.-]+)["']""", held[:200])
+    encoding = named[1].decode("ascii") if named else "utf-8"
+    if encoding.lower().replace("-", "") == "utf8":
+        encoding = "utf-8-sig"
+    try:
+        return held.decode(encoding)
+    except (LookupError, UnicodeDecodeError) as error:
+        raise ValueError(f"{path.name} cannot be read as {encoding}: {error}") from None
 
 
 def _number(text: Any) -> float:
@@ -686,17 +784,31 @@ def hex_color(color: str) -> str:
     """Return a colour as `#rrggbb`.
 
     Args:
-        color: Any spelling matplotlib reads, or red, green and blue up to 255 with commas between.
+        color: Any spelling matplotlib reads, or red, green and blue up to 255 with commas between, which may stand in
+            CSS's `rgb()`.
 
     Raises:
-        ValueError: when it is no colour.
+        ValueError: when it is no colour, or in another spelling, such as `hsl()`.
+
+    Examples:
+        - The ways a map, a browser and a style file write red:
+            ```python
+            >>> from digitalearth.base.stylefiles import hex_color
+            >>> [hex_color(red) for red in ("red", "#F00", "255,0,0,255", "rgb(255, 0, 0)", "rgba(255,0,0,0.5)")]
+            ['#ff0000', '#ff0000', '#ff0000', '#ff0000', '#ff0000']
+
+            ```
     """
     from matplotlib.colors import to_hex
 
-    if "," in color:
-        red, green, blue = (_number(each) / 255 for each in color.split(",")[:3])
-        return to_hex((red, green, blue))
-    return to_hex(re.sub("^0x", "#", color))
+    text = re.sub(r"^rgba?\((.*)\)$", r"\1", color.strip())
+    try:
+        if "," in text:
+            red, green, blue = (_number(each) / 255 for each in text.split(",")[:3])
+            return to_hex((red, green, blue))
+        return to_hex(re.sub("^0x", "#", text))
+    except ValueError:
+        raise ValueError(f"{color!r} is not a colour a style file can hold") from None
 
 
 # ---------------------------------------------------------------------------------------------------------------- QML
@@ -759,6 +871,16 @@ def _qml_symbol(style: LayerStyle, each: StyleClass, index: int) -> str:
       </symbol>"""
 
 
+def _qml_type(value: Any) -> str:
+    """Return what QGIS calls the kind of value a category stands for.
+
+    Args:
+        value: The value.
+    """
+    kinds = ((bool, "bool"), (int, "long"), (float, "double"))
+    return next((name for kind, name in kinds if isinstance(value, kind)), "string")
+
+
 def _write_qml(style: LayerStyle) -> str:
     """Write a style as QML.
 
@@ -777,7 +899,7 @@ def _write_qml(style: LayerStyle) -> str:
         head = f'type="categorizedSymbol" attr="{column}" {shared}'
         rows = "".join(
             f'\n      <category render="true" symbol="{index}" value="{escape(_as_text(each.value))}" '
-            f'type="{"string" if isinstance(each.value, str) else "double"}" '
+            f'type="{_qml_type(each.value)}" '
             f'label="{escape(_label_of(style, each))}"/>'
             for index, each in enumerate(style.classes)
         )
@@ -849,6 +971,8 @@ def _qml_value(category: dict[str, str]) -> Any:
     """
     text = category.get("value", "")
     kind = category.get("type", "string").lower()
+    if kind in {"bool", "boolean"}:
+        return text.lower() in {"true", "1"}
     if kind in {"long", "integer", "int", "longlong", "ulonglong"}:
         return int(text)
     return float(text) if kind == "double" else text
