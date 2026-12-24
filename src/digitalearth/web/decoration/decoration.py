@@ -34,6 +34,7 @@ from digitalearth.base.basemaps import (
 from digitalearth.base.controls import check_control_position, resolved_controls
 from digitalearth.base.spec import Guide, LayerSpec, Symbology
 from digitalearth.base.spec.bounds import same_crs
+from digitalearth.base.textlayers import text_place
 from digitalearth.base.tile_urls import BBOX, wms_url
 from digitalearth.web.core.base import (
     DISPLAY_CRS,
@@ -538,7 +539,7 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
     _MixinBase = object
 
 
-def draw_text(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
+def draw_text(web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     """Build the MapLibre symbol layer for a single text annotation.
 
     An annotation draws from no data in the figure: its anchor and its string are what the caller passed,
@@ -546,7 +547,7 @@ def draw_text(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     symbol reads is built here from those values rather than opened from anywhere.
 
     Args:
-        _web_map: Unused — every drawer takes the map, and this one draws without it.
+        web_map: The map being drawn, whose CRS the anchor is placed in.
         _data: Unused — an annotation has no source in the figure to open.
         layer: The layer's description.
 
@@ -563,6 +564,7 @@ def draw_text(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     props = required_props(
         layer, "lon", "lat", "s", "text_size", "color", "halo_color", "halo_width"
     )
+    lon, lat = web_map._as_display_point(*text_place(layer, props, drawn_in=4326))
     source_id = f"{layer.id}-src"
     return DrawnLayer(
         source_id=source_id,
@@ -572,7 +574,7 @@ def draw_text(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
                 "type": "Feature",
                 "geometry": {
                     "type": "Point",
-                    "coordinates": [float(props["lon"]), float(props["lat"])],
+                    "coordinates": [lon, lat],
                 },
                 "properties": {"text": props["s"]},
             },

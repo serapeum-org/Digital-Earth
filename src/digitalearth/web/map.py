@@ -15,6 +15,8 @@ from digitalearth.web.builders.bigdata import BigDataMixin
 from digitalearth.web.builders.cells import CellsMixin
 from digitalearth.web.builders.mesh import MeshMixin
 from digitalearth.web.builders.raster import RasterMixin
+from digitalearth.web.builders.splats import SplatMixin
+from digitalearth.web.builders.symbols import SymbolsMixin
 from digitalearth.web.builders.threed import ThreeDMixin
 from digitalearth.web.builders.vector import VectorMixin
 from digitalearth.web.core.base import WebMapBase
@@ -30,8 +32,10 @@ class WebMap(
     VectorMixin,
     BigDataMixin,
     CellsMixin,
+    SymbolsMixin,
     MeshMixin,
     ThreeDMixin,
+    SplatMixin,
     TemporalMixin,
     DecorationMixin,
     LegendMixin,

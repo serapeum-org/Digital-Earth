@@ -1424,6 +1424,58 @@ class TestTheWrittenPyramid:
             )
 
 
+class TestATileLeavesMissingCellsEmpty:
+    """A band stored with a scale or an offset has the same missing cells as one stored without (#876)."""
+
+    @staticmethod
+    def _painted(folder, method, *, scale=1.0, offset=0.0):
+        """Draw a raster whose northern half is missing as tiles, and count the pixels that have a colour.
+
+        Args:
+            folder: Where to write the pyramid.
+            method: The builder, `"field"` or `"rgb_composite"`.
+            scale: The scale every band is stored with.
+            offset: The offset every band is stored with.
+
+        Returns:
+            How many pixels of the pyramid are not transparent.
+        """
+        from PIL import Image
+        from pyramids.dataset import Dataset, GeoReference
+
+        band = np.tile(np.linspace(1000, 5000, 64, dtype="int16"), (64, 1))
+        band[:32] = -9999
+        raster = Dataset.from_array(
+            arr=np.stack([band] * 3),
+            geo_ref=GeoReference(geo=(5.0, 0.01, 0.0, 52.0, 0.0, -0.01), epsg=4326),
+            no_data_value=-9999,
+        )
+        raster.bands.scale = [scale] * 3
+        raster.bands.offset = [offset] * 3
+        getattr(WebMap(), method)(raster, tiles=TileRoute("xyz", folder, zooms=(9, 9)))
+        tiles = [
+            np.asarray(Image.open(p).convert("RGBA")) for p in folder.rglob("*.png")
+        ]
+        return sum(int((tile[..., 3] > 0).sum()) for tile in tiles)
+
+    @pytest.mark.parametrize("method", ["field", "rgb_composite"])
+    @pytest.mark.parametrize("packing", [{"scale": 0.1}, {"offset": 5.0}])
+    def test_packing_does_not_change_which_cells_are_drawn(
+        self, tmp_path, method, packing
+    ):
+        """The scale and the offset change what the numbers mean, not which cells exist.
+
+        Args:
+            tmp_path: pytest's temporary directory.
+            method: The builder under test.
+            packing: How the bands are stored.
+        """
+        pytest.importorskip("maplibre")
+        plain = self._painted(tmp_path / "plain", method)
+        packed = self._painted(tmp_path / "packed", method, **packing)
+        assert (plain, packed) == (44694, 44694), (plain, packed)
+
+
 class TestTheWindowedTileReads:
     """A tiled route reads one window per tile, and a window off the raster is not a failed read."""
 

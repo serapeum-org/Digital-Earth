@@ -129,6 +129,27 @@ shapes drawn with `measure()` touch, for any layer drawn from a table.
 vector tiles are refused; pass `big=False` to keep a large layer out of deck.gl. `selectable()` also refuses labels,
 heat maps and extruded polygons, which it cannot outline.
 
+## A table and charts beside the map
+
+```python
+m = WebMap().points(wells, name="wells")
+m.attribute_table("wells", ["name", "depth"])
+m.linked_chart("wells", "depth", bins=8)  # numbers: by range
+m.linked_chart("wells", "use", position="top-right")  # names: one bar each
+```
+
+All of them follow the map, on a saved page too. The table lists the features the map shows now: a click on a row
+selects the feature on the map, and one selected on the map is marked in the table. The coloured part of a bar counts
+what the map shows, and the grey part the whole layer. A click on a bar filters the layer to it.
+
+## Live data
+
+`follow("buses", "https://example.org/buses.geojson", every=10)` keeps a layer up to date from an address that serves
+GeoJSON. The page reads it itself, so a saved page stays live with no Python behind it. The layer keeps the colours it
+was drawn with, so start it with features that have the same columns.
+
+In a notebook, `set_data()` replaces a layer's data from Python, from any source `pyramids` reads.
+
 ## Several maps together
 
 `panels(first, second, cols=2)` shows maps side by side and `swipe(before, after)` puts one over the other with a
@@ -203,6 +224,12 @@ once however many steps there are.
 
 - `bivariate(gdf, "income", "age")` colours polygons by two columns at once, and `bivariate_legend()` explains the
   square of colours.
+- `dot_density(areas, ["cattle", "pigs"], per_dot=1000)` draws a dot for every thousand, placed at random in the area
+  they were counted in. `legend()` says what a dot stands for.
+- `feature_charts(areas, ["cattle", "pigs"], kind="donut")` draws a small ring, pie (`"pie"`) or bars (`"bar"`) on every
+  feature.
+- `blend("areas", "multiply")` mixes a layer with what lies under it, so a hillshade shows through the colours. The
+  other modes are `"screen"` and `"add"`.
 - `field(raster, scheme="worldcover")` draws a land-cover raster in the colours it is published in, and `legend()`
   names its classes. The other maps it knows are `nlcd`, `corine`, `igbp` and `dynamic_world`.
 - `labels()` takes a `DetailField` for a unit or a number format, and a `LabelPlacement` for text along a line or a
@@ -214,6 +241,41 @@ from digitalearth.web import DetailField, LabelPlacement
 length = DetailField("km", kind="number", digits=0, suffix=" km")
 WebMap().labels(rivers, length, placement=LabelPlacement(along_line=True, priority="km"))
 ```
+
+## A map on paper
+
+```python
+m.save_print("flood.pdf", title="Flood depth", caption="Source: Rhine model, 2026")
+```
+
+This writes a page for print with the map, its legends, a scale bar and a north arrow. `paper=` takes `"A0"` to `"A5"`,
+`"letter"` or your own size in millimetres, and `dpi=` says how sharp the map is. The map is a picture on the page,
+drawn by a headless browser, so this needs Playwright, which is not part of `digitalearth[web]`.
+
+`to_backend(m.figure_spec, "static")` draws the map again with matplotlib, as lines and text. It carries fields, lines,
+polygons, labels and text, but not a choropleth, and not every style.
+
+## Styles from and for other programs
+
+`save_style("rivers.qml")` writes how a layer of points, lines or polygons is drawn as QGIS's own style file, and a name
+that ends in `.sld` as the open standard map servers read. `LayerStyle.read()` reads either, and its `options()` draw a
+table with the colours of the file:
+
+```python
+from digitalearth import LayerStyle
+
+style = LayerStyle.read("landuse.sld")
+WebMap().choropleth(areas, **style.options(areas))
+```
+
+`Map`, the static tier, has the same method. What is exchanged is a colour for each value or range of one column, the
+outline, and the width or the size. Rules of another kind, and the styles of rasters, are refused by name.
+
+## A scanned scene
+
+`gaussian_splats(centers, scales, at=(lon, lat))` draws a scan kept as Gaussian splats: soft blobs that together look
+like a photograph. The places and the sizes are in metres, east, north and up from `at`; `transform=` turns a scan with
+other axes. Give the map a `pitch` to see it from the side. The page carries every splat, about 4 MB for 100,000.
 
 ## Small additions
 
@@ -246,6 +308,9 @@ means anything on it.
         - contours
         - rgb_composite
         - save_animation
+        - layer_style
+        - save_style
+        - save_print
         - popup
         - tooltip
         - highlight
@@ -257,18 +322,25 @@ means anything on it.
         - value_at
         - size_legend
         - zoom_range
+        - blend
         - cells
         - columns
         - gridbin
         - cog
         - filter_control
         - selectable
+        - attribute_table
+        - linked_chart
+        - follow
         - on_select
         - selected_features
         - features_within
         - group
         - bivariate
         - bivariate_legend
+        - dot_density
+        - feature_charts
+        - gaussian_splats
         - wms
         - nightshade
         - video_overlay

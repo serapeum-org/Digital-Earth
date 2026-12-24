@@ -38,7 +38,7 @@ import numpy as np
 
 from digitalearth.base.spec import DEFAULT_BAND
 
-__all__ = ["NAN_REDUCERS", "finite", "read_masked_band", "ring_runs"]
+__all__ = ["NAN_REDUCERS", "finite", "missing_value", "read_masked_band", "ring_runs"]
 
 
 def ring_runs(visible: Any) -> list[np.ndarray]:
@@ -140,6 +140,40 @@ def finite(arr: Any) -> np.ndarray:
     """
     a = np.asarray(arr, dtype="float64").ravel()
     return a[np.isfinite(a)]
+
+
+def missing_value(data: Any, band: int) -> float | None:
+    """Return the value a windowed read of this band uses for "no data", in the units it returns.
+
+    `no_data_value` holds the value as it is stored. A windowed read hands back unpacked values, so on a band with a
+    scale or an offset the stored value never matches what was read.
+
+    Args:
+        data: The raster being read.
+        band: The 1-based band.
+
+    Returns:
+        The sentinel as the read returns it — scaled and offset when the band is packed, since a windowed
+        read unpacks its values — or `None` when the band declares none.
+
+    Note:
+        A native-resolution read masks through pyramids (`read_array(masked=True)`), which is the reliable
+        way and the one :func:`read_masked_band` uses. A decimated read cannot:
+        pyramids refuses `masked=True` together with `out_shape=`, so until it does not
+        (serapeum-org/pyramids#1156) a viewport read and a map tile compare against the sentinel itself.
+    """
+    sentinels = getattr(data, "no_data_value", None)
+    if not sentinels or band - 1 >= len(sentinels):
+        return None
+    missing = sentinels[band - 1]
+    if missing is None:
+        return None
+    scales = getattr(getattr(data, "bands", None), "scale", None) or [1.0]
+    offsets = getattr(getattr(data, "bands", None), "offset", None) or [0.0]
+    index = band - 1 if band - 1 < len(scales) else 0
+    scale = scales[index] if scales[index] is not None else 1.0
+    offset = (offsets[index] if index < len(offsets) else 0.0) or 0.0
+    return float(missing) * float(scale) + float(offset)
 
 
 def read_masked_band(dataset: Any, band: int = DEFAULT_BAND) -> np.ndarray:

@@ -219,3 +219,84 @@
   position: relative;
   min-width: 0;
 }
+
+/* A table and charts that go with the map (de_linked.js). */
+.de-linked {
+  max-width: 380px;
+  padding: 6px 10px;
+  font: 12px/1.5 system-ui, sans-serif;
+}
+.de-linked-title {
+  font-weight: 600;
+}
+.de-linked-note {
+  color: #666666;
+}
+.de-table-rows {
+  max-height: 190px;
+  overflow: auto;
+}
+.de-table table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.de-table th {
+  position: sticky;
+  top: 0;
+  text-align: left;
+  background: #ffffff;
+}
+.de-table th,
+.de-table tr {
+  cursor: pointer;
+}
+.de-table th,
+.de-table td {
+  padding: 1px 10px 1px 0;
+  white-space: nowrap;
+}
+.de-table tbody tr:hover {
+  background: #f0f0f0;
+}
+.de-table tbody tr.de-chosen {
+  background: #d7e6fd;
+}
+/* maplibre-gl sizes every button in a control group as one of its own icons. */
+.de-chart button.de-bar {
+  display: grid;
+  grid-template-columns: 90px 120px 40px;
+  gap: 6px;
+  align-items: center;
+  width: auto;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  text-align: left;
+}
+.de-bar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.de-chart button.de-chosen .de-bar-label {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.de-bar-track {
+  position: relative;
+  height: 12px;
+}
+.de-bar-all,
+.de-bar-now {
+  position: absolute;
+  left: 0;
+  height: 100%;
+}
+.de-bar-all {
+  background: #dddddd;
+}
+.de-bar-count {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

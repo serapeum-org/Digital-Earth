@@ -554,6 +554,8 @@
     DE.maps[containerId] = map;
     map.on("load", function () {
       replay(map, data.calls || []);
+      // For whoever comes after the map told of its loading, which it does once.
+      map._deReady = true;
       if (typeof onReady === "function") onReady(map);
     });
     return map;
@@ -569,6 +571,8 @@
     }
     note.textContent = error.message;
   };
+
+  DE.clearProblem = (box) => box.querySelector(".de-live-problem")?.remove();
 
   DE.calls = CALLS;
   DE.replay = replay;
