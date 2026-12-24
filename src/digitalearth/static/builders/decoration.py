@@ -3683,8 +3683,10 @@ class DecorationMixin(_MixinBase):
             its artist is reached through :meth:`~digitalearth.static.core.scene.Scene.artist` by that id.
 
         Raises:
-            KeyError: when ``layer`` is a point dataset (``"populated_places"``), which has its own
-                :meth:`cities` builder, or a name this tier registers no kind for — use the named builder.
+            KeyError: when ``layer`` is a name this tier registers no kind for (not in
+                :data:`_NATURAL_EARTH_KINDS`). ``"populated_places"`` **is** registered and draws the
+                ``cities`` point layer, but without a capital filter — use :meth:`cities` for
+                ``capital=True``.
         """
         return self._natural_earth(
             layer,

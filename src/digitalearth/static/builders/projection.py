@@ -1763,7 +1763,7 @@ class ProjectionMixin(_MixinBase):
                 than dropped in silence.
             label_style: How each degree reads — ``"decimal"`` (the default, this tier's own ``30°E`` /
                 ``7.5°S`` spelling, shared with the web tier) or ``"dms"`` for degrees/minutes/seconds
-                through cleopatra's :class:`~cleopatra.styling.graticule.LonLatFormatter` (``30°0′0″E``).
+                through cleopatra's :class:`~cleopatra.styling.graticule.LonLatFormatter` (``30°00'00"E``).
                 ``None`` (default) keeps the style the grid already carries on a *replacing* call, and is
                 ``"decimal"`` on the call that creates it. A presentation choice, so unlike ``labels`` it is
                 refused outright for an unknown value (see *Raises*) rather than negotiated against the frame.
@@ -1926,7 +1926,7 @@ class ProjectionMixin(_MixinBase):
         if label_style is not None and label_style not in ("decimal", "dms"):
             raise ValueError(
                 f"graticule(label_style={label_style!r}) is not a label style: pass 'decimal' (the "
-                "default, 30°E) or 'dms' (30°0′0″E)."
+                "default, 30°E) or 'dms' (30°00'00\"E)."
             )
         carried = _GraticuleSteps.held_by(self._graticule_held())
         steps = _GraticuleSteps.asked(
