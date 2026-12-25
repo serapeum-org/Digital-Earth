@@ -1516,8 +1516,8 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
     Args:
         scene: The scene whose lighting is applied (unused today beyond the signature the redraw hook shares).
         plotter: The plotter being dressed.
-        held: The scene's decoration state, which carries ``sun`` / ``shadows`` / ``ssao`` / ``depth_peeling`` /
-            ``depth_of_field`` / ``stereo`` when set.
+        held: The scene's decoration state, which carries `sun` / `shadows` / `ssao` / `depth_peeling` /
+            `depth_of_field` / `stereo` when set.
     """
     sun = held.get("sun")
     if sun is not None and hasattr(plotter, "add_light"):
@@ -2473,7 +2473,7 @@ class DecorationMixin(_MixinBase):
         Without it, overlapping translucent surfaces — a volume, an isosurface, extruded polygons, a draped
         basemap — are blended in draw order, so a nearer translucent surface can wrongly show through a farther
         one. Depth peeling blends them in depth order. It is drawn view state like :meth:`shadows`, re-applied
-        on each plotter; ``on=False`` turns it off and keeps it off.
+        on each plotter; `on=False` turns it off and keeps it off.
 
         It has no effect together with :meth:`depth_of_field`, which draws the scene in a way of its own. Edges are
         smoothed by FXAA from then on, since VTK cannot sort with multisampling.
@@ -2571,15 +2571,15 @@ class DecorationMixin(_MixinBase):
         return self
 
     def backdrop(self, image_path: Any, **kwargs: Any) -> Self:
-        """Draw a 2-D background image behind the scene (PyVista's ``add_background_image``).
+        """Draw a 2-D background image behind the scene (PyVista's `add_background_image`).
 
         A backdrop sits behind every actor — a sky, a gradient, a branded canvas — read through PyVista's own
         image loader. It is drawn immediately on the current plotter.
 
         Args:
             image_path: Path to the background image.
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_background_image` (``scale``, ``auto_resize``,
-                ``as_global``).
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_background_image` (`scale`, `auto_resize`,
+                `as_global`).
 
         Returns:
             This scene, so decoration chains.
@@ -2617,7 +2617,7 @@ class DecorationMixin(_MixinBase):
         return self
 
     def depth_image(self, *, fill_value: float = float("nan")) -> Any:
-        """Return the scene's per-pixel depth buffer as a numpy array (PyVista's ``get_image_depth``).
+        """Return the scene's per-pixel depth buffer as a numpy array (PyVista's `get_image_depth`).
 
         The depth image is the camera-space distance at each pixel — useful for compositing, masking, or a
         depth-of-field pass computed outside the renderer. Unlike the decoration toggles this is a **query**,
@@ -2627,7 +2627,7 @@ class DecorationMixin(_MixinBase):
         surfaces are not counted: what lies behind them is.
 
         Args:
-            fill_value: The value written where nothing was drawn (the background); ``nan`` by default.
+            fill_value: The value written where nothing was drawn (the background); `nan` by default.
 
         Returns:
             A 2-D numpy array of per-pixel depth.
@@ -2847,7 +2847,7 @@ class DecorationMixin(_MixinBase):
 
         Depth of field blurs what is far from the camera's focal plane, drawing the eye to the focused subject —
         a cinematic cue for a hero still of a city or terrain. It is drawn view state like :meth:`shadows`,
-        re-applied on each plotter; ``on=False`` turns it off and keeps it off.
+        re-applied on each plotter; `on=False` turns it off and keeps it off.
 
         Args:
             on: Whether depth of field is enabled.
@@ -2940,11 +2940,11 @@ class DecorationMixin(_MixinBase):
 
         A floor grounds geometry that otherwise floats in space — a plane at the bottom (or any face) of the
         data's bounding box, the water/ground datum a city or terrain sits on. Figure furniture like
-        :meth:`axes`, re-applied on each plotter the scene is dressed with; ``show=False`` takes it off.
+        :meth:`axes`, re-applied on each plotter the scene is dressed with; `show=False` takes it off.
 
         Args:
-            show: Whether the floor is drawn. ``False`` removes it and keeps it off the next window.
-            face: Which bounds face the plane sits on — ``"-z"`` (bottom, the default), ``"+z"``, ``"-x"``, ….
+            show: Whether the floor is drawn. `False` removes it and keeps it off the next window.
+            face: Which bounds face the plane sits on — `"-z"` (bottom, the default), `"+z"`, `"-x"`, ….
             **kwargs: How it looks, as :meth:`pyvista.Plotter.add_floor` takes it — `color`, `opacity`, `line_width`,
                 `show_edges`, `pad`, `offset`, …. It follows the data when layers are added, hidden or taken away.
 
@@ -2982,10 +2982,10 @@ class DecorationMixin(_MixinBase):
         """Draw an outline round the data's bounding box.
 
         An unlabelled wireframe box round the extent of what is drawn — a lighter frame than :meth:`axes`, which
-        adds ticks and titled axes. Figure furniture, re-applied on each plotter; ``show=False`` takes it off.
+        adds ticks and titled axes. Figure furniture, re-applied on each plotter; `show=False` takes it off.
 
         Args:
-            show: Whether the box is drawn. ``False`` removes it and keeps it off the next window.
+            show: Whether the box is drawn. `False` removes it and keeps it off the next window.
             **kwargs: How it looks, as :meth:`pyvista.Plotter.add_bounding_box` takes it — `color`, `line_width`,
                 `corner_factor`, `opacity`, …. It follows the data when layers are added, hidden or taken away.
 
