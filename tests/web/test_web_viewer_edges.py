@@ -204,13 +204,28 @@ class TestLayouts:
         """The slow first map joins last here."""
         logged = _node(
             """const make = (name) => ({ name, on() {}, once() {}, getCenter: () => name, getZoom: () => 1,
-                 getBearing: () => 0, getPitch: () => 0, getMaxPitch: () => 60, jumpTo: ({ center }) => log.push([name, center]) });
+                 getBearing: () => 0, getPitch: () => 0, getMaxPitch: () => 60,
+                 jumpTo: ({ center }) => log.push([name, center]) });
             DE.calls.linkCamera(make("second"), "g", false);
             DE.calls.linkCamera(make("third"), "g", false);
             log.push("first");
             DE.calls.linkCamera(make("first"), "g", true);"""
         )
         assert logged == ["first", ["second", "first"], ["third", "first"]]
+
+    @pytest.mark.parametrize(
+        ("follower", "leader", "raised"), [(60, 85, [85]), (85, 60, []), (60, 60, [])]
+    )
+    def test_a_map_tilts_as_far_as_the_one_it_follows(self, follower, leader, raised):
+        """And not less far than it did."""
+        logged = _node(
+            f"""const make = (limit) => ({{ on() {{}}, once() {{}}, getCenter: () => 0, getZoom: () => 1,
+                 getBearing: () => 0, getPitch: () => 0, getMaxPitch: () => limit, jumpTo() {{}},
+                 setMaxPitch: (to) => log.push(to) }});
+            DE.calls.linkCamera(make({leader}), "g", true);
+            DE.calls.linkCamera(make({follower}), "g", false);"""
+        )
+        assert logged == raised
 
     def test_linked_maps_play_one_tour(self):
         """Two would pull the shared camera between them. Maps that are not linked play their own."""
