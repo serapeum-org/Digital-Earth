@@ -279,6 +279,9 @@ other axes. Give the map a `pitch` to see it from the side. The page carries eve
 
 ## Small additions
 
+`WebMap(pitch=75)` tilts a map as it opens, and `view()` does it later. Beyond 60 degrees the horizon comes into view, and
+`sky()` colours what is above it.
+
 `wms(url, layers)` adds a Web Map Service beneath the data. `nightshade(when)` shades the night side of the world,
 and `set_light(when=, place=)` lights a 3-D scene from where the sun is. `video_overlay(urls, corners)` plays a
 video on four corners. `panel(html)` puts your own HTML, such as a logo, in a corner. It is put on the page as it

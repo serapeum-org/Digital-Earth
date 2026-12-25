@@ -680,8 +680,8 @@ class DecorationMixin(_MixinBase):
         lives.
 
         Args:
-            provider: A ``geoviews.tile_sources`` provider name (``"OSM"``/``"EsriImagery"``/…), defaulting to the shared
-                :data:`~digitalearth.base.basemaps.DEFAULT_BASEMAP_PROVIDER` every tier reads; a **keyed**
+            provider: A ``geoviews.tile_sources`` provider name (``"OSM"``/``"EsriImagery"``/…), defaulting to the
+                shared :data:`~digitalearth.base.basemaps.DEFAULT_BASEMAP_PROVIDER` every tier reads; a **keyed**
                 preset name such as ``"Planet.NICFI"`` (see :mod:`digitalearth.base.basemaps`), whose
                 credential is read from the environment; or an ``xyzservices.TileProvider``. A raw XYZ/WMTS
                 URL template is **not** a provider — pass it to :meth:`tiles` instead (#268). A name GeoViews

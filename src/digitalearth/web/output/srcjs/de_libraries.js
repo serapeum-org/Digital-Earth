@@ -1,9 +1,9 @@
 /*
  * de_libraries.js — loads what a map draws with, once per page however many maps ask for it.
  *
- * A notebook has many maps on one page: live widgets, or the pages an exported notebook holds in its cells. A second copy
- * of deck.gl breaks the layers the first one drew. It reads a `LIBRARIES` table that Python writes before it: the address
- * of each library, by name.
+ * A notebook has many maps on one page: live widgets, or what an exported notebook holds in its cells. A second copy of
+ * deck.gl breaks the layers the first one drew. This reads a `LIBRARIES` table that Python writes before it: the
+ * address of each library, by name.
  */
 
 // Load one script, once per page however many maps ask for it. A page with an AMD loader (a classic notebook, Voila)

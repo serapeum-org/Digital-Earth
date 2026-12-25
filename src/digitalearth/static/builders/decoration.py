@@ -3886,7 +3886,8 @@ class DecorationMixin(_MixinBase):
                 ``Map.from_figure`` or ``to_backend(spec, "matplotlib")`` asks the same service —
                 unauthenticated, since the credential does not travel. Another *tier* cannot replay a
                 static basemap layer at all, OGC or named; see ``docs/reference/basemaps.md``.
-            api_key: Credential for a keyed preset; ``None`` reads the preset's environment variable.
+            api_key: Credential for a keyed preset or a CARTO raster (``"CartoLight"``); ``None`` reads the environment
+                variable of the preset, or `CARTO_API_KEY`.
             preset: The keyed preset's own keywords, as a dict (for NICFI: ``date``, ``flavour``,
                 ``mosaic``). A dict rather than loose keywords because ``**kwargs`` here belongs to
                 ``add_tiles``, and the three tiers take presets the same way.
@@ -4255,7 +4256,7 @@ class DecorationMixin(_MixinBase):
         Args:
             source: The provider as the caller named it, or ``None`` for the shared default.
             preset: The keyed preset's own keywords, or ``None``.
-            api_key: The credential for a keyed preset, or ``None`` to read it from the environment.
+            api_key: The credential for a keyed preset or a CARTO raster, or ``None`` to read it from the environment.
             options: The keywords forwarded to ``add_tiles``.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from the kind, and a name already on the figure is suffixed

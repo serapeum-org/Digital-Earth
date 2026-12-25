@@ -3,6 +3,9 @@
 Two scripts can draw a saved map. py-maplibregl's own is used for a plain map. A map that does something by itself — an
 animation, a highlight under the cursor — needs the tier's own runtime, because the other never exposes the map to a
 script beside it. Which of the two a map needs used to be decided in three places; it is decided here.
+
+A map in the cell of an exported notebook is always drawn by our own script: it shares the page with other maps, and
+only ours loads a library once for all of them.
 """
 
 import html
@@ -117,6 +120,9 @@ class PageWriter:
 
         Returns:
             The markup and its script.
+
+        See Also:
+            html: writes the map as a page of its own.
         """
         from digitalearth.web.output.htmldoc import HtmlDocument
 

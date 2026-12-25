@@ -1209,12 +1209,20 @@ class ThreeDMixin(_MixinBase):
             This map (chainable).
 
         Examples:
-            - The call returns the map, so it chains onto a globe scene:
+            - The glow of the air around a globe:
                 ```python
                 >>> from digitalearth.web import WebMap
-                >>> m = WebMap().projection("globe")
-                >>> m.sky(sky_color="#88c6fc") is m
+                >>> m = WebMap().projection("globe").sky(atmosphere_blend=0.8)
+                >>> m.viewport.globe
                 True
+
+                ```
+            - A valley with its horizon in view:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap(center=(6.87, 45.94), zoom=12, pitch=80)
+                >>> m.sky(sky_color="#3b82d6", horizon_color="#f8e8d0").pitch
+                80.0
 
                 ```
         """

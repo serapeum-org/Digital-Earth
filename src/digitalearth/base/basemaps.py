@@ -27,6 +27,10 @@ The *unkeyed* half of a basemap is a single constant: :data:`DEFAULT_BASEMAP_PRO
 backend uses when the caller named none. It lives here rather than in each tier so that a map drawn with no
 explicit basemap looks the same whichever backend rendered it.
 
+**CARTO's rasters** (``"CartoLight"``, ``"CartoDark"``, ``"CartoVoyager"``) are names of their own rather than
+presets. With a key they are a :class:`KeyedTileSource` (:func:`carto_source`); without one a tier draws them as it did
+before CARTO asked for one, and :func:`warn_of_a_missing_carto_key` says why the map shows a watermark.
+
 **Planet NICFI** is the first preset (:func:`planet_nicfi`): ~4.77 m monthly mosaics of the tropics, free for
 non-commercial use under NICFI terms. Two things about it are worth knowing before you rely on it:
 

@@ -15,6 +15,10 @@ bootstrap and its panels are described in one place.
 
 The maplibre-gl version is pinned to the one py-maplibregl's own template references, so a page
 exported this way loads the same library the widget path does.
+
+A document is written in one of two ways. :meth:`HtmlDocument.render` gives a page of its own, and
+:meth:`HtmlDocument.render_cell` a piece of a page that several share, such as an exported notebook,
+where each library may be loaded once only.
 """
 
 from __future__ import annotations
@@ -49,8 +53,8 @@ _DECK_JS = f"https://unpkg.com/deck.gl@{DECK_VERSION}/dist.min.js"
 _DECK_JSON_JS = f"https://unpkg.com/@deck.gl/json@{DECK_VERSION}/dist.min.js"
 
 #: The ``pmtiles`` client library — loaded only when a panel reads a ``pmtiles://`` source, to register the
-#: protocol MapLibre needs for a PMTiles archive. (The live widget / single-map ``to_html`` ship their own
-#: bundle that registers it already; only this lean multi-panel runtime must add it.)
+#: protocol MapLibre needs for a PMTiles archive. (Only the page py-maplibregl writes for a single map registers it by
+#: itself.)
 PMTILES_VERSION = "4.3.0"
 #: deck.gl asks this library for the shape of an H3 cell, and does not bundle it.
 H3_VERSION = "4.1.0"
@@ -90,6 +94,15 @@ def libraries() -> dict[str, dict[str, str]]:
 
     Returns:
         By name, the address of its `script`, and of its `style` when it has one.
+
+    Examples:
+        - Which of them come with a style:
+            ```python
+            >>> from digitalearth.web.output.htmldoc import libraries
+            >>> [name for name, held in libraries().items() if "style" in held]
+            ['maplibre', 'draw']
+
+            ```
     """
     return {
         "maplibre": {"script": _MAPLIBRE_JS, "style": _MAPLIBRE_CSS},
@@ -463,11 +476,10 @@ class HtmlDocument:
     def _reads(self, scheme: str) -> bool:
         """Return ``True`` if any panel reads a source whose address starts with ``scheme``.
 
-        Unlike the live widget and single-map ``to_html`` — which embed a runtime that registers the
-        ``pmtiles`` protocol already — this multi-panel page ships the lean ``de_maplibre.js`` runtime, so it
-        must load the ``pmtiles`` library and register the protocol itself. The same holds for the reader of
-        ``cog://`` files, which neither of those has. Each is loaded only when a panel actually names such a
-        source, read off the serialized panel data.
+        The page py-maplibregl writes for a single map registers the ``pmtiles`` protocol itself. A document of ours
+        ships the lean ``de_maplibre.js`` runtime, so it has to load the ``pmtiles`` library and register the protocol,
+        and the same for the reader of ``cog://`` files, which that page has not got. Each is loaded only when a panel
+        actually names such a source, read off the serialized panel data.
 
         Args:
             scheme: The scheme to look for, such as ``"pmtiles://"``.

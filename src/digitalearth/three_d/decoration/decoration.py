@@ -3288,7 +3288,8 @@ class DecorationMixin(_MixinBase):
         Args:
             provider: The tile provider — a cleopatra/xyzservices provider object, or a dotted name such as
                 ``"Esri.WorldImagery"``. ``None`` uses cleopatra's default (OpenStreetMap). CARTO's
-                (``"CartoDB.Positron"``) need a key in `CARTO_API_KEY`, and are a watermark without one. First positional, as the Core `basemap` contract spells it.
+                (``"CartoDB.Positron"``) need a key in `CARTO_API_KEY`, and are a watermark without one. First
+                positional, as the Core `basemap` contract spells it.
             bbox: The area to cover, ``(west, south, east, north)``, in `crs`. Keyword-only and required — a
                 3-D scene has no map extent of its own to default to, so the area is named explicitly.
             zoom: The tile zoom level (``0``–``19``), or ``None`` to let cleopatra pick one for the extent.

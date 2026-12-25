@@ -6,8 +6,8 @@
  * are made, and to report clicks, moves and drawn shapes to.
  *
  * Python assembles the module in this order: maplibre-gl, `de_maplibre.js`, the behaviours, a `LIBRARIES` table of the
- * addresses the saved pages load too, `de_libraries.js`, and this file. It is an anywidget module: its default export has
- * a `render`.
+ * addresses the saved pages load too, `de_libraries.js`, and this file. It is an anywidget module: its default export
+ * has a `render`.
  */
 
 /* -------------------------------------------------------------------------------------------------- libraries */
