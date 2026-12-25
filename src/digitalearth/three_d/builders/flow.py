@@ -181,7 +181,9 @@ class FlowMixin(_MixinBase):
             field: The flow, as :meth:`streamlines`.
             axis: What the slices are stacked along: `"x"`, `"y"` or `"z"`.
             count: How many slices, spaced evenly.
-            at: Where to cut along the axis, in world coordinates, instead of `count` even places.
+            at: Where to cut along the axis, instead of `count` even places: the coordinates of the map along `"x"`
+                and `"y"`, and heights along `"z"`. Those are in metres with `levels`, and otherwise in the units of
+                `origin` and `spacing`.
             along: A path to stand the slices across, as :meth:`slices`.
             along_crs: What the coordinates of `along` are in, when it does not say.
             density: How many arrows fit along the longer side of the map.

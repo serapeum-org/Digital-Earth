@@ -131,3 +131,132 @@ class TestRenderStateIsViewState:
             assert (peeling, dof) == (True, True), (peeling, dof)
         finally:
             replacement.close()
+
+
+def _changed(before, after) -> int:
+    """Return how many pixels of two pictures differ visibly."""
+    return int((np.abs(before.astype(int) - after.astype(int)).max(axis=-1) > 8).sum())
+
+
+def _two_balls(order=("near", "far")):
+    """Return a scene with the default theme: a red ball in front of a blue one, both see-through.
+
+    Args:
+        order: Which one is added first.
+    """
+    balls = {"near": ((0, 0, 0), "red"), "far": ((3, 9, 0), "blue")}
+    built = Scene3D(off_screen=True, window_size=(300, 200), crs=4326)
+    for name in order:
+        center, color = balls[name]
+        built.add_mesh(
+            pv.Sphere(radius=5, center=center), color=color, opacity=0.6, name=name
+        )
+    built.view_angles(180, 12, distance=34)
+    return built
+
+
+@pytest.fixture
+def two_balls():
+    """Yield the two balls, the nearer one added first."""
+    built = _two_balls()
+    yield built
+    built.close()
+
+
+class TestEffectsWithTheDefaultTheme:
+    """The default theme smooths by supersampling, under which VTK leaves these effects out (#902)."""
+
+    def test_the_nearer_ball_is_drawn_over_the_farther_one(self):
+        """Whichever was added first. Without sorting, the one added last covers the other or the two are mixed."""
+        seen = {}
+        for order in (("near", "far"), ("far", "near")):
+            with _two_balls(order) as scene:
+                shapes = []
+                for hidden in order:
+                    scene.set_visible(hidden, False)
+                    shapes.append((scene.screenshot() < 250).any(axis=-1))
+                    scene.set_visible(hidden, True)
+                both = shapes[0] & shapes[1]
+                before = scene.screenshot()[both].mean(axis=0)
+                after = scene.transparency().screenshot()[both].mean(axis=0)
+                seen[order[0]] = (before.round(), after.round())
+        red, _, blue = seen["near"][1]
+        assert red > blue + 40, f"(before, after) with each one first: {seen}"
+        assert seen["near"][1] == pytest.approx(seen["far"][1], abs=6), seen
+
+    @pytest.mark.parametrize("theme", [None, pv.themes.DocumentTheme()])
+    @pytest.mark.parametrize("label_first", [True, False])
+    def test_sorting_is_done_without_multisampling(self, theme, label_first):
+        """With it, software rendering on Linux draws no see-through surface at all."""
+        with Scene3D(off_screen=True, crs=4326, theme=theme) as scene:
+            scene.add_mesh(pv.Sphere(), opacity=0.5, name="ball")
+            steps = [lambda: scene.text(0, 0, "label"), scene.transparency]
+            for step in steps if label_first else reversed(steps):
+                step()
+            scene.screenshot()
+            assert scene.plotter.render_window.GetMultiSamples() == 0
+
+    def test_hidden_lines_are_left_out(self):
+        """A wireframe ball shows its back until they are."""
+        with Scene3D(off_screen=True, window_size=(300, 200)) as scene:
+            scene.add_mesh(pv.Sphere(), style="wireframe", color="black", name="ball")
+            before = scene.screenshot()
+            assert _changed(before, scene.hidden_line_removal().screenshot()) > 500
+
+    def test_stereo_draws_the_eyes_apart(self):
+        """Red is left on one side of a white cube and cyan on the other."""
+        with Scene3D(off_screen=True, window_size=(300, 200)) as scene:
+            for step in range(3):
+                scene.add_mesh(pv.Cube(center=(0, 3 * step, 0)), color="white")
+            scene.view_angles(200, 18, distance=5)
+            picture = scene.stereo().screenshot().astype(int)
+            red, green = picture[..., 0], picture[..., 1]
+            assert (red > green + 60).sum() > 50, "no red fringe"
+            assert (green > red + 60).sum() > 50, "no cyan fringe"
+
+    @pytest.mark.parametrize("label_first", [True, False])
+    def test_a_label_and_depth_of_field_do_not_give_a_black_picture(self, label_first):
+        """A label changes the smoothing, and the first frame of the pass is black without the old one."""
+        with Scene3D(off_screen=True, window_size=(300, 200), crs=4326) as scene:
+            scene.add_mesh(pv.Cube(), color="tan", name="cube")
+            steps = [lambda: scene.text(0, 0, "label"), scene.depth_of_field]
+            for step in steps if label_first else reversed(steps):
+                step()
+            assert scene.screenshot().mean() > 100, "the picture is black"
+
+    def test_depth_of_field_works_with_a_plain_theme_before_anything_is_drawn(self):
+        """The pass is turned on when the window is built, so nothing was rendered yet."""
+        with Scene3D(
+            off_screen=True, window_size=(300, 200), theme=pv.themes.DocumentTheme()
+        ) as scene:
+            scene.depth_of_field()
+            scene.add_mesh(pv.Cube(), color="tan", name="cube")
+            assert scene.screenshot().mean() > 100, "the picture is black"
+
+    def test_the_smoothing_is_changed_once(self, two_balls, monkeypatch):
+        """Changing it again on each redraw would undo what a volume needs."""
+        two_balls.transparency()
+        calls = []
+        monkeypatch.setattr(
+            two_balls.plotter, "enable_anti_aliasing", lambda *a, **k: calls.append(a)
+        )
+        two_balls.stereo().hidden_line_removal()
+        assert calls == [], calls
+
+    def test_a_window_that_is_not_open_is_left_alone(self):
+        """The effects are recorded for a stand-in plotter, which has none of them, and nothing is drawn in it."""
+
+        class Window:
+            """A plotter that is on the screen and refuses to draw."""
+
+            off_screen = False
+
+            def add_title(self, *_args, **_kwargs):
+                """Take a title, which is what makes it count as a plotter."""
+
+        with Scene3D(off_screen=True) as scene:
+            scene.depth_of_field().transparency()
+            scene.plotter = Window()
+            assert scene._decoration["depth_of_field"]
+            assert not hasattr(scene.plotter, "_de_left_ssaa")
+            scene.plotter = pv.Plotter(off_screen=True)

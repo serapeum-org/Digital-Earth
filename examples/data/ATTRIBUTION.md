@@ -75,6 +75,58 @@ elevation grid from it by masking everything at or below sea level.
 - Citation: Amante, C. and Eakins, B.W. (2009) *ETOPO1 1 Arc-Minute Global Relief Model.* NOAA
   Technical Memorandum NESDIS NGDC-24.
 
+## `tohoku_earthquakes_2011.geojson` — the 2011 Tohoku earthquakes
+
+Downloaded from the USGS event service: magnitude 5.2 and up, 1 March to 14 April 2011, 34-42 N, 138-146 E. The columns
+are the time (UTC), the magnitude, the depth in kilometres and the place.
+
+- Source: **USGS Earthquake Catalog**, <https://earthquake.usgs.gov/fdsnws/event/1/>
+- Licence: US Government work, public domain.
+
+## `nijmegen_geology.tif` — soil classes under Nijmegen
+
+A 6 by 6 km part of the GeoTOP voxel model, read from the DINOloket OPeNDAP service: the most likely lithology class,
+100 m cells, EPSG:28992. Each band is one metre of height, starting at 50 m below NAP; every second half-metre layer of
+the model was kept. 0 is made ground, 1 peat, 2 clay, 3 sandy clay, 5 fine, 6 medium and 7 coarse sand, 8 gravel, and
+255 is no data.
+
+- Source: **TNO, Geological Survey of the Netherlands, GeoTOP**, <https://www.dinoloket.nl/en>
+- Licence: **CC0 1.0**, as listed at <https://data.overheid.nl/dataset/36979-bro-geotop--gtm->
+
+## `north_atlantic_january_{u,v,w,height}.tif` — mean winds in January
+
+Means of 1991-2020 on ten pressure levels (1000, 925, 850, 700, 600, 500, 400, 300, 250 and 200 hPa, one band each),
+2.5 degree cells, 105 W-20 E, 15-72.5 N. `u`, `v` and `w` are in m/s, `height` in metres. `w` was worked out from the
+vertical velocity in Pa/s and the spacing of the levels.
+
+- Source: **NOAA PSL, NCEP/NCAR Reanalysis 1**,
+  <https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.derived.html>
+- Licence: US Government work, public domain.
+- Citation: Kalnay, E. et al. (1996), as above.
+
+## `atlantic_hurricanes_2024.geojson` — hurricane tracks
+
+The eleven Atlantic storms of 2024 that reached hurricane strength, one line each, at six-hourly points. `timestamps`
+holds hours since 1 June 2024 (UTC) and `wind_kt` the one-minute wind in knots, one number per point.
+
+- Source: **NOAA NCEI, IBTrACS v04r01**,
+  <https://www.ncei.noaa.gov/products/international-best-track-archive>
+- Licence: US Government work, public domain.
+- Citation: Knapp, K.R. et al. (2010) *The International Best Track Archive for Climate Stewardship (IBTrACS).*
+  Bulletin of the American Meteorological Society 91: 363-376.
+
+## `devils_tower.laz` — laser scan of Devils Tower
+
+90,000 points picked at random from the USGS survey `WY_FEMA_East_B3_2019`, in a square of about 690 m around the tower,
+with points marked as noise left out. Moved from EPSG:3857 to EPSG:32613.
+
+- Source: **USGS 3D Elevation Program**, <https://registry.opendata.aws/usgs-lidar/>
+- Licence: US Government work, public domain.
+
+## `wind_turbine.glb` — an animated model
+
+Made for these notebooks: a turbine with a hub height of 91 m whose rotor turns once in four seconds.
+
 ## Pre-existing fixtures
 
 `acc4000.tif`, `LisbonElevation.tif`, `DEM5km_Rhine_burned_acc.tif`, `points.csv`, `rhine_*.geojson`,

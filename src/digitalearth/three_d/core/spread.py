@@ -56,7 +56,9 @@ def _lifts(scene: Any, renderer: Any) -> dict[str, float]:
 
 
 def settle_spread(scene: Any, renderer: Any) -> None:
-    """Lift every drawn layer to where the scene's spread puts it.
+    """Lift every drawn layer to where the scene's spread puts it, and fit the box and the floor to the result.
+
+    Every change to what is drawn ends here.
 
     Args:
         scene: The scene.
@@ -64,8 +66,11 @@ def settle_spread(scene: Any, renderer: Any) -> None:
     """
     import vtk
 
+    from digitalearth.three_d.decoration.furniture import fit_furniture
+
     lifts = _lifts(scene, renderer)
     if not lifts and not renderer.lifted:
+        fit_furniture(scene)
         return
     for name, part, base in renderer.placed_parts():
         matrix = np.eye(4) if base is None else np.array(base, dtype="float64")
@@ -75,3 +80,4 @@ def settle_spread(scene: Any, renderer: Any) -> None:
         held.DeepCopy(matrix.ravel())
         part.SetUserMatrix(held)
     renderer.lift(lifts)
+    fit_furniture(scene)

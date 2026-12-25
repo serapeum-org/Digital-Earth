@@ -62,6 +62,12 @@ from digitalearth.three_d.core.placement import (
     placement_props,
     vertical_unit_scale,
 )
+from digitalearth.three_d.decoration.furniture import (
+    DataBox,
+    DataFloor,
+    DataFurniture,
+    set_beside_data,
+)
 from digitalearth.three_d.decoration.look import place_lights, show_inset
 
 logger = logging.getLogger(__name__)
@@ -668,29 +674,27 @@ def _drop_chart(plotter: Any) -> None:
 
 
 def _draw_floor(plotter: Any, style: dict[str, Any]) -> None:
-    """Draw a datum reference plane at a face of the data bounds (`add_floor`).
+    """Draw a datum reference plane at a face of the data bounds.
 
     Args:
         plotter: The plotter to draw on.
-        style: The keywords :meth:`DecorationMixin.floor` recorded; ``face`` picks the bounds face, the rest
-            are forwarded to :meth:`pyvista.Plotter.add_floor`.
+        style: The keywords :meth:`DecorationMixin.floor` recorded, for
+            :class:`~digitalearth.three_d.decoration.furniture.DataFloor`.
     """
-    kwargs = {key: value for key, value in style.items() if key != "face"}
-    face = style.get("face", "-z")
-    _redraw_actor(
-        plotter, "_de_floor_actor", lambda: plotter.add_floor(face=face, **kwargs)
-    )
+    floor = DataFloor(plotter, **style).build()
+    _redraw_actor(plotter, "_de_floor_actor", floor.draw)
 
 
 def _draw_bounding_box(plotter: Any, style: dict[str, Any]) -> None:
-    """Draw an outline round the data bounds (`add_bounding_box`).
+    """Draw an outline round the data bounds.
 
     Args:
         plotter: The plotter to draw on.
-        style: The keywords :meth:`DecorationMixin.bounding_box` recorded, forwarded to
-            :meth:`pyvista.Plotter.add_bounding_box`.
+        style: The keywords :meth:`DecorationMixin.bounding_box` recorded, for
+            :class:`~digitalearth.three_d.decoration.furniture.DataBox`.
     """
-    _redraw_actor(plotter, "_de_bbox_actor", lambda: plotter.add_bounding_box(**style))
+    box = DataBox(plotter, **style).build()
+    _redraw_actor(plotter, "_de_bbox_actor", box.draw)
 
 
 def _draw_origin_axes(plotter: Any, style: dict[str, Any]) -> None:
@@ -702,7 +706,9 @@ def _draw_origin_axes(plotter: Any, style: dict[str, Any]) -> None:
             :meth:`pyvista.Plotter.add_axes_at_origin`.
     """
     _redraw_actor(
-        plotter, "_de_origin_axes_actor", lambda: plotter.add_axes_at_origin(**style)
+        plotter,
+        "_de_origin_axes_actor",
+        lambda: set_beside_data(plotter.add_axes_at_origin(**style)),
     )
 
 
@@ -918,16 +924,53 @@ _LABEL_TOLERANCE = 0.006
 def _leave_ssaa(plotter: Any) -> None:
     """Smooth a plotter with MSAA if its theme asked for SSAA, as the house theme does.
 
-    Two things cannot be seen under SSAA. PyVista decides whether a label is hidden by reading the depth buffer, which
-    is empty then, so every label counts as hidden; and charts are not drawn at all.
+    SSAA draws the scene into a buffer of its own, and VTK leaves several things out there. The window's depth buffer
+    stays empty, so every label counts as hidden and `depth_image()` has nothing to read. Charts, a picture behind the
+    scene, the sorting of see-through surfaces, the removal of hidden lines and stereo are not drawn at all (#902).
+
+    It is done once for a plotter. A volume turns smoothing off altogether, which a second time would undo.
 
     Args:
         plotter: The plotter about to be given one of them.
     """
-    if getattr(getattr(plotter, "theme", None), "anti_aliasing", None) == "ssaa":
-        # Turning one kind on leaves the other running, so SSAA is switched off first.
+    theme = getattr(plotter, "theme", None)
+    if getattr(theme, "anti_aliasing", None) != "ssaa":
+        return
+    if getattr(plotter, "_de_left_ssaa", False):
+        return
+    # Turning one kind on leaves the other running, so SSAA is switched off first.
+    plotter.disable_anti_aliasing()
+    plotter.enable_anti_aliasing("msaa")
+    setattr(plotter, "_de_left_ssaa", True)
+
+
+def _leave_multisampling(plotter: Any) -> None:
+    """Smooth a plotter with FXAA, because it is about to sort its see-through surfaces.
+
+    VTK sorts them only without multisampling. Some drivers do it all the same; Mesa's software rendering leaves every
+    see-through surface out (#902). FXAA works on the finished picture, so it does not get in the way.
+
+    Args:
+        plotter: The plotter.
+    """
+    if hasattr(plotter, "disable_anti_aliasing"):
         plotter.disable_anti_aliasing()
-        plotter.enable_anti_aliasing("msaa")
+        plotter.enable_anti_aliasing("fxaa")
+        # A label asks for multisampling once, which has to stay off.
+        setattr(plotter, "_de_left_ssaa", True)
+
+
+def _draw_a_frame_first(plotter: Any) -> None:
+    """Draw one frame before the depth-of-field pass is turned on.
+
+    The first frame a window draws with that pass is black, unless SSAA is on (#902).
+
+    Args:
+        plotter: The plotter about to be given the pass. A window that is not open yet is left alone, since drawing in
+            it would open it; its second frame is right.
+    """
+    if getattr(plotter, "off_screen", False) and hasattr(plotter, "render_window"):
+        plotter.render_window.Render()
 
 
 def _add_labels(
@@ -1473,8 +1516,8 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
     Args:
         scene: The scene whose lighting is applied (unused today beyond the signature the redraw hook shares).
         plotter: The plotter being dressed.
-        held: The scene's decoration state, which carries ``sun`` / ``shadows`` / ``ssao`` / ``depth_peeling`` /
-            ``depth_of_field`` / ``stereo`` when set.
+        held: The scene's decoration state, which carries `sun` / `shadows` / `ssao` / `depth_peeling` /
+            `depth_of_field` / `stereo` when set.
     """
     sun = held.get("sun")
     if sun is not None and hasattr(plotter, "add_light"):
@@ -1489,6 +1532,12 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
     _toggle_pass(
         plotter, "_de_ssao", "enable_ssao", "disable_ssao", bool(held.get("ssao"))
     )
+    if held.get("depth_peeling") and not getattr(plotter, "_de_depth_peeling", False):
+        _leave_multisampling(plotter)
+    if held.get("stereo") or held.get("hidden_line"):
+        _leave_ssaa(plotter)
+    if held.get("depth_of_field") and not getattr(plotter, "_de_depth_of_field", False):
+        _draw_a_frame_first(plotter)
     _toggle_pass(
         plotter,
         "_de_depth_peeling",
@@ -2424,7 +2473,10 @@ class DecorationMixin(_MixinBase):
         Without it, overlapping translucent surfaces — a volume, an isosurface, extruded polygons, a draped
         basemap — are blended in draw order, so a nearer translucent surface can wrongly show through a farther
         one. Depth peeling blends them in depth order. It is drawn view state like :meth:`shadows`, re-applied
-        on each plotter; ``on=False`` turns it off and keeps it off.
+        on each plotter; `on=False` turns it off and keeps it off.
+
+        It has no effect together with :meth:`depth_of_field`, which draws the scene in a way of its own. Edges are
+        smoothed by FXAA from then on, since VTK cannot sort with multisampling.
 
         Args:
             on: Whether depth peeling is enabled.
@@ -2519,21 +2571,34 @@ class DecorationMixin(_MixinBase):
         return self
 
     def backdrop(self, image_path: Any, **kwargs: Any) -> Self:
-        """Draw a 2-D background image behind the scene (PyVista's ``add_background_image``).
+        """Draw a 2-D background image behind the scene (PyVista's `add_background_image`).
 
         A backdrop sits behind every actor — a sky, a gradient, a branded canvas — read through PyVista's own
         image loader. It is drawn immediately on the current plotter.
 
         Args:
             image_path: Path to the background image.
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_background_image` (``scale``, ``auto_resize``,
-                ``as_global``).
+            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_background_image` (`scale`, `auto_resize`,
+                `as_global`).
 
         Returns:
             This scene, so decoration chains.
         """
+        _leave_ssaa(self.plotter)
         self.plotter.add_background_image(image_path, **kwargs)
+        self._warn_if_backdrop_is_lost()
         return self
+
+    def _warn_if_backdrop_is_lost(self) -> None:
+        """Say that a backdrop cannot be seen under the depth-of-field pass, which draws nothing behind the scene."""
+        behind = getattr(self._plotter, "renderers", None)
+        if self._decoration.get("depth_of_field") and getattr(
+            behind, "has_active_background_renderer", False
+        ):
+            logger.warning(
+                "backdrop() does not show together with depth_of_field(), and the background turns black; use "
+                "environment(show=True) for a sky, or leave one of them out"
+            )
 
     def logo(self, image_path: Any = None, **kwargs: Any) -> Self:
         """Overlay a logo image on the scene (PyVista's ``add_logo_widget``).
@@ -2552,19 +2617,52 @@ class DecorationMixin(_MixinBase):
         return self
 
     def depth_image(self, *, fill_value: float = float("nan")) -> Any:
-        """Return the scene's per-pixel depth buffer as a numpy array (PyVista's ``get_image_depth``).
+        """Return the scene's per-pixel depth buffer as a numpy array (PyVista's `get_image_depth`).
 
         The depth image is the camera-space distance at each pixel — useful for compositing, masking, or a
         depth-of-field pass computed outside the renderer. Unlike the decoration toggles this is a **query**,
         so it returns the array rather than the scene.
 
+        Distances are negative, as they are along the camera's own axis, which points back at the viewer. See-through
+        surfaces are not counted: what lies behind them is.
+
         Args:
-            fill_value: The value written where nothing was drawn (the background); ``nan`` by default.
+            fill_value: The value written where nothing was drawn (the background); `nan` by default.
 
         Returns:
             A 2-D numpy array of per-pixel depth.
+
+        Examples:
+            - A ball whose nearest point is 9 units away:
+                ```python
+                >>> import numpy as np
+                >>> import pyvista as pv
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True, window_size=(120, 90))
+                >>> _ = scene.add_mesh(pv.Sphere(radius=1))
+                >>> _ = scene.view_angles(180, 0, distance=10)
+                >>> depth = scene.depth_image()
+                >>> round(float(np.nanmax(depth)))
+                -9
+                >>> bool(np.isnan(depth[0, 0]))
+                True
+                >>> scene.close()
+
+                ```
         """
-        return self.plotter.get_image_depth(fill_value=fill_value)
+        plotter = self.plotter
+        if plotter.off_screen:
+            # PyVista reads the distances of the last frame, and only once there has been one.
+            self.screenshot()
+        # Smoothing and most effects draw in buffers of their own, which leaves the distances of the window empty (#902).
+        effects = plotter.renderer.GetPass()
+        plotter.renderer.SetPass(None)
+        try:
+            plotter.render()
+            return plotter.get_image_depth(fill_value=fill_value)
+        finally:
+            plotter.renderer.SetPass(effects)
+            plotter.render()
 
     def _overlay_filtered(
         self, layer: Any, apply: Any, add_kwargs: dict[str, Any]
@@ -2749,7 +2847,7 @@ class DecorationMixin(_MixinBase):
 
         Depth of field blurs what is far from the camera's focal plane, drawing the eye to the focused subject —
         a cinematic cue for a hero still of a city or terrain. It is drawn view state like :meth:`shadows`,
-        re-applied on each plotter; ``on=False`` turns it off and keeps it off.
+        re-applied on each plotter; `on=False` turns it off and keeps it off.
 
         Args:
             on: Whether depth of field is enabled.
@@ -2776,6 +2874,7 @@ class DecorationMixin(_MixinBase):
         else:
             self._decoration.pop("depth_of_field", None)
         redraw_decoration(self)
+        self._warn_if_backdrop_is_lost()
         return self
 
     def stereo(self, on: bool = True) -> Self:
@@ -2811,21 +2910,50 @@ class DecorationMixin(_MixinBase):
         redraw_decoration(self)
         return self
 
+    def _furnish(
+        self, key: str, kind: type[DataFurniture], style: dict[str, Any]
+    ) -> Self:
+        """Record a piece of furniture and draw it, or leave the scene as it was when its style is refused.
+
+        Args:
+            key: The name it is recorded under.
+            kind: What draws it.
+            style: Its keywords.
+
+        Returns:
+            This scene.
+        """
+        kind.check(style)
+        before = dict(self._decoration)
+        self._decoration[key] = style
+        try:
+            redraw_decoration(self)
+        except (TypeError, ValueError):
+            # Every later redraw would meet the refused style again.
+            self._decoration.clear()
+            self._decoration.update(before)
+            raise
+        return self
+
     def floor(self, show: bool = True, *, face: str = "-z", **kwargs: Any) -> Self:
         """Draw a datum reference plane at a face of the data bounds.
 
         A floor grounds geometry that otherwise floats in space — a plane at the bottom (or any face) of the
         data's bounding box, the water/ground datum a city or terrain sits on. Figure furniture like
-        :meth:`axes`, re-applied on each plotter the scene is dressed with; ``show=False`` takes it off.
+        :meth:`axes`, re-applied on each plotter the scene is dressed with; `show=False` takes it off.
 
         Args:
-            show: Whether the floor is drawn. ``False`` removes it and keeps it off the next window.
-            face: Which bounds face the plane sits on — ``"-z"`` (bottom, the default), ``"+z"``, ``"-x"``, ….
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_floor` — ``color``, ``opacity``, ``line_width``,
-                ``show_edges``, ….
+            show: Whether the floor is drawn. `False` removes it and keeps it off the next window.
+            face: Which bounds face the plane sits on — `"-z"` (bottom, the default), `"+z"`, `"-x"`, ….
+            **kwargs: How it looks, as :meth:`pyvista.Plotter.add_floor` takes it — `color`, `opacity`, `line_width`,
+                `show_edges`, `pad`, `offset`, …. It follows the data when layers are added, hidden or taken away.
 
         Returns:
             This scene, so decoration chains.
+
+        Raises:
+            ValueError: for a `face` there is not.
+            TypeError: for a keyword it does not take.
 
         Examples:
             - A floor under relief:
@@ -2848,23 +2976,24 @@ class DecorationMixin(_MixinBase):
             self._decoration.pop("floor", None)
             _drop_actor(self._plotter, "_de_floor_actor")
             return self
-        self._decoration["floor"] = {"face": face, **kwargs}
-        redraw_decoration(self)
-        return self
+        return self._furnish("floor", DataFloor, {"face": face, **kwargs})
 
     def bounding_box(self, show: bool = True, **kwargs: Any) -> Self:
         """Draw an outline round the data's bounding box.
 
         An unlabelled wireframe box round the extent of what is drawn — a lighter frame than :meth:`axes`, which
-        adds ticks and titled axes. Figure furniture, re-applied on each plotter; ``show=False`` takes it off.
+        adds ticks and titled axes. Figure furniture, re-applied on each plotter; `show=False` takes it off.
 
         Args:
-            show: Whether the box is drawn. ``False`` removes it and keeps it off the next window.
-            **kwargs: Forwarded to :meth:`pyvista.Plotter.add_bounding_box` — ``color``, ``line_width``,
-                ``corner_factor``, ``opacity``, ….
+            show: Whether the box is drawn. `False` removes it and keeps it off the next window.
+            **kwargs: How it looks, as :meth:`pyvista.Plotter.add_bounding_box` takes it — `color`, `line_width`,
+                `corner_factor`, `opacity`, …. It follows the data when layers are added, hidden or taken away.
 
         Returns:
             This scene, so decoration chains.
+
+        Raises:
+            TypeError: for a keyword it does not take.
 
         Examples:
             - A bounds outline round relief:
@@ -2887,9 +3016,7 @@ class DecorationMixin(_MixinBase):
             self._decoration.pop("bounding_box", None)
             _drop_actor(self._plotter, "_de_bbox_actor")
             return self
-        self._decoration["bounding_box"] = dict(kwargs)
-        redraw_decoration(self)
-        return self
+        return self._furnish("bounding_box", DataBox, dict(kwargs))
 
     def origin_axes(self, show: bool = True, **kwargs: Any) -> Self:
         """Draw an axis triad at the scene origin.
