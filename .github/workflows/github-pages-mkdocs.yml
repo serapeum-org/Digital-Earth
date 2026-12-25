@@ -163,9 +163,9 @@ jobs:
         notebooks-path: 'docs/examples'
         # Excluded from the execution, so these render from their committed outputs:
         #   - 18_global_decorations draws a basemap(), which pulls XYZ tiles from a live service.
-        # Everything else executes. The one other notebook that reaches a tile service,
-        # 14_textured_globe_3d, falls back to committed data if the fetch fails, so a deploy is
-        # never blocked by a third-party host being down.
+        # Everything else executes. Two of those reach a server while they run: 14_textured_globe_3d
+        # falls back to committed data, and web/07_compare_and_web_sources shows a line of text in
+        # place of a map, so a deploy is never blocked by a third-party host being down.
         notebooks-exclude: |
           18_global_decorations.ipynb
 
@@ -289,9 +289,9 @@ jobs:
         notebooks-path: 'docs/examples'
         # Excluded from the execution, so these render from their committed outputs:
         #   - 18_global_decorations draws a basemap(), which pulls XYZ tiles from a live service.
-        # Everything else executes. The one other notebook that reaches a tile service,
-        # 14_textured_globe_3d, falls back to committed data if the fetch fails, so a deploy is
-        # never blocked by a third-party host being down.
+        # Everything else executes. Two of those reach a server while they run: 14_textured_globe_3d
+        # falls back to committed data, and web/07_compare_and_web_sources shows a line of text in
+        # place of a map, so a deploy is never blocked by a third-party host being down.
         notebooks-exclude: |
           18_global_decorations.ipynb
         release-tag: ${{ github.event.release.tag_name || steps.version.outputs.tag }}
