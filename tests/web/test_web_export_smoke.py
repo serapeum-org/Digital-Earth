@@ -1029,6 +1029,36 @@ class TestSeveralMaps:
         assert page_errors == []
         assert seen == [[[5, 52, 4]] * 3, [[20, 10, 6]] * 3, 2]
 
+    @pytest.mark.parametrize("steep", [0, 1], ids=["first", "second"])
+    @pytest.mark.parametrize("together", ["panels", "swipe"])
+    def test_maps_that_move_together_tilt_as_far(self, tmp_path, together, steep):
+        """One that may tilt to 85 degrees takes the others along, though they stop at 60 by themselves."""
+        from digitalearth import web
+
+        tilts = [{}, {}]
+        tilts[steep] = {"pitch": 75}
+        maps = [
+            WebMap(center=(5, 52), zoom=4, style=EMPTY, **tilt).graticule(name="here")
+            for tilt in tilts
+        ]
+        page = getattr(web, together)(*maps).save(tmp_path / "pair.html")
+        page_errors, _, seen = _render_and_probe(
+            page.as_uri(),
+            f"""async () => {{ {self.READY}
+              const maps = () => Object.values(DE.maps);
+              await until(() => maps().length === 2 && maps().every((map) => map._deReady));
+              const tilts = () => maps().map((map) => map.getPitch());
+              const seen = [tilts()];
+              maps()[{steep}].jumpTo({{ pitch: 80 }});
+              seen.push(tilts());
+              return seen;
+            }}""",
+            settle_ms=200,
+        )
+        assert page_errors == []
+        opened = 75 if steep == 0 else 0
+        assert seen == [[opened, opened], [80, 80]]
+
     def test_an_exported_notebook_draws_them(self, tmp_path):
         """The page of a cell without widgets, with a basemap whose style is fetched, from a server as a reader does."""
         import geopandas as gpd

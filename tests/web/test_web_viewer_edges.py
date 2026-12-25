@@ -204,7 +204,7 @@ class TestLayouts:
         """The slow first map joins last here."""
         logged = _node(
             """const make = (name) => ({ name, on() {}, once() {}, getCenter: () => name, getZoom: () => 1,
-                 getBearing: () => 0, getPitch: () => 0, jumpTo: ({ center }) => log.push([name, center]) });
+                 getBearing: () => 0, getPitch: () => 0, getMaxPitch: () => 60, jumpTo: ({ center }) => log.push([name, center]) });
             DE.calls.linkCamera(make("second"), "g", false);
             DE.calls.linkCamera(make("third"), "g", false);
             log.push("first");

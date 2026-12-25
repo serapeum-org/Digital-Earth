@@ -20,8 +20,11 @@
     return group;
   }
 
-  const copyCamera = (from, to) =>
+  // A map tilts to 60 degrees, and to 85 when it needs to. Beside one that does, the others have to follow it that far.
+  function copyCamera(from, to) {
+    if (to.getMaxPitch() < from.getMaxPitch()) to.setMaxPitch(from.getMaxPitch());
     to.jumpTo({ center: from.getCenter(), zoom: from.getZoom(), bearing: from.getBearing(), pitch: from.getPitch() });
+  }
 
   // The first map of a layout leads: the others open where it does, whichever of them is loaded first. From then on a
   // move of one is a move of all. `moving` stops the followers' own moves from coming back. MapLibre tells of a move
