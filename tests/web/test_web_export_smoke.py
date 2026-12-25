@@ -22,6 +22,12 @@ pytest.importorskip("maplibre")
 
 from digitalearth.web import WebMap, swipe_html  # noqa: E402
 
+#: A page with an AMD loader, as a classic notebook and an exported one have: libraries register with it.
+AMD_LOADER = "<script>window.define = Object.assign(() => {}, { amd: { jQuery: true } });</script>"
+
+#: A style that fetches nothing.
+EMPTY = {"version": 8, "sources": {}, "layers": []}
+
 
 def _render_and_probe(uri: str, probe_js: str, settle_ms: int = 4000):
     """Load ``uri`` in headless Chromium, run ``probe_js``, return ``(page_errors, console_errors, probe)``.
@@ -645,9 +651,10 @@ class TestTheNotebookWidget:
         self, wells, tmp_path
     ):
         """A classic notebook and Voila have one, and it would keep each library from the script."""
-        loader = "<script>window.define = Object.assign(() => {}, { amd: { jQuery: true } });</script>"
         web_map = WebMap(center=(0, 0), zoom=6).deck_scatter(wells, name="gpu")
-        page_errors, _, probe = _show_in_notebook(web_map, tmp_path, self.PROBE, loader)
+        page_errors, _, probe = _show_in_notebook(
+            web_map, tmp_path, self.PROBE, AMD_LOADER
+        )
         assert page_errors == [], page_errors
         assert probe["deck"] == ["gpu"], probe
 
@@ -1056,6 +1063,52 @@ class TestSeveralMaps:
         running.shutdown()
         assert page_errors == []
         assert seen == [True, True]
+
+    @pytest.mark.parametrize("loader", ["", AMD_LOADER], ids=["plain", "amd"])
+    def test_every_map_of_an_exported_notebook_draws_its_gpu_layer(
+        self, tmp_path, loader
+    ):
+        """A second copy of deck.gl on the page would break the layers the first one drew."""
+        import geopandas as gpd
+        from shapely.geometry import Point
+
+        here = gpd.GeoDataFrame(
+            geometry=[Point(8, 50), Point(8.01, 50), Point(8.02, 50.01)], crs=4326
+        )
+        cells = [
+            WebMap(center=(8.01, 50), zoom=11, style=EMPTY, inline="static", height=200)
+            .hexbin(here, radius=500, name=f"bins-{index}")
+            ._repr_mimebundle_()["text/html"]
+            for index in range(3)
+        ]
+        page = tmp_path / "nb.html"
+        page.write_text(
+            f"<html><head>{loader}</head><body>{''.join(cells)}</body></html>",
+            encoding="utf-8",
+        )
+        page_errors, _, seen = _render_and_probe(
+            page.as_uri(),
+            f"""async () => {{ {self.READY}
+              const maps = () => Object.values(DE.maps || {{}});
+              const drawn = (map) => map._deOverlay?._deck.props.layers.every((layer) => layer.isLoaded);
+              await until(() => maps().length === 3 && maps().every(drawn));
+              const colored = (map) => {{
+                map.triggerRepaint();
+                return new Promise((done) => map.once("render", () => {{
+                  const gl = map.getCanvas().getContext("webgl2") || map.getCanvas().getContext("webgl");
+                  const pixels = new Uint8Array(4 * gl.drawingBufferWidth * gl.drawingBufferHeight);
+                  gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+                  done(pixels.some((value, index) => index % 4 === 0 && value > 0));
+                }}));
+              }};
+              const colors = [];
+              for (const map of maps()) colors.push(await colored(map));
+              return {{ colors, copies: document.querySelectorAll('script[src*="/deck.gl@"]').length }};
+            }}""",
+            settle_ms=0,
+        )
+        assert page_errors == []
+        assert seen == {"colors": [True, True, True], "copies": 1}
 
     def test_a_swipe_in_a_notebook(self, tmp_path):
         """Each map is a widget, and both lie in one cell. Each half of it belongs to one map."""

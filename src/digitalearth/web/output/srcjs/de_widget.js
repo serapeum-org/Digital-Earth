@@ -6,7 +6,8 @@
  * are made, and to report clicks, moves and drawn shapes to.
  *
  * Python assembles the module in this order: maplibre-gl, `de_maplibre.js`, the behaviours, a `LIBRARIES` table of the
- * addresses the saved pages load too, and this file. It is an anywidget module: its default export has a `render`.
+ * addresses the saved pages load too, `de_libraries.js`, and this file. It is an anywidget module: its default export has
+ * a `render`.
  */
 
 /* -------------------------------------------------------------------------------------------------- libraries */
@@ -23,51 +24,6 @@ function librariesFor(calls, mapOptions) {
   if (reads("pmtiles://") || JSON.stringify(mapOptions?.style || "").includes("pmtiles://")) needed.push("pmtiles");
   if (reads("cog://")) needed.push("cog");
   return needed;
-}
-
-// Load one script, once per page however many maps ask for it. A page with an AMD loader (a classic notebook, Voila)
-// would have these scripts register with it and never define their global, so it is hidden while each one runs.
-function loadScript(address) {
-  return new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    const define = globalThis.define;
-    const amd = define?.amd;
-    if (amd) define.amd = undefined;
-    const done = (settle) => () => {
-      if (amd) define.amd = amd;
-      settle();
-    };
-    script.onload = done(resolve);
-    script.onerror = done(() => reject(new Error("could not load " + address)));
-    script.src = address;
-    document.head.appendChild(script);
-  });
-}
-
-// One at a time, over every map on the page: two maps asking together must not both hide the AMD loader.
-function loadLibraries(names) {
-  const DE = globalThis.DE;
-  DE.libraries = DE.libraries || {};
-  for (const name of names) {
-    if (DE.libraries[name]) continue;
-    const { script, style } = LIBRARIES[name];
-    DE.libraries[name] = (DE.lastLoad || Promise.resolve()).then(async () => {
-      if (style) {
-        const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href: style });
-        document.head.appendChild(link);
-      }
-      await loadScript(script);
-      if (name === "pmtiles") {
-        globalThis.maplibregl.addProtocol("pmtiles", new globalThis.pmtiles.Protocol().tile);
-      }
-      if (name === "cog") globalThis.maplibregl.addProtocol("cog", DE.cogProtocol);
-    });
-    // A failed load is reported to the map that asked, and may be tried again by the next one.
-    DE.lastLoad = DE.libraries[name].catch(() => {
-      delete DE.libraries[name];
-    });
-  }
-  return Promise.all(names.map((name) => DE.libraries[name]));
 }
 
 /* ------------------------------------------------------------------------------------------------ what is reported */

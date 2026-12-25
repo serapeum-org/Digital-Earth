@@ -133,9 +133,7 @@ class TestTheModule:
 
     def test_the_reader_of_raster_files_is_registered_once(self):
         """MapLibre asks it for every `cog://` address, on however many maps."""
-        source = htmldoc._asset("de_widget.js").replace(
-            "export default { render };", ""
-        )
+        source = htmldoc._asset("de_libraries.js")
         script = f"""globalThis.DE = {{}};
         const said = [];
         const LIBRARIES = {{ cog: {{ script: "cog.js" }} }};
@@ -148,3 +146,20 @@ class TestTheModule:
         {source}
         Promise.all([loadLibraries(["cog"]), loadLibraries(["cog"])]).then(() => console.log(JSON.stringify(said)));"""
         assert _node(script) == ["cog.js", ["cog", "reads it"]]
+
+    def test_a_page_keeps_the_engine_it_has(self):
+        """Two copies of it would not recognise each other's objects. Its style is still asked for."""
+        script = f"""globalThis.DE = {{}};
+        const said = [];
+        const LIBRARIES = {{ maplibre: {{ script: "engine.js", style: "engine.css" }} }};
+        globalThis.document = {{
+          createElement: () => ({{}}),
+          head: {{ appendChild: (each) => {{ said.push(each.src || each.href); each.onload?.(); }} }},
+        }};
+        {htmldoc._asset("de_libraries.js")}
+        loadLibraries(["maplibre"]).then(() => {{
+          DE.libraries = {{}};
+          globalThis.maplibregl = {{}};
+          return loadLibraries(["maplibre"]);
+        }}).then(() => console.log(JSON.stringify(said)));"""
+        assert _node(script) == ["engine.css", "engine.js", "engine.css"]

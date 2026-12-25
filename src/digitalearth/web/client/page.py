@@ -79,7 +79,6 @@ class PageWriter:
         *,
         title: str,
         height: int | None = None,
-        container_id: str | None = None,
         **kwargs: Any,
     ) -> str:
         """Return the document.
@@ -87,9 +86,6 @@ class PageWriter:
         Args:
             title: The document's title.
             height: The map's height in CSS pixels; `None` takes the page's own default.
-            container_id: An id for the map's element. Several maps injected into one notebook page would otherwise
-                share one and draw over each other (#642). `None` keeps the usual id, which is right for a page of
-                its own.
             **kwargs: Options of py-maplibregl's page. `style`, the CSS of the map's box, is the one it has, and holds
                 whichever script draws the map.
 
@@ -99,22 +95,37 @@ class PageWriter:
         if self.uses_own_runtime:
             from digitalearth.web.output.htmldoc import HtmlDocument
 
-            named = {} if container_id is None else {"container_id": container_id}
             return HtmlDocument.single(
                 self.widget.to_dict(),
                 self.animation,
                 height=_PAGE_HEIGHT if height is None else height,
                 style=kwargs.get("style"),
-                **named,
             ).render(title=title)
         if height is not None:
             kwargs["style"] = f"height:{height}px;"
-        document = self._their_page(title=title, **kwargs)
-        if container_id is None:
-            return document
-        from digitalearth.web.core.base import _with_unique_container
+        return self._their_page(title=title, **kwargs)
 
-        return _with_unique_container(document, container_id)
+    def cell(self, *, height: int, container_id: str) -> str:
+        """Return the map as a piece of a page it shares with others, such as a cell of an exported notebook.
+
+        It is drawn by the tier's own script, as the live widget is, so a map does the same in both.
+
+        Args:
+            height: The map's height in CSS pixels.
+            container_id: An id of its own for the map's element. Two maps with one id would draw over each other
+                (#642).
+
+        Returns:
+            The markup and its script.
+        """
+        from digitalearth.web.output.htmldoc import HtmlDocument
+
+        return HtmlDocument.single(
+            self.widget.to_dict(),
+            self.animation,
+            height=height,
+            container_id=container_id,
+        ).render_cell()
 
     def _their_page(self, *, title: str, **kwargs: Any) -> str:
         """Return the document py-maplibregl writes, with no value of the map's able to end its script.
