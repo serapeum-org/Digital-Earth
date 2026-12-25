@@ -404,6 +404,13 @@ class TestControls:
         text = label_expression(DetailField("v", kind="number"), caller="labels()")
         assert text[2][2][2]["max-fraction-digits"] == 20
 
+    def test_no_decimals_is_not_the_same_as_none_asked_for(self):
+        """MapLibre reads a bare 0 as no answer, and writes up to three decimals then."""
+        whole = DetailField("v", kind="number", digits=0)
+        written = label_expression(whole, caller="labels()")[2][2][2]
+        assert written["min-fraction-digits"] == ["literal", 0]
+        assert written["max-fraction-digits"] == ["literal", 0]
+
     @pytest.mark.parametrize("asked", ["FALSE", False, 0])
     def test_a_service_is_told_what_was_asked(self, asked):
         """Text that says false is not true, and `styles` may be given either way."""

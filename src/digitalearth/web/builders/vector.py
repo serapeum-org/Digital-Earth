@@ -649,8 +649,9 @@ def label_expression(text: DetailField, *, caller: str) -> Any:
             {"max-fraction-digits": 20}
             if text.digits is None
             else {
-                "min-fraction-digits": text.digits,
-                "max-fraction-digits": text.digits,
+                # A literal, because MapLibre takes a bare 0 for no answer and writes up to three decimals.
+                "min-fraction-digits": ["literal", text.digits],
+                "max-fraction-digits": ["literal", text.digits],
             }
         )
         # The locale is named so a map reads the same on every computer, and as its popups do.

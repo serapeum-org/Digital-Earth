@@ -1111,7 +1111,7 @@ class TestThematicExpressions:
         from digitalearth.web import DetailField, LabelPlacement
 
         cells = gpd.GeoDataFrame(
-            {"a": [1.0, 2.0, 3.0], "b": [3.0, None, 9.0], "n": [1200, 5, 70]},
+            {"a": [1.0, 2.0, 3.0], "b": [3.0, None, 9.0], "n": [1200.4, 5.6, 70.25]},
             geometry=[box(i, 0, i + 1, 1) for i in (-2, 0, 2)],
             crs=4326,
         )
@@ -1132,7 +1132,8 @@ class TestThematicExpressions:
                 const { r, g, b } = layer.paint["fill-color"];
                 colors[properties.a] = [r, g, b].map((part) => Math.round(part * 255));
               }
-              return { colors, names: !!map.getLayer("names") };
+              const written = map.queryRenderedFeatures({ layers: ["names"] }).map((each) => String(each.layer.layout["text-field"]));
+              return { colors, names: !!map.getLayer("names"), written: [...new Set(written)].sort() };
             }""",
             settle_ms=1500,
         )
@@ -1141,6 +1142,8 @@ class TestThematicExpressions:
         assert seen["names"] is True, (
             "a layer with an expression it cannot read is left out"
         )
+        assert set(seen["written"]) <= {"1,200 people", "6 people", "70 people"}
+        assert seen["written"], "the labels are on the map"
         assert seen["colors"] == {
             "1": [255, 0, 0],
             "2": [204, 204, 204],
