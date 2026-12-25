@@ -287,6 +287,52 @@ def _portable_text_paint(kind: str, paint: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+#: How far MapLibre tilts a map that names no limit of its own, in degrees.
+_USUAL_MAX_PITCH = 60
+
+#: How far it can be tilted at all.
+MAX_PITCH = 85
+
+
+def checked_pitch(pitch: Any, call: str) -> float:
+    """Return a camera's tilt as a number of degrees, refusing one no map can have.
+
+    Args:
+        pitch: The tilt, from 0 (straight down) to :data:`MAX_PITCH`.
+        call: What was called, for the message.
+
+    Returns:
+        The tilt.
+
+    Raises:
+        ValueError: when it is not a number from 0 to :data:`MAX_PITCH`. The map would be drawn at its limit instead,
+            without a word.
+
+    Examples:
+        - A tilt that shows the horizon:
+            ```python
+            >>> from digitalearth.web.core.base import checked_pitch
+            >>> checked_pitch(75, "WebMap()")
+            75.0
+
+            ```
+        - No map is seen from the side:
+            ```python
+            >>> from digitalearth.web.core.base import checked_pitch
+            >>> checked_pitch(90, "WebMap()")
+            Traceback (most recent call last):
+                ...
+            ValueError: WebMap(): pitch goes from 0 (straight down) to 85 degrees; got 90
+
+            ```
+    """
+    if not 0 <= float(pitch) <= MAX_PITCH:
+        raise ValueError(
+            f"{call}: pitch goes from 0 (straight down) to {MAX_PITCH} degrees; got {pitch}"
+        )
+    return float(pitch)
+
+
 def _is_missing(value: Any) -> bool:
     """Whether ``value`` is a null marker, tolerating values ``pandas.isna`` refuses to judge.
 
@@ -803,9 +849,13 @@ class WebMapBase:
             ``"widget"``/``"static"``/``"auto"`` set for this map alone, or ``None`` (the default) to follow
             the ``web.inline`` package option. ``quickmap(backend="web", inline=…)`` forwards its keyword here,
             so a seam-only caller can force the widget-free static render without importing digitalearth.
+        pitch: How far the map opens tilted, from `0` (straight down) to `85` degrees. The horizon comes into view
+            beyond `60`.
+        bearing: How far it opens turned, in degrees clockwise from north.
 
     Raises:
-        ValueError: when ``crs`` is not EPSG:4326 (see :meth:`_validate_display_crs`).
+        ValueError: when ``crs`` is not EPSG:4326 (see :meth:`_validate_display_crs`), or ``pitch`` is not from 0 to
+            85.
 
     Attributes:
         layers: What the map draws, in **draw order** — a **derived view**, not the map's state. Draw
@@ -877,7 +927,8 @@ class WebMapBase:
 
         Raises:
             ValueError: when ``crs`` is not EPSG:4326 — see :meth:`_validate_display_crs` for
-                why a display CRS MapLibre would read as degrees is refused, not mis-placed.
+                why a display CRS MapLibre would read as degrees is refused, not mis-placed. Also when ``pitch`` is
+                not from 0 to 85.
         """
         self.center = center
         #: Whether the caller named a view of their own. Tracked from the sentinel rather than the value,
@@ -888,8 +939,11 @@ class WebMapBase:
         #: Initial camera tilt (degrees from straight down) and rotation (degrees from north). ``None`` leaves
         #: MapLibre's default (0 / 0, straight down and north-up). What makes a 3-D scene read as 3-D in a saved
         #: page: carried into ``MapOptions`` so the live widget and ``to_html`` both open tilted.
-        self.pitch = pitch
+        self.pitch = pitch if pitch is None else checked_pitch(pitch, "WebMap()")
         self.bearing = bearing
+        #: Whether :meth:`~digitalearth.web.builders.threed.ThreeDMixin.sky` was called: the horizon it colours is
+        #: beyond the tilt a map stops at unless it is made with another limit.
+        self._has_sky = False
         #: A scripted camera fly-through recorded by
         #: :meth:`~digitalearth.web.builders.threed.ThreeDMixin.tour`, or ``None``. A side channel
         #: of the figure (not the view) because a tour is a sequence, not one camera: the export embeds it so the
@@ -3901,7 +3955,9 @@ class WebMapBase:
 
         Returns:
             The ``zoom`` and the resolved ``style``, plus ``center`` only when one was given — MapLibre
-            frames an unset centre itself, and passing ``None`` would pin it to null island instead.
+            frames an unset centre itself, and passing ``None`` would pin it to null island instead. A map with a
+            sky, or that tilts further than MapLibre lets one by itself, says how far it may; a flat map does not,
+            because a viewer who tilts it that far loads many more tiles.
         """
         options: dict = {"zoom": self.zoom, "style": _resolve_style(self.style)}
         if self.center is not None:
@@ -3910,6 +3966,10 @@ class WebMapBase:
             options["pitch"] = float(self.pitch)
         if self.bearing is not None:
             options["bearing"] = float(self.bearing)
+        keyframes = (self._camera_tour or {}).get("keyframes", ())
+        tilts = [self.pitch or 0, *(frame.get("pitch", 0) for frame in keyframes)]
+        if self._has_sky or max(tilts) > _USUAL_MAX_PITCH:
+            options["max_pitch"] = MAX_PITCH
         return options
 
     def _animation_spec(self) -> dict | None:

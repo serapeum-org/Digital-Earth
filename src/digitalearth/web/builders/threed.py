@@ -96,6 +96,10 @@ def _normalise_tour_keyframe(index: int, keyframe: Any) -> dict[str, Any]:
     for key in ("zoom", "pitch", "bearing"):
         if keyframe.get(key) is not None:
             frame[key] = float(keyframe[key])
+    if "pitch" in frame:
+        from digitalearth.web.core.base import checked_pitch
+
+        checked_pitch(frame["pitch"], f"tour() keyframe {index}")
     if not frame:
         raise ValueError(
             f"tour() keyframe {index} sets no camera field — give at least one of "
@@ -968,12 +972,15 @@ class ThreeDMixin(_MixinBase):
         already tilted rather than snapping after load. Pass either alone to change just that one.
 
         Args:
-            pitch: Camera tilt in degrees, `0` (straight down) to `60` (MapLibre's default maximum); `None`
-                leaves the current tilt.
+            pitch: Camera tilt in degrees, from `0` (straight down) to `85`; `None` leaves the current tilt. The
+                horizon, and the sky above it, come into view beyond `60`.
             bearing: Camera rotation in degrees clockwise from north; `None` leaves the current rotation.
 
         Returns:
             This map (chainable).
+
+        Raises:
+            ValueError: when `pitch` is not from 0 to 85.
 
         Examples:
             - A tilt is recorded on the view and chains:
@@ -985,7 +992,9 @@ class ThreeDMixin(_MixinBase):
                 ```
         """
         if pitch is not None:
-            self.pitch = float(pitch)
+            from digitalearth.web.core.base import checked_pitch
+
+            self.pitch = checked_pitch(pitch, "WebMap.view()")
         if bearing is not None:
             self.bearing = float(bearing)
 
@@ -1046,7 +1055,7 @@ class ThreeDMixin(_MixinBase):
 
         Raises:
             ValueError: when `keyframes` is empty, a keyframe is not a mapping, a `center` is not a `[lon, lat]`
-                pair, or a keyframe sets no camera field.
+                pair, a `pitch` is not from 0 to 85, or a keyframe sets no camera field.
 
         Examples:
             - A tour records its keyframes and chains:
@@ -1182,6 +1191,9 @@ class ThreeDMixin(_MixinBase):
         it applies in the live widget and in a saved page alike. The scene has one sky, so a later call
         replaces it.
 
+        The sky, the horizon and the fog in front of it come into view when the map is tilted beyond 60 degrees, as
+        with `view(pitch=75)`. A map with a sky lets its viewer tilt it to 85.
+
         Args:
             sky_color: The upper-sky colour.
             sky_horizon_blend: How far the sky colour blends toward the horizon, in ``[0, 1]``.
@@ -1219,6 +1231,7 @@ class ThreeDMixin(_MixinBase):
         # sky defaults, so unset fields stay at their defaults rather than being re-sent. (A maplibre `Sky`
         # object would serialise all seven with its own defaults, which is not "only what was passed".)
         sky = {key: value for key, value in provided.items() if value is not None}
+        self._has_sky = True
 
         def apply(widget: Any) -> None:
             widget.set_sky(sky)
