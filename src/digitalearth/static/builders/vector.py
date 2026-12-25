@@ -2336,10 +2336,8 @@ def _cut_holes(
             collection.get_paths(), outlines, holes, strict=True
         )
     ]
-    collection.set_verts_and_codes(
-        [np.asarray(path.vertices) for path in paths],
-        [np.asarray(path.codes) for path in paths],
-    )
+    codes: list[Any] = [path.codes for path in paths]
+    collection.set_verts_and_codes([path.vertices for path in paths], codes)
 
 
 def _quadrants(xs: np.ndarray, ys: np.ndarray, idx: np.ndarray, box: tuple) -> list:
