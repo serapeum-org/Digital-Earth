@@ -24,6 +24,11 @@ on:
 # env carries all three rendering tiers - see the comment on it in pyproject.toml. The action caches
 # executed notebooks in .jupyter_cache, keyed on the notebooks plus src/**/*.py and pyproject.toml, so a
 # source change re-runs the whole set on the next deploy.
+env:
+  # A web map in a notebook is a live widget, and the published site has nothing to run a widget with. This makes the
+  # executed web notebooks hold each map as a page of its own instead.
+  DIGITALEARTH_WEB_INLINE: static
+
 jobs:
   # Gate every deploy on a warnings-as-errors build. The mkdocs-deploy action builds non-strict, so a
   # broken nav entry, a dangling anchor or a malformed docstring would publish silently - this fails the
@@ -158,14 +163,11 @@ jobs:
         notebooks-path: 'docs/examples'
         # Excluded from the execution, so these render from their committed outputs:
         #   - 18_global_decorations draws a basemap(), which pulls XYZ tiles from a live service.
-        #   - web/web_maps is a web-tier MapLibre notebook, absent from the nav; excluded so the
-        #     deploy does not execute a browser-dependent page that is not published anyway.
-        # Everything else executes. The one other notebook that reaches a tile service,
-        # 14_textured_globe_3d, falls back to committed data if the fetch fails, so a deploy is
-        # never blocked by a third-party host being down.
+        # Everything else executes. Two of those reach a server while they run: 14_textured_globe_3d
+        # falls back to committed data, and web/07_compare_and_web_sources shows a line of text in
+        # place of a map, so a deploy is never blocked by a third-party host being down.
         notebooks-exclude: |
           18_global_decorations.ipynb
-          web/web_maps.ipynb
 
   deploy-release:
     # Security: when triggered via `workflow_run`, require that the upstream
@@ -287,14 +289,11 @@ jobs:
         notebooks-path: 'docs/examples'
         # Excluded from the execution, so these render from their committed outputs:
         #   - 18_global_decorations draws a basemap(), which pulls XYZ tiles from a live service.
-        #   - web/web_maps is a web-tier MapLibre notebook, absent from the nav; excluded so the
-        #     deploy does not execute a browser-dependent page that is not published anyway.
-        # Everything else executes. The one other notebook that reaches a tile service,
-        # 14_textured_globe_3d, falls back to committed data if the fetch fails, so a deploy is
-        # never blocked by a third-party host being down.
+        # Everything else executes. Two of those reach a server while they run: 14_textured_globe_3d
+        # falls back to committed data, and web/07_compare_and_web_sources shows a line of text in
+        # place of a map, so a deploy is never blocked by a third-party host being down.
         notebooks-exclude: |
           18_global_decorations.ipynb
-          web/web_maps.ipynb
         release-tag: ${{ github.event.release.tag_name || steps.version.outputs.tag }}
         mike-alias: 'latest'
 

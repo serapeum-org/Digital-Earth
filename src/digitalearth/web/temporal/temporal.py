@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 from loguru import logger
 
+from digitalearth.base.areafills import palette_record
 from digitalearth.base.clim import (
     DEFAULT_CLIM_SCAN_CAP,
     sample_evenly,
@@ -488,6 +489,7 @@ class TemporalMixin(_MixinBase):
         # change; the slider exposes no per-paint `Ask`, so no `asked=` keys are recorded (there is no
         # caller "ask" to preserve here).
         color_encoding: Any = None
+        palette = palette_record(cmap) if is_polygon and column is not None else {}
         if is_polygon and column is not None:
             fill, color_encoding = self._color_expr(
                 self._require_column(drawn, column), column, scheme, k, cmap
@@ -525,7 +527,7 @@ class TemporalMixin(_MixinBase):
                 kind=kind,
                 source=gdf,
                 encodings={"color": color_encoding},
-                props={"viewer_filters": (window.record(),)},
+                props={"viewer_filters": (window.record(),), **palette},
             )
             return self
 
@@ -546,6 +548,7 @@ class TemporalMixin(_MixinBase):
                 visible=index == 0,
                 source=step_gdf,
                 encodings={"color": color_encoding},
+                props=palette,
             )
             layer_ids.append(self._last_layer_id)
 

@@ -32,6 +32,7 @@ from digitalearth.web.render.renderer import (  # noqa: E402
 _NOT_HYDRATED = frozenset(
     {
         "bivariate_choropleth",  # no other tier draws it
+        "choropleth",  # its paint needs the data, so `WebMap.draw_figure` fills it in
         "labels",
         "contours",
         "filled_contours",

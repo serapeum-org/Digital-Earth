@@ -63,6 +63,7 @@ from digitalearth.base.spec import (
 from digitalearth.base.spec._serial import thawed_value, travels_in_a_figure
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.base.spec.layer import layer_name
+from digitalearth.base.symbology import cmap_name
 from digitalearth.interactive.capabilities import CAPABILITIES
 
 # `DEFAULT_BIG_DATA_THRESHOLD` is imported above rather than declared here: the row/face count above which a
@@ -306,28 +307,6 @@ def _skips_off_limb(builder: Callable) -> Callable:
             return self._skip_off_limb(builder.__name__, error)
 
     return guarded
-
-
-def cmap_name(cmap: Any) -> str | None:
-    """Return the name a colormap object can be written down as, or `None` for one that cannot.
-
-    A colormap that matplotlib's registry knows — `colormaps["viridis"]`, or any name a figure read on
-    another machine can resolve — is written as its name, so a figure drawn elsewhere is coloured the same
-    way. One built on the spot (`ListedColormap([...])`) has no name anything else could resolve, and
-    writing its `"from_list"` would describe a colormap that does not exist; such a layer is described
-    with no colormap and drawn with the tier's default, while the object itself is held beside the layer.
-
-    Args:
-        cmap: The caller's `cmap` argument.
-
-    Returns:
-        The registered name, or `None`.
-    """
-    # matplotlib is the colour registry here, not a renderer: only the name lookup is used.
-    from matplotlib import colormaps
-
-    name = getattr(cmap, "name", None)
-    return name if isinstance(name, str) and name in colormaps else None
 
 
 #: Sentinel + capture slot for the Bokeh renderer's original theme (IN-18 / M1). The renderer theme is

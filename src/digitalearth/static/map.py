@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 from loguru import logger
 
+from digitalearth.base.areafills import measure_ramps
 from digitalearth.static.builders.animation import AnimationMixin
 from digitalearth.static.builders.base import GeoLayerBase
 from digitalearth.static.builders.decoration import (
@@ -188,6 +189,7 @@ class Map(
         Raises:
             KeyError: when a layer names a kind this tier does not draw, or a recipe it does not know —
                 `"the static tier does not draw 'terrain' layers; it draws [...]"`.
+            ValueError: when a choropleth does not say which column colours it, or its data has no such column.
             OffLimbError: when a layer's data cannot be placed and the map is ``strict``.
 
         Warns:
@@ -285,7 +287,7 @@ class Map(
         # figure omits from its own defaults. A same-tier figure already knows every recipe, so this is a no-op.
         from digitalearth.static.render.renderer import retarget_via
 
-        figure = retarget_via(figure)
+        figure = measure_ramps(retarget_via(figure))
         self._sources = dict(figure.sources)
         self._change(figure)
         # Frame furniture (scale bar, north arrow) is anchored to the panel, not drawn in map coordinates, so
@@ -362,6 +364,8 @@ class Map(
         Raises:
             KeyError: from :meth:`draw_figure`, when a layer names a kind this tier does not draw or a
                 recipe it does not know. The map has been constructed by then, so its figure is left open.
+            ValueError: from :meth:`draw_figure`, when a choropleth does not say which column colours it, or its data
+                has no such column.
             OffLimbError: from :meth:`draw_figure`, when a layer's data cannot be placed and `strict=True`
                 was passed through `**scene_kwargs`.
 

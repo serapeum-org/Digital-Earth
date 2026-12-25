@@ -44,12 +44,24 @@ def _new_scene(tier: str):
     return WebMap(crs=4326)
 
 
+def _areas():
+    """Return ten areas beside each other, with a number, a code and a name each."""
+    import geopandas as gpd
+    from pyramids.feature import FeatureCollection
+    from shapely.geometry import box
+
+    table = {"first": [7.0] * 10, "size": range(10), "kind": ["b", "a"] * 5}
+    shapes = [box(i, 50, i + 1, 51) for i in range(10)]
+    return FeatureCollection(gpd.GeoDataFrame(table, geometry=shapes, crs=4326))
+
+
 def _build(tier: str, kind: str, dataset, features):
     """Build a one-layer map of ``tier`` holding a layer of ``kind``.
 
     Args:
         tier: The source backend.
-        kind: ``"field"`` (a raster), ``"points"`` (a vector point layer), ``"labels"`` or ``"text"``.
+        kind: ``"field"`` (a raster), ``"points"`` (a vector point layer), ``"choropleth"``, ``"labels"`` or
+            ``"text"``.
         dataset: The raster fixture, for ``"field"``.
         features: A pyramids ``FeatureCollection`` of points, for ``"points"`` and ``"labels"``.
 
@@ -61,6 +73,8 @@ def _build(tier: str, kind: str, dataset, features):
         scene.field(dataset)
     elif kind == "labels":
         scene.labels(features, "fid")
+    elif kind == "choropleth":
+        scene.choropleth(_areas(), column="size")
     elif kind == "text":
         scene.text(5.0, 52.0, "Utrecht")
     else:
@@ -78,7 +92,7 @@ def _close(scene) -> None:
         pass
 
 
-@pytest.mark.parametrize("kind", ["field", "points", "labels", "text"])
+@pytest.mark.parametrize("kind", ["field", "points", "choropleth", "labels", "text"])
 @pytest.mark.parametrize("target", TIERS)
 @pytest.mark.parametrize("source", TIERS)
 def test_a_layer_described_by_one_2d_tier_draws_on_another(
@@ -118,3 +132,125 @@ def test_a_layer_described_by_one_2d_tier_draws_on_another(
             _close(replayed)
     finally:
         _close(origin)
+
+
+def _drawn_colours(tier: str, scene) -> list[str]:
+    """Return the colours a one-layer choropleth is drawn in, from the lowest class to the highest.
+
+    Args:
+        tier: The tier that drew it.
+        scene: The map.
+    """
+    from matplotlib.colors import to_hex
+
+    layer = scene.get_layer(scene.layer_ids[0])
+    if tier == "matplotlib":
+        artist = scene.artist(layer.id)
+        artist.update_scalarmappable()
+        return list(dict.fromkeys(to_hex(colour) for colour in artist.get_facecolor()))
+    if tier == "interactive":
+        cmap = scene._renderer.drawn[layer.id].style["cmap"]
+        return list(cmap.values()) if isinstance(cmap, dict) else list(cmap)
+    fill = layer.symbology.props["paint"]["fill-color"]
+    # The last colour of a `match` is for a value no category has.
+    fill = {"case": fill[2], "match": fill[:-1]}.get(fill[0], fill)
+    return [part for part in fill if isinstance(part, str) and part.startswith("#")]
+
+
+def _near(colour: str, other: str) -> bool:
+    """Whether two colours differ by a rounding of the colormap at most."""
+    parts = [[int(c[i : i + 2], 16) for i in (1, 3, 5)] for c in (colour, other)]
+    return all(abs(a - b) <= 3 for a, b in zip(*parts))
+
+
+#: Every direction between two different tiers.
+DIRECTIONS = [(a, b) for a in TIERS for b in TIERS if a != b]
+
+
+@pytest.mark.parametrize(("source", "target"), DIRECTIONS)
+class TestAChoroplethKeepsItsColours:
+    """The column, the classes and the colormap travel, and none of them is guessed (#886)."""
+
+    def _carried(self, source, target, **asked):
+        """Draw the areas on one tier and return that map and its copy on the other."""
+        origin = _new_scene(source).choropleth(_areas(), **asked)
+        return origin, to_backend(origin.figure_spec, backend=target)
+
+    def test_classes_and_colours(self, source, target):
+        """Three classes of `size`, in the colours of the colormap that was asked for."""
+        from digitalearth.base.symbology import sample_cmap
+
+        origin, copy = self._carried(
+            source, target, column="size", scheme="quantiles", k=3, cmap="YlGnBu"
+        )
+        made, drawn = (
+            m.get_layer(m.layer_ids[0]).symbology.encoding("color")
+            for m in (origin, copy)
+        )
+        assert drawn.field == "size"
+        assert drawn.scale.breaks == pytest.approx(made.scale.breaks)
+        colours = _drawn_colours(target, copy)
+        assert len(colours) == 3
+        assert all(map(_near, colours, sample_cmap("YlGnBu", 3)))
+
+    def test_a_colour_per_value(self, source, target):
+        """`"categorical"` gives each name the colour it had."""
+        origin, copy = self._carried(
+            source, target, column="kind", scheme="categorical", cmap="Set2"
+        )
+        assert sorted(_drawn_colours(target, copy)) == sorted(
+            _drawn_colours(source, origin)
+        )
+
+    def test_colours_chosen_for_each_value(self, source, target):
+        """Each name keeps the colour it was given, which no colormap has."""
+        from matplotlib.colors import ListedColormap
+
+        chosen = {"a": "#111111", "b": "#eeeeee"}
+        cmap = chosen if source == "matplotlib" else ListedColormap(chosen.values())
+        _, copy = self._carried(
+            source, target, column="kind", scheme="categorical", cmap=cmap
+        )
+        # The first area is a "b", so the static tier meets its colour first.
+        names = ["b", "a"] if target == "matplotlib" else ["a", "b"]
+        assert dict(zip(names, _drawn_colours(target, copy))) == chosen
+
+    def test_a_ramp(self, source, target):
+        """Without a scheme the column still drives the colour."""
+        _, copy = self._carried(
+            source, target, column="size", scheme=None, cmap="magma"
+        )
+        layer = copy.get_layer(copy.layer_ids[0])
+        assert layer.symbology.encoding("color").field == "size"
+        if target == "interactive":
+            style = copy._renderer.drawn[layer.id].style
+            assert (style["color"], style["cmap"]) == ("size", "magma")
+        else:
+            colours = _drawn_colours(target, copy)
+            assert (colours[0], colours[-1]) == ("#000004", "#fcfdbf")
+
+
+@pytest.mark.parametrize("target", ["matplotlib", "web"])
+@pytest.mark.parametrize("clim", [None, (0, 9)])
+def test_a_ramp_of_flat_colours_stays_flat(target, clim):
+    """The browser draws a list of three colours as three bands, and so do the others."""
+    colours = ["#ff0000", "#00ff00", "#0000ff"]
+    source = _new_scene("interactive").choropleth(
+        _areas(), "size", cmap=colours, clim=clim
+    )
+    copy = to_backend(source.figure_spec, backend=target)
+    scale = copy.get_layer(copy.layer_ids[0]).symbology.encoding("color").scale
+    assert scale.breaks == pytest.approx((0, 3, 6, 9))
+    drawn = _drawn_colours(target, copy)
+    assert len(drawn) == 3
+    assert all(map(_near, drawn, colours))
+
+
+@pytest.mark.parametrize("target", ["matplotlib", "interactive"])
+def test_a_ramp_that_was_blended_stays_blended(target):
+    """The web tier runs smoothly through a list of colours."""
+    colours = ["#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff"]
+    source = _new_scene("web").choropleth(_areas(), "size", scheme=None, cmap=colours)
+    drawn = _drawn_colours(target, to_backend(source.figure_spec, backend=target))
+    assert (drawn[0], drawn[-1]) == ("#ff0000", "#0000ff")
+    assert len(drawn) > len(colours)

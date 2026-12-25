@@ -40,14 +40,6 @@ def widget_module() -> str:
     """
     from digitalearth.web.output import htmldoc
 
-    libraries = {
-        "h3": {"script": htmldoc._H3_JS},
-        "deck": {"script": htmldoc._DECK_JS},
-        "deckJson": {"script": htmldoc._DECK_JSON_JS},
-        "draw": {"script": htmldoc._DRAW_JS, "style": htmldoc._DRAW_CSS},
-        "pmtiles": {"script": htmldoc._PMTILES_JS},
-        "cog": {"script": htmldoc._COG_JS},
-    }
     # maplibre-gl registers itself with whatever module loader the page has. Shadowing the three names it looks for
     # leaves it one choice, the global the runtime reads. A page that has it already keeps the one it has: two copies
     # would not recognise each other's objects.
@@ -60,7 +52,8 @@ def widget_module() -> str:
         [
             engine,
             *(htmldoc._asset(name) for name in htmldoc.RUNTIME_SCRIPTS),
-            f"const LIBRARIES = {json.dumps(libraries)};",
+            f"const LIBRARIES = {json.dumps(htmldoc.libraries())};",
+            htmldoc._asset("de_libraries.js"),
             htmldoc._asset("de_widget.js"),
         ]
     )

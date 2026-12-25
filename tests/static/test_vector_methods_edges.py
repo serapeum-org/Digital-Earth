@@ -411,15 +411,6 @@ class TestDefensiveBranches:
 class TestVectorHelpers:
     """Direct unit tests for the private helpers backing the new methods."""
 
-    def test_polygons_of(self):
-        """_polygons_of returns Polygon parts and ignores non-polygonal/None input."""
-        assert Map._polygons_of(None) == []
-        assert Map._polygons_of(Point(0, 0)) == []
-        poly = box(0, 0, 1, 1)
-        assert Map._polygons_of(poly) == [poly]
-        mp = MultiPolygon([box(0, 0, 1, 1), box(2, 2, 3, 3)])
-        assert len(Map._polygons_of(mp)) == 2
-
     def test_clip_geometry_none(self):
         """_clip_geometry passes ``None`` through unchanged."""
         assert Map(crs=32618)._clip_geometry(None) is None

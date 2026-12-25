@@ -22,6 +22,12 @@ pytest.importorskip("maplibre")
 
 from digitalearth.web import WebMap, swipe_html  # noqa: E402
 
+#: A page with an AMD loader, as a classic notebook and an exported one have: libraries register with it.
+AMD_LOADER = "<script>window.define = Object.assign(() => {}, { amd: { jQuery: true } });</script>"
+
+#: A style that fetches nothing.
+EMPTY = {"version": 8, "sources": {}, "layers": []}
+
 
 def _render_and_probe(uri: str, probe_js: str, settle_ms: int = 4000):
     """Load ``uri`` in headless Chromium, run ``probe_js``, return ``(page_errors, console_errors, probe)``.
@@ -645,9 +651,10 @@ class TestTheNotebookWidget:
         self, wells, tmp_path
     ):
         """A classic notebook and Voila have one, and it would keep each library from the script."""
-        loader = "<script>window.define = Object.assign(() => {}, { amd: { jQuery: true } });</script>"
         web_map = WebMap(center=(0, 0), zoom=6).deck_scatter(wells, name="gpu")
-        page_errors, _, probe = _show_in_notebook(web_map, tmp_path, self.PROBE, loader)
+        page_errors, _, probe = _show_in_notebook(
+            web_map, tmp_path, self.PROBE, AMD_LOADER
+        )
         assert page_errors == [], page_errors
         assert probe["deck"] == ["gpu"], probe
 
@@ -659,6 +666,62 @@ class TestTheNotebookWidget:
         _, _, probe = _show_in_notebook(web_map, tmp_path, self.PROBE)
         assert "noSuchCall" in probe["problem"], probe
         assert "after" in probe["layers"], probe
+
+
+class TestACellNotYetOnThePage:
+    """JupyterLab fills a cell before it puts it on the page, so a map must wait for its size (#926)."""
+
+    #: Put the cell on the page as soon as the widget has filled it, 700 pixels wide.
+    LATER = """
+        cell.style.width = "700px";
+        document.body.appendChild(cell);
+    """
+
+    @staticmethod
+    def _probe(tmp_path, then, probe_js):
+        """Fill a cell that is not on the page, run a script, and probe the page."""
+        page = _notebook_page(WebMap(center=(0, 0), zoom=3, style=EMPTY, height=350))
+        there = 'document.getElementById("cell")'
+        assert page.count(there) == 1
+        page = page.replace(
+            there, '(window.cell = document.createElement("div"))'
+        ).replace("</script></body>", f"{then}</script></body>")
+        path = tmp_path / "later.html"
+        path.write_text(page, encoding="utf-8")
+        return _render_and_probe(path.as_uri(), probe_js, settle_ms=0)
+
+    def test_the_map_is_as_large_as_its_cell(self, tmp_path):
+        """And it is drawn, so Python hears that it may send its calls."""
+        errors, _, seen = self._probe(
+            tmp_path,
+            self.LATER,
+            """async () => {
+              for (let i = 0; i < 100 && !window.model.get("_rendered"); i++) {
+                await new Promise((resolve) => setTimeout(resolve, 100));
+              }
+              const canvas = document.querySelector(".maplibregl-canvas");
+              return [window.model.get("_rendered"), canvas.clientWidth, canvas.clientHeight];
+            }""",
+        )
+        assert errors == [], errors
+        assert seen == [True, 700, 350]
+
+    def test_a_cell_closed_before_it_is_shown_makes_no_map(self, tmp_path):
+        """Running a cell again closes the first widget, which may never have been on the page."""
+        errors, _, seen = self._probe(
+            tmp_path,
+            f"window.close_widget();{self.LATER}window.shown = true;"
+            # `_render_and_probe` waits for a canvas, and here there must be none of a map.
+            "document.body.appendChild(document.createElement('canvas'));",
+            """async () => {
+              for (let i = 0; i < 100 && !window.shown; i++) await new Promise((r) => setTimeout(r, 100));
+              await new Promise((resolve) => setTimeout(resolve, 500));
+              const made = document.querySelectorAll(".maplibregl-canvas, .de-live-problem");
+              return [made.length, (window.DE.live || []).length];
+            }""",
+        )
+        assert errors == [], errors
+        assert seen == [0, 0]
 
 
 class TestWhatFollowsTheCursor:
@@ -851,6 +914,67 @@ class TestARasterFileReadByThePage:
         assert seen["pixel"] == [0, 0, 255, 255]
 
 
+class TestADarkPage:
+    """The boxes on a map are light, so a page with white text must not hand its color down to them."""
+
+    DARK = "<style>html { color-scheme: dark } body { background: #111; color: #fff }</style>"
+
+    #: The color of the text in each kind of box, once all of them are there.
+    COLORS = """async () => {
+        const boxes = [".de-filter-name", ".de-ls-row", ".de-cursor-position", ".de-linked-title", ".de-bar-label",
+            ".de-table td", ".maplibregl-popup-content"];
+        const missing = () => boxes.filter((box) => !document.querySelector(box));
+        for (let tries = 0; tries < 150 && missing().length; tries++) {
+            const map = window.DE && [...(DE.live || []), ...Object.values(DE.maps || {})].at(-1);
+            const canvas = map && map.loaded() && map.getCanvasContainer();
+            const at = canvas && map.getCanvas().getBoundingClientRect();
+            for (const type of canvas ? ["mousemove", "mousedown", "mouseup", "click"] : []) {
+                canvas.dispatchEvent(new MouseEvent(type, { bubbles: true,
+                    clientX: at.left + at.width / 2, clientY: at.top + at.height / 2 }));
+            }
+            await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        return Object.fromEntries(boxes.map((box) => {
+            const found = document.querySelector(box);
+            return [box, found && getComputedStyle(found).color];
+        }));
+    }"""
+
+    @pytest.mark.parametrize("place", ["notebook", "saved page"])
+    def test_every_box_keeps_dark_text(self, place, tmp_path):
+        """White text on a white box cannot be read (#925)."""
+        import geopandas as gpd
+        from shapely.geometry import Point
+
+        gauges = gpd.GeoDataFrame(
+            {"name": ["A", "B"], "height": [1.0, 3.0]},
+            geometry=[Point(0, 0), Point(2, 0)],
+            crs=4326,
+        )
+        m = (
+            WebMap(center=(0, 0), zoom=5, style=EMPTY)
+            .points(gauges, name="gauges", size=20)
+            .popup(["name"])
+            .filter_control("gauges", "height")
+            .layer_control()
+            .cursor_position()
+            .linked_chart("gauges", "height")
+            .attribute_table("gauges", ["name", "height"])
+        )
+        if place == "notebook":
+            errors, _, colors = _show_in_notebook(m, tmp_path, self.COLORS, self.DARK)
+        else:
+            page = m.save(tmp_path / "m.html")
+            text = page.read_text(encoding="utf-8")
+            page.write_text(
+                text.replace("</head>", f"{self.DARK}</head>", 1), encoding="utf-8"
+            )
+            errors, _, colors = _render_and_probe(page.as_uri(), self.COLORS, 0)
+        assert errors == [], errors
+        # A chart's labels are in buttons, which the browser gives a black of its own.
+        assert set(colors.values()) <= {"rgb(34, 34, 34)", "rgb(0, 0, 0)"}, colors
+
+
 class TestTheViewersControls:
     """What a viewer can do on a saved page, with no Python behind it."""
 
@@ -1022,6 +1146,36 @@ class TestSeveralMaps:
         assert page_errors == []
         assert seen == [[[5, 52, 4]] * 3, [[20, 10, 6]] * 3, 2]
 
+    @pytest.mark.parametrize("steep", [0, 1], ids=["first", "second"])
+    @pytest.mark.parametrize("together", ["panels", "swipe"])
+    def test_maps_that_move_together_tilt_as_far(self, tmp_path, together, steep):
+        """One that may tilt to 85 degrees takes the others along, though they stop at 60 by themselves."""
+        from digitalearth import web
+
+        tilts = [{}, {}]
+        tilts[steep] = {"pitch": 75}
+        maps = [
+            WebMap(center=(5, 52), zoom=4, style=EMPTY, **tilt).graticule(name="here")
+            for tilt in tilts
+        ]
+        page = getattr(web, together)(*maps).save(tmp_path / "pair.html")
+        page_errors, _, seen = _render_and_probe(
+            page.as_uri(),
+            f"""async () => {{ {self.READY}
+              const maps = () => Object.values(DE.maps);
+              await until(() => maps().length === 2 && maps().every((map) => map._deReady));
+              const tilts = () => maps().map((map) => map.getPitch());
+              const seen = [tilts(), maps().map((map) => map.getMaxPitch())];
+              maps()[{steep}].jumpTo({{ pitch: 80 }});
+              seen.push(tilts());
+              return seen;
+            }}""",
+            settle_ms=200,
+        )
+        assert page_errors == []
+        opened = 75 if steep == 0 else 0
+        assert seen == [[opened, opened], [85, 85], [80, 80]]
+
     def test_an_exported_notebook_draws_them(self, tmp_path):
         """The page of a cell without widgets, with a basemap whose style is fetched, from a server as a reader does."""
         import geopandas as gpd
@@ -1056,6 +1210,61 @@ class TestSeveralMaps:
         running.shutdown()
         assert page_errors == []
         assert seen == [True, True]
+
+    @pytest.mark.parametrize("loader", ["", AMD_LOADER], ids=["plain", "amd"])
+    def test_every_map_of_an_exported_notebook_draws_its_gpu_layer(
+        self, tmp_path, loader
+    ):
+        """A second copy of deck.gl on the page would break the layers the first one drew."""
+        import geopandas as gpd
+        import pandas as pd
+        from shapely.geometry import Point
+
+        here = gpd.GeoDataFrame(
+            geometry=[Point(8, 50), Point(8.01, 50), Point(8.02, 50.01)], crs=4326
+        )
+        cells = [
+            WebMap(center=(8.01, 50), zoom=11, style=EMPTY, inline="static", height=200)
+            .hexbin(here, radius=500, name=f"bins-{index}")
+            ._repr_mimebundle_()["text/html"]
+            for index in range(2)
+        ]
+        # deck.gl looks for the H3 library once, while it loads, which the first map has it do.
+        cells.append(
+            WebMap(
+                center=(8.69, 49.41), zoom=9, style=EMPTY, inline="static", height=200
+            )
+            .cells(pd.DataFrame({"h3": ["851faa9bfffffff"]}), color="#ff0000")
+            ._repr_mimebundle_()["text/html"]
+        )
+        page = tmp_path / "nb.html"
+        page.write_text(
+            f"<html><head>{loader}</head><body>{''.join(cells)}</body></html>",
+            encoding="utf-8",
+        )
+        page_errors, _, seen = _render_and_probe(
+            page.as_uri(),
+            f"""async () => {{ {self.READY}
+              const maps = () => Object.values(DE.maps || {{}});
+              const drawn = (map) => map._deOverlay?._deck.props.layers.every((layer) => layer.isLoaded);
+              await until(() => maps().length === 3 && maps().every(drawn));
+              const colored = (map) => {{
+                map.triggerRepaint();
+                return new Promise((done) => map.once("render", () => {{
+                  const gl = map.getCanvas().getContext("webgl2") || map.getCanvas().getContext("webgl");
+                  const pixels = new Uint8Array(4 * gl.drawingBufferWidth * gl.drawingBufferHeight);
+                  gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+                  done(pixels.some((value, index) => index % 4 === 0 && value > 0));
+                }}));
+              }};
+              const colors = [];
+              for (const map of maps()) colors.push(await colored(map));
+              return {{ colors, copies: document.querySelectorAll('script[src*="/deck.gl@"]').length }};
+            }}""",
+            settle_ms=0,
+        )
+        assert page_errors == []
+        assert seen == {"colors": [True, True, True], "copies": 1}
 
     def test_a_swipe_in_a_notebook(self, tmp_path):
         """Each map is a widget, and both lie in one cell. Each half of it belongs to one map."""
@@ -1111,7 +1320,7 @@ class TestThematicExpressions:
         from digitalearth.web import DetailField, LabelPlacement
 
         cells = gpd.GeoDataFrame(
-            {"a": [1.0, 2.0, 3.0], "b": [3.0, None, 9.0], "n": [1200, 5, 70]},
+            {"a": [1.0, 2.0, 3.0], "b": [3.0, None, 9.0], "n": [1200.4, 5.6, 70.25]},
             geometry=[box(i, 0, i + 1, 1) for i in (-2, 0, 2)],
             crs=4326,
         )
@@ -1132,7 +1341,9 @@ class TestThematicExpressions:
                 const { r, g, b } = layer.paint["fill-color"];
                 colors[properties.a] = [r, g, b].map((part) => Math.round(part * 255));
               }
-              return { colors, names: !!map.getLayer("names") };
+              const labels = map.queryRenderedFeatures({ layers: ["names"] });
+              const written = labels.map((each) => String(each.layer.layout["text-field"]));
+              return { colors, names: !!map.getLayer("names"), written: [...new Set(written)].sort() };
             }""",
             settle_ms=1500,
         )
@@ -1141,6 +1352,8 @@ class TestThematicExpressions:
         assert seen["names"] is True, (
             "a layer with an expression it cannot read is left out"
         )
+        assert set(seen["written"]) <= {"1,200 people", "6 people", "70 people"}
+        assert seen["written"], "the labels are on the map"
         assert seen["colors"] == {
             "1": [255, 0, 0],
             "2": [204, 204, 204],
@@ -1298,6 +1511,30 @@ class TestDrawnByOurOwnScripts:
             "left": 2,
             "now": ["2", "0"],
         }
+
+    def test_a_picture_is_saved_while_a_loop_runs(self, tmp_path):
+        """A cell of a notebook runs in an event loop, and saves a map as a script does (#887)."""
+        import asyncio
+
+        import geopandas as gpd
+        from PIL import Image
+        from playwright.async_api import Error
+        from shapely.geometry import box
+
+        areas = gpd.GeoDataFrame(geometry=[box(-20, -20, 20, 20)], crs=4326)
+        m = self._blank().polygons(areas, color="#00aa00", opacity=1)
+
+        async def cell():
+            """Save as a cell does."""
+            return m.save(tmp_path / "map.png")
+
+        try:
+            path = asyncio.run(cell())
+        except Error as error:  # the browser is not installed
+            pytest.skip(f"Chromium not available for Playwright: {error}")
+        picture = Image.open(path).convert("RGB")
+        assert picture.size == (1024, 768)
+        assert picture.getpixel((512, 384)) == (0, 170, 0)
 
     def test_a_printed_map_has_its_layers(self, tmp_path):
         """The page is drawn by a browser, and the map is in the middle of it."""

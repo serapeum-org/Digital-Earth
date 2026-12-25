@@ -29,8 +29,10 @@ from loguru import logger
 # tier and the web tier, so neither spells "CartoLight" for itself.
 from digitalearth.base.basemaps import (
     DEFAULT_BASEMAP_PROVIDER,
+    carto_source,
     get_keyed_basemap,
     is_keyed_basemap,
+    warn_of_a_missing_carto_key,
 )
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
 from digitalearth.base.spec._serial import crs_to_json
@@ -678,9 +680,8 @@ class DecorationMixin(_MixinBase):
         lives.
 
         Args:
-            provider: A ``geoviews.tile_sources`` provider name (``"CartoLight"``/``"OSM"``/
-                ``"EsriImagery"``/…), defaulting to the shared
-                :data:`~digitalearth.base.basemaps.DEFAULT_BASEMAP_PROVIDER` every tier reads; a **keyed**
+            provider: A ``geoviews.tile_sources`` provider name (``"OSM"``/``"EsriImagery"``/…), defaulting to the
+                shared :data:`~digitalearth.base.basemaps.DEFAULT_BASEMAP_PROVIDER` every tier reads; a **keyed**
                 preset name such as ``"Planet.NICFI"`` (see :mod:`digitalearth.base.basemaps`), whose
                 credential is read from the environment; or an ``xyzservices.TileProvider``. A raw XYZ/WMTS
                 URL template is **not** a provider — pass it to :meth:`tiles` instead (#268). A name GeoViews
@@ -689,7 +690,8 @@ class DecorationMixin(_MixinBase):
             level: ``"underlay"`` (default) keeps tiles behind the data layers; ``"overlay"`` puts
                 them on top (rare — e.g. a labels overlay).
             api_key: Credential for a keyed provider. For a keyed **preset** (``"Planet.NICFI"``) it is the
-                service's API key and ``None`` reads the preset's environment variable; for a provider in
+                service's API key and ``None`` reads the preset's environment variable, as it does for CARTO's rasters
+                (``"CartoLight"``, `CARTO_API_KEY`), which are a watermark without one; for a provider in
                 GeoViews' own catalog that needs one (Stadia) it is only checked for presence, while one
                 resolved from the `xyzservices` catalog has it substituted into the URL template, under
                 whichever field that provider declares.
@@ -708,12 +710,12 @@ class DecorationMixin(_MixinBase):
             because the basemap band puts it there, whenever in the chain it was added.
 
         Examples:
-            - Put a light Carto basemap beneath a raster:
+            - Put a street map beneath a raster:
                 ```python
                 >>> from pyramids.dataset import Dataset                        # doctest: +SKIP
                 >>> from digitalearth.interactive import InteractiveMap         # doctest: +SKIP
                 >>> dem = Dataset.read_file("examples/data/acc4000.tif")        # doctest: +SKIP
-                >>> m = InteractiveMap().field(dem).basemap("CartoLight")       # doctest: +SKIP
+                >>> m = InteractiveMap().field(dem).basemap("OSM")              # doctest: +SKIP
                 >>> type(m.layers[0]).__name__                                  # doctest: +SKIP
                 'WMTS'
 
@@ -997,6 +999,9 @@ class DecorationMixin(_MixinBase):
         # An explicit basemap()/tiles() call supersedes any provider passed to the constructor, so render()'s
         # one-shot hook does not also prepend a second basemap (L2).
         self._tiles_provider = None
+        warn_of_a_missing_carto_key(
+            provider, api_key, call=f"InteractiveMap.{caller}()"
+        )
         described = _provider_description(provider)
         if isinstance(provider, str) and described != provider:
             logger.warning(
@@ -1053,10 +1058,12 @@ class DecorationMixin(_MixinBase):
             ImportError: when a keyed provider needs an ``api_key`` that was not supplied.
         """
         gv, _ = _require_holoviz()
+        keyed = None if preset else carto_source(provider, api_key)
         if is_keyed_basemap(provider):
-            # A keyed preset resolves to a URL with the credential already substituted; GeoViews wants the
-            # tile placeholders upper-cased.
             keyed = get_keyed_basemap(str(provider), **preset)
+        if keyed is not None:
+            # A keyed source resolves to a URL with the credential already substituted; GeoViews wants the
+            # tile placeholders upper-cased.
             # NICFI is non-commercial-only, so the attribution is a licence obligation the other two
             # tiers already carry. Bokeh's slot for it is the tile source's own `attribution`, which is
             # what its attribution control renders; reaching it needs a plot hook.

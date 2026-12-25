@@ -210,6 +210,15 @@ nav:
       - 'Cartographic furniture & styling': examples/threed/19_cartographic_furniture.ipynb
       - 'Layers on a terrain and a globe': examples/threed/22_layers_on_terrain_and_globe.ipynb
       - 'City models — CityGML/CityJSON (buildings)': examples/threed/20_city_models.ipynb
+    - Web maps (MapLibre + deck.gl):
+      - The basics: examples/web/web_maps.ipynb
+      - 'Styles, labels & layers': examples/web/01_styles_labels_and_layers.ipynb
+      - Explore the data on the map: examples/web/02_explore_on_the_map.ipynb
+      - 'Thematic maps, style files & print': examples/web/03_thematic_maps_and_print.ipynb
+      - 'Large point sets, cells & arcs': examples/web/04_bins_cells_and_arcs.ipynb
+      - 'Tilted scenes, light & camera tours': examples/web/05_tilted_scenes_and_light.ipynb
+      - 'Movement & time': examples/web/06_movement_and_time.ipynb
+      - 'Compare maps & use data from the web': examples/web/07_compare_and_web_sources.ipynb
     # The gallery's labels are the *method* vocabulary; its filenames are the *render* vocabulary — the
     # `kind=`/`via` token each notebook demonstrates (`imshow`, `contour`, `contourf`, `scatter`, `shapes`,
     # and `pcolormesh`, `quiver`, `tricontourf`, … beside them). Those tokens are all live, so the five that

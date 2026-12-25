@@ -64,3 +64,50 @@ class TestTheViewSetter:
         """A saved page opens tilted — the stored pitch reaches the MapOptions the page serialises."""
         html = WebMap().view(pitch=55).to_html()
         assert "setPitch" in html or "55" in html
+
+
+class TestHowFarAMapTilts:
+    """MapLibre stops at 60 degrees unless the map is made with another limit, and the horizon lies beyond that."""
+
+    def test_a_map_that_asks_for_no_more_keeps_the_limit(self):
+        """A viewer who tilts a flat map further loads many more tiles."""
+        assert "max_pitch" not in WebMap(pitch=60)._map_options()
+
+    @pytest.mark.parametrize(
+        "steep",
+        [
+            lambda: WebMap(pitch=75),
+            lambda: WebMap().view(pitch=60.5),
+            lambda: WebMap().tour([{"zoom": 3}, {"zoom": 9, "pitch": 80}]),
+            lambda: WebMap().sky(sky_color="#4a90d9"),
+        ],
+        ids=["constructor", "view", "tour", "sky"],
+    )
+    def test_a_map_that_needs_more_can_be_tilted_to_85(self, steep):
+        """The limit reaches the page, where the camera and the viewer obey it."""
+        web_map = steep()
+        assert web_map._map_options()["max_pitch"] == 85
+        assert web_map.render().to_dict()["mapOptions"]["maxPitch"] == 85
+
+    @pytest.mark.parametrize("pitch", [90, 85.5, -1, float("nan")])
+    def test_a_tilt_no_map_has_is_refused(self, pitch):
+        """It would be cut to the limit without a word."""
+        with pytest.raises(ValueError, match=r"WebMap\(\): .*85"):
+            WebMap(pitch=pitch)
+
+    @pytest.mark.parametrize(
+        ("call", "given", "says"),
+        [
+            ("view", {"pitch": 90}, r"WebMap\.view\(\): .*85"),
+            (
+                "tour",
+                {"keyframes": [{"zoom": 3}, {"pitch": 90}]},
+                r"tour\(\) keyframe 1: .*85",
+            ),
+        ],
+    )
+    def test_the_view_and_the_tour_refuse_it_too(self, call, given, says):
+        """Each names its own call."""
+        ask = getattr(WebMap(), call)
+        with pytest.raises(ValueError, match=says):
+            ask(**given)

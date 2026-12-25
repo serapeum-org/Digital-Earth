@@ -24,7 +24,6 @@ import copy
 import math
 import os
 import pathlib
-import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -110,53 +109,6 @@ _INSTALL_HINT = (
     "Install it with `pip install 'digitalearth[web]'` "
     "(or, in this repo, `pixi install -e web`)."
 )
-
-#: pymaplibregl's hardcoded inline-map container id, rewritten to a per-map unique id for direct cell injection
-#: so several maps on one exported page do not collide on it (#642).
-_PYMAPLIBREGL_CONTAINER_ID = "pymaplibregl"
-
-
-def _with_unique_container(document: str, container_id: str) -> str:
-    """Rewrite a pymaplibregl page's hardcoded container id to ``container_id`` so inline maps don't collide (#642).
-
-    pymaplibregl emits ``<div id="pymaplibregl">`` and an init that reads the container from ``mapOptions`` (its
-    default is that same hardcoded id). When the page is injected directly into a notebook cell — rather than
-    isolated in an iframe — several maps on one page would all resolve to the first ``pymaplibregl`` div. This
-    renames the container ``<div>`` and sets ``mapOptions.container`` to ``container_id`` so each map targets its
-    own element. If the expected ``<div id="pymaplibregl">`` is absent (a pymaplibregl template change), the
-    document is returned unchanged rather than silently mis-patched.
-
-    Args:
-        document: The standalone MapLibre page from ``to_html``.
-        container_id: The unique id to give this map's container (e.g. ``"digitalearth-map-<uid>"``).
-
-    Returns:
-        The document with its container id and ``mapOptions.container`` set to ``container_id``, or unchanged
-        when the expected container ``<div>`` is not found.
-
-    Examples:
-        >>> doc = '<div id="pymaplibregl" style="height:500px;"></div><script>const data = {"mapOptions": {}};</script>'
-        >>> out = _with_unique_container(doc, "digitalearth-map-abc")
-        >>> 'id="digitalearth-map-abc"' in out and 'id="pymaplibregl"' not in out
-        True
-        >>> '"container": "digitalearth-map-abc"' in out
-        True
-    """
-    div_marker = f'<div id="{_PYMAPLIBREGL_CONTAINER_ID}"'
-    if div_marker not in document:
-        return document
-    document = document.replace(div_marker, f'<div id="{container_id}"', 1)
-
-    def _inject(match: "re.Match[str]") -> str:
-        # group(2) is the object's closing brace only when mapOptions is empty (``{}``); then no trailing comma,
-        # otherwise ``container`` leads the existing keys.
-        closing = match.group(2)
-        if closing:
-            return f'"mapOptions": {{"container": "{container_id}"{closing}'
-        return f'"mapOptions": {{"container": "{container_id}", '
-
-    return re.sub(r'"mapOptions"\s*:\s*\{(\s*)(\})?', _inject, document, count=1)
-
 
 #: Short style aliases → CartoCDN basemap slugs. A bare name resolves to the CartoCDN style URL; a full URL
 #: (or a MapLibre style ``dict``) is passed through untouched. CartoCDN basemaps need no API token.
@@ -287,6 +239,52 @@ def _portable_text_paint(kind: str, paint: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+#: How far MapLibre tilts a map that names no limit of its own, in degrees.
+_USUAL_MAX_PITCH = 60
+
+#: How far it can be tilted at all.
+MAX_PITCH = 85
+
+
+def checked_pitch(pitch: Any, call: str) -> float:
+    """Return a camera's tilt as a number of degrees, refusing one no map can have.
+
+    Args:
+        pitch: The tilt, from 0 (straight down) to :data:`MAX_PITCH`.
+        call: What was called, for the message.
+
+    Returns:
+        The tilt.
+
+    Raises:
+        ValueError: when it is not a number from 0 to :data:`MAX_PITCH`. The map would be drawn at its limit instead,
+            without a word.
+
+    Examples:
+        - A tilt that shows the horizon:
+            ```python
+            >>> from digitalearth.web.core.base import checked_pitch
+            >>> checked_pitch(75, "WebMap()")
+            75.0
+
+            ```
+        - No map is seen from the side:
+            ```python
+            >>> from digitalearth.web.core.base import checked_pitch
+            >>> checked_pitch(90, "WebMap()")
+            Traceback (most recent call last):
+                ...
+            ValueError: WebMap(): pitch goes from 0 (straight down) to 85 degrees; got 90
+
+            ```
+    """
+    if not 0 <= float(pitch) <= MAX_PITCH:
+        raise ValueError(
+            f"{call}: pitch goes from 0 (straight down) to {MAX_PITCH} degrees; got {pitch}"
+        )
+    return float(pitch)
+
+
 def _is_missing(value: Any) -> bool:
     """Whether ``value`` is a null marker, tolerating values ``pandas.isna`` refuses to judge.
 
@@ -331,14 +329,14 @@ def _is_date_like(value: Any) -> bool:
 
 
 def _iso(value: Any) -> Any:
-    """ISO-encode one date-like value; anything else is returned untouched.
+    """Return one value as JSON can write it: dates as ISO text and arrays as lists.
 
     Args:
         value: One cell of a GeoDataFrame column.
 
     Returns:
-        ``None`` for a missing value, ISO-8601 text for a date-like one, and ``value`` itself for
-        anything else — which is what lets a mixed column keep its non-date entries.
+        `None` for a missing value, ISO-8601 text for a date-like one, a list of such values for an array, and
+        `value` itself for anything else — which is what lets a mixed column keep its other entries.
     """
     import datetime as dt
 
@@ -347,6 +345,12 @@ def _iso(value: Any) -> Any:
 
     if _is_missing(value):
         return None
+    if isinstance(value, np.ndarray):
+        # `tolist` gives plain numbers, but turns a time in nanoseconds into a bare count of them.
+        return [
+            _iso(each)
+            for each in (value if value.dtype.kind in "mM" else value.tolist())
+        ]
     if isinstance(value, (dt.timedelta, np.timedelta64)):
         # Neither a plain datetime.timedelta nor a numpy scalar has isoformat(); pandas' wrapper has.
         return pd.Timedelta(value).isoformat()
@@ -360,7 +364,7 @@ def _iso(value: Any) -> Any:
 
 
 def _iso_series(series: Any) -> Any:
-    """ISO-encode a date-like series as ``object`` dtype, with missing values as real ``None``.
+    """Encode a series with dates or arrays as ``object`` dtype, with missing values as real ``None``.
 
     Built element-wise into an explicit ``object`` Series rather than via ``.map`` / ``.where``: pandas 3
     infers a ``str`` dtype for those, whose missing marker is a float ``nan``, and ``json.dumps`` writes
@@ -380,7 +384,7 @@ def _iso_series(series: Any) -> Any:
 
 
 def _date_encoded(series: Any) -> Any:
-    """Return the ISO-encoded form of ``series``, or ``None`` when it needs no change.
+    """Return ``series`` with its dates and arrays as JSON can write them, or ``None`` when it needs no change.
 
     Args:
         series: One column of the frame about to be serialised.
@@ -388,6 +392,7 @@ def _date_encoded(series: Any) -> Any:
     Returns:
         The encoded Series, or ``None`` to leave the column exactly as it is.
     """
+    import numpy as np
     import pandas as pd
     from pandas.api.types import is_datetime64_any_dtype, is_timedelta64_dtype
 
@@ -402,7 +407,9 @@ def _date_encoded(series: Any) -> Any:
         or isinstance(dtype, pd.PeriodDtype)
     ):
         return _iso_series(series)
-    if series.dtype == object and any(_is_date_like(value) for value in series):
+    if series.dtype == object and any(
+        isinstance(value, np.ndarray) or _is_date_like(value) for value in series
+    ):
         # Scans for *any* date-like value rather than sampling the first non-null one: a column of
         # ["n/a", date(...)] is just as unserialisable as one in the other order, and sampling made the
         # outcome depend on row order. The scan stops at the first hit.
@@ -794,9 +801,13 @@ class WebMapBase:
             ``"widget"``/``"static"``/``"auto"`` set for this map alone, or ``None`` (the default) to follow
             the ``web.inline`` package option. ``quickmap(backend="web", inline=…)`` forwards its keyword here,
             so a seam-only caller can force the widget-free static render without importing digitalearth.
+        pitch: How far the map opens tilted, from `0` (straight down) to `85` degrees. The horizon comes into view
+            beyond `60`.
+        bearing: How far it opens turned, in degrees clockwise from north.
 
     Raises:
-        ValueError: when ``crs`` is not EPSG:4326 (see :meth:`_validate_display_crs`).
+        ValueError: when ``crs`` is not EPSG:4326 (see :meth:`_validate_display_crs`), or ``pitch`` is not from 0 to
+            85.
 
     Attributes:
         layers: What the map draws, in **draw order** — a **derived view**, not the map's state. Draw
@@ -868,7 +879,8 @@ class WebMapBase:
 
         Raises:
             ValueError: when ``crs`` is not EPSG:4326 — see :meth:`_validate_display_crs` for
-                why a display CRS MapLibre would read as degrees is refused, not mis-placed.
+                why a display CRS MapLibre would read as degrees is refused, not mis-placed. Also when ``pitch`` is
+                not from 0 to 85.
         """
         self.center = center
         #: Whether the caller named a view of their own. Tracked from the sentinel rather than the value,
@@ -879,8 +891,11 @@ class WebMapBase:
         #: Initial camera tilt (degrees from straight down) and rotation (degrees from north). ``None`` leaves
         #: MapLibre's default (0 / 0, straight down and north-up). What makes a 3-D scene read as 3-D in a saved
         #: page: carried into ``MapOptions`` so the live widget and ``to_html`` both open tilted.
-        self.pitch = pitch
+        self.pitch = pitch if pitch is None else checked_pitch(pitch, "WebMap()")
         self.bearing = bearing
+        #: Whether :meth:`~digitalearth.web.builders.threed.ThreeDMixin.sky` was called: the horizon it colours is
+        #: beyond the tilt a map stops at unless it is made with another limit.
+        self._has_sky = False
         #: A scripted camera fly-through recorded by
         #: :meth:`~digitalearth.web.builders.threed.ThreeDMixin.tour`, or ``None``. A side channel
         #: of the figure (not the view) because a tour is a sequence, not one camera: the export embeds it so the
@@ -1622,6 +1637,8 @@ class WebMapBase:
 
         Raises:
             KeyError: when a layer names a kind this tier does not draw.
+            ValueError: when another tier described a choropleth without the column that colours it, or its data has
+                no such column.
             OffLimbError: when the map is ``strict`` and a layer cannot be placed.
         """
         # Fill the resolved style this tier's drawers require but a figure another tier described does not
@@ -1630,7 +1647,7 @@ class WebMapBase:
         # this is a no-op for it.
         from digitalearth.web.render.renderer import hydrate_foreign_props
 
-        figure = hydrate_foreign_props(figure)
+        figure = self._fill_foreign_areas(hydrate_foreign_props(figure))
         panel = figure.panels[0]
         self._sources = dict(figure.sources)
         self._title = panel.title
@@ -3890,7 +3907,9 @@ class WebMapBase:
 
         Returns:
             The ``zoom`` and the resolved ``style``, plus ``center`` only when one was given — MapLibre
-            frames an unset centre itself, and passing ``None`` would pin it to null island instead.
+            frames an unset centre itself, and passing ``None`` would pin it to null island instead. A map with a
+            sky, or that tilts further than MapLibre lets one by itself, says how far it may; a flat map does not,
+            because a viewer who tilts it that far loads many more tiles.
         """
         options: dict = {"zoom": self.zoom, "style": _resolve_style(self.style)}
         if self.center is not None:
@@ -3899,6 +3918,10 @@ class WebMapBase:
             options["pitch"] = float(self.pitch)
         if self.bearing is not None:
             options["bearing"] = float(self.bearing)
+        keyframes = (self._camera_tour or {}).get("keyframes", ())
+        tilts = [self.pitch or 0, *(frame.get("pitch", 0) for frame in keyframes)]
+        if self._has_sky or max(tilts) > _USUAL_MAX_PITCH:
+            options["max_pitch"] = MAX_PITCH
         return options
 
     def _animation_spec(self) -> dict | None:
@@ -4304,7 +4327,11 @@ class WebMapBase:
         return _layer_id_of(entry)
 
     def _build_map_widget(
-        self, *, with_controls: bool = True, base_dir: str | None = None
+        self,
+        *,
+        with_controls: bool = True,
+        base_dir: str | None = None,
+        live: bool = True,
     ) -> Any:
         """Build the bare MapLibre ``MapWidget`` with every registered layer applied (no temporal wrap).
 
@@ -4319,18 +4346,25 @@ class WebMapBase:
                 wrote its pyramid. A tiled layer then addresses its tiles relative to this directory (#628);
                 ``None`` (an inline cell, or a page saved into the tiles' own directory) keeps the recorded
                 reference. Held on ``self`` only for the duration of the build, for the tiled-raster drawer.
+            live: Whether to build a widget. `False` builds py-maplibregl's plain map, which records the same calls,
+                for a page to be written from. A widget tells the notebook of itself the moment it is made, and an
+                exported notebook keeps what it told, unseen and about 2 MB at a time.
 
         Returns:
-            The configured ``maplibre.ipywidget.MapWidget``.
+            The configured ``maplibre.ipywidget.MapWidget``, or a ``maplibre.Map`` when it is not `live`.
 
         Raises:
             ImportError: when the ``web`` extra is not installed.
         """
         map_options_cls, map_widget_cls = _require_maplibre()
-        kwargs: dict = {"map_options": map_options_cls(**self._map_options())}
-        if self.height is not None:
-            kwargs["height"] = int(self.height)
-        widget = map_widget_cls(**kwargs)
+        options = map_options_cls(**self._map_options())
+        if live:
+            sized = {} if self.height is None else {"height": int(self.height)}
+            widget = map_widget_cls(map_options=options, **sized)
+        else:
+            from maplibre import Map as PlainMap
+
+            widget = PlainMap(options)
         #: Read by the tiled-raster drawer to re-express its tile reference for a page saved elsewhere (#628);
         #: set only for this build and cleared below so a later inline render is unaffected.
         self._tile_base_dir = base_dir
@@ -4623,7 +4657,7 @@ class WebMapBase:
         out = pathlib.Path(path)
         # A tiled raster addresses its tiles relative to the page, so the build is told where the page lands —
         # a page saved into another directory than the one the pyramid was written in still points at it (#628).
-        widget = self._build_map_widget(base_dir=str(out.parent))
+        widget = self._build_map_widget(base_dir=str(out.parent), live=False)
         html = self._page_writer(widget).html(title=title, **kwargs)
         if offline:
             html = self._inline_offline_assets(html)
@@ -4722,93 +4756,67 @@ class WebMapBase:
             ``text/plain`` stand-in), or an empty dict when the engine is missing (so a bare repr in a notebook
             degrades gracefully instead of raising).
         """
+        # web.inline (#575) decides whether to serve the live widget or the map as a page.
+        if self._resolve_inline_mode() == "static":
+            return self._static_mimebundle(include, exclude)
         try:
             widget = self.render()
         except ImportError:
             return {}
-        # web.inline (#575) decides whether to serve the live widget or the static HTML map; the broken-stack
-        # preflight warning fires only when the live widget is actually being served, because static renders
-        # the map inline regardless and the warning would otherwise contradict it (review M1).
-        mode = self._resolve_inline_mode()
-        if mode == "widget":
-            self._preflight_warn()
-        if mode == "static":
-            data, metadata, was_tuple = self._static_mimebundle(include, exclude)
-        else:
-            data, metadata, was_tuple = self._widget_mimebundle(
-                widget, include, exclude
-            )
-        return self._with_export_fallback(
-            data, metadata, was_tuple, widget, mode, include, exclude
-        )
+        # Only here: a page renders whatever state the widget stack is in, and a warning would contradict it (M1).
+        self._preflight_warn()
+        data, metadata, was_tuple = self._widget_mimebundle(widget, include, exclude)
+        self._add_page(data, include, exclude)
+        return (data, metadata) if was_tuple else data
 
-    def _static_mimebundle(self, include: Any, exclude: Any) -> tuple[dict, Any, bool]:
-        """The static inline bundle: the widget-view is dropped; a negotiation-honouring stand-in stays (#575).
-
-        The self-contained ``text/html`` map is added by :meth:`_with_export_fallback`; this seeds only a
-        plain-text stand-in for a bare repr, routed through the same ``include``/``exclude`` negotiation as any
-        other representation (review L1).
+    def _static_mimebundle(self, include: Any, exclude: Any) -> Any:
+        """Return the map as a page, with no live widget made for it (#575).
 
         Args:
             include: The mime types Jupyter asked for.
             exclude: The mime types Jupyter asked to leave out.
 
         Returns:
-            ``(data, None, False)`` — ``data`` holds the ``text/plain`` stand-in unless it was negotiated out.
+            The page and a ``text/plain`` stand-in, as far as they were asked for. When there is no page — it was not
+            asked for, or could not be written — the live widget is shown after all, so the cell is never emptier than
+            it is with one. An empty dict when the engine is missing.
         """
         data: dict = {}
         if self._wants_mime("text/plain", include, exclude):
             data["text/plain"] = "<WebMap: static inline map>"
-        return data, None, False
+        self._add_page(data, include, exclude)
+        if _HTML_MIME in data:
+            return data
+        try:
+            shown, metadata, was_tuple = self._widget_mimebundle(
+                self.render(), include, exclude
+            )
+        except ImportError:
+            return {}
+        if not shown:
+            return data
+        logger.warning(
+            "WebMap static inline map unavailable; falling back to the live widget-view"
+        )
+        shown = {**shown, **data}
+        return (shown, metadata) if was_tuple else shown
 
-    def _with_export_fallback(
-        self,
-        data: dict,
-        metadata: Any,
-        was_tuple: bool,
-        widget: Any,
-        mode: str,
-        include: Any,
-        exclude: Any,
-    ) -> Any:
-        """Add the ``text/html`` export to ``data``, restore the widget-view if static would be empty, and shape it.
+    def _add_page(self, data: dict, include: Any, exclude: Any) -> None:
+        """Add the map as a page to a mimebundle that has none, when Jupyter takes one.
 
         Args:
-            data: The mimebundle built so far (mutated in place to add the export).
-            metadata: The bundle's metadata, or ``None``.
-            was_tuple: Whether the widget returned the ``(data, metadata)`` 2-tuple form.
-            widget: The rendered widget, reused as the static-mode fallback source.
-            mode: The resolved inline mode (``"widget"`` or ``"static"``).
+            data: The mimebundle, which is changed in place.
             include: The mime types Jupyter asked for.
             exclude: The mime types Jupyter asked to leave out.
-
-        Returns:
-            The final mimebundle — ``(data, metadata)`` when the widget used the 2-tuple form, else ``data``.
         """
-        # Add the export fallback into the gap, honouring the same include/exclude negotiation the hook got.
-        # render() built one widget; _export_fallback_html builds a second via to_html, because the standalone
-        # page needs its own serialization — so the double build is deliberate, not an oversight.
-        if self._wants_mime(_HTML_MIME, include, exclude) and _HTML_MIME not in data:
-            try:
-                data[_HTML_MIME] = self._export_fallback_html()
-            except Exception as error:
-                # A broken to_html is invisible in widget mode (the widget-view still carries the cell) and
-                # would surface only as a blank export — a silent re-occurrence of #559. Warn (not debug) so the
-                # blanked export stays visible even to an app that raised the log level, without raising here.
-                logger.warning("WebMap HTML export fallback failed: {}", error)
-        # Static mode dropped the widget-view, so if the text/html map never landed — the export raised, or
-        # include/exclude excluded text/html — the cell would be emptier than widget mode, a regression on the
-        # reliable-render path #575 exists to guarantee. Restore the live widget-view as a last resort so static
-        # mode is never worse than the widget it replaces (review M2). The widget was already built, so this
-        # reuses it rather than building another (review L1: the build is the static-mode safety net).
-        if mode == "static" and _HTML_MIME not in data:
-            wdata, wmeta, wtuple = self._widget_mimebundle(widget, include, exclude)
-            if wdata:
-                logger.warning(
-                    "WebMap static inline map unavailable; falling back to the live widget-view"
-                )
-                data, metadata, was_tuple = {**wdata, **data}, wmeta, wtuple
-        return (data, metadata) if was_tuple else data
+        if _HTML_MIME in data or not self._wants_mime(_HTML_MIME, include, exclude):
+            return
+        try:
+            data[_HTML_MIME] = self._export_fallback_html()
+        except Exception as error:
+            # A page that cannot be written is invisible beside a live widget and would surface only as a blank
+            # export (#559). Warned of, not raised: a repr may not fail.
+            logger.warning("WebMap HTML export fallback failed: {}", error)
 
     def _widget_mimebundle(
         self, widget: Any, include: Any, exclude: Any
@@ -4897,31 +4905,23 @@ class WebMapBase:
     def _export_fallback_html(self) -> str:
         """Return the standalone map as a directly-injected HTML document for the notebook-export fallback (#642).
 
-        The map's own :meth:`~digitalearth.web.output.export.ExportMixin.to_html` builds the kernel-independent
-        MapLibre page, sized to the map's configured height (``_DEFAULT_HEIGHT`` when unset) via pymaplibregl's
-        ``style=`` container style. #559 originally wrapped that document in an ``<iframe srcdoc>`` to isolate
-        each map's scripts and globals, but MapLibre never finishes loading a remote basemap style inside an
-        ``about:srcdoc`` document — ``style.json`` and the sprite load, then the style stalls before glyphs/tiles
-        with no error — so the inline map never initialized (#642). The document is therefore emitted directly, so
-        it runs in the cell's real origin where the style completes.
+        The map is written into the cell itself, at its configured height (``_DEFAULT_HEIGHT`` when unset). #559
+        wrapped a page of its own in an ``<iframe srcdoc>``, but MapLibre never finishes loading a remote basemap
+        style inside an ``about:srcdoc`` document — ``style.json`` and the sprite load, then the style stalls before
+        glyphs/tiles with no error — so the inline map never initialized (#642).
 
-        Direct injection loses the iframe's id isolation, and pymaplibregl hardcodes the container id
-        ``pymaplibregl``; several maps on one exported page would then collide on it. So the container id — and the
-        ``mapOptions.container`` the init reads — is rewritten to one unique per map by
-        :func:`_with_unique_container`, which is what the iframe used to provide. The page references
-        ``maplibre-gl`` from a CDN (``to_html``'s default), so it is independent of the kernel and widget state but
-        not of the network. A temporal map is rendered as a single frame, since an interactive time-slider cannot
-        survive a kernel-less export.
+        Several maps then share one page, so each gets an element of its own, and they share one copy of the
+        libraries (:meth:`~digitalearth.web.output.htmldoc.HtmlDocument.render_cell`). Those come from a CDN, so the
+        map is independent of the kernel and of widget state but not of the network. A temporal map is rendered as a
+        single frame, since an interactive time-slider cannot survive a kernel-less export.
 
         Returns:
-            The standalone MapLibre page as an HTML string, its container id made unique for the cell.
+            The map's markup and script.
 
         Raises:
-            ImportError: when the ``web`` extra is not installed (propagated from ``to_html``).
+            ImportError: when the ``web`` extra is not installed.
         """
         height = int(self.height) if self.height is not None else _DEFAULT_HEIGHT
         unique = f"digitalearth-map-{uuid.uuid4().hex[:12]}"
-        widget = self._build_map_widget(base_dir=".")
-        return self._page_writer(widget).html(
-            title=DEFAULT_TITLE, height=height, container_id=unique
-        )
+        drawn = self._build_map_widget(base_dir=".", live=False)
+        return self._page_writer(drawn).cell(height=height, container_id=unique)

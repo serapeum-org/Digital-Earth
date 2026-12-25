@@ -470,6 +470,52 @@ def _palette(cmap: Any, n: int) -> list[Any]:
     return list(base_colors)
 
 
+def cmap_name(cmap: Any) -> str | None:
+    """Return the name a colormap object can be written down as, or `None` for one that cannot.
+
+    A colormap that matplotlib's registry knows — `colormaps["viridis"]`, or any name a figure read on
+    another machine can resolve — is written as its name, so a figure drawn elsewhere is coloured the same
+    way. One built on the spot (`ListedColormap([...])`) has no name anything else could resolve, and
+    writing its `"from_list"` would describe a colormap that does not exist; such a layer is described
+    with no colormap and drawn with the tier's default, while the object itself is held beside the layer.
+
+    Args:
+        cmap: The caller's `cmap` argument.
+
+    Returns:
+        The registered name, or `None`.
+    """
+    # matplotlib is the colour registry here, not a renderer: only the name lookup is used.
+    from matplotlib import colormaps
+
+    name = getattr(cmap, "name", None)
+    return name if isinstance(name, str) and name in colormaps else None
+
+
+def described_cmap(cmap: Any) -> str | list[str] | None:
+    """Return a colormap as a figure can hold it: its name, or a list of colours.
+
+    Args:
+        cmap: The caller's `cmap` argument.
+
+    Returns:
+        The name or the colours; `None` for a colormap that was built on the spot and has neither.
+
+    Examples:
+        - A name, a registered colormap and a list of colours can be written down:
+            ```python
+            >>> from matplotlib import colormaps
+            >>> from digitalearth.base.symbology import described_cmap
+            >>> described_cmap("magma"), described_cmap(colormaps["magma"]), described_cmap(("red", "blue"))
+            ('magma', 'magma', ['red', 'blue'])
+
+            ```
+    """
+    if isinstance(cmap, (list, tuple)):
+        return list(cmap)
+    return cmap if isinstance(cmap, str) else cmap_name(cmap)
+
+
 def sample_cmap(cmap: Any, n: int) -> list[str]:
     """Sample ``cmap`` at ``n`` evenly-spaced stops and return them as hex colour strings.
 

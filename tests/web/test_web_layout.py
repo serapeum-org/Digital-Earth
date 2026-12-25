@@ -203,7 +203,7 @@ def test_the_page_of_a_swipe_opens_where_the_first_map_does():
     const boxes = { wrap: { appendChild() {} }, b: { style: {} } };
     globalThis.document = { createElement: () => divider, getElementById: (id) => boxes[id] };
     const make = (name) => ({ on() {}, once() {}, getCenter: () => name, getZoom: () => 1, getBearing: () => 0,
-      getPitch: () => 0, jumpTo: ({ center }) => log.push([name, center]) });
+      getPitch: () => 0, getMaxPitch: () => 60, jumpTo: ({ center }) => log.push([name, center]) });
     """
     script = f"""{htmldoc._asset("de_features.js")}
     Object.assign(DE.maps, {{ b: make("after"), a: make("before") }});
@@ -262,7 +262,7 @@ def test_the_script_links_every_map_and_forgets_a_closed_one():
     const make = (name) => {
       const heard = {};
       const map = { name, at: name, heard, on: (e, run) => (heard[e] = run), once: (e, run) => (heard[e] = run),
-        getCenter: () => map.at, getZoom: () => 1, getBearing: () => 0, getPitch: () => 0,
+        getCenter: () => map.at, getZoom: () => 1, getBearing: () => 0, getPitch: () => 0, getMaxPitch: () => 60,
         jumpTo: ({ center }) => { log.push([name, center]); map.at = center; heard.move?.(); } };
       return map;
     };

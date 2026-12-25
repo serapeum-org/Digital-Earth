@@ -873,10 +873,6 @@ _FOREIGN_VECTOR_DEFAULTS: Mapping[str, Mapping[str, Any]] = MappingProxyType(
             "maplibre_type": "fill",
             "paint": {"fill-color": "#3388ff", "fill-opacity": 0.5},
         },
-        "choropleth": {
-            "maplibre_type": "fill",
-            "paint": {"fill-color": "#3388ff", "fill-opacity": 0.5},
-        },
     }
 )
 
@@ -936,6 +932,9 @@ def hydrate_foreign_props(figure: FigureSpec) -> FigureSpec:
     a vector), so its drawer would refuse it at :func:`required_props`. This fills those from the tier's own
     defaults for any layer missing them, so a foreign figure draws here (U-6 cross-tier). A same-tier figure
     already records them, so each ``missing`` set is empty and the figure is returned unchanged.
+
+    A ``choropleth`` is left as it is: its paint is worked out from the data, which
+    :meth:`~digitalearth.web.core.base.WebMapBase.draw_figure` has done next.
 
     Args:
         figure: The figure about to be drawn on this tier.

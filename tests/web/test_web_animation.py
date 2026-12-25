@@ -400,13 +400,13 @@ class TestTheAnimationOrchestration:
 
         original = WebMap._build_map_widget
 
-        def build(self, *, with_controls=True):
+        def build(self, **how):
             """Build the real widget, then wrap its visibility setter to record calls.
 
             Args:
-                with_controls: Passed through; export paths build frames without the step picker.
+                **how: Passed through: what the caller asks of the build.
             """
-            widget = original(self, with_controls=with_controls)
+            widget = original(self, **how)
             widget._visibility_calls = {}
             inner = widget.set_visibility
 

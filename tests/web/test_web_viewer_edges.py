@@ -204,13 +204,28 @@ class TestLayouts:
         """The slow first map joins last here."""
         logged = _node(
             """const make = (name) => ({ name, on() {}, once() {}, getCenter: () => name, getZoom: () => 1,
-                 getBearing: () => 0, getPitch: () => 0, jumpTo: ({ center }) => log.push([name, center]) });
+                 getBearing: () => 0, getPitch: () => 0, getMaxPitch: () => 60,
+                 jumpTo: ({ center }) => log.push([name, center]) });
             DE.calls.linkCamera(make("second"), "g", false);
             DE.calls.linkCamera(make("third"), "g", false);
             log.push("first");
             DE.calls.linkCamera(make("first"), "g", true);"""
         )
         assert logged == ["first", ["second", "first"], ["third", "first"]]
+
+    @pytest.mark.parametrize(
+        ("limits", "raised"),
+        [((60, 85), [[0, 85]]), ((85, 60), [[1, 85]]), ((60, 60), [])],
+    )
+    def test_linked_maps_tilt_as_far_as_each_other(self, limits, raised):
+        """Whichever of them can be tilted further, and before any of them is moved."""
+        logged = _node(
+            f"""const make = (limit, place) => ({{ on() {{}}, once() {{}}, getCenter: () => 0, getZoom: () => 1,
+                 getBearing: () => 0, getPitch: () => 0, getMaxPitch: () => limit, jumpTo() {{}},
+                 setMaxPitch: (to) => log.push([place, limit = to]) }});
+            {list(limits)}.map(make).forEach((map, place) => DE.calls.linkCamera(map, "g", place === 0));"""
+        )
+        assert logged == raised
 
     def test_linked_maps_play_one_tour(self):
         """Two would pull the shared camera between them. Maps that are not linked play their own."""
@@ -403,6 +418,13 @@ class TestControls:
         """As it does in a popup."""
         text = label_expression(DetailField("v", kind="number"), caller="labels()")
         assert text[2][2][2]["max-fraction-digits"] == 20
+
+    def test_no_decimals_is_not_the_same_as_none_asked_for(self):
+        """MapLibre reads a bare 0 as no answer, and writes up to three decimals then."""
+        whole = DetailField("v", kind="number", digits=0)
+        written = label_expression(whole, caller="labels()")[2][2][2]
+        assert written["min-fraction-digits"] == ["literal", 0]
+        assert written["max-fraction-digits"] == ["literal", 0]
 
     @pytest.mark.parametrize("asked", ["FALSE", False, 0])
     def test_a_service_is_told_what_was_asked(self, asked):

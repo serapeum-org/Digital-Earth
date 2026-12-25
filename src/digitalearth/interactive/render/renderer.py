@@ -45,6 +45,7 @@ from dataclasses import replace as with_fields
 from types import MappingProxyType
 from typing import Any, cast
 
+from digitalearth.base.areafills import refuse_worked_out
 from digitalearth.base.capabilities import CapabilityError
 from digitalearth.base.custom import custom_kind
 from digitalearth.base.registry import band_of
@@ -599,7 +600,13 @@ def retarget_via(figure: FigureSpec) -> FigureSpec:
 
     Returns:
         The figure with foreign recipes retargeted; the same object when nothing needed changing.
+
+    Raises:
+        ValueError: when a layer's areas were worked out by the static tier while it drew them. Its recipe says so,
+            and is gone once it is translated.
     """
+    for layer in figure.layers:
+        refuse_worked_out(layer)
     return retarget_recipes(figure, _recipes(), _CANONICAL_VIA)
 
 

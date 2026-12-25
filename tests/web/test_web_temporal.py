@@ -124,6 +124,8 @@ class TestTimeSliderNeedsEngine:
 
     def test_records_distinct_time_steps(self, timed_polygons):
         m = WebMap().timeslider(timed_polygons, kdim="time", column="pop")
+        steps = [m.get_layer(step).symbology.props for step in m.layer_ids]
+        assert {step["palette"] for step in steps} == {"viridis"}
         assert m._temporal_times() == [2000, 2010, 2020]
         assert len(m._temporal["layer_ids"]) == 3, "one layer per distinct time step"
 

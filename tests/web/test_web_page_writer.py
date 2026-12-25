@@ -39,10 +39,13 @@ def _pages(web_map, folder):
 
 
 def test_a_plain_map_keeps_the_upstream_page(plain, tmp_path):
-    """Whichever way it is written, and unchanged apart from what the caller asked for."""
-    for page in _pages(plain, tmp_path):
+    """As a page of its own, and unchanged apart from what the caller asked for. A cell shares its page with others."""
+    saved, written, cell = _pages(plain, tmp_path)
+    for page in (saved, written):
         assert THEIRS in page
         assert OURS not in page
+    assert OURS in cell
+    assert THEIRS not in cell
     widget = plain._build_map_widget(base_dir=".")
     assert PageWriter(widget).html(title="t") == widget.to_html(title="t")
 

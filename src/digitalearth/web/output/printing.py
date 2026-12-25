@@ -5,7 +5,6 @@ as many pixels to the inch as the print asks for, so its lines and its letters a
 as lines and text, which a PDF keeps as such.
 """
 
-import asyncio
 import io
 import math
 import os
@@ -15,6 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from loguru import logger
+
+from digitalearth.web.output.browser import drive
 
 __all__ = ["PAPER_SIZES", "PrintPage", "page_picture"]
 
@@ -316,8 +317,7 @@ def page_picture(
 ) -> tuple[Any, dict[str, Any]]:
     """Draw a map's page in a browser nobody sees, and take a picture of the map.
 
-    The browser is driven from a thread and an event loop of its own. In a notebook a loop runs already, and on Windows
-    it is one of a kind that cannot start another program.
+    It works in a notebook too (see :func:`~digitalearth.web.output.browser.drive`).
 
     Args:
         html: The page.
@@ -332,8 +332,6 @@ def page_picture(
         ImportError: when Playwright is not installed.
         RuntimeError: when the page does not draw the map.
     """
-    from concurrent.futures import ThreadPoolExecutor
-
     try:
         from playwright.async_api import async_playwright
     except ImportError as error:
@@ -342,14 +340,7 @@ def page_picture(
             "`pip install playwright && python -m playwright install chromium`"
         ) from error
 
-    def draw() -> tuple[Any, dict[str, Any]]:
-        """Run the browser in this thread, to the end."""
-        starts_programs = getattr(asyncio, "ProactorEventLoop", None)
-        with asyncio.Runner(loop_factory=starts_programs) as runner:
-            return runner.run(_pictured(async_playwright, html, container, pixels, dpi))
-
-    with ThreadPoolExecutor(max_workers=1) as own:
-        return own.submit(draw).result()
+    return drive(lambda: _pictured(async_playwright, html, container, pixels, dpi))
 
 
 async def _pictured(

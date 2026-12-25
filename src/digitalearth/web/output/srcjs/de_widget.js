@@ -6,7 +6,8 @@
  * are made, and to report clicks, moves and drawn shapes to.
  *
  * Python assembles the module in this order: maplibre-gl, `de_maplibre.js`, the behaviours, a `LIBRARIES` table of the
- * addresses the saved pages load too, and this file. It is an anywidget module: its default export has a `render`.
+ * addresses the saved pages load too, `de_libraries.js`, and this file. It is an anywidget module: its default export
+ * has a `render`.
  */
 
 /* -------------------------------------------------------------------------------------------------- libraries */
@@ -23,51 +24,6 @@ function librariesFor(calls, mapOptions) {
   if (reads("pmtiles://") || JSON.stringify(mapOptions?.style || "").includes("pmtiles://")) needed.push("pmtiles");
   if (reads("cog://")) needed.push("cog");
   return needed;
-}
-
-// Load one script, once per page however many maps ask for it. A page with an AMD loader (a classic notebook, Voila)
-// would have these scripts register with it and never define their global, so it is hidden while each one runs.
-function loadScript(address) {
-  return new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    const define = globalThis.define;
-    const amd = define?.amd;
-    if (amd) define.amd = undefined;
-    const done = (settle) => () => {
-      if (amd) define.amd = amd;
-      settle();
-    };
-    script.onload = done(resolve);
-    script.onerror = done(() => reject(new Error("could not load " + address)));
-    script.src = address;
-    document.head.appendChild(script);
-  });
-}
-
-// One at a time, over every map on the page: two maps asking together must not both hide the AMD loader.
-function loadLibraries(names) {
-  const DE = globalThis.DE;
-  DE.libraries = DE.libraries || {};
-  for (const name of names) {
-    if (DE.libraries[name]) continue;
-    const { script, style } = LIBRARIES[name];
-    DE.libraries[name] = (DE.lastLoad || Promise.resolve()).then(async () => {
-      if (style) {
-        const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href: style });
-        document.head.appendChild(link);
-      }
-      await loadScript(script);
-      if (name === "pmtiles") {
-        globalThis.maplibregl.addProtocol("pmtiles", new globalThis.pmtiles.Protocol().tile);
-      }
-      if (name === "cog") globalThis.maplibregl.addProtocol("cog", DE.cogProtocol);
-    });
-    // A failed load is reported to the map that asked, and may be tried again by the next one.
-    DE.lastLoad = DE.libraries[name].catch(() => {
-      delete DE.libraries[name];
-    });
-  }
-  return Promise.all(names.map((name) => DE.libraries[name]));
 }
 
 /* ------------------------------------------------------------------------------------------------ what is reported */
@@ -115,7 +71,19 @@ function reportTo(model, map) {
 
 const showProblem = (box, error) => globalThis.DE.showProblem(box, error);
 
-async function render({ model, el }) {
+// Resolves once an element has a width. A notebook fills a cell before it puts it on the page, and a map made then is
+// 400 x 300 pixels and stays so: maplibre-gl ignores the first change of size it hears of, and that is the one here.
+const onceSized = (element) =>
+  new Promise((resolve) => {
+    const watch = new ResizeObserver(() => {
+      if (!element.clientWidth) return;
+      watch.disconnect();
+      resolve();
+    });
+    watch.observe(element);
+  });
+
+function render({ model, el }) {
   const box = Object.assign(document.createElement("div"), { className: "de-live-map" });
   box.style.height = model.get("height");
   el.appendChild(box);
@@ -142,26 +110,28 @@ async function render({ model, el }) {
   };
   const onMessage = (message) => replay(message.calls);
 
-  const options = model.get("map_options") || {};
-  try {
+  const start = async () => {
+    const options = model.get("map_options") || {};
     await loadLibraries(librariesFor([], options));
+    await onceSized(box);
+    if (closed) return;
     map = new globalThis.maplibregl.Map({ ...options, container: box });
-  } catch (error) {
-    showProblem(box, error);
-    return undefined;
-  }
-  // The maps on the page, newest last: a script beside the widget, or a reader at the console, can reach them.
-  globalThis.DE.live = [...(globalThis.DE.live || []), map];
-  reportTo(model, map);
-  map.on("load", async () => {
-    await replay(model.get("calls"));
-    model.on("msg:custom", onMessage);
-    // Python has held its calls until now, and sends them when this turns true.
-    model.set("_rendered", true);
-    model.save_changes();
-  });
+    // The maps on the page, newest last: a script beside the widget, or a reader at the console, can reach them.
+    globalThis.DE.live = [...(globalThis.DE.live || []), map];
+    reportTo(model, map);
+    map.on("load", async () => {
+      await replay(model.get("calls"));
+      model.on("msg:custom", onMessage);
+      // Python has held its calls until now, and sends them when this turns true.
+      model.set("_rendered", true);
+      model.save_changes();
+    });
+  };
+  // Not waited for: the notebook may put the cell on the page only after this function is done.
+  start().catch((error) => showProblem(box, error));
   return () => {
     closed = true;
+    if (!map) return;
     model.off("msg:custom", onMessage);
     globalThis.DE.live = globalThis.DE.live.filter((held) => held !== map);
     map.remove();
