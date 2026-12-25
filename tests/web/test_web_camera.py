@@ -95,9 +95,19 @@ class TestHowFarAMapTilts:
         with pytest.raises(ValueError, match=r"WebMap\(\): .*85"):
             WebMap(pitch=pitch)
 
-    def test_the_view_and_the_tour_refuse_it_too(self):
+    @pytest.mark.parametrize(
+        ("call", "given", "says"),
+        [
+            ("view", {"pitch": 90}, r"WebMap\.view\(\): .*85"),
+            (
+                "tour",
+                {"keyframes": [{"zoom": 3}, {"pitch": 90}]},
+                r"tour\(\) keyframe 1: .*85",
+            ),
+        ],
+    )
+    def test_the_view_and_the_tour_refuse_it_too(self, call, given, says):
         """Each names its own call."""
-        with pytest.raises(ValueError, match=r"WebMap\.view\(\): .*85"):
-            WebMap().view(pitch=90)
-        with pytest.raises(ValueError, match=r"tour\(\) keyframe 1: .*85"):
-            WebMap().tour([{"zoom": 3}, {"pitch": 90}])
+        ask = getattr(WebMap(), call)
+        with pytest.raises(ValueError, match=says):
+            ask(**given)

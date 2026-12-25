@@ -57,13 +57,16 @@ class TestAnAreaInsideAnother:
         assert _color(m, 5, 5) == (255, 255, 255)
         assert _color(m, 2, 2) == _color(m, 25, 5) != (255, 255, 255)
 
-    def test_a_cartogram_keeps_the_hole(self):
-        """It is scaled with the area around it."""
+    @pytest.mark.parametrize("column", ["n", None])
+    def test_a_cartogram_keeps_the_hole(self, column):
+        """It is scaled with the area around it, whether that is coloured or only outlined."""
         areas = gpd.GeoDataFrame(
             {"n": [1.0, 2.0]}, geometry=[box(20, 0, 30, 10), RINGS["one way"]], crs=4326
         )
-        m = Map(crs=4326).cartogram(areas, "n", column="n", limits=(1.0, 1.0))
+        m = Map(crs=4326).cartogram(areas, "n", column=column, limits=(1.0, 1.0))
         assert _color(m, 5, 5) == (255, 255, 255)
+        lines = [(path.codes == Path.MOVETO).sum() for path in m.artist().get_paths()]
+        assert lines == [1, 2]
 
     def test_an_outline_is_drawn_around_the_hole_too(self):
         """`polygons` draws lines only: one around the area and one around the hole."""
