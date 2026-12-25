@@ -1377,6 +1377,7 @@ class TestAColumnOfArrays:
     @pytest.mark.parametrize("draw", ["points", "labels"])
     def test_a_page_holds_the_list(self, draw):
         """Whether the layer reads the column or not."""
+        pytest.importorskip("maplibre")
         import geopandas as gpd
         import numpy as np
         from shapely.geometry import Point
