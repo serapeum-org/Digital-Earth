@@ -515,3 +515,16 @@ class TestMypyBaseline:
         assert not settings.get("ignore_errors", False), (
             "[tool.mypy] must not set ignore_errors"
         )
+
+
+def test_macos_floor_is_declared_on_the_platform():
+    """Without the floor a Mac builds pyproj from source, and the old table for it is deprecated."""
+    pixi = _pyproject()["tool"]["pixi"]
+    floors = [
+        entry["macos"]
+        for entry in pixi["workspace"]["platforms"]
+        if isinstance(entry, dict)
+        and "osx-arm64" in (entry.get("platform"), entry.get("subdir"))
+    ]
+    assert floors == ["14.0"], f"one osx-arm64 platform with macOS 14, got {floors}"
+    assert "system-requirements" not in pixi, "the deprecated table is back"
