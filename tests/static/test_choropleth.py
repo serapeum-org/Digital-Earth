@@ -43,20 +43,6 @@ def test_choropleth_polygon_count(polygons):
     assert len(pc.get_paths()) >= len(polygons)
 
 
-def test_polygon_vertices_multipolygon():
-    """_polygon_vertices expands a MultiPolygon into one ring per part."""
-    import geopandas as gpd
-    from shapely.geometry import MultiPolygon, Polygon
-
-    p1 = Polygon([(0, 0), (1, 0), (1, 1)])
-    p2 = Polygon([(2, 2), (3, 2), (3, 3)])
-    mp = MultiPolygon([p1, p2])
-    series = gpd.GeoSeries([mp])
-    polys, repeats = Map._polygon_vertices(series)
-    assert len(polys) == 2
-    assert repeats == [2]
-
-
 class TestTheColormapIsANamedArgument:
     """`cmap=` was only ever a keyword in `**opts`, and is now in the signature (#324).
 

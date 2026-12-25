@@ -7,7 +7,7 @@ vector field (quiver/barbs/streamplot/quiverkey) — all wired onto the matching
 
 import logging
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import wraps
 from math import isfinite
@@ -597,18 +597,6 @@ def _classify_features(opts: dict[str, Any], values: Any) -> None:
     scheme = opts.get("scheme")
     if isinstance(scheme, str) and not _is_categorical_scheme(scheme):
         opts["scheme"] = list(Scale.breaks_of(values, scheme, opts.get("k", 5)))
-
-
-def _drawn_cells(owners: Sequence[int]) -> np.ndarray:
-    """Return the cells that are drawn, each once.
-
-    Args:
-        owners: Which cell each ring is of.
-
-    Returns:
-        Their indices; whole numbers also when the clip left no ring at all, so they can still pick from an array.
-    """
-    return np.unique(np.asarray(owners, dtype=int))
 
 
 def _resolve_user_defined(scheme: Any, opts: dict[str, Any]) -> Any:
@@ -1726,19 +1714,20 @@ def draw_choropleth(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         geom_label="polygon",
     )
     _require_column(gdf, props["column"], "column", _CHOROPLETH_CALLER)
-    polygons, repeats = scene._polygon_vertices(gdf.geometry)
-    values = np.repeat(gdf[props["column"]].to_numpy(), repeats)
+    # drop far-side polygons on a globe
+    parts = _PolygonParts.of(gdf.geometry).placed()
+    values = gdf[props["column"]].to_numpy()
     # A continuous/graduated ramp needs numbers; only the categorical fill reads the strings. Refuse a text
     # column by name, the same way `points` does, rather than crash in cleopatra's numeric path (#332).
     if not _is_categorical_scheme(props["scheme"]):
         _require_numeric_ramp(values, props["column"], _CHOROPLETH_CALLER)
-    # drop far-side polygons on a globe
-    polygons, values = scene._finite_polygons(polygons, values)
     scheme = props["scheme"]
     if scheme is not None:  # None means a continuous ramp: classify nothing
         opts["scheme"], opts["k"] = scheme, props["k"]
         _classify_features(opts, gdf[props["column"]])
-    return scene._polygon_layer(polygons, values, **opts)
+    return scene._polygon_layer(
+        parts.outlines, values[parts.owners], holes=parts.holes, **opts
+    )
 
 
 def draw_shapes(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
@@ -1762,10 +1751,11 @@ def draw_shapes(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         name="polygons",
         geom_label="polygon",
     )
-    polygons, _ = scene._polygon_vertices(gdf.geometry)
     # drop far-side polygons on a globe
-    polygons, _ = scene._finite_polygons(polygons)
-    return scene._polygon_layer(polygons, **drawing_style(scene, layer))
+    parts = _PolygonParts.of(gdf.geometry).placed()
+    return scene._polygon_layer(
+        parts.outlines, holes=parts.holes, **drawing_style(scene, layer)
+    )
 
 
 def draw_voronoi(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
@@ -1800,15 +1790,14 @@ def draw_voronoi(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     cells = voronoi_polygons(MultiPoint(list(zip(xs, ys))), ordered=True)
     boundary = scene._clip_geometry(scene._layer_keys.get(layer.id))
     opts = drawing_style(scene, layer)
-    # Which cell each ring is of: a cell the boundary cuts into several is one value for the classes.
-    polygons, owners = _clipped_cell_rings(cells, boundary, np.arange(xs.size), column)
-    values_arr = None
+    parts = _PolygonParts.of(_clipped(cells.geoms, boundary))
     if col_vals is not None:
-        _classify_features(opts, col_vals[_drawn_cells(owners)])
-        values_arr = col_vals[owners]
+        # A cell the boundary cuts into several is one value for the classes.
+        _classify_features(opts, col_vals[np.unique(parts.owners)])
     # drop far-side cells on a globe
-    polygons, values_arr = scene._finite_polygons(polygons, values_arr)
-    return scene._polygon_layer(polygons, values_arr, **opts)
+    parts = parts.placed()
+    values_arr = None if col_vals is None else col_vals[parts.owners]
+    return scene._polygon_layer(parts.outlines, values_arr, holes=parts.holes, **opts)
 
 
 def draw_cartogram(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
@@ -1840,16 +1829,14 @@ def draw_cartogram(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         affine_scale(g, xfact=f, yfact=f, origin="centroid")
         for g, f in zip(gdf.geometry, factors)
     ]
-    polygons, repeats = scene._polygon_vertices(scaled)
+    parts = _PolygonParts.of(scaled).placed()
     column = props["column"]
     if column is None:
-        polygons, _ = scene._finite_polygons(polygons)
-        return scene._polygon_layer(polygons, **opts)
+        return scene._polygon_layer(parts.outlines, holes=parts.holes, **opts)
     _require_column(gdf, column, "column", _CARTOGRAM_CALLER)
     _classify_features(opts, gdf[column])
-    values = np.repeat(gdf[column].to_numpy(), repeats)
-    polygons, values = scene._finite_polygons(polygons, values)
-    return scene._polygon_layer(polygons, values, **opts)
+    values = gdf[column].to_numpy()[parts.owners]
+    return scene._polygon_layer(parts.outlines, values, holes=parts.holes, **opts)
 
 
 def draw_quadtree(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
@@ -1896,13 +1883,15 @@ def draw_quadtree(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     agg_fn = _quadtree_reducer(agg, column, col_vals)
     cells = scene._quadtree_cells(xs, ys, agg_fn, props["nmax"], props["nmin"])
     opts = drawing_style(scene, layer)
-    # Which cell each ring is of: a cell the boundary cuts into several is one value for the classes.
-    numbered = [(*cell[:4], index) for index, cell in enumerate(cells)]
-    polygons, owners = _clipped_cell_boxes(numbered, scene._clip_geometry(clip))
+    shapes = [box(*cell[:4]) for cell in cells]
+    parts = _PolygonParts.of(_clipped(shapes, scene._clip_geometry(clip)))
     cell_values = np.array([cell[4] for cell in cells], dtype=float)
-    _classify_features(opts, cell_values[_drawn_cells(owners)])
-    polygons, values_arr = scene._finite_polygons(polygons, cell_values[owners])
-    drawn = scene._polygon_layer(polygons, values_arr, **opts)
+    # A cell the boundary cuts into several is one value for the classes.
+    _classify_features(opts, cell_values[np.unique(parts.owners)])
+    parts = parts.placed()
+    drawn = scene._polygon_layer(
+        parts.outlines, cell_values[parts.owners], holes=parts.holes, **opts
+    )
     # Without a column the reducer counts the points in each cell, whatever `agg` names, so the cells are
     # coloured by a count rather than by any attribute (see :func:`_quadtree_reducer`).
     return drawn.colored_by(column or COUNT_FIELD)
@@ -2231,34 +2220,126 @@ def _quadtree_reducer(agg: Any, column: str | None, col_vals: Any) -> Any:
     return lambda idx: float(reducer(col_vals[idx]))
 
 
-def _clipped_cell_boxes(cells: Any, boundary: Any) -> tuple:
-    """Return each quadtree cell as a ring, clipped to `boundary`, with the value it carries.
+@dataclass(frozen=True)
+class _PolygonParts:
+    """The polygons of a layer as the lines they are drawn from, and which row of the data each is of.
 
-    Unclipped, a cell is its own four corners. Clipped, it can vanish, or break into several parts that
-    are not all polygons — an intersection against a globe's limb produces both — so a cell contributes
-    zero, one or several rings, each carrying the cell's value.
+    A geometry gives no polygon, one or several, so what is drawn does not line up with the rows it came from. The
+    three belong together: a part that is left out takes its holes and its row with it.
+
+    Attributes:
+        outlines: The outer line of each polygon, as `(N, 2)` coordinates.
+        holes: What is cut out of each polygon: the lines of its holes.
+        owners: The number of the row each polygon is of.
+    """
+
+    outlines: list[np.ndarray]
+    holes: list[list[np.ndarray]]
+    owners: np.ndarray
+
+    @classmethod
+    def of(cls, geometries: Iterable[Any]) -> Self:
+        """Take geometries apart.
+
+        Args:
+            geometries: Shapely geometries in the display CRS, one per row. What has no area gives nothing: a cell
+                that only touches the edge of a clip leaves a line, and one beside it leaves nothing.
+
+        Returns:
+            Their polygons.
+
+        Examples:
+            - A square with a square cut out of it, after a row without a shape:
+                ```python
+                >>> from shapely.geometry import Polygon, box
+                >>> from digitalearth.static.builders.vector import _PolygonParts
+                >>> ring = box(0, 0, 3, 3).difference(box(1, 1, 2, 2))
+                >>> parts = _PolygonParts.of([Polygon(), ring])
+                >>> len(parts.outlines), len(parts.holes[0]), parts.owners.tolist()
+                (1, 1, [1])
+
+                ```
+        """
+        found = [
+            (part, row)
+            for row, geometry in enumerate(geometries)
+            for part in getattr(geometry, "geoms", (geometry,))
+            if part.geom_type == "Polygon" and not part.is_empty
+        ]
+        return cls(
+            [np.asarray(part.exterior.coords) for part, _ in found],
+            [[np.asarray(hole.coords) for hole in part.interiors] for part, _ in found],
+            np.array([row for _, row in found], dtype=int),
+        )
+
+    def placed(self) -> Self:
+        """Leave out what the display CRS cannot place, such as the far side of a globe.
+
+        Returns:
+            The polygons whose outer line is finite throughout, each with those of its holes that are.
+        """
+        kept = [i for i, line in enumerate(self.outlines) if np.isfinite(line).all()]
+        return type(self)(
+            [self.outlines[i] for i in kept],
+            [[hole for hole in self.holes[i] if np.isfinite(hole).all()] for i in kept],
+            self.owners[kept],
+        )
+
+
+def _clipped(cells: Iterable[Any], boundary: Any) -> list[Any]:
+    """Return cells as far as they lie within a boundary.
 
     Args:
-        cells: `(xmin, ymin, xmax, ymax, value)` per cell.
+        cells: The cells, as shapely polygons.
         boundary: The clip geometry, or `None` to keep every cell whole.
 
     Returns:
-        `(rings, values)`, positionally aligned.
+        One geometry per cell, in their order. It is empty, a line or several polygons where the boundary makes it so.
     """
-    rings: list[np.ndarray] = []
-    values: list[float] = []
-    for xmin, ymin, xmax, ymax, value in cells:
-        if boundary is None:
-            rings.append(
-                np.array([[xmin, ymin], [xmax, ymin], [xmax, ymax], [xmin, ymax]])
-            )
-            values.append(value)
-            continue
-        clipped = box(xmin, ymin, xmax, ymax).intersection(boundary)
-        for ring in _polygon_rings(clipped):
-            rings.append(ring)
-            values.append(value)
-    return rings, values
+    return [cell if boundary is None else cell.intersection(boundary) for cell in cells]
+
+
+def _with_holes(outline: np.ndarray, holes: Sequence[np.ndarray]) -> MplPath:
+    """Return one path of a polygon and what is cut out of it.
+
+    Args:
+        outline: The outer line.
+        holes: The lines of its holes.
+
+    Returns:
+        The path. Its outer line runs one way round and its holes the other, which is how matplotlib tells them apart:
+        a hole that ran along with the outer line would be filled.
+    """
+    lines = []
+    for index, line in enumerate((outline, *holes)):
+        x, y = line[:, 0], line[:, 1]
+        runs_left = np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y) > 0
+        lines.append(line if runs_left == (index == 0) else line[::-1])
+    return MplPath.make_compound_path(*(MplPath(line, closed=True) for line in lines))
+
+
+def _cut_holes(
+    collection: PolyCollection,
+    outlines: Sequence[np.ndarray],
+    holes: Sequence[Sequence[np.ndarray]],
+) -> None:
+    """Open the holes of the polygons a collection has drawn, whose glyph takes one line per polygon.
+
+    Args:
+        collection: What was drawn, one path per polygon.
+        outlines: The outer lines it was drawn from.
+        holes: The lines of what is cut out of each.
+    """
+    paths = [
+        _with_holes(outline, cut) if cut else path
+        for path, outline, cut in zip(
+            collection.get_paths(), outlines, holes, strict=True
+        )
+    ]
+    collection.set_verts_and_codes(
+        [np.asarray(path.vertices) for path in paths],
+        [np.asarray(path.codes) for path in paths],
+    )
 
 
 def _quadrants(xs: np.ndarray, ys: np.ndarray, idx: np.ndarray, box: tuple) -> list:
@@ -2298,64 +2379,6 @@ def _split_made_no_progress(quads: list, held: int) -> bool:
     """
     nonempty = [quad for quad in quads if len(quad[4]) > 0]
     return len(nonempty) == 1 and len(nonempty[0][4]) == held
-
-
-def _polygon_rings(geometry: Any) -> list:
-    """Return the exterior ring of every polygon part of a geometry.
-
-    A clip can hand back nothing, one polygon, or a multipart geometry whose parts are not all polygons —
-    an intersection against a globe's limb produces both. A part with no area has no exterior ring to read,
-    so it contributes nothing rather than raising from `part.exterior`.
-
-    Note:
-        Only a `Multi*` geometry is unpacked, which is what both callers did inline before sharing this.
-        A `GeometryCollection` is therefore read as a single non-polygon and contributes nothing; that is
-        existing behaviour, preserved deliberately rather than quietly widened here.
-
-    Args:
-        geometry: Any shapely geometry, typically the result of an intersection.
-
-    Returns:
-        One coordinate array per polygon part, in the order the parts are held.
-    """
-    if geometry.is_empty:
-        return []
-    parts = geometry.geoms if geometry.geom_type.startswith("Multi") else [geometry]
-    return [
-        np.asarray(part.exterior.coords)
-        for part in parts
-        if part.geom_type == "Polygon" and not part.is_empty
-    ]
-
-
-def _clipped_cell_rings(
-    cells: Any, boundary: Any, col_vals: Any, column: str | None
-) -> tuple:
-    """Return each Voronoi cell's exterior ring, clipped to `boundary`, with the value it carries.
-
-    A clipped cell can come back empty, or as a multipart geometry whose parts are not all polygons — an
-    intersection against a globe's limb produces both — so a cell contributes zero, one or several rings.
-    `ordered=True` keeps cell *i* aligned with input point *i*, which is what lets the value follow the
-    ring however many parts the cell broke into.
-
-    Args:
-        cells: The `voronoi_polygons` result.
-        boundary: The clip geometry, or `None` to keep every cell whole.
-        col_vals: The per-point values, positionally aligned with `cells`, or `None`.
-        column: The column the values came from, or `None` when the draw is outline-only.
-
-    Returns:
-        `(rings, values)` — the exterior coordinate arrays, and the values beside them or `None`.
-    """
-    rings: list[np.ndarray] = []
-    values: list | None = [] if column is not None else None
-    for index, cell in enumerate(cells.geoms):
-        clipped = cell if boundary is None else cell.intersection(boundary)
-        for ring in _polygon_rings(clipped):
-            rings.append(ring)
-            if values is not None:
-                values.append(col_vals[index])
-    return rings, values
 
 
 class VectorMixin(_MixinBase):
@@ -2444,6 +2467,8 @@ class VectorMixin(_MixinBase):
         self,
         polygons: list[np.ndarray],
         values: np.ndarray | None = None,
+        *,
+        holes: Sequence[Sequence[np.ndarray]] | None = None,
         **opts,
     ) -> DrawnLayer:
         """Draw polygons as a value-filled (``values`` given) or outline-only ``PolygonGlyph`` layer.
@@ -2463,6 +2488,7 @@ class VectorMixin(_MixinBase):
         Args:
             polygons: Polygon rings as ``(N, 2)`` vertex arrays.
             values: Optional per-polygon scalar values; when ``None`` only the outlines are drawn.
+            holes: The lines of what is cut out of each polygon; ``None`` when none has a hole.
             **opts: Styling kwargs forwarded to ``PolygonGlyph``.
 
         Returns:
@@ -2488,9 +2514,14 @@ class VectorMixin(_MixinBase):
             drawn = self._render_glyph(glyph, artist="plot", **plot_style)
             if classified:
                 _draw_missing_neutral(drawn.artist)
-            return drawn
-        glyph = PolygonGlyph(polygons, ax=self.ax, fig=self.fig, **opts)
-        return self._render_glyph(glyph, artist="plot", outline_only=True, **plot_style)
+        else:
+            glyph = PolygonGlyph(polygons, ax=self.ax, fig=self.fig, **opts)
+            drawn = self._render_glyph(
+                glyph, artist="plot", outline_only=True, **plot_style
+            )
+        if holes and any(holes):
+            _cut_holes(drawn.artist, polygons, holes)
+        return drawn
 
     @_skips_off_limb
     def points(
@@ -3620,31 +3651,6 @@ class VectorMixin(_MixinBase):
             data, kind="tripcolor", band=band, name=name, visible=visible, **kwargs
         )
         return self
-
-    @staticmethod
-    def _polygon_vertices(geometry: Any) -> tuple:
-        """Return (vertex-arrays, repeat-counts) for a geopandas geometry series.
-
-        Polygons contribute their exterior ring; MultiPolygons contribute one ring per part (so a single
-        feature can map to several drawn polygons). The repeat count per feature lets callers expand a
-        per-feature value array to per-polygon.
-
-        Args:
-            geometry: An iterable of shapely ``Polygon``/``MultiPolygon`` geometries — a geopandas
-                geometry series, already in the display CRS.
-
-        Returns:
-            ``(polygons, repeats)``: one ``(n, 2)`` array of exterior-ring coordinates per drawn polygon,
-            and one count per input feature saying how many of those polygons it contributed — ``1`` for a
-            ``Polygon``, the number of parts for a ``MultiPolygon``.
-        """
-        polygons: list[np.ndarray] = []
-        repeats: list[int] = []
-        for geom in geometry:
-            parts = list(geom.geoms) if geom.geom_type == "MultiPolygon" else [geom]
-            polygons.extend(np.asarray(p.exterior.coords) for p in parts)
-            repeats.append(len(parts))
-        return polygons, repeats
 
     @staticmethod
     def _finite_polygons(
