@@ -2272,14 +2272,14 @@ class _PolygonParts:
             np.array([row for _, row in found], dtype=int),
         )
 
-    def placed(self) -> Self:
+    def placed(self) -> "_PolygonParts":
         """Leave out what the display CRS cannot place, such as the far side of a globe.
 
         Returns:
             The polygons whose outer line is finite throughout, each with those of its holes that are.
         """
         kept = [i for i, line in enumerate(self.outlines) if np.isfinite(line).all()]
-        return type(self)(
+        return _PolygonParts(
             [self.outlines[i] for i in kept],
             [[hole for hole in self.holes[i] if np.isfinite(hole).all()] for i in kept],
             self.owners[kept],
