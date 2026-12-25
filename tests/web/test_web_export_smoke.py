@@ -858,6 +858,67 @@ class TestARasterFileReadByThePage:
         assert seen["pixel"] == [0, 0, 255, 255]
 
 
+class TestADarkPage:
+    """The boxes on a map are light, so a page with white text must not hand its color down to them."""
+
+    DARK = "<style>html { color-scheme: dark } body { background: #111; color: #fff }</style>"
+
+    #: The color of the text in each kind of box, once all of them are there.
+    COLORS = """async () => {
+        const boxes = [".de-filter-name", ".de-ls-row", ".de-cursor-position", ".de-linked-title", ".de-bar-label",
+            ".de-table td", ".maplibregl-popup-content"];
+        const missing = () => boxes.filter((box) => !document.querySelector(box));
+        for (let tries = 0; tries < 150 && missing().length; tries++) {
+            const map = window.DE && [...(DE.live || []), ...Object.values(DE.maps || {})].at(-1);
+            const canvas = map && map.loaded() && map.getCanvasContainer();
+            const at = canvas && map.getCanvas().getBoundingClientRect();
+            for (const type of canvas ? ["mousemove", "mousedown", "mouseup", "click"] : []) {
+                canvas.dispatchEvent(new MouseEvent(type, { bubbles: true,
+                    clientX: at.left + at.width / 2, clientY: at.top + at.height / 2 }));
+            }
+            await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        return Object.fromEntries(boxes.map((box) => {
+            const found = document.querySelector(box);
+            return [box, found && getComputedStyle(found).color];
+        }));
+    }"""
+
+    @pytest.mark.parametrize("place", ["notebook", "saved page"])
+    def test_every_box_keeps_dark_text(self, place, tmp_path):
+        """White text on a white box cannot be read (#925)."""
+        import geopandas as gpd
+        from shapely.geometry import Point
+
+        gauges = gpd.GeoDataFrame(
+            {"name": ["A", "B"], "height": [1.0, 3.0]},
+            geometry=[Point(0, 0), Point(2, 0)],
+            crs=4326,
+        )
+        m = (
+            WebMap(center=(0, 0), zoom=5, style=EMPTY)
+            .points(gauges, name="gauges", size=20)
+            .popup(["name"])
+            .filter_control("gauges", "height")
+            .layer_control()
+            .cursor_position()
+            .linked_chart("gauges", "height")
+            .attribute_table("gauges", ["name", "height"])
+        )
+        if place == "notebook":
+            errors, _, colors = _show_in_notebook(m, tmp_path, self.COLORS, self.DARK)
+        else:
+            page = m.save(tmp_path / "m.html")
+            text = page.read_text(encoding="utf-8")
+            page.write_text(
+                text.replace("</head>", f"{self.DARK}</head>", 1), encoding="utf-8"
+            )
+            errors, _, colors = _render_and_probe(page.as_uri(), self.COLORS, 0)
+        assert errors == [], errors
+        # A chart's labels are in buttons, which the browser gives a black of its own.
+        assert set(colors.values()) <= {"rgb(34, 34, 34)", "rgb(0, 0, 0)"}, colors
+
+
 class TestTheViewersControls:
     """What a viewer can do on a saved page, with no Python behind it."""
 

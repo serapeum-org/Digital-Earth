@@ -1,5 +1,13 @@
 /* Styles for the Digital-Earth standalone export (de_maplibre.js / de_features.js). */
 
+/* The boxes on a map are light on every page. Without a color of their own, their text takes the one of the page, which
+ * is white on a dark page or in a notebook with a dark theme. */
+.maplibregl-map,
+.de-measure-readout {
+  color: #222222;
+  color-scheme: light;
+}
+
 .de-swipe-wrap {
   position: relative;
   width: 100%;
