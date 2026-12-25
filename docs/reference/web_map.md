@@ -286,11 +286,10 @@ is, so escape text that comes from data.
 
 ## How this tier spells a few things
 
-Three keywords are worth naming, because the word alone does not say which of two sizes it means: a marker's
+Four keywords are worth naming, because the word alone does not say which of two sizes it means: a marker's
 visual size is `size=`, a label's font size is `text_size=`, and a frame rate is `fps=` — frames per second,
-not seconds per frame. `padding` on `set_bounds` is a number of **screen pixels** here, where the two 2-D
-tiers pad by a fraction of the frame's own span; a page is framed in pixels, so that is the only padding that
-means anything on it.
+not seconds per frame. `padding` on `set_bounds` is a fraction of the frame's own span, as on the two 2-D
+tiers, so `0.05` leaves a margin of 5%. `padding_px` is the margin in screen pixels.
 
 ::: digitalearth.web.map.WebMap
     options:
