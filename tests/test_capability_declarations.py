@@ -31,6 +31,18 @@ BACKENDS = sorted(_DECLARATIONS)
 #: Values with enough spread for any classifier to cut three classes out of.
 SAMPLE = list(range(100))
 
+#: The classify schemes cleopatra 0.47.0 added. Each must be declared on every tier (C4) and cut by the
+#: shared classifier, exactly like the schemes already on the rows.
+NEW_047_SCHEMES = (
+    "boxplot",
+    "headtail_breaks",
+    "maximum_breaks",
+    "pretty_breaks",
+    "jenks_caspall",
+    "jenks_caspall_forced",
+    "maxp",
+)
+
 
 class TestEveryTierClassifiesTheSameWay:
     """Contract C4 — a `scheme`/`k` pair means the same thing whichever backend draws it."""
@@ -66,6 +78,22 @@ class TestEveryTierClassifiesTheSameWay:
             never use.
         """
         assert len(Scale.breaks_of(SAMPLE, scheme, 3)) >= 2, scheme
+
+    @pytest.mark.parametrize("scheme", NEW_047_SCHEMES)
+    def test_the_047_schemes_are_declared_on_every_tier(self, scheme):
+        """The schemes cleopatra 0.47.0 added are offered by all four tiers, not just the one wiring them.
+
+        Args:
+            scheme: The 0.47.0 scheme under test.
+
+        Test scenario:
+            C4 holds only if a new scheme reaches every row at once; a scheme on `static` alone would make
+            `scheme="maxp"` silently backend-dependent. The partner check that each also cuts classes is
+            `test_every_declared_scheme_is_one_the_shared_classifier_knows`, which parametrises over the
+            declared set and therefore picks these up for free once they are declared.
+        """
+        missing = sorted(b for b in BACKENDS if scheme not in _DECLARATIONS[b].schemes)
+        assert missing == [], f"{scheme!r} is not declared on {missing}"
 
     @pytest.mark.parametrize("backend", BACKENDS)
     def test_the_nominal_scheme_is_declared_everywhere(self, backend):

@@ -15,6 +15,7 @@ from cleopatra.glyphs.primitives.line_glyph import LineGlyph
 from cleopatra.glyphs.primitives.scatter_glyph import ScatterGlyph
 from cleopatra.glyphs.stats.histogram_glyph import HistogramGlyph
 from cleopatra.glyphs.stats.pie_glyph import PieGlyph
+from cleopatra.glyphs.stats.violin_glyph import ViolinGlyph
 from matplotlib.axes import Axes
 from matplotlib.table import Table
 
@@ -37,6 +38,11 @@ __all__ = [
     "statistics",
     "pie",
     "band",
+    "errorbar",
+    "step",
+    "stairs",
+    "stackplot",
+    "violin",
     "twin",
     "table",
     "axis_scale",
@@ -587,6 +593,182 @@ def band(
     """
     glyph = LineGlyph(np.asarray(x), np.asarray(y), ax=ax, fig=_fig_of(ax))
     _, ax, _ = glyph.fill_between(y2=y2, ax=ax, color=color, **kwargs)
+    return ax
+
+
+def errorbar(
+    x: Any,
+    y: Any,
+    *,
+    yerr: Any = None,
+    xerr: Any = None,
+    ax: Axes | None = None,
+    **kwargs,
+) -> Axes:
+    """Draw an x–y series with error bars (cleopatra `LineGlyph.errorbar`); returns the Axes.
+
+    Args:
+        x: 1-D sequence of x positions.
+        y: 1-D series the error bars hang from, the same length as `x`.
+        yerr: Symmetric (scalar/array) or asymmetric (`2×N`) vertical error, or `None` for none.
+        xerr: Horizontal error, in the same shapes as `yerr`, or `None`.
+        ax: Existing axes to draw on; a new figure/axes is created when `None`.
+        **kwargs: Forwarded to `LineGlyph.errorbar` / `Axes.errorbar` (e.g. `fmt`, `capsize`,
+            `color`, `label`).
+
+    Returns:
+        The :class:`matplotlib.axes.Axes` the series was drawn on (one error-bar container).
+
+    Examples:
+        - A series with a constant vertical error adds one container:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from digitalearth.static.charts.charts import errorbar
+            >>> ax = errorbar([0, 1, 2], [1.0, 3.0, 2.0], yerr=0.5)
+            >>> len(ax.containers)
+            1
+
+            ```
+    """
+    glyph = LineGlyph(np.asarray(x), np.asarray(y), ax=ax, fig=_fig_of(ax))
+    _, ax, _ = glyph.errorbar(yerr=yerr, xerr=xerr, ax=ax, **kwargs)
+    return ax
+
+
+def step(
+    x: Any, y: Any, *, where: str = "pre", ax: Axes | None = None, **kwargs
+) -> Axes:
+    """Draw a piecewise-constant step line (cleopatra `LineGlyph.step`); returns the Axes.
+
+    Args:
+        x: 1-D sequence of x positions.
+        y: 1-D series, the same length as `x`.
+        where: Where the step falls between points — `"pre"` (default), `"post"` or `"mid"`.
+        ax: Existing axes to draw on; a new figure/axes is created when `None`.
+        **kwargs: Forwarded to `LineGlyph.step` / `Axes.step` (e.g. `color`, `alpha`, `label`).
+
+    Returns:
+        The :class:`matplotlib.axes.Axes` the step line was drawn on.
+
+    Examples:
+        - A four-point mid-step line adds one line:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from digitalearth.static.charts.charts import step
+            >>> ax = step([0, 1, 2, 3], [1.0, 3.0, 2.0, 4.0], where="mid")
+            >>> len(ax.lines)
+            1
+
+            ```
+    """
+    glyph = LineGlyph(np.asarray(x), np.asarray(y), ax=ax, fig=_fig_of(ax))
+    _, ax, _ = glyph.step(where=where, ax=ax, **kwargs)
+    return ax
+
+
+def stairs(values: Any, *, edges: Any = None, ax: Axes | None = None, **kwargs) -> Axes:
+    """Draw a stair outline of `N` bin values (cleopatra `LineGlyph.stairs`); returns the Axes.
+
+    The histogram-step idiom: `values` are `N` bin heights and `edges` the `N + 1` bin boundaries.
+
+    Args:
+        values: 1-D sequence of `N` bin values.
+        edges: The `N + 1` bin edges; `None` (default) uses unit bins `0..N`.
+        ax: Existing axes to draw on; a new figure/axes is created when `None`.
+        **kwargs: Forwarded to `LineGlyph.stairs` / `Axes.stairs` (e.g. `fill`, `color`, `label`).
+
+    Returns:
+        The :class:`matplotlib.axes.Axes` the stair outline was drawn on (one `StepPatch`).
+
+    Examples:
+        - Five bin values with explicit edges add one patch:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from digitalearth.static.charts.charts import stairs
+            >>> ax = stairs([1.0, 3.0, 2.0, 4.0, 2.0], edges=[0, 1, 2, 3, 4, 5])
+            >>> len(ax.patches)
+            1
+
+            ```
+    """
+    values = np.asarray(values)
+    glyph = LineGlyph(np.arange(values.shape[0]), values, ax=ax, fig=_fig_of(ax))
+    _, ax, _ = glyph.stairs(edges=edges, ax=ax, **kwargs)
+    return ax
+
+
+def stackplot(
+    x: Any,
+    ys: Any,
+    *,
+    labels: Any = None,
+    ax: Axes | None = None,
+    **kwargs,
+) -> Axes:
+    """Draw a stacked area chart (cleopatra `LineGlyph.stackplot`); returns the Axes.
+
+    Args:
+        x: 1-D sequence of x positions shared by every stacked series.
+        ys: The series to stack — a list of 1-D arrays, or a 2-D array of shape `(series, len(x))`.
+        labels: One legend label per stacked series, or `None`.
+        ax: Existing axes to draw on; a new figure/axes is created when `None`.
+        **kwargs: Forwarded to `LineGlyph.stackplot` / `Axes.stackplot` (e.g. `colors`, `alpha`).
+
+    Returns:
+        The :class:`matplotlib.axes.Axes` the stack was drawn on (one filled collection per series).
+
+    Examples:
+        - Two series stacked over four x positions add two collections:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from digitalearth.static.charts.charts import stackplot
+            >>> ax = stackplot([0, 1, 2, 3], [[1.0, 2.0, 3.0, 4.0], [2.0, 1.0, 2.0, 1.0]])
+            >>> len(ax.collections)
+            2
+
+            ```
+    """
+    x = np.asarray(x)
+    glyph = LineGlyph(x, np.zeros(x.shape[0]), ax=ax, fig=_fig_of(ax))
+    _, ax, _ = glyph.stackplot(ys=ys, labels=labels, ax=ax, **kwargs)
+    return ax
+
+
+def violin(
+    datasets: Any, *, positions: Any = None, ax: Axes | None = None, **kwargs
+) -> Axes:
+    """Draw a violin plot of one or more distributions (cleopatra `ViolinGlyph`); returns the Axes.
+
+    Args:
+        datasets: One distribution (1-D sequence) or several (a list of 1-D sequences), one violin each.
+        positions: x positions for the violins, one per dataset; `None` places them at `1..N`.
+        ax: Existing axes to draw on; a new figure/axes is created when `None`.
+        **kwargs: Forwarded to `ViolinGlyph.violin` / `Axes.violinplot` (e.g. `showmeans`,
+            `showmedians`, `color`).
+
+    Returns:
+        The :class:`matplotlib.axes.Axes` the violins were drawn on.
+
+    Examples:
+        - Two distributions draw two violins (each body is its own collection):
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> import numpy as np
+            >>> from digitalearth.static.charts.charts import violin
+            >>> rng = np.random.default_rng(0)
+            >>> ax = violin([rng.normal(size=50), rng.normal(size=50) + 2], positions=[1, 2])
+            >>> len(ax.collections) >= 2
+            True
+
+            ```
+    """
+    glyph = ViolinGlyph(datasets, ax=ax, fig=_fig_of(ax))
+    _, ax, _ = glyph.violin(positions=positions, ax=ax, **kwargs)
     return ax
 
 

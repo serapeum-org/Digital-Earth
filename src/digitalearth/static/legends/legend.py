@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Any, Optional
 
+from cleopatra.styling.colorbar import histogram_colorbar
 from cleopatra.styling.styles import colorbar_legend, disjoint_legend, hatch_legend
 from matplotlib.colors import to_hex, to_rgba
 from matplotlib.contour import ContourSet
@@ -928,6 +929,9 @@ def paint_guide(scene: Any, plan: GuidePlan, **kwargs: Any) -> Any:
 
             ```
     """
+    # `histogram` is a colorbar-only styling choice (PAR-B3); pop it before anything that would forward it
+    # to a legend or to `Figure.colorbar`, which neither understands the keyword.
+    histogram = kwargs.pop("histogram", False)
     if plan.kind == "legend":
         # `setdefault` rather than a keyword beside `**kwargs`: the recorded title is this call's default,
         # not something the caller is forbidden to override. Passed positionally-by-name it made `title=`
@@ -941,7 +945,12 @@ def paint_guide(scene: Any, plan: GuidePlan, **kwargs: Any) -> Any:
         return disjoint_legend(scene.ax, list(plan.colors), list(plan.rows), **kwargs)
     if plan.anchor is not None:
         kwargs.setdefault("location", _COLORBAR_SIDES[plan.anchor])
-    bar = colorbar_legend(plan.mappable, ax=scene.ax, **kwargs)
+    if histogram:
+        # Draws the bar and the value distribution beside it; the histogram shares the bar's value axis and
+        # takes its colours from the same colormap. Returns the bar and the histogram's own axes.
+        bar, _hist_ax = histogram_colorbar(plan.mappable, ax=scene.ax, **kwargs)
+    else:
+        bar = colorbar_legend(plan.mappable, ax=scene.ax, **kwargs)
     if plan.title is not None:
         bar.set_label(plan.title)
     return bar
