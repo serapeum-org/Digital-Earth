@@ -4565,7 +4565,8 @@ class VectorMixin(_MixinBase):
             features: A pyramids ``FeatureCollection`` of point geometries, or a path or URL to one
                 (reprojected to the display CRS). Only a path-backed layer can be written down.
             clip: Optional boundary the density is clipped to (``FeatureCollection``/``GeoDataFrame`` reprojected,
-                or a shapely geometry in the display CRS). ``None`` draws the full grid.
+                or a shapely geometry in the display CRS). Nothing is drawn in a hole of it, such as a lake. ``None``
+                draws the full grid.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from the kind, and a name already on the figure is suffixed
                 ``-2``, ``-3``, … (#321).

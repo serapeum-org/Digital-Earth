@@ -68,6 +68,9 @@ WebMap().basemap("CartoLight")                 # reads the variable
 Map(crs=3857).field(dem).basemap("CartoLight", api_key="…")
 ```
 
+The same holds for the names of the catalog, such as `"CartoDB.Positron"` and `"CartoDB.PositronNoLabels"`. `Scene3D`
+reads the variable only.
+
 Without a key the map is drawn with "API KEY REQUIRED" across it, and a warning says why. The styles of
 `WebMap(style="positron")`, `"dark"` and `"voyager"` are other maps, and need no key.
 
