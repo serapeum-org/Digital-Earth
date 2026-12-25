@@ -242,3 +242,21 @@ class TestEffectsWithTheDefaultTheme:
         )
         two_balls.stereo().hidden_line_removal()
         assert calls == [], calls
+
+    def test_a_window_that_is_not_open_is_left_alone(self):
+        """The effects are recorded for a stand-in plotter, which has none of them, and nothing is drawn in it."""
+
+        class Window:
+            """A plotter that is on the screen and refuses to draw."""
+
+            off_screen = False
+
+            def add_title(self, *_args, **_kwargs):
+                """Take a title, which is what makes it count as a plotter."""
+
+        with Scene3D(off_screen=True) as scene:
+            scene.depth_of_field().transparency()
+            scene.plotter = Window()
+            assert scene._decoration["depth_of_field"]
+            assert not hasattr(scene.plotter, "_de_left_ssaa")
+            scene.plotter = pv.Plotter(off_screen=True)

@@ -12,6 +12,7 @@ pv = pytest.importorskip("pyvista")
 
 from digitalearth.base.sources import get_source  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
+from digitalearth.three_d.decoration.furniture import DataBox  # noqa: E402
 
 
 def _relief() -> object:
@@ -378,3 +379,21 @@ class TestFurnitureFitsTheData:
             with pytest.raises(error):
                 draw(**asked)
             assert scene.add_mesh(pv.Cube(), name="cube") is not None
+
+    def test_they_fit_layers_that_are_drawn_apart(self, block):
+        """Before a picture is made of them."""
+        block.bounding_box()
+        block.add_mesh(pv.Box((10, 20, 10, 20, 5, 7)), name="other")
+        block.spread_layers(30)
+        assert getattr(block.plotter, BOX).GetBounds() == (10, 20, 10, 20, 5, 37)
+
+    def test_a_box_on_a_plotter_of_its_own(self):
+        """It follows what is added there directly."""
+        plotter = pv.Plotter(off_screen=True, window_size=(200, 150))
+        plotter.add_mesh(pv.Box((0, 4, 0, 4, 0, 3)))
+        box = DataBox(plotter).draw()
+        plotter.add_mesh(pv.Box((0, 9, 0, 4, 0, 3)))
+        plotter.screenshot()
+        bounds = box.GetBounds()
+        plotter.close()
+        assert bounds == (0, 9, 0, 4, 0, 3)

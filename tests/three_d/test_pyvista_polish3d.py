@@ -141,6 +141,15 @@ class TestPolishToggles:
         middle = np.s_[85:115, 135:165]
         assert other[middle] == pytest.approx(plain[middle], abs=0.2)
 
+    def test_depth_image_of_an_open_window_is_of_what_it_shows(self, monkeypatch):
+        """No other picture is made for it."""
+        with Scene3D(off_screen=True, window_size=(120, 90)) as built:
+            built.add_mesh(pv.Sphere())
+            built.screenshot()
+            monkeypatch.setattr(built.plotter, "off_screen", False)
+            monkeypatch.setattr(built, "screenshot", None)
+            assert np.isfinite(built.depth_image()).any()
+
     @pytest.mark.parametrize("backdrop_first", [True, False])
     def test_a_backdrop_with_depth_of_field_is_warned_about(
         self, backdrop_first, tmp_path, caplog
