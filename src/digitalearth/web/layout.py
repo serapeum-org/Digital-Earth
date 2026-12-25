@@ -274,9 +274,9 @@ def panels(*maps: Any, cols: int | None = None, link: bool = True) -> MapLayout:
 def swipe(before: Any, after: Any) -> MapLayout:
     """Lay one map over another, with a divider to drag between them.
 
-    For two states of one place: before and after an event, two dates, two basemaps. The two maps move together, and tilt
-    as far as the one that tilts furthest. A saved page plays their `trips()`, and the `tour()` of the first that has
-    one.
+    For two states of one place: before and after an event, two dates, two basemaps. The two maps move together, and
+    both tilt as far as the one that tilts furthest. A saved page plays their `trips()`, and the `tour()` of the first
+    that has one.
 
     Args:
         before: The map to the left of the divider.

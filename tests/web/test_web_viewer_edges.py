@@ -214,16 +214,16 @@ class TestLayouts:
         assert logged == ["first", ["second", "first"], ["third", "first"]]
 
     @pytest.mark.parametrize(
-        ("follower", "leader", "raised"), [(60, 85, [85]), (85, 60, []), (60, 60, [])]
+        ("limits", "raised"),
+        [((60, 85), [[0, 85]]), ((85, 60), [[1, 85]]), ((60, 60), [])],
     )
-    def test_a_map_tilts_as_far_as_the_one_it_follows(self, follower, leader, raised):
-        """And not less far than it did."""
+    def test_linked_maps_tilt_as_far_as_each_other(self, limits, raised):
+        """Whichever of them can be tilted further, and before any of them is moved."""
         logged = _node(
-            f"""const make = (limit) => ({{ on() {{}}, once() {{}}, getCenter: () => 0, getZoom: () => 1,
+            f"""const make = (limit, place) => ({{ on() {{}}, once() {{}}, getCenter: () => 0, getZoom: () => 1,
                  getBearing: () => 0, getPitch: () => 0, getMaxPitch: () => limit, jumpTo() {{}},
-                 setMaxPitch: (to) => log.push(to) }});
-            DE.calls.linkCamera(make({leader}), "g", true);
-            DE.calls.linkCamera(make({follower}), "g", false);"""
+                 setMaxPitch: (to) => log.push([place, limit = to]) }});
+            {list(limits)}.map(make).forEach((map, place) => DE.calls.linkCamera(map, "g", place === 0));"""
         )
         assert logged == raised
 

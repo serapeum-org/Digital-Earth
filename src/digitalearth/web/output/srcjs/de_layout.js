@@ -16,15 +16,15 @@
     if (!DE.groups.has(name)) DE.groups.set(name, { maps: [], moving: false });
     const group = DE.groups.get(name);
     group.maps.push(map);
+    // A map tilts to 60 degrees, and to 85 when it needs to. Those that move together follow each other that far.
+    const limit = Math.max(...group.maps.map((held) => held.getMaxPitch()));
+    for (const held of group.maps) if (held.getMaxPitch() < limit) held.setMaxPitch(limit);
     map.once("remove", () => (group.maps = group.maps.filter((held) => held !== map)));
     return group;
   }
 
-  // A map tilts to 60 degrees, and to 85 when it needs to. Beside one that does, the others have to follow it that far.
-  function copyCamera(from, to) {
-    if (to.getMaxPitch() < from.getMaxPitch()) to.setMaxPitch(from.getMaxPitch());
+  const copyCamera = (from, to) =>
     to.jumpTo({ center: from.getCenter(), zoom: from.getZoom(), bearing: from.getBearing(), pitch: from.getPitch() });
-  }
 
   // The first map of a layout leads: the others open where it does, whichever of them is loaded first. From then on a
   // move of one is a move of all. `moving` stops the followers' own moves from coming back. MapLibre tells of a move

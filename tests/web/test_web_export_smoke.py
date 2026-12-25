@@ -1048,7 +1048,7 @@ class TestSeveralMaps:
               const maps = () => Object.values(DE.maps);
               await until(() => maps().length === 2 && maps().every((map) => map._deReady));
               const tilts = () => maps().map((map) => map.getPitch());
-              const seen = [tilts()];
+              const seen = [tilts(), maps().map((map) => map.getMaxPitch())];
               maps()[{steep}].jumpTo({{ pitch: 80 }});
               seen.push(tilts());
               return seen;
@@ -1057,7 +1057,7 @@ class TestSeveralMaps:
         )
         assert page_errors == []
         opened = 75 if steep == 0 else 0
-        assert seen == [[opened, opened], [80, 80]]
+        assert seen == [[opened, opened], [85, 85], [80, 80]]
 
     def test_an_exported_notebook_draws_them(self, tmp_path):
         """The page of a cell without widgets, with a basemap whose style is fetched, from a server as a reader does."""
