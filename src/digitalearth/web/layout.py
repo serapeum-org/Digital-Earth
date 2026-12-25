@@ -235,8 +235,9 @@ def panels(*maps: Any, cols: int | None = None, link: bool = True) -> MapLayout:
     Args:
         *maps: Two or more :class:`~digitalearth.web.map.WebMap`.
         cols: How many are in a row; the rest go below. `None` puts all of them in one row.
-        link: Whether panning, zooming or tilting one map does the same to the others. They open where the first does,
-            and of several with a `tour()` a saved page plays only the first one's.
+        link: Whether panning, zooming or tilting one map does the same to the others, as far as any of them can be
+            tilted. They open where the first does, and of several with a `tour()` a saved page plays only the first
+            one's.
 
     Returns:
         The layout. A notebook shows it, and `save()` writes one page.
@@ -273,8 +274,9 @@ def panels(*maps: Any, cols: int | None = None, link: bool = True) -> MapLayout:
 def swipe(before: Any, after: Any) -> MapLayout:
     """Lay one map over another, with a divider to drag between them.
 
-    For two states of one place: before and after an event, two dates, two basemaps. The two maps move together. A saved
-    page plays their `trips()`, and the `tour()` of the first that has one.
+    For two states of one place: before and after an event, two dates, two basemaps. The two maps move together, and tilt
+    as far as the one that tilts furthest. A saved page plays their `trips()`, and the `tour()` of the first that has
+    one.
 
     Args:
         before: The map to the left of the divider.

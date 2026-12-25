@@ -1181,7 +1181,7 @@ class DecorationMixin(_MixinBase):
         Args:
             provider: A basemap name — the token-free ``"Esri.WorldGrayCanvas"`` (the default) or ``"OSM"``,
                 or one of the CARTO rasters ``"CartoLight"``/``"CartoDark"``/``"CartoVoyager"`` (case-insensitive),
-                which are a watermark without a key (#653) — or a **keyed** preset name such as
+                also by their catalog names (``"CartoDB.Positron"``), which are a watermark without a key (#653) — or a **keyed** preset name such as
                 ``"Planet.NICFI"`` (see :mod:`digitalearth.base.basemaps`), whose credential is read from the
                 environment. Defaults to
                 ``digitalearth.base.basemaps.DEFAULT_BASEMAP_PROVIDER``, the one constant the interactive tier
