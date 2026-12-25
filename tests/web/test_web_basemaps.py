@@ -234,11 +234,12 @@ class TestACartoBasemap:
         ]
         assert warning_log == []
 
-    def test_without_one_the_map_is_drawn_and_the_reason_given(self, warning_log):
+    @pytest.mark.parametrize("name", ["CartoLight", "CartoDB.Positron"])
+    def test_without_one_the_map_is_drawn_and_the_reason_given(self, name, warning_log):
         """The service calls its watermark a success, so nothing else would tell."""
         from digitalearth.web import WebMap
 
-        source = _first_raster_source(WebMap().basemap("CartoLight"))
+        source = _first_raster_source(WebMap().basemap(name))
         assert source["tiles"] == [
             "https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png"
         ]

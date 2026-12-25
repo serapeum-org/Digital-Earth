@@ -94,6 +94,15 @@ _BASEMAP_PROVIDERS = {
     ),
 }
 
+# The names CARTO's basemaps have in the catalog of `xyzservices`, which the static tier takes too.
+_BASEMAP_PROVIDERS.update(
+    {
+        "cartodb.positron": _BASEMAP_PROVIDERS["cartolight"],
+        "cartodb.darkmatter": _BASEMAP_PROVIDERS["cartodark"],
+        "cartodb.voyager": _BASEMAP_PROVIDERS["cartovoyager"],
+    }
+)
+
 #: Canonical (correctly-cased) display names for the basemap keys, used in the not-found error message.
 _BASEMAP_DISPLAY_NAMES = {
     "esri.worldgraycanvas": "Esri.WorldGrayCanvas",
