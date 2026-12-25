@@ -35,7 +35,7 @@ from matplotlib.colors import (
 from matplotlib.path import Path as MplPath
 from matplotlib.patheffects import withStroke
 from pyramids.dataset import Dataset
-from shapely import MultiPoint, box, voronoi_polygons
+from shapely import MultiPoint, Polygon, box, voronoi_polygons
 from shapely.affinity import scale as affine_scale
 
 from digitalearth.base.areafills import AreaFill, blended, palette_record
@@ -4339,31 +4339,11 @@ class VectorMixin(_MixinBase):
         )
         return self
 
-    @staticmethod
-    def _polygons_of(geom: Any) -> list:
-        """Return the ``Polygon`` parts of a shapely geometry (``[]`` for non-polygonal input).
-
-        Args:
-            geom: Any shapely geometry, or ``None``.
-
-        Returns:
-            list: ``[geom]`` for a Polygon, each Polygon part of a MultiPolygon / GeometryCollection, or
-            ``[]`` for ``None`` / non-polygonal geometry.
-        """
-        if geom is None:
-            return []
-        kind = geom.geom_type
-        if kind == "Polygon":
-            return [geom]
-        if kind in ("MultiPolygon", "GeometryCollection"):
-            return [g for g in geom.geoms if g.geom_type == "Polygon"]
-        return []
-
     def _clip_path(self, clip: Any) -> MplPath | None:
         """Resolve a clip boundary to a matplotlib ``Path`` (data coords) for contour clipping, or ``None``.
 
-        Reuses :meth:`_clip_geometry` to reproject/union the boundary, then turns each polygon exterior ring
-        into a sub-path so a ``MultiPolygon`` clips correctly.
+        Reuses :meth:`_clip_geometry` to reproject/union the boundary, then makes one path of all its polygons, with
+        their holes left open: contours are cut off at the shore of a lake too.
 
         Args:
             clip: A clip boundary accepted by :meth:`_clip_geometry`, or ``None``.
@@ -4372,22 +4352,15 @@ class VectorMixin(_MixinBase):
             matplotlib.path.Path | None: A path (in data coords) covering the boundary polygons, or ``None``
             when there is no usable boundary.
         """
-        polys = self._polygons_of(self._clip_geometry(clip))
-        verts: list[list] = []
-        codes: list[int] = []
-        for poly in polys:
-            ring = np.asarray(poly.exterior.coords)
-            if len(ring) < 3:
-                continue
-            verts.extend(ring.tolist())
-            codes.extend(
-                [MplPath.MOVETO]
-                + [MplPath.LINETO] * (len(ring) - 2)
-                + [MplPath.CLOSEPOLY]
-            )
-        if not verts:
+        parts = _PolygonParts.of([self._clip_geometry(clip) or Polygon()])
+        if not parts.outlines:
             return None
-        return MplPath(np.asarray(verts), codes)
+        return MplPath.make_compound_path(
+            *(
+                _with_holes(outline, holes)
+                for outline, holes in zip(parts.outlines, parts.holes)
+            )
+        )
 
     @_skips_off_limb
     def hexbin(

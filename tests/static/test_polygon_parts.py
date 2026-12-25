@@ -100,6 +100,17 @@ class TestAnAreaInsideAnother:
         assert _color(m, 2, 2) != (255, 255, 255)
 
 
+@pytest.mark.parametrize("ring", RINGS.values(), ids=RINGS)
+def test_a_density_clipped_to_an_area_with_a_lake_leaves_it_out(ring):
+    """The boundary cuts its bands off at the shore of the lake as it does at the outer edge."""
+    places = np.random.default_rng(0).normal(5, 2, (300, 2))
+    seen = gpd.GeoDataFrame(geometry=[Point(*place) for place in places], crs=4326)
+    clip = gpd.GeoDataFrame(geometry=[ring], crs=4326)
+    m = Map(crs=4326).kde(seen, clip=clip, shade=True, levels=5)
+    assert _color(m, 5, 5) == (255, 255, 255)
+    assert _color(m, 3.5, 5) != (255, 255, 255)
+
+
 class TestPolygonParts:
     """The rings a layer is drawn from, and which row each is of."""
 
