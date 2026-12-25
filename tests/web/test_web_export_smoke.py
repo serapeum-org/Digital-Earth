@@ -1132,7 +1132,8 @@ class TestThematicExpressions:
                 const { r, g, b } = layer.paint["fill-color"];
                 colors[properties.a] = [r, g, b].map((part) => Math.round(part * 255));
               }
-              const written = map.queryRenderedFeatures({ layers: ["names"] }).map((each) => String(each.layer.layout["text-field"]));
+              const labels = map.queryRenderedFeatures({ layers: ["names"] });
+              const written = labels.map((each) => String(each.layer.layout["text-field"]));
               return { colors, names: !!map.getLayer("names"), written: [...new Set(written)].sort() };
             }""",
             settle_ms=1500,

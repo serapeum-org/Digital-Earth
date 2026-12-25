@@ -331,14 +331,14 @@ def _is_date_like(value: Any) -> bool:
 
 
 def _iso(value: Any) -> Any:
-    """ISO-encode one date-like value; anything else is returned untouched.
+    """Return one value as JSON can write it: dates as ISO text and arrays as lists.
 
     Args:
         value: One cell of a GeoDataFrame column.
 
     Returns:
-        ``None`` for a missing value, ISO-8601 text for a date-like one, and ``value`` itself for
-        anything else — which is what lets a mixed column keep its non-date entries.
+        `None` for a missing value, ISO-8601 text for a date-like one, a list of such values for an array, and
+        `value` itself for anything else — which is what lets a mixed column keep its other entries.
     """
     import datetime as dt
 
@@ -347,6 +347,12 @@ def _iso(value: Any) -> Any:
 
     if _is_missing(value):
         return None
+    if isinstance(value, np.ndarray):
+        # `tolist` gives plain numbers, but turns a time in nanoseconds into a bare count of them.
+        return [
+            _iso(each)
+            for each in (value if value.dtype.kind in "mM" else value.tolist())
+        ]
     if isinstance(value, (dt.timedelta, np.timedelta64)):
         # Neither a plain datetime.timedelta nor a numpy scalar has isoformat(); pandas' wrapper has.
         return pd.Timedelta(value).isoformat()
@@ -360,7 +366,7 @@ def _iso(value: Any) -> Any:
 
 
 def _iso_series(series: Any) -> Any:
-    """ISO-encode a date-like series as ``object`` dtype, with missing values as real ``None``.
+    """Encode a series with dates or arrays as ``object`` dtype, with missing values as real ``None``.
 
     Built element-wise into an explicit ``object`` Series rather than via ``.map`` / ``.where``: pandas 3
     infers a ``str`` dtype for those, whose missing marker is a float ``nan``, and ``json.dumps`` writes
@@ -380,7 +386,7 @@ def _iso_series(series: Any) -> Any:
 
 
 def _date_encoded(series: Any) -> Any:
-    """Return the ISO-encoded form of ``series``, or ``None`` when it needs no change.
+    """Return ``series`` with its dates and arrays as JSON can write them, or ``None`` when it needs no change.
 
     Args:
         series: One column of the frame about to be serialised.
@@ -388,6 +394,7 @@ def _date_encoded(series: Any) -> Any:
     Returns:
         The encoded Series, or ``None`` to leave the column exactly as it is.
     """
+    import numpy as np
     import pandas as pd
     from pandas.api.types import is_datetime64_any_dtype, is_timedelta64_dtype
 
@@ -402,7 +409,9 @@ def _date_encoded(series: Any) -> Any:
         or isinstance(dtype, pd.PeriodDtype)
     ):
         return _iso_series(series)
-    if series.dtype == object and any(_is_date_like(value) for value in series):
+    if series.dtype == object and any(
+        isinstance(value, np.ndarray) or _is_date_like(value) for value in series
+    ):
         # Scans for *any* date-like value rather than sampling the first non-null one: a column of
         # ["n/a", date(...)] is just as unserialisable as one in the other order, and sampling made the
         # outcome depend on row order. The scan stops at the first hit.

@@ -827,8 +827,8 @@ class TestJsonSafeDatetimes:
             crs=4326,
         )
         out = WebMap()._json_safe(frame)
-        assert isinstance(out["c"].iloc[0], np.ndarray), (
-            f"the array was replaced: {out['c'].iloc[0]!r}"
+        assert out["c"].iloc[0] == [None], (
+            f"a list with one gap is not a gap: {out['c'].iloc[0]!r}"
         )
         assert out["c"].iloc[1] == "2026-01-01T00:00:00", (
             "the date alongside it was not encoded"
@@ -1369,3 +1369,28 @@ class TestPlacingAVectorDrawersSource:
         assert placed is features, (
             "a drawer with no map must be handed the very frame it passed in"
         )
+
+
+class TestAColumnOfArrays:
+    """A GeoJSON file with a list per feature is read into a column of arrays, which JSON cannot write."""
+
+    @pytest.mark.parametrize("draw", ["points", "labels"])
+    def test_a_page_holds_the_list(self, draw):
+        """Whether the layer reads the column or not."""
+        import geopandas as gpd
+        import numpy as np
+        from shapely.geometry import Point
+
+        from digitalearth.web import WebMap
+
+        held = [np.array([0.0, 1.0]), None, np.array(["2026-01-01"], "datetime64[D]")]
+        table = gpd.GeoDataFrame(
+            {"times": held, "name": ["a", "b", "c"]},
+            geometry=[Point(x, 0) for x in range(3)],
+            crs=4326,
+        )
+        given = {} if draw == "points" else {"column": "name"}
+        page = getattr(WebMap(), draw)(table, **given).to_html()
+        assert '"times": [0.0, 1.0]' in page
+        assert '"times": null' in page
+        assert '"times": ["2026-01-01T00:00:00"]' in page
