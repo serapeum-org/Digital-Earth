@@ -211,6 +211,31 @@ class TestBasemap:
         )
         return extent
 
+    def test_a_carto_basemap_is_fetched_with_its_key(self, stub_tiles, monkeypatch):
+        """This tier has no `api_key`, so the key comes from the environment (#914)."""
+        fetch = deco.fetch_basemap_image
+        asked = []
+        monkeypatch.setattr(
+            deco,
+            "fetch_basemap_image",
+            lambda bbox, provider, zoom: (
+                asked.append(provider),
+                fetch(bbox, provider, zoom),
+            )[1],
+        )
+        scene = Scene3D(off_screen=True, crs=3857)
+        try:
+            for key in (None, "held"):
+                if key is None:
+                    monkeypatch.delenv("CARTO_API_KEY", raising=False)
+                else:
+                    monkeypatch.setenv("CARTO_API_KEY", key)
+                scene.basemap("CartoDB.Positron", bbox=(-10.0, 35.0, 30.0, 60.0))
+        finally:
+            scene.close()
+        assert asked[0] == "CartoDB.Positron"
+        assert asked[1].url.endswith("/light_all/{z}/{x}/{y}.png?key=held")
+
     def test_it_records_a_basemap_layer_and_draws_it(self, stub_tiles):
         """The call registers a `basemap` layer, draws an actor, and stores the box in EPSG:4326."""
         scene = Scene3D(off_screen=True, crs=3857)

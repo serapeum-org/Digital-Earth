@@ -172,12 +172,12 @@ class TestACredentialWithNothingToAuthenticate:
     """L6: the web tier hoisted api_key into its signature too, and dropped it just as silently."""
 
     def test_an_api_key_on_a_token_free_provider_is_refused(self):
-        """CartoDark needs no credential, so passing one is a misunderstanding worth reporting."""
+        """OpenStreetMap needs no credential, so passing one is a misunderstanding worth reporting."""
         from digitalearth.web import WebMap
 
         web_map = WebMap()
         with pytest.raises(ValueError, match="takes no api_key"):
-            web_map.basemap("CartoDark", api_key="x")
+            web_map.basemap("OSM", api_key="x")
 
     def test_a_keyed_preset_still_takes_one(self):
         """The guard sits after the keyed branch returns, and must stay there."""
@@ -208,3 +208,46 @@ class TestTheServiceZoomCeilingReachesMapLibre:
 
         source = _first_raster_source(WebMap().basemap("CartoDark"))
         assert "maxzoom" not in source, source
+
+
+class TestACartoBasemap:
+    """CARTO serves its raster basemaps with a key only, and a watermark without one (#914)."""
+
+    @pytest.fixture(autouse=True)
+    def _no_key(self, monkeypatch):
+        """Start without a key, whatever the machine has."""
+        monkeypatch.delenv("CARTO_API_KEY", raising=False)
+
+    @pytest.mark.parametrize("from_environment", [False, True])
+    def test_a_key_reaches_the_address(
+        self, monkeypatch, from_environment, warning_log
+    ):
+        """Given with the call, or held by the environment."""
+        from digitalearth.web import WebMap
+
+        if from_environment:
+            monkeypatch.setenv("CARTO_API_KEY", "abc")
+        given = {} if from_environment else {"api_key": "abc"}
+        source = _first_raster_source(WebMap().basemap("CartoLight", **given))
+        assert source["tiles"] == [
+            "https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png?key=abc"
+        ]
+        assert warning_log == []
+
+    def test_without_one_the_map_is_drawn_and_the_reason_given(self, warning_log):
+        """The service calls its watermark a success, so nothing else would tell."""
+        from digitalearth.web import WebMap
+
+        source = _first_raster_source(WebMap().basemap("CartoLight"))
+        assert source["tiles"] == [
+            "https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png"
+        ]
+        assert [("CARTO_API_KEY" in line) for line in warning_log] == [True]
+
+    def test_it_takes_no_preset(self):
+        """A key does not make it one."""
+        from digitalearth.web import WebMap
+
+        web_map = WebMap()
+        with pytest.raises(ValueError, match="no preset keywords"):
+            web_map.basemap("CartoLight", api_key="abc", preset={"date": "2024-01"})

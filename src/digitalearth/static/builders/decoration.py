@@ -69,10 +69,13 @@ from digitalearth.base.basemaps import (
     DEFAULT_BASEMAP_PROVIDER,
     PRESET_KEYWORDS,
     KeyedTileSource,
+    carto_source,
     get_keyed_basemap,
     get_wms_service,
+    is_carto_basemap,
     is_keyed_basemap,
     is_wms_service,
+    warn_of_a_missing_carto_key,
 )
 from digitalearth.base.domains import resolve_domain
 from digitalearth.base.geocode import DEFAULT_USER_AGENT, geocode_bbox
@@ -325,8 +328,8 @@ _NATURAL_EARTH_KINDS = {
 #: ``cleopatra.basemap.tiles.get_provider`` resolves. Each tier names these basemaps the same way and
 #: translates to its own engine's spelling (GeoViews' ``tile_sources`` on the interactive tier, a URL template
 #: on the web tier); this is the static tier's half of that. The default (``Esri.WorldGrayCanvas``) and ``osm``
-#: are token-free; the CARTO rasters now render a key-required watermark (#653), with no key path here, and are
-#: kept as named options only. Without it a shared
+#: are token-free; the CARTO rasters are a watermark without a key (#653), and with one come from
+#: :func:`~digitalearth.base.basemaps.carto_source` instead. Without it a shared
 #: name reached
 #: ``add_tiles`` as an unknown provider, and ``basemap()`` with no argument fell through to cleopatra's own
 #: default (``OpenStreetMap.Mapnik``) — which is how the one backend that needs no extra ended up drawing a
@@ -1536,15 +1539,18 @@ def draw_basemap(scene: Any, _data: Any, layer: LayerSpec) -> DrawnLayer:
     # The provider object, when the caller passed one: held beside the layer, because it is an engine object
     # and carries their credential. A figure read back elsewhere has only the name the description records.
     source = opts.pop("source", props["source"])
-    if not is_keyed_basemap(source):
+    api_key = scene._layer_keys.get(layer.id)
+    keyed = carto_source(source, api_key)
+    if is_keyed_basemap(source):
+        keyed = get_keyed_basemap(str(source), **dict(props["preset"]))
+    if keyed is None:
         with artists_added(scene.ax) as drawn_tiles:
             tiles = add_tiles(
                 scene.ax, source=_resolve_tile_source(source), crs=scene.crs, **opts
             )
         return DrawnLayer(artist=tiles, artists=tuple(drawn_tiles))
-    keyed = get_keyed_basemap(str(source), **dict(props["preset"]))
     keyed.check_bounds(scene._coverage_extent())
-    provider = _keyed_tile_provider(keyed, scene._layer_keys.get(layer.id))
+    provider = _keyed_tile_provider(keyed, api_key)
     opts.setdefault("attribution", keyed.attribution)
     with _quiet_tile_urls(), artists_added(scene.ax) as drawn_tiles:
         tiles = add_tiles(scene.ax, source=provider, crs=scene.crs, **opts)
@@ -3978,12 +3984,13 @@ class DecorationMixin(_MixinBase):
                     f"basemap({provider!r}) takes no preset keywords; {sorted(preset)} apply only to a "
                     f"keyed preset such as 'Planet.NICFI'"
                 )
-            if api_key is not None:
+            if api_key is not None and not is_carto_basemap(provider):
                 # Dropping it silently would leave a caller believing they had authenticated.
                 raise ValueError(
                     f"basemap({provider!r}) takes no api_key; it is a token-free source. Credentials apply "
-                    f"only to a keyed preset such as 'Planet.NICFI'"
+                    f"only to a keyed preset such as 'Planet.NICFI' and to CARTO's basemaps"
                 )
+            warn_of_a_missing_carto_key(provider, api_key, call="Map.basemap()")
         return self._describe_basemap(
             provider, preset, api_key, kwargs, name=name, visible=visible
         )

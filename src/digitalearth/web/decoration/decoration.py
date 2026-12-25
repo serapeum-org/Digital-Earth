@@ -28,8 +28,11 @@ from digitalearth.base.ask import UNSET, Ask, Maybe
 from digitalearth.base.basemaps import (
     DEFAULT_BASEMAP_PROVIDER,
     KEYED_BASEMAP_NAMES,
+    carto_source,
     get_keyed_basemap,
+    is_carto_basemap,
     is_keyed_basemap,
+    warn_of_a_missing_carto_key,
 )
 from digitalearth.base.controls import check_control_position, resolved_controls
 from digitalearth.base.spec import Guide, LayerSpec, Symbology
@@ -64,10 +67,9 @@ _ESRI_ATTRIBUTION = "Tiles © Esri"
 
 #: Named raster XYZ basemaps → ``(url_template, attribution)``. ``esri.worldgraycanvas`` (the shared keyless
 #: default) and ``osm`` are token-free. The three CARTO ``*_all``/``rastertiles`` raster endpoints are **not**:
-#: they now return a key-required watermark PNG at HTTP 200 (#653). ``basemap()`` still treats them as named
-#: (token-free) providers and has no path to supply a CARTO key, so selecting one now renders the watermark;
-#: they are kept as named options for backward compatibility but are no longer the default. (CARTO's *vector*
-#: GL style, used as the web map's base style, is unaffected.)
+#: without a key they return a watermark PNG at HTTP 200 (#653). These addresses are what a map without one asks for;
+#: with one it asks for :func:`~digitalearth.base.basemaps.carto_source`. (CARTO's *vector* GL style, used as the web
+#: map's base style, is unaffected.)
 _BASEMAP_PROVIDERS = {
     "esri.worldgraycanvas": (
         "https://server.arcgisonline.com/ArcGIS/rest/services/"
@@ -1170,14 +1172,14 @@ class DecorationMixin(_MixinBase):
         Args:
             provider: A basemap name — the token-free ``"Esri.WorldGrayCanvas"`` (the default) or ``"OSM"``,
                 or one of the CARTO rasters ``"CartoLight"``/``"CartoDark"``/``"CartoVoyager"`` (case-insensitive),
-                whose legacy ``*_all`` endpoints now serve a key-required watermark (#653) with no keyless path
-                here — or a **keyed** preset name such as ``"Planet.NICFI"`` (see :mod:`digitalearth.base.basemaps`),
+                which are a watermark without a key (#653) — or a **keyed** preset name such as ``"Planet.NICFI"`` (see :mod:`digitalearth.base.basemaps`),
                 whose credential is read from the environment. Defaults to
                 ``digitalearth.base.basemaps.DEFAULT_BASEMAP_PROVIDER``, the one constant the interactive tier
                 reads too, so an unqualified basemap looks the same on both.
             opacity: Basemap opacity in ``[0, 1]``; not passed leaves :data:`BASEMAP_OPACITY`, and is
                 forwarded to :meth:`tiles` as the sentinel so the ask is recorded once, there.
-            api_key: Credential for a keyed preset; ``None`` reads the preset's environment variable.
+            api_key: Credential for a keyed preset or a CARTO raster; ``None`` reads the environment variable of the
+                preset, or `CARTO_API_KEY`.
             preset: The keyed preset's own keywords, as a dict (for NICFI: ``date``, ``flavour``,
                 ``mosaic``). A dict rather than loose keywords so that all three tiers take a preset the
                 same way, and so a mistyped style argument is an unexpected keyword rather than something
@@ -1205,8 +1207,15 @@ class DecorationMixin(_MixinBase):
         See Also:
             digitalearth.base.basemaps: the keyed-preset definitions this resolves.
         """
+        keyed = carto_source(provider, api_key)
         if is_keyed_basemap(provider):
             keyed = get_keyed_basemap(provider, **(preset or {}))
+        elif preset:
+            raise ValueError(
+                f"basemap({provider!r}) takes no preset keywords; {sorted(preset)} apply only to a keyed "
+                f"preset such as 'Planet.NICFI'"
+            )
+        if keyed is not None:
             return self.tiles(
                 keyed.tile_url(api_key),
                 attribution=keyed.attribution,
@@ -1215,16 +1224,11 @@ class DecorationMixin(_MixinBase):
                 bounds=keyed.bounds,
                 name=name,
             )
-        if api_key is not None:
+        if api_key is not None and not is_carto_basemap(provider):
             # Dropping it silently would leave a caller believing they had authenticated.
             raise ValueError(
                 f"basemap({provider!r}) takes no api_key; it is a token-free source. Credentials apply "
-                f"only to a keyed preset such as 'Planet.NICFI'"
-            )
-        if preset:
-            raise ValueError(
-                f"basemap({provider!r}) takes no preset keywords; {sorted(preset)} apply only to a keyed "
-                f"preset such as 'Planet.NICFI'"
+                f"only to a keyed preset such as 'Planet.NICFI' and to CARTO's basemaps"
             )
         key = provider.replace(" ", "").lower()
         if key not in _BASEMAP_PROVIDERS:
@@ -1233,6 +1237,7 @@ class DecorationMixin(_MixinBase):
                 f"{sorted(_BASEMAP_DISPLAY_NAMES.values())}, a keyed preset "
                 f"({', '.join(sorted(KEYED_BASEMAP_NAMES.values()))}), or pass a tile URL to tiles()"
             )
+        warn_of_a_missing_carto_key(provider, api_key, call="WebMap.basemap()")
         url, attribution = _BASEMAP_PROVIDERS[key]
         return self.tiles(url, attribution=attribution, opacity=opacity, name=name)
 

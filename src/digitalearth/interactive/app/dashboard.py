@@ -44,12 +44,9 @@ from digitalearth.interactive.render.renderer import _show
 from digitalearth.interactive.view.projection import _BASEMAP_RGB_GROUP
 
 #: Basemap providers offered by the basemap switchers — the **one** list behind both the dashboard's
-#: ``"basemap"`` widget and the layer-control switch, so the two cannot offer different providers.
-_BASEMAP_CHOICES = list(
-    dict.fromkeys(
-        [DEFAULT_BASEMAP_PROVIDER, "CartoLight", "CartoDark", "OSM", "EsriImagery"]
-    )
-)
+#: ``"basemap"`` widget and the layer-control switch, so the two cannot offer different providers. None needs a key: a
+#: viewer who picks one has no way to give it.
+_BASEMAP_CHOICES = list(dict.fromkeys([DEFAULT_BASEMAP_PROVIDER, "OSM", "EsriImagery"]))
 
 
 def _iso(value: Any) -> str:

@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
+from digitalearth.base.basemaps import carto_source, warn_of_a_missing_carto_key
 from digitalearth.base.crs import is_geographic
 from digitalearth.base.guards import above_zero
 from digitalearth.base.profile import Profile
@@ -575,6 +576,13 @@ def draw_basemap(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | 
     provider = props.pop("provider")
     zoom = props.pop("zoom", None)
     z = float(props.pop("z", 0.0))
+    keyed = carto_source(provider)
+    if keyed is not None:
+        from xyzservices import TileProvider
+
+        provider = TileProvider(
+            name=keyed.name, url=keyed.tile_url(), attribution=keyed.attribution
+        )
     image, extent = fetch_basemap_image(bbox, provider, zoom)
     # Tiles are EPSG:3857; over any other display CRS warp them into it so the plane lands on the data (#610),
     # rather than drawing them in their own metres and warning as the reference layers still do (#205).
@@ -3279,8 +3287,8 @@ class DecorationMixin(_MixinBase):
 
         Args:
             provider: The tile provider — a cleopatra/xyzservices provider object, or a dotted name such as
-                ``"CartoDB.Positron"`` or ``"Esri.WorldImagery"``. ``None`` uses cleopatra's default
-                (OpenStreetMap). First positional, as the Core `basemap` contract spells it.
+                ``"Esri.WorldImagery"``. ``None`` uses cleopatra's default (OpenStreetMap). CARTO's
+                (``"CartoDB.Positron"``) need a key in `CARTO_API_KEY`, and are a watermark without one. First positional, as the Core `basemap` contract spells it.
             bbox: The area to cover, ``(west, south, east, north)``, in `crs`. Keyword-only and required — a
                 3-D scene has no map extent of its own to default to, so the area is named explicitly.
             zoom: The tile zoom level (``0``–``19``), or ``None`` to let cleopatra pick one for the extent.
@@ -3307,6 +3315,7 @@ class DecorationMixin(_MixinBase):
                 ```
         """
         box = self._basemap_bbox_4326(bbox, crs)
+        warn_of_a_missing_carto_key(provider, None, call="Scene3D.basemap()")
         return self._add_described_layer(
             kind="basemap",
             data=None,
