@@ -71,7 +71,19 @@ function reportTo(model, map) {
 
 const showProblem = (box, error) => globalThis.DE.showProblem(box, error);
 
-async function render({ model, el }) {
+// Resolves once an element has a width. A notebook fills a cell before it puts it on the page, and a map made then is
+// 400 x 300 pixels and stays so: maplibre-gl ignores the first change of size it hears of, and that is the one here.
+const onceSized = (element) =>
+  new Promise((resolve) => {
+    const watch = new ResizeObserver(() => {
+      if (!element.clientWidth) return;
+      watch.disconnect();
+      resolve();
+    });
+    watch.observe(element);
+  });
+
+function render({ model, el }) {
   const box = Object.assign(document.createElement("div"), { className: "de-live-map" });
   box.style.height = model.get("height");
   el.appendChild(box);
@@ -98,26 +110,28 @@ async function render({ model, el }) {
   };
   const onMessage = (message) => replay(message.calls);
 
-  const options = model.get("map_options") || {};
-  try {
+  const start = async () => {
+    const options = model.get("map_options") || {};
     await loadLibraries(librariesFor([], options));
+    await onceSized(box);
+    if (closed) return;
     map = new globalThis.maplibregl.Map({ ...options, container: box });
-  } catch (error) {
-    showProblem(box, error);
-    return undefined;
-  }
-  // The maps on the page, newest last: a script beside the widget, or a reader at the console, can reach them.
-  globalThis.DE.live = [...(globalThis.DE.live || []), map];
-  reportTo(model, map);
-  map.on("load", async () => {
-    await replay(model.get("calls"));
-    model.on("msg:custom", onMessage);
-    // Python has held its calls until now, and sends them when this turns true.
-    model.set("_rendered", true);
-    model.save_changes();
-  });
+    // The maps on the page, newest last: a script beside the widget, or a reader at the console, can reach them.
+    globalThis.DE.live = [...(globalThis.DE.live || []), map];
+    reportTo(model, map);
+    map.on("load", async () => {
+      await replay(model.get("calls"));
+      model.on("msg:custom", onMessage);
+      // Python has held its calls until now, and sends them when this turns true.
+      model.set("_rendered", true);
+      model.save_changes();
+    });
+  };
+  // Not waited for: the notebook may put the cell on the page only after this function is done.
+  start().catch((error) => showProblem(box, error));
   return () => {
     closed = true;
+    if (!map) return;
     model.off("msg:custom", onMessage);
     globalThis.DE.live = globalThis.DE.live.filter((held) => held !== map);
     map.remove();

@@ -668,6 +668,62 @@ class TestTheNotebookWidget:
         assert "after" in probe["layers"], probe
 
 
+class TestACellNotYetOnThePage:
+    """JupyterLab fills a cell before it puts it on the page, so a map must wait for its size (#926)."""
+
+    #: Put the cell on the page as soon as the widget has filled it, 700 pixels wide.
+    LATER = """
+        cell.style.width = "700px";
+        document.body.appendChild(cell);
+    """
+
+    @staticmethod
+    def _probe(tmp_path, then, probe_js):
+        """Fill a cell that is not on the page, run a script, and probe the page."""
+        page = _notebook_page(WebMap(center=(0, 0), zoom=3, style=EMPTY, height=350))
+        there = 'document.getElementById("cell")'
+        assert page.count(there) == 1
+        page = page.replace(
+            there, '(window.cell = document.createElement("div"))'
+        ).replace("</script></body>", f"{then}</script></body>")
+        path = tmp_path / "later.html"
+        path.write_text(page, encoding="utf-8")
+        return _render_and_probe(path.as_uri(), probe_js, settle_ms=0)
+
+    def test_the_map_is_as_large_as_its_cell(self, tmp_path):
+        """And it is drawn, so Python hears that it may send its calls."""
+        errors, _, seen = self._probe(
+            tmp_path,
+            self.LATER,
+            """async () => {
+              for (let i = 0; i < 100 && !window.model.get("_rendered"); i++) {
+                await new Promise((resolve) => setTimeout(resolve, 100));
+              }
+              const canvas = document.querySelector(".maplibregl-canvas");
+              return [window.model.get("_rendered"), canvas.clientWidth, canvas.clientHeight];
+            }""",
+        )
+        assert errors == [], errors
+        assert seen == [True, 700, 350]
+
+    def test_a_cell_closed_before_it_is_shown_makes_no_map(self, tmp_path):
+        """Running a cell again closes the first widget, which may never have been on the page."""
+        errors, _, seen = self._probe(
+            tmp_path,
+            f"window.close_widget();{self.LATER}window.shown = true;"
+            # `_render_and_probe` waits for a canvas, and here there must be none of a map.
+            "document.body.appendChild(document.createElement('canvas'));",
+            """async () => {
+              for (let i = 0; i < 100 && !window.shown; i++) await new Promise((r) => setTimeout(r, 100));
+              await new Promise((resolve) => setTimeout(resolve, 500));
+              const made = document.querySelectorAll(".maplibregl-canvas, .de-live-problem");
+              return [made.length, (window.DE.live || []).length];
+            }""",
+        )
+        assert errors == [], errors
+        assert seen == [0, 0]
+
+
 class TestWhatFollowsTheCursor:
     """The position under the cursor and the outlined feature, hovered with a real pointer event."""
 
