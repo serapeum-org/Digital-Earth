@@ -632,13 +632,20 @@ PRESET_KEYWORDS: frozenset[str] = frozenset(
 
 #: The raster basemaps of CARTO, by their name on every tier and in the catalog of `xyzservices`, both in lower case,
 #: with the style CARTO serves each as. It serves them with a key only since 25 September 2026. The key is free.
-_CARTO_STYLES: dict[str, str] = {
+CARTO_STYLES: dict[str, str] = {
     "cartolight": "light_all",
     "cartodark": "dark_all",
     "cartovoyager": "rastertiles/voyager",
     "cartodb.positron": "light_all",
+    "cartodb.positronnolabels": "light_nolabels",
+    "cartodb.positrononlylabels": "light_only_labels",
     "cartodb.darkmatter": "dark_all",
+    "cartodb.darkmatternolabels": "dark_nolabels",
+    "cartodb.darkmatteronlylabels": "dark_only_labels",
     "cartodb.voyager": "rastertiles/voyager",
+    "cartodb.voyagernolabels": "rastertiles/voyager_nolabels",
+    "cartodb.voyageronlylabels": "rastertiles/voyager_only_labels",
+    "cartodb.voyagerlabelsunder": "rastertiles/voyager_labels_under",
 }
 
 #: The environment variable CARTO's key is read from.
@@ -663,7 +670,7 @@ def is_carto_basemap(name: object) -> bool:
 
             ```
     """
-    return isinstance(name, str) and name.lower() in _CARTO_STYLES
+    return isinstance(name, str) and name.lower() in CARTO_STYLES
 
 
 def carto_source(name: object, api_key: str | None = None) -> KeyedTileSource | None:
@@ -700,7 +707,7 @@ def carto_source(name: object, api_key: str | None = None) -> KeyedTileSource | 
         api_key or os.environ.get(CARTO_KEY_VARIABLE, "").strip()
     ):
         return None
-    style = _CARTO_STYLES[str(name).lower()]
+    style = CARTO_STYLES[str(name).lower()]
     return KeyedTileSource(
         name=f"CARTO.{style}",
         url_template=f"https://basemaps.cartocdn.com/{style}/{{z}}/{{x}}/{{y}}.png?key={{api_key}}",
@@ -710,7 +717,7 @@ def carto_source(name: object, api_key: str | None = None) -> KeyedTileSource | 
 
 
 def warn_of_a_missing_carto_key(
-    name: object, api_key: str | None, *, call: str
+    name: object, api_key: str | None, *, call: str, takes_key: bool = True
 ) -> None:
     """Say why a CARTO raster basemap will be a watermark, when there is no key for it.
 
@@ -721,11 +728,13 @@ def warn_of_a_missing_carto_key(
         name: The basemap a caller named.
         api_key: The key the caller gave, if any.
         call: What the caller called, for the message.
+        takes_key: Whether that takes an `api_key`. The 3-D scene does not.
     """
     if is_carto_basemap(name) and carto_source(name, api_key) is None:
+        given = " or pass api_key=..." if takes_key else ""
         logger.warning(
             f"{call}: CARTO serves {name!r} with a key only, and draws a watermark without one. Set the "
-            f"{CARTO_KEY_VARIABLE} environment variable or pass api_key=...; a key is free at "
+            f"{CARTO_KEY_VARIABLE} environment variable{given}; a key is free at "
             f"https://carto.com/basemaps/apikey. {DEFAULT_BASEMAP_PROVIDER!r} and 'OSM' need none"
         )
 

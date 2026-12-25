@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe
 from digitalearth.base.basemaps import (
+    CARTO_STYLES,
     DEFAULT_BASEMAP_PROVIDER,
     KEYED_BASEMAP_NAMES,
     carto_source,
@@ -76,30 +77,20 @@ _BASEMAP_PROVIDERS = {
         "Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
         _ESRI_ATTRIBUTION,
     ),
-    "cartodark": (
-        "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
-        _CARTO_ATTRIBUTION,
-    ),
-    "cartolight": (
-        "https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-        _CARTO_ATTRIBUTION,
-    ),
-    "cartovoyager": (
-        "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",
-        _CARTO_ATTRIBUTION,
-    ),
     "osm": (
         "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         _OSM_ATTRIBUTION,
     ),
 }
 
-# The names CARTO's basemaps have in the catalog of `xyzservices`, which the static tier takes too.
+# Under the names every tier has for them, and under those of the catalog of `xyzservices`, which the static tier takes.
 _BASEMAP_PROVIDERS.update(
     {
-        "cartodb.positron": _BASEMAP_PROVIDERS["cartolight"],
-        "cartodb.darkmatter": _BASEMAP_PROVIDERS["cartodark"],
-        "cartodb.voyager": _BASEMAP_PROVIDERS["cartovoyager"],
+        name: (
+            f"https://basemaps.cartocdn.com/{style}/{{z}}/{{x}}/{{y}}.png",
+            _CARTO_ATTRIBUTION,
+        )
+        for name, style in CARTO_STYLES.items()
     }
 )
 
@@ -1181,9 +1172,9 @@ class DecorationMixin(_MixinBase):
         Args:
             provider: A basemap name — the token-free ``"Esri.WorldGrayCanvas"`` (the default) or ``"OSM"``,
                 or one of the CARTO rasters ``"CartoLight"``/``"CartoDark"``/``"CartoVoyager"`` (case-insensitive),
-                also by their catalog names (``"CartoDB.Positron"``), which are a watermark without a key (#653) — or a **keyed** preset name such as
-                ``"Planet.NICFI"`` (see :mod:`digitalearth.base.basemaps`), whose credential is read from the
-                environment. Defaults to
+                also by their catalog names (``"CartoDB.Positron"``), which are a watermark without a key
+                (#653) — or a **keyed** preset name such as ``"Planet.NICFI"`` (see
+                :mod:`digitalearth.base.basemaps`), whose credential is read from the environment. Defaults to
                 ``digitalearth.base.basemaps.DEFAULT_BASEMAP_PROVIDER``, the one constant the interactive tier
                 reads too, so an unqualified basemap looks the same on both.
             opacity: Basemap opacity in ``[0, 1]``; not passed leaves :data:`BASEMAP_OPACITY`, and is

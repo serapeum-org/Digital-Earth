@@ -39,6 +39,8 @@ def warned():
         ("CartoDB.Positron", "light_all"),
         ("CartoDB.DarkMatter", "dark_all"),
         ("CartoDB.Voyager", "rastertiles/voyager"),
+        ("CartoDB.PositronNoLabels", "light_nolabels"),
+        ("CartoDB.VoyagerLabelsUnder", "rastertiles/voyager_labels_under"),
     ],
 )
 def test_a_key_gives_the_address_with_it(name, style):
@@ -77,6 +79,14 @@ def test_another_basemap_is_no_business_of_carto(name, warned):
     assert carto_source(name, "abc") is None
     warn_of_a_missing_carto_key(name, None, call="Map.basemap()")
     assert warned == []
+
+
+def test_a_tier_without_the_argument_does_not_advise_it(warned):
+    """The 3-D scene reads the key from the environment only."""
+    warn_of_a_missing_carto_key("CartoLight", None, call="basemap()", takes_key=False)
+    (message,) = warned
+    assert "api_key" not in message
+    assert CARTO_KEY_VARIABLE in message
 
 
 def test_a_key_that_is_there_is_not_warned_of(warned):

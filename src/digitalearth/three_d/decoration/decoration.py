@@ -3316,7 +3316,9 @@ class DecorationMixin(_MixinBase):
                 ```
         """
         box = self._basemap_bbox_4326(bbox, crs)
-        warn_of_a_missing_carto_key(provider, None, call="Scene3D.basemap()")
+        warn_of_a_missing_carto_key(
+            provider, None, call="Scene3D.basemap()", takes_key=False
+        )
         return self._add_described_layer(
             kind="basemap",
             data=None,
