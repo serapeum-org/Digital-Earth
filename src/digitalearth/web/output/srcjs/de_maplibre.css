@@ -300,3 +300,26 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* The credits are a <details> element. A page the map is put in, such as a documentation site, may style those as boxes
+ * of text, and maplibre-gl's own rules leave some of that standing. */
+.maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button::before,
+.maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button::after {
+  display: none;
+}
+.maplibregl-map .maplibregl-ctrl.maplibregl-ctrl-attrib {
+  border: 0;
+  box-shadow: none;
+  display: block;
+  font-size: 12px;
+}
+.maplibregl-map .maplibregl-ctrl.maplibregl-ctrl-attrib > .maplibregl-ctrl-attrib-inner {
+  margin: 0;
+}
+html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
+  border: 0;
+  margin: 0;
+  min-height: 0;
+  padding: 0;
+  position: absolute;
+}

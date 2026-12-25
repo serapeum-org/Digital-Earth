@@ -1070,6 +1070,7 @@ class TestSeveralMaps:
     ):
         """A second copy of deck.gl on the page would break the layers the first one drew."""
         import geopandas as gpd
+        import pandas as pd
         from shapely.geometry import Point
 
         here = gpd.GeoDataFrame(
@@ -1079,8 +1080,16 @@ class TestSeveralMaps:
             WebMap(center=(8.01, 50), zoom=11, style=EMPTY, inline="static", height=200)
             .hexbin(here, radius=500, name=f"bins-{index}")
             ._repr_mimebundle_()["text/html"]
-            for index in range(3)
+            for index in range(2)
         ]
+        # deck.gl looks for the H3 library once, while it loads, which the first map has it do.
+        cells.append(
+            WebMap(
+                center=(8.69, 49.41), zoom=9, style=EMPTY, inline="static", height=200
+            )
+            .cells(pd.DataFrame({"h3": ["851faa9bfffffff"]}), color="#ff0000")
+            ._repr_mimebundle_()["text/html"]
+        )
         page = tmp_path / "nb.html"
         page.write_text(
             f"<html><head>{loader}</head><body>{''.join(cells)}</body></html>",

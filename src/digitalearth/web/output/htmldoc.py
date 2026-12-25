@@ -525,8 +525,11 @@ class HtmlDocument:
         """
         needed = ["maplibre", *self._needed()]
         if "deck" in needed:
-            # A caller's own layers may use the whole of deck.gl's JSON language, as on the live widget.
-            needed.append("deckJson")
+            # deck.gl looks for the H3 library while it loads, which is once for all maps, so it is there also when it
+            # is a later one that has the cells. A caller's own layers may use the whole of its JSON language.
+            needed = ["maplibre", "h3", "deck", "deckJson"] + [
+                name for name in needed if name not in ("maplibre", "h3", "deck")
+            ]
         script = "\n".join(
             [
                 *self._scripts(),
