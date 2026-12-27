@@ -34,9 +34,11 @@ from digitalearth.interactive.builders.colour import (
     ColourRequest,
     _as_labels,
     _classifiable,
+    whole_range,
     with_decimal_colours,
 )
 from digitalearth.interactive.builders.flowlines import arrow_heads, flow_lines
+from digitalearth.interactive.builders.in_view import GeometryInView
 from digitalearth.interactive.builders.sizes import (
     PIXELS,
     GroundRadius,
@@ -94,7 +96,7 @@ def apply_opacity(opacity: float | None, opts: dict) -> None:
         opts["alpha"] = opacity
 
 
-#: The ``geoviews.operation.resample_geometry`` parameters DG-3 exposes, keyed exactly as geoviews names them.
+#: What a caller may set of a :class:`~digitalearth.interactive.builders.in_view.GeometryInView`.
 _RESAMPLE_OPTIONS = (
     "tolerance_factor",
     "display_threshold",
@@ -104,7 +106,7 @@ _RESAMPLE_OPTIONS = (
 
 
 def _resample_props(resample: bool, options: dict | None) -> dict:
-    """Return the spec props a viewport-resampled vector layer records, or ``{}`` when off (DG-3).
+    """Return the spec props a layer simplified to the view records, or ``{}`` when off.
 
     Args:
         resample: Whether the layer re-simplifies its geometry to the viewport on pan/zoom.
@@ -277,17 +279,22 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     if added:
         own = bokeh.get("hooks") or common.pop("hooks", None) or []
         bokeh["hooks"] = [*own, *added]
-    # Viewport-aware decluttering (DG-3): re-simplify the geometry to the current RangeXY on pan/zoom, keeping
-    # it as vector geometry so hover/selection survive — unlike datashade, which rasterizes to pixels.
-    # geoviews' operation builds the DynamicMap + RangeXY itself (dynamic=True, its default); _styled then
-    # applies to that DynamicMap. Only ever dynamic=True — resample_geometry(dynamic=False) is broken at
-    # geoviews 1.15.1 / shapely 2.1.2, so this is a live-server feature (documented on the builders).
     if props.get("resample"):
-        from geoviews.operation import resample_geometry
+        from holoviews.streams import RangeXY
 
-        element = resample_geometry(
-            element, **dict(props.get("resample_options") or {})
-        )
+        _, hv = _require_holoviz()
+        view = GeometryInView(gdf, **dict(props.get("resample_options") or {}))
+
+        def in_view(x_range: Any, y_range: Any) -> Any:
+            """Draw what the viewer looks at."""
+            rows = view.at(x_range, y_range)
+            return interactive_map._vector_element(hv_type, rows, vdims=vdims)
+
+        if not element.vdims:
+            # A tooltip without a column has nothing to say, and the engine cannot redraw one.
+            bokeh["tools"] = []
+        element = hv.DynamicMap(in_view, streams=[RangeXY()])
+        common.update(whole_range(gdf, common))
     element = interactive_map._styled(element, common=common or None, bokeh=bokeh)
     return DrawnLayer(element=element, style=common)
 
@@ -993,12 +1000,15 @@ class VectorMixin(_MixinBase):
                 :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use (#332);
                 HoloViews reads it as ``alpha`` through :func:`apply_opacity`. ``None`` (default) hands the
                 engine no opacity at all.
-            resample: Re-simplify the geometry to the current viewport on pan/zoom (DG-3), via geoviews'
-                ``resample_geometry`` — it stays **vector** geometry, so hover/selection survive (unlike
-                datashade, which rasterizes to pixels). ``False`` (default) draws the full geometry. This is a
-                **live-server** feature: the re-simplification runs under a Bokeh server, not in static HTML.
-            resample_options: Overrides for the resampler — ``tolerance_factor``, ``display_threshold``,
-                ``preserve_topology``, ``zoom_levels``; ignored (and refused) unless ``resample=True``.
+            resample: Draw only the lines in view, without the corners too close together to see, and again
+                each time the viewer moves. They stay **vector** geometry, so hover/selection survive (unlike
+                datashade, which rasterizes to pixels). ``False`` (default) draws the full geometry. Following
+                the viewer needs a **live server**; a static page keeps the picture of the whole.
+            resample_options: What to change about it, ignored (and refused) unless ``resample=True``:
+                ``tolerance_factor`` (0.002), how far a line may move, as a share of the size of the view;
+                ``display_threshold`` (0.0001), the share of the view a shape has to cover to be drawn;
+                ``preserve_topology`` (``False``); ``zoom_levels`` (20), how often the view can be halved
+                before the lines get no more detail.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from the kind, and a name already on the map is suffixed
                 ``-2``, ``-3``, … (#321).
@@ -1216,12 +1226,12 @@ class VectorMixin(_MixinBase):
             big_data_threshold: Row count above which ``"auto"`` switches to Datashader; ``None``
                 (default) uses the map's ``big_data_threshold`` attribute (#250). Counted off ``features``
                 as given, so a path is measured as a string rather than as rows — see the note below.
-            resample: Re-simplify the polygons to the viewport on pan/zoom (DG-3), via geoviews'
-                ``resample_geometry`` — keeping **vector** geometry so hover/selection survive (unlike
+            resample: Draw only the polygons in view, without the corners too close together to see, and again
+                each time the viewer moves. They stay **vector** geometry, so hover/selection survive (unlike
                 datashade). ``resample=True`` forces the raw-glyph path and drops a datashade request with a
-                warning. A **live-server** feature (the simplification runs under a Bokeh server).
-            resample_options: Overrides for the resampler — ``tolerance_factor``, ``display_threshold``,
-                ``preserve_topology``, ``zoom_levels``; refused unless ``resample=True``.
+                warning. Following the viewer needs a **live server**.
+            resample_options: What to change about it, as :meth:`lines` takes them; refused unless
+                ``resample=True``.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from the kind, and a name already on the map is suffixed
                 ``-2``, ``-3``, … (#321).

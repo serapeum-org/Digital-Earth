@@ -504,6 +504,8 @@ def _with_steady_colours(layer: LayerSpec, data: Any) -> LayerSpec:
     Returns:
         The description, or the one given when its colours do not depend on the rows drawn.
     """
+    from digitalearth.interactive.builders.colour import whole_range
+
     encoding = layer.symbology.encodings.get("color")
     props = dict(layer.symbology.props)
     opts = dict(props.get("opts") or {})
@@ -512,17 +514,13 @@ def _with_steady_colours(layer: LayerSpec, data: Any) -> LayerSpec:
         encoding is None
         or encoding.field is None
         or encoding.scale is not None
-        or "clim" in styling
         or not hasattr(data, "iloc")
-        or encoding.field not in data.columns
-        or data[encoding.field].dtype.kind not in "iuf"
     ):
         return layer
-    column = data[encoding.field].dropna()
-    low, high = float(column.min()), float(column.max())
-    if column.empty or low >= high:
+    limits = whole_range(data, {**styling, "color": encoding.field})
+    if not limits:
         return layer
-    props["opts"] = {**opts, "clim": [low, high]}
+    props["opts"] = {**opts, "clim": list(limits["clim"])}
     return with_fields(layer, symbology=with_fields(layer.symbology, props=props))
 
 

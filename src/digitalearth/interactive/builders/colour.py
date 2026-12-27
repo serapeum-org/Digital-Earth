@@ -88,6 +88,29 @@ def with_decimal_colours(gdf: Any, styling: Mapping[str, Any]) -> Any:
     return gdf.astype(dict.fromkeys(whole, "float64")) if whole else gdf
 
 
+def whole_range(gdf: Any, styling: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the limits that keep a feature's colour the same when only some of a layer's rows are drawn.
+
+    Args:
+        gdf: Every row of the layer.
+        styling: Its style.
+
+    Returns:
+        The colour limits measured over all rows, or nothing when the colours do not depend on which are drawn:
+        they are flat, one per value, cut into classes, or between limits of the caller's own.
+    """
+    column = styling.get("color")
+    if (
+        not isinstance(column, str)
+        or column not in gdf.columns
+        or gdf[column].dtype.kind not in "iuf"
+        or {"clim", "color_levels"} & set(styling)
+    ):
+        return {}
+    low, high = float(gdf[column].min()), float(gdf[column].max())
+    return {"clim": (low, high)} if low < high else {}
+
+
 def _categorical_scale(styling: dict, categories: list, labels: dict) -> Scale:
     """Return the categorical :class:`~digitalearth.base.spec.scale.Scale` a distinct-value fill was drawn with.
 
