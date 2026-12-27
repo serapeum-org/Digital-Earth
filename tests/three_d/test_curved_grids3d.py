@@ -71,6 +71,41 @@ class TestGlobe:
         np.testing.assert_allclose(lon, LON.ravel(), atol=1e-6)
         np.testing.assert_allclose(lat, LAT.ravel(), atol=1e-6)
 
+    def test_a_file_given_by_its_path(self, scene, tmp_path):
+        """Also after the scene was saved as a bundle, which takes nothing but paths.
+
+        Args:
+            scene: The scene.
+            tmp_path: Where the files go.
+        """
+        path = str(tmp_path / "curved.nc")
+        _store().to_file(path)
+        scene.globe(path, band=2, coastlines=False, name="t")
+        scene.save_bundle(str(tmp_path / "saved"))
+        named = Dataset.read_file(f'NETCDF:"{path}":t')
+        scene.globe(named, band=2, coastlines=False, name="n")
+        np.testing.assert_allclose(scene.mesh_of("n").points, scene.mesh_of("t").points)
+        with Scene3D.open_bundle(str(tmp_path / "saved")) as again:
+            for drawn in (scene.mesh_of("t"), again.mesh_of("t")):
+                lon, lat = _placed(drawn)
+                np.testing.assert_allclose(lon, LON.ravel(), atol=1e-6)
+                np.testing.assert_allclose(lat, LAT.ravel(), atol=1e-6)
+                assert drawn.get_data_range() == (100.0, 145.0)
+
+    def test_a_regular_file_given_by_its_path(self, scene, tmp_path):
+        """It is drawn as the raster it is.
+
+        Args:
+            scene: The scene.
+            tmp_path: Where the file goes.
+        """
+        path = str(tmp_path / "regular.nc")
+        place = GeoReference(geo=(0.0, 1.0, 0.0, 5.0, 0.0, -1.0), epsg=4326)
+        NetCDF.from_array(ROW, geo_ref=place, variable_name="t", path=path)
+        scene.globe(path, coastlines=False, name="t")
+        lon, _ = _placed(scene.mesh_of("t"))
+        np.testing.assert_allclose(np.unique(lon.round(6)), np.arange(0.5, 6))
+
     def test_the_band_is_the_time_step(self, scene):
         """The values are those of the step asked for, on the cells they belong to."""
         scene.globe(_store().get_variable("t"), band=2, coastlines=False, name="t")
@@ -98,8 +133,9 @@ class TestGlobe:
         field = np.stack([np.full(ROW.shape, -9999.0), ROW])
         air = _store(field).get_variable("t")
         with caplog.at_level(logging.WARNING):
-            assert scene.globe(air, coastlines=False, name="first") is None
+            assert scene.globe(air, name="first") is None
         assert "nothing drawn" in caplog.text
+        assert scene.layer_ids == [], "no coastlines around nothing"
         scene.globe(air, band=2, coastlines=False, name="second")
         assert scene.layer_ids == ["second"]
 
@@ -156,6 +192,13 @@ class TestGlobeCurvilinear:
         assert scene.mesh_of("t").n_cells == 5 * 4 - 1
         assert _placed(scene.mesh_of("t"))[0].min() > 10
 
+    def test_a_masked_array_has_gaps_where_it_is_masked(self, scene):
+        """The number under the mask is not drawn."""
+        field = np.ma.masked_equal(np.where(ROW + COLUMN == 0, -9999.0, ROW), -9999.0)
+        scene.globe_curvilinear(LON, LAT, field, name="t")
+        assert scene.mesh_of("t").n_cells == 5 * 4 - 1
+        assert scene.mesh_of("t").get_data_range() == (0.0, 4.0)
+
     def test_metres_are_refused(self, scene):
         """They would be wrapped around the sphere many times over."""
         with pytest.raises(ValueError, match="longitudes and latitudes"):
@@ -186,6 +229,12 @@ class TestGlobeCurvilinear:
         """
         with pytest.raises(ValueError, match="lon2d, lat2d and field"):
             scene.globe_curvilinear(*given)
+
+    def test_the_refusal_of_other_shapes_names_them(self, scene):
+        """So that the odd one out can be seen."""
+        both_steps = np.zeros((2, 5, 6))
+        with pytest.raises(ValueError, match=r"\(5, 6\), \(5, 6\), \(2, 5, 6\)"):
+            scene.globe_curvilinear(LON, LAT, both_steps)
 
     def test_a_regular_variable_is_refused(self, scene):
         """It names the verb that draws it."""

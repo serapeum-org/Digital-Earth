@@ -11,7 +11,8 @@ geovista pulls cartopy transitively — that is *its* dependency, never imported
 ``test_no_competitor_imports`` guard); this module imports only ``geovista`` itself, lazily.
 """
 
-from typing import TYPE_CHECKING, Any, cast
+import re
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -64,6 +65,9 @@ def _check_geographic(lon: np.ndarray, lat: np.ndarray) -> None:
         )
 
 
+#: What GDAL calls one variable of a NetCDF file.
+_NETCDF_VARIABLE = re.compile(r'NETCDF:"?(?P<path>.+?)"?:(?P<variable>[^:"/\\]+)')
+
 #: What `globe_curvilinear` says about anything it cannot draw.
 _NEEDS_A_CURVED_GRID = (
     "globe_curvilinear() needs 2-D lon2d, lat2d and field of one shape, or one variable on a curved grid; "
@@ -71,8 +75,31 @@ _NEEDS_A_CURVED_GRID = (
 )
 
 
-def _curved_coords(data: Any) -> tuple[np.ndarray, np.ndarray] | None:
-    """Return the longitude and latitude of every cell of a curved grid.
+def _file_behind(data: Any) -> Any:
+    """Return the NetCDF file, or the variable of one, that a plain raster was read from.
+
+    A NetCDF file opened by its path is a plain raster, which has forgotten where each cell is. The file knows.
+
+    Args:
+        data: What a layer draws.
+
+    Returns:
+        The file or the variable. `None` for data that does not come from a NetCDF file.
+    """
+    if isinstance(data, _any_netcdf_type()):
+        return data
+    if getattr(data, "driver_type", None) != "netcdf":
+        return None
+    from pyramids.netcdf import NetCDF
+
+    named = _NETCDF_VARIABLE.fullmatch(data.file_name)
+    if named is None:
+        return NetCDF.read_file(data.file_name)
+    return NetCDF.read_file(named["path"]).get_variable(named["variable"])
+
+
+def _curved_grid(data: Any) -> tuple[Any, np.ndarray, np.ndarray] | None:
+    """Return the variable that is drawn from data on a curved grid, with the place of every cell.
 
     Each variable of a file has its own grid, so a whole file is asked through the variable that is drawn from it.
 
@@ -80,16 +107,29 @@ def _curved_coords(data: Any) -> tuple[np.ndarray, np.ndarray] | None:
         data: What a layer draws.
 
     Returns:
-        The two arrays, by row and column. `None` for a regular grid, whose rows and columns each have one
-        coordinate, and for data that does not come from a NetCDF file.
+        The variable, the longitudes and the latitudes, the last two by row and column. `None` for a regular grid,
+        whose rows and columns each have one coordinate, and for data that does not come from a NetCDF file.
     """
-    if not isinstance(data, _any_netcdf_type()):
+    variable = _file_behind(data)
+    if variable is None:
         return None
-    name = default_variable(data)
-    variable: Any = data if name is None else cast("Any", data).get_variable(name)
+    name = default_variable(variable)
+    if name is not None:
+        variable = variable.get_variable(name)
     # A variable without rows and columns comes back as a plain array, which has no grid to ask for.
     read = getattr(variable, "curvilinear_coords", None)
-    return None if read is None else read()
+    places = None if read is None else read()
+    return None if places is None else (variable, *places)
+
+
+def _with_gaps(values: Any) -> np.ndarray:
+    """Return numbers with a gap wherever they are masked.
+
+    Args:
+        values: An array, masked or not.
+    """
+    numbers = np.ma.asarray(values, dtype="float64")
+    return np.asarray(numbers.filled(np.nan))
 
 
 def _curved_surface(
@@ -292,7 +332,8 @@ class GlobeMixin(_MixinBase):
         A globe draws in EPSG:4326, and declares that as the scene's display CRS when the scene has none.
 
         A NetCDF variable on a **curved grid**, which holds one longitude and one latitude for every cell, is
-        drawn where those say. Its missing cells are left out.
+        drawn where those say, and its missing cells are left out. Give the variable, the file or its path: a
+        :class:`~digitalearth.base.sources.Source` has only one coordinate per row and column.
 
         **The sphere spans the cell centres, not the cell edges**, as `terrain` does: geovista places one
         vertex per lon/lat pair, so a global field is drawn half a cell inside its own extent at each pole and
@@ -325,7 +366,8 @@ class GlobeMixin(_MixinBase):
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh` for the field sphere.
 
         Returns:
-            The registered :class:`pyvista.Actor` for the field sphere.
+            The registered :class:`pyvista.Actor` for the field sphere, or `None` when every cell of a curved
+            grid is missing (see `strict`).
 
         Raises:
             ImportError: if the optional `geovista` dependency is not installed.
@@ -333,7 +375,7 @@ class GlobeMixin(_MixinBase):
                 CRS, or one with no CRS whose coordinates are not lon/lat — or if the scene is already drawn in
                 a CRS other than EPSG:4326.
             OffLimbError: if every cell of a curved grid is missing and the scene is `strict`; otherwise nothing
-                is drawn, with a warning.
+                is drawn, not even the coastlines, with a warning.
 
         Examples:
             - Drape a cosine-of-latitude field on a globe with coastlines (needs the `3d` extra / geovista):
@@ -367,6 +409,8 @@ class GlobeMixin(_MixinBase):
             **placement_props(False, offset),
             **kwargs,
         )
+        if actor is None:
+            return None
         if imagery is not None:
             # A base-imagery underlay is its own layer, drawn just inside the field sphere so the field reads
             # over it — the same two-layer shape `coastlines` uses. Added after the field so a field-validation
@@ -584,8 +628,8 @@ class GlobeMixin(_MixinBase):
         pyramids NetCDF variable alone, which holds the coordinates of its cells. Drawn as the `globe_mesh` kind
         on the plain plotter (no `GeoPlotter`).
 
-        A cell is left out when its value is missing, or when its coordinates are: files mark those with a gap or
-        a very large number.
+        A cell is left out when its value is missing or masked, or when its coordinates are: files mark those with
+        a gap or a very large number.
 
         Args:
             lon2d: 2-D array of longitudes (degrees), one per cell; or the variable, without `lat2d` and `field`.
@@ -625,17 +669,18 @@ class GlobeMixin(_MixinBase):
             globe: Draws a variable on a regular or a curved grid, with coastlines.
         """
         if lat2d is None and field is None:
-            curved = _curved_coords(lon2d)
+            curved = _curved_grid(lon2d)
             if curved is None:
                 raise ValueError(_NEEDS_A_CURVED_GRID)
-            source = get_source(lon2d, band=band)
+            variable, lon2d, lat2d = curved
+            source = get_source(variable, band=band)
             cmap = self._auto_cmap(source, cmap)
-            lon2d, lat2d, field = *curved, source.z.values
-        lon_a = np.asarray(lon2d, dtype="float64")
-        lat_a = np.asarray(lat2d, dtype="float64")
-        field_a = np.asarray(field, dtype="float64")
+            field = source.z.values
+        lon_a, lat_a, field_a = map(_with_gaps, (lon2d, lat2d, field))
         if lon_a.ndim != 2 or not (lon_a.shape == lat_a.shape == field_a.shape):
-            raise ValueError(_NEEDS_A_CURVED_GRID)
+            raise ValueError(
+                f"{_NEEDS_A_CURVED_GRID}. The shapes are {lon_a.shape}, {lat_a.shape}, {field_a.shape}"
+            )
         return self._add_described_layer(
             kind="globe_mesh",
             name=name,
@@ -691,7 +736,7 @@ def draw_globe(scene: Any, data: Any, layer: LayerSpec) -> Any:
     cmap = props.pop("cmap", None)
     region = props.pop("region", None)
     band = layer.selection.band[0] if layer.selection.band else 1
-    curved = _curved_coords(data)
+    curved = _curved_grid(data)
     if curved is None:
         src = scene._to_geographic_source(data, band=band)
         lon = np.asarray(src.x.values, dtype="float64")
@@ -700,8 +745,9 @@ def draw_globe(scene: Any, data: Any, layer: LayerSpec) -> Any:
         mesh = gv.Transform.from_1d(lon, lat, data=field)
     else:
         # The file says where each cell is, so there is nothing to reproject.
-        src = get_source(data, band=band)
-        mesh = _curved_surface(gv, *curved, np.asarray(src.z.values, dtype="float64"))
+        variable, lon, lat = curved
+        src = get_source(variable, band=band)
+        mesh = _curved_surface(gv, lon, lat, np.asarray(src.z.values, dtype="float64"))
         if not mesh.n_cells:
             scene._skip_empty("globe", "every cell of the grid is missing")
             return None
