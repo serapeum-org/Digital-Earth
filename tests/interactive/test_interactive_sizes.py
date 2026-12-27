@@ -169,10 +169,11 @@ class TestGroundRadius:
         assert _figure(m).renderers[0].glyph.fill_alpha == drawn
 
     def test_a_map_in_another_crs_draws_them_too(self, towns):
-        """There GeoViews moves them to the figure's axis."""
+        """The figure's axis counts in the units of that CRS."""
         m = InteractiveMap(crs=32632).points(towns, size=GroundRadius(1000))
         assert len(m.layers[0]) == 3
-        assert _figure(m).x_range.start > 1_000_000
+        west, _ = m.layers[0].range(0)
+        assert _figure(m).x_range.start == pytest.approx(west, abs=2000)
 
     def test_too_many_circles_are_refused_with_a_reason(self, towns, monkeypatch):
         """The limit every polygon layer has."""
