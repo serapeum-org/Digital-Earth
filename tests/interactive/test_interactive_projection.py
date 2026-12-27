@@ -407,6 +407,13 @@ class TestGraticuleSpacing:
             f"lon_step/lat_step ignored: {m.layers[-1].data.name}"
         )
 
+    def test_a_drawn_graticule_leaves_the_next_one_free(self):
+        """The first one shown reads its lines from a file, which must not decide the spacing of the second."""
+        hv.render(InteractiveMap().graticule().render())
+        m = InteractiveMap().graticule(spacing=15)
+        assert m.layers[0].data.name == "graticules_15"
+        assert hv.render(m.render()).renderers
+
     def test_both_tiers_take_the_same_spacing_arguments(self):
         """The three spellings of a spacing are on both tiers' signatures (#324).
 

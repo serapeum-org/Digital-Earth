@@ -131,14 +131,12 @@ def draw_graticule(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
     gv, _ = _require_holoviz()
     props = held_props(interactive_map, layer)
     step = int(props["step"])
-    element = gv.feature.grid.clone()
-    if step != 30:
-        # cartopy's NaturalEarthFeature, reached through the element GeoViews already built rather
-        # than through an `import cartopy` (DX.3 — the tier never imports cartopy itself).
-        source = element.data
-        element = element.clone(
-            type(source)(source.category, f"graticules_{step}", source.scale)
-        )
+    # cartopy's NaturalEarthFeature, reached through the element GeoViews already built rather than through an
+    # `import cartopy` (DX.3 — the tier never imports cartopy itself). A new one each time, under its own CRS: the
+    # shared one takes the CRS of its file once it has been drawn, and no longer agrees with a copy.
+    shared = gv.feature.grid.data
+    lines = type(shared)(shared.category, f"graticules_{step}", shared.scale)
+    element = gv.feature.grid.clone(lines, crs=lines.crs)
     opts = dict(props.get("opts") or {})
     if opts:
         element = element.opts(**opts)
