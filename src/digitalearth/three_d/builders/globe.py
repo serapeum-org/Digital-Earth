@@ -11,13 +11,15 @@ geovista pulls cartopy transitively — that is *its* dependency, never imported
 ``test_no_competitor_imports`` guard); this module imports only ``geovista`` itself, lazily.
 """
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
 from digitalearth.base.crs import declared_crs, is_geographic, reproject
 from digitalearth.base.engines import supports
 from digitalearth.base.sources import Source, get_source
+from digitalearth.base.sources.extractors import _any_netcdf_type
+from digitalearth.base.sources.variable import default_variable
 from digitalearth.base.spec.bounds import same_crs
 
 #: Fallback scalar-array name ``geovista.Transform.from_1d`` assigns to the draped field (used only if the mesh
@@ -27,6 +29,9 @@ _GEOVISTA_DATA = "point_data"
 #: The CRS a globe is drawn in. geovista drapes ``(lon, lat)`` onto a WGS84 sphere, so projected input is
 #: warped to this through pyramids before it is extracted.
 GEOGRAPHIC_EPSG = 4326
+
+#: A coordinate this large marks a cell without a place: files fill such cells with 1e20 or 9.97e36.
+_NO_PLACE = 1e15
 
 #: geovista's base-imagery texture functions, by name. Each is fetched from geovista-data on first use and
 #: cached locally; ``globe(imagery=<name>)`` resolves one of these, or takes a ready ``pyvista.Texture`` instead.
@@ -57,6 +62,68 @@ def _check_geographic(lon: np.ndarray, lat: np.ndarray) -> None:
             "there is nothing to reproject from, so reproject in pyramids first, e.g. dataset.spatial.to_crs(4326), "
             "then call globe()."
         )
+
+
+#: What `globe_curvilinear` says about anything it cannot draw.
+_NEEDS_A_CURVED_GRID = (
+    "globe_curvilinear() needs 2-D lon2d, lat2d and field of one shape, or one variable on a curved grid; "
+    "globe() draws a regular grid"
+)
+
+
+def _curved_coords(data: Any) -> tuple[np.ndarray, np.ndarray] | None:
+    """Return the longitude and latitude of every cell of a curved grid.
+
+    Each variable of a file has its own grid, so a whole file is asked through the variable that is drawn from it.
+
+    Args:
+        data: What a layer draws.
+
+    Returns:
+        The two arrays, by row and column. `None` for a regular grid, whose rows and columns each have one
+        coordinate, and for data that does not come from a NetCDF file.
+    """
+    if not isinstance(data, _any_netcdf_type()):
+        return None
+    name = default_variable(data)
+    variable: Any = data if name is None else cast("Any", data).get_variable(name)
+    # A variable without rows and columns comes back as a plain array, which has no grid to ask for.
+    read = getattr(variable, "curvilinear_coords", None)
+    return None if read is None else read()
+
+
+def _curved_surface(
+    gv: Any, lon: np.ndarray, lat: np.ndarray, field: np.ndarray
+) -> Any:
+    """Return a curved grid as a surface on the globe, without its missing cells.
+
+    Args:
+        gv: The `geovista` package.
+        lon: The longitude of each cell.
+        lat: The latitude of each cell.
+        field: The value of each cell.
+
+    Returns:
+        A `pyvista.PolyData` with one point per cell, and a square between every four neighbours that all have a
+        value and a place. It has no squares when no such four exist.
+
+    Raises:
+        ValueError: when the coordinates are not degrees.
+    """
+    placed = (np.abs(lon) < _NO_PLACE) & (np.abs(lat) < _NO_PLACE)
+    if np.any(np.abs(lon[placed]) > 360.0) or np.any(np.abs(lat[placed]) > 90.0):
+        raise ValueError(
+            "the 2-D coordinates of this grid are not longitudes and latitudes: they reach "
+            f"{np.abs(lon[placed]).max():g} and {np.abs(lat[placed]).max():g}. Reproject them in pyramids first"
+        )
+    surface = gv.Transform.from_2d(
+        np.where(placed, lon, 0.0), np.where(placed, lat, 0.0), data=field
+    )
+    missing = (~placed | np.isnan(field)).ravel()
+    if missing.any():
+        corners = np.asarray(surface.regular_faces)
+        surface = surface.remove_cells(missing[corners].any(axis=1))
+    return surface
 
 
 def _name_crs(src: Source) -> str:
@@ -216,39 +283,42 @@ class GlobeMixin(_MixinBase):
     ) -> Any:
         """Drape a global field onto a 3-D sphere and register it as a layer.
 
-        Projected input is **reprojected, not refused**: a pyramids ``Dataset`` in any CRS is warped to
-        EPSG:4326 through pyramids (``Dataset.spatial.to_crs``) on the way in, exactly as the static, interactive and
+        Projected input is **reprojected, not refused**: a pyramids `Dataset` in any CRS is warped to
+        EPSG:4326 through pyramids (`Dataset.spatial.to_crs`) on the way in, exactly as the static, interactive and
         web tiers do. Only input that cannot be reprojected — a bare
         :class:`~digitalearth.base.sources.Source` or raw array carrying a projected CRS or none at all — is
         rejected, with an error naming what is wrong.
 
         A globe draws in EPSG:4326, and declares that as the scene's display CRS when the scene has none.
 
+        A NetCDF variable on a **curved grid**, which holds one longitude and one latitude for every cell, is
+        drawn where those say. Its missing cells are left out.
+
         **The sphere spans the cell centres, not the cell edges**, as `terrain` does: geovista places one
         vertex per lon/lat pair, so a global field is drawn half a cell inside its own extent at each pole and
         meridian (#301).
 
         Args:
-            data: A pyramids ``Dataset`` (or anything :func:`~digitalearth.base.sources.get_source` accepts), or an
+            data: A pyramids `Dataset` (or anything :func:`~digitalearth.base.sources.get_source` accepts), or an
                 already-built :class:`~digitalearth.base.sources.Source` whose x/y are longitude/latitude and whose
                 z is the field to drape.
             band: 1-based band index to read.
-            cmap: Colormap for the draped field. ``None`` (the default) resolves it from the variable through
+            cmap: Colormap for the draped field. `None` (the default) resolves it from the variable through
                 :func:`~digitalearth.base.autostyle.auto_style` — the same lookup the other three tiers use, so
                 a field is drawn in the same colours whichever tier renders it.
             region: Clip the draped field to a geodesic region before it is drawn. A great-circle bounding box
-                ``(lons, lats)`` (two equal-length sequences of corner lon/lat), a longitudinal wedge
-                ``("wedge", lon1, lon2)``, or a named cubed-sphere panel ``("panel", name)`` such as
-                ``("panel", "asia")`` (one of africa/americas/antarctic/arctic/asia/pacific) — via
-                :mod:`geovista.geodesic`. ``None`` (default) draws the whole
-                sphere. A spec that is none of these is refused, naming ``region``.
+                `(lons, lats)` (two equal-length sequences of corner lon/lat), a longitudinal wedge
+                `("wedge", lon1, lon2)`, or a named cubed-sphere panel `("panel", name)` such as
+                `("panel", "asia")` (one of africa/americas/antarctic/arctic/asia/pacific) — via
+                :mod:`geovista.geodesic`. `None` (default) draws the whole
+                sphere. A spec that is none of these is refused, naming `region`.
             imagery: Drape base imagery on a sphere *under* the field. Either a geovista texture name —
-                ``"natural_earth_1"``, ``"natural_earth_hypsometric"``, ``"blue_marble"`` or ``"checkerboard"``
-                (downloaded from geovista-data on first use and cached) — or a ready ``pyvista.Texture`` to use
-                as-is (no download). ``None`` (default) draws no base. An unknown name is refused, naming the
+                `"natural_earth_1"`, `"natural_earth_hypsometric"`, `"blue_marble"` or `"checkerboard"`
+                (downloaded from geovista-data on first use and cached) — or a ready `pyvista.Texture` to use
+                as-is (no download). `None` (default) draws no base. An unknown name is refused, naming the
                 valid set.
             coastlines: Overlay Natural-Earth coastlines on the globe.
-            coastline_resolution: Coastline detail (``"110m"``, ``"50m"``, ``"10m"``).
+            coastline_resolution: Coastline detail (`"110m"`, `"50m"`, `"10m"`).
             coastline_color: Colour of the coastline lines.
             offset: How far above the globe to draw it, in radii, which stacks several levels of an atmosphere
                 or an ocean over one another. `None` is on the surface.
@@ -258,13 +328,13 @@ class GlobeMixin(_MixinBase):
             The registered :class:`pyvista.Actor` for the field sphere.
 
         Raises:
-            ImportError: if the optional ``geovista`` dependency is not installed.
-            ValueError: if ``data`` cannot be reprojected and is not geographic — a ``Source`` in a projected
+            ImportError: if the optional `geovista` dependency is not installed.
+            ValueError: if `data` cannot be reprojected and is not geographic — a `Source` in a projected
                 CRS, or one with no CRS whose coordinates are not lon/lat — or if the scene is already drawn in
                 a CRS other than EPSG:4326.
 
         Examples:
-            - Drape a cosine-of-latitude field on a globe with coastlines (needs the ``3d`` extra / geovista):
+            - Drape a cosine-of-latitude field on a globe with coastlines (needs the `3d` extra / geovista):
                 ```python
                 >>> import numpy as np
                 >>> from digitalearth.three_d import Scene3D
@@ -496,10 +566,11 @@ class GlobeMixin(_MixinBase):
     def globe_curvilinear(
         self,
         lon2d: Any,
-        lat2d: Any,
-        field: Any,
+        lat2d: Any = None,
+        field: Any = None,
         *,
         name: Any = None,
+        band: int = DEFAULT_BAND,
         cmap: str | None = None,
         offset: float | None = None,
         **kwargs: Any,
@@ -507,37 +578,62 @@ class GlobeMixin(_MixinBase):
         """Drape a curvilinear (2-D coordinate) grid on the globe sphere and register it as a layer.
 
         For model grids whose longitude and latitude are themselves 2-D arrays (rotated-pole, ORCA tripolar,
-        …): :func:`geovista.Transform.from_2d` wraps them onto a WGS84 sphere. The coordinates are passed as
-        **explicit 2-D arrays** (assumed lon/lat) because a pyramids ``Source`` carries only 1-D axes today —
-        reading 2-D curvilinear coordinates straight off a ``Dataset`` is tracked upstream at
-        serapeum-core pyramids-core#1857. Drawn as the ``globe_mesh`` kind on the plain plotter (no
-        ``GeoPlotter``).
+        …): :func:`geovista.Transform.from_2d` wraps them onto a WGS84 sphere. Give the three arrays, or a
+        pyramids NetCDF variable alone, which holds the coordinates of its cells. Drawn as the `globe_mesh` kind
+        on the plain plotter (no `GeoPlotter`).
+
+        A cell is left out when its value is missing, or when its coordinates are: files mark those with a gap or
+        a very large number.
 
         Args:
-            lon2d: 2-D array of longitudes (degrees), one per grid cell corner.
-            lat2d: 2-D array of latitudes (degrees), the same shape as ``lon2d``.
-            field: 2-D field to drape, the same shape as ``lon2d`` / ``lat2d``.
-            name: The layer's name; ``None`` numbers it by kind.
-            cmap: Colormap for the field.
+            lon2d: 2-D array of longitudes (degrees), one per cell; or the variable, without `lat2d` and `field`.
+            lat2d: 2-D array of latitudes (degrees), the same shape as `lon2d`.
+            field: 2-D field to drape, the same shape as `lon2d` / `lat2d`.
+            name: The layer's name; `None` numbers it by kind.
+            band: Which step of a variable to draw, counted from 1. Three arrays have no steps.
+            cmap: Colormap for the field. `None` takes the one that suits the variable, or `"viridis"` for arrays.
             offset: How far above the globe to draw it, in radii, which stacks several levels of an atmosphere
                 or an ocean over one another. `None` is on the surface.
             **kwargs: Forwarded to :meth:`pyvista.Plotter.add_mesh`.
 
         Returns:
-            The registered actor for the draped grid.
+            The registered actor for the draped grid, or `None` when every cell is missing (see `strict`).
 
         Raises:
-            ValueError: when ``lon2d`` / ``lat2d`` / ``field`` are not 2-D arrays of one shape.
-            ImportError: when the optional ``geovista`` dependency is not installed.
+            ValueError: when `lon2d` / `lat2d` / `field` are not 2-D arrays of one shape, or not degrees, and for
+                a variable on a regular grid, which :meth:`globe` draws.
+            ImportError: when the optional `geovista` dependency is not installed.
+            OffLimbError: when every cell is missing and the scene is `strict`.
+
+        Examples:
+            - Twelve cells of a grid that is turned against the parallels:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.three_d import Scene3D
+                >>> column, row = np.meshgrid(np.arange(4.0), np.arange(3.0))
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.globe_curvilinear(5 * column + row, 50 + column - 4 * row, row, name="cells")
+                >>> scene.mesh_of("cells").n_points, scene.mesh_of("cells").n_cells
+                (12, 6)
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            globe: Draws a variable on a regular or a curved grid, with coastlines.
         """
+        if lat2d is None and field is None:
+            curved = _curved_coords(lon2d)
+            if curved is None:
+                raise ValueError(_NEEDS_A_CURVED_GRID)
+            source = get_source(lon2d, band=band)
+            cmap = self._auto_cmap(source, cmap)
+            lon2d, lat2d, field = *curved, source.z.values
         lon_a = np.asarray(lon2d, dtype="float64")
         lat_a = np.asarray(lat2d, dtype="float64")
         field_a = np.asarray(field, dtype="float64")
         if lon_a.ndim != 2 or not (lon_a.shape == lat_a.shape == field_a.shape):
-            raise ValueError(
-                "globe_curvilinear() needs 2-D lon2d, lat2d and field of one shape, got "
-                f"{lon_a.shape}, {lat_a.shape}, {field_a.shape}"
-            )
+            raise ValueError(_NEEDS_A_CURVED_GRID)
         return self._add_described_layer(
             kind="globe_mesh",
             name=name,
@@ -578,6 +674,7 @@ def draw_globe(scene: Any, data: Any, layer: LayerSpec) -> Any:
     Raises:
         ImportError: when geovista is not installed.
         ValueError: when the scene is already drawn in another CRS, or the data cannot be made geographic.
+        OffLimbError: when every cell of a curved grid is missing and the scene is `strict`.
     """
     gv = _require_geovista()
     if scene.display_crs is None:
@@ -592,12 +689,20 @@ def draw_globe(scene: Any, data: Any, layer: LayerSpec) -> Any:
     cmap = props.pop("cmap", None)
     region = props.pop("region", None)
     band = layer.selection.band[0] if layer.selection.band else 1
-    src = scene._to_geographic_source(data, band=band)
-    lon = np.asarray(src.x.values, dtype="float64")
-    lat = np.asarray(src.y.values, dtype="float64")
-    field = np.asarray(src.z.values, dtype="float64")
-
-    mesh = gv.Transform.from_1d(lon, lat, data=field)
+    curved = _curved_coords(data)
+    if curved is None:
+        src = scene._to_geographic_source(data, band=band)
+        lon = np.asarray(src.x.values, dtype="float64")
+        lat = np.asarray(src.y.values, dtype="float64")
+        field = np.asarray(src.z.values, dtype="float64")
+        mesh = gv.Transform.from_1d(lon, lat, data=field)
+    else:
+        # The file says where each cell is, so there is nothing to reproject.
+        src = get_source(data, band=band)
+        mesh = _curved_surface(gv, *curved, np.asarray(src.z.values, dtype="float64"))
+        if not mesh.n_cells:
+            scene._skip_empty("globe", "every cell of the grid is missing")
+            return None
     if region is not None:
         # Keep only the cells inside the geodesic region (great-circle bbox / wedge / cubed-sphere panel). A pure
         # PolyData op on the existing plain plotter — no GeoPlotter — so the clipped sphere draws like any mesh.
@@ -827,17 +932,17 @@ def _mesh_lonlat(mesh: Any, source_crs: Any = None) -> tuple[np.ndarray, np.ndar
 def draw_globe_mesh(scene: Any, data: Any, layer: LayerSpec) -> Any:
     """Drape the UGRID or curvilinear grid a `globe_mesh` layer describes onto the sphere (GV1/GV3).
 
-    Dispatches on the layer's ``construction`` prop: ``"unstructured"`` wraps a pyramids ``Mesh2d`` (reprojected
+    Dispatches on the layer's `construction` prop: `"unstructured"` wraps a pyramids `Mesh2d` (reprojected
     to EPSG:4326) with :func:`geovista.Transform.from_unstructured` using its fan-triangle connectivity;
-    ``"curvilinear"`` wraps explicit 2-D ``lon2d`` / ``lat2d`` / ``field`` arrays with
-    :func:`geovista.Transform.from_2d`. Both return a plain ``pyvista.PolyData`` added on the scene's plain
+    `"curvilinear"` wraps explicit 2-D `lon2d` / `lat2d` / `field` arrays with
+    :func:`geovista.Transform.from_2d`. Both return a plain `pyvista.PolyData` added on the scene's plain
     plotter. Draws in EPSG:4326, adopting it when the scene has no CRS.
 
     Args:
         scene: The scene being drawn into. Adopts EPSG:4326 when it has no CRS.
-        data: For the unstructured case, the pyramids ``Mesh2d``; unused for the curvilinear case (its arrays
+        data: For the unstructured case, the pyramids `Mesh2d`; unused for the curvilinear case (its arrays
             are on the layer).
-        layer: The layer's description, whose props carry ``construction`` and the geometry/field/colormap.
+        layer: The layer's description, whose props carry `construction` and the geometry/field/colormap.
 
     Returns:
         The `(mesh, actor)` pair.
@@ -861,7 +966,10 @@ def draw_globe_mesh(scene: Any, data: Any, layer: LayerSpec) -> Any:
         lon2d = np.asarray(props.pop("lon2d"), dtype="float64")
         lat2d = np.asarray(props.pop("lat2d"), dtype="float64")
         field = np.asarray(props.pop("field"), dtype="float64")
-        mesh = gv.Transform.from_2d(lon2d, lat2d, data=field)
+        mesh = _curved_surface(gv, lon2d, lat2d, field)
+        if not mesh.n_cells:
+            scene._skip_empty("globe_curvilinear", "every cell of the grid is missing")
+            return None
     else:
         values = props.pop("values", None)
         lon, lat = _mesh_lonlat(data, props.pop("source_crs", None))
