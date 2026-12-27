@@ -395,7 +395,7 @@ def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     }
     circles = with_decimal_colours(circles, asked)
     columns = [name for name in circles.columns if name != circles.geometry.name]
-    if is_web_mercator(interactive_map.crs):
+    if interactive_map._projection is None and is_web_mercator(interactive_map.crs):
         # Already where the figure draws them. GeoViews would project each ring onto itself, which takes many
         # times as long as drawing it.
         element = hv.Polygons(circles, vdims=columns, datatype=["geodataframe"])

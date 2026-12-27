@@ -804,7 +804,6 @@ class InteractiveMapBase:
         Returns:
             An ``hv.Image`` or ``gv.Image`` element.
         """
-        gv, hv = _require_holoviz()
         # The axes are the better answer wherever they have one: they carry the grid's *direction*, which
         # `SourceView._axes` derives from the geotransform's step signs, and `hv.Image(arr, bounds=...)`
         # assumes row 0 is north and column 0 is west. Placing every read by its bounds mirrored a south-up
@@ -816,14 +815,73 @@ class InteractiveMapBase:
         use_bounds = bounds is not None and degenerate
         data = arr if use_bounds else (x, y, arr)
         placement = {"bounds": tuple(bounds)} if use_bounds else {}
+        return self._placed("Image", data, vdims=[name], **placement)
+
+    def _placed(self, kind: str, data: Any, **options: Any) -> Any:
+        """Build an element from coordinates that are already in the map's CRS.
+
+        Args:
+            kind: The name of the element, which HoloViews and GeoViews share.
+            data: The coordinates and the values.
+            **options: What else the element is built with. Its axes are `x` and `y` unless they are named here.
+
+        Returns:
+            The plain element, drawn where its numbers say. Under a projection, the one that says which CRS the
+            numbers are in, so that it is drawn where they belong.
+        """
+        gv, hv = _require_holoviz()
+        options = {"kdims": ["x", "y"], **options}
         if self._projection is None:
-            return hv.Image(data, kdims=["x", "y"], vdims=[name], **placement)
-        return gv.Image(
-            data,
+            return getattr(hv, kind)(data, **options)
+        crs = gv.util.process_crs(self.crs)
+        return getattr(gv, kind)(data, crs=crs, **options)
+
+    def _warped(self, image: Any) -> Any:
+        """Lay a colour image out for the map's projection.
+
+        Left to itself, the engine warps it over the whole world, and a small image is a few pixels of that.
+
+        Args:
+            image: An `RGB` in the map's CRS, or a `DynamicMap` of them.
+
+        Returns:
+            The image in the coordinates of the projection, see-through where it covers nothing. On the live map,
+            `image` itself.
+        """
+        if self._projection is None:
+            return image
+        import numpy as np
+
+        gv, hv = _require_holoviz()
+        from geoviews.operation import project_image
+
+        if isinstance(image, hv.DynamicMap):
+            return image.apply(self._warped)
+        channels = [
+            image.dimension_values(channel, flat=False) for channel in image.vdims
+        ]
+        channels = [
+            channel / 255 if channel.dtype == np.uint8 else channel.astype("float64")
+            for channel in channels
+        ]
+        missing = np.isnan(channels).any(axis=0)
+        cover = channels[3] if len(channels) == 4 else np.ones(missing.shape)
+        solid = [np.where(missing, 0.0, channel) for channel in (*channels[:3], cover)]
+        edges = [image.dimension_values(axis, expanded=False) for axis in (0, 1)]
+        warped = project_image(
+            self._placed("RGB", (*edges, *solid), vdims=["R", "G", "B", "A"]),
+            projection=self._projection,
+        )
+        filled = [
+            np.ma.filled(warped.dimension_values(channel, flat=False), 0.0)
+            for channel in warped.vdims
+        ]
+        edges = [warped.dimension_values(axis, expanded=False) for axis in (0, 1)]
+        return gv.RGB(
+            (*edges, *filled),
             kdims=["x", "y"],
-            vdims=[name],
-            crs=gv.util.process_crs(self.crs),
-            **placement,
+            vdims=["R", "G", "B", "A"],
+            crs=self._projection,
         )
 
     def _layer_id(self, prefix: str, name: Any = None) -> str:

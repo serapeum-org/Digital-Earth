@@ -479,11 +479,23 @@ def draw_kde(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         "cut": density_reach(x, y),
         **dict(props.get("opts") or {}),
     }
-    element = interactive_map._styled(
-        element,
-        common=common,
-        bokeh={"filled": props.get("filled"), "colorbar": True},
-    )
+    filled = props.get("filled")
+    bokeh = {"filled": filled, "colorbar": True}
+    if interactive_map._projection is not None:
+        # The engine traces the shapes while it draws, and has no way to say which CRS they are in.
+        from holoviews.operation.stats import bivariate_kde
+
+        asked = {
+            name: common.pop(name)
+            for name in ("cut", "bandwidth", "levels")
+            if name in common
+        }
+        shapes = bivariate_kde(element, contours=True, filled=filled, **asked)
+        kind = "Polygons" if filled else "Contours"
+        element = interactive_map._placed(kind, shapes.data, vdims=shapes.vdims)
+        common["color"] = shapes.vdims[0].name
+        bokeh = {"colorbar": True}
+    element = interactive_map._styled(element, common=common, bokeh=bokeh)
     return DrawnLayer(element=element, style=common)
 
 

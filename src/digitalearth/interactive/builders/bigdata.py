@@ -405,7 +405,7 @@ def draw_datashade(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         dynamic=props.get("dynamic", True),
         **op_kwargs,
     )
-    shaded = _apply_spread(shaded, props)
+    shaded = interactive_map._warped(_apply_spread(shaded, props))
     common = {**dict(props.get("common") or {}), **dict(props.get("opts") or {})}
     styled = interactive_map._styled(shaded, common=common or None, element_name="RGB")
     if props.get("inspect"):
@@ -467,6 +467,7 @@ def draw_trajectory(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     shaded = _datashade(path, dynamic=props.get("dynamic", True), **op_kwargs)
     if props.get("dynspread"):
         shaded = _dynspread(shaded)
+    shaded = interactive_map._warped(shaded)
     common = {**dict(props.get("common") or {}), **dict(props.get("opts") or {})}
     return DrawnLayer(
         element=interactive_map._styled(
@@ -520,7 +521,11 @@ class BigDataMixin(_MixinBase):
             # A pre-built element handed straight to rasterize/datashade is not reprojected through pyramids
             # like a (Feature)GeoDataFrame is, so its CRS is guarded here too (IN-16).
             self._guard_element_crs(layer, caller="rasterize/datashade")
-            return layer
+            kind = type(layer).__name__
+            if self._projection is None or hasattr(layer, "crs"):
+                return layer
+            # It is in the map's CRS without saying so, which under a projection it has to.
+            return self._placed(kind, layer) if hasattr(gv, kind) else layer
         gdf = self._display_gdf(layer, method=method)
         if not columnar:
             return self._vector_element("Points", gdf, vdims=vdims)

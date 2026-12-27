@@ -350,6 +350,7 @@ class ProjectionMixin(_MixinBase):
                 ``None`` to return to the default Bokeh Web-Mercator path.
             **opts: Reserved for future projection options (currently unused).
 
+        A layer added before this call is drawn again where the projection puts it, so the order does not matter.
         A tile basemap composes with a projection: under a non-Mercator projection the tiles are fetched once
         as a static reprojectable ``gv.RGB`` (see :meth:`_static_tile_rgb`) and cartopy reprojects them with the
         rest of the matplotlib figure, rather than the live Bokeh WMTS path which is Web-Mercator only.
@@ -363,11 +364,26 @@ class ProjectionMixin(_MixinBase):
         # Called for its actionable ImportError; the cartopy projection itself is resolved through the
         # modules GeoViews already imported (`_resolve_projection`).
         _require_holoviz()
-        if name is None:
-            self._projection = None
-            return self
-        self._projection = self._resolve_projection(name)
+        self._projection = None if name is None else self._resolve_projection(name)
+        self._place_again()
         return self
+
+    def _place_again(self) -> None:
+        """Draw the rasters and densities already on the map for the projection it has now.
+
+        The basemap is left to :meth:`render`, which knows the region to fetch.
+        """
+        from digitalearth.interactive.render.renderer import PLACED_RECIPES
+
+        figure = self.figure_spec
+        for index, layer in enumerate(self._layer_tree):
+            if layer.symbology.props.get("via") not in PLACED_RECIPES:
+                continue
+            drawn = self._renderer.draw_layer(figure, layer.id)
+            if drawn is not None:
+                self.layers[index] = drawn.element
+        # A dashboard keeps the figures it has composed; they are of the projection before.
+        self._figure_generation += 1
 
     def _static_tile_rgb(self, tile_source: Any) -> Any:
         """Fetch a static, reprojectable ``gv.RGB`` basemap for the framed extent (projection path).

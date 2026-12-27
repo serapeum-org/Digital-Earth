@@ -367,7 +367,7 @@ def draw_rgb(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     from digitalearth.base.sources import get_stack
     from digitalearth.interactive.render.renderer import DrawnLayer
 
-    _, hv = _require_holoviz()
+    _require_holoviz()
     props = held_props(interactive_map, layer)
     bands = list(props["bands"])
     # Reproject once into a local handle, then feed both the coordinate extraction (get_source, via
@@ -381,10 +381,10 @@ def draw_rgb(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     limits = props.get("limits")
     stretched = stretch_to_unit(get_stack(data, bands), limits)
     channels = [stretched[:, :, index] for index in range(3)]
-    element = hv.RGB(
-        (src.x.values, src.y.values, *channels),
-        kdims=["x", "y"],
-        vdims=["R", "G", "B"],
+    element = interactive_map._warped(
+        interactive_map._placed(
+            "RGB", (src.x.values, src.y.values, *channels), vdims=["R", "G", "B"]
+        )
     )
     common = dict(props.get("opts") or {})
     return DrawnLayer(
@@ -439,6 +439,26 @@ def class_legend_hook(names: Sequence[str], colors: Sequence[str]) -> Any:
     return draw
 
 
+def _blended(levels: Sequence[Any], colors: Sequence[str]) -> list[Any]:
+    """Mix the colours of the classes in each cell by how much of it each class has.
+
+    Args:
+        levels: The share of each class, one array per class; missing values count for nothing.
+        colors: The colour of each class.
+
+    Returns:
+        Red, green, blue and alpha, each between 0 and 1. A cell no class has a share of is see-through.
+    """
+    import numpy as np
+    from matplotlib.colors import to_rgb
+
+    shares = np.clip(np.nan_to_num(np.stack(list(levels))), 0, None)
+    total = shares.sum(axis=0)
+    weights = np.divide(shares, total, out=np.zeros_like(shares), where=total > 0)
+    mixed = np.tensordot([to_rgb(color) for color in colors], weights, axes=(0, 0))
+    return [*mixed, np.clip(total, 0, 1)]
+
+
 def draw_class_raster(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Composite a described class raster's bands into a coloured ``hv.ImageStack`` (DG-13).
 
@@ -458,7 +478,7 @@ def draw_class_raster(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     from digitalearth.base.sources import get_stack
     from digitalearth.interactive.render.renderer import DrawnLayer
 
-    _, hv = _require_holoviz()
+    _require_holoviz()
     props = held_props(interactive_map, layer)
     bands = list(props["bands"])
     # Reproject once, then feed both the coordinate read and the band stack from it (H1, as draw_rgb does).
@@ -468,10 +488,20 @@ def draw_class_raster(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     stack = get_stack(data, bands)
     names = list(props["class_names"])
     levels = [_masked_to_nan(stack[:, :, index]) for index in range(len(bands))]
-    element = hv.ImageStack(
-        (src.x.values, src.y.values, *levels), kdims=["x", "y"], vdims=names
-    )
     colors = list(props["colors"])
+    if interactive_map._projection is not None:
+        blended = _blended(levels, colors)
+        element = interactive_map._placed(
+            "RGB", (src.x.values, src.y.values, *blended), vdims=["R", "G", "B", "A"]
+        )
+        opts = dict(props.get("opts") or {})
+        element = interactive_map._styled(
+            interactive_map._warped(element), common=opts or None
+        )
+        return DrawnLayer(element=element, style=opts)
+    element = interactive_map._placed(
+        "ImageStack", (src.x.values, src.y.values, *levels), vdims=names
+    )
     common = {"cmap": colors, "show_legend": True, **dict(props.get("opts") or {})}
     own = common.pop("hooks", None) or []
     element = interactive_map._styled(
@@ -498,7 +528,7 @@ def draw_quadmesh(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """
     from digitalearth.interactive.render.renderer import DrawnLayer
 
-    _, hv = _require_holoviz()
+    _require_holoviz()
     props = held_props(interactive_map, layer)
     handed = getattr(interactive_map, "_built_quadmesh", None)
     if handed is not None and handed[0] is data and handed[1] == props["band"]:
@@ -506,9 +536,9 @@ def draw_quadmesh(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     else:
         src = interactive_map._to_display_source(data, band=props["band"])
     arr = _masked_to_nan(src.z.values)
-    element = hv.QuadMesh(
+    element = interactive_map._placed(
+        "QuadMesh",
         (src.x.values, src.y.values, arr),
-        kdims=["x", "y"],
         vdims=[interactive_map._vdim_name(src)],
     )
     common = {

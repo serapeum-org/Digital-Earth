@@ -419,6 +419,27 @@ def _recipes() -> dict[str, dict[str, Any]]:
     }
 
 
+#: The recipes that build their element from numbers in the map's CRS. What they build depends on the projection, so
+#: they are drawn again when it changes; every other one hands the engine geometry that knows its CRS.
+PLACED_RECIPES: frozenset[str] = frozenset(
+    {
+        "class_stack",
+        "contours",
+        "datashade",
+        "footprint",
+        "hexbin",
+        "image",
+        "kde",
+        "large_image",
+        "quadmesh",
+        "rasterize",
+        "rgb",
+        "timecube",
+        "trajectory",
+    }
+)
+
+
 def _dispatch(kind: str, recipes: dict[str, Any]) -> Any:
     """Return the drawer for one kind, which picks between the recipes that kind is drawn by.
 
