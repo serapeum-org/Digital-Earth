@@ -287,16 +287,15 @@ class TestPolygonHoleHelpers:
         )
 
     def test_finite_polygons_filters_holes_in_lockstep(self):
-        """_finite_polygons(holes=...) drops a non-finite polygon's hole too and returns a 3-tuple."""
+        """_finite_polygons(holes=...) drops a non-finite polygon's hole too, keeping it aligned."""
         import numpy as np
 
         good = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]])
         bad = np.array([[0.0, 0.0], [np.inf, 0.0], [1.0, 1.0]])
         hole_a = [np.array([[0.2, 0.2], [0.4, 0.2], [0.3, 0.4]])]
-        result = Map._finite_polygons([good, bad], None, [hole_a, []])
-        assert len(result) == 3, "giving holes must return a three-element tuple"
-        kept, values, kept_holes = result
-        assert len(kept) == 1 and values is None
+        kept, values, kept_holes = Map._finite_polygons([good, bad], None, [hole_a, []])
+        assert len(kept) == 1
+        assert values is None
         assert kept_holes == [hole_a], (
             "the surviving polygon keeps its hole; the dropped one's goes with it"
         )

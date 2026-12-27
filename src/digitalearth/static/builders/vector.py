@@ -1272,7 +1272,7 @@ def draw_grid_cells(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     # 1-based band, nodata -> NaN (shared helper)
     values = read_masked_band(ds, layer.symbology.props["band"]).ravel()
     # drop far-side cells on a globe
-    polygons, values = scene._finite_polygons(polygons, values)
+    polygons, values, _ = scene._finite_polygons(polygons, values)
     drawn = scene._polygon_layer(polygons, values, **opts)
     return drawn.colored_by(source_field(data, layer.symbology.props["band"]))
 
@@ -1662,7 +1662,7 @@ def _apply_polygon_holes(
         polygons: The exterior rings, positionally aligned with `artist`'s paths.
         holes: The interior rings per polygon, aligned one-to-one with `polygons`.
     """
-    if not any(interiors for interiors in holes):
+    if not any(holes):
         return
     vertices: list[np.ndarray] = []
     codes: list[np.ndarray] = []
@@ -1775,7 +1775,7 @@ def draw_voronoi(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     polygons, values = _clipped_cell_rings(cells, boundary, col_vals, column)
     values_arr = np.asarray(values) if values is not None else None
     # drop far-side cells on a globe
-    polygons, values_arr = scene._finite_polygons(polygons, values_arr)
+    polygons, values_arr, _ = scene._finite_polygons(polygons, values_arr)
     return scene._polygon_layer(polygons, values_arr, **drawing_style(scene, layer))
 
 
@@ -1864,7 +1864,7 @@ def draw_quadtree(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     cells = scene._quadtree_cells(xs, ys, agg_fn, props["nmax"], props["nmin"])
     polygons, values = _clipped_cell_boxes(cells, scene._clip_geometry(clip))
     values_arr = np.asarray(values, dtype=float)
-    polygons, values_arr = scene._finite_polygons(polygons, values_arr)
+    polygons, values_arr, _ = scene._finite_polygons(polygons, values_arr)
     drawn = scene._polygon_layer(polygons, values_arr, **drawing_style(scene, layer))
     # Without a column the reducer counts the points in each cell, whatever `agg` names, so the cells are
     # coloured by a count rather than by any attribute (see :func:`_quadtree_reducer`).
@@ -3642,35 +3642,36 @@ class VectorMixin(_MixinBase):
             values: Optional per-polygon scalar values, positionally aligned with `polygons`. When given,
                 the same rings are dropped from it so the two stay aligned.
             holes: Optional per-polygon interior rings, aligned with `polygons`. When given, the same
-                rings are dropped from it and it comes back as a third element; omit it and the return stays
-                the two-element `(polygons, values)` every other caller expects.
+                rings are dropped from it so it stays aligned; `None` leaves the third return element `None`.
 
         Returns:
-            `(kept_polygons, kept_values)` — the surviving rings, and either the filtered `values` array
-            or `None` when `values` was `None`. When `holes` is given, a third element — the holes
-            filtered by the same mask — is appended.
+            `(kept_polygons, kept_values, kept_holes)` — always three elements. The surviving rings; the
+            filtered `values` array, or `None` when `values` was `None`; and the holes filtered by the
+            same mask, or `None` when `holes` was `None`.
 
         Examples:
-            - A ring with an `inf` vertex is dropped along with its value:
+            - A ring with an `inf` vertex is dropped along with its value (holes default to `None`):
                 ```python
                 >>> import numpy as np
                 >>> from digitalearth.static import Map
                 >>> good = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]])
                 >>> bad = np.array([[0.0, 0.0], [np.inf, 0.0], [1.0, 1.0]])
-                >>> kept, vals = Map._finite_polygons([good, bad, good], np.array([10.0, 20.0, 30.0]))
+                >>> kept, vals, holes = Map._finite_polygons([good, bad, good], np.array([10.0, 20.0, 30.0]))
                 >>> len(kept)
                 2
                 >>> vals.tolist()
                 [10.0, 30.0]
+                >>> holes is None
+                True
 
                 ```
-            - Without values, only the finite rings come back and the second slot is `None`:
+            - Without values, only the finite rings come back and the value slot is `None`:
                 ```python
                 >>> import numpy as np
                 >>> from digitalearth.static import Map
                 >>> good = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]])
                 >>> bad = np.array([[np.nan, 0.0], [1.0, 0.0], [1.0, 1.0]])
-                >>> kept, vals = Map._finite_polygons([good, bad])
+                >>> kept, vals, _ = Map._finite_polygons([good, bad])
                 >>> len(kept), vals
                 (1, None)
 
@@ -3679,9 +3680,8 @@ class VectorMixin(_MixinBase):
         keep = [i for i, p in enumerate(polygons) if np.isfinite(p).all()]
         kept = [polygons[i] for i in keep]
         kept_values = None if values is None else np.asarray(values)[keep]
-        if holes is None:
-            return kept, kept_values
-        return kept, kept_values, [holes[i] for i in keep]
+        kept_holes = None if holes is None else [holes[i] for i in keep]
+        return kept, kept_values, kept_holes
 
     @_skips_off_limb
     def choropleth(
