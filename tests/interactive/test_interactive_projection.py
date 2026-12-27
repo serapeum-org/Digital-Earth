@@ -183,6 +183,7 @@ class TestProjectionWithTiles:
         calls: dict = {}
 
         def _stub(tile_source, bbox, zoom, bbox_crs=None):
+            calls["address"] = tile_source
             calls["bbox"], calls["zoom"] = bbox, zoom
             return gv.RGB(np.zeros((2, 2, 3)), bounds=(-1.0, -1.0, 1.0, 1.0))
 
@@ -202,6 +203,43 @@ class TestProjectionWithTiles:
         assert len(calls.get("bbox", ())) == 4, (
             "get_tile_rgb was called with a 4-tuple bbox"
         )
+
+    @pytest.mark.parametrize(
+        "provider", [None, "Esri.WorldGrayCanvas", "EsriImagery"], ids=str
+    )
+    def test_the_fetcher_is_given_an_address(self, m, dataset, monkeypatch, provider):
+        """It fills the address in for each tile, which it cannot do with the provider object itself."""
+        calls = self._stub_rgb(monkeypatch)
+        m.projection("Robinson").field(dataset)
+        m.basemap() if provider is None else m.basemap(provider)
+        m.render()
+        address = calls["address"]
+        filled = address.format(x=1, y=2, z=3, X=1, Y=2, Z=3)
+        assert address.startswith("https://") and "{" not in filled
+        assert filled != address
+
+    def test_the_key_of_a_provider_stays_out_of_the_figure(
+        self, m, dataset, monkeypatch
+    ):
+        """The address the fetcher gets holds the key; what the map is described by does not."""
+        import json
+
+        import xyzservices
+
+        calls = self._stub_rgb(monkeypatch)
+        keyed = xyzservices.TileProvider(
+            name="Mine",
+            url="https://example.com/{z}/{x}/{y}.png?key={apikey}",
+            attribution="me",
+            apikey="s3cr3t",
+        )
+        m.projection("Robinson").field(dataset).basemap(keyed)
+        m.render()
+        assert "s3cr3t" in calls["address"]
+        layers = [
+            layer.to_dict() for layer in m.figure_spec.layers if layer.kind == "basemap"
+        ]
+        assert layers and "s3cr3t" not in json.dumps(layers, default=str)
 
     def test_projected_basemap_via_widget_path_is_static_rgb(
         self, m, dataset, monkeypatch

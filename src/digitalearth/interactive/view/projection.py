@@ -399,7 +399,11 @@ class ProjectionMixin(_MixinBase):
             gxmax,
             gymax,
         )  # get_tile_rgb wants (left, bottom, right, top)
-        return gv.util.get_tile_rgb(tile_source, bbox, zoom, bbox_crs=None).relabel(
+        address = tile_source.data
+        if not isinstance(address, str):
+            # A provider from the wider catalogue is an object; the fetcher fills in text.
+            address = address.build_url()
+        return gv.util.get_tile_rgb(address, bbox, zoom, bbox_crs=None).relabel(
             group=_BASEMAP_RGB_GROUP
         )
 
