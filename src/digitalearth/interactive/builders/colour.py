@@ -66,6 +66,28 @@ def _as_labels(gdf: Any, column: str, missing: str) -> Any:
     return gdf
 
 
+def with_decimal_colours(gdf: Any, styling: Mapping[str, Any]) -> Any:
+    """Return a frame whose whole-number colour columns are decimals.
+
+    The engine takes a whole number that is the same in every row for a colour of its own: `1` is `#000001` and
+    see-through, so the layer disappears. A decimal is always put through the colormap.
+
+    Args:
+        gdf: The rows a layer draws.
+        styling: The layer's style, whose `color`, `fill_color` or `line_color` may name a column.
+
+    Returns:
+        A copy with those columns as decimals, or `gdf` itself when there are none.
+    """
+    named = {
+        value
+        for option, value in styling.items()
+        if option.endswith("color") and isinstance(value, str) and value in gdf.columns
+    }
+    whole = [name for name in named if gdf[name].dtype.kind in "iu"]
+    return gdf.astype(dict.fromkeys(whole, "float64")) if whole else gdf
+
+
 def _categorical_scale(styling: dict, categories: list, labels: dict) -> Scale:
     """Return the categorical :class:`~digitalearth.base.spec.scale.Scale` a distinct-value fill was drawn with.
 

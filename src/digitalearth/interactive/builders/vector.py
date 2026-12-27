@@ -33,6 +33,7 @@ from digitalearth.interactive.builders.colour import (
     ColourRequest,
     _as_labels,
     _classifiable,
+    with_decimal_colours,
 )
 from digitalearth.interactive.builders.sizes import (
     PIXELS,
@@ -253,11 +254,12 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # the ones HoloViews refuses as a tuple (`vdims`, `cmap`, `color_levels`).
     popup = props.get("popup")
     vdims = _carried(props.get("vdims"), gdf, popup, size)
-    element = interactive_map._vector_element(hv_type, gdf, vdims=vdims)
     # The builder's own resolved style, then the caller's raw keywords over it — the precedence the
     # builder applied before the two were split (the description carries the first, the map the second).
     common = dict(props.get("common") or {})
     common.update(dict(props.get("opts") or {}))
+    gdf = with_decimal_colours(gdf, common)
+    element = interactive_map._vector_element(hv_type, gdf, vdims=vdims)
     bokeh: dict[str, Any] = {"tools": ["hover"], **own_columns_only(element, common)}
     if size is not None:
         bokeh.update(size_options(common, size, key=props.get("size_key", True)))

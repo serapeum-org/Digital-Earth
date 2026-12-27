@@ -1123,3 +1123,58 @@ class TestSegmentsAndRectangles:
         df = pd.DataFrame({"a": [0.0], "b": [0.0], "c": [1e6], "d": [1e6]})
         m.segments(df, x0="a", y0="b", x1="c", y1="d")
         assert isinstance(m.layers[-1], gv.Segments)
+
+
+def _four(kind: str, values):
+    """Four features in a row, as points, lines or squares, with one column `flag`."""
+    import geopandas as gpd
+    from shapely.geometry import LineString, Point, box
+
+    make = {
+        "points": lambda i: Point(i, 0),
+        "lines": lambda i: LineString([(i, 0), (i + 1, 1)]),
+    }.get(kind, lambda i: box(i, 0, i + 1, 1))
+    return gpd.GeoDataFrame(
+        {"flag": values}, geometry=[make(i) for i in range(4)], crs=4326
+    )
+
+
+class TestAColumnWithOneValueIsVisible:
+    """The engine takes a lone whole number for a colour of its own, near black and see-through."""
+
+    @pytest.mark.parametrize("kind", ["points", "lines", "polygons", "choropleth"])
+    @pytest.mark.parametrize("dtype", ["int32", "uint8", "Int64", "bool"])
+    def test_a_lone_value_is_drawn_through_a_colour_mapper(self, m, kind, dtype):
+        """A column that holds the same number or flag in every row still has a colour per row."""
+        from bokeh.models import ColorMapper
+
+        features = _four(kind, np.ones(4)).astype({"flag": dtype})
+        getattr(m, kind)(features, column="flag")
+        figure = hv.render(m.render())
+        assert len(list(figure.select({"type": ColorMapper}))) == 1
+
+    def test_ground_circles_are_visible_too(self, m):
+        """Points drawn at a size on the ground take another route to the same colours."""
+        from bokeh.models import ColorMapper
+
+        from digitalearth.interactive.builders.sizes import GroundRadius
+
+        m.points(
+            _four("points", np.ones(4, int)), column="flag", size=GroundRadius(1000.0)
+        )
+        figure = hv.render(m.render())
+        assert len(list(figure.select({"type": ColorMapper}))) == 1
+
+    def test_an_empty_column_is_still_drawn_grey(self, m):
+        """A column without a single value has no range, and its features take the colour for no data."""
+        from bokeh.models import ColorMapper
+
+        m.points(_four("points", np.full(4, np.nan)), column="flag")
+        (mapper,) = hv.render(m.render()).select({"type": ColorMapper})
+        assert mapper.low is None and mapper.high is None
+
+    def test_the_callers_frame_keeps_its_type(self, m):
+        """The numbers are converted on a copy."""
+        features = _four("points", np.ones(4, "int32"))
+        m.points(features, column="flag")
+        assert features["flag"].dtype == "int32"

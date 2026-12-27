@@ -340,7 +340,10 @@ def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         popup_hook,
         rows_hook,
     )
-    from digitalearth.interactive.builders.colour import _as_labels
+    from digitalearth.interactive.builders.colour import (
+        _as_labels,
+        with_decimal_colours,
+    )
     from digitalearth.interactive.render.renderer import DrawnLayer, NothingToDraw
 
     _, hv = _require_holoviz()
@@ -386,6 +389,11 @@ def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         [create_polygon(ring) for ring in rings], crs=interactive_map.crs
     )
     refuse_complex_polygons(circles.geometry, caller="InteractiveMap.points()")
+    asked = {
+        **dict(props.get("common") or {}),
+        **dict(props.get("opts") or {}),
+    }
+    circles = with_decimal_colours(circles, asked)
     columns = [name for name in circles.columns if name != circles.geometry.name]
     if is_web_mercator(interactive_map.crs):
         # Already where the figure draws them. GeoViews would project each ring onto itself, which takes many
@@ -393,10 +401,6 @@ def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         element = hv.Polygons(circles, vdims=columns, datatype=["geodataframe"])
     else:
         element = interactive_map._vector_element("Polygons", circles, columns)
-    asked = {
-        **dict(props.get("common") or {}),
-        **dict(props.get("opts") or {}),
-    }
     # See-through, so circles that overlap can be told apart. As `alpha`, which `opacity=` and the dashboard's
     # slider set too.
     common = asked if {"alpha", "fill_alpha"} & set(asked) else {"alpha": 0.5, **asked}
