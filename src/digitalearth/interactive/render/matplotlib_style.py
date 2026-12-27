@@ -148,8 +148,8 @@ class CarriedStyle:
         try:
             groups = allowed_options(type(element).__name__, "matplotlib")
         except KeyError:
-            return cls(lost=tuple(asked))
-        known = frozenset().union(*groups.values())
+            groups = {}  # an element only the live map has
+        known: frozenset[str] = frozenset().union(*groups.values())
         options: dict[str, Any] = {}
         lost = []
         for name, value in asked.items():
@@ -193,7 +193,7 @@ def _carry(name: str, value: Any, known: frozenset[str]) -> dict[str, Any]:
 def drawn_by_matplotlib(obj: Any) -> Any:
     """Return a composed figure with every layer's style carried over to matplotlib.
 
-    What has no counterpart is named in the log, once for the figure.
+    What has no counterpart is named in the log, once for each option.
 
     Args:
         obj: The figure, styled for the live map.
@@ -205,12 +205,18 @@ def drawn_by_matplotlib(obj: Any) -> Any:
     import holoviews as hv
     from loguru import logger
 
-    lost: dict[str, None] = {}
+    said: set[str] = set()
 
     def restyle(element: Any) -> Any:
         """Return a copy of one element in matplotlib's words."""
         carried = CarriedStyle.of(element)
-        lost.update(dict.fromkeys(carried.lost))
+        lost = sorted(set(carried.lost) - said)
+        if lost:
+            # Here rather than at the end: a layer that draws itself anew is only read when a frame is drawn.
+            said.update(lost)
+            logger.warning(
+                f"left out {lost}: matplotlib draws this map, and has no such option"
+            )
         own: dict[str, Any] = {}
         for group in ("style", "plot"):
             given = hv.Store.lookup_options(
@@ -223,9 +229,4 @@ def drawn_by_matplotlib(obj: Any) -> Any:
         return element.opts(clone=True, backend="matplotlib", **options)
 
     hv.renderer("matplotlib")
-    drawn = obj.map(restyle, [hv.Element])
-    if lost:
-        logger.warning(
-            f"left out {sorted(lost)}: matplotlib draws this map, and has no such option"
-        )
-    return drawn
+    return obj.map(restyle, [hv.Element])

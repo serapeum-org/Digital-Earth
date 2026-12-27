@@ -31,7 +31,7 @@ from digitalearth.base.bigdata import (
     DEFAULT_BIG_DATA_THRESHOLD,
     validate_big_data_threshold,
 )
-from digitalearth.base.crs import OffLimbError, is_web_mercator
+from digitalearth.base.crs import OffLimbError, is_geographic, is_web_mercator
 from digitalearth.base.custom import MissingObject, custom_kind
 from digitalearth.base.display import (
     auto_cmap,
@@ -2629,7 +2629,7 @@ class InteractiveMapBase:
         elif not isinstance(obj, hv.Overlay):
             obj = _overlaid(obj)
         hooks = [
-            *([] if is_web_mercator(self.crs) else [_show_axes]),
+            *self._axis_hooks,
             *([draw_size_keys] if sized else []),
             furniture_hook(self._furniture, self.crs),
             *self._furniture_hooks.values(),
@@ -2675,13 +2675,21 @@ class InteractiveMapBase:
             return obj.apply(self._in_own_crs)
         if not isinstance(obj, hv.Overlay) and getattr(obj, "crs", None) is None:
             return obj
-        own = hv.Store.lookup_options("bokeh", obj, "plot").kwargs.get("hooks") or []
-        return obj.opts(
-            projection=gv.util.process_crs(self.crs),
-            show_bounds=False,
-            hooks=[*(hook for hook in own if hook is not _show_axes), _show_axes],
-            backend="bokeh",
-        )
+        options = {
+            "projection": gv.util.process_crs(self.crs),
+            "show_bounds": False,
+        }
+        if self._axis_hooks:
+            own = hv.Store.lookup_options("bokeh", obj, "plot").kwargs.get("hooks")
+            kept = [hook for hook in own or [] if hook not in self._axis_hooks]
+            options["hooks"] = [*kept, *self._axis_hooks]
+        return obj.opts(**options, backend="bokeh")
+
+    @property
+    def _axis_hooks(self) -> list[Any]:
+        """The hook that shows the axes, for a CRS the engine hides them in: neither degrees nor Web Mercator."""
+        known = is_web_mercator(self.crs) or is_geographic(self.crs)
+        return [] if known else [_show_axes]
 
     def to_html(
         self, *, title: str | None = None, offline: bool = False, fragment: bool = False

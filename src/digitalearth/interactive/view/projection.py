@@ -365,8 +365,10 @@ class ProjectionMixin(_MixinBase):
         # Called for its actionable ImportError; the cartopy projection itself is resolved through the
         # modules GeoViews already imported (`_resolve_projection`).
         _require_holoviz()
-        self._projection = None if name is None else self._resolve_projection(name)
-        self._place_again()
+        asked = None if name is None else self._resolve_projection(name)
+        if (asked is None) != (self._projection is None) or asked != self._projection:
+            self._projection = asked
+            self._place_again()
         return self
 
     def _place_again(self) -> None:

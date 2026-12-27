@@ -118,6 +118,29 @@ class TestALayerLiesOnTheRasterBelowIt:
         assert figure.xaxis[0].visible and figure.yaxis[0].visible
         assert len(figure.renderers) == 2
 
+    @pytest.mark.parametrize(
+        ("epsg", "scale_bar"), [(4326, False), (3857, False), (3857, True)]
+    )
+    def test_axes_the_caller_hides_stay_hidden(self, sites, epsg, scale_bar):
+        """On a map in degrees or in Web Mercator the axes are the caller's to switch off."""
+
+        def hide(plot, _element):
+            plot.state.xaxis.visible = False
+
+        m = InteractiveMap(crs=epsg).points(sites, hooks=[hide])
+        figure = hv.render((m.scale_bar() if scale_bar else m).render())
+        assert not figure.xaxis[0].visible
+
+    def test_a_large_raster_is_read_again_when_the_view_moves(self, raster, sites):
+        """Saying which CRS the figure is in leaves the layer's link to the view alone."""
+        m = InteractiveMap(crs=4326).large_image(raster).points(sites)
+        plot = hv.renderer("bokeh").get_plot(m.render())
+        image = plot.state.renderers[0].data_source
+        assert image.data["dw"][0] == pytest.approx(1.0, rel=0.1)
+        (stream,) = m.layers[0].streams[:1]
+        stream.event(x_range=(-9.6, -9.4), y_range=(38.4, 38.6))
+        assert image.data["dw"][0] < 0.4
+
     def test_the_axes_stay_beside_a_scale_bar(self, raster, sites):
         """What is fixed to the frame is drawn on the same figure."""
         m = InteractiveMap(crs=3763).field(raster).points(sites).scale_bar()
