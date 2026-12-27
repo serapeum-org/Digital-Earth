@@ -332,6 +332,8 @@ class GlobeMixin(_MixinBase):
             ValueError: if `data` cannot be reprojected and is not geographic — a `Source` in a projected
                 CRS, or one with no CRS whose coordinates are not lon/lat — or if the scene is already drawn in
                 a CRS other than EPSG:4326.
+            OffLimbError: if every cell of a curved grid is missing and the scene is `strict`; otherwise nothing
+                is drawn, with a warning.
 
         Examples:
             - Drape a cosine-of-latitude field on a globe with coastlines (needs the `3d` extra / geovista):

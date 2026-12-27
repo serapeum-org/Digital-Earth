@@ -88,6 +88,21 @@ class TestGlobe:
         assert mesh.n_cells == 5 * 4 - 4
         assert mesh.get_data_range() == (0.0, 45.0)
 
+    def test_a_step_without_any_value_is_skipped(self, scene, caplog):
+        """The other step of the same file is drawn.
+
+        Args:
+            scene: The scene.
+            caplog: What was logged.
+        """
+        field = np.stack([np.full(ROW.shape, -9999.0), ROW])
+        air = _store(field).get_variable("t")
+        with caplog.at_level(logging.WARNING):
+            assert scene.globe(air, coastlines=False, name="first") is None
+        assert "nothing drawn" in caplog.text
+        scene.globe(air, band=2, coastlines=False, name="second")
+        assert scene.layer_ids == ["second"]
+
     def test_a_region_cuts_it(self, scene):
         """With missing cells as well, which rebuild the mesh the region is cut from."""
         field = np.stack([COLUMN + 10 * ROW] * 2)
