@@ -46,12 +46,15 @@ class GeometryInView:
     def at(self, x_range: Any, y_range: Any) -> Any:
         """Return the rows a view shows, with outlines as detailed as it needs.
 
+        A line of several parts comes as a row for each. A view with nothing in it gets the first row, which lies
+        outside: the engine cannot colour a layer that has no row at all.
+
         Args:
             x_range: The left and the right edge of the view, or `None` for the whole layer.
             y_range: Its lower and upper edge.
 
         Returns:
-            Some of the rows, with every column. An outline that is left without a corner is left out.
+            Some of the rows, with every column. An outline that shrinks to a dot is left out.
         """
         west, south, east, north = self.shapes.total_bounds
         left, right = x_range or (west, east)
@@ -71,15 +74,18 @@ class GeometryInView:
         outlines = self._outlines(self._level(view)).to_numpy()[shown]
         rows = self.shapes.loc[shown].set_geometry(outlines, crs=self.shapes.crs)
         rows = rows.loc[~rows.geometry.is_empty]
-        if rows.empty:
-            # NumPy has no type for the text columns of pandas, and the engine asks for one when there is no row.
-            texts = [
-                name
-                for name, dtype in rows.dtypes.items()
-                if name != rows.geometry.name and not isinstance(dtype, np.dtype)
-            ]
-            rows = rows.astype(dict.fromkeys(texts, "object"))
-        return rows
+        if rows.geom_type.str.startswith("Multi").any() and not self._has_area:
+            # A small ring becomes a line back to its own start. The engine takes a line of several parts for broken
+            # when one of them is such a dot, and leaves all of it out.
+            rows = rows.explode(index_parts=False)
+        ends = rows.bounds.to_numpy()
+        rows = rows.loc[(ends[:, :2] < ends[:, 2:]).any(axis=1)]
+        return rows if len(rows) else self.shapes.iloc[:1]
+
+    @property
+    def _has_area(self) -> bool:
+        """Whether the shapes are polygons rather than lines."""
+        return bool(self.shapes.geom_type.str.contains("Polygon").any())
 
     @property
     def _size(self) -> float:

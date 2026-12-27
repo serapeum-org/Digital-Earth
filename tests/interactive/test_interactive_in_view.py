@@ -96,6 +96,14 @@ class TestGeometryInView:
         kept = whole.loc[near.index]
         assert _corners(near) == _corners(kept)
 
+    def test_a_line_of_several_parts_loses_only_the_ones_too_small_to_see(self, states):
+        """A small ring is simplified to a line of no length, which made the engine drop the whole feature."""
+        outlines = states.set_geometry(states.boundary)
+        drawn = GeometryInView(outlines).at(None, None)
+        assert set(drawn.index) == set(outlines.index)
+        assert drawn.is_valid.all()
+        assert drawn.length.sum() > 0.85 * outlines.length.sum()
+
     def test_a_layer_without_a_row_has_nothing_in_view(self, states):
         """There is no extent to measure a view against."""
         assert GeometryInView(states.iloc[:0]).at(None, None).empty
@@ -119,6 +127,15 @@ def _outlines(figure) -> dict:
     """The data of the only layer in a figure."""
     (renderer,) = figure.renderers
     return renderer.data_source.data
+
+
+def _flat(rings):
+    """Every number in a nested list of rings."""
+    for ring in rings:
+        if isinstance(ring, (list, tuple, np.ndarray)):
+            yield from _flat(ring)
+        else:
+            yield float(ring)
 
 
 def _count(rings) -> int:
@@ -158,11 +175,38 @@ class TestAResampledLayerIsDrawn:
         data = _outlines(figure)
         assert set(data["flow"]) == {2}
 
-    def test_a_view_of_nothing_draws_nothing(self, states):
-        """The sea has no states, and is no error."""
-        m = InteractiveMap().polygons(states, resample=True)
+    @pytest.mark.parametrize("scheme", ["none", None, "quantiles", "categorical"])
+    @pytest.mark.parametrize("kind", ["polygons", "lines"])
+    def test_a_view_of_nothing_draws_nothing(self, states, kind, scheme):
+        """The sea has no states, and is no error, however the layer is coloured."""
+        shapes = states.assign(n=range(len(states)))
+        if kind == "lines":
+            shapes = shapes.set_geometry(shapes.boundary)
+        colours = {} if scheme == "none" else {"column": "n", "scheme": scheme}
+        m = InteractiveMap()
+        getattr(m, kind)(shapes, resample=True, **colours)
         figure = _moved_to(m, m.layers[0], (0, 1000), (0, 1000))
-        assert _count(_outlines(figure).get("xs", [])) == 0
+        west = states.total_bounds[0]
+        assert min(_flat(_outlines(figure)["xs"])) >= west > 1000
+
+    def test_a_layer_comes_back_with_its_colours(self, states):
+        """A viewer may move away from it and return."""
+        m = InteractiveMap().polygons(
+            states.assign(n=range(16)), column="n", resample=True
+        )
+        _moved_to(m, m.layers[0], (0, 1000), (0, 1000))
+        west, south, east, north = states.total_bounds
+        figure = _moved_to(m, m.layers[0], (west, east), (south, north))
+        assert len(_outlines(figure)["xs"]) == len(states)
+
+    def test_every_piece_has_the_colour_of_its_own_state(self, states):
+        """The engine counts the colours before it drops a shape it cannot use."""
+        outlines = states.set_geometry(states.boundary).assign(n=range(16))
+        m = InteractiveMap().lines(outlines, column="n", resample=True)
+        data = _outlines(hv.render(m.render()))
+        assert len({len(values) for values in data.values()}) == 1
+        assert set(data["n"]) == set(range(16))
+        assert list(data["color"]) == list(data["n"])
 
     def test_a_shape_keeps_its_colour_when_the_view_moves(self, coils):
         """The ramp runs over the whole column, not over the rows in view."""
