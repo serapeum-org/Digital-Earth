@@ -342,10 +342,14 @@ def drawn_by_matplotlib(obj: Any) -> Any:
     import holoviews as hv
     from loguru import logger
 
+    from digitalearth.interactive.builders.raster import class_picture
+
     said: set[str] = set()
 
     def restyle(element: Any) -> Any:
         """Return a copy of one element in matplotlib's words."""
+        if isinstance(element, hv.ImageStack):
+            element = class_picture(element)
         carried = CarriedStyle.of(element)
         lost = sorted(set(carried.lost) - said)
         if lost:

@@ -459,6 +459,71 @@ def _blended(levels: Sequence[Any], colors: Sequence[str]) -> list[Any]:
     return [*mixed, np.clip(total, 0, 1)]
 
 
+def picture_legend_hook(
+    names: Sequence[str], colors: Sequence[str], title: str | None = None
+) -> Any:
+    """Return the hook that names the classes of a class raster where matplotlib draws the map.
+
+    Args:
+        names: The classes, in the order of their bands.
+        colors: The colour of each.
+        title: What is written above them.
+
+    Returns:
+        A hook, as `.opts(hooks=[...], backend="matplotlib")` takes. Several class rasters share one legend.
+    """
+
+    def draw(plot: Any, _element: Any) -> None:
+        """Add a coloured square for each class."""
+        from matplotlib.patches import Patch
+
+        axes = plot.handles["axis"]
+        drawn = axes.get_legend()
+        before = [] if drawn is None else list(drawn.legend_handles)
+        squares = [
+            Patch(facecolor=color, edgecolor="black", label=str(name))
+            for name, color in zip(names, colors, strict=True)
+        ]
+        axes.legend(handles=[*before, *squares], title=title, loc="upper right")
+
+    return draw
+
+
+def class_picture(stack: Any) -> Any:
+    """Return a stack of classes as the one image it stands for, for matplotlib to draw.
+
+    matplotlib would mix the classes in colours of its own, and has no legend for them.
+
+    Args:
+        stack: The `hv.ImageStack` of a live map.
+
+    Returns:
+        An `hv.RGB` in the colours of the classes, with their names beside it unless the legend is switched off. The
+        stack itself when its colours are not given one by one.
+    """
+    _, hv = _require_holoviz()
+    style = hv.Store.lookup_options("bokeh", stack, "style", defaults=False).kwargs
+    plot = hv.Store.lookup_options("bokeh", stack, "plot", defaults=False).kwargs
+    colors = style.get("cmap")
+    names = [dimension.name for dimension in stack.vdims]
+    if not isinstance(colors, (list, tuple)) or len(colors) != len(names):
+        return stack
+    levels = [stack.dimension_values(name, flat=False) for name in names]
+    edges = [stack.dimension_values(axis, expanded=False) for axis in (0, 1)]
+    image = hv.RGB(
+        (*edges, *_blended(levels, colors)),
+        kdims=stack.kdims,
+        vdims=["R", "G", "B", "A"],
+    )
+    kept = {name: style[name] for name in ("alpha", "visible") if name in style}
+    image = image.opts(**kept, backend="bokeh") if kept else image
+    if not plot.get("show_legend"):
+        return image
+    title = plot.get("legend_opts", {}).get("title")
+    hook = picture_legend_hook(names, colors, title)
+    return image.opts(hooks=[hook], backend="matplotlib")
+
+
 def draw_class_raster(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Composite a described class raster's bands into a coloured ``hv.ImageStack`` (DG-13).
 
@@ -495,9 +560,16 @@ def draw_class_raster(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
             "RGB", (src.x.values, src.y.values, *blended), vdims=["R", "G", "B", "A"]
         )
         opts = dict(props.get("opts") or {})
+        named, title = opts.pop("show_legend", True), None
         element = interactive_map._styled(
             interactive_map._warped(element), common=opts or None
         )
+        guide = layer.symbology.guide()
+        if guide is not None:
+            named, title = guide.show, guide.title
+        if named:
+            hook = picture_legend_hook(names, colors, title)
+            element = element.opts(hooks=[hook], backend="matplotlib")
         return DrawnLayer(element=element, style=opts)
     element = interactive_map._placed(
         "ImageStack", (src.x.values, src.y.values, *levels), vdims=names

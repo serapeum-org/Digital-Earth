@@ -163,6 +163,43 @@ class TestTheLegendOfAClassRaster:
         assert len(_keyed(m)) == 2
         assert seen
 
+    def _picture(self, m, projected):
+        """The axes of the map as matplotlib draws it, for an image or under a projection."""
+        from digitalearth.interactive.render.matplotlib_style import drawn_by_matplotlib
+
+        if projected:
+            drawn = m.projection("PlateCarree").render()
+        else:
+            drawn = drawn_by_matplotlib(m.render())
+        return hv.render(drawn, backend="matplotlib").axes[0]
+
+    @pytest.mark.parametrize("projected", [False, True], ids=["image", "projected"])
+    def test_an_image_has_the_colours_and_the_names(self, class_ds, projected):
+        """matplotlib mixes a stack of images in colours of its own, and knows no legend for it."""
+        m = self._stack(class_ds, ["forest", "water"], ["#00ff00", "#0000ff"])
+        axes = self._picture(m.legend(title="Cover"), projected)
+        picture = np.asarray(axes.images[0].get_array())[..., :3]
+        assert (picture == [0, 1, 0]).all(axis=-1).any()
+        assert not (picture[..., 0] > 0).any()
+        legend = axes.get_legend()
+        assert [text.get_text() for text in legend.get_texts()] == ["forest", "water"]
+        assert legend.get_title().get_text() == "Cover"
+
+    @pytest.mark.parametrize("projected", [False, True], ids=["image", "projected"])
+    def test_a_legend_that_is_switched_off_is_not_in_the_image(
+        self, class_ds, projected
+    ):
+        """`legend(visible=False)` holds for both engines."""
+        m = self._stack(class_ds, ["forest", "water"], ["#00ff00", "#0000ff"])
+        assert self._picture(m.legend(visible=False), projected).get_legend() is None
+
+    def test_two_class_rasters_share_the_legend_of_an_image(self, class_ds):
+        """The second adds its names to those of the first."""
+        m = self._stack(class_ds, ["forest", "water"], ["#00ff00", "#0000ff"])
+        m.class_raster(class_ds, [2, 3], class_names=["urban", "snow"])
+        texts = self._picture(m, False).get_legend().get_texts()
+        assert [t.get_text() for t in texts] == ["forest", "water", "urban", "snow"]
+
     def test_the_legend_is_in_a_saved_page(self, class_ds, tmp_path):
         """A page opened without Python has the names too."""
         page = tmp_path / "classes.html"
