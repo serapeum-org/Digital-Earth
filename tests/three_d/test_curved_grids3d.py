@@ -1,6 +1,7 @@
 """Curved grids on the globe: grids that hold one longitude and one latitude for every cell."""
 
 import logging
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -105,6 +106,24 @@ class TestGlobe:
         scene.globe(path, coastlines=False, name="t")
         lon, _ = _placed(scene.mesh_of("t"))
         np.testing.assert_allclose(np.unique(lon.round(6)), np.arange(0.5, 6))
+
+    @pytest.mark.parametrize("group", ["CURVED", "REGULAR"])
+    def test_a_grid_in_a_group_of_a_file(self, scene, group):
+        """Satellite files keep their variables in groups, and GDAL names those with a path.
+
+        Args:
+            scene: The scene.
+            group: Which grid of the file is opened.
+        """
+        path = Path(__file__).parents[1] / "data" / "grids_in_groups.nc"
+        data = Dataset.read_file(f'NETCDF:"{path.as_posix()}":/{group}/value')
+        scene.globe(data, coastlines=False, name="t")
+        lon, lat = _placed(scene.mesh_of("t"))
+        # Each value is ten times its row plus its column, so it says which cell it belongs to.
+        row, column = np.divmod(scene.mesh_of("t").active_scalars.astype(int), 10)
+        right = (LON, LAT) if group == "CURVED" else (COLUMN + 0.5, 4.5 - ROW)
+        np.testing.assert_allclose(lon, right[0][row, column], atol=1e-6)
+        np.testing.assert_allclose(lat, right[1][row, column], atol=1e-6)
 
     def test_the_band_is_the_time_step(self, scene):
         """The values are those of the step asked for, on the cells they belong to."""

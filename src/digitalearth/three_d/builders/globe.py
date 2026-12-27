@@ -65,8 +65,8 @@ def _check_geographic(lon: np.ndarray, lat: np.ndarray) -> None:
         )
 
 
-#: What GDAL calls one variable of a NetCDF file.
-_NETCDF_VARIABLE = re.compile(r'NETCDF:"?(?P<path>.+?)"?:(?P<variable>[^:"/\\]+)')
+#: What GDAL calls one variable of a NetCDF file: `NETCDF:"file.nc":name`, or `:/group/name` for one in a group.
+_NETCDF_NAME = re.compile(r'NETCDF:"?(?P<path>.{2,}?)"?(?::/?(?P<variable>[^:"]+))?')
 
 #: What `globe_curvilinear` says about anything it cannot draw.
 _NEEDS_A_CURVED_GRID = (
@@ -92,10 +92,9 @@ def _file_behind(data: Any) -> Any:
         return None
     from pyramids.netcdf import NetCDF
 
-    named = _NETCDF_VARIABLE.fullmatch(data.file_name)
-    if named is None:
-        return NetCDF.read_file(data.file_name)
-    return NetCDF.read_file(named["path"]).get_variable(named["variable"])
+    named = _NETCDF_NAME.fullmatch(data.file_name)
+    file = NetCDF.read_file(named["path"] if named else data.file_name)
+    return file.get_variable(named["variable"]) if named and named["variable"] else file
 
 
 def _curved_grid(data: Any) -> tuple[Any, np.ndarray, np.ndarray] | None:
@@ -333,7 +332,9 @@ class GlobeMixin(_MixinBase):
 
         A NetCDF variable on a **curved grid**, which holds one longitude and one latitude for every cell, is
         drawn where those say, and its missing cells are left out. Give the variable, the file or its path: a
-        :class:`~digitalearth.base.sources.Source` has only one coordinate per row and column.
+        :class:`~digitalearth.base.sources.Source` has only one coordinate per row and column, and a result such as
+        `variable - 1` no longer holds the coordinates. For a result, :meth:`globe_curvilinear` takes the
+        coordinates of the variable beside it.
 
         **The sphere spans the cell centres, not the cell edges**, as `terrain` does: geovista places one
         vertex per lon/lat pair, so a global field is drawn half a cell inside its own extent at each pole and
