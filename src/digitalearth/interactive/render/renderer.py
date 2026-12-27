@@ -294,6 +294,28 @@ def _draw_recorded_guide(layer: LayerSpec, drawn: DrawnLayer) -> DrawnLayer:
     return drawn.drawn_as(drawn.element.opts(**taken, backend="bokeh"))
 
 
+def _draw_in_frame(frame: Mapping[str, Any], drawn: DrawnLayer) -> DrawnLayer:
+    """Give a drawing the map's width, height and title where its drawer gave it none.
+
+    A layer with colours is styled with them. Tiles, coastlines and text are not, and a map that holds nothing
+    else came out without a title, in the engine's own size.
+
+    Args:
+        frame: The options every layer of the map is drawn with.
+        drawn: What a drawer produced.
+
+    Returns:
+        `drawn` with the missing options, or `drawn` itself when there are none.
+    """
+    import holoviews as hv
+
+    given = hv.Store.lookup_options("bokeh", drawn.element, "plot").kwargs
+    missing = {option: value for option, value in frame.items() if option not in given}
+    if not missing:
+        return drawn
+    return drawn.drawn_as(drawn.element.opts(**missing, backend="bokeh"))
+
+
 def _is_shown(element: Any) -> bool:
     """Whether HoloViews would currently draw one element.
 
@@ -727,7 +749,9 @@ class Renderer:
             except NothingToDraw:
                 # Not an error where a filter is what left nothing: a search may find nothing.
                 return DrawnLayer(element=_nothing(self._map), style={})
-        return None if drawn is None else _draw_recorded_guide(layer, drawn)
+        if drawn is None:
+            return None
+        return _draw_in_frame(self._map._frame, _draw_recorded_guide(layer, drawn))
 
     @staticmethod
     def _source_object(figure: FigureSpec, layer: LayerSpec) -> Any:

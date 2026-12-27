@@ -760,6 +760,16 @@ class InteractiveMapBase:
         # highest band, not the layer the caller just added (review H5). The web tier's `_last_layer_id`.
         self._last_layer_id: str | None = None
 
+    @property
+    def _frame(self) -> dict[str, Any]:
+        """The Bokeh options every layer of this map is drawn with: its width, its height and its title.
+
+        Returns:
+            dict: The options. An empty title is left out.
+        """
+        frame = {"width": self.width, "height": self.height}
+        return {**frame, "title": self.title} if self.title else frame
+
     def _raster_element(
         self, x: Any, y: Any, arr: Any, name: str, bounds: Any = None
     ) -> Any:
@@ -2147,10 +2157,7 @@ class InteractiveMapBase:
         if isinstance(kept.get("clim"), list):
             # A figure stores the pair as a list; HoloViews takes a tuple and nothing else.
             kept["clim"] = tuple(kept["clim"])
-        frame: dict = {"width": self.width, "height": self.height}
-        if self.title:
-            frame["title"] = self.title
-        frame.update(bokeh or {})
+        frame: dict = {**self._frame, **(bokeh or {})}
         asked = kept.pop("tools", None)
         if asked is not None:
             frame["tools"] = joined_tools(frame.get("tools"), asked)
