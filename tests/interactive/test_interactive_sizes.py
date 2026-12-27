@@ -120,6 +120,14 @@ class TestSizeBy:
         (key,) = _keys(_figure(InteractiveMap().points(towns, size="pop")))
         assert key.items[0].label.value == "1230000"
 
+    def test_values_close_together_have_numbers_of_their_own(self, towns):
+        """Three digits do not tell one year from the next."""
+        towns["year"] = [1990, 2010, 2024]
+        (key,) = _keys(_figure(InteractiveMap().points(towns, size="year")))
+        written = [item.label.value for item in key.items]
+        assert len(set(written)) == 5
+        assert (written[0], written[-1]) == ("2024", "1990")
+
     def test_two_layers_that_say_the_same_share_one_key(self, towns):
         """The column, its range and the pixels are the same."""
         m = InteractiveMap().points(towns, size="pop").points(towns, size="pop")

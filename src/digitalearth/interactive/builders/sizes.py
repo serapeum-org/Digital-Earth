@@ -291,8 +291,10 @@ def size_key_hook(encoding: Encoding) -> Any:
         "name": name,
         "title": title,
         "entries": [
-            [_written(value), float(pixels)]
-            for value, pixels in zip(values, encoding.resolve(values), strict=True)
+            [label, float(pixels)]
+            for label, pixels in zip(
+                _written(values), encoding.resolve(values), strict=True
+            )
         ],
     }
 
@@ -307,9 +309,17 @@ def size_key_hook(encoding: Encoding) -> Any:
     return note
 
 
-def _written(value: float) -> str:
-    """Return a value with three digits that count, without a power of ten: `"146"`, `"90.6"`, `"1230000"`."""
-    return f"{float(f'{value:.3g}'):.12g}"
+def _written(values: Any) -> list[str]:
+    """Return values as text, with three digits that count or as many as it takes to tell them apart.
+
+    None is written as a power of ten: `"146"`, `"90.6"`, `"1230000"`.
+    """
+    written: list[str] = []
+    for digits in range(3, 13):
+        written = [f"{float(f'{value:.{digits}g}'):.12g}" for value in values]
+        if len(set(written)) == len(written):
+            break
+    return written
 
 
 def draw_size_keys(plot: Any, _element: Any) -> None:
