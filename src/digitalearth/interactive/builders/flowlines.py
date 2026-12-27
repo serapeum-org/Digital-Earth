@@ -8,6 +8,8 @@ import numpy as np
 
 __all__ = ["arrow_heads", "flow_lines"]
 
+#: The integrator spreads the lines over 30 cells times the density each way, and needs two.
+_LOWEST_DENSITY = 0.07
 #: How long the barbs of an arrow head are, as a share of the wider side of the grid.
 _BARB = 0.012
 #: How far they are turned back from the direction of the flow.
@@ -24,7 +26,8 @@ def flow_lines(
         y: The centres of the rows, evenly spaced.
         u: The part of the flow along `x`, one row per value of `y`; NaN where there is none.
         v: The part along `y`.
-        density: How close together the lines are. `1.0` fills the grid; half of it leaves twice the space.
+        density: How close together the lines are. `1.0` fills the grid; half of it leaves twice the space, down to
+            a line or two for the whole grid.
 
     Returns:
         The corners of each line, downstream last. A line stops at a cell without a value and at the edge.
@@ -58,7 +61,7 @@ def flow_lines(
     if not (np.isfinite(u) & np.isfinite(v)).any():
         return []
     hidden = Figure().add_subplot()
-    drawn = hidden.streamplot(x, y, u, v, density=density)
+    drawn = hidden.streamplot(x, y, u, v, density=max(density, _LOWEST_DENSITY))
     # The integrator starts and ends a line on the same corner twice.
     lines = [
         line[np.r_[True, np.diff(line, axis=0).any(axis=1)]]

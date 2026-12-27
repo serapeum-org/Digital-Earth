@@ -175,6 +175,12 @@ class TestStreamlines:
         wide = InteractiveMap(crs=4326).streamlines(*_flow(3.0, 1.0), density=0.25)
         assert 0 < len(_lines(wide)) < len(_lines(close)) / 2
 
+    @pytest.mark.parametrize("density", [0.001, 0.05, 0.066, 0.07])
+    def test_the_lowest_densities_still_draw_a_line(self, density):
+        """The integrator needs two cells each way, however far apart the lines should be."""
+        m = InteractiveMap(crs=4326).streamlines(*_flow(3.0, 1.0), density=density)
+        assert _lines(m)
+
     @pytest.mark.parametrize("density", [0.0, 1.5])
     def test_a_density_outside_its_range_is_refused(self, density):
         """The same range as the other flow layers take."""
