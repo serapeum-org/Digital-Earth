@@ -31,7 +31,7 @@ from digitalearth.base.bigdata import (
     DEFAULT_BIG_DATA_THRESHOLD,
     validate_big_data_threshold,
 )
-from digitalearth.base.crs import OffLimbError
+from digitalearth.base.crs import OffLimbError, is_web_mercator
 from digitalearth.base.custom import MissingObject, custom_kind
 from digitalearth.base.display import (
     auto_cmap,
@@ -238,6 +238,17 @@ def _overlaid(element: Any) -> Any:
     """Return one element as an overlay of itself, which carries map-wide options without touching its own."""
     _, hv = _require_holoviz()
     return element if isinstance(element, hv.Overlay) else hv.Overlay([element])
+
+
+def _show_axes(plot: Any, _element: Any) -> None:
+    """Show the axes and the outline of a drawn map, as a HoloViews hook.
+
+    GeoViews hides both on a map in a projected CRS other than Web Mercator.
+    """
+    figure = plot.state
+    figure.outline_line_alpha = 1.0
+    for axis in (*figure.xaxis, *figure.yaxis):
+        axis.visible = True
 
 
 def _without_remote(page: str) -> str:
@@ -2530,8 +2541,8 @@ class InteractiveMapBase:
 
         Returns:
             `obj` unchanged when the panel has no furniture, or when a :meth:`projection` hands the map to
-            matplotlib, which cannot draw a Bokeh control; the log then names what is left out. One element on its own is put in an overlay first:
-            the furniture is drawn by a hook, and setting it on the element would replace the caller's own.
+            matplotlib, which cannot draw a Bokeh control; the log then names what is left out. One element on its
+            own is put in an overlay first: the furniture is drawn by a hook, and setting it on the element would replace the caller's own.
         """
         if not self._furniture and not also:
             return obj
@@ -2548,6 +2559,7 @@ class InteractiveMapBase:
         elif not isinstance(obj, hv.Overlay):
             obj = _overlaid(obj)
         hooks = [
+            _show_axes,
             furniture_hook(self._furniture, self.crs),
             *self._furniture_hooks.values(),
             *also,
@@ -2561,17 +2573,45 @@ class InteractiveMapBase:
             obj: The composed figure.
 
         Returns:
-            `obj` unchanged when no projection was set, else the same figure carrying it. The matplotlib
-            renderer is registered first, since that is the backend whose options declare `projection`.
+            The same figure carrying the projection, or drawn in the map's own CRS when none was set. The
+            matplotlib renderer is registered first, since that is the backend whose options declare
+            `projection`.
         """
         _, hv = _require_holoviz()
         if self._projection is None:
-            return obj
+            return self._in_own_crs(obj)
         if (
             "matplotlib" not in hv.Store.renderers
         ):  # register mpl opts before applying them
             hv.renderer("matplotlib")
         return obj.opts(projection=self._projection, backend="matplotlib")
+
+    def _in_own_crs(self, obj: Any) -> Any:
+        """Return `obj` with every layer drawn in the map's CRS.
+
+        A raster is drawn where its numbers say. The layers that know their CRS are not: the engine converts them to
+        Web Mercator unless it is told otherwise, and the two then share axes a million units apart.
+
+        Args:
+            obj: A composed figure of the live map, or a frame of one.
+
+        Returns:
+            `obj` unchanged in Web Mercator, or when no layer in it has a CRS.
+        """
+        if is_web_mercator(self.crs):
+            return obj
+        gv, hv = _require_holoviz()
+        if isinstance(obj, (hv.DynamicMap, hv.HoloMap)):
+            return obj.apply(self._in_own_crs)
+        if not isinstance(obj, hv.Overlay) and getattr(obj, "crs", None) is None:
+            return obj
+        own = hv.Store.lookup_options("bokeh", obj, "plot").kwargs.get("hooks") or []
+        return obj.opts(
+            projection=gv.util.process_crs(self.crs),
+            show_bounds=False,
+            hooks=[*(hook for hook in own if hook is not _show_axes), _show_axes],
+            backend="bokeh",
+        )
 
     def to_html(
         self, *, title: str | None = None, offline: bool = False, fragment: bool = False

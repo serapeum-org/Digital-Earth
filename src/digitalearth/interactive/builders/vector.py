@@ -17,11 +17,12 @@ producing an empty Bokeh layer.
 import os
 import warnings
 from collections.abc import Mapping
+from functools import partial
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.bigdata import refuse_complex_polygons
-from digitalearth.base.crs import reproject
+from digitalearth.base.crs import is_web_mercator, reproject
 from digitalearth.base.guards import reject_raster, require_vector
 from digitalearth.base.spec import (
     DEFAULT_BAND,
@@ -405,7 +406,7 @@ def draw_hexbin(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     from digitalearth.interactive.render.renderer import DrawnLayer
 
-    gv, _ = _require_holoviz()
+    gv, hv = _require_holoviz()
     props = held_props(interactive_map, layer)
     gdf = interactive_map._display_gdf(data, method="hexbin")
     # Build from explicit display-CRS x/y(/value) arrays, not the geometry GeoDataFrame: GeoViews
@@ -421,19 +422,23 @@ def draw_hexbin(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         "max": np.max,
         "std": np.std,
     }
-    crs = gv.util.process_crs(interactive_map.crs)
+    # GeoViews lays its hexagons out in Web Mercator whatever CRS the figure is drawn in. The points are already in
+    # the map's, so on any other map the plain element bins them where they are.
+    in_place = interactive_map._projection is None and not is_web_mercator(
+        interactive_map.crs
+    )
+    make = (
+        hv.HexTiles
+        if in_place
+        else partial(gv.HexTiles, crs=gv.util.process_crs(interactive_map.crs))
+    )
     column = props.get("column")
     if column:
         reducer = reducers.get(props.get("aggregator", "mean"), np.mean)
-        element = gv.HexTiles(
-            (x, y, gdf[column].to_numpy()),
-            kdims=["x", "y"],
-            vdims=[column],
-            crs=crs,
-        )
+        element = make((x, y, gdf[column].to_numpy()), kdims=["x", "y"], vdims=[column])
     else:  # no value column -> count points per hex (np.size), no value dimension
         reducer = np.size
-        element = gv.HexTiles((x, y), kdims=["x", "y"], crs=crs)
+        element = make((x, y), kdims=["x", "y"])
     common = {
         "cmap": props.get("cmap"),
         "colorbar": True,

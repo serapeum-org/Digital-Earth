@@ -59,16 +59,18 @@ class TestScaleBar:
         # The general `CustomDimensional` is missing from Bokeh's page script, and leaves the page blank.
         assert type(bar.dimensional).__name__ in ("MetricLength", "ImperialLength")
 
-    @pytest.mark.parametrize("crs", [3857, 32632, 3035])
-    def test_it_measures_the_ground_whatever_crs_the_map_has(self, places, crs):
-        """A vector layer is drawn on a Web Mercator axis in every one of them."""
+    @pytest.mark.parametrize(
+        ("crs", "ground"), [(3857, 55_660), (32632, 53_240), (3035, 55_114)]
+    )
+    def test_it_measures_the_ground_whatever_crs_the_map_has(self, places, crs, ground):
+        """The points lie one degree apart, and further north the second is nearer to the middle of a UTM zone."""
         figure = _figure(InteractiveMap(crs=crs).points(places).scale_bar())
         x = figure.renderers[0].data_source.data
         apart = np.ptp(np.asarray(next(v for k, v in x.items() if k == "Longitude")))
         bar, axis = _bar(figure).range, figure.x_range
         measured = apart * (bar.end - bar.start) / (axis.end - axis.start)
-        # One degree of longitude at 60 degrees north, on the sphere Web Mercator is drawn on.
-        assert measured == pytest.approx(55_660, rel=0.01)
+        # In Web Mercator, one degree of longitude at 60 degrees north, on the sphere it is drawn on.
+        assert measured == pytest.approx(ground, rel=0.01)
 
     def test_a_raster_alone_is_measured_on_its_own_axis(self, dataset):
         """It keeps the map's CRS, and UTM keeps lengths."""
