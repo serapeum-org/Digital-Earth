@@ -244,8 +244,8 @@ class TestKde:
         west, south, east, north = birds.to_crs(3857).total_bounds
         tenth = 0.1 * 111_320 / np.cos(np.deg2rad(49.4))
         xs, ys = _rings(figure, "xs"), _rings(figure, "ys")
-        assert xs.min() > west - tenth and xs.max() < east + tenth
-        assert ys.min() > south - tenth and ys.max() < north + tenth
+        assert west - tenth < xs.min() < xs.max() < east + tenth
+        assert south - tenth < ys.min() < ys.max() < north + tenth
 
     def test_a_reach_the_caller_gives_is_used(self, m, point_fc):
         """`cut=` from the caller is passed on as it is."""

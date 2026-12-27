@@ -108,7 +108,8 @@ class TestStreamlines:
         """Three to the east for every one to the north, everywhere."""
         m = InteractiveMap(crs=4326).streamlines(*_flow(3.0, 1.0))
         lines = _lines(m)
-        assert isinstance(m.layers[0], gv.Path) and len(lines) > 5
+        assert isinstance(m.layers[0], gv.Path)
+        assert len(lines) > 5
         for corners in lines:
             steps = np.diff(corners, axis=0)
             assert steps[:, 1] / steps[:, 0] == pytest.approx(1 / 3, rel=0.01)
@@ -136,7 +137,8 @@ class TestStreamlines:
         x, y = np.arange(8.0)[::x_sign], np.arange(8.0)[::y_sign]
         shear = np.broadcast_to(1 + y[:, None], (8, 8))
         lines = flow_lines(x, y, shear, np.zeros((8, 8)), density=0.3)
-        assert lines and all(line[-1, 0] > line[0, 0] for line in lines)
+        assert lines
+        assert all(line[-1, 0] > line[0, 0] for line in lines)
 
     def test_missing_cells_stop_a_line(self):
         """Nothing is drawn across a hole in the data."""

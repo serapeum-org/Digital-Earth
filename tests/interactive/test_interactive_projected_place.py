@@ -141,7 +141,7 @@ class TestColourImagesUnderAProjection:
         """The corners of the warped rectangle lie outside the raster."""
         m = InteractiveMap(crs=4326).rgb(raster, bands=[1, 2, 3])
         pixels = self._pixels(m.projection("Robinson"))
-        assert pixels[0, 0, 3] == 0 and pixels[9, 18, 3] == 1
+        assert (pixels[0, 0, 3], pixels[9, 18, 3]) == (0, 1)
 
     def test_a_class_raster_is_drawn_in_the_colours_of_its_classes(self, raster):
         """Where one class has nearly all of the cell, the cell has its colour."""

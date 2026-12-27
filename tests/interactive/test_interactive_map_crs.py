@@ -115,7 +115,8 @@ class TestALayerLiesOnTheRasterBelowIt:
         """For a CRS it has no labels for, the engine hides the axes and draws the outline of its area."""
         m = InteractiveMap(crs=3763).field(raster).points(sites)
         figure = hv.render(m.render())
-        assert figure.xaxis[0].visible and figure.yaxis[0].visible
+        assert figure.xaxis[0].visible
+        assert figure.yaxis[0].visible
         assert len(figure.renderers) == 2
 
     @pytest.mark.parametrize(

@@ -160,11 +160,13 @@ class TestTheLegendOfAClassRaster:
             ["#00ff00", "#0000ff"],
             hooks=[lambda plot, element: seen.append(plot)],
         )
-        assert len(_keyed(m)) == 2 and seen
+        assert len(_keyed(m)) == 2
+        assert seen
 
     def test_the_legend_is_in_a_saved_page(self, class_ds, tmp_path):
         """A page opened without Python has the names too."""
         page = tmp_path / "classes.html"
         self._stack(class_ds, ["forest", "water"], ["#00ff00", "#0000ff"]).save(page)
         text = page.read_text(encoding="utf-8")
-        assert '"name":"Legend"' in text and '"value":"forest"' in text
+        assert '"name":"Legend"' in text
+        assert '"value":"forest"' in text

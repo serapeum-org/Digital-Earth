@@ -215,7 +215,8 @@ class TestProjectionWithTiles:
         m.render()
         address = calls["address"]
         filled = address.format(x=1, y=2, z=3, X=1, Y=2, Z=3)
-        assert address.startswith("https://") and "{" not in filled
+        assert address.startswith("https://")
+        assert "{" not in filled
         assert filled != address
 
     def test_the_key_of_a_provider_stays_out_of_the_figure(
@@ -239,7 +240,8 @@ class TestProjectionWithTiles:
         layers = [
             layer.to_dict() for layer in m.figure_spec.layers if layer.kind == "basemap"
         ]
-        assert layers and "s3cr3t" not in json.dumps(layers, default=str)
+        assert layers
+        assert "s3cr3t" not in json.dumps(layers, default=str)
 
     def test_projected_basemap_via_widget_path_is_static_rgb(
         self, m, dataset, monkeypatch

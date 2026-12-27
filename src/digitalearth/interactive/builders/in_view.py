@@ -97,7 +97,7 @@ class GeometryInView:
         Returns:
             The zoom level: 0 for the whole layer, up to `zoom_levels` closer by, below 0 from further away.
         """
-        if not view > 0 or not self._size > 0:
+        if not all(size > 0 for size in (view, self._size)):  # nor when it is NaN
             return 0
         halvings = np.ceil(np.log2(self._size / np.sqrt(view)))
         return int(min(halvings, self.zoom_levels))

@@ -16,7 +16,7 @@ producing an empty Bokeh layer.
 
 import os
 import warnings
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from functools import partial
 from typing import TYPE_CHECKING, Any, Self
 
@@ -280,23 +280,35 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         own = bokeh.get("hooks") or common.pop("hooks", None) or []
         bokeh["hooks"] = [*own, *added]
     if props.get("resample"):
-        from holoviews.streams import RangeXY
-
-        _, hv = _require_holoviz()
-        view = GeometryInView(gdf, **dict(props.get("resample_options") or {}))
-
-        def in_view(x_range: Any, y_range: Any) -> Any:
-            """Draw what the viewer looks at."""
-            rows = view.at(x_range, y_range)
-            return interactive_map._vector_element(hv_type, rows, vdims=vdims)
-
         if not element.vdims:
             # A tooltip without a column has nothing to say, and the engine cannot redraw one.
             bokeh["tools"] = []
-        element = hv.DynamicMap(in_view, streams=[RangeXY()])
+        view = GeometryInView(gdf, **dict(props.get("resample_options") or {}))
+        element = _in_view(
+            view, partial(interactive_map._vector_element, hv_type, vdims=vdims)
+        )
         common.update(whole_range(gdf, common))
     element = interactive_map._styled(element, common=common or None, bokeh=bokeh)
     return DrawnLayer(element=element, style=common)
+
+
+def _in_view(view: GeometryInView, build: Callable[[Any], Any]) -> Any:
+    """Return a layer that draws what the viewer looks at, each time the view moves.
+
+    Args:
+        view: The rows and how detailed each view of them is.
+        build: Makes the element of some of the rows.
+
+    Returns:
+        A `DynamicMap` that follows the view.
+    """
+    _, hv = _require_holoviz()
+
+    def frame(x_range: Any, y_range: Any) -> Any:
+        """Draw the rows in one view."""
+        return build(view.at(x_range, y_range))
+
+    return hv.DynamicMap(frame, streams=[hv.streams.RangeXY()])
 
 
 #: The hatching a polygon layer takes among its style options. Bokeh draws it, and HoloViews has no option for it.

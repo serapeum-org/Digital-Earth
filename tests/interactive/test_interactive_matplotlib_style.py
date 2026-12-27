@@ -95,7 +95,8 @@ class TestALayerKeepsItsStyleUnderAProjection:
         (shapes,) = _drawn(m)
         shapes.update_scalarmappable()
         first, second, third = shapes.get_facecolor()
-        assert first == pytest.approx(third) and first != pytest.approx(second)
+        assert first == pytest.approx(third)
+        assert first != pytest.approx(second)
         assert first == pytest.approx(to_rgba("#1f77b4"), abs=0.01)
 
     def test_an_outline_is_not_filled(self, squares):
@@ -110,7 +111,8 @@ class TestALayerKeepsItsStyleUnderAProjection:
         m = InteractiveMap().lines(route, color="red", line_width=3, line_dash="dashed")
         (line,) = _drawn(m)
         assert line.get_color()[0] == pytest.approx(to_rgba("red"))
-        assert line.get_linewidth()[0] == 3 and line.get_linestyle()[0][1] is not None
+        assert line.get_linewidth()[0] == 3
+        assert line.get_linestyle()[0][1] is not None
 
     def test_a_graticule_fills_nothing(self):
         """The lines close along the edge of the world, and were filled with blue."""
@@ -198,7 +200,8 @@ class TestCarriedStyle:
         """What the live map is asked for, and what matplotlib is asked for instead."""
         styled = element.clone().opts(**asked, backend="bokeh")
         carried = CarriedStyle.of(styled)
-        assert dict(carried.options) == expected and carried.lost == ()
+        assert dict(carried.options) == expected
+        assert carried.lost == ()
 
     def test_an_element_matplotlib_does_not_know_loses_its_style(self):
         """A piece of HTML has no picture in the other engine."""

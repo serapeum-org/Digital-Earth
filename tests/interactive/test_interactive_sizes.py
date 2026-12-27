@@ -105,13 +105,14 @@ class TestSizeBy:
             "1",
         ]
         assert [_width(item) for item in key.items] == [30, 24, 18, 12, 6]
-        assert key.glyph_width >= 30 and key.glyph_height >= 30
+        assert min(key.glyph_width, key.glyph_height) >= 30
 
     def test_the_numbers_are_text_of_the_page(self, towns):
         """Bokeh's own bar of sizes loses its numbers as soon as the map has a basemap, so it is not used."""
         m = InteractiveMap().basemap().points(towns, size="pop")
         page = m.to_html()
-        assert "SizeBar" not in page and '"value":"100"' in page
+        assert "SizeBar" not in page
+        assert '"value":"100"' in page
 
     def test_a_large_number_is_written_out(self, towns):
         """Three digits are enough to tell the sizes apart, and none is written as a power of ten."""

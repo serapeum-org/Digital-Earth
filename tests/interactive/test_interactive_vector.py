@@ -1171,7 +1171,7 @@ class TestAColumnWithOneValueIsVisible:
 
         m.points(_four("points", np.full(4, np.nan)), column="flag")
         (mapper,) = hv.render(m.render()).select({"type": ColorMapper})
-        assert mapper.low is None and mapper.high is None
+        assert (mapper.low, mapper.high) == (None, None)
 
     def test_the_callers_frame_keeps_its_type(self, m):
         """The numbers are converted on a copy."""

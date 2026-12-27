@@ -379,7 +379,7 @@ def density_reach(x: Any, y: Any, bandwidths: float = 3.0) -> float:
     points = np.column_stack([np.asarray(x, "float64"), np.asarray(y, "float64")])
     points = points[np.isfinite(points).all(axis=1)]
     together = float(points.std()) if len(points) else 0.0
-    if together == 0.0:
+    if together <= 0.0:
         return bandwidths
     return bandwidths * min(1.0, float(points.std(axis=0).max()) / together)
 
