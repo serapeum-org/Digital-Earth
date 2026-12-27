@@ -2607,8 +2607,8 @@ class InteractiveMapBase:
             *also: More hooks to run on the whole figure.
 
         Returns:
-            `obj` unchanged when the panel has no furniture and no layer needs a key of sizes, or when a :meth:`projection` hands the map to
-            matplotlib, which cannot draw a Bokeh control; the log then names what is left out. One element on its
+            `obj` unchanged when the panel has no furniture and no layer needs a key of sizes, or when a
+            :meth:`projection` hands the map to matplotlib, which cannot draw a Bokeh control; the log then names what is left out. One element on its
             own is put in an overlay first: the furniture is drawn by a hook, and setting it on the element would
             replace the caller's own.
         """
