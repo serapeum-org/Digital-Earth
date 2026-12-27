@@ -812,8 +812,7 @@ def draw_reference_lines(
     width = props.pop("width", 1.0)
     opacity = props.pop("opacity", 1.0)
     # The lines are lon/lat; reprojecting them into a projected display CRS is pyramids' job, not this tier's,
-    # so draw them as given and say so rather than silently misplacing them (the fills half of #205 waits on
-    # cleopatra#384 regardless).
+    # so draw them as given and say so rather than silently misplacing them.
     if scene.display_crs is not None and not is_geographic(scene.display_crs):
         logger.warning(
             "%s: Natural-Earth reference lines are in EPSG:4326 and may not align with the scene's %r display "
@@ -3372,25 +3371,24 @@ class DecorationMixin(_MixinBase):
 
         Reference geography was reachable only inside :meth:`~digitalearth.three_d.builders.globe.GlobeMixin.globe`,
         where geovista traces the shoreline onto the sphere. This draws it in an ordinary (non-globe) scene —
-        a terrain, say — from the same ``cleopatra.basemap.reference`` Natural-Earth coordinates the static and
+        a terrain, say — from the same `cleopatra.basemap.reference` Natural-Earth coordinates the static and
         web tiers read, as 3-D polylines on the ground plane. The lines are in geographic coordinates
         (EPSG:4326); over a scene whose display CRS is projected they are drawn but warned about, because
-        reprojecting them is pyramids' job and the land/ocean **polygon fills** half of #205 is still blocked
-        upstream on cleopatra#384.
+        reprojecting them is pyramids' job. :meth:`land` and :meth:`ocean` fill the areas on either side.
 
         Args:
-            resolution: Natural-Earth resolution — ``"110m"`` (default), ``"50m"`` or ``"10m"``.
-            name: Layer id; ``None`` numbers it ``coastlines``.
+            resolution: Natural-Earth resolution — `"110m"` (default), `"50m"` or `"10m"`.
+            name: Layer id; `None` numbers it `coastlines`.
             color: Line colour.
             width: Line width in screen pixels.
-            opacity: Line opacity in ``[0, 1]``.
+            opacity: Line opacity in `[0, 1]`.
             visible: Whether the layer is drawn when added.
 
         Returns:
-            The registered actor, or ``None`` when Natural Earth returned no lines (see ``strict``).
+            The registered actor, or `None` when Natural Earth returned no lines (see `strict`).
 
         Raises:
-            ValueError: if ``resolution`` is not one of ``"110m"``, ``"50m"`` or ``"10m"``.
+            ValueError: if `resolution` is not one of `"110m"`, `"50m"` or `"10m"`.
         """
         return self._reference_lines(
             "coastline",
@@ -3443,6 +3441,65 @@ class DecorationMixin(_MixinBase):
             visible=visible,
         )
 
+    def rivers(
+        self,
+        resolution: str = "110m",
+        *,
+        name: Any = None,
+        color: str = "#5a8fcf",
+        width: float = 1.0,
+        opacity: float = 1.0,
+        visible: bool = True,
+    ) -> Any:
+        """Draw Natural-Earth rivers as reference lines in the scene.
+
+        The same line path as :meth:`coastlines` and :meth:`borders`, over the centre lines of rivers. On a globe
+        they lie on the sphere.
+
+        Args:
+            resolution: Natural-Earth resolution. `"110m"` (default) holds the 13 largest rivers of the world;
+                `"50m"` and `"10m"` hold more.
+            name: Layer id; `None` numbers it `rivers`.
+            color: Line colour.
+            width: Line width in screen pixels.
+            opacity: Line opacity in `[0, 1]`.
+            visible: Whether the layer is drawn when added.
+
+        Returns:
+            The registered actor, or `None` when Natural Earth returned no lines (see `strict`).
+
+        Raises:
+            ValueError: if `resolution` is not one of `"110m"`, `"50m"` or `"10m"`.
+
+        Examples:
+            - Rivers and borders over the land:
+                ```python
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.land()
+                >>> _ = scene.borders()
+                >>> _ = scene.rivers(width=2)
+                >>> scene.layer_ids
+                ['land', 'borders', 'rivers']
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            coastlines: The shorelines.
+            lakes: The lakes, as filled areas.
+        """
+        return self._reference_lines(
+            "rivers",
+            "rivers",
+            resolution,
+            name=name,
+            color=color,
+            width=width,
+            opacity=opacity,
+            visible=visible,
+        )
+
     def _reference_lines(
         self,
         dataset: str,
@@ -3455,20 +3512,20 @@ class DecorationMixin(_MixinBase):
         opacity: float,
         visible: bool,
     ) -> Any:
-        """Register one Natural-Earth line layer — a coastline or a border.
+        """Register one Natural-Earth line layer — coastlines, borders or rivers.
 
         Args:
-            dataset: The Natural-Earth dataset name cleopatra takes — ``"coastline"`` or ``"borders"``.
-            prefix: The id the layer is numbered under when ``name`` is ``None``.
-            resolution: One of ``"110m"``, ``"50m"`` or ``"10m"``.
-            name: The caller's layer id, or ``None`` to use ``prefix``.
+            dataset: The Natural-Earth dataset name cleopatra takes — `"coastline"`, `"borders"` or `"rivers"`.
+            prefix: The id the layer is numbered under when `name` is `None`.
+            resolution: One of `"110m"`, `"50m"` or `"10m"`.
+            name: The caller's layer id, or `None` to use `prefix`.
             color: Line colour.
             width: Line width in screen pixels.
-            opacity: Line opacity in ``[0, 1]``.
+            opacity: Line opacity in `[0, 1]`.
             visible: Whether the layer is drawn when added.
 
         Returns:
-            The registered actor, or ``None`` when Natural Earth returned no lines.
+            The registered actor, or `None` when Natural Earth returned no lines.
 
         Raises:
             ValueError: for an unknown resolution.
