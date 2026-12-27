@@ -3,6 +3,7 @@
 import geopandas as gpd
 import numpy as np
 import pytest
+from bokeh.models import NumeralTickFormatter
 from loguru import logger
 from matplotlib.colors import to_rgba
 from pyramids.dataset import Dataset, GeoReference
@@ -28,7 +29,7 @@ def sites():
     """Three points with a number and a kind each."""
     return gpd.GeoDataFrame(
         {"depth": [1.0, 2.0, 3.0], "kind": ["a", "b", "a"]},
-        geometry=gpd.points_from_xy([-40, -20, 0], [30, 40, 50]),
+        geometry=gpd.points_from_xy([-40, -20, 0], [30, 50, 40]),
         crs=4326,
     )
 
@@ -167,7 +168,20 @@ class TestCarriedStyle:
         [
             (gv.Points([(0, 0)]), {"marker": "diamond"}, {"marker": "D"}),
             (gv.Points([(0, 0)]), {"marker": "s"}, {"marker": "s"}),
-            (gv.Points([(0, 0)]), {"fill_alpha": 0.4}, {"alpha": 0.4}),
+            (gv.Points([(0, 0)]), {"marker": "hex"}, {"marker": "H"}),
+            (gv.Points([(0, 0)]), {"marker": "asterisk"}, {"marker": (6, 2, 0)}),
+            (gv.Points([(0, 0)]), {"color": "rgb(255, 0, 51)"}, {"color": (1, 0, 0.2)}),
+            (
+                gv.Points([(0, 0)]),
+                {"fontsize": {"title": "9pt"}},
+                {"fontsize": {"title": 9.0}},
+            ),
+            (gv.Path([[(0, 0), (1, 1)]]), {"line_alpha": 0.4}, {"alpha": 0.4}),
+            (
+                gv.Path([[(0, 0), (1, 1)]]),
+                {"line_dash": "4 4"},
+                {"linestyle": (0, (4.0, 4.0))},
+            ),
             (gv.Path([[(0, 0), (1, 1)]]), {"line_color": "red"}, {"color": "red"}),
             (
                 gv.Path([[(0, 0), (1, 1)]]),
@@ -189,11 +203,6 @@ class TestCarriedStyle:
                 {"text_font_size": "large", "text_align": "left"},
                 {"size": "large", "horizontalalignment": "left"},
             ),
-            (
-                gv.Points([(0, 0)]),
-                {"show_legend": True, "legend_opts": {"title": "Kind", "margin": 3}},
-                {"show_legend": True, "legend_opts": {"title": "Kind"}},
-            ),
         ],
     )
     def test_an_option_is_translated(self, element, asked, expected):
@@ -202,6 +211,27 @@ class TestCarriedStyle:
         carried = CarriedStyle.of(styled)
         assert dict(carried.options) == expected
         assert carried.lost == ()
+
+    @pytest.mark.parametrize(
+        "asked",
+        [
+            {"marker": "circle_dot"},
+            {"line_dash": "wavy"},
+            {"color": "not a colour"},
+            {"legend_opts": {"title": "Kind"}},
+            {"colorbar_opts": {"width": 5}},
+            {"gridstyle": {"grid_line_color": "red"}},
+            {"xformatter": NumeralTickFormatter()},
+        ],
+        ids=lambda asked: next(iter(asked)),
+    )
+    def test_what_matplotlib_would_not_understand_is_lost(self, asked):
+        """Both engines know some of these names, and mean something else by them."""
+        element = (
+            gv.Path([[(0, 0), (1, 1)]]) if "line_dash" in asked else gv.Points([(0, 0)])
+        )
+        carried = CarriedStyle.of(element.opts(**asked, backend="bokeh"))
+        assert carried == CarriedStyle({}, tuple(asked))
 
     def test_an_element_matplotlib_does_not_know_loses_its_style(self):
         """A piece of HTML has no picture in the other engine."""
@@ -238,6 +268,122 @@ class TestWhatCannotBeCarriedOverIsNamed:
         """A picture has no tools and no tooltip."""
         _drawn(InteractiveMap().points(sites, tools=["tap"], hover_color="red"))
         assert warnings_logged == []
+
+
+class TestFillAndOutlineHaveAnOpacityEach:
+    """matplotlib fades a whole shape at once, so the opacity goes into the colours."""
+
+    def test_a_faint_fill_leaves_the_outline_alone(self, squares):
+        """The way to draw areas that can still be told from what is below them."""
+        m = InteractiveMap().polygons(squares, line_color="firebrick", fill_alpha=0.05)
+        (shapes,) = _drawn(m)
+        assert shapes.get_facecolor()[0, 3] == pytest.approx(0.05)
+        assert shapes.get_edgecolor()[0] == pytest.approx(to_rgba("firebrick"))
+
+    def test_an_outline_that_is_switched_off_leaves_the_fill_alone(self, squares):
+        """Each value keeps its own colour at full strength."""
+        (shapes,) = _drawn(InteractiveMap().choropleth(squares, "depth", line_alpha=0))
+        shapes.update_scalarmappable()
+        assert shapes.get_facecolor()[:, 3].tolist() == [1, 1, 1]
+        assert shapes.get_edgecolor()[0, 3] == 0
+
+    @pytest.mark.parametrize("scheme", [None, "quantiles", "categorical"])
+    def test_a_faint_fill_by_value_keeps_its_colours(self, squares, scheme):
+        """The opacity is in the colormap, whichever way it is written."""
+        column = "kind" if scheme == "categorical" else "depth"
+        shown = {}
+        for alpha in (0.3, 1.0):
+            m = InteractiveMap().choropleth(
+                squares, column, scheme=scheme, k=2, fill_alpha=alpha
+            )
+            (shapes,) = _drawn(m)
+            shapes.update_scalarmappable()
+            shown[alpha] = shapes.get_facecolor()
+        assert shown[0.3][:, 3] == pytest.approx(0.3, abs=0.01)
+        assert shown[0.3][:, :3] == pytest.approx(shown[1.0][:, :3], abs=0.01)
+
+    def test_a_hollow_marker_keeps_its_ring(self, sites):
+        """The ring has the colour of the marker unless it has one of its own."""
+        m = InteractiveMap().points(sites, color="red", size=9, fill_alpha=0)
+        (dots,) = _drawn(m)
+        assert dots.get_facecolor()[0, 3] == 0
+        assert dots.get_edgecolor()[0] == pytest.approx(to_rgba("red"))
+
+    def test_the_opacity_of_the_layer_applies_to_the_other_half(self, squares):
+        """`opacity=` is for the whole layer, except for what has an opacity of its own."""
+        m = InteractiveMap().polygons(squares, opacity=0.5, fill_alpha=0.1)
+        (shapes,) = _drawn(m)
+        assert shapes.get_facecolor()[0, 3] == pytest.approx(0.1)
+        assert shapes.get_edgecolor()[0, 3] == pytest.approx(0.5)
+
+
+@pytest.fixture(scope="module")
+def cover():
+    """A raster of three classes, written as the numbers 1, 4 and 9."""
+    codes = np.tile(np.repeat([1, 4, 9], 12).astype("float32"), (18, 1))
+    place = GeoReference(geo=(-60, 2, 0, 60, 0, -2), epsg=4326)
+    return Dataset.from_array(codes, geo_ref=place, no_data_value=-9999)
+
+
+#: A layer of each kind with the options its builder, `legend()` or `colorbar()` sets for the live map.
+_USUAL = {
+    "categories with a titled legend": lambda m, s, q, r, c: m.choropleth(
+        q, "kind", scheme="categorical"
+    ).legend(title="T"),
+    "points with a titled legend": lambda m, s, q, r, c: m.points(
+        s, column="kind", scheme="categorical"
+    ).legend(title="T"),
+    "classes with a titled bar": lambda m, s, q, r, c: m.choropleth(
+        q, "depth", scheme="quantiles", k=2
+    ).colorbar(label="T"),
+    "a raster of classes": lambda m, s, q, r, c: m.field(c, scheme="categorical"),
+    "a field with a titled bar": lambda m, s, q, r, c: m.field(r).colorbar(label="T"),
+    "contours": lambda m, s, q, r, c: m.contours(r, levels=[0.2, 0.8]),
+    "stacked classes": lambda m, s, q, r, c: m.class_raster(
+        _two_bands(), [1, 2]
+    ).legend(title="T"),
+    "odd markers": lambda m, s, q, r, c: m.points(s, marker="circle_dot"),
+    "hexagons": lambda m, s, q, r, c: m.hexbin(s, gridsize=5),
+    "density": lambda m, s, q, r, c: m.kde(s),
+    "arrows": lambda m, s, q, r, c: m.vectorfield(r, r, density=0.2),
+    "labels": lambda m, s, q, r, c: m.labels(s, "kind", text_font_size="9pt"),
+    "graph": lambda m, s, q, r, c: m.graph(s, [(0, 1), (1, 2)]),
+    "tracks": lambda m, s, q, r, c: m.tracks(s, "kind", color="kind"),
+}
+
+
+def _two_bands():
+    """The shares of two classes, one growing to the east and one to the west."""
+    ramp = np.tile(np.linspace(0, 1, 36, dtype="float32"), (18, 1))
+    place = GeoReference(geo=(-60, 2, 0, 60, 0, -2), epsg=4326)
+    return Dataset.from_array(
+        np.stack([ramp, 1 - ramp]), geo_ref=place, no_data_value=-9999
+    )
+
+
+class TestEveryUsualLayerIsDrawnByMatplotlib:
+    """What a builder sets for the live map must not stop the picture."""
+
+    @pytest.mark.parametrize("projected", [False, True], ids=["image", "projected"])
+    @pytest.mark.parametrize("kind", _USUAL)
+    def test_it_is_saved(
+        self, sites, squares, raster, cover, tmp_path, kind, projected
+    ):
+        """As an image of the live map, and under a projection."""
+        m = InteractiveMap(crs=4326)
+        _USUAL[kind](m, sites, squares, raster, cover)
+        if projected:
+            m.projection("Robinson")
+        out = tmp_path / "map.png"
+        m.save(out)
+        assert out.stat().st_size > 1000
+
+    def test_the_bar_of_a_raster_of_classes_is_ticked_at_the_classes(self, cover):
+        """The codes, not the steps between them."""
+        m = InteractiveMap(crs=4326).field(cover, scheme="categorical")
+        figure = hv.render(m.projection("Robinson").render(), backend="matplotlib")
+        ticks = [float(label.get_text()) for label in figure.axes[1].get_yticklabels()]
+        assert ticks == [1, 4, 9]
 
 
 class TestASavedImageHasTheSameStyle:

@@ -38,18 +38,37 @@ _LIVE_ONLY = frozenset(
 #: The same for whole families of options.
 _LIVE_FAMILIES = ("hover_", "muted", "nonselection_", "selection_")
 
-#: The names matplotlib has for the markers and the dashes Bokeh knows by a word.
-_MARKERS = {
+#: What a translation answers for a value matplotlib has nothing like.
+_NOTHING = object()
+
+#: Options both engines know by name and fill with settings of their own.
+_OTHER_SETTINGS = frozenset({"backend_opts", "gridstyle", "legend_opts"})
+
+#: The colour both engines draw a shape in when nobody asked for one.
+_PLAIN = "#30a2da"
+
+#: The markers and dashes Bokeh knows by a word, as matplotlib writes them.
+_MARKERS: Mapping[str, Any] = {
+    "asterisk": (6, 2, 0),
     "circle": "o",
     "cross": "+",
+    "dash": "_",
     "diamond": "D",
+    "dot": ".",
+    "hex": "H",
     "inverted_triangle": "v",
+    "plus": "P",
     "square": "s",
     "star": "*",
     "triangle": "^",
-    "x": "x",
+    "y": "1",
 }
 _DASHES = {"dotdash": "dashdot"}
+
+
+def _as_it_is(value: Any) -> Any:
+    """Return a value both engines read alike."""
+    return value
 
 
 def _area(width: Any) -> Any:
@@ -59,22 +78,58 @@ def _area(width: Any) -> Any:
     return (hv.dim(width) if isinstance(width, str) else width) ** 2
 
 
+def _marker(name: Any) -> Any:
+    """Return a marker by the name matplotlib has for it."""
+    from matplotlib.markers import MarkerStyle
+
+    translated = _MARKERS.get(name, name)
+    known = isinstance(translated, tuple) or translated in MarkerStyle.markers
+    return translated if known else _NOTHING
+
+
 def _dash(pattern: Any) -> Any:
     """Return a dash pattern as matplotlib writes it: a word, or the lengths after an offset."""
-    if isinstance(pattern, (list, tuple)):
-        return (0, tuple(pattern))
-    return _DASHES.get(pattern, pattern)
+    if isinstance(pattern, str):
+        word = _DASHES.get(pattern, pattern)
+        if word in ("solid", "dashed", "dotted", "dashdot"):
+            return word
+        lengths = pattern.split()
+        if not lengths or not all(length.isdigit() for length in lengths):
+            return _NOTHING
+        pattern = [float(length) for length in lengths]
+    return (0, tuple(pattern))
 
 
 def _points(size: Any) -> Any:
-    """Return a font size such as `"10pt"` as a number."""
+    """Return a font size such as `"10pt"` as a number, or each of several."""
+    if isinstance(size, Mapping):
+        return {part: _points(one) for part, one in size.items()}
     text = str(size).removesuffix("pt")
     return float(text) if text.replace(".", "", 1).isdigit() else size
 
 
-def _as_it_is(value: Any) -> Any:
-    """Return a value both engines read alike."""
-    return value
+def _colour(value: Any) -> Any:
+    """Return a colour matplotlib can read. Bokeh reads the ones of a style sheet as well."""
+    from matplotlib.colors import is_color_like
+
+    if not isinstance(value, str) or is_color_like(value):
+        return value
+    kind, _, numbers = value.removesuffix(")").partition("(")
+    parts = [part for part in numbers.replace(",", " ").split() if part != "/"]
+    if kind not in ("rgb", "rgba") or len(parts) not in (3, 4):
+        return _NOTHING
+    try:
+        red, green, blue, *alpha = (float(part) for part in parts)
+    except ValueError:
+        return _NOTHING
+    return (red / 255, green / 255, blue / 255, *alpha)
+
+
+def _ticks(settings: Any) -> Any:
+    """Return where a colour bar is ticked, from the settings of Bokeh's bar when they say nothing else."""
+    ticker = settings.get("ticker") if set(settings) == {"ticker"} else None
+    ticks = getattr(ticker, "ticks", None)
+    return _NOTHING if ticks is None else [float(tick) for tick in ticks]
 
 
 #: Bokeh's name for an option, the names matplotlib may have for it, and what becomes of the value. The first name the
@@ -82,17 +137,27 @@ def _as_it_is(value: Any) -> Any:
 _COUNTERPARTS: Mapping[str, tuple[tuple[str, ...], Callable[[Any], Any]]] = {
     "size": (("s",), _area),
     "node_size": (("node_size",), _area),
-    "marker": (("marker",), lambda name: _MARKERS.get(name, name)),
-    "node_marker": (("node_marker",), lambda name: _MARKERS.get(name, name)),
+    "marker": (("marker",), _marker),
+    "node_marker": (("node_marker",), _marker),
+    "color": (("color",), _colour),
+    "bgcolor": (("bgcolor",), _colour),
+    "fontsize": (("fontsize",), _points),
+    "colorbar_opts": (("cbar_ticks",), _ticks),
     "line_width": (("linewidth", "linewidths"), _as_it_is),
-    "line_color": (("edgecolor", "edgecolors", "color"), _as_it_is),
+    "line_color": (("edgecolor", "edgecolors", "color"), _colour),
+    "line_alpha": (("alpha",), _as_it_is),
     "line_dash": (("linestyle",), _dash),
-    "fill_color": (("facecolor", "facecolors"), _as_it_is),
+    "fill_color": (("facecolor", "facecolors"), _colour),
+    "fill_alpha": (("alpha",), _as_it_is),
+    "edge_color": (("edge_color",), _colour),
     "edge_line_width": (("edge_linewidth",), _as_it_is),
-    "edge_line_color": (("edge_color",), _as_it_is),
-    "node_fill_color": (("node_facecolors",), _as_it_is),
-    "node_line_color": (("node_edgecolors",), _as_it_is),
-    "text_color": (("color",), _as_it_is),
+    "edge_line_color": (("edge_color",), _colour),
+    "edge_line_alpha": (("edge_alpha",), _as_it_is),
+    "node_color": (("node_color",), _colour),
+    "node_fill_color": (("node_facecolors",), _colour),
+    "node_fill_alpha": (("node_alpha",), _as_it_is),
+    "node_line_color": (("node_edgecolors",), _colour),
+    "text_color": (("color",), _colour),
     "text_alpha": (("alpha",), _as_it_is),
     "text_font": (("family",), _as_it_is),
     "text_font_size": (("size", "fontsize"), _points),
@@ -150,44 +215,116 @@ class CarriedStyle:
         except KeyError:
             groups = {}  # an element only the live map has
         known: frozenset[str] = frozenset().union(*groups.values())
-        options: dict[str, Any] = {}
+        columns = {dimension.name for dimension in element.dimensions()}
+        options = _fill_and_outline(type(element).__name__, asked, columns)
+        settled = _FILL_AND_OUTLINE if options else frozenset()
         lost = []
         for name, value in asked.items():
             if name in _LIVE_ONLY or name.startswith(_LIVE_FAMILIES):
                 continue
-            carried = _carry(name, value, known)
-            if carried:
-                options.update(carried)
-            else:
+            carried = _carry(name, value, known, columns)
+            if not carried:
                 lost.append(name)
+            elif name not in settled:
+                options.update(carried)
         for hook in asked.get("hooks") or []:
             # A hook that stands for options of the caller's says so; what it draws is Bokeh's.
             lost.extend(getattr(hook, "options", ()))
         return cls(options, tuple(lost))
 
 
-def _carry(name: str, value: Any, known: frozenset[str]) -> dict[str, Any]:
+#: What :func:`_fill_and_outline` answers for all at once.
+_FILL_AND_OUTLINE = frozenset(
+    {"alpha", "cmap", "color", "fill_alpha", "fill_color", "line_alpha", "line_color"}
+)
+
+
+def _fill_and_outline(
+    kind: str, asked: Mapping[str, Any], columns: set[str]
+) -> dict[str, Any]:
+    """Return the colours of a shape whose fill and outline are not equally opaque.
+
+    matplotlib's `alpha` fades both, so the opacity of each goes into its colour.
+
+    Args:
+        kind: What the element is called.
+        asked: The style of the live map.
+        columns: The columns of the element, which a colour may name.
+
+    Returns:
+        The options, or an empty dict for an element without an area, or with one opacity for all of it.
+    """
+    from matplotlib.colors import to_rgba
+
+    if kind not in ("Points", "Polygons", "Rectangles"):
+        return {}
+    if not {"fill_alpha", "line_alpha"} & set(asked):
+        return {}
+    whole = asked.get("alpha", 1.0)
+    fill, line = asked.get("fill_alpha", whole), asked.get("line_alpha", whole)
+    colour = _colour(asked.get("fill_color", asked.get("color", _PLAIN)))
+    outline = _colour(asked.get("line_color", colour if kind == "Points" else "black"))
+    if not all(isinstance(share, (int, float)) for share in (fill, line)):
+        return {}
+    many = "s" if kind == "Points" else ""
+    options: dict[str, Any] = {}
+    if isinstance(outline, str) and outline in columns:
+        options[f"edgecolor{many}"] = outline
+    elif outline is not _NOTHING:
+        options[f"edgecolor{many}"] = to_rgba(outline, line)
+    if isinstance(asked.get("color"), str) and asked["color"] in columns:
+        options["color"] = asked["color"]
+        options["cmap"] = _faded(asked.get("cmap", "viridis"), fill)
+    elif colour is not _NOTHING:
+        options[f"facecolor{many}"] = to_rgba(colour, fill)
+    return options
+
+
+def _faded(cmap: Any, share: float) -> Any:
+    """Return a colormap whose colours are `share` opaque, in the form it was given in.
+
+    Args:
+        cmap: Its name, a list of colours, or a colour for each category.
+        share: The opacity, from 0 to 1.
+
+    Returns:
+        A list of colours, or a colour for each category.
+    """
+    from matplotlib.colors import to_rgba
+
+    from digitalearth.base.symbology import sample_cmap
+
+    if isinstance(cmap, Mapping):
+        return {category: to_rgba(color, share) for category, color in cmap.items()}
+    colors = cmap if isinstance(cmap, (list, tuple)) else sample_cmap(cmap, 256)
+    return [to_rgba(color, share) for color in colors]
+
+
+def _carry(
+    name: str, value: Any, known: frozenset[str], columns: set[str]
+) -> dict[str, Any]:
     """Translate one option.
 
     Args:
         name: Its name on the live map.
         value: Its value.
         known: The options matplotlib takes for the element.
+        columns: The columns of the element, which a value may name.
 
     Returns:
         What to set instead, or an empty dict for an option without a counterpart.
     """
     if name == "visible" and not value and name not in known:
         return {"alpha": 0.0} if "alpha" in known else {}
-    if name in ("fill_alpha", "line_alpha"):
-        # matplotlib fades a whole shape at once. Bokeh's way of drawing an outline alone does carry over.
-        if name == "fill_alpha" and value == 0 and "facecolor" in known:
-            return {"facecolor": "none"}
-        return {"alpha": value} if "alpha" in known else {}
-    if name == "legend_opts":
-        return {name: {key: value[key] for key in ("title",) if key in value}}
+    if name in _OTHER_SETTINGS or type(value).__module__.startswith("bokeh."):
+        return {}
     names, translate = _COUNTERPARTS.get(name, ((name,), _as_it_is))
-    return next(({other: translate(value)} for other in names if other in known), {})
+    if isinstance(value, str) and value in columns and translate is _colour:
+        translate = _as_it_is
+    translated = translate(value)
+    if translated is _NOTHING:
+        return {}
+    return next(({other: translated} for other in names if other in known), {})
 
 
 def drawn_by_matplotlib(obj: Any) -> Any:
