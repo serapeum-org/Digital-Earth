@@ -786,7 +786,7 @@ def redraw_decoration(scene: Any) -> None:
 def draw_reference_lines(
     scene: Any, _data: Any, layer: LayerSpec
 ) -> tuple[Any, Any] | None:
-    """Draw the Natural-Earth coastline or border lines a `reference_lines` layer describes.
+    """Draw the Natural-Earth coastlines, borders or rivers a `reference_lines` layer describes.
 
     Args:
         scene: The scene being drawn into.

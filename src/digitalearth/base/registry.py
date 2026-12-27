@@ -1474,7 +1474,7 @@ _BUILT_IN_KINDS = (
     (
         "reference_lines",
         "none",
-        "Natural Earth coastlines/borders as 3-D reference lines — 3-D coastlines/borders",
+        "Natural Earth lines as 3-D reference lines — 3-D coastlines/borders/rivers",
         "overlay",
     ),
     (

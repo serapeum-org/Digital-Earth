@@ -339,9 +339,9 @@ def categorical_colors(
     """Map the distinct values of a field to colours from a colormap, or from a palette given outright (DC.8).
 
     The categorical analog of `cleopatra.styling.styles.classify`: instead of binning a continuous range, it assigns
-    one colour per distinct value. Given a colormap — by name or as the object — the sampling mirrors
-    `cleopatra.styling.styles.categorize` **exactly** (a sequence of colours is a spelling cleopatra's
-    `categorize` does not take, and is cycled here as it was given), so
+    one colour per distinct value. Given a colormap — by name or as the object — the colours are those that
+    `cleopatra.styling.styles.categorize` gives for what :func:`resolve_categorical_cmap` makes of it (a sequence
+    of colours is a spelling cleopatra's `categorize` does not take, and is cycled here as it was given), so
     the web/interactive tiers (which consume this) and the static tier (which consumes cleopatra) render one
     `cmap` as the same colours — a qualitative `ListedColormap` (`tab10`/`Set2`/…) contributes its
     palette entries in order, cycling when there are more categories than colours, while a continuous
