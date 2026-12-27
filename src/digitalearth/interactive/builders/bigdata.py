@@ -377,7 +377,10 @@ def draw_datashade(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     props = held_props(interactive_map, layer)
     column = props.get("column")
     element = interactive_map._as_element(
-        data, method="datashade", vdims=[column] if column else None
+        data,
+        method="datashade",
+        vdims=[column] if column else None,
+        columnar=bool(props.get("inspect")),
     )
     op_kwargs: dict = dict(props.get("canvas") or {})
     color_key = props.get("color_key")
@@ -491,7 +494,14 @@ class BigDataMixin(_MixinBase):
         digitalearth.interactive.core.base.InteractiveMapBase: the typing-only base declared above the class.
     """
 
-    def _as_element(self, layer: Any, *, method: str, vdims: list | None = None) -> Any:
+    def _as_element(
+        self,
+        layer: Any,
+        *,
+        method: str,
+        vdims: list | None = None,
+        columnar: bool = False,
+    ) -> Any:
         """Return ``layer`` as a HoloViews element (GeoDataFrames become point layers).
 
         Args:
@@ -499,18 +509,27 @@ class BigDataMixin(_MixinBase):
                 vector plumbing (reproject in pyramids → ``gv.Points``).
             method: The calling builder's name, quoted in the raster guard applied to a GeoDataFrame input.
             vdims: Value dimensions to carry when building from a GeoDataFrame.
+            columnar: Build a GeoDataFrame's points from two columns of numbers, carrying every attribute. The
+                engine's search for the point under the cursor finds nothing in a geometry column.
 
         Returns:
             The HoloViews element to rasterize.
         """
-        _, hv = _require_holoviz()
+        gv, hv = _require_holoviz()
         if isinstance(layer, hv.core.Dimensioned):
             # A pre-built element handed straight to rasterize/datashade is not reprojected through pyramids
             # like a (Feature)GeoDataFrame is, so its CRS is guarded here too (IN-16).
             self._guard_element_crs(layer, caller="rasterize/datashade")
             return layer
         gdf = self._display_gdf(layer, method=method)
-        return self._vector_element("Points", gdf, vdims=vdims)
+        if not columnar:
+            return self._vector_element("Points", gdf, vdims=vdims)
+        axes = ["Longitude", "Latitude"]
+        table = gdf.drop(columns=[gdf.geometry.name, *axes], errors="ignore")
+        attributes = list(table.columns)
+        table = table.assign(Longitude=gdf.geometry.x, Latitude=gdf.geometry.y)
+        crs = gv.util.process_crs(self.crs)
+        return gv.Points(table, kdims=axes, vdims=attributes, crs=crs)
 
     def rasterize(
         self,
