@@ -427,6 +427,7 @@ PLACED_RECIPES: frozenset[str] = frozenset(
         "contours",
         "datashade",
         "footprint",
+        "graticule",
         "hexbin",
         "image",
         "kde",

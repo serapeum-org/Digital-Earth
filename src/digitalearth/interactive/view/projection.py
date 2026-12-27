@@ -140,6 +140,9 @@ def draw_graticule(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
     opts = dict(props.get("opts") or {})
     if opts:
         element = element.opts(**opts)
+    if interactive_map._projection is not None:
+        # The lines close along the edge of the world, and matplotlib fills what is closed.
+        element = element.opts(facecolor="none", backend="matplotlib")
     return DrawnLayer(element=element, style=opts)
 
 

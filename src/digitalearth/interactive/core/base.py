@@ -2632,18 +2632,17 @@ class InteractiveMapBase:
             obj: The composed figure.
 
         Returns:
-            The same figure carrying the projection, or drawn in the map's own CRS when none was set. The
-            matplotlib renderer is registered first, since that is the backend whose options declare
-            `projection`.
+            The same figure carrying the projection, with each layer's style in the words of matplotlib, which
+            draws it. Without a projection, the figure in the map's own CRS.
         """
-        _, hv = _require_holoviz()
+        _require_holoviz()
         if self._projection is None:
             return self._in_own_crs(obj)
-        if (
-            "matplotlib" not in hv.Store.renderers
-        ):  # register mpl opts before applying them
-            hv.renderer("matplotlib")
-        return obj.opts(projection=self._projection, backend="matplotlib")
+        from digitalearth.interactive.render.matplotlib_style import drawn_by_matplotlib
+
+        return drawn_by_matplotlib(obj).opts(
+            projection=self._projection, backend="matplotlib"
+        )
 
     def _in_own_crs(self, obj: Any) -> Any:
         """Return `obj` with every layer drawn in the map's CRS.
@@ -2805,6 +2804,12 @@ class InteractiveMapBase:
             self._say_left_out(
                 f"{Path(path).name} is drawn by matplotlib; save .html to keep them"
             )
+        if not page and self._projection is None:
+            from digitalearth.interactive.render.matplotlib_style import (
+                drawn_by_matplotlib,
+            )
+
+            obj = drawn_by_matplotlib(obj)
         hv.save(obj, path, backend="bokeh" if page else "matplotlib", **kwargs)
         return Path(path)
 

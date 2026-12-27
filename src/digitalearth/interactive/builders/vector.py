@@ -349,6 +349,8 @@ def hatch_hook(options: Mapping[str, Any], hv_type: str) -> Any:
             if hasattr(glyph, "hatch_pattern"):
                 glyph.update(**options)
 
+    # What the hook stands for, so that a map drawn without hooks can say what it leaves out.
+    draw.options = tuple(options)  # type: ignore[attr-defined]
     return draw
 
 
