@@ -66,7 +66,9 @@ def _check_geographic(lon: np.ndarray, lat: np.ndarray) -> None:
 
 
 #: What GDAL calls one variable of a NetCDF file: `NETCDF:"file.nc":name`, or `:/group/name` for one in a group.
-_NETCDF_NAME = re.compile(r'NETCDF:"?(?P<path>.{2,}?)"?(?::/?(?P<variable>[^:"]+))?')
+_NETCDF_NAME = re.compile(
+    r'NETCDF:(?P<path>"[^"]+"|..[^:"]*)(?::/?(?P<variable>[^:"]+))?'
+)
 
 #: What `globe_curvilinear` says about anything it cannot draw.
 _NEEDS_A_CURVED_GRID = (
@@ -93,7 +95,7 @@ def _file_behind(data: Any) -> Any:
     from pyramids.netcdf import NetCDF
 
     named = _NETCDF_NAME.fullmatch(data.file_name)
-    file = NetCDF.read_file(named["path"] if named else data.file_name)
+    file = NetCDF.read_file(named["path"].strip('"') if named else data.file_name)
     return file.get_variable(named["variable"]) if named and named["variable"] else file
 
 
