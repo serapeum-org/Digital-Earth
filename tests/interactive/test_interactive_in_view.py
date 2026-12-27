@@ -3,7 +3,6 @@
 import geopandas as gpd
 import numpy as np
 import pytest
-from holoviews.streams import RangeXY
 from shapely import get_num_coordinates
 from shapely.geometry import LineString, Point
 
@@ -97,6 +96,10 @@ class TestGeometryInView:
         kept = whole.loc[near.index]
         assert _corners(near) == _corners(kept)
 
+    def test_a_layer_without_a_row_has_nothing_in_view(self, states):
+        """There is no extent to measure a view against."""
+        assert GeometryInView(states.iloc[:0]).at(None, None).empty
+
     def test_a_layer_without_an_extent_is_drawn_as_it_is(self):
         """One point-like shape gives no width to measure a tolerance by."""
         dot = gpd.GeoDataFrame(geometry=[Point(5, 5).buffer(0)], crs=3857)
@@ -107,7 +110,7 @@ def _moved_to(m, layer, x_range, y_range):
     """The figure of a map after its viewer has moved to a region."""
     drawn = m.render()
     plot = hv.renderer("bokeh").get_plot(drawn)
-    (stream,) = [s for s in layer.streams if isinstance(s, RangeXY)]
+    (stream,) = [s for s in layer.streams if isinstance(s, hv.streams.RangeXY)]
     stream.event(x_range=x_range, y_range=y_range)
     return plot.state
 
