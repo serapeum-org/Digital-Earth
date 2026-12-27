@@ -392,6 +392,53 @@ def draw_rgb(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     )
 
 
+def class_legend_hook(names: Sequence[str], colors: Sequence[str]) -> Any:
+    """Return the HoloViews hook that names each class of a class raster beside its colour.
+
+    Args:
+        names: The classes, in the order of their bands.
+        colors: The colour of each.
+
+    Returns:
+        A hook, as `.opts(hooks=[...])` takes. It adds to the legend the figure has, if any, so several class rasters
+        and layers coloured by category share one.
+    """
+
+    def draw(plot: Any, _element: Any) -> None:
+        """Add the classes once, however often the figure is drawn."""
+        from bokeh.models import ColumnDataSource, Legend, LegendItem, Scatter
+
+        figure = plot.state
+        tag = f"class-key:{list(names)}:{list(colors)}"
+        if tag in figure.tags or not plot.handles["glyph_renderer"].visible:
+            return
+        if not plot.show_legend:
+            return
+        nowhere = [float("nan")]
+        items = [
+            LegendItem(
+                label={"value": str(name)},
+                renderers=[
+                    figure.add_glyph(
+                        ColumnDataSource({"x": nowhere, "y": nowhere}),
+                        Scatter(marker="square", size=14, fill_color=color),
+                    )
+                ],
+            )
+            for name, color in zip(names, colors, strict=True)
+        ]
+        if figure.legend:
+            figure.legend[0].items = [*figure.legend[0].items, *items]
+        else:
+            side = plot.legend_specs.get(plot.legend_position)
+            location = plot.legend_offset if side else plot.legend_position
+            legend = Legend(items=items, location=location, **plot.legend_opts)
+            figure.add_layout(legend, side or "center")
+        figure.tags = [*figure.tags, tag]
+
+    return draw
+
+
 def draw_class_raster(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Composite a described class raster's bands into a coloured ``hv.ImageStack`` (DG-13).
 
@@ -424,9 +471,16 @@ def draw_class_raster(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     element = hv.ImageStack(
         (src.x.values, src.y.values, *levels), kdims=["x", "y"], vdims=names
     )
-    common = {"cmap": list(props["colors"]), **dict(props.get("opts") or {})}
+    colors = list(props["colors"])
+    common = {"cmap": colors, "show_legend": True, **dict(props.get("opts") or {})}
+    own = common.pop("hooks", None) or []
     element = interactive_map._styled(
-        element, common=common, bokeh={"tools": ["hover"]}
+        element,
+        common=common,
+        bokeh={
+            "tools": ["hover"],
+            "hooks": [*own, class_legend_hook(names, colors)],
+        },
     )
     return DrawnLayer(element=element, style=common)
 
