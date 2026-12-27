@@ -3597,67 +3597,65 @@ class VectorMixin(_MixinBase):
         visible: bool = True,
         **opts: Any,
     ) -> Self:
-        """Fill polygons coloured by a feature attribute (pyramids ``FeatureCollection`` → ``PolygonGlyph``).
+        """Fill polygons coloured by a feature attribute (pyramids `FeatureCollection` → `PolygonGlyph`).
 
         Args:
-            features: A pyramids ``FeatureCollection`` of polygons, or a path or URL to one
+            features: A pyramids `FeatureCollection` of polygons, or a path or URL to one
                 (reprojected to the display CRS). Only a path-backed layer can be written down.
             column: Name of the column whose values colour the polygons — numeric for a continuous or
                 graduated scale, or any nominal labels (strings, region codes, …) under
-                ``scheme="categorical"``.
-            scheme: How the values are classified. ``None`` (default) is a **continuous** ramp; a named
-                scheme (``"quantiles"``, ``"fisher_jenks"``, ``"equal_interval"``, …) or an explicit
-                sequence of bin edges is graduated into ``k`` classes; ``"categorical"`` gives every
+                `scheme="categorical"`.
+            scheme: How the values are classified. `None` (default) is a **continuous** ramp; a named
+                scheme (`"quantiles"`, `"fisher_jenks"`, `"equal_interval"`, …) or an explicit
+                sequence of bin edges is graduated into `k` classes; `"categorical"` gives every
                 distinct value its own colour (an unordered attribute such as a land-use class or region
-                name — ``k`` does not apply, and ``vmin``/``vmax``/``levels``/``color_scale`` are ignored),
+                name — `k` does not apply, and `vmin`/`vmax`/`levels`/`color_scale` are ignored),
                 keyed by a swatch legend rather than a colorbar. Spelled the same way, with the same
-                default, on every backend: ``scheme=None`` is a continuous ramp everywhere, so the same
+                default, on every backend: `scheme=None` is a continuous ramp everywhere, so the same
                 call classifies identically on all four tiers. Either kind of classification leaves a
-                missing value (``NaN``/``None``/``pd.NA``) outside every class, so those features are
+                missing value (`NaN`/`None`/`pd.NA`) outside every class, so those features are
                 drawn a neutral grey — not dropped, and not painted as the lowest class. A continuous
                 ramp has no classes and is left to matplotlib.
-            k: Number of classes a named ``scheme`` is cut into (ignored when ``scheme`` is ``None`` or
-                ``"categorical"``).
-            opacity: How opaque the fill is, in ``[0, 1]``. This is the spelling `CHANNELS` (in
+            k: Number of classes a named `scheme` is cut into (ignored when `scheme` is `None` or
+                `"categorical"`).
+            opacity: How opaque the fill is, in `[0, 1]`. This is the spelling `CHANNELS` (in
                 `digitalearth.base.spec.encoding`) and the Core contract use, so the same channel is
                 written the same way wherever it is offered (#332). Measured, `choropleth` names it on
                 all three 2-D tiers — static, web and interactive; the 3-D tier names it only on
                 `volume`, not on its polygon builder `extruded_polygons`.
-                matplotlib's own ``alpha`` is what it arrives as. ``None`` (default) sets no opacity at
-                all, which is not the same as ``1.0``: measured, `opacity=None` leaves
+                matplotlib's own `alpha` is what it arrives as. `None` (default) sets no opacity at
+                all, which is not the same as `1.0`: measured, `opacity=None` leaves
                 `artist.get_alpha()` at `None` — the colormap's own alpha channel still in force —
                 while `opacity=1.0` sets it to `1.0`.
-            cmap: The colormap the fill is drawn with, forwarded to ``PolygonGlyph`` exactly as a
-                ``cmap=`` in ``**opts`` always was. Named in the signature because the Core declares it
-                as a keyword of ``choropleth`` on every tier, and a keyword that works but is not
+            cmap: The colormap the fill is drawn with, forwarded to `PolygonGlyph` exactly as a
+                `cmap=` in `**opts` always was. Named in the signature because the Core declares it
+                as a keyword of `choropleth` on every tier, and a keyword that works but is not
                 written down is one a caller has to read the source to find (#324).
-            name: The caller's own name for the layer, used as its id and its label; ``None``
+            name: The caller's own name for the layer, used as its id and its label; `None`
                 (default) generates one from the kind, and a name already on the figure is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
+                `-2`, `-3`, … (#321).
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it
                 hidden, so a switcher reading the figure agrees with the axes (#327).
-            **opts: Styling kwargs forwarded to ``PolygonGlyph``. For a categorical scheme, ``cmap`` should
-                be a **qualitative** (``ListedColormap``) map — ``"tab10"`` (the default), ``"Set2"``,
-                ``"Paired"``, … A continuous ``LinearSegmentedColormap`` (``"coolwarm"``, ``"RdBu"``) is
-                sampled at evenly-spaced points so the categories stay distinct; a perceptual
-                ``ListedColormap`` (``"viridis"``, ``"plasma"``) is accepted but reads poorly (its first
-                *n* of 256 entries are near-identical shades). The colours are identical to the
-                web/interactive tiers either way.
+            **opts: Styling kwargs forwarded to `PolygonGlyph`. For a categorical scheme, `cmap` should
+                be a **qualitative** (`ListedColormap`) map — `"tab10"` (the default), `"Set2"`,
+                `"Paired"`, … A continuous map (`"coolwarm"`, `"plasma"`) is sampled at evenly-spaced
+                points so the categories stay distinct; `"viridis"` is taken for the default and gives
+                `"tab10"`. The colours are identical to the web/interactive tiers either way.
 
         Returns:
             This map (chainable). The drawn artist is reached with
-            :meth:`~digitalearth.static.core.scene.Scene.artist` — ``map.artist()`` for the layer just
-            drawn, or ``map.artist(layer_id)`` by name — and a layer the display CRS could not place
+            :meth:`~digitalearth.static.core.scene.Scene.artist` — `map.artist()` for the layer just
+            drawn, or `map.artist(layer_id)` by name — and a layer the display CRS could not place
             drew nothing, so it is absent from the figure and refused there. See
             :meth:`~digitalearth.static.builders.raster.RasterMixin.field` for why the return value is the
             map rather than the artist (ST-20).
 
         Raises:
-            KeyError: if ``column`` names no feature attribute — the refusal names ``choropleth()`` and
+            KeyError: if `column` names no feature attribute — the refusal names `choropleth()` and
                 lists the columns the features do have (via :func:`_require_column`).
 
         Examples:
-            - Colour buffered point features by their ``fid`` column and count the drawn polygons:
+            - Colour buffered point features by their `fid` column and count the drawn polygons:
                 ```python
                 >>> import matplotlib
                 >>> matplotlib.use("Agg")
