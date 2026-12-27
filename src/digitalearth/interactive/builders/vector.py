@@ -36,6 +36,7 @@ from digitalearth.interactive.builders.colour import (
     _classifiable,
     with_decimal_colours,
 )
+from digitalearth.interactive.builders.flowlines import arrow_heads, flow_lines
 from digitalearth.interactive.builders.sizes import (
     PIXELS,
     GroundRadius,
@@ -501,11 +502,24 @@ def draw_kde(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     return DrawnLayer(element=element, style=common)
 
 
+def _refuse_density(density: float) -> None:
+    """Refuse a density that is not a share of the whole.
+
+    Args:
+        density: What the caller asked for.
+
+    Raises:
+        ValueError: when it is not in ``(0, 1]``.
+    """
+    if not 0.0 < density <= 1.0:
+        raise ValueError(f"density must be in (0, 1], got {density!r}")
+
+
 def draw_uv_field(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Build the arrow, barb or streamline field a described u/v layer asks for.
 
-    The three share this drawer because they share their data: one decimated u/v grid, differing only in
-    the glyph GeoViews draws it with and in which backend renders it.
+    The three share this drawer because they share their data, one u/v grid. Arrows and barbs are drawn at some of
+    its cells, by a glyph of GeoViews'; streamlines are followed through all of them and drawn as paths.
 
     Args:
         interactive_map: The map being drawn.
@@ -516,8 +530,7 @@ def draw_uv_field(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
 
     Raises:
-        ValueError: when the recorded ``density`` is not in ``(0, 1]`` — the field is decimated by
-            ``round(1 / density)``, which nothing outside that range names.
+        ValueError: when the recorded ``density`` is not in ``(0, 1]``.
     """
     from digitalearth.interactive.render.renderer import DrawnLayer
 
@@ -525,17 +538,21 @@ def draw_uv_field(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     props = held_props(interactive_map, layer)
     via = props.get("via")
     u, v = data
-    arrays = interactive_map._uv_arrays(
-        u, v, band=props.get("band"), density=props.get("density")
-    )
+    band, density = props.get("band"), props.get("density")
     crs = gv.util.process_crs(interactive_map.crs)
     opts = dict(props.get("opts") or {})
-    if via == "barbs":
-        element = gv.WindBarbs.from_uv(arrays, crs=crs)
-    else:
-        # Streamlines carry the same data as an arrow field; the matplotlib backend is what draws them
-        # as streamlines rather than as arrows.
-        element = gv.VectorField.from_uv(arrays, crs=crs)
+    if via == "streamlines":
+        _refuse_density(density)
+        # The whole grid, whatever the spacing of the lines: a flow is followed from cell to cell.
+        lines = flow_lines(
+            *interactive_map._uv_arrays(u, v, band=band, density=1.0), density
+        )
+        element = gv.Path([*lines, *arrow_heads(lines)], kdims=["x", "y"], crs=crs)
+        element = interactive_map._styled(element, common=opts or None)
+        return DrawnLayer(element=element, style=opts)
+    arrays = interactive_map._uv_arrays(u, v, band=band, density=density)
+    kind = gv.WindBarbs if via == "barbs" else gv.VectorField
+    element = kind.from_uv(arrays, crs=crs)
     if via == "vectorfield":
         common: dict = dict(opts)
         if props.get("color_by") == "magnitude":
@@ -1810,8 +1827,7 @@ class VectorMixin(_MixinBase):
         Raises:
             ValueError: when ``density`` is not in ``(0, 1]``.
         """
-        if not 0.0 < density <= 1.0:
-            raise ValueError(f"density must be in (0, 1], got {density!r}")
+        _refuse_density(density)
         su = self._to_display_source(u, band=band)
         sv = self._to_display_source(v, band=band)
         step = max(1, round(1.0 / density))
@@ -1893,39 +1909,32 @@ class VectorMixin(_MixinBase):
         visible: bool = True,
         **opts: Any,
     ) -> Self:
-        """Add streamlines of a u/v field via the matplotlib backend (parity with ``Map.streamplot``).
+        """Add streamlines of a u/v field: the lines along which the flow runs, each with an arrow head.
 
-        Bokeh has no streamline integrator, so streamlines render through HoloViews' matplotlib
-        backend (a static layer in the saved PNG). The element is built so ``save("x.png")`` works;
-        it is logged as non-interactive rather than emitting an empty Bokeh layer.
+        They are worked out once, from the whole grid, and drawn as paths, so they are on the live map as well as in
+        a saved image. For the speed of the flow, put them over a :meth:`vectorfield` or a :meth:`field`.
 
         Args:
             u: Eastward-component ``Dataset`` / ``Source``; reprojected through pyramids.
             v: Northward-component ``Dataset`` / ``Source`` on the same grid.
             band: 1-based band read from each component.
-            density: Keep-fraction in ``(0, 1]`` subsampling the field before streamline
-                integration (same meaning as :meth:`vectorfield`'s ``density``).
+            density: How close together the lines are, in ``(0, 1]``. ``1.0`` fills the map; a lower one leaves
+                more space between them.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from the kind, and a name already on the map is suffixed
                 ``-2``, ``-3``, … (#321).
             visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
                 hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the
                 element while the figure went on calling it visible (#327).
-            **opts: Extra HoloViews style options applied to the element.
+            **opts: Extra HoloViews style options applied to the lines, such as `color` and `line_width`.
 
         Returns:
             The same map instance, so builder calls chain.
 
         Raises:
-            ValueError: when ``density`` is not in ``(0, 1]``.
+            ValueError: when ``density`` is not in ``(0, 1]``, or the grid is a single row or column of cells.
         """
-        from loguru import logger
-
         _require_holoviz()
-        logger.info(
-            "streamlines render through the matplotlib backend (Bokeh has no streamline glyph); "
-            "save to a .png, not interactive .html — a vector file is the static tier's (Map)"
-        )
         held: dict[str, Any] = {}
         described_opts = describe_opts(held, opts)
         return self.add_layer(
