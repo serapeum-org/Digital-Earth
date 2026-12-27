@@ -1322,7 +1322,9 @@ class TestSeveralMaps:
               }};
               const colors = [];
               for (const map of maps()) colors.push(await colored(map));
-              return {{ colors, copies: document.querySelectorAll('script[src*="/deck.gl@"]').length }};
+              // The script is fetched and put in the page, and its last line names its address.
+              const copies = [...document.scripts].filter((each) => each.text.slice(-200).includes("/deck.gl@"));
+              return {{ colors, copies: copies.length }};
             }}""",
             settle_ms=0,
         )
