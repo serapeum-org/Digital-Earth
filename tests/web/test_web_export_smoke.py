@@ -647,6 +647,22 @@ class TestTheNotebookWidget:
         assert probe["problem"] is None, probe
         assert probe["deck"] == ["gpu"], probe
 
+    @pytest.mark.parametrize("theirs", [None, "1.0.0"])
+    def test_a_deck_layer_shares_the_page_with_another_tool(
+        self, theirs, wells, tmp_path
+    ):
+        """A dashboard beside the map may have a deck.gl of its own, before the map or after it (#928)."""
+        before = f"<script>window.deck = {{ VERSION: '{theirs}' }}</script>"
+        page_errors, _, probe = _show_in_notebook(
+            WebMap(center=(0, 0), zoom=6).deck_scatter(wells, name="gpu"),
+            tmp_path,
+            f"async () => ({{ ...await ({self.PROBE})(), theirs: window.deck ? window.deck.VERSION : null }})",
+            before if theirs else "",
+        )
+        assert page_errors == [], page_errors
+        assert probe["deck"] == ["gpu"], probe
+        assert probe["theirs"] == theirs
+
     def test_an_amd_loader_on_the_page_does_not_take_the_libraries(
         self, wells, tmp_path
     ):

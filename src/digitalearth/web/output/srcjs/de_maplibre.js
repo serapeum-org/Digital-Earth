@@ -331,13 +331,16 @@
     return value;
   }
 
+  // deck.gl: our own copy where `de_libraries.js` loaded one, else the one a saved page has loaded.
+  const deckLibrary = () => global.DE?.deckNames?.deck || global.deck;
+
   // deck.gl layers are serialized in deck's `@@type` JSON. Each layer is built directly from its class in the
   // deck.gl standalone bundle (which ships the layers and `MapboxOverlay` but not the separate `@deck.gl/json`
   // converter), with every `@@=<path>` prop resolved to an accessor function (see `resolveDeckAccessors`). A
   // `MapboxOverlay` draws the layers over the map; the overlay is kept on the map so a later `setDeckLayers`
   // (and the animation clock) can swap them.
   function deckLayersFrom(specs) {
-    const deck = global.deck;
+    const deck = deckLibrary();
     // Where deck.gl's own reader is loaded, as the notebook widget does, it takes everything deck's JSON can say.
     if (deck.JSONConverter) {
       const configuration = new deck.JSONConfiguration({ classes: deck });
@@ -410,7 +413,7 @@
     // rebuilds the overlay from them (see `DE.startAnimation`).
     addDeckOverlay(map, specs, tooltip) {
       map._deckSpecs = specs || [];
-      map._deOverlay = new global.deck.MapboxOverlay({
+      map._deOverlay = new (deckLibrary().MapboxOverlay)({
         interleaved: true,
         layers: deckLayersFrom(map._deckSpecs),
         getTooltip: deckTooltip(tooltip),

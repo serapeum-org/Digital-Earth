@@ -147,6 +147,48 @@ class TestTheModule:
         Promise.all([loadLibraries(["cog"]), loadLibraries(["cog"])]).then(() => console.log(JSON.stringify(said)));"""
         assert _node(script) == ["cog.js", ["cog", "reads it"]]
 
+    @pytest.mark.parametrize("theirs", [None, "theirs"])
+    def test_deck_gl_leaves_the_names_of_a_page_alone(self, theirs):
+        """Each script sees what the one before it left, and the page sees nothing of it (#928)."""
+        script = f"""globalThis.DE = {{}};
+        const said = [], theirs = {json.dumps(theirs)};
+        if (theirs) globalThis.deck = globalThis.loaders = theirs;
+        const LIBRARIES = {{ deck: {{ script: "deck.js" }}, deckJson: {{ script: "json.js" }} }};
+        globalThis.fetch = async (address) => ({{ ok: true, text: async () => address }});
+        globalThis.document = {{
+          createElement: () => ({{}}),
+          head: {{ appendChild: (script) => {{
+            said.push([script.textContent.split("\\n")[0], globalThis.deck ?? null, globalThis.loaders ?? null]);
+            globalThis.deck = (globalThis.deck || "") + "ours";
+          }} }},
+        }};
+        {htmldoc._asset("de_libraries.js")}
+        loadLibraries(["deck", "deckJson"]).then(() => console.log(JSON.stringify(
+          {{ said, kept: DE.deckNames.deck, page: globalThis.deck ?? null, named: "deck" in globalThis }})));"""
+        assert _node(script) == {
+            "said": [["deck.js", None, None], ["json.js", "ours", None]],
+            "kept": "oursours",
+            "page": theirs,
+            "named": theirs is not None,
+        }
+
+    @pytest.mark.parametrize(
+        "answer", ["Promise.reject(new Error())", "({ ok: false })"]
+    )
+    def test_deck_gl_is_loaded_where_it_cannot_be_fetched(self, answer):
+        """A page may allow a script from an address and not reading it."""
+        script = f"""globalThis.DE = {{}};
+        const said = [];
+        const LIBRARIES = {{ deck: {{ script: "deck.js" }} }};
+        globalThis.fetch = async () => {answer};
+        globalThis.document = {{
+          createElement: () => ({{}}),
+          head: {{ appendChild: (script) => {{ said.push(script.src); script.onload(); }} }},
+        }};
+        {htmldoc._asset("de_libraries.js")}
+        loadLibraries(["deck"]).then(() => console.log(JSON.stringify([said, DE.deckNames ?? null])));"""
+        assert _node(script) == [["deck.js"], None]
+
     def test_a_page_keeps_the_engine_it_has(self):
         """Two copies of it would not recognise each other's objects. Its style is still asked for."""
         script = f"""globalThis.DE = {{}};
