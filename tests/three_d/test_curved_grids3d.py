@@ -176,5 +176,6 @@ class TestGlobeCurvilinear:
         """It names the verb that draws it."""
         place = GeoReference(geo=(0.0, 1.0, 0.0, 5.0, 0.0, -1.0), epsg=4326)
         store = NetCDF.from_array(ROW, geo_ref=place, variable_name="t")
+        regular = store.get_variable("t")
         with pytest.raises(ValueError, match=r"globe\(\)"):
-            scene.globe_curvilinear(store.get_variable("t"))
+            scene.globe_curvilinear(regular)
