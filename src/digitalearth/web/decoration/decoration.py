@@ -2725,7 +2725,8 @@ class DecorationMixin(_MixinBase):
 
         Note this adds a **drawing** control, not a live on-map readout: it does not display the distance/area
         number on the map (that GIS computation is left to pyramids, below). It enables MapLibre's draw control
-        scoped to line and/or polygon geometries, so the user draws the shape to measure. Once the map is shown,
+        scoped to line and/or polygon geometries, so the user draws the shape to measure. The viewer presses the
+        tool, clicks each corner, and clicks twice on the last one; dragging still moves the map. Once the map is shown,
         :meth:`drawn_features` returns what was drawn as a pyramids ``FeatureCollection`` (the widget's own
         ``draw_features_created``/``…_updated`` events stay available for a caller who wants to observe them).
         Computing the numeric distance/area from that geometry is a **GIS** operation — do it in pyramids

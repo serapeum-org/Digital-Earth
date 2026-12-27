@@ -668,6 +668,53 @@ class TestTheNotebookWidget:
         assert "after" in probe["layers"], probe
 
 
+class TestTheDrawingTool:
+    """The cursor says what a click does, though the tool's stylesheet is for another library's names (#927)."""
+
+    #: The cursor before the tool, with it, over the finished area, and over it once it is selected.
+    CURSORS = """async () => {
+        const pause = (time) => new Promise((resolve) => setTimeout(resolve, time));
+        const tool = () => document.querySelector(".mapbox-gl-draw_polygon");
+        for (let tries = 0; tries < 150 && !tool(); tries++) await pause(100);
+        const map = [...(DE.live || []), ...Object.values(DE.maps || {})].at(-1);
+        for (let tries = 0; tries < 100 && !map.loaded(); tries++) await pause(100);
+        const inside = map.getCanvasContainer(), box = map.getCanvas().getBoundingClientRect();
+        const mouse = (type, x, y) => map.getCanvas().dispatchEvent(new MouseEvent(type, {
+            bubbles: true, clientX: box.left + x, clientY: box.top + y }));
+        const click = async (x, y) => {
+            for (const type of ["mousemove", "mousedown", "mouseup", "click"]) mouse(type, x, y);
+            await pause(100);
+        };
+        const cursor = async (x, y) => {
+            mouse("mousemove", x, y);
+            await pause(300);
+            return getComputedStyle(inside).cursor;
+        };
+        const seen = [await cursor(300, 200)];
+        tool().click();
+        seen.push(await cursor(300, 200));
+        for (const [x, y] of [[200, 100], [400, 100], [300, 300], [300, 300]]) await click(x, y);
+        await pause(600);
+        await click(500, 350);
+        seen.push(await cursor(300, 160));
+        await click(300, 160);
+        seen.push(await cursor(302, 162));
+        return seen;
+    }"""
+
+    @pytest.mark.parametrize("place", ["notebook", "saved page"])
+    def test_the_cursor_follows_the_tool(self, place, tmp_path):
+        """A hand while the tool is on reads as a tool that is off."""
+        m = WebMap(center=(0, 0), zoom=5, style=EMPTY).measure(distance=False)
+        if place == "notebook":
+            errors, _, seen = _show_in_notebook(m, tmp_path, self.CURSORS)
+        else:
+            page = m.save(tmp_path / "m.html")
+            errors, _, seen = _render_and_probe(page.as_uri(), self.CURSORS, 0)
+        assert errors == [], errors
+        assert seen == ["grab", "crosshair", "pointer", "move"]
+
+
 class TestACellNotYetOnThePage:
     """JupyterLab fills a cell before it puts it on the page, so a map must wait for its size (#926)."""
 

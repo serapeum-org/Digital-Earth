@@ -17,7 +17,8 @@ from typing import Any
 __all__ = ["OWN_CALLS", "PageWriter"]
 
 #: The calls only the tier's own runtime answers, each a handler in one of its `RUNTIME_SCRIPTS`. py-maplibregl's page
-#: stops at a call it does not know, so a map that records one of these is drawn by ours.
+#: stops at a call it does not know, so a map that records one of these is drawn by ours. It does know the drawing tool,
+#: `addMapboxDraw`, but leaves the mouse a hand while the viewer draws.
 OWN_CALLS = frozenset(
     {
         "addAttributeTable",
@@ -26,6 +27,7 @@ OWN_CALLS = frozenset(
         "addFilterControl",
         "addLayerPanel",
         "addLinkedChart",
+        "addMapboxDraw",
         "addSplats",
         "blendLayers",
         "followData",

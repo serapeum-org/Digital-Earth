@@ -123,7 +123,8 @@ the control.
 `selectable("wells")` lets the viewer select features: a click selects, Shift or Ctrl adds and takes away, and
 dragging with Shift held selects what the box touches. In a notebook `selected_features()` returns the rows of your
 own data, and `on_select(callback)` calls you with their row numbers. `features_within("wells")` returns those the
-shapes drawn with `measure()` touch, for any layer drawn from a table.
+shapes drawn with `measure()` touch, for any layer drawn from a table. To draw an area, press the tool, click each
+corner, and click twice on the last one. Dragging still moves the map.
 
 `filter_control()` and `selectable()` need the features in the page. A layer that deck.gl draws, clusters, an image and
 vector tiles are refused; pass `big=False` to keep a large layer out of deck.gl. `selectable()` also refuses labels,
