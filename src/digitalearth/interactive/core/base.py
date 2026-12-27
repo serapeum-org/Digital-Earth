@@ -894,9 +894,22 @@ class InteractiveMapBase:
         missing = np.isnan(channels).any(axis=0)
         cover = channels[3] if len(channels) == 4 else np.ones(missing.shape)
         solid = [np.where(missing, 0.0, channel) for channel in (*channels[:3], cover)]
+        names = ["R", "G", "B", "A"]
+        around = image.range(0), image.range(1)
+        corners = (around[0][0], around[1][0], around[0][1], around[1][1])
+        crs = gv.util.process_crs(self.crs)
+        if not np.isfinite(
+            gv.util.project_extents(corners, crs, self._projection)
+        ).all():
+            logger.warning(
+                "an image lies outside what the projection shows, and is left out"
+            )
+            x, y = self._projection.x_limits, self._projection.y_limits
+            blank = [np.zeros((2, 2))] * 4
+            return gv.RGB((x, y, *blank), vdims=names, crs=self._projection)
         edges = [image.dimension_values(axis, expanded=False) for axis in (0, 1)]
         warped = project_image(
-            self._placed("RGB", (*edges, *solid), vdims=["R", "G", "B", "A"]),
+            self._placed("RGB", (*edges, *solid), vdims=names),
             projection=self._projection,
         )
         filled = [
@@ -907,7 +920,7 @@ class InteractiveMapBase:
         return gv.RGB(
             (*edges, *filled),
             kdims=["x", "y"],
-            vdims=["R", "G", "B", "A"],
+            vdims=names,
             crs=self._projection,
         )
 
@@ -2636,8 +2649,8 @@ class InteractiveMapBase:
         Returns:
             `obj` unchanged when the panel has no furniture and no layer needs a key of sizes, or when a
             :meth:`projection` hands the map to matplotlib, which cannot draw a Bokeh control; the log then names
-            what is left out. One element on its own is put in an overlay first: the furniture is drawn by a hook, and setting it on the element would
-            replace the caller's own.
+            what is left out. One element on its own is put in an overlay first: the furniture is drawn by a hook,
+            and setting it on the element would replace the caller's own.
         """
         sized = self._has_size_key()
         if not self._furniture and not also and not sized:
@@ -2713,7 +2726,8 @@ class InteractiveMapBase:
             own = hv.Store.lookup_options("bokeh", obj, "plot").kwargs.get("hooks")
             kept = [hook for hook in own or [] if hook not in self._axis_hooks]
             options["hooks"] = [*kept, *self._axis_hooks]
-        return obj.opts(**options, backend="bokeh")
+        # A copy: a layer alone on the map may be the caller's own element, and on another map too.
+        return obj.opts(clone=True, backend="bokeh", **options)
 
     @property
     def _axis_hooks(self) -> list[Any]:

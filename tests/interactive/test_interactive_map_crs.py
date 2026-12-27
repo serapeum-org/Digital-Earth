@@ -105,6 +105,13 @@ class TestALayerLiesOnTheRasterBelowIt:
         figure = hv.render(m.render())
         assert -10.1 < figure.x_range.start < figure.x_range.end < -8.9
 
+    def test_the_callers_element_is_left_as_it_was(self):
+        """It may be on another map as well, in another CRS."""
+        own = gv.Points([(10.0, 50.0)], crs=gv.util.process_crs(4326))
+        web = InteractiveMap().add_layer(own)
+        hv.render(InteractiveMap(crs=4326).add_layer(own).render())
+        assert hv.render(web.render()).x_range.start > 500_000
+
     def test_the_dashboard_draws_the_same_map(self, raster, sites):
         """A dashboard composes the layers itself, with what its widgets ask for."""
         m = InteractiveMap(crs=4326).field(raster).points(sites)
@@ -267,6 +274,12 @@ class TestADrawnShapeIsInTheCrsOfTheMap:
         got = _sent_back(m, m._draw_stream, sent)
         for name, values in sent.items():
             assert np.ravel(got[name]) == pytest.approx(np.ravel(values))
+
+    def test_a_tool_alone_on_the_map_still_answers(self):
+        """The layer it draws on is the only one, and the map must not put a copy in its place."""
+        m = InteractiveMap(crs=4326).draw("point")
+        got = _sent_back(m, m._draw_stream, {"Longitude": [-9.5], "Latitude": [38.5]})
+        assert np.ravel(got["Longitude"]) == pytest.approx([-9.5])
 
     def test_a_box_is_given_by_its_corners_in_degrees(self, raster):
         """The box tool sends its sides under names of its own."""

@@ -408,7 +408,7 @@ def draw_datashade(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     shaded = interactive_map._warped(_apply_spread(shaded, props))
     common = {**dict(props.get("common") or {}), **dict(props.get("opts") or {})}
     styled = interactive_map._styled(shaded, common=common or None, element_name="RGB")
-    if props.get("inspect"):
+    if props.get("inspect") and interactive_map._projection is None:
         # Overlay HoloViews' inspect_points so hover reads the aggregate under the cursor, not the bare
         # RGB pixel (D9). Built off the un-styled shade, which carries the datashade pipeline it samples;
         # it follows the layer's own dynamic/static mode.
@@ -524,8 +524,10 @@ class BigDataMixin(_MixinBase):
             kind = type(layer).__name__
             if self._projection is None or hasattr(layer, "crs"):
                 return layer
+            if not hasattr(gv, kind):
+                return layer
             # It is in the map's CRS without saying so, which under a projection it has to.
-            return self._placed(kind, layer) if hasattr(gv, kind) else layer
+            return self._placed(kind, layer, kdims=layer.kdims, vdims=layer.vdims)
         gdf = self._display_gdf(layer, method=method)
         if not columnar:
             return self._vector_element("Points", gdf, vdims=vdims)

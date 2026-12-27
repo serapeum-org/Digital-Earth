@@ -55,7 +55,17 @@ LAYERS = {
     "ground circles": lambda m, raster, sites: m.points(sites, size=GroundRadius(1e5)),
     "datashade": lambda m, raster, sites: m.datashade(sites, dynamic=False),
     "live datashade": lambda m, raster, sites: m.datashade(sites),
+    "inspected datashade": lambda m, raster, sites: m.datashade(sites, inspect=True),
+    "own column names": lambda m, raster, sites: m.rasterize(
+        _named_points(sites, m.crs), dynamic=False
+    ),
 }
+
+
+def _named_points(sites, epsg):
+    """The points as a plain element whose axes have names of the caller's own."""
+    x, y = sites.to_crs(epsg).geometry.x, sites.to_crs(epsg).geometry.y
+    return hv.Points({"lon": x, "lat": y}, ["lon", "lat"])
 
 
 def _covered(m) -> tuple:
@@ -119,6 +129,23 @@ class TestALayerLiesWhereTheProjectionPutsIt:
         drawn = m._reconcile_view(m.layers, {})
         axes = hv.render(drawn, backend="matplotlib").axes[0]
         assert axes.get_xlim() == pytest.approx(PLACE[:2], abs=700_000)
+
+
+class TestAnImageOutOfSight:
+    """A globe shows one side of the world, and a CRS made for a country little more than that country."""
+
+    @pytest.mark.parametrize("name", ["Orthographic", 3035])
+    @pytest.mark.parametrize("kind", ["rgb", "class_raster"])
+    def test_an_image_on_the_far_side_draws_nothing(self, kind, name):
+        """There is no region to lay it out for, which is no error."""
+        place = GeoReference(geo=(160, 1, 0, -20, 0, -1), epsg=4326)
+        far = Dataset.from_array(
+            np.ones((3, 10, 10), "float32"), geo_ref=place, no_data_value=-1
+        )
+        m = InteractiveMap(crs=4326)
+        getattr(m, kind)(far, bands=[1, 2, 3])
+        axes = hv.render(m.projection(name).render(), backend="matplotlib").axes[0]
+        assert np.asarray(axes.images[0].get_array())[..., 3].max() == 0
 
 
 class TestColourImagesUnderAProjection:
