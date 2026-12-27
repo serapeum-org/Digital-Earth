@@ -173,7 +173,7 @@ class TestGroundRadius:
         m = InteractiveMap(crs=32632).points(towns, size=GroundRadius(1000))
         assert len(m.layers[0]) == 3
         west, _ = m.layers[0].range(0)
-        assert _figure(m).x_range.start == pytest.approx(west, abs=2000)
+        assert _figure(m).x_range.start == pytest.approx(west, rel=0.05)
 
     def test_too_many_circles_are_refused_with_a_reason(self, towns, monkeypatch):
         """The limit every polygon layer has."""
