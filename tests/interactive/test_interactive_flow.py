@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from digitalearth.interactive import InteractiveMap
+from digitalearth.interactive.builders.flowlines import flow_lines
 
 hv = pytest.importorskip("holoviews")
 gv = pytest.importorskip("geoviews")
@@ -127,6 +128,15 @@ class TestStreamlines:
         assert len(heads) == len(_lines(m))
         for barb, tip, other in heads:
             assert tip[0] < barb[0] == pytest.approx(other[0])
+
+    @pytest.mark.parametrize("x_sign", [1, -1])
+    @pytest.mark.parametrize("y_sign", [1, -1])
+    def test_the_direction_the_grid_is_written_in_does_not_matter(self, x_sign, y_sign):
+        """A raster may start in any of its corners, and the flow still runs the same way."""
+        x, y = np.arange(8.0)[::x_sign], np.arange(8.0)[::y_sign]
+        shear = np.broadcast_to(1 + y[:, None], (8, 8))
+        lines = flow_lines(x, y, shear, np.zeros((8, 8)), density=0.3)
+        assert lines and all(line[-1, 0] > line[0, 0] for line in lines)
 
     def test_missing_cells_stop_a_line(self):
         """Nothing is drawn across a hole in the data."""

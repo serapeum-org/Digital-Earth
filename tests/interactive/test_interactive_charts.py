@@ -171,6 +171,11 @@ class TestInteractiveCharts:
         cut = hv.Store.lookup_options("bokeh", element, "plot").kwargs["cut"]
         assert cut == pytest.approx(expected, rel=0.1)
 
+    def test_points_without_any_spread_have_the_usual_reach(self):
+        """There is no width to correct by, and missing values are not points."""
+        assert icharts.density_reach([4.0, 4.0], [4.0, 4.0]) == 3.0
+        assert icharts.density_reach([np.nan], [1.0]) == 3.0
+
     def test_bivariate_keeps_the_callers_reach(self):
         """`cut=` from the caller is passed on as it is."""
         import holoviews as hv

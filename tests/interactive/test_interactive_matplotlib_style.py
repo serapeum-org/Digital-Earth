@@ -9,6 +9,7 @@ from pyramids.dataset import Dataset, GeoReference
 from shapely.geometry import LineString
 
 from digitalearth.interactive import InteractiveMap, SizeBy
+from digitalearth.interactive.render.matplotlib_style import CarriedStyle
 
 hv = pytest.importorskip("holoviews")
 gv = pytest.importorskip("geoviews")
@@ -156,6 +157,55 @@ class TestALayerKeepsItsStyleUnderAProjection:
         assert mesh.get_cmap()(0.0)[:3] == pytest.approx([0.02, 0.19, 0.38], abs=0.01)
 
 
+class TestCarriedStyle:
+    """Each option in the words and the measures of the other engine."""
+
+    @pytest.mark.parametrize(
+        ("element", "asked", "expected"),
+        [
+            (gv.Points([(0, 0)]), {"marker": "diamond"}, {"marker": "D"}),
+            (gv.Points([(0, 0)]), {"marker": "s"}, {"marker": "s"}),
+            (gv.Points([(0, 0)]), {"fill_alpha": 0.4}, {"alpha": 0.4}),
+            (gv.Path([[(0, 0), (1, 1)]]), {"line_color": "red"}, {"color": "red"}),
+            (
+                gv.Path([[(0, 0), (1, 1)]]),
+                {"line_dash": [6, 4]},
+                {"linestyle": (0, (6, 4))},
+            ),
+            (
+                gv.Path([[(0, 0), (1, 1)]]),
+                {"line_dash": "dotdash"},
+                {"linestyle": "dashdot"},
+            ),
+            (
+                gv.Labels([(0, 0, "a")], vdims="t"),
+                {"text_font_size": "9pt", "text_baseline": "middle"},
+                {"size": 9.0, "verticalalignment": "center"},
+            ),
+            (
+                gv.Labels([(0, 0, "a")], vdims="t"),
+                {"text_font_size": "large", "text_align": "left"},
+                {"size": "large", "horizontalalignment": "left"},
+            ),
+            (
+                gv.Points([(0, 0)]),
+                {"show_legend": True, "legend_opts": {"title": "Kind", "margin": 3}},
+                {"show_legend": True, "legend_opts": {"title": "Kind"}},
+            ),
+        ],
+    )
+    def test_an_option_is_translated(self, element, asked, expected):
+        """What the live map is asked for, and what matplotlib is asked for instead."""
+        styled = element.clone().opts(**asked, backend="bokeh")
+        carried = CarriedStyle.of(styled)
+        assert dict(carried.options) == expected and carried.lost == ()
+
+    def test_an_element_matplotlib_does_not_know_loses_its_style(self):
+        """A piece of HTML has no picture in the other engine."""
+        note = hv.Div("<b>note</b>").opts(fontsize=9, width=300, backend="bokeh")
+        assert CarriedStyle.of(note) == CarriedStyle({}, ("fontsize",))
+
+
 class TestWhatCannotBeCarriedOverIsNamed:
     """An option without a counterpart is not dropped in silence."""
 
@@ -167,6 +217,14 @@ class TestWhatCannotBeCarriedOverIsNamed:
         _drawn(m)
         (said,) = warnings_logged
         assert "['line_join']" in said
+
+    def test_a_layer_that_draws_itself_anew_is_named_too(
+        self, squares, warnings_logged
+    ):
+        """Its options are only read when a frame of it is drawn."""
+        m = InteractiveMap().polygons(squares, line_join="bevel", resample=True)
+        _drawn(m)
+        assert any("line_join" in said for said in warnings_logged)
 
     def test_a_hatched_layer_is_named_too(self, squares, warnings_logged):
         """The hatching is drawn by a hook of the live map, so it is not among the options."""

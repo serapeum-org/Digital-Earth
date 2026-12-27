@@ -93,10 +93,7 @@ def arrow_heads(lines: list[np.ndarray]) -> list[np.ndarray]:
     heads = []
     for line in lines:
         steps = np.diff(line, axis=0)
-        lengths = np.hypot(*steps.T)
-        if not lengths.any():
-            continue
-        travelled = lengths.cumsum()
+        travelled = np.hypot(*steps.T).cumsum()
         half = int(np.searchsorted(travelled, travelled[-1] / 2))
         towards = np.arctan2(steps[half, 1], steps[half, 0])
         tip = line[half + 1]

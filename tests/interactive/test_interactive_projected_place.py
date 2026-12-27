@@ -54,6 +54,7 @@ LAYERS = {
     "kde": lambda m, raster, sites: m.kde(sites, cut=0),
     "ground circles": lambda m, raster, sites: m.points(sites, size=GroundRadius(1e5)),
     "datashade": lambda m, raster, sites: m.datashade(sites, dynamic=False),
+    "live datashade": lambda m, raster, sites: m.datashade(sites),
 }
 
 
@@ -91,6 +92,14 @@ class TestALayerLiesWhereTheProjectionPutsIt:
         m = InteractiveMap(crs=4326).projection("PlateCarree")
         m.rgb(raster, bands=[1, 2, 3]).projection("Robinson")
         assert _covered(m) == pytest.approx(PLACE, abs=700_000)
+
+    def test_asking_for_the_same_projection_again_draws_nothing_anew(self, raster):
+        """A raster is read and warped for each drawing, which may take long."""
+        m = InteractiveMap(crs=4326).field(raster)
+        live = m.layers[0]
+        assert m.projection(None).layers[0] is live
+        projected = m.projection("Robinson").layers[0]
+        assert m.projection("Robinson").layers[0] is projected
 
     def test_a_hidden_raster_stays_hidden(self, raster):
         """Drawing a layer again keeps what the map says about it."""
