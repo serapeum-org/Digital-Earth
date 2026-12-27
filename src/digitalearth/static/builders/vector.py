@@ -1601,14 +1601,14 @@ def draw_tri(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
 
 
 def _ring_orientation(ring: np.ndarray) -> float:
-    """Return the sign of a closed ring's signed area: ``+1`` counter-clockwise, ``-1`` clockwise."""
+    """Return the sign of a closed ring's signed area: `+1` counter-clockwise, `-1` clockwise."""
     x, y = ring[:, 0], ring[:, 1]
     area = float(np.sum(x[:-1] * y[1:] - x[1:] * y[:-1]))
     return 1.0 if area >= 0.0 else -1.0
 
 
 def _ring_codes(n: int) -> np.ndarray:
-    """matplotlib path codes that close an ``n``-vertex ring: ``MOVETO``, ``LINETO`` …, ``CLOSEPOLY``."""
+    """matplotlib path codes that close an `n`-vertex ring: `MOVETO`, `LINETO` …, `CLOSEPOLY`."""
     codes = np.full(n, MplPath.LINETO, dtype=np.uint8)
     codes[0] = MplPath.MOVETO
     codes[-1] = MplPath.CLOSEPOLY
@@ -1618,7 +1618,7 @@ def _ring_codes(n: int) -> np.ndarray:
 def _compound_polygon_path(
     exterior: np.ndarray, interiors: list[np.ndarray]
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Build one ``(vertices, codes)`` matplotlib path for a polygon that encloses holes.
+    """Build one `(vertices, codes)` matplotlib path for a polygon that encloses holes.
 
     The exterior ring is followed by each interior ring in a single compound path. matplotlib fills with
     the non-zero winding rule, so an interior that winds the same way as the exterior is reversed first —
@@ -1626,12 +1626,12 @@ def _compound_polygon_path(
     non-finite vertex (the far side of a globe) is dropped so it cannot poison the whole path.
 
     Args:
-        exterior: The polygon's closed exterior ring as an ``(n, 2)`` array.
-        interiors: The polygon's interior rings (holes), each a closed ``(m, 2)`` array.
+        exterior: The polygon's closed exterior ring as an `(n, 2)` array.
+        interiors: The polygon's interior rings (holes), each a closed `(m, 2)` array.
 
     Returns:
-        ``(vertices, codes)``: the stacked ring coordinates and the matching matplotlib path codes, ready
-        for :meth:`matplotlib.collections.PolyCollection.set_verts_and_codes`.
+        `(vertices, codes)`: the stacked ring coordinates and the matching matplotlib path codes, ready
+        for `matplotlib.collections.PolyCollection.set_verts_and_codes`.
     """
     rings = [exterior]
     ext_sign = _ring_orientation(exterior)
@@ -1651,16 +1651,16 @@ def _apply_polygon_holes(
     polygons: list[np.ndarray],
     holes: list[list[np.ndarray]],
 ) -> None:
-    """Re-path a drawn ``PolyCollection`` so each polygon's interior rings open as holes (#915).
+    """Re-path a drawn `PolyCollection` so each polygon's interior rings open as holes (#915).
 
     Does nothing when no polygon has a hole, leaving the glyph's own paths untouched; otherwise it replaces
     every path with one compound exterior-plus-interiors path per polygon, keeping the path order (and so
     the per-polygon face colours) exactly as the glyph drew them.
 
     Args:
-        artist: The ``PolyCollection`` the polygon glyph produced, one path per polygon in ``polygons``.
-        polygons: The exterior rings, positionally aligned with ``artist``'s paths.
-        holes: The interior rings per polygon, aligned one-to-one with ``polygons``.
+        artist: The `PolyCollection` the polygon glyph produced, one path per polygon in `polygons`.
+        polygons: The exterior rings, positionally aligned with `artist`'s paths.
+        holes: The interior rings per polygon, aligned one-to-one with `polygons`.
     """
     if not any(interiors for interiors in holes):
         return
@@ -2426,9 +2426,9 @@ class VectorMixin(_MixinBase):
         Args:
             polygons: Polygon rings as ``(N, 2)`` vertex arrays.
             values: Optional per-polygon scalar values; when ``None`` only the outlines are drawn.
-            holes: Optional per-polygon interior rings, aligned with ``polygons``. When any polygon carries
+            holes: Optional per-polygon interior rings, aligned with `polygons`. When any polygon carries
                 a hole the drawn collection is re-pathed so the holes open instead of being painted over
-                (#915); ``None`` leaves the glyph's own paths untouched.
+                (#915); `None` leaves the glyph's own paths untouched.
             **opts: Styling kwargs forwarded to ``PolygonGlyph``.
 
         Returns:
@@ -3602,14 +3602,14 @@ class VectorMixin(_MixinBase):
         choropleth or outline can leave an enclave or a lake open instead of painting over it (#915).
 
         Args:
-            geometry: An iterable of shapely ``Polygon``/``MultiPolygon`` geometries — a geopandas
+            geometry: An iterable of shapely `Polygon`/`MultiPolygon` geometries — a geopandas
                 geometry series, already in the display CRS.
 
         Returns:
-            ``(polygons, repeats, holes)``: one ``(n, 2)`` array of exterior-ring coordinates per drawn
-            polygon; one count per input feature saying how many of those polygons it contributed (``1``
-            for a ``Polygon``, the number of parts for a ``MultiPolygon``); and, aligned one-to-one with
-            ``polygons``, the list of ``(m, 2)`` interior-ring arrays each drawn polygon encloses (an empty
+            `(polygons, repeats, holes)`: one `(n, 2)` array of exterior-ring coordinates per drawn
+            polygon; one count per input feature saying how many of those polygons it contributed (`1`
+            for a `Polygon`, the number of parts for a `MultiPolygon`); and, aligned one-to-one with
+            `polygons`, the list of `(m, 2)` interior-ring arrays each drawn polygon encloses (an empty
             list when it has none).
         """
         polygons: list[np.ndarray] = []
@@ -3632,26 +3632,26 @@ class VectorMixin(_MixinBase):
         """Drop polygons with any non-finite vertex (and the matching values and holes).
 
         On a projected/globe map the far hemisphere reprojects to non-finite coordinates; matplotlib's
-        ``PolyCollection`` would otherwise receive ``inf``/``nan`` vertices and fail or draw garbage. Keeps
-        only fully-finite rings, preserving order and the positional alignment between rings, ``values`` and
-        ``holes``.
+        `PolyCollection` would otherwise receive `inf`/`nan` vertices and fail or draw garbage. Keeps
+        only fully-finite rings, preserving order and the positional alignment between rings, `values` and
+        `holes`.
 
         Args:
-            polygons: Polygon rings as ``(N, 2)`` vertex arrays; any ring with an ``inf``/``nan`` vertex is
+            polygons: Polygon rings as `(N, 2)` vertex arrays; any ring with an `inf`/`nan` vertex is
                 dropped.
-            values: Optional per-polygon scalar values, positionally aligned with ``polygons``. When given,
+            values: Optional per-polygon scalar values, positionally aligned with `polygons`. When given,
                 the same rings are dropped from it so the two stay aligned.
-            holes: Optional per-polygon interior rings, aligned with ``polygons``. When given, the same
+            holes: Optional per-polygon interior rings, aligned with `polygons`. When given, the same
                 rings are dropped from it and it comes back as a third element; omit it and the return stays
-                the two-element ``(polygons, values)`` every other caller expects.
+                the two-element `(polygons, values)` every other caller expects.
 
         Returns:
-            ``(kept_polygons, kept_values)`` — the surviving rings, and either the filtered ``values`` array
-            or ``None`` when ``values`` was ``None``. When ``holes`` is given, a third element — the holes
+            `(kept_polygons, kept_values)` — the surviving rings, and either the filtered `values` array
+            or `None` when `values` was `None`. When `holes` is given, a third element — the holes
             filtered by the same mask — is appended.
 
         Examples:
-            - A ring with an ``inf`` vertex is dropped along with its value:
+            - A ring with an `inf` vertex is dropped along with its value:
                 ```python
                 >>> import numpy as np
                 >>> from digitalearth.static import Map
@@ -3664,7 +3664,7 @@ class VectorMixin(_MixinBase):
                 [10.0, 30.0]
 
                 ```
-            - Without values, only the finite rings come back and the second slot is ``None``:
+            - Without values, only the finite rings come back and the second slot is `None`:
                 ```python
                 >>> import numpy as np
                 >>> from digitalearth.static import Map
