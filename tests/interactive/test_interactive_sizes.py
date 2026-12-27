@@ -8,7 +8,7 @@ import pytest
 hv = pytest.importorskip("holoviews")
 gpd = pytest.importorskip("geopandas")
 
-from bokeh.models import HoverTool, SizeBar  # noqa: E402
+from bokeh.models import HoverTool, Legend  # noqa: E402
 from pyramids.feature import FeatureCollection  # noqa: E402
 
 from digitalearth.base.spec import Encoding  # noqa: E402
@@ -22,6 +22,21 @@ from digitalearth.interactive.builders.sizes import (  # noqa: E402
     ground_circles,
     sized_frame,
 )
+
+
+def _keys(figure) -> list:
+    """The keys of marker sizes in a figure."""
+    return [
+        legend
+        for legend in figure.select({"type": Legend})
+        if str(legend.name).startswith("size-key")
+    ]
+
+
+def _width(item) -> float:
+    """How wide the marker of one entry is drawn."""
+    (marker,) = item.renderers[0].glyph.defs.values()
+    return marker.args["radius"] * 2
 
 
 @pytest.fixture
@@ -74,15 +89,86 @@ class TestSizeBy:
     def test_the_key_can_be_left_out(self, towns, legend, keys):
         """It is drawn once, titled with the column."""
         m = InteractiveMap().points(towns, size=SizeBy("pop", legend=legend))
-        found = list(_figure(m).select({"type": SizeBar}))
-        assert [bar.title for bar in found] == ["pop"] * keys
+        assert [key.title for key in _keys(_figure(m))] == ["pop"] * keys
+
+    def test_the_key_says_which_size_means_which_value(self, towns):
+        """From the largest marker down to the smallest, in a list beside the map."""
+        m = InteractiveMap().points(towns, size=SizeBy("pop", pixels=(6, 30)))
+        figure = _figure(m)
+        (key,) = _keys(figure)
+        assert key in figure.right
+        assert [item.label.value for item in key.items] == [
+            "100",
+            "75.2",
+            "50.5",
+            "25.8",
+            "1",
+        ]
+        assert [_width(item) for item in key.items] == [30, 24, 18, 12, 6]
+        assert key.glyph_width >= 30 and key.glyph_height >= 30
+
+    def test_the_numbers_are_text_of_the_page(self, towns):
+        """Bokeh's own bar of sizes loses its numbers as soon as the map has a basemap, so it is not used."""
+        m = InteractiveMap().basemap().points(towns, size="pop")
+        page = m.to_html()
+        assert "SizeBar" not in page and '"value":"100"' in page
+
+    def test_a_large_number_is_written_out(self, towns):
+        """Three digits are enough to tell the sizes apart, and none is written as a power of ten."""
+        towns["pop"] = towns["pop"] * 12_345
+        (key,) = _keys(_figure(InteractiveMap().points(towns, size="pop")))
+        assert key.items[0].label.value == "1230000"
+
+    def test_two_layers_that_say_the_same_share_one_key(self, towns):
+        """The column, its range and the pixels are the same."""
+        m = InteractiveMap().points(towns, size="pop").points(towns, size="pop")
+        assert len(_keys(_figure(m))) == 1
+
+    def test_a_key_and_a_legend_of_categories_stay_apart(self, towns):
+        """The engine adds the categories to the first legend it finds, whichever layer came first."""
+        squares = towns.set_geometry(towns.to_crs(3857).buffer(5e4).to_crs(4326))
+        for first in ("points", "choropleth"):
+            m = InteractiveMap()
+            layers = {
+                "points": lambda: m.points(towns, size="pop"),
+                "choropleth": lambda: m.choropleth(
+                    squares, "kind", scheme="categorical", show_legend=True
+                ),
+            }
+            layers.pop(first)()
+            next(iter(layers.values()))()
+            figure = _figure(m)
+            (key,) = _keys(figure)
+            assert len(key.items) == 5
+            others = [legend for legend in figure.legend if legend is not key]
+            assert all(len(legend.items) < 5 for legend in others)
+
+    def test_a_figure_that_is_drawn_anew_keeps_its_key(self, towns, dataset):
+        """A layer that follows the view makes the engine go over the legends each time."""
+        m = InteractiveMap().rasterize(towns).points(towns, size="pop")
+        plot = hv.renderer("bokeh").get_plot(m.render())
+        plot.refresh()
+        (key,) = _keys(plot.state)
+        assert len(key.items) == 5
+
+    def test_a_hidden_layer_has_no_key(self, towns):
+        """There is no marker on the map for it to explain."""
+        m = InteractiveMap().points(towns, size="pop", visible=False)
+        assert _keys(_figure(m)) == []
+
+    def test_a_scale_bar_and_a_key_share_the_map(self, towns):
+        """Both are drawn on the whole figure."""
+        from bokeh.models import ScaleBar
+
+        figure = _figure(InteractiveMap().points(towns, size="pop").scale_bar())
+        assert len(_keys(figure)) == len(list(figure.select({"type": ScaleBar}))) == 1
 
     def test_two_ranges_get_two_keys(self, towns):
         """The same column name in another table does not mean the same sizes."""
         larger = towns.copy()
         larger["pop"] = larger["pop"] * 1000
         m = InteractiveMap().points(towns, size="pop").points(larger, size="pop")
-        assert len(list(_figure(m).select({"type": SizeBar}))) == 2
+        assert len(_keys(_figure(m))) == 2
 
     def test_the_callers_tooltip_wins(self, towns):
         """As any other option written in the call does."""
@@ -107,7 +193,7 @@ class TestSizeBy:
         for hook in plot.hooks:
             hook(plot, None)
         assert ran
-        assert len(list(plot.state.select({"type": SizeBar}))) == 1
+        assert len(_keys(plot.state)) == 1
 
     def test_the_description_names_the_column_and_comes_back(self, towns):
         """What other tiers read is a size channel bound to a field, with its limits and pixels."""

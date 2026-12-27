@@ -258,8 +258,22 @@ def sized_frame(gdf: Any, encoding: Encoding | None) -> tuple[Any, Encoding | No
     return gdf.assign(**{PIXELS: encoding.resolve(values)}), encoding
 
 
+#: How many sizes a key shows.
+_KEY_ENTRIES = 5
+
+#: Draws a circle of its own size. A legend draws every other marker as large as the entry is high.
+_KEY_MARKER = """
+const path = new Path2D()
+path.arc(0, 0, radius, 0, 2 * Math.PI)
+return path
+"""
+
+
 def size_key_hook(encoding: Encoding) -> Any:
-    """Return the HoloViews hook that draws a key of marker sizes beside the map.
+    """Return the HoloViews hook that asks for a key of marker sizes beside the map.
+
+    It only notes the key on the figure, for :func:`draw_size_keys` to draw when every layer is there. A layer
+    coloured by category adds its entries to whatever legend it finds, and would add them to this one.
 
     Args:
         encoding: The size channel, with its limits and its range of pixels.
@@ -268,51 +282,92 @@ def size_key_hook(encoding: Encoding) -> Any:
         A hook, as `.opts(hooks=[...])` takes.
     """
     title = str(encoding.field)
-    # `sized_frame` has filled both in.
+    # `sized_frame` has filled it in.
     scale = cast(Scale, encoding.scale)
-    pixels = cast(tuple[float, float], encoding.output_range)
-    smallest, largest = pixels[0] / 2, pixels[1] / 2
-    # Bokeh ends the key at the largest circle it is given, which cuts that sample in half; the key is 200 pixels
-    # long, so this much more leaves room for it.
-    end = largest + largest * (largest - smallest) / 200
+    values = np.linspace(scale.vmax, scale.vmin, _KEY_ENTRIES)
+    # Two layers share a key only when it says the same thing: the column, its range and the pixels.
+    name = f"size-key:{title}:{scale.vmin}:{scale.vmax}:{encoding.output_range}"
+    noted = {
+        "name": name,
+        "title": title,
+        "entries": [
+            [_written(value), float(pixels)]
+            for value, pixels in zip(values, encoding.resolve(values), strict=True)
+        ],
+    }
 
-    def draw(plot: Any, _element: Any) -> None:
-        """Add the key once, however often the figure is drawn."""
-        from bokeh.models import (
-            Circle,
-            ColumnDataSource,
-            CustomJSTickFormatter,
-            SizeBar,
-        )
-
+    def note(plot: Any, element: Any) -> None:
+        """Note the key once, however often the figure is drawn."""
         figure = plot.state
-        # Two layers share a key only when it says the same thing: the column, its range and the pixels.
-        tag = f"size-key:{title}:{scale.vmin}:{scale.vmax}:{pixels}"
-        if tag in figure.tags:
-            return
-        nowhere = [float("nan")] * 2
-        # Bokeh's size bar reads a circle's radius and refuses the scatter marker the points are drawn with, so
-        # it is given circles of the same size in screen units, placed nowhere.
-        samples = figure.add_glyph(
-            ColumnDataSource({"x": nowhere, "y": nowhere, "radius": [smallest, end]}),
-            Circle(x="x", y="y", radius={"field": "radius", "units": "screen"}),
-        )
-        # It chooses which sizes to show; the label turns the radius back into the column's value.
-        value = CustomJSTickFormatter(
-            args={
-                "low": float(scale.vmin),
-                "span": float(scale.vmax) - float(scale.vmin),
-                "smallest": smallest,
-                "width": largest - smallest,
-            },
-            code="return String(Number((low + span * (tick - smallest) / width).toPrecision(3)))",
-        )
-        figure.add_layout(
-            SizeBar(renderer=samples, title=title, formatter=value), "right"
-        )
-        figure.tags = [*figure.tags, tag]
+        if plot.handles["glyph_renderer"].visible and noted not in figure.tags:
+            figure.tags = [*figure.tags, noted]
+        if not plot.overlaid:
+            draw_size_keys(plot, element)
 
-    return draw
+    return note
+
+
+def _written(value: float) -> str:
+    """Return a value with three digits that count, without a power of ten: `"146"`, `"90.6"`, `"1230000"`."""
+    return f"{float(f'{value:.3g}'):.12g}"
+
+
+def draw_size_keys(plot: Any, _element: Any) -> None:
+    """Draw the keys the layers of a figure asked for, as a HoloViews hook of the whole figure.
+
+    Bokeh has a bar of sizes of its own, which loses its numbers on a map with a basemap.
+
+    Args:
+        plot: The plot of the figure.
+        _element: Not used.
+    """
+    from bokeh.models import (
+        ColumnDataSource,
+        CustomJS,
+        Legend,
+        LegendItem,
+        Scatter,
+    )
+
+    figure = plot.state
+    drawn = {legend.name: legend for legend in figure.legend}
+    for noted in [tag for tag in figure.tags if isinstance(tag, dict)]:
+        name = noted.get("name", "")
+        if not name.startswith("size-key"):
+            continue
+        if name in drawn:
+            # When a layer is drawn anew, the engine gathers the entries of every legend in the first one.
+            own = [item for item in drawn[name].items if item.name == name]
+            drawn[name].items = own
+            continue
+        nowhere = [float("nan")]
+        items = []
+        for label, pixels in noted["entries"]:
+            circle = CustomJS(args={"radius": pixels / 2}, code=_KEY_MARKER)
+            sample = figure.add_glyph(
+                ColumnDataSource({"x": nowhere, "y": nowhere}),
+                Scatter(
+                    marker="@sample",
+                    defs={"@sample": circle},
+                    fill_color="gray",
+                    line_color=None,
+                ),
+            )
+            items.append(
+                LegendItem(name=name, label={"value": label}, renderers=[sample])
+            )
+        room = int(np.ceil(noted["entries"][0][1])) + 2
+        key = Legend(
+            name=name,
+            title=noted["title"],
+            items=items,
+            glyph_width=room,
+            glyph_height=room,
+            spacing=1,
+            border_line_color=None,
+            background_fill_alpha=0,
+        )
+        figure.add_layout(key, "right")
 
 
 def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:

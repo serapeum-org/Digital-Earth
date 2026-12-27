@@ -2587,6 +2587,15 @@ class InteractiveMapBase:
 
         logger.warning(f"left out {[item.kind for item in self._furniture]}: {why}")
 
+    def _has_size_key(self) -> bool:
+        """Whether a layer sizes its markers by a column and wants a key for it."""
+        for layer in self._layer_tree:
+            size = layer.symbology.encodings.get("size")
+            if size is not None and size.field is not None:
+                if layer.symbology.props.get("size_key", True):
+                    return True
+        return False
+
     def _furnished(self, obj: Any, *also: Any) -> Any:
         """Return `obj` with the panel's furniture drawn on it.
 
@@ -2598,18 +2607,20 @@ class InteractiveMapBase:
             *also: More hooks to run on the whole figure.
 
         Returns:
-            `obj` unchanged when the panel has no furniture, or when a :meth:`projection` hands the map to
+            `obj` unchanged when the panel has no furniture and no layer needs a key of sizes, or when a :meth:`projection` hands the map to
             matplotlib, which cannot draw a Bokeh control; the log then names what is left out. One element on its
             own is put in an overlay first: the furniture is drawn by a hook, and setting it on the element would
             replace the caller's own.
         """
-        if not self._furniture and not also:
+        sized = self._has_size_key()
+        if not self._furniture and not also and not sized:
             return obj
         if self._projection is not None:
             if self._furniture:
                 self._say_left_out("a map with a projection() is drawn by matplotlib")
             return obj
         _, hv = _require_holoviz()
+        from digitalearth.interactive.builders.sizes import draw_size_keys
         from digitalearth.interactive.decoration.furniture import furniture_hook
 
         if isinstance(obj, (hv.DynamicMap, hv.HoloMap)):
@@ -2618,7 +2629,8 @@ class InteractiveMapBase:
         elif not isinstance(obj, hv.Overlay):
             obj = _overlaid(obj)
         hooks = [
-            _show_axes,
+            *([] if is_web_mercator(self.crs) else [_show_axes]),
+            *([draw_size_keys] if sized else []),
             furniture_hook(self._furniture, self.crs),
             *self._furniture_hooks.values(),
             *also,
