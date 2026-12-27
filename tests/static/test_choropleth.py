@@ -181,6 +181,23 @@ class TestTheColormapIsANamedArgument:
             assert "cmap" not in described.get("opts", {}), described
 
 
+def test_cartogram_without_column_keeps_holes():
+    """cartogram() with no value column still opens each polygon's holes (#915, no-column branch)."""
+    import geopandas as gpd
+    from matplotlib.path import Path as MplPath
+    from shapely.geometry import box
+
+    ring = box(0, 0, 10, 10).difference(box(4, 4, 6, 6))
+    plain = box(20, 0, 30, 10)
+    areas = gpd.GeoDataFrame({"w": [1.0, 1.0]}, geometry=[ring, plain], crs=4326)
+    m = Map(crs=4326).cartogram(areas, scale="w")  # column defaults to None
+    paths = m.artist().get_paths()
+    moveto = [int((p.codes == MplPath.MOVETO).sum()) for p in paths]
+    assert moveto[0] == 2, (
+        f"the ring cartogram cell should keep its hole, got MOVETOs {moveto}"
+    )
+
+
 class TestPolygonHoleHelpers:
     """Unit tests for the #915 hole-handling helpers in the static vector builder."""
 
