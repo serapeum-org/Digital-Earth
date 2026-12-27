@@ -420,23 +420,32 @@ def _recipes() -> dict[str, dict[str, Any]]:
 
 
 #: The recipes that build their element from numbers in the map's CRS. What they build depends on the projection, so
-#: they are drawn again when it changes; every other one hands the engine geometry that knows its CRS.
+#: they are drawn again when it changes; every other one hands the engine an element that always names its CRS.
 PLACED_RECIPES: frozenset[str] = frozenset(
     {
         "class_stack",
         "contours",
+        "coords",
         "datashade",
         "footprint",
+        "geometry",
+        "graph",
         "graticule",
         "hexbin",
         "image",
         "kde",
+        "labels",
         "large_image",
         "quadmesh",
         "rasterize",
         "rgb",
+        "streamlines",
+        "text",
         "timecube",
+        "tracks",
         "trajectory",
+        "trimesh",
+        "vectorfield",
     }
 )
 

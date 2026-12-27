@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.bigdata import refuse_complex_polygons
-from digitalearth.base.crs import is_web_mercator, reproject
+from digitalearth.base.crs import reproject
 from digitalearth.base.guards import reject_raster, require_vector
 from digitalearth.base.spec import (
     DEFAULT_BAND,
@@ -391,7 +391,7 @@ def draw_box_coords(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """
     from digitalearth.interactive.render.renderer import DrawnLayer
 
-    gv, _ = _require_holoviz()
+    shapes, where = interactive_map._shapes()
     props = held_props(interactive_map, layer)
     x0, y0, x1, y1 = props["columns"]
     coords = (
@@ -400,9 +400,8 @@ def draw_box_coords(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         data[x1].to_numpy(),
         data[y1].to_numpy(),
     )
-    crs = gv.util.process_crs(interactive_map.crs)
-    factory = gv.Segments if layer.kind == "segments" else gv.Rectangles
-    element = factory(coords, crs=crs)
+    kind = shapes.Segments if layer.kind == "segments" else shapes.Rectangles
+    element = kind(coords, **where)
     opts = dict(props.get("opts") or {})
     if opts:
         element = element.opts(**opts)
@@ -428,7 +427,6 @@ def draw_hexbin(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     from digitalearth.interactive.render.renderer import DrawnLayer
 
-    gv, hv = _require_holoviz()
     props = held_props(interactive_map, layer)
     gdf = interactive_map._display_gdf(data, method="hexbin")
     # Build from explicit display-CRS x/y(/value) arrays, not the geometry GeoDataFrame: GeoViews
@@ -446,21 +444,15 @@ def draw_hexbin(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     }
     # GeoViews lays its hexagons out in Web Mercator whatever CRS the figure is drawn in. The points are already in
     # the map's, so on any other map the plain element bins them where they are.
-    in_place = interactive_map._projection is None and not is_web_mercator(
-        interactive_map.crs
-    )
-    make = (
-        hv.HexTiles
-        if in_place
-        else partial(gv.HexTiles, crs=gv.util.process_crs(interactive_map.crs))
-    )
+    shapes, where = interactive_map._shapes()
+    make = partial(shapes.HexTiles, kdims=["x", "y"], **where)
     column = props.get("column")
     if column:
         reducer = reducers.get(props.get("aggregator", "mean"), np.mean)
-        element = make((x, y, gdf[column].to_numpy()), kdims=["x", "y"], vdims=[column])
+        element = make((x, y, gdf[column].to_numpy()), vdims=[column])
     else:  # no value column -> count points per hex (np.size), no value dimension
         reducer = np.size
-        element = make((x, y), kdims=["x", "y"])
+        element = make((x, y))
     common = {
         "cmap": props.get("cmap"),
         "colorbar": True,
@@ -558,19 +550,23 @@ def draw_uv_field(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     via = props.get("via")
     u, v = data
     band, density = props.get("band"), float(props.get("density", 1.0))
-    crs = gv.util.process_crs(interactive_map.crs)
+    shapes, where = interactive_map._shapes()
     opts = dict(props.get("opts") or {})
     if via == "streamlines":
         _refuse_density(density)
         # The whole grid, whatever the spacing of the lines: a flow is followed from cell to cell.
         x, y, east, north = interactive_map._uv_arrays(u, v, band=band, density=1.0)
         lines = flow_lines(x, y, east, north, density)
-        element = gv.Path([*lines, *arrow_heads(lines)], kdims=["x", "y"], crs=crs)
+        corners = [*lines, *arrow_heads(lines)]
+        element = shapes.Path(corners, kdims=["x", "y"], **where)
         element = interactive_map._styled(element, common=opts or None)
         return DrawnLayer(element=element, style=opts)
     arrays = interactive_map._uv_arrays(u, v, band=band, density=density)
-    kind = gv.WindBarbs if via == "barbs" else gv.VectorField
-    element = kind.from_uv(arrays, crs=crs)
+    if via == "barbs":  # which only GeoViews has
+        crs = gv.util.process_crs(interactive_map.crs)
+        element = gv.WindBarbs.from_uv(arrays, crs=crs)
+    else:
+        element = shapes.VectorField.from_uv(arrays, **where)
     if via == "vectorfield":
         common: dict = dict(opts)
         if props.get("color_by") == "magnitude":
@@ -586,7 +582,7 @@ def draw_uv_field(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
 
 
 def _graph_element(interactive_map: Any, nodes: Any, edges: Any, props: dict) -> Any:
-    """Build the GeoViews graph a described graph layer asks for.
+    """Build the graph a described graph layer asks for.
 
     Args:
         interactive_map: The map being drawn.
@@ -595,23 +591,22 @@ def _graph_element(interactive_map: Any, nodes: Any, edges: Any, props: dict) ->
         props: The layer's recorded properties.
 
     Returns:
-        The ``gv.Graph``.
+        The `Graph`.
     """
     import numpy as np
     import pandas as pd
 
-    gv, _ = _require_holoviz()
+    shapes, where = interactive_map._shapes()
     weight = props.get("weight")
     node_id = props.get("node_id")
     gdf = interactive_map._display_gdf(nodes, method="graph")
-    crs = gv.util.process_crs(interactive_map.crs)
     ids = (
         gdf[node_id].to_numpy()
         if node_id in getattr(gdf, "columns", [])
         else np.arange(len(gdf))
     )
-    gv_nodes = gv.Nodes(
-        (gdf.geometry.x.to_numpy(), gdf.geometry.y.to_numpy(), ids), crs=crs
+    placed = shapes.Nodes(
+        (gdf.geometry.x.to_numpy(), gdf.geometry.y.to_numpy(), ids), **where
     )
     # Normalise edges to a DataFrame with named columns - a 3-tuple (src, dst, weight) list with
     # vdims trips gv.Graph's source/target merge, so build the frame explicitly.
@@ -630,7 +625,7 @@ def _graph_element(interactive_map: Any, nodes: Any, edges: Any, props: dict) ->
             f"graph: weight={weight!r} requested but the edges have no weight column "
             "(2-tuple edges) - drawing unweighted; pass (src, dst, weight) tuples to weight them"
         )
-    return gv.Graph((edge_df, gv_nodes), vdims=vdims, crs=crs)
+    return shapes.Graph((edge_df, placed), vdims=vdims, **where)
 
 
 def draw_graph(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -777,33 +772,32 @@ class VectorMixin(_MixinBase):
         return features
 
     def _vector_element(self, kind: str, gdf: Any, vdims: list | None = None) -> Any:
-        """Build a GeoViews element of ``kind`` from a display-CRS GeoDataFrame.
+        """Build an element of `kind` from a display-CRS GeoDataFrame.
 
-        The element declares its (already display) CRS via ``gv.util.process_crs`` — GeoViews builds
-        the cartopy CRS internally, so this package never imports cartopy (DX.3). The ``datatype`` is
-        pinned to the geodataframe interface: pyramids' ``FeatureCollection`` is a GeoDataFrame
-        *subclass*, which HoloViews' narwhals interface otherwise claims first and mis-reads the
-        attribute columns as key dimensions.
+        In Web Mercator and under a projection it is GeoViews' and declares its CRS via `gv.util.process_crs`:
+        GeoViews builds the cartopy CRS internally, so this package never imports cartopy. On any other map it is
+        the plain element, drawn where its coordinates say. The `datatype` is pinned to the geodataframe
+        interface: pyramids' `FeatureCollection` is a GeoDataFrame *subclass*, which HoloViews' narwhals interface
+        otherwise claims first and mis-reads the attribute columns as key dimensions.
 
         Args:
-            kind: One of ``"Points"`` / ``"Path"`` / ``"Polygons"``.
+            kind: One of `"Points"` / `"Path"` / `"Polygons"` / `"Contours"`.
             gdf: The display-CRS GeoDataFrame.
-            vdims: Optional value dimensions (attribute columns) carried for colour/hover; ``None``
-                lets GeoViews infer them from the non-geometry columns.
+            vdims: Optional value dimensions (attribute columns) carried for colour/hover; `None`
+                lets the element infer them from the non-geometry columns.
 
         Returns:
-            The GeoViews element.
+            The element.
         """
-        gv, _ = _require_holoviz()
-        crs = gv.util.process_crs(self.crs)
-        factory = getattr(gv, kind)
         # geodataframe first so the GeoPandas interface wins at construction; the rest keep
         # render-time clones (projection produces dict/array data) dispatchable.
         datatype = ["geodataframe", "multitabular", "dictionary", "dataframe", "array"]
-        kwargs: dict = {"crs": crs, "datatype": datatype}
+        kwargs: dict = {"datatype": datatype}
         if vdims:
             kwargs["vdims"] = vdims
-        return factory(gdf, **kwargs)
+        shapes, where = self._shapes()
+        axes = ["x", "y"] if self._draws_in_place else ["Longitude", "Latitude"]
+        return getattr(shapes, kind)(gdf, kdims=axes, **kwargs, **where)
 
     @_skips_off_limb
     def points(

@@ -164,6 +164,80 @@ class TestALayerLiesOnTheRasterBelowIt:
         assert type(figure.xaxis[0].formatter).__name__ == "MercatorTickFormatter"
 
 
+def _states():
+    """The states of Germany, which reach past the area of every CRS made for a part of it."""
+    return gpd.read_file("examples/data/germany_adm1.geojson")
+
+
+def _flat(values):
+    """Every number in a nested list of coordinates."""
+    for value in values:
+        if isinstance(value, (list, tuple, np.ndarray)):
+            yield from _flat(value)
+        else:
+            yield float(value)
+
+
+def _drawn_x(figure) -> tuple[float, float]:
+    """The westernmost and the easternmost corner of the only layer in a figure."""
+    (renderer,) = figure.renderers
+    found = np.fromiter(_flat(renderer.data_source.data["xs"]), float)
+    return np.nanmin(found), np.nanmax(found)
+
+
+class TestNothingIsCutOffAtTheEdgeOfACrs:
+    """A CRS made for a country is used for what lies around it as well."""
+
+    @pytest.mark.parametrize("epsg", [25832, 32633, 28992])
+    @pytest.mark.parametrize("kind", ["polygons", "lines", "choropleth"])
+    def test_every_shape_is_drawn_whole(self, kind, epsg):
+        """The engine used to clip lines and polygons to the area the CRS was made for."""
+        states = _states()
+        if kind == "lines":
+            states = states.set_geometry(states.boundary)
+        columns = ["n"] if kind == "choropleth" else []
+        m = InteractiveMap(crs=epsg)
+        getattr(m, kind)(states.assign(n=range(16)), *columns)
+        west, _, east, _ = states.to_crs(epsg).total_bounds
+        assert _drawn_x(hv.render(m.render())) == pytest.approx((west, east), abs=1)
+
+    def test_a_line_outside_the_area_is_drawn(self):
+        """Nothing was left of it, which stopped the whole map."""
+        river = gpd.read_file("examples/data/rhine_river_centerline.geojson")
+        m = InteractiveMap(crs=28992).lines(river)
+        assert hv.render(m.render()).renderers
+
+    @pytest.mark.parametrize("kind", ["segments", "rectangles"])
+    def test_a_shape_given_by_its_corners_is_drawn_whole(self, kind):
+        """Two corners on either side of the area of UTM zone 32, in its own metres."""
+        ends = pd.DataFrame({"x0": [-3e5], "y0": [5.3e6], "x1": [1.4e6], "y1": [6.0e6]})
+        m = InteractiveMap(crs=25832)
+        getattr(m, kind)(ends)
+        axis = hv.render(m.render()).x_range
+        margin = 0.1 * 1.7e6
+        assert -3e5 - margin < axis.start <= -3e5
+        assert 1.4e6 <= axis.end < 1.4e6 + margin
+
+    def test_a_callers_own_shape_is_drawn_whole(self):
+        """It still goes through the engine's own conversion."""
+        states = _states().to_crs(25832)
+        own = gv.Polygons(states[["geometry"]], crs=gv.util.process_crs(25832))
+        figure = hv.render(InteractiveMap(crs=25832).add_layer(own).render())
+        west, _, east, _ = states.total_bounds
+        assert _drawn_x(figure) == pytest.approx((west, east), abs=1)
+
+    def test_shaded_points_outside_the_area_are_in_the_picture(self):
+        """The picture reaches as far as the points do."""
+        corners = gpd.GeoDataFrame(
+            geometry=gpd.points_from_xy([2.0, 20.0], [47.0, 55.0]), crs=4326
+        )
+        m = InteractiveMap(crs=25832).rasterize(corners, dynamic=False)
+        west, _, east, _ = corners.to_crs(25832).total_bounds
+        figure = hv.render(m.render())
+        assert figure.x_range.start == pytest.approx(west, abs=5e4)
+        assert figure.x_range.end == pytest.approx(east, abs=5e4)
+
+
 def _sent_back(m, stream, data):
     """What a drawing tool's stream holds after the browser has sent `data`."""
     plot = hv.renderer("bokeh").get_plot(m.render())

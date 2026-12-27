@@ -533,8 +533,8 @@ class BigDataMixin(_MixinBase):
         table = gdf.drop(columns=[gdf.geometry.name, *axes], errors="ignore")
         attributes = list(table.columns)
         table = table.assign(Longitude=gdf.geometry.x, Latitude=gdf.geometry.y)
-        crs = gv.util.process_crs(self.crs)
-        return gv.Points(table, kdims=axes, vdims=attributes, crs=crs)
+        shapes, where = self._shapes()
+        return shapes.Points(table, kdims=axes, vdims=attributes, **where)
 
     def rasterize(
         self,

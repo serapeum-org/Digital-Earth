@@ -108,7 +108,7 @@ class TestStreamlines:
         """Three to the east for every one to the north, everywhere."""
         m = InteractiveMap(crs=4326).streamlines(*_flow(3.0, 1.0))
         lines = _lines(m)
-        assert isinstance(m.layers[0], gv.Path)
+        assert isinstance(m.layers[0], hv.Path)
         assert len(lines) > 5
         for corners in lines:
             steps = np.diff(corners, axis=0)

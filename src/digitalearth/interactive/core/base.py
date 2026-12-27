@@ -19,6 +19,7 @@ Unlike the 3-D tier, the engine import is **lazy**: ``import digitalearth.intera
 
 import re
 from collections.abc import Callable, Mapping
+from copy import copy
 from dataclasses import replace as replace_fields
 from functools import reduce, wraps
 from operator import mul
@@ -238,6 +239,10 @@ def _overlaid(element: Any) -> Any:
     """Return one element as an overlay of itself, which carries map-wide options without touching its own."""
     _, hv = _require_holoviz()
     return element if isinstance(element, hv.Overlay) else hv.Overlay([element])
+
+
+#: Edges no coordinate of a projected CRS reaches, in the order west, east, south, north.
+_ANYWHERE = (-1e9, 1e9, -1e9, 1e9)
 
 
 def _show_axes(plot: Any, _element: Any) -> None:
@@ -835,6 +840,28 @@ class InteractiveMapBase:
             return getattr(hv, kind)(data, **options)
         crs = gv.util.process_crs(self.crs)
         return getattr(gv, kind)(data, crs=crs, **options)
+
+    @property
+    def _draws_in_place(self) -> bool:
+        """Whether a coordinate in the map's CRS is drawn where its number says, whatever element it is in.
+
+        Not under a projection, which moves it, and not in Web Mercator, where the engine has to know the CRS to
+        label the axes in degrees.
+        """
+        return self._projection is None and not is_web_mercator(self.crs)
+
+    def _shapes(self) -> tuple[Any, dict[str, Any]]:
+        """Return the module to take a shape from, whose coordinates are the map's, and what to build it with.
+
+        Returns:
+            HoloViews and nothing more where a coordinate is drawn in place. Else GeoViews, which has the same
+            shapes, with the `crs=` they take: it converts them, and cuts off what lies outside the area their CRS
+            was made for.
+        """
+        gv, hv = _require_holoviz()
+        if self._draws_in_place:
+            return hv, {}
+        return gv, {"crs": gv.util.process_crs(self.crs)}
 
     def _warped(self, image: Any) -> Any:
         """Lay a colour image out for the map's projection.
@@ -2675,10 +2702,13 @@ class InteractiveMapBase:
             return obj.apply(self._in_own_crs)
         if not isinstance(obj, hv.Overlay) and getattr(obj, "crs", None) is None:
             return obj
-        options = {
-            "projection": gv.util.process_crs(self.crs),
-            "show_bounds": False,
-        }
+        crs = gv.util.process_crs(self.crs)
+        if not is_geographic(self.crs):
+            # The engine cuts lines and polygons off at the edge of the area a CRS was made for, such as one zone of
+            # UTM. The coordinates are in the CRS already, and hold outside it as well.
+            crs = copy(crs)
+            crs.bounds = _ANYWHERE
+        options: dict[str, Any] = {"projection": crs, "show_bounds": False}
         if self._axis_hooks:
             own = hv.Store.lookup_options("bokeh", obj, "plot").kwargs.get("hooks")
             kept = [hook for hook in own or [] if hook not in self._axis_hooks]

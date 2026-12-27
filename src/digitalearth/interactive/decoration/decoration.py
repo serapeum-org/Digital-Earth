@@ -362,11 +362,12 @@ def draw_labels(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # geometry-bearing GeoDataFrame: gv.Labels mis-projects a GeoDataFrame's point geometry at
     # render time (a boolean-mask length mismatch). The geometry is already in the display CRS
     # (reprojected by _display_gdf), so its x/y are the label anchors directly.
-    element = gv.Labels(
+    shapes, where = interactive_map._shapes()
+    element = shapes.Labels(
         (gdf.geometry.x.to_numpy(), gdf.geometry.y.to_numpy(), gdf[column].to_numpy()),
         kdims=["x", "y"],
         vdims=[column],
-        crs=gv.util.process_crs(interactive_map.crs),
+        **where,
     )
     opts = dict(props.get("opts") or {})
     if opts:
@@ -409,11 +410,9 @@ def _draw_thinned(interactive_map: Any, gdf: Any, props: dict[str, Any]) -> Any:
         """Draw the most important labels of the view."""
         view = (x_range or everything[0], y_range or everything[1])
         kept = thin_labels(x, y, gdf[priority], view=view, cells=cells)
-        element = gv.Labels(
-            (x[kept], y[kept], text[kept]),
-            kdims=["x", "y"],
-            vdims=[column],
-            crs=gv.util.process_crs(interactive_map.crs),
+        shapes, where = interactive_map._shapes()
+        element = shapes.Labels(
+            (x[kept], y[kept], text[kept]), kdims=["x", "y"], vdims=[column], **where
         )
         return element.opts(**opts) if opts else element
 
@@ -442,12 +441,8 @@ def draw_text(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
     (x,), (y,) = interactive_map._to_display_xy(
         *text_place(layer, props, drawn_in=interactive_map.crs)
     )
-    element = gv.Text(
-        float(x),
-        float(y),
-        props["s"],
-        crs=gv.util.process_crs(interactive_map.crs),
-    )
+    shapes, where = interactive_map._shapes()
+    element = shapes.Text(float(x), float(y), props["s"], **where)
     opts = dict(props.get("opts") or {})
     if opts:
         element = element.opts(**opts)
