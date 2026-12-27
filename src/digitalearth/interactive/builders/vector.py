@@ -43,6 +43,7 @@ from digitalearth.interactive.builders.sizes import (
     size_options,
     sized_frame,
 )
+from digitalearth.interactive.charts.charts import density_reach
 from digitalearth.interactive.core.base import (
     _masked_to_nan,
     _require_holoviz,
@@ -466,8 +467,13 @@ def draw_kde(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     _, hv = _require_holoviz()
     props = held_props(interactive_map, layer)
     gdf = interactive_map._display_gdf(data, method="kde")
-    element = hv.Bivariate((gdf.geometry.x.to_numpy(), gdf.geometry.y.to_numpy()))
-    common = {"cmap": props.get("cmap"), **dict(props.get("opts") or {})}
+    x, y = gdf.geometry.x.to_numpy(), gdf.geometry.y.to_numpy()
+    element = hv.Bivariate((x, y))
+    common = {
+        "cmap": props.get("cmap"),
+        "cut": density_reach(x, y),
+        **dict(props.get("opts") or {}),
+    }
     element = interactive_map._styled(
         element,
         common=common,

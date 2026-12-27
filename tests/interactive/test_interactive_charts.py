@@ -158,6 +158,26 @@ class TestInteractiveCharts:
 
         assert isinstance(icharts.bivariate("a_val", "b_val", data=gdf), hv.Bivariate)
 
+    @pytest.mark.parametrize(
+        ("offset", "expected"), [(0.0, 3.0), (1000.0, 0.15)], ids=["near", "far"]
+    )
+    def test_bivariate_reaches_as_far_as_its_wider_column(self, offset, expected):
+        """Two columns a thousand apart are not a wide spread, so the density is computed close to them."""
+        import holoviews as hv
+
+        rng = np.random.default_rng(3)
+        x, y = rng.normal(0, 5, 400), rng.normal(offset, 25, 400)
+        element = icharts.bivariate(x, y)
+        cut = hv.Store.lookup_options("bokeh", element, "plot").kwargs["cut"]
+        assert cut == pytest.approx(expected, rel=0.1)
+
+    def test_bivariate_keeps_the_callers_reach(self):
+        """`cut=` from the caller is passed on as it is."""
+        import holoviews as hv
+
+        element = icharts.bivariate([0.0, 1.0, 2.0], [0.0, 1.0, 0.0], cut=1.0)
+        assert hv.Store.lookup_options("bokeh", element, "plot").kwargs["cut"] == 1.0
+
     def test_area(self):
         import holoviews as hv
 
