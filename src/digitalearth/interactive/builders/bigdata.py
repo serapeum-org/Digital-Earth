@@ -503,11 +503,11 @@ class BigDataMixin(_MixinBase):
         vdims: list | None = None,
         columnar: bool = False,
     ) -> Any:
-        """Return ``layer`` as a HoloViews element (GeoDataFrames become point layers).
+        """Return `layer` as a HoloViews element (GeoDataFrames become point layers).
 
         Args:
             layer: A HoloViews/GeoViews element, or a (Feature)GeoDataFrame routed through the
-                vector plumbing (reproject in pyramids → ``gv.Points``).
+                vector plumbing (reproject in pyramids → `gv.Points`).
             method: The calling builder's name, quoted in the raster guard applied to a GeoDataFrame input.
             vdims: Value dimensions to carry when building from a GeoDataFrame.
             columnar: Build a GeoDataFrame's points from two columns of numbers, carrying every attribute. The

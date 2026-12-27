@@ -346,21 +346,21 @@ class ProjectionMixin(_MixinBase):
         """Set the display projection, rendering through the matplotlib backend.
 
         Args:
-            name: A cartopy-projection name GeoViews resolves internally (e.g. ``"Orthographic"``,
-                ``"Robinson"``, ``"Mollweide"``), an EPSG code, or a pre-built cartopy CRS. Pass
-                ``None`` to return to the default Bokeh Web-Mercator path.
+            name: A cartopy-projection name GeoViews resolves internally (e.g. `"Orthographic"`,
+                `"Robinson"`, `"Mollweide"`), an EPSG code, or a pre-built cartopy CRS. Pass
+                `None` to return to the default Bokeh Web-Mercator path.
             **opts: Reserved for future projection options (currently unused).
 
         A layer added before this call is drawn again where the projection puts it, so the order does not matter.
         A tile basemap composes with a projection: under a non-Mercator projection the tiles are fetched once
-        as a static reprojectable ``gv.RGB`` (see :meth:`_static_tile_rgb`) and cartopy reprojects them with the
+        as a static reprojectable `gv.RGB` (see :meth:`_static_tile_rgb`) and cartopy reprojects them with the
         rest of the matplotlib figure, rather than the live Bokeh WMTS path which is Web-Mercator only.
 
         Returns:
             The same map instance, so builder calls chain.
 
         Raises:
-            ImportError: when the ``interactive`` extra is not installed.
+            ImportError: when the `interactive` extra is not installed.
         """
         # Called for its actionable ImportError; the cartopy projection itself is resolved through the
         # modules GeoViews already imported (`_resolve_projection`).

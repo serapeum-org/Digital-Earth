@@ -1,7 +1,7 @@
 """DI.5 — vector fields, flow & labels (vectorfield / streamlines / barbs / text / labels).
 
 Element-type, subsampling and CRS assertions plus mpl-backend render smokes for the matplotlib-only
-barbs. Runs in the ``interactive`` pixi env; every test ``importorskip``s geoviews.
+barbs. Runs in the `interactive` pixi env; every test `importorskip`s geoviews.
 """
 
 import numpy as np
@@ -182,7 +182,7 @@ class TestStreamlines:
 
 
 class TestStreamlinesAndBarbs:
-    """``barbs`` — matplotlib-backend flow renders."""
+    """`barbs` — matplotlib-backend flow renders."""
 
     def test_barbs_register_or_clear_error(self, m, uv):
         u, v = uv

@@ -106,19 +106,19 @@ _RESAMPLE_OPTIONS = (
 
 
 def _resample_props(resample: bool, options: dict | None) -> dict:
-    """Return the spec props a layer simplified to the view records, or ``{}`` when off.
+    """Return the spec props a layer simplified to the view records, or `{}` when off.
 
     Args:
         resample: Whether the layer re-simplifies its geometry to the viewport on pan/zoom.
-        options: Overrides for :data:`_RESAMPLE_OPTIONS`; ``None`` keeps geoviews' own defaults.
+        options: Overrides for :data:`_RESAMPLE_OPTIONS`; `None` keeps geoviews' own defaults.
 
     Returns:
-        ``{}`` when ``resample`` is false, else ``{"resample": True, "resample_options": {...}}`` holding only
-        recognised keys — all JSON scalars, so the layer round-trips through ``Symbology.to_dict``.
+        `{}` when `resample` is false, else `{"resample": True, "resample_options": {...}}` holding only
+        recognised keys — all JSON scalars, so the layer round-trips through `Symbology.to_dict`.
 
     Raises:
-        ValueError: when ``options`` names a key outside :data:`_RESAMPLE_OPTIONS`, or ``options`` is given
-            while ``resample`` is false (a dropped request, refused rather than silently ignored).
+        ValueError: when `options` names a key outside :data:`_RESAMPLE_OPTIONS`, or `options` is given
+            while `resample` is false (a dropped request, refused rather than silently ignored).
     """
     if not resample:
         if options:
@@ -516,7 +516,7 @@ def _refuse_density(density: float) -> None:
         density: What the caller asked for.
 
     Raises:
-        ValueError: when it is not in ``(0, 1]``.
+        ValueError: when it is not in `(0, 1]`.
     """
     if not 0.0 < density <= 1.0:
         raise ValueError(f"density must be in (0, 1], got {density!r}")
@@ -530,14 +530,14 @@ def draw_uv_field(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     Args:
         interactive_map: The map being drawn.
-        data: The layer's source — the ``(u, v)`` pair it draws.
+        data: The layer's source — the `(u, v)` pair it draws.
         layer: The layer's description.
 
     Returns:
         A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
 
     Raises:
-        ValueError: when the recorded ``density`` is not in ``(0, 1]``.
+        ValueError: when the recorded `density` is not in `(0, 1]`.
     """
     from digitalearth.interactive.render.renderer import DrawnLayer
 
@@ -545,15 +545,14 @@ def draw_uv_field(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     props = held_props(interactive_map, layer)
     via = props.get("via")
     u, v = data
-    band, density = props.get("band"), props.get("density")
+    band, density = props.get("band"), float(props.get("density", 1.0))
     crs = gv.util.process_crs(interactive_map.crs)
     opts = dict(props.get("opts") or {})
     if via == "streamlines":
         _refuse_density(density)
         # The whole grid, whatever the spacing of the lines: a flow is followed from cell to cell.
-        lines = flow_lines(
-            *interactive_map._uv_arrays(u, v, band=band, density=1.0), density
-        )
+        x, y, east, north = interactive_map._uv_arrays(u, v, band=band, density=1.0)
+        lines = flow_lines(x, y, east, north, density)
         element = gv.Path([*lines, *arrow_heads(lines)], kdims=["x", "y"], crs=crs)
         element = interactive_map._styled(element, common=opts or None)
         return DrawnLayer(element=element, style=opts)
@@ -981,43 +980,43 @@ class VectorMixin(_MixinBase):
         """Add a line layer (LineString / MultiLineString features), optionally coloured by a column.
 
         Args:
-            features: A pyramids ``FeatureCollection`` of line geometries; reprojected through
+            features: A pyramids `FeatureCollection` of line geometries; reprojected through
                 pyramids when needed.
-            column: The column colouring the lines (also shown on hover); ``None`` (default) draws one
+            column: The column colouring the lines (also shown on hover); `None` (default) draws one
                 flat colour. The Core spelling, the same one :meth:`points` and :meth:`polygons` use on
                 this tier (#332).
-            scheme: Optional classification of ``column`` — ``None`` (the default) is a continuous ramp, a
-                named ``cleopatra.styling.styles.classify`` scheme (``"quantiles"``, ``"equal_interval"``,
-                ``"fisher_jenks"``, …) cuts it into ``k`` classes, and ``"categorical"`` gives every
-                distinct value its own colour. It styles ``column``, so naming a scheme without one is
+            scheme: Optional classification of `column` — `None` (the default) is a continuous ramp, a
+                named `cleopatra.styling.styles.classify` scheme (`"quantiles"`, `"equal_interval"`,
+                `"fisher_jenks"`, …) cuts it into `k` classes, and `"categorical"` gives every
+                distinct value its own colour. It styles `column`, so naming a scheme without one is
                 refused rather than ignored.
-            k: Number of classes a named ``scheme`` is cut into; ignored when ``scheme`` is ``None`` or
-                ``"categorical"``.
-            cmap: Colormap used when ``column`` is given.
-            width: Line width in screen pixels; ``None`` (default) leaves HoloViews' own. HoloViews reads
-                it as ``line_width``, so a bare number is the line's thickness rather than the plot's.
-            opacity: How opaque the layer is, in ``[0, 1]``. The spelling
+            k: Number of classes a named `scheme` is cut into; ignored when `scheme` is `None` or
+                `"categorical"`.
+            cmap: Colormap used when `column` is given.
+            width: Line width in screen pixels; `None` (default) leaves HoloViews' own. HoloViews reads
+                it as `line_width`, so a bare number is the line's thickness rather than the plot's.
+            opacity: How opaque the layer is, in `[0, 1]`. The spelling
                 :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use (#332);
-                HoloViews reads it as ``alpha`` through :func:`apply_opacity`. ``None`` (default) hands the
+                HoloViews reads it as `alpha` through :func:`apply_opacity`. `None` (default) hands the
                 engine no opacity at all.
             resample: Draw only the lines in view, without the corners too close together to see, and again
                 each time the viewer moves. They stay **vector** geometry, so hover/selection survive (unlike
-                datashade, which rasterizes to pixels). ``False`` (default) draws the full geometry. Following
+                datashade, which rasterizes to pixels). `False` (default) draws the full geometry. Following
                 the viewer needs a **live server**; a static page keeps the picture of the whole.
-            resample_options: What to change about it, ignored (and refused) unless ``resample=True``:
-                ``tolerance_factor`` (0.002), how far a line may move, as a share of the size of the view;
-                ``display_threshold`` (0.0001), the share of the view a shape has to cover to be drawn;
-                ``preserve_topology`` (``False``); ``zoom_levels`` (20), how often the view can be halved
+            resample_options: What to change about it, ignored (and refused) unless `resample=True`:
+                `tolerance_factor` (0.002), how far a line may move, as a share of the size of the view;
+                `display_threshold` (0.0001), the share of the view a shape has to cover to be drawn;
+                `preserve_topology` (`False`); `zoom_levels` (20), how often the view can be halved
                 before the lines get no more detail.
-            name: The caller's own name for the layer, used as its id and its label; ``None``
+            name: The caller's own name for the layer, used as its id and its label; `None`
                 (default) generates one from the kind, and a name already on the map is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
-                hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the
+                `-2`, `-3`, … (#321).
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it
+                hidden — before, the flag fell through `**opts` to HoloViews, which hid the
                 element while the figure went on calling it visible (#327).
             **opts: Extra HoloViews style options applied to the element. Anything written here **wins**
-                over the option a ``scheme`` derived, the same precedence :meth:`points` applies. A
-                continuous ramp (a ``column`` with no ``scheme``) reads ``clim=(lo, hi)`` from here to pin
+                over the option a `scheme` derived, the same precedence :meth:`points` applies. A
+                continuous ramp (a `column` with no `scheme`) reads `clim=(lo, hi)` from here to pin
                 its colour range — the spelling :meth:`choropleth` forwards it under on this tier; without
                 one HoloViews measures the range from the data.
 
@@ -1036,8 +1035,8 @@ class VectorMixin(_MixinBase):
             The same map instance, so builder calls chain.
 
         Raises:
-            ValueError: if ``scheme`` is given without a ``column`` to classify, or when the column
-                cannot be classified (unknown scheme, no spread, ``k < 1``, or an explicit colour list
+            ValueError: if `scheme` is given without a `column` to classify, or when the column
+                cannot be classified (unknown scheme, no spread, `k < 1`, or an explicit colour list
                 shorter than the class count).
         """
         apply_opacity(opacity, opts)
@@ -1193,61 +1192,61 @@ class VectorMixin(_MixinBase):
         """Add a polygon layer — outlines, a continuous fill, or classified by an attribute column.
 
         Args:
-            features: A pyramids ``FeatureCollection`` of polygon geometries; reprojected through
+            features: A pyramids `FeatureCollection` of polygon geometries; reprojected through
                 pyramids when needed. A path or URL naming one is taken too, and is the only input a
                 figure carrying this layer can be written down with.
-            opacity: How opaque the layer is, in ``[0, 1]``. The spelling
+            opacity: How opaque the layer is, in `[0, 1]`. The spelling
                 :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use, and the one the
                 web and 3-D tiers take, so the same channel is written the same way on every tier (#332).
-                HoloViews reads it as ``alpha``, which :func:`apply_opacity` is the one place to know.
-                ``None`` (default) hands the engine no opacity at all, which is not ``1.0``: it leaves a
+                HoloViews reads it as `alpha`, which :func:`apply_opacity` is the one place to know.
+                `None` (default) hands the engine no opacity at all, which is not `1.0`: it leaves a
                 colormap's own alpha channel in force.
-            column: Optional column filling the polygons (also shown on hover); ``None`` draws unfilled
+            column: Optional column filling the polygons (also shown on hover); `None` draws unfilled
                 outlines.
-            scheme: Optional classification of ``column``, spelled and computed the way :meth:`choropleth`
-                and the web tier's ``polygons`` do, so the three answer the same call the same way (#331).
-                ``None`` (default) is a continuous ramp, a named ``cleopatra.styling.styles.classify`` scheme
-                (``"quantiles"``, ``"equal_interval"``, ``"fisher_jenks"``, …) cuts ``column`` into ``k``
-                classes, and ``"categorical"`` gives every distinct value its own colour. It styles
-                ``column``, so naming a scheme without one is refused rather than ignored. A classified
-                polygon layer is described as a ``choropleth`` on this tier, the same as calling
-                :meth:`choropleth` — the class edges land on ``last_breaks`` and the layer's colour scale.
-            k: Number of classes a named ``scheme`` is cut into; ignored when ``scheme`` is ``None`` or
-                ``"categorical"``. ``5`` is the shared cross-tier default (#246).
-            cmap: Colormap used when ``column`` is given (a qualitative map is used for ``"categorical"``
+            scheme: Optional classification of `column`, spelled and computed the way :meth:`choropleth`
+                and the web tier's `polygons` do, so the three answer the same call the same way (#331).
+                `None` (default) is a continuous ramp, a named `cleopatra.styling.styles.classify` scheme
+                (`"quantiles"`, `"equal_interval"`, `"fisher_jenks"`, …) cuts `column` into `k`
+                classes, and `"categorical"` gives every distinct value its own colour. It styles
+                `column`, so naming a scheme without one is refused rather than ignored. A classified
+                polygon layer is described as a `choropleth` on this tier, the same as calling
+                :meth:`choropleth` — the class edges land on `last_breaks` and the layer's colour scale.
+            k: Number of classes a named `scheme` is cut into; ignored when `scheme` is `None` or
+                `"categorical"`. `5` is the shared cross-tier default (#246).
+            cmap: Colormap used when `column` is given (a qualitative map is used for `"categorical"`
                 when left at the default; sampled once per class for a graduated scheme).
-            rasterize: ``"auto"`` (default) routes through Datashader above
-                ``big_data_threshold`` rows — logged, never silent; ``True``/``False`` force it.
-                Polygon datashading needs the optional ``spatialpandas`` package. Not applied to a classified
-                layer (``scheme`` set), which draws raw glyphs so each class keeps its colour — so
-                ``rasterize=True`` (force datashade) or an explicit ``big_data_threshold`` alongside
-                ``scheme`` **warns**, because that request is dropped. ``rasterize=False`` asks for the same
-                raw glyphs and ``"auto"`` names no request, so both are silent.
-            big_data_threshold: Row count above which ``"auto"`` switches to Datashader; ``None``
-                (default) uses the map's ``big_data_threshold`` attribute (#250). Counted off ``features``
+            rasterize: `"auto"` (default) routes through Datashader above
+                `big_data_threshold` rows — logged, never silent; `True`/`False` force it.
+                Polygon datashading needs the optional `spatialpandas` package. Not applied to a classified
+                layer (`scheme` set), which draws raw glyphs so each class keeps its colour — so
+                `rasterize=True` (force datashade) or an explicit `big_data_threshold` alongside
+                `scheme` **warns**, because that request is dropped. `rasterize=False` asks for the same
+                raw glyphs and `"auto"` names no request, so both are silent.
+            big_data_threshold: Row count above which `"auto"` switches to Datashader; `None`
+                (default) uses the map's `big_data_threshold` attribute (#250). Counted off `features`
                 as given, so a path is measured as a string rather than as rows — see the note below.
             resample: Draw only the polygons in view, without the corners too close together to see, and again
                 each time the viewer moves. They stay **vector** geometry, so hover/selection survive (unlike
-                datashade). ``resample=True`` forces the raw-glyph path and drops a datashade request with a
+                datashade). `resample=True` forces the raw-glyph path and drops a datashade request with a
                 warning. Following the viewer needs a **live server**.
             resample_options: What to change about it, as :meth:`lines` takes them; refused unless
-                ``resample=True``.
-            name: The caller's own name for the layer, used as its id and its label; ``None``
+                `resample=True`.
+            name: The caller's own name for the layer, used as its id and its label; `None`
                 (default) generates one from the kind, and a name already on the map is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
-                hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the
+                `-2`, `-3`, … (#321).
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it
+                hidden — before, the flag fell through `**opts` to HoloViews, which hid the
                 element while the figure went on calling it visible (#327).
-            **opts: Extra HoloViews style options applied to the element. Also ``hatch_pattern`` with
-                ``hatch_color``, ``hatch_scale``, ``hatch_weight`` and ``hatch_alpha``, which Bokeh draws over the
-                fill; a ``.png``, which matplotlib writes, leaves the hatching out.
+            **opts: Extra HoloViews style options applied to the element. Also `hatch_pattern` with
+                `hatch_color`, `hatch_scale`, `hatch_weight` and `hatch_alpha`, which Bokeh draws over the
+                fill; a `.png`, which matplotlib writes, leaves the hatching out.
 
         Note:
-            ``rasterize="auto"`` counts the **rows**, whether ``features`` is a loaded collection or a path.
+            `rasterize="auto"` counts the **rows**, whether `features` is a loaded collection or a path.
             A path used to be measured as a string — a layer named by a 25-character path was reported as
             *25* features when the file held 10, so a ten-row layer routed through Datashader on the strength
             of its filename (#316). pyramids now answers the count without reading the geometry
-            (``FeatureCollection.feature_count``, serapeum-org/pyramids#1200, shipped in 0.65.0), so naming a
+            (`FeatureCollection.feature_count`, serapeum-org/pyramids#1200, shipped in 0.65.0), so naming a
             file still costs no open and the two spellings of one input agree. The routing log line names the
             number the decision used, so a surprising one is visible rather than silent.
 
@@ -1266,22 +1265,22 @@ class VectorMixin(_MixinBase):
             The same map instance, so builder calls chain.
 
         Raises:
-            ValueError: if ``scheme`` is given without a ``column`` to classify, or when the column
-                cannot be classified (unknown scheme, no spread, ``k < 1``, or an explicit colour list
+            ValueError: if `scheme` is given without a `column` to classify, or when the column
+                cannot be classified (unknown scheme, no spread, `k < 1`, or an explicit colour list
                 shorter than the class count).
-            KeyError: when ``scheme`` is given and ``column`` is not one of ``features``' columns — named
-                the way :meth:`choropleth` names it, rather than a bare pandas ``KeyError`` from the
+            KeyError: when `scheme` is given and `column` is not one of `features`' columns — named
+                the way :meth:`choropleth` names it, rather than a bare pandas `KeyError` from the
                 classifier.
-            ImportError: when the layer routes through Datashader (``rasterize=True``, or
-                ``"auto"`` above the threshold) and ``spatialpandas`` is not installed. It is
+            ImportError: when the layer routes through Datashader (`rasterize=True`, or
+                `"auto"` above the threshold) and `spatialpandas` is not installed. It is
                 datashader's own polygon backend, not a Digital-Earth dependency, so the tier says
-                which package to install — or to pass ``rasterize=False`` and draw raw glyphs —
+                which package to install — or to pass `rasterize=False` and draw raw glyphs —
                 rather than failing deeper inside datashader.
 
         Warns:
-            UserWarning: when a classified call (``scheme`` set) is also given ``rasterize=True`` or an
-                explicit ``big_data_threshold=``, which a classified layer cannot honour (it draws raw
-                glyphs), so the request is dropped rather than silently ignored. ``rasterize=False`` is
+            UserWarning: when a classified call (`scheme` set) is also given `rasterize=True` or an
+                explicit `big_data_threshold=`, which a classified layer cannot honour (it draws raw
+                glyphs), so the request is dropped rather than silently ignored. `rasterize=False` is
                 consistent with raw glyphs and does not warn.
         """
         self._require_vector(features, "polygons")
@@ -1925,16 +1924,16 @@ class VectorMixin(_MixinBase):
         a saved image. For the speed of the flow, put them over a :meth:`vectorfield` or a :meth:`field`.
 
         Args:
-            u: Eastward-component ``Dataset`` / ``Source``; reprojected through pyramids.
-            v: Northward-component ``Dataset`` / ``Source`` on the same grid.
+            u: Eastward-component `Dataset` / `Source`; reprojected through pyramids.
+            v: Northward-component `Dataset` / `Source` on the same grid.
             band: 1-based band read from each component.
-            density: How close together the lines are, in ``(0, 1]``. ``1.0`` fills the map; a lower one leaves
+            density: How close together the lines are, in `(0, 1]`. `1.0` fills the map; a lower one leaves
                 more space between them.
-            name: The caller's own name for the layer, used as its id and its label; ``None``
+            name: The caller's own name for the layer, used as its id and its label; `None`
                 (default) generates one from the kind, and a name already on the map is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
-                hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the
+                `-2`, `-3`, … (#321).
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it
+                hidden — before, the flag fell through `**opts` to HoloViews, which hid the
                 element while the figure went on calling it visible (#327).
             **opts: Extra HoloViews style options applied to the lines, such as `color` and `line_width`.
 
@@ -1942,7 +1941,7 @@ class VectorMixin(_MixinBase):
             The same map instance, so builder calls chain.
 
         Raises:
-            ValueError: when ``density`` is not in ``(0, 1]``, or the grid is a single row or column of cells.
+            ValueError: when `density` is not in `(0, 1]`, or the grid is a single row or column of cells.
         """
         _require_holoviz()
         held: dict[str, Any] = {}

@@ -385,20 +385,20 @@ def density_reach(x: Any, y: Any, bandwidths: float = 3.0) -> float:
 
 
 def bivariate(x: Any, y: Any, *, data: Any = None, **opts: Any) -> Any:
-    """Interactive 2-D kernel-density contours of two fields (``hv.Bivariate``) — #644 IBT-1.
+    """Interactive 2-D kernel-density contours of two fields (`hv.Bivariate`) — #644 IBT-1.
 
     Args:
-        x: x values, or a column name of ``data``.
-        y: y values (same length as ``x``), or a column name of ``data``.
-        data: Optional (Geo)DataFrame; when given, ``x``/``y`` may name its columns.
+        x: x values, or a column name of `data`.
+        y: y values (same length as `x`), or a column name of `data`.
+        data: Optional (Geo)DataFrame; when given, `x`/`y` may name its columns.
         **opts: HoloViews options applied to the element. Without a `cut`, the grid the density is computed on is
             fitted to the points by :func:`density_reach`.
 
     Returns:
-        An ``hv.Bivariate`` density of ``y`` against ``x``.
+        An `hv.Bivariate` density of `y` against `x`.
 
     Raises:
-        ImportError: when the ``interactive`` extra is not installed.
+        ImportError: when the `interactive` extra is not installed.
     """
     hv = _require_holoviews()
     x, y = column_or_array(data, x), column_or_array(data, y)
