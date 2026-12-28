@@ -198,6 +198,105 @@ def test_cartogram_without_column_keeps_holes():
     )
 
 
+def _multipart_areas():
+    """Six features with a numeric 'v'; the one valued 0 is split into six parts, the rest single.
+
+    A per-part classification over-weights the split feature's value (it counts six times); a per-feature
+    classification counts it once. The parts of value 0 sit at x in 0..5; the single features at x in 10..14.
+
+    Returns:
+        GeoDataFrame: polygons in EPSG:4326 with values 0..5, the first a six-part MultiPolygon.
+    """
+    import geopandas as gpd
+    from shapely.geometry import MultiPolygon, box
+
+    split = MultiPolygon([box(i, 0, i + 0.6, 1) for i in range(6)])
+    singles = [box(x, 0, x + 0.6, 1) for x in (10, 11, 12, 13, 14)]
+    return gpd.GeoDataFrame(
+        {"v": [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]}, geometry=[split, *singles], crs=4326
+    )
+
+
+@pytest.mark.parametrize(
+    "scheme",
+    [
+        "quantiles",
+        "percentiles",
+        "natural_breaks",
+        "fisher_jenks",
+        "std_mean",
+        "equal_interval",
+    ],
+)
+def test_choropleth_classifies_once_per_feature(scheme):
+    """A feature of several parts counts once when classes are cut, matching the per-feature breaks (#888)."""
+    from digitalearth.base.spec import Scale
+
+    areas = _multipart_areas()
+    m = Map(crs=4326).choropleth(areas, "v", scheme=scheme, k=3)
+    scale = m.get_layer(m.layer_ids[0]).symbology.encoding("color").scale
+    expected = tuple(Scale.breaks_of(areas["v"].to_numpy(), scheme, 3))
+    assert tuple(scale.breaks) == pytest.approx(expected), (
+        f"static {scheme} breaks {tuple(scale.breaks)} should equal the per-feature breaks {expected}"
+    )
+
+
+def test_choropleth_every_part_has_the_feature_colour():
+    """Both outer parts of the six-part value-0 feature paint its single (lowest) class colour (#888)."""
+    areas = _multipart_areas()
+    m = Map(crs=4326).choropleth(areas, "v", scheme="quantiles", k=3, cmap="viridis")
+    part_a = _pixel_at(m, 0.3, 0.5)  # first part of the value-0 feature
+    part_b = _pixel_at(m, 5.3, 0.5)  # last part of the same feature
+    top = _pixel_at(m, 14.3, 0.5)  # the single feature valued 5
+    assert part_a == part_b, f"two parts of one feature differ: {part_a} vs {part_b}"
+    assert part_a != top, (
+        "the lowest feature should not share the highest feature's colour"
+    )
+
+
+class TestClassifyFeatures:
+    """Unit tests for _classify_features — the #888 per-feature classification helper."""
+
+    def test_rewrites_a_named_scheme_to_edges(self):
+        """A data-driven scheme name becomes the explicit edges cut from the feature values."""
+        from digitalearth.base.spec import Scale
+        from digitalearth.static.builders.vector import _classify_features
+
+        opts = {"scheme": "quantiles", "k": 2}
+        _classify_features(opts, [0.0, 1.0, 2.0, 3.0])
+        assert opts["scheme"] == list(
+            Scale.breaks_of([0.0, 1.0, 2.0, 3.0], "quantiles", 2)
+        )
+
+    def test_defaults_the_class_count_when_k_is_absent(self):
+        """With no k the helper cuts DEFAULT_CLASS_COUNT classes (k + 1 edges)."""
+        from digitalearth.base.spec import DEFAULT_CLASS_COUNT
+        from digitalearth.static.builders.vector import _classify_features
+
+        opts = {"scheme": "equal_interval"}
+        _classify_features(opts, list(range(20)))
+        assert len(opts["scheme"]) == DEFAULT_CLASS_COUNT + 1
+
+    @pytest.mark.parametrize(
+        "scheme", [None, [0, 5, 10], "categorical", "UserDefined", "user_defined"]
+    )
+    def test_leaves_count_independent_schemes_untouched(self, scheme):
+        """None, an edge list, categorical and the UserDefined name do not depend on the part count."""
+        from digitalearth.static.builders.vector import _classify_features
+
+        opts = {"scheme": scheme}
+        _classify_features(opts, [0.0, 1.0, 2.0, 3.0])
+        assert opts["scheme"] == scheme
+
+    def test_noop_when_values_is_none(self):
+        """With no feature values there is nothing to cut, so the scheme is left as its name."""
+        from digitalearth.static.builders.vector import _classify_features
+
+        opts = {"scheme": "quantiles"}
+        _classify_features(opts, None)
+        assert opts["scheme"] == "quantiles"
+
+
 class TestPolygonHoleHelpers:
     """Unit tests for the #915 hole-handling helpers in the static vector builder."""
 

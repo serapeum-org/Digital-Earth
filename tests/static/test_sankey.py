@@ -93,3 +93,22 @@ def test_sankey_multilinestring_expands_parts():
     assert len(lc.get_paths()) == 3, (
         f"2 multi-parts + 1 line = 3 paths, got {len(lc.get_paths())}"
     )
+
+
+def test_sankey_classifies_once_per_feature():
+    """sankey(scheme=... via **opts) cuts classes over one value per feature, not once per part (#888)."""
+    from shapely.geometry import MultiLineString
+
+    from digitalearth.base.spec import Scale
+
+    split = MultiLineString([[(i, 0), (i, 1)] for i in range(6)])  # value 0, six parts
+    singles = [LineString([(x, 0), (x, 1)]) for x in (10, 11, 12, 13, 14)]
+    gdf = gpd.GeoDataFrame(
+        {"v": [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]}, geometry=[split, *singles], crs=4326
+    )
+    m = Map(crs=4326).sankey(gdf, column="v", scheme="quantiles", k=3)
+    scale = m.get_layer(m.layer_ids[0]).symbology.encoding("color").scale
+    expected = tuple(Scale.breaks_of(gdf["v"].to_numpy(), "quantiles", 3))
+    assert tuple(scale.breaks) == pytest.approx(expected), (
+        f"sankey quantiles breaks {tuple(scale.breaks)} should equal the per-feature breaks {expected}"
+    )
