@@ -77,7 +77,8 @@ class GeometryInView:
         if rows.geom_type.str.startswith("Multi").any() and not self._has_area:
             # A small ring becomes a line back to its own start. The engine takes a line of several parts for broken
             # when one of them is such a dot, and leaves all of it out.
-            rows = rows.explode(index_parts=False)
+            parts = rows.geometry.reset_index(drop=True).explode(index_parts=False)
+            rows = rows.iloc[parts.index].set_geometry(parts.to_numpy(), crs=rows.crs)
         ends = rows.bounds.to_numpy()
         rows = rows.loc[(ends[:, :2] < ends[:, 2:]).any(axis=1)]
         return rows if len(rows) else self.shapes.iloc[:1]
