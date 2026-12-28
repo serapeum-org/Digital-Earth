@@ -56,6 +56,7 @@ from digitalearth.interactive.core.base import (
     describe,
     describe_opts,
     describe_style,
+    free_axes,
     held_props,
     style_value,
 )
@@ -110,7 +111,7 @@ def _resample_props(resample: bool, options: dict | None) -> dict:
 
     Args:
         resample: Whether the layer re-simplifies its geometry to the viewport on pan/zoom.
-        options: Overrides for :data:`_RESAMPLE_OPTIONS`; `None` keeps geoviews' own defaults.
+        options: Overrides for :data:`_RESAMPLE_OPTIONS`; `None` keeps its defaults.
 
     Returns:
         `{}` when `resample` is false, else `{"resample": True, "resample_options": {...}}` holding only
@@ -821,7 +822,8 @@ class VectorMixin(_MixinBase):
         if vdims:
             kwargs["vdims"] = vdims
         shapes, where = self._shapes()
-        axes = ["x", "y"] if self._draws_in_place else ["Longitude", "Latitude"]
+        wanted = ("x", "y") if self._draws_in_place else ("Longitude", "Latitude")
+        axes = free_axes(gdf.columns, wanted)
         return getattr(shapes, kind)(gdf, kdims=axes, **kwargs, **where)
 
     @_skips_off_limb

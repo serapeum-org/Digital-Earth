@@ -23,6 +23,7 @@ from digitalearth.interactive.core.base import (
     cmap_name,
     describe,
     describe_opts,
+    free_axes,
     held_props,
     style_value,
 )
@@ -531,10 +532,12 @@ class BigDataMixin(_MixinBase):
         gdf = self._display_gdf(layer, method=method)
         if not columnar:
             return self._vector_element("Points", gdf, vdims=vdims)
-        axes = ["Longitude", "Latitude"]
-        table = gdf.drop(columns=[gdf.geometry.name, *axes], errors="ignore")
+        table = gdf.drop(columns=gdf.geometry.name)
         attributes = list(table.columns)
-        table = table.assign(Longitude=gdf.geometry.x, Latitude=gdf.geometry.y)
+        axes = free_axes(attributes, ("Longitude", "Latitude"))
+        table = table.assign(
+            **dict(zip(axes, (gdf.geometry.x, gdf.geometry.y), strict=True))
+        )
         shapes, where = self._shapes()
         return shapes.Points(table, kdims=axes, vdims=attributes, **where)
 

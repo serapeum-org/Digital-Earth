@@ -245,6 +245,35 @@ def _overlaid(element: Any) -> Any:
 _ANYWHERE = (-1e9, 1e9, -1e9, 1e9)
 
 
+def free_axes(columns: Any, wanted: tuple[str, str] = ("x", "y")) -> list[str]:
+    """Return names for the two axes of an element that no column of its table has.
+
+    The engine takes a column with the name of an axis for the coordinates.
+
+    Args:
+        columns: The columns of the table.
+        wanted: The names to use when they are free.
+
+    Returns:
+        The names, with an underscore for each time they were taken.
+
+    Examples:
+        - A table that already has an `x`:
+            ```python
+            >>> from digitalearth.interactive.core.base import free_axes
+            >>> free_axes(["id", "x"])
+            ['x_', 'y']
+
+            ```
+    """
+    names = []
+    for name in wanted:
+        while name in columns:
+            name += "_"
+        names.append(name)
+    return names
+
+
 def _show_axes(plot: Any, _element: Any) -> None:
     """Show the axes and the outline of a drawn map, as a HoloViews hook.
 
@@ -2874,6 +2903,10 @@ class InteractiveMapBase:
             )
 
             obj = drawn_by_matplotlib(obj)
+        if suffix not in (".html", ".gif", ".mp4", ".webm"):
+            # The drawn figure rather than what it is drawn from: HoloViews takes a layer that draws itself anew for a
+            # page with controls, and asks for a browser to photograph it.
+            obj = hv.renderer("matplotlib").get_plot(obj)
         hv.save(obj, path, backend="bokeh" if page else "matplotlib", **kwargs)
         return Path(path)
 

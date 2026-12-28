@@ -12,7 +12,11 @@ import numpy as np
 from digitalearth.base.bigdata import refuse_complex_polygons
 from digitalearth.base.crs import is_geographic, is_web_mercator
 from digitalearth.base.spec import Encoding, LayerSpec, Scale, Symbology
-from digitalearth.interactive.core.base import _require_holoviz, held_props
+from digitalearth.interactive.core.base import (
+    _require_holoviz,
+    free_axes,
+    held_props,
+)
 
 __all__ = ["GroundRadius", "SizeBy"]
 
@@ -463,7 +467,9 @@ def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     if interactive_map._projection is None and is_web_mercator(interactive_map.crs):
         # Already where the figure draws them. GeoViews would project each ring onto itself, which takes many
         # times as long as drawing it.
-        element = hv.Polygons(circles, vdims=columns, datatype=["geodataframe"])
+        element = hv.Polygons(
+            circles, free_axes(columns), columns, datatype=["geodataframe"]
+        )
     else:
         element = interactive_map._vector_element("Polygons", circles, columns)
     # See-through, so circles that overlap can be told apart. As `alpha`, which `opacity=` and the dashboard's
