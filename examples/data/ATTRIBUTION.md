@@ -119,7 +119,7 @@ the class codes of the product, and 0 is no data. Cut from the public file `N48E
   Sentinel data (2021) processed by ESA WorldCover consortium”.
 - Citation: Zanaga, D. et al. (2022) *ESA WorldCover 10 m 2021 v200.* DOI 10.5281/zenodo.7254221.
 
-## `hurricane_tracks_2024.geojson`, `atlantic_hurricanes_2024.geojson` — hurricane tracks
+## `hurricane_tracks_2024.geojson` — hurricane tracks
 
 The eleven Atlantic storms of 2024 that reached hurricane strength, one line each, at six-hourly points. `timestamps`
 holds hours since 1 June 2024 (UTC) and `wind_kt` the one-minute wind in knots, one number per point.
