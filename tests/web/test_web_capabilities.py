@@ -193,6 +193,8 @@ DESCRIBED_AND_DRAWN = {
     "deck_columns": lambda m: m.columns(_points(), "storeys"),
     # Time-stamped trajectories animated on the GPU, composed into the page's one deck overlay.
     "deck_trips": lambda m: m.trips(_trajectories()),
+    # Particles carried by a u/v field, given as two rasters.
+    "streamlines": lambda m: m.streamlines(_dem(), _dem()),
     # Shaded relief from a raster-DEM tile set, and an external image draped on four corners.
     "hillshade": lambda m: m.hillshade("https://tiles.example.org/dem/{z}/{x}/{y}.png"),
     "image_overlay": lambda m: m.image_overlay(

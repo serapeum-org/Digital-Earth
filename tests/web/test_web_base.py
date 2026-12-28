@@ -338,6 +338,7 @@ class TestConstructionDefaults:
         """`WebMap` composes the base plus every capability mixin."""
         from digitalearth.web.builders.bigdata import BigDataMixin
         from digitalearth.web.builders.cells import CellsMixin
+        from digitalearth.web.builders.flow import FlowMixin
         from digitalearth.web.builders.raster import RasterMixin
         from digitalearth.web.builders.splats import SplatMixin
         from digitalearth.web.builders.symbols import SymbolsMixin
@@ -355,6 +356,7 @@ class TestConstructionDefaults:
             RasterMixin,
             VectorMixin,
             BigDataMixin,
+            FlowMixin,
             CellsMixin,
             SymbolsMixin,
             SplatMixin,

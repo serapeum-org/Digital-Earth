@@ -33,6 +33,7 @@ OWN_CALLS = frozenset(
         "followData",
         "highlightLayer",
         "linkCamera",
+        "playFlow",
         "selectLayer",
         "swipeOver",
     }
@@ -61,8 +62,8 @@ def _draws_numbers(layers: Sequence[Mapping[str, Any]]) -> bool:
         layers: The layers of deck.gl, as `addDeckOverlay` was given them.
 
     Returns:
-        `True` for a mesh of values, and for a table that was sent as columns. deck.gl takes those as typed arrays, which
-        only our own script makes of them; a mesh that is an address is fetched by deck.gl.
+        `True` for a mesh of values, and for a table that was sent as columns. deck.gl takes those as typed arrays,
+        which only our own script makes of them; a mesh that is an address is fetched by deck.gl.
     """
     return any(
         isinstance(layer.get("mesh"), Mapping)

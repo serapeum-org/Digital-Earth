@@ -189,6 +189,7 @@ DRAWN_KINDS: tuple[str, ...] = (
     "deck_cells",
     "deck_columns",
     "deck_trips",
+    "streamlines",
     "extrusion",
     # Semantic 3-D city-model surfaces as a deck.gl SimpleMeshLayer built from the mesh its builder recorded
     # (CM-6) — the web sibling of the 3-D tier's `buildings`.
@@ -712,6 +713,7 @@ def drawer_for(kind: str) -> Any:
     from digitalearth.web.builders import (
         bigdata,
         cells,
+        flow,
         mesh,
         raster,
         splats,
@@ -766,6 +768,8 @@ def drawer_for(kind: str) -> Any:
         # Time-stamped trajectories as a deck.gl TripsLayer, rebuilt from a row array (one path + timestamps per
         # line) the builder's template addresses with `@@=` accessors — animated by the page's currentTime clock.
         "deck_trips": bigdata.draw_deck_trips,
+        # Paths traced through a u/v field, played by a clock of the page's own.
+        "streamlines": flow.draw_streamlines,
         "extrusion": threed.draw_extruded_polygons,
         "buildings": threed.draw_buildings,
         # The four that used to queue their own closure and record nothing. Each draws through a route of

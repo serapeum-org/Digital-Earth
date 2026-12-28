@@ -31,14 +31,21 @@ The one matplotlib chore that used to sit alongside these (``fig_of``) is not he
 the matplotlib backend rather than to the engine-neutral shared layer.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
 
 from digitalearth.base.spec import DEFAULT_BAND
 
-__all__ = ["NAN_REDUCERS", "finite", "missing_value", "read_masked_band", "ring_runs"]
+__all__ = [
+    "NAN_REDUCERS",
+    "component_bands",
+    "finite",
+    "missing_value",
+    "read_masked_band",
+    "ring_runs",
+]
 
 
 def ring_runs(visible: Any) -> list[np.ndarray]:
@@ -174,6 +181,37 @@ def missing_value(data: Any, band: int) -> float | None:
     scale = scales[index] if scales[index] is not None else 1.0
     offset = (offsets[index] if index < len(offsets) else 0.0) or 0.0
     return float(missing) * float(scale) + float(offset)
+
+
+def component_bands(band: int | Sequence[int]) -> tuple[int, int]:
+    """Return the band of each component of a u/v field.
+
+    Args:
+        band: One 1-based band for both, or the band of `u` and that of `v`, for a file that holds both.
+
+    Returns:
+        The two bands.
+
+    Raises:
+        ValueError: when there are more or fewer than two.
+
+    Examples:
+        - One number stands for both, and two are taken as they are:
+            ```python
+            >>> from digitalearth.base.arrays import component_bands
+            >>> component_bands(1), component_bands((1, 22))
+            ((1, 1), (1, 22))
+
+            ```
+    """
+    if isinstance(band, (int, np.integer)):
+        return int(band), int(band)
+    bands = tuple(int(number) for number in band)
+    if len(bands) != 2:
+        raise ValueError(
+            f"a u/v field takes one band, or two: that of u and that of v; got {band!r}"
+        )
+    return bands[0], bands[1]
 
 
 def read_masked_band(dataset: Any, band: int = DEFAULT_BAND) -> np.ndarray:

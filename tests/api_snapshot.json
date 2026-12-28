@@ -275,7 +275,6 @@
         "export_vector",
         "north_arrow",
         "raster_renderer",
-        "streamlines",
         "unstructured",
         "vectors"
       ],
@@ -351,6 +350,7 @@
         "polygons",
         "raster",
         "rgb",
+        "streamlines",
         "terrain",
         "text",
         "vector_tiles",

@@ -1180,7 +1180,7 @@ _BUILT_IN_KINDS = (
     (
         "streamlines",
         "raster",
-        "flow lines through a u/v field — static streamplot, interactive streamlines",
+        "flow lines through a u/v field — static streamplot, interactive/web streamlines",
         "data",
     ),
     (

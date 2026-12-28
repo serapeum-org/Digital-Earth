@@ -4395,7 +4395,14 @@ class WebMapBase:
         for layer, anchor in zip(self._queued, self._deck_anchors()):
             self._apply_layer(widget, layer, deck, anchor)
         if deck:
+            from digitalearth.web.builders.flow import FLOW_ROUND_KEY
+
             widget.add_deck_layers(deck, tooltip=self._deck_tooltips(deck))
+            for flow in deck:
+                if FLOW_ROUND_KEY in flow:
+                    widget.add_call(
+                        "playFlow", flow["id"], {"duration": flow[FLOW_ROUND_KEY]}
+                    )
         if self._panels:
             from maplibre.controls import InfoBoxControl
 

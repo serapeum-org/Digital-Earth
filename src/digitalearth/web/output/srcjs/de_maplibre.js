@@ -453,6 +453,10 @@
       map.addControl(map._deOverlay);
     },
     setDeckLayers,
+    // A flow plays by itself, wherever its map is drawn: Python sends no frames.
+    playFlow(map, layerId, { duration }) {
+      runClocks(map, [{ layerId, start: 0, span: duration, loop: true }]);
+    },
     addMapboxDraw(map, options, position, shapes) {
       // The control is written for Mapbox GL and finds its place by class names, which are MapLibre's here.
       const classes = (global.MapboxDraw.constants || {}).classes;
@@ -525,12 +529,22 @@
       if (!(span > 0)) span = 1;
       clocks.push({ layerId: t.layerId, start: range[0], span: span, loop: t.loop !== false });
     });
+    runClocks(map, clocks);
+  }
+
+  // Sweep the time of some layers for as long as the map is there. One loop drives all of a map's clocks, because every
+  // step hands the overlay all of its layers.
+  function runClocks(map, clocks) {
     if (!clocks.length || !map._deOverlay) return;
+    const running = map._deClocks;
+    map._deClocks = [...(running || []), ...clocks];
+    if (running) return;
     let t0 = null;
     function frame(now) {
+      if (map._removed) return;
       if (t0 === null) t0 = now;
       const elapsed = now - t0;
-      clocks.forEach(function (c) {
+      map._deClocks.forEach(function (c) {
         let phase = (elapsed % TRIPS_LOOP_WALL_MS) / TRIPS_LOOP_WALL_MS;
         if (!c.loop) phase = Math.min(elapsed / TRIPS_LOOP_WALL_MS, 1);
         setSpecCurrentTime(map._deckSpecs, c.layerId, c.start + phase * c.span);

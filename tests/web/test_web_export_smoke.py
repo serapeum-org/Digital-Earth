@@ -843,6 +843,48 @@ class TestALargeTable:
         assert tooltip == "west"
 
 
+class TestAFlow:
+    """The particles of a wind move by themselves, in a notebook as on a saved page."""
+
+    #: The moment the overlay draws, read twice, and how many of the map's pixels the particles colour.
+    MOMENTS = """async () => {
+        const pause = (time) => new Promise((resolve) => setTimeout(resolve, time));
+        const found = () => (window.DE.live || []).at(-1) || Object.values(window.DE.maps || {})[0];
+        for (let tries = 0; tries < 200 && !(found()?._deOverlay && found().loaded()); tries++) await pause(100);
+        const map = found(), moment = () => map._deckSpecs[0].currentTime;
+        const count = () => {
+            const gl = map.painter.context.gl;
+            const { drawingBufferWidth: across, drawingBufferHeight: down } = gl;
+            const seen = new Uint8Array(4 * across * down);
+            gl.readPixels(0, 0, across, down, gl.RGBA, gl.UNSIGNED_BYTE, seen);
+            return seen.filter((value, at) => at % 4 === 3 && value > 0).length;
+        };
+        let coloured = 0;
+        map.on("render", () => { coloured = Math.max(coloured, count()); });
+        const first = moment();
+        for (let tries = 0; tries < 100 && !(coloured && moment() > first); tries++) await pause(100);
+        const second = moment();
+        await pause(500);
+        return [second, moment(), coloured];
+    }"""
+
+    @pytest.mark.parametrize("live", [False, True])
+    def test_it_plays(self, live, tmp_path):
+        """Without `play()`, which a notebook needs for the paths of `trips()`."""
+        wind = "examples/data/europe_wind_april_2010.tif"
+        web_map = WebMap(center=(10, 55), zoom=2, style=EMPTY)
+        web_map.streamlines(wind, wind, band=(1, 22), color=(255, 0, 0))
+        if live:
+            errors, _, seen = _show_in_notebook(web_map, tmp_path, self.MOMENTS)
+        else:
+            page = web_map.save(tmp_path / "wind.html").as_uri()
+            errors, _, seen = _render_and_probe(page, self.MOMENTS, 0)
+        assert errors == [], errors
+        before, after, coloured = seen
+        assert after != before
+        assert coloured > 1000, coloured
+
+
 class TestTheDrawingTool:
     """The cursor says what a click does, though the tool's stylesheet is for another library's names (#927)."""
 
