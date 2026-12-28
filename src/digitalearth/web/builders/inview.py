@@ -889,7 +889,10 @@ class InViewMixin(_MixinBase):
         # A part of the sea, for a variable of the land, has nothing to colour.
         if part is None or not np.isfinite(read_masked_band(part)).any():
             return
+        opened = self._data_bounds
         source = draw_field(self, part, layer).source_spec
+        # The map opens on all of the store the next time, wherever this viewer looked.
+        self._data_bounds = opened
         self._widget.add_call(
             "showImage", f"{layer.id}-src", source["url"], source["coordinates"]
         )

@@ -252,6 +252,14 @@ class TestAStore:
         web_map = WebMap().zarr(store, name="land", visible=False)
         assert _looked_at(web_map, (7, 51, 7.5, 51.5), 9) == []
 
+    def test_a_look_elsewhere_leaves_the_opening_view_alone(self, tmp_path):
+        """A part past the date line would have the map open on the whole world the next time."""
+        path = write_store(tmp_path / "p.zarr", h=(np.ones((4, 60)), 140.0, 20.0, 1.0))
+        web_map = WebMap().zarr(path)
+        opened = list(web_map._data_bounds)
+        assert len(_looked_at(web_map, (-175, 16, -170, 20), 4)) == 1
+        assert web_map._data_bounds == opened
+
     def test_a_part_without_a_value_sends_nothing(self, tmp_path):
         """The sea, in a variable of the land."""
         cells = np.ones((100, 100))
