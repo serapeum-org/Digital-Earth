@@ -355,6 +355,10 @@ tiers, so `0.05` leaves a margin of 5%. `padding_px` is the margin in screen pix
         - cells
         - columns
         - gridbin
+        - density_contours
+        - streamlines
+        - zarr
+        - point_cloud
         - cog
         - filter_control
         - selectable
