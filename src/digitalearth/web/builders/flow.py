@@ -72,14 +72,14 @@ def _flow_field(u: Any, v: Any, band: int | Sequence[int]) -> Any:
     )
 
 
-def _crossing_time(field: Any) -> float:
-    """Return how long a particle of average speed takes to cross a fifth of a flow.
+def _average_speed(field: Any) -> float:
+    """Return how fast a flow moves.
 
     Args:
         field: The flow, as :func:`_flow_field` returns it.
 
     Returns:
-        The time in seconds.
+        The mean speed over the cells with a value, in metres per second.
 
     Raises:
         ValueError: when nothing moves.
@@ -89,12 +89,25 @@ def _crossing_time(field: Any) -> float:
     average = float(np.nanmean(speed)) if np.isfinite(speed).any() else 0.0
     if average <= 0:
         raise ValueError("streamlines(): the field stands still, so there is no path")
+    return average
+
+
+def _crossing_time(field: Any, speed: float) -> float:
+    """Return how long a particle takes to cross a fifth of a flow.
+
+    Args:
+        field: The flow, as :func:`_flow_field` returns it.
+        speed: How fast the particle moves, in metres per second.
+
+    Returns:
+        The time in seconds.
+    """
     _, width, _, top, _, height = field.geotransform
-    across, down = width * u.shape[1], height * u.shape[0]
+    across, down = width * field.columns, height * field.rows
     if is_geographic(declared_crs(field)):
         middle = np.radians(top + down / 2)
         across, down = across * _DEGREE * np.cos(middle), down * _DEGREE
-    return _CROSSED * float(np.hypot(across, down)) / average
+    return _CROSSED * float(np.hypot(across, down)) / speed
 
 
 def _starts(field: Any, count: int) -> Any:
@@ -181,7 +194,8 @@ def draw_streamlines(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     props = layer.symbology.props
     u, v = (web_map._opened(part) for part in data)
     field = _flow_field(u, v, props.get("band", DEFAULT_BAND))
-    duration = props.get("duration") or _crossing_time(field)
+    speed = _average_speed(field)
+    duration = props.get("duration") or _crossing_time(field, speed)
     lines = field.vector.trace_streamlines(
         seeds=_starts(field, max(1, round(_PARTICLES * props.get("density", 1.0)))),
         duration=duration,

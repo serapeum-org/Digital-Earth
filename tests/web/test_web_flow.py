@@ -220,12 +220,15 @@ class TestTheDescription:
         with pytest.raises(ValueError, match=says):
             web_map.streamlines(*eastward, **asked)
 
-    def test_a_field_that_stands_still_is_refused(self):
-        """There is no path to draw."""
-        still = _component(0.0)
+    @pytest.mark.parametrize("duration", [None, 3600])
+    @pytest.mark.parametrize("speed", [0.0, -9999.0])
+    def test_a_field_that_stands_still_is_refused(self, speed, duration):
+        """There is no path to draw, nor in one without a value, however long a particle is followed."""
+        still = _component(speed)
         web_map = WebMap()
         with pytest.raises(ValueError, match="stands still"):
-            web_map.streamlines(still, still)
+            web_map.streamlines(still, still, duration=duration)
+        assert web_map.layer_ids == []
 
 
 class TestTheClock:
