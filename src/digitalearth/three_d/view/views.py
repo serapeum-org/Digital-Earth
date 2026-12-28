@@ -10,6 +10,9 @@ already know how to frame the scene's bounds from a direction; none of the trigo
 deliberate: a preset computing its own camera would drift from what the renderer does when a caller calls
 ``plotter.view_xy()`` directly, and there would then be two answers to "what is the top view".
 
+The one exception is the slanted view a scene starts with, which PyVista lowers as the relief is stretched.
+:func:`keep_default_angle` puts that right in the plotter itself, so there is still one answer.
+
 **A view is data, not a subclass.** The table is a mapping of name to :class:`NamedView`, and
 :func:`register_view` puts a caller's own name in it — so "north-east at 20 degrees, the way our report figures
 are drawn" is a row somebody adds, not a method somebody has to get merged. What holds the table honest is
@@ -23,16 +26,20 @@ worth the import, because the error then lands on the line that wrote the bad ro
 """
 
 import dataclasses
+import weakref
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
+import numpy as np
+
 __all__ = [
     "NAMED_VIEWS",
     "NamedView",
     "forget_view",
+    "keep_default_angle",
     "named_view",
     "register_view",
     "temporary_view",
@@ -141,6 +148,52 @@ _VIEWS: dict[str, NamedView] = {view.name: view for view in _shipped()}
 
 #: Every named view, by name — a read-only view of the live table, so a row registered later shows up here too.
 NAMED_VIEWS: Mapping[str, NamedView] = MappingProxyType(_VIEWS)
+
+
+def keep_default_angle(plotter: Any) -> None:
+    """Make `plotter` look at a stretched scene from the angle it looks at any other.
+
+    PyVista stands its default camera, which is also its isometric view, in the direction the theme names, divided by
+    the scale of the scene. The camera then sinks as the heights are stretched: it looks down 35 degrees at true scale
+    and 5 degrees at eight times, almost from the side. Here the direction is used as it is.
+
+    It is changed on the renderer, because PyVista asks it in several places: for the first picture, for
+    `view_isometric()`, and for the button of a served page.
+
+    Args:
+        plotter: The plotter, whose active renderer is changed. A stand-in without one is left alone.
+
+    Examples:
+        - The camera stands as high above the scene as it stands to its side, whatever the scale:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d.view.views import keep_default_angle
+            >>> plotter = pv.Plotter(off_screen=True)
+            >>> plotter.set_scale(zscale=8.0)
+            >>> [float(value) for value in plotter.get_default_cam_pos()[0]]
+            [1.0, 1.0, 0.125]
+            >>> keep_default_angle(plotter)
+            >>> [float(value) for value in plotter.get_default_cam_pos()[0]]
+            [1.0, 1.0, 1.0]
+            >>> plotter.close()
+
+            ```
+    """
+    renderer = getattr(plotter, "renderer", None)
+    if renderer is None or not hasattr(renderer, "get_default_cam_pos"):
+        return
+    # Held weakly: the renderer keeps the function, which must not keep the renderer in return.
+    this = weakref.proxy(renderer)
+    original = type(renderer).get_default_cam_pos
+
+    def default_view(negative: bool = False) -> list[Any]:
+        """Return the position, the focal point and the up vector, as PyVista's own method does."""
+        _, focal_point, view_up = original(this, negative=negative)
+        direction = np.array(this.parent.theme.camera.position, dtype=float)
+        position = np.array(focal_point) + (-direction if negative else direction)
+        return [position, focal_point, view_up]
+
+    renderer.get_default_cam_pos = default_view
 
 
 def view_names() -> tuple[str, ...]:

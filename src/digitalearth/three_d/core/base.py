@@ -57,7 +57,7 @@ from digitalearth.three_d.render.animated_page import write_animated_page
 from digitalearth.three_d.render.exporters import EXPORTERS, Exporter
 from digitalearth.three_d.render.kinds import KINDS
 from digitalearth.three_d.render.renderer import Renderer3D
-from digitalearth.three_d.view.views import named_view
+from digitalearth.three_d.view.views import keep_default_angle, named_view
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     import pyvista as pv
@@ -856,6 +856,7 @@ class Scene3DBase:
         plotter = self._plotter
         if plotter is None:  # pragma: no cover - only called with one in hand
             return
+        keep_default_angle(plotter)
         if hasattr(plotter, "set_scale"):
             plotter.set_scale(zscale=self._vertical, render=False)
         self._apply_camera()

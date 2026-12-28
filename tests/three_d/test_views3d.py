@@ -26,6 +26,7 @@ import numpy as np
 from digitalearth.base.sources import get_source
 from digitalearth.base.spec import Camera, DataRef
 from digitalearth.three_d import Scene3D
+from digitalearth.three_d.app.panels import grid
 from digitalearth.three_d.view.views import (
     NAMED_VIEWS,
     NamedView,
@@ -598,3 +599,88 @@ class TestResetCamera:
         with pytest.raises(ValueError, match="described but not drawn"):
             scene.reset_camera("cloud")
         scene.close()
+
+
+def _elevation(camera):
+    """Return how steeply a camera looks down, in degrees.
+
+    Args:
+        camera: Anything with `position` and `focal_point`.
+
+    Returns:
+        The angle above the horizontal, negative when the camera looks up.
+    """
+    offset = np.subtract(camera.position, camera.focal_point)
+    return float(np.degrees(np.arcsin(offset[2] / np.linalg.norm(offset))))
+
+
+def _stretched_scene(factor, **settings):
+    """Return an off-screen scene of a small hill whose heights are drawn `factor` times too large.
+
+    Args:
+        factor: The vertical exaggeration.
+        **settings: Passed to `Scene3D`.
+
+    Returns:
+        The scene; the caller closes it.
+    """
+    dem = np.add.outer(np.linspace(0, 1, 8), np.linspace(0, 1, 8))
+    scene = Scene3D(off_screen=True, window_size=(120, 90), **settings)
+    scene.terrain(get_source(dem), z_exaggeration=factor)
+    return scene
+
+
+#: How steeply a camera at (1, 1, 1) looks down on the origin.
+ISOMETRIC = float(np.degrees(np.arcsin(1 / np.sqrt(3))))
+
+
+class TestAStretchedSceneIsSeenFromTheUsualAngle:
+    """The exaggeration stretches the relief; it must not lower or raise the camera with it."""
+
+    @pytest.mark.parametrize("factor", [0.25, 1.0, 4.0, 15.0])
+    def test_the_view_a_scene_starts_with(self, factor):
+        """The first picture looks down as steeply at any exaggeration."""
+        with _stretched_scene(factor) as scene:
+            scene.screenshot()
+            assert _elevation(scene.plotter.camera) == pytest.approx(ISOMETRIC)
+
+    @pytest.mark.parametrize("factor", [0.25, 4.0, 15.0])
+    def test_the_isometric_view(self, factor):
+        """The named view is the same one."""
+        with _stretched_scene(factor) as scene:
+            scene.view("isometric")
+            assert _elevation(scene.plotter.camera) == pytest.approx(ISOMETRIC)
+
+    def test_from_the_opposite_side(self):
+        """PyVista's own method, from below and behind."""
+        with _stretched_scene(8.0) as scene:
+            scene.plotter.view_isometric(negative=True)
+            assert _elevation(scene.plotter.camera) == pytest.approx(-ISOMETRIC)
+
+    def test_a_theme_can_name_another_view(self):
+        """A theme's camera position is a direction, and is kept as it is."""
+        theme = pv.themes.DocumentTheme()
+        theme.camera.position = [0.0, -1.0, 1.0]
+        with _stretched_scene(8.0, theme=theme) as scene:
+            scene.screenshot()
+            assert _elevation(scene.plotter.camera) == pytest.approx(45.0)
+
+    def test_side_by_side_with_different_exaggerations(self):
+        """Every cell of a grid has its own scale and the same angle."""
+        plotter = grid(
+            [_stretched_scene(factor) for factor in (1.0, 10.0)],
+            link=False,
+            off_screen=True,
+        )
+        plotter.screenshot()
+        angles = [_elevation(renderer.camera) for renderer in plotter.renderers]
+        plotter.close()
+        assert angles == pytest.approx([ISOMETRIC, ISOMETRIC])
+
+    def test_a_scene_with_nothing_in_it(self):
+        """There is nothing to look at the middle of, so the camera looks at the origin."""
+        with Scene3D(off_screen=True) as scene:
+            scene.vertical_exaggeration = 5.0
+            camera = scene.plotter.camera
+            assert tuple(camera.focal_point) == (0.0, 0.0, 0.0)
+            assert _elevation(camera) == pytest.approx(ISOMETRIC)
