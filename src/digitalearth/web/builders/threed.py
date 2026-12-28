@@ -220,7 +220,7 @@ def draw_terrain(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
 
 
 def draw_point_cloud(web_map: Any, data: Any, layer: LayerSpec) -> Any:
-    """Build the deck.gl ``PointCloudLayer`` for a described point cloud.
+    """Build the deck.gl `PointCloudLayer` for a described point cloud.
 
     Args:
         web_map: The map being drawn, whose display CRS a GeoDataFrame source is placed in.
@@ -1279,12 +1279,12 @@ class ThreeDMixin(_MixinBase):
         """Return where the points of a cloud are.
 
         Args:
-            points: A point GeoDataFrame (z from ``z_column`` or 0) or an ``(N, 2|3)`` array-like of
+            points: A point GeoDataFrame (z from `z_column` or 0) or an `(N, 2|3)` array-like of
                 coordinates.
             z_column: Elevation column for a GeoDataFrame input; ignored for array input.
 
         Returns:
-            Longitude, latitude and height, ``(N, 3)``.
+            Longitude, latitude and height, `(N, 3)`.
         """
         import numpy as np
 
@@ -1316,15 +1316,15 @@ class ThreeDMixin(_MixinBase):
         max_points: int = 200_000,
         name: str | None = None,
     ) -> Self:
-        """Render a 3-D point cloud as a deck.gl ``PointCloudLayer`` (recipe W5).
+        """Render a 3-D point cloud as a deck.gl `PointCloudLayer` (recipe W5).
 
         A file can hold more points than a page can. It gets at most `max_points` of them, spread over the whole file.
         In a notebook Python reads the part in view again each time the map comes to rest, so there are more of them
         close by. A saved page has no Python behind it and keeps the first ones.
 
         Args:
-            points: A point ``FeatureCollection`` / GeoDataFrame (reprojected to lon/lat), an
-                ``(N, 2|3)`` coordinate array, or the path of a LAS, LAZ or COPC file or an EPT folder. The last two
+            points: A point `FeatureCollection` / GeoDataFrame (reprojected to lon/lat), an
+                `(N, 2|3)` coordinate array, or the path of a LAS, LAZ or COPC file or an EPT folder. The last two
                 have an index, so that only the part in view is read. They can also be on a server, a folder by the
                 address of its `ept.json`; that needs `pointclouds[cloud]`.
             z_column: Elevation column for a GeoDataFrame input (0 when omitted).
@@ -1335,29 +1335,29 @@ class ThreeDMixin(_MixinBase):
             k: The number of classes of a `scheme`.
             cmap: The matplotlib colormap for `value_column`.
             color: RGB point colour (0-255 per channel).
-            size: Point size in pixels. The same ``size`` that means marker size on every tier.
+            size: Point size in pixels. The same `size` that means marker size on every tier.
             crs: The CRS of a file that names none.
             max_points: The most points of a file that are drawn at a time.
-            name: What the cloud is addressed by — ``set_visible``, ``move_layer``, ``replace_layer`` and
-                ``remove_layer`` all take it. ``None`` generates ``deck-pointcloud-1``,
-                ``deck-pointcloud-2``, … as every other unnamed layer is numbered.
+            name: What the cloud is addressed by — `set_visible`, `move_layer`, `replace_layer` and
+                `remove_layer` all take it. `None` generates `deck-pointcloud-1`,
+                `deck-pointcloud-2`, … as every other unnamed layer is numbered.
 
         Returns:
             This map (chainable).
 
         Raises:
-            TypeError: when ``points`` is a raster. The full vector guard would be too strict
-                here — a bare ``(N, 2|3)`` coordinate array is a valid input — so only a raster
+            TypeError: when `points` is a raster. The full vector guard would be too strict
+                here — a bare `(N, 2|3)` coordinate array is a valid input — so only a raster
                 is refused.
-            FileNotFoundError: when ``points`` is a path that names nothing.
+            FileNotFoundError: when `points` is a path that names nothing.
             ImportError: when a file is given and `pointclouds` is not installed.
             KeyError: when `value_column` is no column of the table.
             ValueError: when a file is not a point cloud, names no CRS and none was given, or has no such field; and
                 when `value_column` is given for a bare array, which has no columns.
 
         Examples:
-            - An ``(N, 3)`` xyz table becomes deck.gl positions verbatim, in lon/lat/height order
-              (needs the ``web`` extra, so the block is skipped without it):
+            - An `(N, 3)` xyz table becomes deck.gl positions verbatim, in lon/lat/height order
+              (needs the `web` extra, so the block is skipped without it):
                 ```python
                 >>> import numpy as np                               # doctest: +SKIP
                 >>> from digitalearth.web import WebMap              # doctest: +SKIP
@@ -1369,8 +1369,8 @@ class ThreeDMixin(_MixinBase):
                 [{'position': [0.0, 0.0, 5.0]}, {'position': [1.0, 1.0, 9.0]}]
 
                 ```
-            - A GeoDataFrame is reprojected to lon/lat first, and ``z_column`` supplies the
-              height — omit it and every point sits flat at ``z = 0``:
+            - A GeoDataFrame is reprojected to lon/lat first, and `z_column` supplies the
+              height — omit it and every point sits flat at `z = 0`:
                 ```python
                 >>> import geopandas as gpd                          # doctest: +SKIP
                 >>> from shapely.geometry import Point               # doctest: +SKIP
@@ -1383,6 +1383,21 @@ class ThreeDMixin(_MixinBase):
                 [{'position': [0.0, 0.0, 12.0]}, {'position': [1.0, 1.0, 30.0]}]
 
                 ```
+            - A laser scan from its file, coloured by what each point was found to be:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap(pitch=60).point_cloud(
+                ...     "examples/data/golden_beach_lidar.laz",
+                ...     value_column="classification",
+                ...     scheme="categorical",
+                ...     max_points=10_000,
+                ...     name="scan",
+                ... )
+                >>> m.last_legend["values"]
+                [1, 2, 9, 10, 11]
+
+                ```
+
         See Also:
             digitalearth.web.builders.threed.ThreeDMixin.tiles_3d: streams a prebuilt 3-D tileset instead.
             digitalearth.three_d.Scene3D.point_cloud: the PyVista tier's desktop counterpart.

@@ -95,6 +95,17 @@ def _cell_values(places: Any, weights: Any, cell_size: float, aggregate: str) ->
 
     Returns:
         A number for each square. The page may lay its squares elsewhere, so its numbers differ a little.
+
+    Examples:
+        - Two points in one square and one in another:
+            ```python
+            >>> import geopandas as gpd
+            >>> from digitalearth.web.builders.bigdata import _cell_values
+            >>> places = gpd.GeoSeries(gpd.points_from_xy([0.001, 0.002, 5.0], [0.001, 0.002, 5.0]))
+            >>> _cell_values(places, None, 1000, "count").tolist()
+            [2, 1]
+
+            ```
     """
     lon, lat = places.x.to_numpy(), places.y.to_numpy()
     high = cell_size / _DEGREE
@@ -1095,6 +1106,22 @@ class BigDataMixin(_MixinBase):
                 >>> m = WebMap().density_contours(cloud, cell_size=500, levels=[5, 10]).legend()
                 >>> [contour["threshold"] for contour in m.layers[0]["contours"]]
                 [5.0, 10.0]
+
+                ```
+            - Bands of the people who live in squares of 2 km, instead of the number of places:
+                ```python
+                >>> import geopandas as gpd
+                >>> from digitalearth.web import WebMap
+                >>> places = gpd.GeoDataFrame(
+                ...     {"people": [900.0, 400.0, 2500.0]},
+                ...     geometry=gpd.points_from_xy([4.900, 4.901, 5.120], [52.370, 52.370, 52.090]),
+                ...     crs=4326,
+                ... )
+                >>> m = WebMap().density_contours(
+                ...     places, cell_size=2000, levels=[1000, 2000], filled=True, aggregate="sum", weight="people"
+                ... )
+                >>> m.layers[0]["contours"][0]["threshold"], m.last_legend["column"]
+                ([1000.0, 2000.0], 'sum of people')
 
                 ```
 

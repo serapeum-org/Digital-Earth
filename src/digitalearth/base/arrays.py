@@ -203,6 +203,15 @@ def component_bands(band: int | Sequence[int]) -> tuple[int, int]:
             ((1, 1), (1, 22))
 
             ```
+        - Three are refused:
+            ```python
+            >>> from digitalearth.base.arrays import component_bands
+            >>> component_bands((1, 2, 3))
+            Traceback (most recent call last):
+                ...
+            ValueError: a u/v field takes one band, or two: that of u and that of v; got (1, 2, 3)
+
+            ```
     """
     if isinstance(band, (int, np.integer)):
         return int(band), int(band)

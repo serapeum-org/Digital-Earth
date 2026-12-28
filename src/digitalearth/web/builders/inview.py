@@ -123,6 +123,25 @@ def opened_store(address: str, variable: str | None) -> tuple[Any, str]:
     Raises:
         FileNotFoundError: when a folder is not there.
         ValueError: when the store has no such variable, or several and none was named.
+
+    Examples:
+        - Twelve months of the temperature of the sea, on a grid of 2 degrees:
+            ```python
+            >>> from digitalearth.web.builders.inview import opened_store
+            >>> sea, name = opened_store("examples/data/sea_surface_temperature.zarr", None)
+            >>> name, sea.band_count, sea.rows, sea.columns
+            ('sst', 12, 89, 180)
+
+            ```
+        - A variable it does not have is refused with those it has:
+            ```python
+            >>> from digitalearth.web.builders.inview import opened_store
+            >>> opened_store("examples/data/sea_surface_temperature.zarr", "salt")  # doctest: +ELLIPSIS
+            Traceback (most recent call last):
+                ...
+            ValueError: WebMap.zarr(): no variable 'salt'; name one of [...'sst'...] with variable=, ...
+
+            ```
     """
     from pyramids.dataset import Dataset
 
@@ -379,6 +398,26 @@ class CloudInView:
         address: A LAS, LAZ or COPC file, or an EPT folder; the last two also on a server.
         most: The most points a read returns.
         crs: The CRS of a file that names none.
+
+    Examples:
+        - A thousand points of a scan of 220,999, spread over all of it:
+            ```python
+            >>> from digitalearth.web.builders.inview import CloudInView
+            >>> places, _ = CloudInView("examples/data/golden_beach_lidar.laz", most=1000).at(None)
+            >>> places.shape
+            (1000, 3)
+
+            ```
+        - As many again in a tenth of its width, where the viewer looks:
+            ```python
+            >>> from digitalearth.base.spec import Bounds
+            >>> from digitalearth.web.builders.inview import CloudInView
+            >>> scan = CloudInView("examples/data/golden_beach_lidar.laz", most=1000)
+            >>> places, _ = scan.at(Bounds(-76.683, 38.494, -76.6827, 38.4942, crs=4326))
+            >>> len(places), round(float(places[:, 0].max() - places[:, 0].min()), 4)
+            (1000, 0.0004)
+
+            ```
     """
 
     address: str
@@ -645,6 +684,15 @@ class InViewMixin(_MixinBase):
                 >>> m = WebMap().zarr(store, "sst", band=7, name="july").legend()
                 >>> m.get_layer("july").symbology.encoding("color").field
                 'sst'
+
+                ```
+            - Its colours over a range of one's own, which leaves the colours of two months comparable:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> store = "examples/data/sea_surface_temperature.zarr"
+                >>> m = WebMap().zarr(store, "sst", band=1, limits=(0, 30))
+                >>> m.last_legend["values"]
+                [0.0, 7.5, 15.0, 22.5, 30.0]
 
                 ```
 

@@ -217,8 +217,8 @@ WebMap().field(speed).streamlines(u, v, color=(255, 255, 255))
 
 `streamlines(u, v)` lets particles drift through a field, given as the speed to the east and to the north in metres per
 second. They move by themselves, in a notebook as on a saved page, and need no `play()`. `band=(1, 22)` takes the two
-from one file. A longer `duration` follows a particle further, which makes it look faster. A figure with a flow cannot be
-written down yet, because a layer names one source and this one has two.
+from one file. A longer `duration` follows a particle further, which makes it look faster. A figure with a flow cannot
+be written down yet, because a layer names one source and this one has two.
 
 ## Large tables and large files
 
