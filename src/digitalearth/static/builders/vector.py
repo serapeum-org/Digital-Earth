@@ -37,7 +37,14 @@ from digitalearth.base.arrays import NAN_REDUCERS, read_masked_band
 from digitalearth.base.crs import declared_crs, reproject
 from digitalearth.base.points import PointArrays
 from digitalearth.base.sources import MeshSource, get_source, require_drawable
-from digitalearth.base.spec import DEFAULT_BAND, DataRef, LayerSpec, Symbology
+from digitalearth.base.spec import (
+    DEFAULT_BAND,
+    DEFAULT_CLASS_COUNT,
+    DataRef,
+    LayerSpec,
+    Scale,
+    Symbology,
+)
 from digitalearth.base.spec._serial import crs_to_json, thawed_value
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.base.stylefiles import LayerStyle, StyleClass
@@ -590,6 +597,61 @@ def _resolve_user_defined(scheme: Any, opts: dict[str, Any]) -> Any:
             )
         return list(bins)
     return scheme
+
+
+def _classify_features(opts: dict[str, Any], values: Any) -> None:
+    """Cut a named data-driven scheme over one value per feature, in place, so parts are not over-counted.
+
+    A polygon or line feature is drawn one path per part, and each part is painted its feature's colour — so
+    the values the glyph fills with are repeated, once per part. Classifying over those repeated values counts
+    a feature of several parts several times, which skews a data-driven scheme (`quantiles`, `natural_breaks`,
+    …): a country of many islands pulls the class edges toward its own value. This replaces the scheme *name*
+    in `opts` with the explicit class edges `Scale.breaks_of` cuts from one value per feature, which the glyph
+    then uses verbatim — the same edges the web tier classifies with, so the tiers agree (#888).
+
+    A no-op unless `opts` holds a data-driven named scheme: a `None` scheme (continuous ramp), an explicit edge
+    list, `"categorical"`, and the `"UserDefined"` name (caller-given edges) are all left untouched, because
+    none of them depends on how many parts a feature has. A missing value is dropped from the cut by the
+    classifier and still painted in the missing-data colour, because the repeated values the glyph fills with
+    are left unchanged.
+
+    Args:
+        opts: The glyph options, mutated in place; a `scheme` entry that names a data-driven scheme is
+            replaced with its class edges, and `k` (default `DEFAULT_CLASS_COUNT`) sets the class count.
+        values: One value per feature (before the per-part repeat) — the column the scheme classifies.
+            `None` leaves `opts` untouched.
+
+    Examples:
+        - A named scheme becomes explicit edges cut from the feature values:
+            ```python
+            >>> opts = {"scheme": "quantiles", "k": 2}
+            >>> _classify_features(opts, [0.0, 1.0, 2.0, 3.0])
+            >>> opts["scheme"]
+            [0.0, 1.5, 3.0]
+
+            ```
+        - A continuous ramp, an explicit edge list and the categorical fill are left unchanged:
+            ```python
+            >>> opts = {"scheme": None}
+            >>> _classify_features(opts, [0.0, 1.0, 2.0, 3.0])
+            >>> opts["scheme"] is None
+            True
+            >>> opts = {"scheme": [0, 5, 10]}
+            >>> _classify_features(opts, [0.0, 1.0, 2.0, 3.0])
+            >>> opts["scheme"]
+            [0, 5, 10]
+
+            ```
+    """
+    scheme = opts.get("scheme")
+    if values is None or not isinstance(scheme, str):
+        return  # no scheme, a continuous ramp, or an explicit edge list — nothing to re-cut
+    normalised = scheme.strip().lower().replace("_", "").replace("-", "")
+    if normalised in ("categorical", "userdefined"):
+        return  # categorical fill and caller-given edges do not depend on the part count
+    opts["scheme"] = list(
+        Scale.breaks_of(values, scheme, opts.get("k", DEFAULT_CLASS_COUNT))
+    )
 
 
 #: The ``points`` size-scaling options whose value is a sequence — the data-driven proportional-symbol knobs
@@ -1700,8 +1762,9 @@ def draw_choropleth(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         geom_label="polygon",
     )
     _require_column(gdf, props["column"], "column", _CHOROPLETH_CALLER)
+    feature_values = gdf[props["column"]].to_numpy()
     polygons, repeats, holes = scene._polygon_vertices(gdf.geometry)
-    values = np.repeat(gdf[props["column"]].to_numpy(), repeats)
+    values = np.repeat(feature_values, repeats)
     # A continuous/graduated ramp needs numbers; only the categorical fill reads the strings. Refuse a text
     # column by name, the same way `points` does, rather than crash in cleopatra's numeric path (#332).
     if not _is_categorical_scheme(props["scheme"]):
@@ -1711,6 +1774,9 @@ def draw_choropleth(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     scheme = props["scheme"]
     if scheme is not None:  # None means a continuous ramp: classify nothing
         opts["scheme"], opts["k"] = scheme, props["k"]
+        # Cut the classes over one value per feature, not the per-part repeat, so an area of many parts
+        # counts once (#888). Uses the full feature column, as the web tier does, before the far-side drop.
+        _classify_features(opts, feature_values)
     return scene._polygon_layer(polygons, values, holes=holes, **opts)
 
 
@@ -1814,8 +1880,11 @@ def draw_cartogram(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         polygons, _, holes = scene._finite_polygons(polygons, holes=holes)
         return scene._polygon_layer(polygons, holes=holes, **opts)
     _require_column(gdf, column, "column", _CARTOGRAM_CALLER)
-    values = np.repeat(gdf[column].to_numpy(), repeats)
+    feature_values = gdf[column].to_numpy()
+    values = np.repeat(feature_values, repeats)
     polygons, values, holes = scene._finite_polygons(polygons, values, holes)
+    # A scheme (passed through **opts) classifies per feature, not per part (#888); a no-op without one.
+    _classify_features(opts, feature_values)
     return scene._polygon_layer(polygons, values, holes=holes, **opts)
 
 
@@ -2035,11 +2104,12 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
     )
     paths, repeats = _line_parts(gdf)
     column, width = props.get("column"), props.get("width")
-    values = (
-        np.repeat(_numeric_column(gdf, column, "column", _LINES_CALLER), repeats)
+    feature_values = (
+        _numeric_column(gdf, column, "column", _LINES_CALLER)
         if column is not None
         else None
     )
+    values = np.repeat(feature_values, repeats) if column is not None else None
     widths = None
     if isinstance(width, str):
         widths = np.repeat(_numeric_column(gdf, width, "width", _LINES_CALLER), repeats)
@@ -2048,6 +2118,8 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
     if props.get("color") is not None:
         opts["color_1"] = props["color"]
     opts.setdefault("add_colorbar", False)  # the Scene owns the aggregated colorbar
+    # Cut a scheme over one value per feature, not the per-part repeat (#888); a no-op without a scheme.
+    _classify_features(opts, feature_values)
     plot_style = relocate_flat_style(opts)  # scheme/k -> plot() classify group
     glyph = FlowGlyph(
         paths, values=values, widths=widths, ax=scene.ax, fig=scene.fig, **opts
@@ -2101,6 +2173,9 @@ def draw_sankey(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     values = np.repeat(col_vals, rep) if col_vals is not None else None
     widths = np.repeat(scale_vals, rep) if scale_vals is not None else None
     opts.setdefault("add_colorbar", False)  # the Scene owns the aggregated colorbar
+    # A scheme forced through **opts classifies per feature, not per part (#888); a no-op without one, which
+    # is sankey's documented case (colour is a continuous ramp).
+    _classify_features(opts, col_vals)
     plot_style = relocate_flat_style(opts)  # scheme/k -> plot() classify group
     glyph = FlowGlyph(
         paths, values=values, widths=widths, ax=scene.ax, fig=scene.fig, **opts
