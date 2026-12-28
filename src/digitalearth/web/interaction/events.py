@@ -13,7 +13,13 @@ from loguru import logger
 
 from digitalearth.base.spec import Bounds, Viewport
 
-__all__ = ["MapEvents", "view_from_state", "whole_turns"]
+__all__ = [
+    "MapEvents",
+    "box_from_state",
+    "past_the_date_line",
+    "view_from_state",
+    "whole_turns",
+]
 
 #: The CRS the browser reports positions in.
 _BROWSER_CRS = 4326
@@ -47,6 +53,51 @@ def whole_turns(longitude: float) -> float:
     return 360.0 * ((longitude + 180) // 360)
 
 
+def past_the_date_line(bounds: Bounds) -> bool:
+    """Return whether a box in degrees reaches past 180 degrees east or west.
+
+    Args:
+        bounds: The box.
+
+    Returns:
+        `True` when it does, so that it is no rectangle on the one world.
+    """
+    west, _, east, _ = bounds.as_bbox()
+    return west < -180 or east > 180
+
+
+def box_from_state(state: Mapping[str, Any] | None) -> Bounds | None:
+    """Read the box the browser reports, also when the date line runs through it.
+
+    Args:
+        state: The widget's `view_state`: its center and its bounds as MapLibre writes them.
+
+    Returns:
+        The box in EPSG:4326, counted from the world its center is on, so that a side can lie past 180 degrees. `None`
+        when none was reported, or it goes round the world.
+
+    Examples:
+        - A view of two degrees at each side of the date line:
+            ```python
+            >>> from digitalearth.web.interaction.events import box_from_state
+            >>> corners = {"_sw": {"lng": 178, "lat": -20}, "_ne": {"lng": 182, "lat": -15}}
+            >>> box_from_state({"center": {"lng": 180, "lat": -17.5}, "bounds": corners}).as_bbox()
+            [178, -20, 182, -15]
+
+            ```
+    """
+    center = (state or {}).get("center")
+    corners = (state or {}).get("bounds") or {}
+    if not center or "_sw" not in corners or "_ne" not in corners:
+        return None
+    south_west, north_east = corners["_sw"], corners["_ne"]
+    turns = whole_turns(center["lng"])
+    west, east = south_west["lng"] - turns, north_east["lng"] - turns
+    if not 0 < east - west <= 360:
+        return None
+    return Bounds(west, south_west["lat"], east, north_east["lat"], crs=_BROWSER_CRS)
+
+
 def view_from_state(state: Mapping[str, Any] | None) -> Viewport | None:
     """Read the view the browser reports as the value the rest of the package uses.
 
@@ -61,19 +112,9 @@ def view_from_state(state: Mapping[str, Any] | None) -> Viewport | None:
     if not state or not center:
         return None
     turns = whole_turns(center["lng"])
-    corners = state.get("bounds") or {}
-    bounds = None
-    if "_sw" in corners and "_ne" in corners:
-        south_west, north_east = corners["_sw"], corners["_ne"]
-        west, east = south_west["lng"] - turns, north_east["lng"] - turns
-        if -180 <= west < east <= 180:
-            bounds = Bounds(
-                west,
-                south_west["lat"],
-                east,
-                north_east["lat"],
-                crs=_BROWSER_CRS,
-            )
+    bounds = box_from_state(state)
+    if bounds is not None and past_the_date_line(bounds):
+        bounds = None
     return Viewport(
         _BROWSER_CRS,
         bounds=bounds,

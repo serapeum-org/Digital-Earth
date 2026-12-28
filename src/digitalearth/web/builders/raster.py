@@ -1367,6 +1367,32 @@ def _with_rows(rgba: Any, rows: Any) -> Any:
     return np.clip(mixed, 0, 1)
 
 
+def on_the_one_world(west: float, east: float) -> tuple[float, float]:
+    """Move an extent by whole turns, so that its middle lies from -180 up to 180.
+
+    A grid can count its longitudes from 0 to 360, and the browser draws nothing of a picture whose middle lies at 180
+    or past it.
+
+    Args:
+        west: The western edge, in degrees.
+        east: The eastern edge.
+
+    Returns:
+        The two edges.
+
+    Examples:
+        - A grid of North America that counts on past 180:
+            ```python
+            >>> from digitalearth.web.builders.raster import on_the_one_world
+            >>> on_the_one_world(230.0, 290.0)
+            (-130.0, -70.0)
+
+            ```
+    """
+    turned = 360 * math.floor(((west + east) / 2 + 180) / 360)
+    return west - turned, east - turned
+
+
 def _placed_corners(web_map: Any, source: Any, caller: str) -> Any:
     """Return a raster's lon/lat corners, or report that it cannot be placed.
 
@@ -1394,9 +1420,8 @@ def _placed_corners(web_map: Any, source: Any, caller: str) -> Any:
             "needs; reproject the dataset so its extent is representable",
         )
         return None
-    # A grid that counts from 0 to 360 can have its middle at 180 or past it, where the browser draws no picture.
-    turned = 360 * math.floor(((corners[0][0] + corners[1][0]) / 2 + 180) / 360)
-    return [[lng - turned, lat] for lng, lat in corners]
+    west, east = on_the_one_world(corners[0][0], corners[1][0])
+    return [[lng, lat] for lng, (_, lat) in zip((west, east, east, west), corners)]
 
 
 def _frame_on(web_map: Any, corners: Any) -> None:

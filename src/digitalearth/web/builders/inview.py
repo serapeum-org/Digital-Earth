@@ -32,8 +32,13 @@ from digitalearth.base.spec import (
 )
 from digitalearth.web.builders.columns import packed_array
 from digitalearth.web.builders.deckrows import row_colors
-from digitalearth.web.builders.raster import RASTER_OPACITY, draw_field
+from digitalearth.web.builders.raster import (
+    RASTER_OPACITY,
+    draw_field,
+    on_the_one_world,
+)
 from digitalearth.web.core.base import _require_layer_api, as_finite
+from digitalearth.web.interaction.events import box_from_state, past_the_date_line
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.web.core.base import WebMapBase as _MixinBase
@@ -286,6 +291,13 @@ class RasterInView:
         _, across, _, top, _, down = data.geotransform
         first, last = self._columns(-180.0, 180.0) if self._goes_round else (0, None)
         begin, end = 0, data.rows
+        if (
+            bounds is not None
+            and past_the_date_line(bounds)
+            and not is_geographic(self._known)
+        ):
+            # In metres that is no box, so all of the raster is read.
+            bounds = None
         if bounds is not None:
             box: tuple[float, ...] = _widened(bounds)
             if not is_geographic(self._known):
@@ -361,11 +373,10 @@ class RasterInView:
             draws nothing of a picture whose middle lies past that.
         """
         left, across, *_ = self.dataset.geotransform
-        edge = left + first * across
+        west, east = left + first * across, left + last * across
         if is_geographic(self._known):
-            middle = edge + (last - first) * across / 2
-            edge -= 360 * np.floor((middle + 180) / 360)
-        return float(edge)
+            west, _ = on_the_one_world(west, east)
+        return float(west)
 
     def _runs(self, first: int, last: int) -> list[tuple[int, int]]:
         """Return the columns of a part as they are stored.
@@ -857,8 +868,10 @@ class InViewMixin(_MixinBase):
         if self._widget is None:
             return
         screen = None
-        if view.bounds is not None and view.zoom is not None:
-            west, _, east, _ = view.bounds.as_bbox()
+        # The view has no bounds while the date line is on the screen, and a grid can go on past it.
+        box = box_from_state(self._widget.view_state)
+        if box is not None and view.zoom is not None:
+            west, _, east, _ = box.as_bbox()
             screen = 512 * 2.0**view.zoom * (east - west) / 360
         for layer_id in self.layer_ids:
             layer = self.get_layer(layer_id)
@@ -866,7 +879,7 @@ class InViewMixin(_MixinBase):
             if not layer.visible:
                 continue
             if props.get("store") is not None:
-                self._show_part(layer, view.bounds, screen)
+                self._show_part(layer, box, screen)
             elif props.get("file") is not None:
                 rows = cloud_rows(
                     self._cloud_in_view(props["file"]), props, view.bounds

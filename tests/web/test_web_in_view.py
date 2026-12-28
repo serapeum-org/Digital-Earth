@@ -252,6 +252,29 @@ class TestAStore:
         web_map = WebMap().zarr(store, name="land", visible=False)
         assert _looked_at(web_map, (7, 51, 7.5, 51.5), 9) == []
 
+    @pytest.mark.parametrize("west", [178.5, 179.5, -180.5, -181.5])
+    def test_a_view_with_the_date_line_in_it_is_read_finely(self, west, tmp_path):
+        """And is one picture, on whichever side the viewer counts."""
+        cells = np.ones((100, 4000))
+        path = write_store(tmp_path / "pacific.zarr", h=(cells, 160.0, 0.5, 0.01))
+        web_map = WebMap().zarr(path)
+        ((_, (_, _, corners)),) = _looked_at(web_map, (west, -0.2, west + 2, 0.2), 9)
+        assert corners[1][0] - corners[0][0] == pytest.approx(3, abs=0.05)
+
+    def test_a_store_in_metres_is_read_whole_across_the_date_line(self, tmp_path):
+        """A box across the line is no box in a projected CRS."""
+        raster = Dataset.from_array(
+            np.ones((40, 400)),
+            geo_ref=GeoReference(
+                top_left_corner=(2.5e6, 2e6), cell_size=10_000.0, epsg=3832
+            ),
+            no_data_value=-9999.0,
+        )
+        view = RasterInView(raster)
+        part = view.at(Bounds(179, 14, 181, 16, crs=4326))
+        assert (part.rows, part.columns) == (40, 400)
+        assert view.at(Bounds(177, 14, 179, 16, crs=4326)).columns < 400
+
     def test_a_look_elsewhere_leaves_the_opening_view_alone(self, tmp_path):
         """A part past the date line would have the map open on the whole world the next time."""
         path = write_store(tmp_path / "p.zarr", h=(np.ones((4, 60)), 140.0, 20.0, 1.0))
