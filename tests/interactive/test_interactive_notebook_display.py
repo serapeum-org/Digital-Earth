@@ -8,6 +8,8 @@ import base64
 import html
 import io
 import re
+import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -15,6 +17,7 @@ from matplotlib.image import imread
 from pyramids.dataset import Dataset, GeoReference
 
 from digitalearth.interactive import InteractiveMap
+from digitalearth.interactive.core.base import _load_engine
 
 hv = pytest.importorskip("holoviews")
 pytest.importorskip("geoviews")
@@ -116,6 +119,44 @@ class TestBarbs:
         pixels = imread(m.save(tmp_path / "barbs.png"))[..., :3]
         red = (pixels[..., 0] > 0.9) & (pixels[..., 1:].max(axis=-1) < 0.1)
         assert red.mean() > 0.005
+
+
+class TestLoadingTheEngine:
+    """It is loaded once, into the notebook if there is one."""
+
+    @pytest.fixture
+    def asked(self, monkeypatch):
+        """What was asked of HoloViews by a session that has loaded matplotlib alone."""
+        calls: list = []
+        drawn_by = {"matplotlib": hv.renderer("matplotlib")}
+        monkeypatch.setattr(hv.Store, "renderers", drawn_by)
+        monkeypatch.setattr(hv.Store, "current_backend", "matplotlib")
+
+        def extension(*names, **options):
+            calls.append(("extension", *names, options))
+            drawn_by["bokeh"] = None
+            hv.Store.current_backend = "bokeh"
+
+        monkeypatch.setattr(hv, "extension", extension)
+        monkeypatch.setattr(hv, "renderer", lambda name: calls.append(("ask", name)))
+        return calls
+
+    def test_a_notebook_gets_the_scripts_once(self, monkeypatch, asked):
+        """And goes on drawing with what it chose."""
+        kernel = SimpleNamespace(kernel=object())
+        monkeypatch.setattr("IPython.get_ipython", lambda: kernel)
+        _load_engine()
+        _load_engine()
+        assert asked == [("extension", "bokeh", {"logo": False})]
+        assert hv.Store.current_backend == "matplotlib"
+
+    @pytest.mark.parametrize("installed", [True, False])
+    def test_a_script_has_no_page_to_load_into(self, monkeypatch, asked, installed):
+        """With IPython installed or not."""
+        if not installed:
+            monkeypatch.setitem(sys.modules, "IPython", None)
+        _load_engine()
+        assert asked == [("ask", "bokeh")]
 
 
 class TestTheFirstOfANotebook:
