@@ -9,9 +9,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
+
 from digitalearth.interactive.render.style_fold import allowed_options
 
-__all__ = ["CarriedStyle", "drawn_by_matplotlib"]
+__all__ = ["CarriedStyle", "ClassNames", "Paint", "drawn_by_matplotlib"]
 
 #: What only a live figure has: its size in pixels, its tools, and how a glyph looks while it is picked. Asking for one
 #: of these says nothing about a picture, so it is dropped without a word.
@@ -171,16 +173,107 @@ _COUNTERPARTS: Mapping[str, tuple[tuple[str, ...], Callable[[Any], Any]]] = {
 
 
 @dataclass(frozen=True)
+class Paint:
+    """The colours of the shapes of a layer, given to them once they are drawn.
+
+    matplotlib has one opacity for the fill and the outline of a shape, and HoloViews decides by itself which column
+    colours an area. So both colours are settled on the drawn shapes.
+
+    Attributes:
+        fill: The colour of the fill. `None` keeps the one each shape was drawn in, such as that of its value.
+        outline: The colour of the outline. `None` takes that of the fill.
+        fill_alpha: How opaque the fill is.
+        outline_alpha: How opaque the outline is.
+    """
+
+    fill: Any = None
+    outline: Any = None
+    fill_alpha: float = 1.0
+    outline_alpha: float = 1.0
+
+    @classmethod
+    def of(cls, kind: str, asked: Mapping[str, Any], columns: set[str]) -> Any:
+        """Read the colours of an element's shapes off its style.
+
+        Args:
+            kind: What the element is called.
+            asked: The style of the live map.
+            columns: The columns of the element, which a colour may name.
+
+        Returns:
+            The paint, or `None` for an element without an area, or one whose colours matplotlib draws as they are.
+        """
+        area = kind in ("Polygons", "Rectangles")
+        needed = {"alpha", "fill_alpha", "fill_color", "line_alpha", "line_color"}
+        if area:
+            needed |= {"color", "visible"}
+        if not (area or kind == "Points") or not needed & set(asked):
+            return None
+        whole = asked.get("alpha", 1.0) if asked.get("visible", True) else 0.0
+        shares = asked.get("fill_alpha", whole), asked.get("line_alpha", whole)
+        fill = asked.get("fill_color", asked.get("color"))
+        outline = asked.get("line_color", "black" if area else None)
+        flat = [
+            None if isinstance(colour, str) and colour in columns else _colour(colour)
+            for colour in (fill, outline)
+        ]
+        told = all(isinstance(colour, (str, tuple, type(None))) for colour in flat)
+        if not told or not all(isinstance(share, (int, float)) for share in shares):
+            return None  # an opacity or a colour for each shape
+        if not asked.get("visible", True):
+            shares = 0.0, 0.0
+        return cls(flat[0], flat[1], *shares)
+
+    def apply(self, artist: Any) -> None:
+        """Colour drawn shapes.
+
+        Args:
+            artist: The collection matplotlib drew for the layer. The colour bar beside it is drawn by now.
+        """
+        from matplotlib.colors import to_rgba
+
+        values = artist.get_array()
+        drawn = artist.get_facecolor() if values is None else artist.to_rgba(values)
+        own = np.array(drawn if np.size(drawn) else to_rgba(_PLAIN), ndmin=2)
+        fill = own if self.fill is None else np.array(to_rgba(self.fill), ndmin=2)
+        line = (
+            fill if self.outline is None else np.array(to_rgba(self.outline), ndmin=2)
+        )
+        faded = [1.0, 1.0, 1.0, self.fill_alpha], [1.0, 1.0, 1.0, self.outline_alpha]
+        artist.set_array(None)  # else the colours of the values come back
+        artist.set_facecolor(fill * faded[0])
+        artist.set_edgecolor(line * faded[1])
+
+
+@dataclass(frozen=True)
+class ClassNames:
+    """The names and the colours of a class raster, on the image that is drawn of it.
+
+    Attributes:
+        names: The classes.
+        colors: The colour of each.
+    """
+
+    names: tuple[str, ...]
+    colors: tuple[Any, ...]
+
+    def __call__(self, plot: Any, element: Any) -> None:
+        """Do nothing: as a HoloViews hook it only travels with the image, for the figure to be named by."""
+
+
+@dataclass(frozen=True)
 class CarriedStyle:
     """One element's style in matplotlib's words.
 
     Attributes:
         options: What to draw the element with.
         lost: The options that have no counterpart, by the name they were given.
+        paint: The colours to give its shapes once they are drawn, if they need any.
     """
 
     options: Mapping[str, Any] = field(default_factory=dict)
     lost: tuple[str, ...] = ()
+    paint: Paint | None = None
 
     @classmethod
     def of(cls, element: Any) -> "CarriedStyle":
@@ -204,100 +297,80 @@ class CarriedStyle:
 
                 ```
         """
-        import holoviews as hv
-
-        asked: dict[str, Any] = {}
-        for group in ("style", "plot"):
-            given = hv.Store.lookup_options("bokeh", element, group, defaults=False)
-            asked.update(given.kwargs)
-        try:
-            groups = allowed_options(type(element).__name__, "matplotlib")
-        except KeyError:
-            groups = {}  # an element only the live map has
-        known: frozenset[str] = frozenset().union(*groups.values())
+        kind = type(element).__name__
+        asked = _set_on(element, "bokeh")
+        known = _known(kind, "matplotlib")
         columns = {dimension.name for dimension in element.dimensions()}
-        options = _fill_and_outline(type(element).__name__, asked, columns)
-        settled = _FILL_AND_OUTLINE if options else frozenset()
+        paint = Paint.of(kind, asked, columns)
+        settled = _PAINTED if paint is not None else frozenset()
+        if kind in ("Image", "QuadMesh"):
+            asked = _with_faded_colours(asked)
+        options: dict[str, Any] = {}
         lost = []
         for name, value in asked.items():
-            if name in _LIVE_ONLY or name.startswith(_LIVE_FAMILIES):
+            if name in settled or name in _LIVE_ONLY:
+                continue
+            if name.startswith(_LIVE_FAMILIES):
                 continue
             carried = _carry(name, value, known, columns)
+            options.update(carried)
             if not carried:
                 lost.append(name)
-            elif name not in settled:
-                options.update(carried)
         for hook in asked.get("hooks") or []:
             # A hook that stands for options of the caller's says so; what it draws is Bokeh's.
             lost.extend(getattr(hook, "options", ()))
-        return cls(options, tuple(lost))
+        return cls(options, tuple(lost), paint)
 
 
-#: What :func:`_fill_and_outline` answers for all at once.
-_FILL_AND_OUTLINE = frozenset(
-    {"alpha", "cmap", "color", "fill_alpha", "fill_color", "line_alpha", "line_color"}
+#: What a :class:`Paint` answers for. `color` is not among them: it may name the column a colour bar explains.
+_PAINTED = frozenset(
+    {"alpha", "fill_alpha", "fill_color", "line_alpha", "line_color", "visible"}
 )
 
 
-def _fill_and_outline(
-    kind: str, asked: Mapping[str, Any], columns: set[str]
-) -> dict[str, Any]:
-    """Return the colours of a shape whose fill and outline are not equally opaque.
+def _set_on(element: Any, backend: str) -> dict[str, Any]:
+    """Return the options set on an element for one backend, without the defaults of the engine."""
+    import holoviews as hv
 
-    matplotlib's `alpha` fades both, so the opacity of each goes into its colour.
-
-    Args:
-        kind: What the element is called.
-        asked: The style of the live map.
-        columns: The columns of the element, which a colour may name.
-
-    Returns:
-        The options, or an empty dict for an element without an area, or with one opacity for all of it.
-    """
-    from matplotlib.colors import to_rgba
-
-    if kind not in ("Points", "Polygons", "Rectangles"):
-        return {}
-    if not {"fill_alpha", "line_alpha"} & set(asked):
-        return {}
-    whole = asked.get("alpha", 1.0)
-    fill, line = asked.get("fill_alpha", whole), asked.get("line_alpha", whole)
-    colour = _colour(asked.get("fill_color", asked.get("color", _PLAIN)))
-    outline = _colour(asked.get("line_color", colour if kind == "Points" else "black"))
-    if not all(isinstance(share, (int, float)) for share in (fill, line)):
-        return {}
-    many = "s" if kind == "Points" else ""
     options: dict[str, Any] = {}
-    if isinstance(outline, str) and outline in columns:
-        options[f"edgecolor{many}"] = outline
-    elif outline is not _NOTHING:
-        options[f"edgecolor{many}"] = to_rgba(outline, line)
-    if isinstance(asked.get("color"), str) and asked["color"] in columns:
-        options["color"] = asked["color"]
-        options["cmap"] = _faded(asked.get("cmap", "viridis"), fill)
-    elif colour is not _NOTHING:
-        options[f"facecolor{many}"] = to_rgba(colour, fill)
+    for group in ("style", "plot"):
+        given = hv.Store.lookup_options(backend, element, group, defaults=False)
+        options.update(given.kwargs)
     return options
 
 
-def _faded(cmap: Any, share: float) -> Any:
-    """Return a colormap whose colours are `share` opaque, in the form it was given in.
+def _known(kind: str, backend: str) -> frozenset[str]:
+    """Return every option a backend takes for a kind of element, none for one it does not have."""
+    try:
+        groups = allowed_options(kind, backend)
+    except KeyError:
+        return frozenset()
+    return frozenset().union(*groups.values())
+
+
+def _with_faded_colours(asked: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the style of a raster with its opacity in its colours.
+
+    A cell that crosses the edge of the world is stretched over all of it, and masked. An `alpha` for the whole raster
+    makes it opaque again, and it covers the map.
 
     Args:
-        cmap: Its name, a list of colours, or a colour for each category.
-        share: The opacity, from 0 to 1.
+        asked: The style of the live map.
 
     Returns:
-        A list of colours, or a colour for each category.
+        The style without an `alpha`, unless it is not a number or there is no colormap to put it into.
     """
+    from holoviews.plotting.util import process_cmap
     from matplotlib.colors import to_rgba
 
-    from digitalearth.base.symbology import sample_cmap
-
-    if isinstance(cmap, Mapping):
-        return {category: to_rgba(color, share) for category, color in cmap.items()}
-    colors = cmap if isinstance(cmap, (list, tuple)) else sample_cmap(cmap, 256)
-    return [to_rgba(color, share) for color in colors]
+    share, cmap = asked.get("alpha"), asked.get("cmap")
+    if not isinstance(share, (int, float)) or (share < 1 and cmap is None):
+        return dict(asked)
+    style = {name: value for name, value in asked.items() if name != "alpha"}
+    if share < 1:
+        colors = process_cmap(cmap, None if isinstance(cmap, (list, tuple)) else 256)
+        style["cmap"] = [to_rgba(color, share) for color in colors]
+    return style
 
 
 def _carry(
@@ -327,6 +400,92 @@ def _carry(
     return next(({other: translated} for other in names if other in known), {})
 
 
+def _class_picture(stack: Any) -> tuple[Any, tuple[str, ...]]:
+    """Return a stack of classes as the one image it stands for.
+
+    matplotlib would mix the classes in colours of its own, and has no legend for them.
+
+    Args:
+        stack: The `hv.ImageStack` of a live map.
+
+    Returns:
+        An `hv.RGB` in the colours of the classes, which carries their names and the style of the stack, and the options
+        an image does not take. The stack itself when its colours are not given one by one.
+    """
+    import holoviews as hv
+
+    from digitalearth.interactive.builders.raster import blended
+
+    asked = _set_on(stack, "bokeh")
+    colors = asked.pop("cmap", None)
+    names = [dimension.name for dimension in stack.vdims]
+    if not isinstance(colors, (list, tuple)) or len(colors) != len(names):
+        return stack, ()
+    levels = [stack.dimension_values(name, flat=False) for name in names]
+    edges = [stack.dimension_values(axis, expanded=False) for axis in (0, 1)]
+    image = hv.RGB(
+        (*edges, *blended(levels, colors)),
+        kdims=stack.kdims,
+        vdims=["R", "G", "B", "A"],
+    )
+    taken = _known("RGB", "bokeh")
+    kept = {name: value for name, value in asked.items() if name in taken}
+    named = ClassNames(tuple(names), tuple(colors))
+    image = image.opts(**kept, backend="bokeh") if kept else image
+    return image.opts(hooks=[named], backend="matplotlib"), tuple(set(asked) - taken)
+
+
+class _Finish:
+    """What is done on a figure once all of its layers and colour bars are drawn, as a HoloViews hook of the whole."""
+
+    def __init__(self) -> None:
+        """Start with nothing to do."""
+        self._painted: list[tuple[Paint, Any]] = []
+        self._classes: dict[ClassNames, str | None] = {}
+
+    def paint(self, paint: Paint) -> Any:
+        """Return the hook of a layer that has its shapes coloured at the end."""
+        return lambda plot, _element: self._painted.append((paint, plot))
+
+    def name(self, classes: ClassNames, title: str | None) -> None:
+        """Have the classes of a raster named in the legend."""
+        self._classes[classes] = title
+
+    def __call__(self, plot: Any, _element: Any) -> None:
+        """Colour the shapes, name the classes and settle the title."""
+        for paint, layer in self._painted:
+            paint.apply(layer.handles["artist"])
+        self._painted.clear()
+        axes = plot.handles["axis"]
+        if self._classes:
+            self._draw_legend(axes)
+        if hasattr(axes, "projection"):
+            # Left to itself, the title moves above the degree labels, which on some projections are nowhere. A saved
+            # image is then cropped to the colour bar.
+            size = axes.title.get_fontsize()
+            axes.set_title(axes.get_title(), y=1.0, fontsize=size)
+
+    def _draw_legend(self, axes: Any) -> None:
+        """Draw one legend of the classes and of what the legends on the map had."""
+        from matplotlib.legend import Legend
+        from matplotlib.patches import Patch
+
+        handles: list[Any] = []
+        labels: list[str] = []
+        titles = [title for title in self._classes.values() if title]
+        # HoloViews lists the legend of a layer twice, as the legend of the axes and as one more artist on them.
+        for drawn in dict.fromkeys(axes.findobj(Legend)):
+            handles.extend(drawn.legend_handles)
+            labels.extend(text.get_text() for text in drawn.get_texts())
+            drawn.remove()
+        for classes in self._classes:
+            for name, color in zip(classes.names, classes.colors, strict=True):
+                handles.append(Patch(facecolor=color, edgecolor="black"))
+                labels.append(name)
+        title = titles[0] if titles else None
+        axes.legend(handles, labels, title=title, loc="upper right")
+
+
 def drawn_by_matplotlib(obj: Any) -> Any:
     """Return a composed figure with every layer's style carried over to matplotlib.
 
@@ -342,32 +501,47 @@ def drawn_by_matplotlib(obj: Any) -> Any:
     import holoviews as hv
     from loguru import logger
 
-    from digitalearth.interactive.builders.raster import class_picture
+    from digitalearth.interactive.view.projection import _BASEMAP_RGB_GROUP
 
+    hv.renderer("matplotlib")
+    pixels = (hv.Image, hv.QuadMesh, hv.RGB)
+    if isinstance(obj, (hv.DynamicMap, hv.HoloMap)):
+        return obj.apply(drawn_by_matplotlib)
+    finish = _Finish()
     said: set[str] = set()
 
     def restyle(element: Any) -> Any:
         """Return a copy of one element in matplotlib's words."""
+        lost: set[str] = set()
         if isinstance(element, hv.ImageStack):
-            element = class_picture(element)
+            element, left_out = _class_picture(element)
+            lost.update(left_out)
         carried = CarriedStyle.of(element)
-        lost = sorted(set(carried.lost) - said)
+        own = _set_on(element, "matplotlib")
+        options, hooks = {**carried.options, **own}, list(own.get("hooks") or [])
+        lost.update(carried.lost)
+        named = [hook for hook in hooks if isinstance(hook, ClassNames)]
+        if named:
+            asked = _set_on(element, "bokeh")
+            if asked.get("show_legend") and asked.get("visible", True):
+                title = (asked.get("legend_opts") or {}).get("title")
+                finish.name(named[0], title)
+            lost -= {"legend_opts", "legend_position"}
+        if carried.paint is not None:
+            hooks.append(finish.paint(carried.paint))
+        if isinstance(element, pixels) and element.group != _BASEMAP_RGB_GROUP:
+            # GeoViews frames a map on its shapes alone when it has any, and would cut a raster to them.
+            options.setdefault("apply_ranges", True)
+        if hooks:
+            options["hooks"] = hooks
+        lost -= said
         if lost:
-            # Here rather than at the end: a layer that draws itself anew is only read when a frame is drawn.
             said.update(lost)
             logger.warning(
-                f"left out {lost}: matplotlib draws this map, and has no such option"
+                f"left out {sorted(lost)}: matplotlib draws this map, and has no such option"
             )
-        own: dict[str, Any] = {}
-        for group in ("style", "plot"):
-            given = hv.Store.lookup_options(
-                "matplotlib", element, group, defaults=False
-            )
-            own.update(given.kwargs)
-        options = {**carried.options, **own}
-        if not options:
-            return element
         return element.opts(clone=True, backend="matplotlib", **options)
 
-    hv.renderer("matplotlib")
-    return obj.map(restyle, [hv.Element])
+    drawn = obj.map(restyle, [hv.Element])
+    hooks = _set_on(drawn, "matplotlib").get("hooks") or []
+    return drawn.opts(clone=True, backend="matplotlib", hooks=[*hooks, finish])

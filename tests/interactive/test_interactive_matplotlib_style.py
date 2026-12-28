@@ -133,7 +133,8 @@ class TestALayerKeepsItsStyleUnderAProjection:
         shapes = next(
             artist for artist in _drawn(m) if type(artist).__name__ == "PatchCollection"
         )
-        assert shapes.get_alpha() == 0
+        assert shapes.get_facecolor()[:, 3].max() == 0
+        assert shapes.get_edgecolor()[:, 3].max() == 0
 
     def test_the_callers_matplotlib_options_are_kept(self):
         """An element handed in may already be styled for both engines."""
