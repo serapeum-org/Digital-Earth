@@ -28,6 +28,21 @@ million points shaded server-side so they cost the same as a thousand. Anything 
 a vector export, a print-quality figure — belongs to the [matplotlib tier](static_map.md); this one saves
 interactive HTML and headless PNG.
 
+## In a notebook
+
+A map displays itself when it is the last line of a cell, and `display(m)` shows one from anywhere else in it. Nothing
+has to be imported or loaded for it:
+
+```python
+InteractiveMap().field(dataset).colorbar()
+```
+
+- A map with a `projection()` is a **picture**, as large as the map. It does not pan or zoom.
+- A map with `barbs()`, and any map made with `inline="static"`, sits in a frame of its own. It pans and zooms, but what
+  a reader does on it does not reach Python.
+
+What `render()` returns is the engine's own object, for composing maps with other plots.
+
 ## The layer list
 
 A builder records a layer addressed by the `name=` you gave it (or a generated id), and returns the map so the

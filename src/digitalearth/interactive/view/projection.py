@@ -351,6 +351,9 @@ class ProjectionMixin(_MixinBase):
                 `None` to return to the default Bokeh Web-Mercator path.
             **opts: Reserved for future projection options (currently unused).
 
+        A notebook shows the map as a picture, as large as its `width` and `height`, when the map itself is the last
+        line of a cell. What `render()` returns is drawn by whatever the session draws with, which knows no projection.
+
         A layer added before this call is drawn again where the projection puts it, so the order does not matter.
         A tile basemap composes with a projection: under a non-Mercator projection the tiles are fetched once
         as a static reprojectable `gv.RGB` (see :meth:`_static_tile_rgb`) and cartopy reprojects them with the

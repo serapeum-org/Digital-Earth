@@ -88,6 +88,9 @@ _HEAD_TAG = re.compile(r"<(script|link)\b", re.IGNORECASE)
 #: Pixels the frame gets beside the map: the page's own margin, which otherwise cuts the toolbar off.
 _IFRAME_SIDE_HEADROOM = 24
 
+#: Dots per inch of the picture a notebook shows of a map with a projection.
+_PICTURE_DPI = 110
+
 #: The file suffixes matplotlib writes as vector art. `save()` refuses them, because this tier declares
 #: `export_vector` absent and the static tier declares it as its own alone — and HoloViews' matplotlib
 #: fallback, which the raster suffixes ride, would otherwise write all three (review L3). `.eps` and `.ps`
@@ -120,6 +123,32 @@ def _new_renderer(interactive_map: Any) -> Any:
     return Renderer(interactive_map)
 
 
+def _load_engine() -> None:
+    """Load what draws an interactive map or chart, and into the notebook too when there is one.
+
+    Asking HoloViews for its Bokeh renderer is enough outside a notebook. Inside one it marks the cell as one that has
+    the scripts, without loading them, and the first map of the notebook stays blank. So there its extension is loaded,
+    once for each session.
+    """
+    import holoviews as hv
+
+    if "bokeh" in hv.Store.renderers:
+        return
+    try:
+        from IPython import get_ipython
+    except ImportError:
+        notebook = False
+    else:
+        notebook = hasattr(get_ipython(), "kernel")
+    if not notebook:
+        hv.renderer("bokeh")
+        return
+    chosen = hv.Store.current_backend
+    chosen = chosen if chosen in hv.Store.renderers else "bokeh"
+    hv.extension("bokeh", logo=False)
+    hv.Store.set_current_backend(chosen)
+
+
 def _require_holoviz() -> tuple:
     """Import and return ``(geoviews, holoviews)``, raising an actionable error when absent.
 
@@ -137,10 +166,7 @@ def _require_holoviz() -> tuple:
         import holoviews as hv
     except ImportError as err:
         raise ImportError(_INSTALL_HINT) from err
-    if (
-        "bokeh" not in hv.Store.renderers
-    ):  # register Bokeh options once so backend="bokeh" opts apply
-        hv.renderer("bokeh")
+    _load_engine()  # which also makes the options of backend="bokeh" known
     return gv, hv
 
 
@@ -2983,71 +3009,70 @@ class InteractiveMapBase:
         self.close()
 
     def _repr_mimebundle_(self, **kwargs: Any) -> Any:
-        """Render the map inline in notebooks through the HoloViz/Bokeh renderer.
+        """Display the map in the cell of a notebook.
 
-        Delegating to the composed element's own ``_repr_mimebundle_`` produced nothing: that hook runs
-        :func:`holoviews.Store.render`, whose display hooks are registered only by ``hv.extension`` inside a
-        live IPython kernel. Outside one — a direct call, or ``nbconvert`` — it returned ``{}`` and a
-        notebook showed a bare text repr rather than the map (#556). Building the payload through
-        ``holoviews.renderer("bokeh").components`` does not depend on those hooks, so the hook can produce it
-        itself.
+        There are three ways, and none needs anything imported or loaded first:
 
-        The ``components`` payload carries only a comm handshake, **not** BokehJS, so the browser draws the
-        map only once BokehJS is on the page. ``hv.extension("bokeh")`` loads it (idempotently — the library
-        goes out once per session), which is why the hook calls it rather than leaving the caller to. The
-        catch is that ``hv.extension`` is :func:`holoviews.Store.set_current_backend`, so it — and the
-        renderer — flip the process-global current backend; both ``render()`` and the renderer do too. A
-        display must not change the backend the rest of the kernel renders through (review M15), so the prior
-        backend is captured up front and restored in a ``finally``; the one-time JS load survives the
-        restore, the lasting flip does not.
+        - A map with a :meth:`~digitalearth.interactive.view.projection.ProjectionMixin.projection` is a picture, as
+          large as the map. Only matplotlib knows the projection, and the live map would be a Web Mercator one.
+        - A map with wind barbs, and any map in the `"static"` inline mode, is a page of its own inside the cell, with
+          the scripts it needs (see :meth:`_as_inline_iframe`). It does not call back into Python.
+        - Any other map is part of the notebook, which has its scripts loaded (see :func:`_load_engine`).
 
-        An empty map is answered by its own ``not self.layers`` precondition rather than by catching the
-        engine's ``SkipRendering``: that signal also fires for a **non-empty** map the bokeh backend cannot
-        draw, and such a real failure must surface at display time, not vanish into a blank cell.
+        An empty map is answered by its own `not self.layers` precondition rather than by catching the engine's
+        `SkipRendering`: that signal also fires for a non-empty map the engine cannot draw, and such a failure must be
+        seen, not vanish into a blank cell.
 
         Args:
-            **kwargs: The Jupyter display protocol's ``include``/``exclude`` mime-type hints. The renderer
-                emits the map's own types and IPython post-filters by them after the call, so they are
-                accepted to match the protocol but not read here.
+            **kwargs: The Jupyter display protocol's `include`/`exclude` mime-type hints. IPython filters by them after
+                the call, so they are accepted to match the protocol but not read here.
 
         Returns:
-            A ``(data, metadata)`` mimebundle of the rendered map — ``data`` carrying the Bokeh ``text/html``
-            payload — or an empty dict when the ``interactive`` extra is missing or the map has no layers (so
-            a bare repr in a notebook degrades to no output instead of raising).
+            A `(data, metadata)` mimebundle whose `data` carries the map as `text/html`, or an empty dict when the
+            `interactive` extra is missing or the map has no layers, so that a cell shows nothing instead of raising.
         """
         try:
             import holoviews as hv
             from holoviews.core.options import Store
         except ImportError:
             return {}
+        # Drawing changes the backend of the whole session. A display must not: the rest of the notebook would be drawn
+        # by another one from here on.
         previous_backend = Store.current_backend
         try:
             obj = self.render()
             if not self.layers:
-                # Nothing to draw: the renderer raises SkipRendering on a blank overlay, and that same
-                # signal masks a genuinely unrenderable non-empty map — so answer the empty case here and
-                # let a real SkipRendering propagate and be seen.
                 return {}
-            if self._resolve_inline_mode() == "static":
-                # Static mode (#634): emit the whole page `save()` produces (holoviews.save's
-                # CDN-embedding HTML path), not the comm-handshake-only components() payload — so a notebook
-                # saved/exported without a live front-end (nbconvert --execute) still renders the map. Load
-                # the bokeh backend first (as the widget branch does): hv.save serialises through the current
-                # backend, so a session left on another one (matplotlib) would otherwise fail; the finally
-                # below restores the prior backend. The page is wrapped in an <iframe srcdoc> so its
-                # <script> tags actually run (a notebook innerHTML-inserts text/html, and innerHTML-inserted
-                # scripts never execute — #644).
-                hv.extension("bokeh")
-                document = self._static_inline_html(obj, hv)
-                return {"text/html": self._as_inline_iframe(document)}, {}
-            # Put BokehJS on the page; the components payload below carries no loader of its own, so without
-            # this the cell renders blank in a session that has not otherwise loaded the engine.
-            hv.extension("bokeh")
+            if self._projection is not None:
+                return self._as_picture(obj, hv)
+            hv.extension("bokeh", logo=False)
+            if self._resolve_inline_mode() == "static" or self._has_barbs():
+                page = self._static_inline_html(obj, hv)
+                return {"text/html": self._as_inline_iframe(page)}, {}
             return hv.renderer("bokeh").components(obj)
         except ImportError:
             return {}
         finally:
             Store.current_backend = previous_backend
+
+    def _has_barbs(self) -> bool:
+        """Whether a layer is drawn by the script for wind barbs, which a notebook may not have loaded."""
+        return any(type(layer).__name__ == "WindBarbs" for layer in self.layers)
+
+    def _as_picture(self, obj: Any, hv: Any) -> Any:
+        """Draw a map with a projection for a notebook.
+
+        Args:
+            obj: The composed figure.
+            hv: The imported `holoviews` module.
+
+        Returns:
+            The mimebundle of a picture as large as the map. One with a slider beside it for a map that has frames.
+        """
+        renderer = hv.renderer("matplotlib").instance(dpi=_PICTURE_DPI)
+        size = self.width / _PICTURE_DPI, self.height / _PICTURE_DPI
+        sized = obj.opts(clone=True, fig_inches=size, backend="matplotlib")
+        return renderer.components(sized)
 
     def _resolve_inline_mode(self) -> str:
         """Resolve this map's inline mode to ``"widget"`` or ``"static"`` for the repr (#634).
@@ -3132,7 +3157,7 @@ class InteractiveMapBase:
         Args:
             document: The complete standalone HTML page from :meth:`_static_inline_html`.
             pasted: Whether the frame goes into a page of the caller's own rather than a notebook's cell. Its
-                toolbar may then save a picture and fill the screen, and it gets room for the page's side margin.
+                toolbar may then save a picture and fill the screen.
 
         Returns:
             An ``<iframe srcdoc="…">`` element carrying the escaped document, as the ``text/html`` payload.
@@ -3143,10 +3168,9 @@ class InteractiveMapBase:
         allowed = 'sandbox="allow-scripts"'
         if pasted:
             allowed = 'sandbox="allow-scripts allow-downloads" allowfullscreen'
-        width = self.width + (_IFRAME_SIDE_HEADROOM if pasted else 0)
         return (
             f'<iframe srcdoc="{srcdoc}" '
-            f'width="{width}" height="{self.height + _IFRAME_TOOLBAR_HEADROOM}" '
+            f'width="{self.width + _IFRAME_SIDE_HEADROOM}" height="{self.height + _IFRAME_TOOLBAR_HEADROOM}" '
             f'style="border:none;" {allowed} '
             'loading="lazy"></iframe>'
         )
