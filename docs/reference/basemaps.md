@@ -2,9 +2,7 @@
 
 Most basemaps in `digitalearth` need nothing from you — `Map().basemap()`, `WebMap().basemap()` and
 `InteractiveMap().basemap()` all draw the token-free default (`Esri.WorldGrayCanvas`), and `"OSM"` is token-free
-too. (CARTO's `"CartoLight"`/`"CartoDark"`/`"CartoVoyager"` rasters now serve a key-required watermark from
-their legacy `*_all` endpoints, #653, and `digitalearth` has no key path for them, so they are kept as named
-options rather than the default.) A **keyed**
+too. A **keyed**
 basemap is one the service will not serve without a credential, so it needs two things you have to know in
 advance: an environment variable to set, and the preset's own keywords.
 
@@ -56,13 +54,34 @@ and refuses a basemap that would render blank after a round of failed fetches �
 an uncovered basemap is a dead end. The web and interactive tiers do not check: their maps are pannable, so the
 opening view is not where the viewer stays.
 
+## CARTO
+
+CARTO serves its raster basemaps `"CartoLight"`, `"CartoDark"` and `"CartoVoyager"` with a key only. The key is free and
+comes by mail from [its site](https://carto.com/basemaps/apikey).
+
+```bash
+export CARTO_API_KEY="…"
+```
+
+```python
+WebMap().basemap("CartoLight")                 # reads the variable
+Map(crs=3857).field(dem).basemap("CartoLight", api_key="…")
+```
+
+The same holds for the names of the catalog, such as `"CartoDB.Positron"` and `"CartoDB.PositronNoLabels"`. `Scene3D`
+reads the variable only.
+
+Without a key the map is drawn with "API KEY REQUIRED" across it, and a warning says why. The styles of
+`WebMap(style="positron")`, `"dark"` and `"voyager"` are other maps, and need no key.
+
 ## Treat a saved map as a secret
 
 The credential is part of the tile URL. That is how an XYZ service authenticates a browser, so it is inherent
 rather than a bug — but it has consequences:
 
 - **A saved web map contains the key.** `WebMap.basemap("Planet.NICFI").save("map.html")` writes the tile URL,
-  key and all, into the HTML. So does a rendered interactive map, which means a committed notebook with saved
+  key and all, into the HTML, and `basemap("CartoLight")` with a key does the same. CARTO can tie a key to the sites
+  it may be used from. So does a rendered interactive map, which means a committed notebook with saved
   output carries it too. Do not commit, publish, or paste such a file.
 - **The static tier does not have this exposure.** It fetches tiles at plot time and embeds only the resulting
   image. It also silences the one cleopatra log record that would carry the URL.

@@ -23,6 +23,7 @@ from digitalearth.interactive.core.base import (
     cmap_name,
     describe,
     describe_opts,
+    free_axes,
     held_props,
     style_value,
 )
@@ -377,7 +378,10 @@ def draw_datashade(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     props = held_props(interactive_map, layer)
     column = props.get("column")
     element = interactive_map._as_element(
-        data, method="datashade", vdims=[column] if column else None
+        data,
+        method="datashade",
+        vdims=[column] if column else None,
+        columnar=bool(props.get("inspect")),
     )
     op_kwargs: dict = dict(props.get("canvas") or {})
     color_key = props.get("color_key")
@@ -402,10 +406,10 @@ def draw_datashade(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         dynamic=props.get("dynamic", True),
         **op_kwargs,
     )
-    shaded = _apply_spread(shaded, props)
+    shaded = interactive_map._warped(_apply_spread(shaded, props))
     common = {**dict(props.get("common") or {}), **dict(props.get("opts") or {})}
     styled = interactive_map._styled(shaded, common=common or None, element_name="RGB")
-    if props.get("inspect"):
+    if props.get("inspect") and interactive_map._projection is None:
         # Overlay HoloViews' inspect_points so hover reads the aggregate under the cursor, not the bare
         # RGB pixel (D9). Built off the un-styled shade, which carries the datashade pipeline it samples;
         # it follows the layer's own dynamic/static mode.
@@ -464,6 +468,7 @@ def draw_trajectory(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     shaded = _datashade(path, dynamic=props.get("dynamic", True), **op_kwargs)
     if props.get("dynspread"):
         shaded = _dynspread(shaded)
+    shaded = interactive_map._warped(shaded)
     common = {**dict(props.get("common") or {}), **dict(props.get("opts") or {})}
     return DrawnLayer(
         element=interactive_map._styled(
@@ -491,26 +496,50 @@ class BigDataMixin(_MixinBase):
         digitalearth.interactive.core.base.InteractiveMapBase: the typing-only base declared above the class.
     """
 
-    def _as_element(self, layer: Any, *, method: str, vdims: list | None = None) -> Any:
-        """Return ``layer`` as a HoloViews element (GeoDataFrames become point layers).
+    def _as_element(
+        self,
+        layer: Any,
+        *,
+        method: str,
+        vdims: list | None = None,
+        columnar: bool = False,
+    ) -> Any:
+        """Return `layer` as a HoloViews element (GeoDataFrames become point layers).
 
         Args:
             layer: A HoloViews/GeoViews element, or a (Feature)GeoDataFrame routed through the
-                vector plumbing (reproject in pyramids → ``gv.Points``).
+                vector plumbing (reproject in pyramids → `gv.Points`).
             method: The calling builder's name, quoted in the raster guard applied to a GeoDataFrame input.
             vdims: Value dimensions to carry when building from a GeoDataFrame.
+            columnar: Build a GeoDataFrame's points from two columns of numbers, carrying every attribute. The
+                engine's search for the point under the cursor finds nothing in a geometry column.
 
         Returns:
             The HoloViews element to rasterize.
         """
-        _, hv = _require_holoviz()
+        gv, hv = _require_holoviz()
         if isinstance(layer, hv.core.Dimensioned):
             # A pre-built element handed straight to rasterize/datashade is not reprojected through pyramids
             # like a (Feature)GeoDataFrame is, so its CRS is guarded here too (IN-16).
             self._guard_element_crs(layer, caller="rasterize/datashade")
-            return layer
+            kind = type(layer).__name__
+            if self._projection is None or hasattr(layer, "crs"):
+                return layer
+            if not hasattr(gv, kind):
+                return layer
+            # It is in the map's CRS without saying so, which under a projection it has to.
+            return self._placed(kind, layer, kdims=layer.kdims, vdims=layer.vdims)
         gdf = self._display_gdf(layer, method=method)
-        return self._vector_element("Points", gdf, vdims=vdims)
+        if not columnar:
+            return self._vector_element("Points", gdf, vdims=vdims)
+        table = gdf.drop(columns=gdf.geometry.name)
+        attributes = list(table.columns)
+        axes = free_axes(attributes, ("Longitude", "Latitude"))
+        table = table.assign(
+            **dict(zip(axes, (gdf.geometry.x, gdf.geometry.y), strict=True))
+        )
+        shapes, where = self._shapes()
+        return shapes.Points(table, kdims=axes, vdims=attributes, **where)
 
     def rasterize(
         self,

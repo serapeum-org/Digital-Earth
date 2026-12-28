@@ -110,7 +110,7 @@
       });
       return head;
     });
-    const table = make("table", {}, [make("thead", {}, [make("tr", {}, heads)]), body]);
+    const table = make("table", { className: "de-table-grid" }, [make("thead", {}, [make("tr", {}, heads)]), body]);
     const panel = new LinkedPanel("de-table", title, update);
     panel.box.append(make("div", { className: "de-table-rows" }, [table]), note);
     map.addControl(panel, position);

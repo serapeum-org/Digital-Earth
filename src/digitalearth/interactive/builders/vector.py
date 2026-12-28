@@ -16,9 +16,11 @@ producing an empty Bokeh layer.
 
 import os
 import warnings
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import partial
 from typing import TYPE_CHECKING, Any, Self
 
+from digitalearth.base.areafills import AreaFill, blended
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.bigdata import refuse_complex_polygons
 from digitalearth.base.crs import reproject
@@ -29,11 +31,16 @@ from digitalearth.base.spec import (
     LayerSpec,
     Symbology,
 )
+from digitalearth.base.symbology import cmap_name, described_cmap, sample_cmap
 from digitalearth.interactive.builders.colour import (
     ColourRequest,
     _as_labels,
     _classifiable,
+    whole_range,
+    with_decimal_colours,
 )
+from digitalearth.interactive.builders.flowlines import arrow_heads, flow_lines
+from digitalearth.interactive.builders.in_view import GeometryInView
 from digitalearth.interactive.builders.sizes import (
     PIXELS,
     GroundRadius,
@@ -42,14 +49,15 @@ from digitalearth.interactive.builders.sizes import (
     size_options,
     sized_frame,
 )
+from digitalearth.interactive.charts.charts import density_reach
 from digitalearth.interactive.core.base import (
     _masked_to_nan,
     _require_holoviz,
     _skips_off_limb,
-    cmap_name,
     describe,
     describe_opts,
     describe_style,
+    free_axes,
     held_props,
     style_value,
 )
@@ -90,7 +98,7 @@ def apply_opacity(opacity: float | None, opts: dict) -> None:
         opts["alpha"] = opacity
 
 
-#: The ``geoviews.operation.resample_geometry`` parameters DG-3 exposes, keyed exactly as geoviews names them.
+#: What a caller may set of a :class:`~digitalearth.interactive.builders.in_view.GeometryInView`.
 _RESAMPLE_OPTIONS = (
     "tolerance_factor",
     "display_threshold",
@@ -100,19 +108,19 @@ _RESAMPLE_OPTIONS = (
 
 
 def _resample_props(resample: bool, options: dict | None) -> dict:
-    """Return the spec props a viewport-resampled vector layer records, or ``{}`` when off (DG-3).
+    """Return the spec props a layer simplified to the view records, or `{}` when off.
 
     Args:
         resample: Whether the layer re-simplifies its geometry to the viewport on pan/zoom.
-        options: Overrides for :data:`_RESAMPLE_OPTIONS`; ``None`` keeps geoviews' own defaults.
+        options: Overrides for :data:`_RESAMPLE_OPTIONS`; `None` keeps its defaults.
 
     Returns:
-        ``{}`` when ``resample`` is false, else ``{"resample": True, "resample_options": {...}}`` holding only
-        recognised keys — all JSON scalars, so the layer round-trips through ``Symbology.to_dict``.
+        `{}` when `resample` is false, else `{"resample": True, "resample_options": {...}}` holding only
+        recognised keys — all JSON scalars, so the layer round-trips through `Symbology.to_dict`.
 
     Raises:
-        ValueError: when ``options`` names a key outside :data:`_RESAMPLE_OPTIONS`, or ``options`` is given
-            while ``resample`` is false (a dropped request, refused rather than silently ignored).
+        ValueError: when `options` names a key outside :data:`_RESAMPLE_OPTIONS`, or `options` is given
+            while `resample` is false (a dropped request, refused rather than silently ignored).
     """
     if not resample:
         if options:
@@ -192,11 +200,7 @@ def _palette(scheme: Any, cmap: Any) -> Any:
     The layer is styled with one colour a class, which does not say what they were taken from; a dashboard that cuts
     another column into other classes has to know.
     """
-    if scheme is None:
-        return None
-    if isinstance(cmap, (list, tuple)):
-        return list(cmap)
-    return cmap if isinstance(cmap, str) else cmap_name(cmap)
+    return None if scheme is None else described_cmap(cmap)
 
 
 #: The HoloViews element each vector kind is built as, so a figure another tier described — which carries the
@@ -208,6 +212,41 @@ _HV_TYPE_FOR_KIND = {
     "polygons": "Polygons",
     "choropleth": "Polygons",
 }
+
+
+def _foreign_fill(layer: LayerSpec, gdf: Any) -> dict[str, Any]:
+    """Return what :func:`draw_vector` reads of a choropleth, for one that another tier described.
+
+    Args:
+        layer: The layer.
+        gdf: Its table.
+
+    Returns:
+        The properties this tier's own builder would have recorded for the same column, classes and colours. Nothing for
+        a layer of another kind, or one this tier described.
+
+    Raises:
+        ValueError: when the layer does not say which column colours it, or its data has no such column.
+    """
+    if layer.kind != "choropleth" or "common" in layer.symbology.props:
+        return {}
+    fill = AreaFill.of(layer)
+    fill.values(layer, gdf)
+    cmap = fill.cmap or "viridis"
+    if fill.scheme is None and isinstance(cmap, tuple):
+        # The browser draws each colour of a list as a flat band, and the other tiers blend them.
+        cmap = tuple(sample_cmap(blended(cmap), 256))
+    plan = ColourRequest(fill.column, fill.scheme, cmap=cmap, clim=fill.limits).plan(
+        gdf
+    )
+    opts: dict[str, Any] = {} if fill.limits is None else {"clim": fill.limits}
+    apply_opacity(fill.opacity, opts)
+    return {
+        "vdims": [fill.column],
+        "common": plan.styling,
+        "labels": plan.labels,
+        "opts": opts,
+    }
 
 
 def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -224,17 +263,16 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     Returns:
         A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
+
+    Raises:
+        ValueError: when another tier described a choropleth without the column that colours it, or its data has no
+            such column.
     """
-    from digitalearth.interactive.app.selection import (
-        SOURCE_ROW,
-        own_columns_only,
-        popup_hook,
-        rows_hook,
-    )
+    from digitalearth.interactive.app.selection import own_columns_only
     from digitalearth.interactive.render.renderer import DrawnLayer
 
-    props = held_props(interactive_map, layer)
     gdf = interactive_map._display_gdf(data, method=layer.kind)
+    props = {**held_props(interactive_map, layer), **_foreign_fill(layer, gdf)}
     hv_type = props.get("hv_type") or _HV_TYPE_FOR_KIND[layer.kind]
     # The size is read before the relabelling below, which turns a column into text.
     gdf, size = sized_frame(gdf, size_channel(layer, hv_type))
@@ -253,38 +291,86 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # the ones HoloViews refuses as a tuple (`vdims`, `cmap`, `color_levels`).
     popup = props.get("popup")
     vdims = _carried(props.get("vdims"), gdf, popup, size)
-    element = interactive_map._vector_element(hv_type, gdf, vdims=vdims)
     # The builder's own resolved style, then the caller's raw keywords over it — the precedence the
     # builder applied before the two were split (the description carries the first, the map the second).
     common = dict(props.get("common") or {})
     common.update(dict(props.get("opts") or {}))
+    gdf = with_decimal_colours(gdf, common)
+    element = interactive_map._vector_element(hv_type, gdf, vdims=vdims)
     bokeh: dict[str, Any] = {"tools": ["hover"], **own_columns_only(element, common)}
     if size is not None:
         bokeh.update(size_options(common, size, key=props.get("size_key", True)))
-    added = []
-    if SOURCE_ROW in gdf.columns:
-        added.append(rows_hook(interactive_map._drawn_rows, layer.id))
-    if popup:
-        added.append(popup_hook(popup))
-    hatch = {name: common.pop(name) for name in HATCH_OPTIONS if name in common}
-    if hatch:
-        added.append(hatch_hook(hatch, hv_type))
+    added = _added_hooks(interactive_map, layer, hv_type, gdf.columns, common)
     if added:
         own = bokeh.get("hooks") or common.pop("hooks", None) or []
         bokeh["hooks"] = [*own, *added]
-    # Viewport-aware decluttering (DG-3): re-simplify the geometry to the current RangeXY on pan/zoom, keeping
-    # it as vector geometry so hover/selection survive — unlike datashade, which rasterizes to pixels.
-    # geoviews' operation builds the DynamicMap + RangeXY itself (dynamic=True, its default); _styled then
-    # applies to that DynamicMap. Only ever dynamic=True — resample_geometry(dynamic=False) is broken at
-    # geoviews 1.15.1 / shapely 2.1.2, so this is a live-server feature (documented on the builders).
     if props.get("resample"):
-        from geoviews.operation import resample_geometry
-
-        element = resample_geometry(
-            element, **dict(props.get("resample_options") or {})
+        if not element.vdims:
+            # A tooltip without a column has nothing to say, and the engine cannot redraw one.
+            bokeh["tools"] = []
+        view = GeometryInView(gdf, **dict(props.get("resample_options") or {}))
+        element = _in_view(
+            view, partial(interactive_map._vector_element, hv_type, vdims=vdims)
         )
+        common.update(whole_range(gdf, common))
     element = interactive_map._styled(element, common=common or None, bokeh=bokeh)
     return DrawnLayer(element=element, style=common)
+
+
+def _added_hooks(
+    interactive_map: Any,
+    layer: LayerSpec,
+    hv_type: str,
+    columns: Any,
+    common: dict[str, Any],
+) -> list[Any]:
+    """Return the hooks for what a layer asks for and the engine has no option for.
+
+    Args:
+        interactive_map: The map being drawn.
+        layer: The layer's description.
+        hv_type: What it is drawn as.
+        columns: The columns of its table.
+        common: Its style. The hatching is taken out of it.
+
+    Returns:
+        One hook each for a selection, a popup and a hatching.
+    """
+    from digitalearth.interactive.app.selection import (
+        SOURCE_ROW,
+        popup_hook,
+        rows_hook,
+    )
+
+    hooks = []
+    if SOURCE_ROW in columns:
+        hooks.append(rows_hook(interactive_map._drawn_rows, layer.id))
+    popup = held_props(interactive_map, layer).get("popup")
+    if popup:
+        hooks.append(popup_hook(popup))
+    hatch = {name: common.pop(name) for name in HATCH_OPTIONS if name in common}
+    if hatch:
+        hooks.append(hatch_hook(hatch, hv_type))
+    return hooks
+
+
+def _in_view(view: GeometryInView, build: Callable[[Any], Any]) -> Any:
+    """Return a layer that draws what the viewer looks at, each time the view moves.
+
+    Args:
+        view: The rows and how detailed each view of them is.
+        build: Makes the element of some of the rows.
+
+    Returns:
+        A `DynamicMap` that follows the view.
+    """
+    _, hv = _require_holoviz()
+
+    def frame(x_range: Any, y_range: Any) -> Any:
+        """Draw the rows in one view."""
+        return build(view.at(x_range, y_range))
+
+    return hv.DynamicMap(frame, streams=[hv.streams.RangeXY()])
 
 
 #: The hatching a polygon layer takes among its style options. Bokeh draws it, and HoloViews has no option for it.
@@ -345,6 +431,8 @@ def hatch_hook(options: Mapping[str, Any], hv_type: str) -> Any:
             if hasattr(glyph, "hatch_pattern"):
                 glyph.update(**options)
 
+    # What the hook stands for, so that a map drawn without hooks can say what it leaves out.
+    draw.options = tuple(options)  # type: ignore[attr-defined]
     return draw
 
 
@@ -365,7 +453,7 @@ def draw_box_coords(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """
     from digitalearth.interactive.render.renderer import DrawnLayer
 
-    gv, _ = _require_holoviz()
+    shapes, where = interactive_map._shapes()
     props = held_props(interactive_map, layer)
     x0, y0, x1, y1 = props["columns"]
     coords = (
@@ -374,9 +462,8 @@ def draw_box_coords(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         data[x1].to_numpy(),
         data[y1].to_numpy(),
     )
-    crs = gv.util.process_crs(interactive_map.crs)
-    factory = gv.Segments if layer.kind == "segments" else gv.Rectangles
-    element = factory(coords, crs=crs)
+    kind = shapes.Segments if layer.kind == "segments" else shapes.Rectangles
+    element = kind(coords, **where)
     opts = dict(props.get("opts") or {})
     if opts:
         element = element.opts(**opts)
@@ -402,7 +489,6 @@ def draw_hexbin(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     from digitalearth.interactive.render.renderer import DrawnLayer
 
-    gv, _ = _require_holoviz()
     props = held_props(interactive_map, layer)
     gdf = interactive_map._display_gdf(data, method="hexbin")
     # Build from explicit display-CRS x/y(/value) arrays, not the geometry GeoDataFrame: GeoViews
@@ -418,19 +504,17 @@ def draw_hexbin(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         "max": np.max,
         "std": np.std,
     }
-    crs = gv.util.process_crs(interactive_map.crs)
+    # GeoViews lays its hexagons out in Web Mercator whatever CRS the figure is drawn in. The points are already in
+    # the map's, so on any other map the plain element bins them where they are.
+    shapes, where = interactive_map._shapes()
+    make = partial(shapes.HexTiles, kdims=["x", "y"], **where)
     column = props.get("column")
     if column:
         reducer = reducers.get(props.get("aggregator", "mean"), np.mean)
-        element = gv.HexTiles(
-            (x, y, gdf[column].to_numpy()),
-            kdims=["x", "y"],
-            vdims=[column],
-            crs=crs,
-        )
+        element = make((x, y, gdf[column].to_numpy()), vdims=[column])
     else:  # no value column -> count points per hex (np.size), no value dimension
         reducer = np.size
-        element = gv.HexTiles((x, y), kdims=["x", "y"], crs=crs)
+        element = make((x, y))
     common = {
         "cmap": props.get("cmap"),
         "colorbar": True,
@@ -464,33 +548,62 @@ def draw_kde(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     _, hv = _require_holoviz()
     props = held_props(interactive_map, layer)
     gdf = interactive_map._display_gdf(data, method="kde")
-    element = hv.Bivariate((gdf.geometry.x.to_numpy(), gdf.geometry.y.to_numpy()))
-    common = {"cmap": props.get("cmap"), **dict(props.get("opts") or {})}
-    element = interactive_map._styled(
-        element,
-        common=common,
-        bokeh={"filled": props.get("filled"), "colorbar": True},
-    )
+    x, y = gdf.geometry.x.to_numpy(), gdf.geometry.y.to_numpy()
+    element = hv.Bivariate((x, y))
+    common = {
+        "cmap": props.get("cmap"),
+        "cut": density_reach(x, y),
+        **dict(props.get("opts") or {}),
+    }
+    filled = props.get("filled")
+    bokeh = {"filled": filled, "colorbar": True}
+    if interactive_map._projection is not None:
+        # The engine traces the shapes while it draws, and has no way to say which CRS they are in.
+        from holoviews.operation.stats import bivariate_kde
+
+        asked = {
+            name: common.pop(name)
+            for name in ("cut", "bandwidth", "levels")
+            if name in common
+        }
+        shapes = bivariate_kde(element, contours=True, filled=filled, **asked)
+        kind = "Polygons" if filled else "Contours"
+        element = interactive_map._placed(kind, shapes.data, vdims=shapes.vdims)
+        common["color"] = shapes.vdims[0].name
+        bokeh = {"colorbar": True}
+    element = interactive_map._styled(element, common=common, bokeh=bokeh)
     return DrawnLayer(element=element, style=common)
+
+
+def _refuse_density(density: float) -> None:
+    """Refuse a density that is not a share of the whole.
+
+    Args:
+        density: What the caller asked for.
+
+    Raises:
+        ValueError: when it is not in `(0, 1]`.
+    """
+    if not 0.0 < density <= 1.0:
+        raise ValueError(f"density must be in (0, 1], got {density!r}")
 
 
 def draw_uv_field(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Build the arrow, barb or streamline field a described u/v layer asks for.
 
-    The three share this drawer because they share their data: one decimated u/v grid, differing only in
-    the glyph GeoViews draws it with and in which backend renders it.
+    The three share this drawer because they share their data, one u/v grid. Arrows and barbs are drawn at some of
+    its cells, by a glyph of GeoViews'; streamlines are followed through all of them and drawn as paths.
 
     Args:
         interactive_map: The map being drawn.
-        data: The layer's source — the ``(u, v)`` pair it draws.
+        data: The layer's source — the `(u, v)` pair it draws.
         layer: The layer's description.
 
     Returns:
         A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
 
     Raises:
-        ValueError: when the recorded ``density`` is not in ``(0, 1]`` — the field is decimated by
-            ``round(1 / density)``, which nothing outside that range names.
+        ValueError: when the recorded `density` is not in `(0, 1]`.
     """
     from digitalearth.interactive.render.renderer import DrawnLayer
 
@@ -498,17 +611,24 @@ def draw_uv_field(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     props = held_props(interactive_map, layer)
     via = props.get("via")
     u, v = data
-    arrays = interactive_map._uv_arrays(
-        u, v, band=props.get("band"), density=props.get("density")
-    )
-    crs = gv.util.process_crs(interactive_map.crs)
+    band, density = props.get("band"), float(props.get("density", 1.0))
+    shapes, where = interactive_map._shapes()
     opts = dict(props.get("opts") or {})
-    if via == "barbs":
+    if via == "streamlines":
+        _refuse_density(density)
+        # The whole grid, whatever the spacing of the lines: a flow is followed from cell to cell.
+        x, y, east, north = interactive_map._uv_arrays(u, v, band=band, density=1.0)
+        lines = flow_lines(x, y, east, north, density)
+        corners = [*lines, *arrow_heads(lines)]
+        element = shapes.Path(corners, kdims=["x", "y"], **where)
+        element = interactive_map._styled(element, common=opts or None)
+        return DrawnLayer(element=element, style=opts)
+    arrays = interactive_map._uv_arrays(u, v, band=band, density=density)
+    if via == "barbs":  # which only GeoViews has
+        crs = gv.util.process_crs(interactive_map.crs)
         element = gv.WindBarbs.from_uv(arrays, crs=crs)
     else:
-        # Streamlines carry the same data as an arrow field; the matplotlib backend is what draws them
-        # as streamlines rather than as arrows.
-        element = gv.VectorField.from_uv(arrays, crs=crs)
+        element = shapes.VectorField.from_uv(arrays, **where)
     if via == "vectorfield":
         common: dict = dict(opts)
         if props.get("color_by") == "magnitude":
@@ -524,32 +644,31 @@ def draw_uv_field(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
 
 
 def _graph_element(interactive_map: Any, nodes: Any, edges: Any, props: dict) -> Any:
-    """Build the GeoViews graph a described graph layer asks for.
+    """Build the graph a described graph layer asks for.
 
     Args:
         interactive_map: The map being drawn.
         nodes: The node table — point geometries carrying the ids the edges name.
-        edges: The edge table, or an iterable of ``(source, target[, weight])`` rows.
+        edges: The edge table, or an iterable of `(source, target[, weight])` rows.
         props: The layer's recorded properties.
 
     Returns:
-        The ``gv.Graph``.
+        The `Graph`.
     """
     import numpy as np
     import pandas as pd
 
-    gv, _ = _require_holoviz()
+    shapes, where = interactive_map._shapes()
     weight = props.get("weight")
     node_id = props.get("node_id")
     gdf = interactive_map._display_gdf(nodes, method="graph")
-    crs = gv.util.process_crs(interactive_map.crs)
     ids = (
         gdf[node_id].to_numpy()
         if node_id in getattr(gdf, "columns", [])
         else np.arange(len(gdf))
     )
-    gv_nodes = gv.Nodes(
-        (gdf.geometry.x.to_numpy(), gdf.geometry.y.to_numpy(), ids), crs=crs
+    placed = shapes.Nodes(
+        (gdf.geometry.x.to_numpy(), gdf.geometry.y.to_numpy(), ids), **where
     )
     # Normalise edges to a DataFrame with named columns - a 3-tuple (src, dst, weight) list with
     # vdims trips gv.Graph's source/target merge, so build the frame explicitly.
@@ -568,7 +687,7 @@ def _graph_element(interactive_map: Any, nodes: Any, edges: Any, props: dict) ->
             f"graph: weight={weight!r} requested but the edges have no weight column "
             "(2-tuple edges) - drawing unweighted; pass (src, dst, weight) tuples to weight them"
         )
-    return gv.Graph((edge_df, gv_nodes), vdims=vdims, crs=crs)
+    return shapes.Graph((edge_df, placed), vdims=vdims, **where)
 
 
 def draw_graph(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -715,33 +834,33 @@ class VectorMixin(_MixinBase):
         return features
 
     def _vector_element(self, kind: str, gdf: Any, vdims: list | None = None) -> Any:
-        """Build a GeoViews element of ``kind`` from a display-CRS GeoDataFrame.
+        """Build an element of `kind` from a display-CRS GeoDataFrame.
 
-        The element declares its (already display) CRS via ``gv.util.process_crs`` — GeoViews builds
-        the cartopy CRS internally, so this package never imports cartopy (DX.3). The ``datatype`` is
-        pinned to the geodataframe interface: pyramids' ``FeatureCollection`` is a GeoDataFrame
-        *subclass*, which HoloViews' narwhals interface otherwise claims first and mis-reads the
-        attribute columns as key dimensions.
+        In Web Mercator and under a projection it is GeoViews' and declares its CRS via `gv.util.process_crs`:
+        GeoViews builds the cartopy CRS internally, so this package never imports cartopy. On any other map it is
+        the plain element, drawn where its coordinates say. The `datatype` is pinned to the geodataframe
+        interface: pyramids' `FeatureCollection` is a GeoDataFrame *subclass*, which HoloViews' narwhals interface
+        otherwise claims first and mis-reads the attribute columns as key dimensions.
 
         Args:
-            kind: One of ``"Points"`` / ``"Path"`` / ``"Polygons"``.
+            kind: One of `"Points"` / `"Path"` / `"Polygons"` / `"Contours"`.
             gdf: The display-CRS GeoDataFrame.
-            vdims: Optional value dimensions (attribute columns) carried for colour/hover; ``None``
-                lets GeoViews infer them from the non-geometry columns.
+            vdims: Optional value dimensions (attribute columns) carried for colour/hover; `None`
+                lets the element infer them from the non-geometry columns.
 
         Returns:
-            The GeoViews element.
+            The element.
         """
-        gv, _ = _require_holoviz()
-        crs = gv.util.process_crs(self.crs)
-        factory = getattr(gv, kind)
         # geodataframe first so the GeoPandas interface wins at construction; the rest keep
         # render-time clones (projection produces dict/array data) dispatchable.
         datatype = ["geodataframe", "multitabular", "dictionary", "dataframe", "array"]
-        kwargs: dict = {"crs": crs, "datatype": datatype}
+        kwargs: dict = {"datatype": datatype}
         if vdims:
             kwargs["vdims"] = vdims
-        return factory(gdf, **kwargs)
+        shapes, where = self._shapes()
+        wanted = ("x", "y") if self._draws_in_place else ("Longitude", "Latitude")
+        axes = free_axes(gdf.columns, wanted)
+        return getattr(shapes, kind)(gdf, kdims=axes, **kwargs, **where)
 
     @_skips_off_limb
     def points(
@@ -930,40 +1049,43 @@ class VectorMixin(_MixinBase):
         """Add a line layer (LineString / MultiLineString features), optionally coloured by a column.
 
         Args:
-            features: A pyramids ``FeatureCollection`` of line geometries; reprojected through
+            features: A pyramids `FeatureCollection` of line geometries; reprojected through
                 pyramids when needed.
-            column: The column colouring the lines (also shown on hover); ``None`` (default) draws one
+            column: The column colouring the lines (also shown on hover); `None` (default) draws one
                 flat colour. The Core spelling, the same one :meth:`points` and :meth:`polygons` use on
                 this tier (#332).
-            scheme: Optional classification of ``column`` — ``None`` (the default) is a continuous ramp, a
-                named ``cleopatra.styling.styles.classify`` scheme (``"quantiles"``, ``"equal_interval"``,
-                ``"fisher_jenks"``, …) cuts it into ``k`` classes, and ``"categorical"`` gives every
-                distinct value its own colour. It styles ``column``, so naming a scheme without one is
+            scheme: Optional classification of `column` — `None` (the default) is a continuous ramp, a
+                named `cleopatra.styling.styles.classify` scheme (`"quantiles"`, `"equal_interval"`,
+                `"fisher_jenks"`, …) cuts it into `k` classes, and `"categorical"` gives every
+                distinct value its own colour. It styles `column`, so naming a scheme without one is
                 refused rather than ignored.
-            k: Number of classes a named ``scheme`` is cut into; ignored when ``scheme`` is ``None`` or
-                ``"categorical"``.
-            cmap: Colormap used when ``column`` is given.
-            width: Line width in screen pixels; ``None`` (default) leaves HoloViews' own. HoloViews reads
-                it as ``line_width``, so a bare number is the line's thickness rather than the plot's.
-            opacity: How opaque the layer is, in ``[0, 1]``. The spelling
+            k: Number of classes a named `scheme` is cut into; ignored when `scheme` is `None` or
+                `"categorical"`.
+            cmap: Colormap used when `column` is given.
+            width: Line width in screen pixels; `None` (default) leaves HoloViews' own. HoloViews reads
+                it as `line_width`, so a bare number is the line's thickness rather than the plot's.
+            opacity: How opaque the layer is, in `[0, 1]`. The spelling
                 :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use (#332);
-                HoloViews reads it as ``alpha`` through :func:`apply_opacity`. ``None`` (default) hands the
+                HoloViews reads it as `alpha` through :func:`apply_opacity`. `None` (default) hands the
                 engine no opacity at all.
-            resample: Re-simplify the geometry to the current viewport on pan/zoom (DG-3), via geoviews'
-                ``resample_geometry`` — it stays **vector** geometry, so hover/selection survive (unlike
-                datashade, which rasterizes to pixels). ``False`` (default) draws the full geometry. This is a
-                **live-server** feature: the re-simplification runs under a Bokeh server, not in static HTML.
-            resample_options: Overrides for the resampler — ``tolerance_factor``, ``display_threshold``,
-                ``preserve_topology``, ``zoom_levels``; ignored (and refused) unless ``resample=True``.
-            name: The caller's own name for the layer, used as its id and its label; ``None``
+            resample: Draw only the lines in view, without the corners too close together to see, and again
+                each time the viewer moves. They stay **vector** geometry, so hover/selection survive (unlike
+                datashade, which rasterizes to pixels). `False` (default) draws the full geometry. Following
+                the viewer needs a **live server**; a static page keeps the picture of the whole.
+            resample_options: What to change about it, ignored (and refused) unless `resample=True`:
+                `tolerance_factor` (0.002), how far a line may move, as a share of the size of the view;
+                `display_threshold` (0.0001), the share of the view a shape has to cover to be drawn;
+                `preserve_topology` (`False`); `zoom_levels` (20), how often the view can be halved
+                before the lines get no more detail.
+            name: The caller's own name for the layer, used as its id and its label; `None`
                 (default) generates one from the kind, and a name already on the map is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
-                hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the
+                `-2`, `-3`, … (#321).
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it
+                hidden — before, the flag fell through `**opts` to HoloViews, which hid the
                 element while the figure went on calling it visible (#327).
             **opts: Extra HoloViews style options applied to the element. Anything written here **wins**
-                over the option a ``scheme`` derived, the same precedence :meth:`points` applies. A
-                continuous ramp (a ``column`` with no ``scheme``) reads ``clim=(lo, hi)`` from here to pin
+                over the option a `scheme` derived, the same precedence :meth:`points` applies. A
+                continuous ramp (a `column` with no `scheme`) reads `clim=(lo, hi)` from here to pin
                 its colour range — the spelling :meth:`choropleth` forwards it under on this tier; without
                 one HoloViews measures the range from the data.
 
@@ -982,8 +1104,8 @@ class VectorMixin(_MixinBase):
             The same map instance, so builder calls chain.
 
         Raises:
-            ValueError: if ``scheme`` is given without a ``column`` to classify, or when the column
-                cannot be classified (unknown scheme, no spread, ``k < 1``, or an explicit colour list
+            ValueError: if `scheme` is given without a `column` to classify, or when the column
+                cannot be classified (unknown scheme, no spread, `k < 1`, or an explicit colour list
                 shorter than the class count).
         """
         apply_opacity(opacity, opts)
@@ -1139,61 +1261,61 @@ class VectorMixin(_MixinBase):
         """Add a polygon layer — outlines, a continuous fill, or classified by an attribute column.
 
         Args:
-            features: A pyramids ``FeatureCollection`` of polygon geometries; reprojected through
+            features: A pyramids `FeatureCollection` of polygon geometries; reprojected through
                 pyramids when needed. A path or URL naming one is taken too, and is the only input a
                 figure carrying this layer can be written down with.
-            opacity: How opaque the layer is, in ``[0, 1]``. The spelling
+            opacity: How opaque the layer is, in `[0, 1]`. The spelling
                 :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use, and the one the
                 web and 3-D tiers take, so the same channel is written the same way on every tier (#332).
-                HoloViews reads it as ``alpha``, which :func:`apply_opacity` is the one place to know.
-                ``None`` (default) hands the engine no opacity at all, which is not ``1.0``: it leaves a
+                HoloViews reads it as `alpha`, which :func:`apply_opacity` is the one place to know.
+                `None` (default) hands the engine no opacity at all, which is not `1.0`: it leaves a
                 colormap's own alpha channel in force.
-            column: Optional column filling the polygons (also shown on hover); ``None`` draws unfilled
+            column: Optional column filling the polygons (also shown on hover); `None` draws unfilled
                 outlines.
-            scheme: Optional classification of ``column``, spelled and computed the way :meth:`choropleth`
-                and the web tier's ``polygons`` do, so the three answer the same call the same way (#331).
-                ``None`` (default) is a continuous ramp, a named ``cleopatra.styling.styles.classify`` scheme
-                (``"quantiles"``, ``"equal_interval"``, ``"fisher_jenks"``, …) cuts ``column`` into ``k``
-                classes, and ``"categorical"`` gives every distinct value its own colour. It styles
-                ``column``, so naming a scheme without one is refused rather than ignored. A classified
-                polygon layer is described as a ``choropleth`` on this tier, the same as calling
-                :meth:`choropleth` — the class edges land on ``last_breaks`` and the layer's colour scale.
-            k: Number of classes a named ``scheme`` is cut into; ignored when ``scheme`` is ``None`` or
-                ``"categorical"``. ``5`` is the shared cross-tier default (#246).
-            cmap: Colormap used when ``column`` is given (a qualitative map is used for ``"categorical"``
+            scheme: Optional classification of `column`, spelled and computed the way :meth:`choropleth`
+                and the web tier's `polygons` do, so the three answer the same call the same way (#331).
+                `None` (default) is a continuous ramp, a named `cleopatra.styling.styles.classify` scheme
+                (`"quantiles"`, `"equal_interval"`, `"fisher_jenks"`, …) cuts `column` into `k`
+                classes, and `"categorical"` gives every distinct value its own colour. It styles
+                `column`, so naming a scheme without one is refused rather than ignored. A classified
+                polygon layer is described as a `choropleth` on this tier, the same as calling
+                :meth:`choropleth` — the class edges land on `last_breaks` and the layer's colour scale.
+            k: Number of classes a named `scheme` is cut into; ignored when `scheme` is `None` or
+                `"categorical"`. `5` is the shared cross-tier default (#246).
+            cmap: Colormap used when `column` is given (a qualitative map is used for `"categorical"`
                 when left at the default; sampled once per class for a graduated scheme).
-            rasterize: ``"auto"`` (default) routes through Datashader above
-                ``big_data_threshold`` rows — logged, never silent; ``True``/``False`` force it.
-                Polygon datashading needs the optional ``spatialpandas`` package. Not applied to a classified
-                layer (``scheme`` set), which draws raw glyphs so each class keeps its colour — so
-                ``rasterize=True`` (force datashade) or an explicit ``big_data_threshold`` alongside
-                ``scheme`` **warns**, because that request is dropped. ``rasterize=False`` asks for the same
-                raw glyphs and ``"auto"`` names no request, so both are silent.
-            big_data_threshold: Row count above which ``"auto"`` switches to Datashader; ``None``
-                (default) uses the map's ``big_data_threshold`` attribute (#250). Counted off ``features``
+            rasterize: `"auto"` (default) routes through Datashader above
+                `big_data_threshold` rows — logged, never silent; `True`/`False` force it.
+                Polygon datashading needs the optional `spatialpandas` package. Not applied to a classified
+                layer (`scheme` set), which draws raw glyphs so each class keeps its colour — so
+                `rasterize=True` (force datashade) or an explicit `big_data_threshold` alongside
+                `scheme` **warns**, because that request is dropped. `rasterize=False` asks for the same
+                raw glyphs and `"auto"` names no request, so both are silent.
+            big_data_threshold: Row count above which `"auto"` switches to Datashader; `None`
+                (default) uses the map's `big_data_threshold` attribute (#250). Counted off `features`
                 as given, so a path is measured as a string rather than as rows — see the note below.
-            resample: Re-simplify the polygons to the viewport on pan/zoom (DG-3), via geoviews'
-                ``resample_geometry`` — keeping **vector** geometry so hover/selection survive (unlike
-                datashade). ``resample=True`` forces the raw-glyph path and drops a datashade request with a
-                warning. A **live-server** feature (the simplification runs under a Bokeh server).
-            resample_options: Overrides for the resampler — ``tolerance_factor``, ``display_threshold``,
-                ``preserve_topology``, ``zoom_levels``; refused unless ``resample=True``.
-            name: The caller's own name for the layer, used as its id and its label; ``None``
+            resample: Draw only the polygons in view, without the corners too close together to see, and again
+                each time the viewer moves. They stay **vector** geometry, so hover/selection survive (unlike
+                datashade). `resample=True` forces the raw-glyph path and drops a datashade request with a
+                warning. Following the viewer needs a **live server**.
+            resample_options: What to change about it, as :meth:`lines` takes them; refused unless
+                `resample=True`.
+            name: The caller's own name for the layer, used as its id and its label; `None`
                 (default) generates one from the kind, and a name already on the map is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
-                hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the
+                `-2`, `-3`, … (#321).
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it
+                hidden — before, the flag fell through `**opts` to HoloViews, which hid the
                 element while the figure went on calling it visible (#327).
-            **opts: Extra HoloViews style options applied to the element. Also ``hatch_pattern`` with
-                ``hatch_color``, ``hatch_scale``, ``hatch_weight`` and ``hatch_alpha``, which Bokeh draws over the
-                fill; a ``.png``, which matplotlib writes, leaves the hatching out.
+            **opts: Extra HoloViews style options applied to the element. Also `hatch_pattern` with
+                `hatch_color`, `hatch_scale`, `hatch_weight` and `hatch_alpha`, which Bokeh draws over the
+                fill; a `.png`, which matplotlib writes, leaves the hatching out.
 
         Note:
-            ``rasterize="auto"`` counts the **rows**, whether ``features`` is a loaded collection or a path.
+            `rasterize="auto"` counts the **rows**, whether `features` is a loaded collection or a path.
             A path used to be measured as a string — a layer named by a 25-character path was reported as
             *25* features when the file held 10, so a ten-row layer routed through Datashader on the strength
             of its filename (#316). pyramids now answers the count without reading the geometry
-            (``FeatureCollection.feature_count``, serapeum-org/pyramids#1200, shipped in 0.65.0), so naming a
+            (`FeatureCollection.feature_count`, serapeum-org/pyramids#1200, shipped in 0.65.0), so naming a
             file still costs no open and the two spellings of one input agree. The routing log line names the
             number the decision used, so a surprising one is visible rather than silent.
 
@@ -1212,22 +1334,22 @@ class VectorMixin(_MixinBase):
             The same map instance, so builder calls chain.
 
         Raises:
-            ValueError: if ``scheme`` is given without a ``column`` to classify, or when the column
-                cannot be classified (unknown scheme, no spread, ``k < 1``, or an explicit colour list
+            ValueError: if `scheme` is given without a `column` to classify, or when the column
+                cannot be classified (unknown scheme, no spread, `k < 1`, or an explicit colour list
                 shorter than the class count).
-            KeyError: when ``scheme`` is given and ``column`` is not one of ``features``' columns — named
-                the way :meth:`choropleth` names it, rather than a bare pandas ``KeyError`` from the
+            KeyError: when `scheme` is given and `column` is not one of `features`' columns — named
+                the way :meth:`choropleth` names it, rather than a bare pandas `KeyError` from the
                 classifier.
-            ImportError: when the layer routes through Datashader (``rasterize=True``, or
-                ``"auto"`` above the threshold) and ``spatialpandas`` is not installed. It is
+            ImportError: when the layer routes through Datashader (`rasterize=True`, or
+                `"auto"` above the threshold) and `spatialpandas` is not installed. It is
                 datashader's own polygon backend, not a Digital-Earth dependency, so the tier says
-                which package to install — or to pass ``rasterize=False`` and draw raw glyphs —
+                which package to install — or to pass `rasterize=False` and draw raw glyphs —
                 rather than failing deeper inside datashader.
 
         Warns:
-            UserWarning: when a classified call (``scheme`` set) is also given ``rasterize=True`` or an
-                explicit ``big_data_threshold=``, which a classified layer cannot honour (it draws raw
-                glyphs), so the request is dropped rather than silently ignored. ``rasterize=False`` is
+            UserWarning: when a classified call (`scheme` set) is also given `rasterize=True` or an
+                explicit `big_data_threshold=`, which a classified layer cannot honour (it draws raw
+                glyphs), so the request is dropped rather than silently ignored. `rasterize=False` is
                 consistent with raw glyphs and does not warn.
         """
         self._require_vector(features, "polygons")
@@ -1783,8 +1905,7 @@ class VectorMixin(_MixinBase):
         Raises:
             ValueError: when ``density`` is not in ``(0, 1]``.
         """
-        if not 0.0 < density <= 1.0:
-            raise ValueError(f"density must be in (0, 1], got {density!r}")
+        _refuse_density(density)
         su = self._to_display_source(u, band=band)
         sv = self._to_display_source(v, band=band)
         step = max(1, round(1.0 / density))
@@ -1866,39 +1987,32 @@ class VectorMixin(_MixinBase):
         visible: bool = True,
         **opts: Any,
     ) -> Self:
-        """Add streamlines of a u/v field via the matplotlib backend (parity with ``Map.streamplot``).
+        """Add streamlines of a u/v field: the lines along which the flow runs, each with an arrow head.
 
-        Bokeh has no streamline integrator, so streamlines render through HoloViews' matplotlib
-        backend (a static layer in the saved PNG). The element is built so ``save("x.png")`` works;
-        it is logged as non-interactive rather than emitting an empty Bokeh layer.
+        They are worked out once, from the whole grid, and drawn as paths, so they are on the live map as well as in
+        a saved image. For the speed of the flow, put them over a :meth:`vectorfield` or a :meth:`field`.
 
         Args:
-            u: Eastward-component ``Dataset`` / ``Source``; reprojected through pyramids.
-            v: Northward-component ``Dataset`` / ``Source`` on the same grid.
+            u: Eastward-component `Dataset` / `Source`; reprojected through pyramids.
+            v: Northward-component `Dataset` / `Source` on the same grid.
             band: 1-based band read from each component.
-            density: Keep-fraction in ``(0, 1]`` subsampling the field before streamline
-                integration (same meaning as :meth:`vectorfield`'s ``density``).
-            name: The caller's own name for the layer, used as its id and its label; ``None``
+            density: How close together the lines are, in `(0, 1]`. `1.0` fills the map; a lower one leaves
+                more space between them.
+            name: The caller's own name for the layer, used as its id and its label; `None`
                 (default) generates one from the kind, and a name already on the map is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
-                hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the
+                `-2`, `-3`, … (#321).
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it
+                hidden — before, the flag fell through `**opts` to HoloViews, which hid the
                 element while the figure went on calling it visible (#327).
-            **opts: Extra HoloViews style options applied to the element.
+            **opts: Extra HoloViews style options applied to the lines, such as `color` and `line_width`.
 
         Returns:
             The same map instance, so builder calls chain.
 
         Raises:
-            ValueError: when ``density`` is not in ``(0, 1]``.
+            ValueError: when `density` is not in `(0, 1]`, or the grid is a single row or column of cells.
         """
-        from loguru import logger
-
         _require_holoviz()
-        logger.info(
-            "streamlines render through the matplotlib backend (Bokeh has no streamline glyph); "
-            "save to a .png, not interactive .html — a vector file is the static tier's (Map)"
-        )
         held: dict[str, Any] = {}
         described_opts = describe_opts(held, opts)
         return self.add_layer(

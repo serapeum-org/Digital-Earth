@@ -123,7 +123,8 @@ the control.
 `selectable("wells")` lets the viewer select features: a click selects, Shift or Ctrl adds and takes away, and
 dragging with Shift held selects what the box touches. In a notebook `selected_features()` returns the rows of your
 own data, and `on_select(callback)` calls you with their row numbers. `features_within("wells")` returns those the
-shapes drawn with `measure()` touch, for any layer drawn from a table.
+shapes drawn with `measure()` touch, for any layer drawn from a table. To draw an area, press the tool, click each
+corner, and click twice on the last one. Dragging still moves the map.
 
 `filter_control()` and `selectable()` need the features in the page. A layer that deck.gl draws, clusters, an image and
 vector tiles are refused; pass `big=False` to keep a large layer out of deck.gl. `selectable()` also refuses labels,
@@ -214,7 +215,7 @@ affected and opens from `file://` directly.
 step picker instead — the steps are labelled with the times you passed, because those labels become the layer
 ids. `save("out.gif")` writes the steps as an animation, which needs a headless browser (Playwright or
 Selenium); that is deliberately not part of `digitalearth[web]`. The method behind that suffix is
-`save_animation(path, fps=...)`.
+`save_animation(path, fps=...)`. `save("out.png")` writes a picture with the same browser. Both work in a notebook.
 
 For features, `mode="window", width=3` shows the last three steps up to the slider's place and `mode="cumulative"`
 every step up to it. The slider and a play button are then on the saved page too, and the page holds the features
@@ -253,7 +254,7 @@ This writes a page for print with the map, its legends, a scale bar and a north 
 drawn by a headless browser, so this needs Playwright, which is not part of `digitalearth[web]`.
 
 `to_backend(m.figure_spec, "static")` draws the map again with matplotlib, as lines and text. It carries fields, lines,
-polygons, labels and text, but not a choropleth, and not every style.
+polygons, choropleths, labels and text, but not every style.
 
 ## Styles from and for other programs
 
@@ -279,6 +280,9 @@ other axes. Give the map a `pitch` to see it from the side. The page carries eve
 
 ## Small additions
 
+`WebMap(pitch=75)` tilts a map as it opens, and `view()` does it later. Beyond 60 degrees the horizon comes into view,
+and `sky()` colours what is above it.
+
 `wms(url, layers)` adds a Web Map Service beneath the data. `nightshade(when)` shades the night side of the world,
 and `set_light(when=, place=)` lights a 3-D scene from where the sun is. `video_overlay(urls, corners)` plays a
 video on four corners. `panel(html)` puts your own HTML, such as a logo, in a corner. It is put on the page as it
@@ -286,11 +290,10 @@ is, so escape text that comes from data.
 
 ## How this tier spells a few things
 
-Three keywords are worth naming, because the word alone does not say which of two sizes it means: a marker's
+Four keywords are worth naming, because the word alone does not say which of two sizes it means: a marker's
 visual size is `size=`, a label's font size is `text_size=`, and a frame rate is `fps=` — frames per second,
-not seconds per frame. `padding` on `set_bounds` is a number of **screen pixels** here, where the two 2-D
-tiers pad by a fraction of the frame's own span; a page is framed in pixels, so that is the only padding that
-means anything on it.
+not seconds per frame. `padding` on `set_bounds` is a fraction of the frame's own span, as on the two 2-D
+tiers, so `0.05` leaves a margin of 5%. `padding_px` is the margin in screen pixels.
 
 ::: digitalearth.web.map.WebMap
     options:

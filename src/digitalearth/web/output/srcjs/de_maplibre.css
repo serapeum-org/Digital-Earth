@@ -1,5 +1,13 @@
 /* Styles for the Digital-Earth standalone export (de_maplibre.js / de_features.js). */
 
+/* The boxes on a map are light on every page. Without a color of their own, their text takes the one of the page, which
+ * is white on a dark page or in a notebook with a dark theme. */
+.maplibregl-map,
+.de-measure-readout {
+  color: #222222;
+  color-scheme: light;
+}
+
 .de-swipe-wrap {
   position: relative;
   width: 100%;
@@ -210,6 +218,32 @@
   padding-left: 14px;
 }
 
+/* The cursor of the drawing tool. Its own stylesheet has these rules for the class names of another map library. */
+.maplibregl-map.mouse-pointer .maplibregl-canvas-container.maplibregl-interactive {
+  cursor: pointer;
+}
+.maplibregl-map.mouse-move .maplibregl-canvas-container.maplibregl-interactive {
+  cursor: move;
+}
+.maplibregl-map.mouse-add .maplibregl-canvas-container.maplibregl-interactive {
+  cursor: crosshair;
+}
+.maplibregl-map.mouse-move.mode-direct_select .maplibregl-canvas-container.maplibregl-interactive {
+  cursor: grab;
+}
+.maplibregl-map.mode-direct_select.feature-vertex.mouse-move .maplibregl-canvas-container.maplibregl-interactive {
+  cursor: move;
+}
+.maplibregl-map.mode-direct_select.feature-midpoint.mouse-pointer .maplibregl-canvas-container.maplibregl-interactive {
+  cursor: cell;
+}
+.maplibregl-map.mode-direct_select.feature-feature.mouse-move .maplibregl-canvas-container.maplibregl-interactive {
+  cursor: move;
+}
+.maplibregl-map.mode-static.mouse-pointer .maplibregl-canvas-container.maplibregl-interactive {
+  cursor: grab;
+}
+
 /* Maps side by side. */
 .de-panels {
   display: grid;
@@ -299,4 +333,27 @@
 .de-bar-count {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+/* The credits are a <details> element. A page the map is put in, such as a documentation site, may style those as boxes
+ * of text, and maplibre-gl's own rules leave some of that standing. */
+.maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button::before,
+.maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button::after {
+  display: none;
+}
+.maplibregl-map .maplibregl-ctrl.maplibregl-ctrl-attrib {
+  border: 0;
+  box-shadow: none;
+  display: block;
+  font-size: 12px;
+}
+.maplibregl-map .maplibregl-ctrl.maplibregl-ctrl-attrib > .maplibregl-ctrl-attrib-inner {
+  margin: 0;
+}
+html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
+  border: 0;
+  margin: 0;
+  min-height: 0;
+  padding: 0;
+  position: absolute;
 }

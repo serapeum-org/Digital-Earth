@@ -226,6 +226,59 @@ class TestKde:
         plot = hv.Store.lookup_options("bokeh", m.layers[0], "plot").kwargs
         assert plot["filled"] is False
 
+    def test_the_grid_fits_the_points(self, m):
+        """The density is computed close around the points, not thousands of kilometres past them.
+
+        The engine measures how far to reach from both coordinates together, and a map's two are millions of
+        metres apart.
+        """
+        birds = _birds()
+        assert _corners(m.kde(birds)) > 0.8 * _corners(
+            InteractiveMap().kde(birds, cut=0.01)
+        )
+
+    def test_the_outermost_shape_lies_close_to_the_points(self, m):
+        """No shape reaches more than a tenth of a degree past the points."""
+        birds = _birds()
+        figure = hv.render(m.kde(birds).render())
+        west, south, east, north = birds.to_crs(3857).total_bounds
+        tenth = 0.1 * 111_320 / np.cos(np.deg2rad(49.4))
+        xs, ys = _rings(figure, "xs"), _rings(figure, "ys")
+        assert west - tenth < xs.min() < xs.max() < east + tenth
+        assert south - tenth < ys.min() < ys.max() < north + tenth
+
+    def test_a_reach_the_caller_gives_is_used(self, m, point_fc):
+        """`cut=` from the caller is passed on as it is."""
+        m.kde(point_fc, cut=0.5)
+        plot = hv.Store.lookup_options("bokeh", m.layers[0], "plot").kwargs
+        assert plot["cut"] == 0.5
+
+
+def _birds():
+    """The bird sightings around Heidelberg: two coordinates far from each other, close together on each."""
+    import geopandas as gpd
+
+    return gpd.read_file("examples/data/heidelberg_birds_2023.geojson")
+
+
+def _rings(figure, name) -> np.ndarray:
+    """One coordinate of every corner of the shapes in a figure."""
+    from bokeh.models import ColumnDataSource
+
+    data = next(
+        source.data
+        for source in figure.select({"type": ColumnDataSource})
+        if "xs" in source.data
+    )
+    return np.concatenate(
+        [np.ravel(ring) for shape in data[name] for part in shape for ring in part]
+    )
+
+
+def _corners(drawn) -> int:
+    """How many corners the shapes of a drawn density have."""
+    return len(_rings(hv.render(drawn.render()), "xs"))
+
 
 class TestQuickmapRoutesAMeshHere:
     """#544 — quickmap(mesh, backend="interactive") reaches InteractiveMap.trimesh."""

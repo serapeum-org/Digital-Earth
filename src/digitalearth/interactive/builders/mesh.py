@@ -123,29 +123,27 @@ class MeshShading:
         )
 
 
-def mesh_element(source: MeshSource, crs: Any) -> Any:
-    """Build the GeoViews element for a mesh that is already in the display CRS.
+def mesh_element(source: MeshSource, shapes: Any, where: dict[str, Any]) -> Any:
+    """Build the element for a mesh that is already in the display CRS.
 
     Args:
         source: The mesh.
-        crs: The display CRS.
+        shapes: The module to take the shapes from.
+        where: What to build them with: the `crs=` that GeoViews' shapes take.
 
     Returns:
-        A `gv.TriMesh`. A mesh with values carries one per triangle, which is what fills it.
+        A `TriMesh`. A mesh with values carries one per triangle, which is what fills it.
     """
     import pandas as pd
 
-    gv, _ = _require_holoviz()
-    projection = gv.util.process_crs(crs)
-    nodes = gv.Points((source.x.values, source.y.values), crs=projection)
+    nodes = shapes.Points((source.x.values, source.y.values), **where)
     values = source.triangle_values
     if values is None:
-        return gv.TriMesh((source.triangles, nodes), crs=projection)
+        return shapes.TriMesh((source.triangles, nodes), **where)
     name = value_name(source)
     corners = {f"node{i}": source.triangles[:, i] for i in range(3)}
-    return gv.TriMesh(
-        (pd.DataFrame({**corners, name: values}), nodes), vdims=[name], crs=projection
-    )
+    table = pd.DataFrame({**corners, name: values})
+    return shapes.TriMesh((table, nodes), vdims=[name], **where)
 
 
 def _written_values(values: Any) -> list[float | None] | None:
@@ -214,7 +212,9 @@ def draw_trimesh(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         )
         bokeh = {key: value for key, value in bokeh.items() if key not in opts}
     element = interactive_map._styled(
-        mesh_element(source, interactive_map.crs), common=common or None, bokeh=bokeh
+        mesh_element(source, *interactive_map._shapes()),
+        common=common or None,
+        bokeh=bokeh,
     )
     return DrawnLayer(element=element, style=common)
 
@@ -480,12 +480,14 @@ class MeshMixin(_MixinBase):
         if rasterize is True or (rasterize == "auto" and count > threshold):
             from loguru import logger
 
+            gv, _ = _require_holoviz()
             if rasterize == "auto":
                 logger.info(
                     f"trimesh: {count:,} triangles exceed big_data_threshold={threshold:,} — rasterizing the mesh"
                 )
             return self.rasterize(  # type: ignore[attr-defined, no-any-return]
-                mesh_element(source, self.crs),
+                # Kept as the source of the layer, so it says which CRS it is in whatever the map does later.
+                mesh_element(source, gv, {"crs": gv.util.process_crs(self.crs)}),
                 aggregator="count" if shaded is None else "mean",
                 column=shaded,
                 dynamic=True,

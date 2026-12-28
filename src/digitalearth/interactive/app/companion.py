@@ -282,7 +282,8 @@ class CompanionMixin(_MixinBase):
         # map has limits of its own.
         whole = self._fitted_box(0.03)  # type: ignore[attr-defined]
         west, east, south, north = whole.as_mpl()
-        small = _overlaid(self._compose([layer.clone() for layer in self.layers])).opts(
+        layers = _overlaid(self._compose([layer.clone() for layer in self.layers]))
+        small = self._in_own_crs(layers).opts(
             hooks=[add_box],
             xlim=(west, east),
             ylim=(south, north),

@@ -221,6 +221,19 @@ class TestThePage:
         WebMap().points(points, name="a").highlight("a").save(tmp_path / "map.png")
         assert "window.DE.buildMap(" in pages[0]
 
+    @pytest.mark.parametrize(
+        ("mesh", "ours"),
+        [
+            ({"attributes": {"POSITION": {"value": [0, 0, 0], "size": 3}}}, True),
+            ("https://example.com/house.obj", False),
+        ],
+    )
+    def test_a_mesh_of_values_is_ours_to_draw(self, mesh, ours):
+        """Only our script makes of it what deck.gl takes; one that is an address is fetched by deck.gl (#932)."""
+        widget = WebMap()._build_map_widget()
+        widget.add_call("addDeckOverlay", [{"id": "a"}, {"id": "b", "mesh": mesh}])
+        assert PageWriter(widget).uses_own_runtime is ours
+
     def test_a_plain_map_is_not_ours_to_draw(self, points):
         """It keeps the page it had."""
         widget = WebMap().points(points)._build_map_widget()

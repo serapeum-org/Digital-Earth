@@ -95,3 +95,115 @@ class TestClassRaster:
         assert set(read_in) == {3857}, (
             f"the class bands must be read in the display CRS, got {read_in}"
         )
+
+
+def _keyed(drawn) -> list[tuple[str, str]]:
+    """The name and the colour of each entry in a drawn map's legend."""
+    figure = hv.render(drawn.render())
+    return [
+        (item.label.value, item.renderers[0].glyph.fill_color)
+        for legend in figure.legend
+        for item in legend.items
+    ]
+
+
+class TestTheLegendOfAClassRaster:
+    """Each class has its name beside its colour."""
+
+    def _stack(self, class_ds, names, colors, **options):
+        """A map of two classes."""
+        m = InteractiveMap(crs=4326)
+        return m.class_raster(
+            class_ds, [1, 2], class_names=names, colors=colors, **options
+        )
+
+    def test_a_class_is_named_beside_its_colour(self, class_ds):
+        """The legend holds the classes in order, in the colours of the picture."""
+        m = self._stack(class_ds, ["forest", "water"], ["#00ff00", "#0000ff"])
+        assert _keyed(m) == [("forest", "#00ff00"), ("water", "#0000ff")]
+
+    def test_two_class_rasters_keep_both_sets_of_names(self, class_ds):
+        """The second raster adds its classes to the legend of the first."""
+        m = self._stack(class_ds, ["forest", "water"], ["#00ff00", "#0000ff"])
+        m.class_raster(
+            class_ds, [2, 3], class_names=["urban", "snow"], colors=["#888888", "#fff"]
+        )
+        assert [name for name, _ in _keyed(m)] == ["forest", "water", "urban", "snow"]
+
+    def test_drawing_a_figure_again_does_not_repeat_the_classes(self, class_ds):
+        """The hook runs once per frame of a figure, and the figure keeps its legend."""
+        m = self._stack(class_ds, ["forest", "water"], ["#00ff00", "#0000ff"])
+        plot = hv.renderer("bokeh").get_plot(m.render())
+        plot.refresh()
+        assert len(plot.state.legend[0].items) == 2
+
+    def test_a_hidden_raster_has_no_legend(self, class_ds):
+        """There is nothing on the map for the names to explain."""
+        m = self._stack(
+            class_ds, ["forest", "water"], ["#00ff00", "#0000ff"], visible=False
+        )
+        assert _keyed(m) == []
+
+    def test_legend_moves_and_hides_it(self, class_ds):
+        """`legend()` is what switches the key of any other layer of classes."""
+        m = self._stack(class_ds, ["forest", "water"], ["#00ff00", "#0000ff"])
+        figure = hv.render(m.legend(title="Cover").render())
+        assert figure.legend[0].title == "Cover"
+        assert _keyed(m.legend(visible=False)) == []
+
+    def test_the_callers_hook_still_runs(self, class_ds):
+        """A hook passed for the layer is run before the legend is drawn."""
+        seen = []
+        m = self._stack(
+            class_ds,
+            ["forest", "water"],
+            ["#00ff00", "#0000ff"],
+            hooks=[lambda plot, element: seen.append(plot)],
+        )
+        assert len(_keyed(m)) == 2
+        assert seen
+
+    def _picture(self, m, projected):
+        """The axes of the map as matplotlib draws it, for an image or under a projection."""
+        from digitalearth.interactive.render.matplotlib_style import drawn_by_matplotlib
+
+        if projected:
+            drawn = m.projection("PlateCarree").render()
+        else:
+            drawn = drawn_by_matplotlib(m.render())
+        return hv.render(drawn, backend="matplotlib").axes[0]
+
+    @pytest.mark.parametrize("projected", [False, True], ids=["image", "projected"])
+    def test_an_image_has_the_colours_and_the_names(self, class_ds, projected):
+        """matplotlib mixes a stack of images in colours of its own, and knows no legend for it."""
+        m = self._stack(class_ds, ["forest", "water"], ["#00ff00", "#0000ff"])
+        axes = self._picture(m.legend(title="Cover"), projected)
+        picture = np.asarray(axes.images[0].get_array())[..., :3]
+        assert (picture == [0, 1, 0]).all(axis=-1).any()
+        assert not (picture[..., 0] > 0).any()
+        legend = axes.get_legend()
+        assert [text.get_text() for text in legend.get_texts()] == ["forest", "water"]
+        assert legend.get_title().get_text() == "Cover"
+
+    @pytest.mark.parametrize("projected", [False, True], ids=["image", "projected"])
+    def test_a_legend_that_is_switched_off_is_not_in_the_image(
+        self, class_ds, projected
+    ):
+        """`legend(visible=False)` holds for both engines."""
+        m = self._stack(class_ds, ["forest", "water"], ["#00ff00", "#0000ff"])
+        assert self._picture(m.legend(visible=False), projected).get_legend() is None
+
+    def test_two_class_rasters_share_the_legend_of_an_image(self, class_ds):
+        """The second adds its names to those of the first."""
+        m = self._stack(class_ds, ["forest", "water"], ["#00ff00", "#0000ff"])
+        m.class_raster(class_ds, [2, 3], class_names=["urban", "snow"])
+        texts = self._picture(m, False).get_legend().get_texts()
+        assert [t.get_text() for t in texts] == ["forest", "water", "urban", "snow"]
+
+    def test_the_legend_is_in_a_saved_page(self, class_ds, tmp_path):
+        """A page opened without Python has the names too."""
+        page = tmp_path / "classes.html"
+        self._stack(class_ds, ["forest", "water"], ["#00ff00", "#0000ff"]).save(page)
+        text = page.read_text(encoding="utf-8")
+        assert '"name":"Legend"' in text
+        assert '"value":"forest"' in text

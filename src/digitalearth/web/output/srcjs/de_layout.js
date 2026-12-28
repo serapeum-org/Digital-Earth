@@ -16,6 +16,9 @@
     if (!DE.groups.has(name)) DE.groups.set(name, { maps: [], moving: false });
     const group = DE.groups.get(name);
     group.maps.push(map);
+    // A map tilts to 60 degrees, and to 85 when it needs to. Those that move together follow each other that far.
+    const limit = Math.max(...group.maps.map((held) => held.getMaxPitch()));
+    for (const held of group.maps) if (held.getMaxPitch() < limit) held.setMaxPitch(limit);
     map.once("remove", () => (group.maps = group.maps.filter((held) => held !== map)));
     return group;
   }

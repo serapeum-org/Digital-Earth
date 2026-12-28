@@ -581,8 +581,7 @@ channels = ["conda-forge"]
 # (datashader -> numba -> llvmlite) ships macOS wheels for arm64 only — there are no Intel-mac (x86_64)
 # wheels for Python 3.13, so osx-64 forces a source build that backtracks into a legacy llvmlite that
 # refuses Python >=3.10. arm64 also matches CI (GitHub macos-latest is Apple Silicon).
-platforms = ["win-64", "linux-64", "osx-arm64"]
-
+#
 # macOS 14 is the floor so that PyPI wheels tagged `macosx_14_0_arm64` are eligible. pyproj publishes its
 # arm64 wheels only at that tag, and pixi's lower default made them ineligible, so the solve fell back to
 # `pyproj-3.7.2.tar.gz` and built from source — which needs a `proj` executable in the environment. That used
@@ -590,8 +589,9 @@ platforms = ["win-64", "linux-64", "osx-arm64"]
 # failing on macOS with "proj executable not found". Declaring the floor selects the wheel instead, which is
 # both correct and faster. This constrains only pixi's own environments, never the published wheel: a PyPI
 # consumer on an older macOS still gets whatever wheel pip picks for their system.
-[tool.pixi.system-requirements]
-macos = "14.0"
+#
+# pixi 0.85 renamed the `platform` key to `subdir`, and older versions refuse the new name.
+platforms = ["win-64", "linux-64", { platform = "osx-arm64", macos = "14.0" }]
 
 
 [tool.pixi.pypi-dependencies]

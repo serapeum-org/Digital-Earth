@@ -108,11 +108,7 @@ def draw_timecube(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         src = interactive_map._to_display_source(
             members[key_to_index[value]], band=band
         )
-        image = hv.Image(
-            (src.x.values, src.y.values, _masked_to_nan(src.z.values)),
-            kdims=["x", "y"],
-            vdims=[interactive_map._vdim_name(src)],
-        )
+        image = interactive_map._image_from_source(src)
         return interactive_map._styled(image, common=common, bokeh={"tools": ["hover"]})
 
     dmap = hv.DynamicMap(frame, kdims=[props["kdim"]]).redim.values(

@@ -33,6 +33,7 @@ from digitalearth.base.animation import DEFAULT_FPS
 from digitalearth.base.stylefiles import LayerStyle, StyleClass, hex_color
 from digitalearth.web.client.page import PageWriter
 from digitalearth.web.core.base import DEFAULT_TITLE
+from digitalearth.web.output.browser import drive
 
 # `DEFAULT_FPS` is imported above rather than declared here: the rate every tier's animation entry point
 # defaults to lives in `digitalearth.base.animation`, so one number means one speed whichever backend renders
@@ -383,7 +384,7 @@ class ExportMixin(_MixinBase):
         """
         # to_html has no page location on disk, so it assumes the page opens from the working directory and
         # expresses a tiled reference relative to it — never an absolute machine path (#628, review M1).
-        widget = self._build_map_widget(base_dir=".")
+        widget = self._build_map_widget(base_dir=".", live=False)
         html = self._page_writer(widget).html(title=title, **kwargs)
         return self._inline_offline_assets(html) if offline else html
 
@@ -448,7 +449,7 @@ class ExportMixin(_MixinBase):
         # Read the layers off a fresh build, not the widget: once displayed, it has emptied the queue they were in.
         layers = (
             self._deck_layers_of(
-                self._build_map_widget(with_controls=False, base_dir=".")
+                self._build_map_widget(with_controls=False, base_dir=".", live=False)
             )
             if trips
             else []
@@ -541,9 +542,9 @@ class ExportMixin(_MixinBase):
         kind = kwargs.pop("kind", "PNG")
         _ = kwargs
         # No animation: a picture is one frame of it.
-        html = PageWriter(widget or self._build_map_widget(with_controls=False)).html(
-            title=title
-        )
+        html = PageWriter(
+            widget or self._build_map_widget(with_controls=False, live=False)
+        ).html(title=title)
         with tempfile.TemporaryDirectory() as tmp:
             html_path = pathlib.Path(tmp) / "map.html"
             html_path.write_text(html, encoding="utf-8")
@@ -631,7 +632,7 @@ class ExportMixin(_MixinBase):
             scale_bar=scale_bar,
             north_arrow=north_arrow,
         )
-        state = self._build_map_widget(with_controls=False).to_dict()
+        state = self._build_map_widget(with_controls=False, live=False).to_dict()
         # MapLibre draws no wider than 4096 pixels unless it is told that it may.
         options = {**state["mapOptions"], "maxCanvasSize": MAX_CANVAS}
         document = HtmlDocument.single(
@@ -900,23 +901,40 @@ class ExportMixin(_MixinBase):
         """
         config = self._temporal or {}
         steps = list(config.get("layer_ids") or [])
-        widget = self._build_map_widget(with_controls=False)
+        widget = self._build_map_widget(with_controls=False, live=False)
         for layer_id in steps:
             widget.set_visibility(layer_id, layer_id in visible)
         return self._render_png(str(path), title=title, widget=widget, kind=kind)
 
     @staticmethod
     def _png_via_playwright(url: str, path: str) -> None:
-        """Screenshot ``url`` to ``path`` with Playwright (raises ImportError if it is not installed)."""
-        from playwright.sync_api import sync_playwright
+        """Screenshot `url` to `path` with Playwright, in a notebook too.
 
-        with sync_playwright() as play:
-            browser = play.chromium.launch()
-            page = browser.new_page(viewport={"width": 1024, "height": 768})
-            page.goto(url, wait_until="networkidle")
-            page.wait_for_timeout(1500)  # let MapLibre finish the first render
-            page.screenshot(path=path)
-            browser.close()
+        Args:
+            url: The page's address.
+            path: The PNG file to write.
+
+        Raises:
+            ImportError: when Playwright is not installed.
+        """
+        from playwright.async_api import async_playwright
+
+        async def shoot() -> None:
+            """Open the page, let the map draw, and take the picture."""
+            async with async_playwright() as play:
+                browser = await play.chromium.launch()
+                try:
+                    page = await browser.new_page(
+                        viewport={"width": 1024, "height": 768}
+                    )
+                    await page.goto(url, wait_until="networkidle")
+                    # let MapLibre finish the first render
+                    await page.wait_for_timeout(1500)
+                    await page.screenshot(path=path)
+                finally:
+                    await browser.close()
+
+        drive(shoot)
 
     @staticmethod
     def _png_via_selenium(url: str, path: str) -> None:
@@ -961,8 +979,8 @@ def swipe_html(
     from digitalearth.web.output.htmldoc import HtmlDocument
 
     document = HtmlDocument.swipe(
-        before._build_map_widget().to_dict(),
-        after._build_map_widget().to_dict(),
+        before._build_map_widget(live=False).to_dict(),
+        after._build_map_widget(live=False).to_dict(),
         height=height,
         animations=played((before, after), linked=True),
     )
@@ -1039,8 +1057,8 @@ def minimap_html(
 
     inset = overview if overview is not None else WebMap().basemap()
     document = HtmlDocument.minimap(
-        main._build_map_widget().to_dict(),
-        inset._build_map_widget().to_dict(),
+        main._build_map_widget(live=False).to_dict(),
+        inset._build_map_widget(live=False).to_dict(),
         height=height,
         mini_size=mini_size,
     )
@@ -1121,7 +1139,7 @@ def measure_html(
     from digitalearth.web.output.htmldoc import HtmlDocument
 
     document = HtmlDocument.measure(
-        map_._build_map_widget().to_dict(),
+        map_._build_map_widget(live=False).to_dict(),
         height=height,
         distance=distance,
         area=area,

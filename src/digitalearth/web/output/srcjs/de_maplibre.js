@@ -285,7 +285,7 @@
   // (operators, calls). So `@@=<path>` becomes `row => row.<path>` (walking dotted segments), and anything
   // after `@@=` that is not a plain field path is refused loudly rather than mis-evaluated. This is what lets
   // the row-array layers (ArcLayer, HexagonLayer, TripsLayer) render in a saved page. The notebook widget loads
-  // deck.gl's own JSON reader instead (see `deckLayersFrom`), since a caller's own layer may use the whole language.
+  // deck.gl's own JSON reader instead (see `deckReader`), since a caller's own layer may use the whole language.
   const _ACCESSOR_PATH = /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/;
 
   function makeAccessor(expr) {
@@ -331,20 +331,49 @@
     return value;
   }
 
-  // deck.gl layers are serialized in deck's `@@type` JSON. Each layer is built directly from its class in the
-  // deck.gl standalone bundle (which ships the layers and `MapboxOverlay` but not the separate `@deck.gl/json`
-  // converter), with every `@@=<path>` prop resolved to an accessor function (see `resolveDeckAccessors`). A
-  // `MapboxOverlay` draws the layers over the map; the overlay is kept on the map so a later `setDeckLayers`
-  // (and the animation clock) can swap them.
+  // deck.gl: our own copy where `de_libraries.js` loaded one, else the one a saved page has loaded.
+  const deckLibrary = () => global.DE?.deckNames?.deck || global.deck;
+
+  // deck.gl takes a mesh as typed arrays only, which a layer that is written down cannot hold. Each is made once: a map
+  // that moves builds its layers again for every frame, and a new mesh would be sent to the graphics card each time.
+  const meshes = new WeakMap();
+  function meshFrom(written) {
+    if (!meshes.has(written)) {
+      const attributes = {};
+      for (const [name, { value, size }] of Object.entries(written.attributes)) {
+        attributes[name] =
+          name === "COLOR_0"
+            ? { value: Uint8Array.from(value), size, normalized: true }
+            : { value: Float32Array.from(value), size };
+      }
+      const indices = written.indices && { value: Uint32Array.from(written.indices.value), size: 1 };
+      meshes.set(written, { attributes, indices });
+    }
+    return meshes.get(written);
+  }
+
+  // The layers a `MapboxOverlay` draws over the map; the overlay is kept on the map so a later `setDeckLayers` (and the
+  // animation clock) can swap them.
   function deckLayersFrom(specs) {
-    const deck = global.deck;
+    const read = deckReader(deckLibrary());
+    return (specs || []).map((spec) => {
+      const { mesh, ...rest } = spec;
+      return mesh?.attributes ? read(rest).clone({ mesh: meshFrom(mesh) }) : read(spec);
+    });
+  }
+
+  // What turns one written layer into a layer of deck.gl. They are serialized in deck's `@@type` JSON. Each layer is
+  // built directly from its class in the deck.gl standalone bundle (which ships the layers and `MapboxOverlay` but not
+  // the separate `@deck.gl/json` converter), with every `@@=<path>` prop resolved to an accessor function (see
+  // `resolveDeckAccessors`).
+  function deckReader(deck) {
     // Where deck.gl's own reader is loaded, as the notebook widget does, it takes everything deck's JSON can say.
     if (deck.JSONConverter) {
       const configuration = new deck.JSONConfiguration({ classes: deck });
       const converter = new deck.JSONConverter({ configuration });
-      return (specs || []).map((spec) => converter.convert(spec));
+      return (spec) => converter.convert(spec);
     }
-    return (specs || []).map(function (spec) {
+    return function (spec) {
       const type = spec["@@type"];
       const Layer = deck[type];
       if (!Layer) throw new Error("de_maplibre: unknown deck.gl layer " + type);
@@ -360,7 +389,7 @@
         props[key] = key === "data" ? spec[key] : resolveDeckAccessors(spec[key]);
       }
       return new Layer(props);
-    });
+    };
   }
 
   // Swap the overlay's layers for `specs`, keeping its tooltips unless new ones are given.
@@ -410,7 +439,7 @@
     // rebuilds the overlay from them (see `DE.startAnimation`).
     addDeckOverlay(map, specs, tooltip) {
       map._deckSpecs = specs || [];
-      map._deOverlay = new global.deck.MapboxOverlay({
+      map._deOverlay = new (deckLibrary().MapboxOverlay)({
         interleaved: true,
         layers: deckLayersFrom(map._deckSpecs),
         getTooltip: deckTooltip(tooltip),
