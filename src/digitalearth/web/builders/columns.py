@@ -9,12 +9,14 @@ The layout is GeoArrow's: one list of coordinates, and lists of where each ring,
 Arrow library, in Python or on the page: `de_columns.js` reads it.
 """
 
-from base64 import b64encode
+from base64 import b64decode, b64encode
+from collections.abc import Mapping
+from itertools import pairwise
 from typing import Any
 
 import numpy as np
 
-__all__ = ["PACKED_FROM", "packed_array", "packed_shapes"]
+__all__ = ["PACKED_FROM", "packed_array", "packed_shapes", "plain_layer"]
 
 #: From how many features on a table goes to the page as numbers. A smaller one stays GeoJSON, which a person can read.
 PACKED_FROM = 5_000
@@ -142,3 +144,99 @@ def packed_shapes(geometry: Any) -> dict[str, Any] | None:
     if len(kept) < len(geometry):
         columns["feature"] = packed_array(kept.astype(np.uint32))
     return {"columns": columns}
+
+
+def _numbers(column: Mapping[str, Any]) -> np.ndarray:
+    """Read a column that :func:`packed_array` wrote.
+
+    Args:
+        column: The column.
+
+    Returns:
+        The numbers, one row for each point when several of them make up one.
+    """
+    kind = np.dtype(column["type"]).newbyteorder("<")
+    numbers = np.frombuffer(b64decode(column["value"]), dtype=kind)
+    return numbers if column["size"] == 1 else numbers.reshape(-1, column["size"])
+
+
+def _geometries(columns: Mapping[str, np.ndarray]) -> list[dict[str, Any]]:
+    """Return the shapes of a table as GeoJSON has them.
+
+    Args:
+        columns: The columns of the table, as numbers.
+
+    Returns:
+        A geometry for each shape.
+    """
+    places = columns["position"].tolist()
+    if "part" not in columns:
+        return [{"type": "Point", "coordinates": place} for place in places]
+
+    def between(starts: np.ndarray, held: list) -> list[list]:
+        """Cut a list where each of its runs starts."""
+        return [held[low:high] for low, high in pairwise(starts.tolist())]
+
+    parts = between(columns["part"], between(columns["ring"], places))
+    if "shape" not in columns:
+        return [{"type": "Polygon", "coordinates": rings} for rings in parts]
+    return [
+        {"type": "Polygon", "coordinates": held[0]}
+        if len(held) == 1
+        else {"type": "MultiPolygon", "coordinates": held}
+        for held in between(columns["shape"], parts)
+    ]
+
+
+def plain_layer(layer: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a deck.gl layer that any page with deck.gl can read.
+
+    Args:
+        layer: The layer, as this map draws it. Its table may be columns, which only `de_columns.js` reads.
+
+    Returns:
+        A copy. Columns are GeoJSON again, or rows for a cloud of points, with the attributes a tooltip shows. Other data
+        is the layer's own.
+
+    Examples:
+        - A point of a cloud, which the layer reads by name again:
+            ```python
+            >>> from digitalearth.web.builders.columns import packed_array, plain_layer
+            >>> place = packed_array([[4.9, 52.4, 3.0]])
+            >>> plain_layer({"@@type": "PointCloudLayer", "data": {"columns": {"position": place}}})["data"]
+            [{'position': [4.9, 52.4, 3.0]}]
+
+            ```
+        - A layer that names an address is left as it is:
+            ```python
+            >>> from digitalearth.web.builders.columns import plain_layer
+            >>> plain_layer({"@@type": "Tile3DLayer", "data": "https://a.org/tileset.json"})["data"]
+            'https://a.org/tileset.json'
+
+            ```
+    """
+    data = layer.get("data")
+    if not (isinstance(data, Mapping) and "columns" in data):
+        return dict(layer)
+    columns = {name: _numbers(column) for name, column in data["columns"].items()}
+    if layer["@@type"] != "GeoJsonLayer":
+        rows = [{"position": place} for place in columns["position"].tolist()]
+        if "color" not in columns:
+            return {**layer, "data": rows}
+        painted = [
+            {**row, "color": colour}
+            for row, colour in zip(rows, columns["color"].tolist())
+        ]
+        return {**layer, "data": painted, "getColor": "@@=color"}
+    shapes = _geometries(columns)
+    at = columns.get("feature", np.arange(len(shapes)))
+    shown = data.get("properties") or {}
+    features = [
+        {
+            "type": "Feature",
+            "geometry": geometry,
+            "properties": {name: values[row] for name, values in shown.items()},
+        }
+        for geometry, row in zip(shapes, at.tolist())
+    ]
+    return {**layer, "data": {"type": "FeatureCollection", "features": features}}

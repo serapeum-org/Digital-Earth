@@ -4460,9 +4460,10 @@ class WebMapBase:
 
         Returns:
             A dict with three keys. `initialViewState` is the centre and zoom the map was given, or else a view
-            framing its data in 600 by 400 pixels, so a smaller host may crop the edges. `layers` holds the
-            deck.gl layers, bottom first; the layer dicts are copies, while their `data` is shared with the map.
-            `mapStyle` is the basemap style, a URL or a style `dict`.
+            framing its data in 600 by 400 pixels, so a smaller host may crop the edges. `layers` holds the deck.gl
+            layers, bottom first; the layer dicts are copies, while their `data` is shared with the map. A large
+            table, which goes to this map's own page as numbers, is written out for the other host. `mapStyle` is the
+            basemap style, a URL or a style `dict`.
 
         Examples:
             - The view and style of a map with no deck.gl layers yet:
@@ -4513,6 +4514,7 @@ class WebMapBase:
             Copies of the deck.gl layers the entry adds, and the names of the visible layers it adds that only
             MapLibre can draw. Both are empty for an entry that draws nothing.
         """
+        from digitalearth.web.builders.columns import plain_layer
         from digitalearth.web.render.renderer import DECK_ROUTE, shown
 
         if isinstance(entry, _DeckOverlay):
@@ -4526,7 +4528,7 @@ class WebMapBase:
         if built is None:
             return [], []
         if built.route == DECK_ROUTE:
-            return [dict(built.layer)], []
+            return [plain_layer(built.layer)], []
         return [], [entry.layer_id] if shown(built) else []
 
     def _deck_view(self) -> dict[str, float]:

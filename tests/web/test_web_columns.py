@@ -16,7 +16,7 @@ pytest.importorskip("maplibre", reason="the web tier needs the web environment")
 
 import geopandas as gpd
 import shapely
-from shapely.geometry import MultiPolygon, Point, Polygon, box
+from shapely.geometry import MultiPolygon, Point, Polygon, box, shape
 
 from digitalearth.web import WebMap
 from digitalearth.web.builders import columns
@@ -146,6 +146,47 @@ class TestWhatIsSent:
         assert PageWriter(WebMap().deck_scatter(wells).render()).uses_own_runtime
         few = WebMap().deck_scatter(wells[:2]).render()
         assert not PageWriter(few).uses_own_runtime
+
+
+class TestForAnotherPage:
+    """`to_deck_spec()` hands the layers to a page that does not have our script."""
+
+    @pytest.mark.parametrize("name", ["areas", "wells"])
+    def test_a_large_table_is_geojson_again(self, name, wells, areas, monkeypatch):
+        """With the shapes that a small table has, and the columns of the tooltip."""
+        shown = {"areas": "size", "wells": "well"}[name]
+        table = {"areas": areas, "wells": wells}[name]
+        table.loc[len(table)] = {shown: table.loc[0, shown], "geometry": None}
+        draw = {"areas": "deck_polygons", "wells": "deck_scatter"}[name]
+        found = []
+        for limit in (2, 100):
+            monkeypatch.setattr(columns, "PACKED_FROM", limit)
+            web_map = getattr(WebMap(), draw)(table, name="t").tooltip([shown])
+            (layer,) = web_map.to_deck_spec()["layers"]
+            assert layer["data"]["type"] == "FeatureCollection"
+            found.append(
+                [
+                    (shape(each["geometry"]).wkt, each["properties"][shown])
+                    for each in layer["data"]["features"]
+                    if each["geometry"]
+                ]
+            )
+        assert found[0] == found[1]
+
+    def test_the_points_of_a_cloud_are_rows_again(self, small_limit, wells):
+        """Each with its place and its colour."""
+        web_map = WebMap().point_cloud(wells, value_column="well", scheme="categorical")
+        (layer,) = web_map.to_deck_spec()["layers"]
+        assert layer["getColor"] == "@@=color"
+        assert layer["data"][1]["position"] == [6.123456789, 51.987654321, 0]
+        assert len(layer["data"][1]["color"]) == 4
+        assert "columns" in web_map.layers[0]["data"]
+
+    def test_nothing_of_it_is_ours_alone(self, small_limit, areas, wells):
+        """No layer has a table that only our script can read."""
+        web_map = WebMap().deck_polygons(areas).deck_scatter(wells).point_cloud(wells)
+        spec = json.dumps(web_map.to_deck_spec())
+        assert '"columns"' not in spec
 
 
 class TestWhatThePageMakesOfIt:
