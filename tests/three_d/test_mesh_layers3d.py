@@ -64,6 +64,24 @@ class TestContoursOnAMesh:
         )
         assert np.allclose(scene.mesh_of("c").points[:, 2], 7)
 
+    def test_the_heights_are_not_in_freed_memory(self, scene, mesh, monkeypatch):
+        """PyVista shares the memory of an array that is put under another name, and frees it with the first one.
+
+        The copies are kept here, so that a failure is a failure and not a crash.
+        """
+        from pyvista.core import datasetattributes
+
+        shared, original = [], datasetattributes.copy_vtk_array
+
+        def spy(array, deep=True):
+            """Note the arrays whose memory is shared."""
+            shared.extend([] if deep else [array])
+            return original(array, deep=deep)
+
+        monkeypatch.setattr(datasetattributes, "copy_vtk_array", spy)
+        scene.contours(mesh, values=mesh.node_x * 10, levels=[5, 25], name="c")
+        assert shared == []
+
     def test_values_that_are_all_missing(self, scene, mesh):
         """There is nothing to trace."""
         scene.contours(mesh, values=np.full(15, np.nan), name="c")

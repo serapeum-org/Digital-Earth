@@ -490,7 +490,8 @@ def _mesh_relief(scene: Any, mesh: Any, props: dict[str, Any]) -> Any:
         values = _face_values_to_nodes(mesh, values)
     surface = _mesh_surface(scene, mesh, values, values, "node", crs)
     if surface is not None:
-        surface.point_data[ELEVATION] = surface.point_data.pop(VALUE)
+        # Taking the array off and putting it back under the other name leaves PyVista reading memory that was freed.
+        surface.rename_array(VALUE, ELEVATION)
     return surface
 
 
