@@ -116,6 +116,16 @@ def packed_shapes(geometry: Any) -> dict[str, Any] | None:
             ['part', 'position', 'ring']
 
             ```
+        - A height is a third number for every point, and 0 for one without:
+            ```python
+            >>> import geopandas as gpd
+            >>> from shapely.geometry import Point
+            >>> from digitalearth.web.builders.columns import _numbers, packed_shapes
+            >>> wells = gpd.GeoSeries([Point(5, 52, 30), Point(6, 52)])
+            >>> _numbers(packed_shapes(wells)["columns"]["position"]).tolist()
+            [[5.0, 52.0, 30.0], [6.0, 52.0, 0.0]]
+
+            ```
         - A line has no columns to go in:
             ```python
             >>> import geopandas as gpd

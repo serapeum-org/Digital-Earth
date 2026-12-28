@@ -260,7 +260,7 @@ class FlowMixin(_MixinBase):
 
         The paths are traced once, from the field as it is, and the page plays them over and over: in a notebook as on a
         saved page, without :meth:`~digitalearth.web.output.export.ExportMixin.play`. Put them over a :meth:`field` of
-        the speed to show how strong the flow is.
+        the speed to show how strong the flow is. The grid can count its longitudes from -180 to 180 or from 0 to 360.
 
         Args:
             u: The speed to the east in metres per second: a pyramids `Dataset`, or a path or URL to a raster. A figure

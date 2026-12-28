@@ -1149,8 +1149,8 @@ class BigDataMixin(_MixinBase):
             This map (chainable).
 
         Raises:
-            ValueError: when `aggregate` is not one of the five, combines a `weight` that is not given, or is
-                `"count"` for one that is; and when `levels` do not go up, or are fewer than one.
+            ValueError: when `aggregate` is not one of the five, has no `weight` to combine, or is `"count"` while a
+                `weight` is given; and when `levels` do not go up, or are fewer than one.
             KeyError: when `weight` names no column.
 
         Examples:
@@ -1180,6 +1180,19 @@ class BigDataMixin(_MixinBase):
                 ... )
                 >>> m.layers[0]["contours"][0]["threshold"], m.last_legend["column"]
                 ([1000.0, 2000.0], 'sum of people')
+
+                ```
+            - A weight does not say by itself how it is combined:
+                ```python
+                >>> import geopandas as gpd
+                >>> from digitalearth.web import WebMap
+                >>> places = gpd.GeoDataFrame(
+                ...     {"people": [900.0]}, geometry=gpd.points_from_xy([4.9], [52.37]), crs=4326
+                ... )
+                >>> WebMap().density_contours(places, weight="people")  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: WebMap.density_contours() counts the points unless it is told how to combine 'people'; ...
 
                 ```
 
