@@ -67,7 +67,7 @@ def test_buildings_is_a_simple_mesh_layer():
     """A city model draws as one deck.gl SimpleMeshLayer in a METER_OFFSETS frame."""
     layer = _layer_of(WebMap().buildings(_semantic_city_gdf()))
     assert layer["@@type"] == "SimpleMeshLayer"
-    assert layer["coordinateSystem"] == "@@#COORDINATE_SYSTEM.METER_OFFSETS"
+    assert layer["coordinateSystem"] == 2
     mesh = layer["mesh"]
     assert mesh["attributes"]["POSITION"]["size"] == 3
     assert mesh["attributes"]["COLOR_0"]["size"] == 4

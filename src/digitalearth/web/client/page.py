@@ -10,7 +10,7 @@ only ours loads a library once for all of them.
 
 import html
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -54,6 +54,19 @@ def _reads_a_cog(source: Mapping[str, Any]) -> bool:
     return str(source.get("url") or "").startswith("cog://")
 
 
+def _draws_a_mesh(layers: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether a recorded overlay has a layer whose mesh is written down in it.
+
+    Args:
+        layers: The layers of deck.gl, as `addDeckOverlay` was given them.
+
+    Returns:
+        `True` for a mesh of values. deck.gl takes those as typed arrays, which only our own script makes of them; a
+        mesh that is an address is fetched by deck.gl.
+    """
+    return any(isinstance(layer.get("mesh"), Mapping) for layer in layers)
+
+
 @dataclass(frozen=True)
 class PageWriter:
     """Writes one built map as an HTML document.
@@ -71,11 +84,13 @@ class PageWriter:
         """Whether the page is drawn by the tier's own script.
 
         Returns:
-            `True` when the map does something py-maplibregl's page cannot host, or reads a file that page has no
-            reader for.
+            `True` when the map does something py-maplibregl's page cannot host, or has a file or a mesh that page
+            cannot read.
         """
         return self.animation is not None or any(
-            name in OWN_CALLS or (name == "addSource" and _reads_a_cog(args[1]))
+            name in OWN_CALLS
+            or (name == "addSource" and _reads_a_cog(args[1]))
+            or (name == "addDeckOverlay" and _draws_a_mesh(args[0]))
             for name, args in self.widget.to_dict()["calls"]
         )
 

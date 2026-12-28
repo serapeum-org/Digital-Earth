@@ -121,6 +121,9 @@ BUILDINGS_MISSING_COLOR = (190, 190, 190, 255)
 #: equirectangular placement, not a reprojection. The reprojection of the vertices to lon/lat is pyramids'.
 _METERS_PER_DEGREE = 111_320.0
 
+#: deck.gl's `COORDINATE_SYSTEM.METER_OFFSETS`, by its value: not every reader of a written layer knows it by name.
+_METER_OFFSETS = 2
+
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.web.core.base import WebMapBase as _MixinBase
@@ -425,7 +428,7 @@ def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
         # One instance at the origin; the whole model lives in the mesh, in metres east/north/up of it.
         "data": [{"position": [0.0, 0.0, 0.0]}],
         "getPosition": "@@=position",
-        "coordinateSystem": "@@#COORDINATE_SYSTEM.METER_OFFSETS",
+        "coordinateSystem": _METER_OFFSETS,
         "coordinateOrigin": list(props["origin"]),
         "mesh": {
             "attributes": {

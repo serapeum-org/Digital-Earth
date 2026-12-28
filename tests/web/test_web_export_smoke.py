@@ -684,6 +684,61 @@ class TestTheNotebookWidget:
         assert "after" in probe["layers"], probe
 
 
+class TestACityModel:
+    """The surfaces of a city model are on the picture, in the colours of their values (#932)."""
+
+    #: The colour half way up each of two walls, which stand side by side and look south.
+    WALLS = """async () => {
+        const until = async (ready) => {
+            for (let tries = 0; tries < 200 && !ready(); tries++) {
+                await new Promise((resolve) => setTimeout(resolve, 100));
+            }
+        };
+        const found = () => (window.DE.live || []).at(-1) || Object.values(window.DE.maps || {})[0];
+        await until(() => found()?._deOverlay && found().loaded());
+        const map = found();
+        const ratio = map.getPixelRatio();
+        const read = () => [4.00025, 4.00085].map((lng) => {
+            const { x, y } = map.project([lng, 52]);
+            const gl = map.painter.context.gl;
+            const seen = new Uint8Array(4);
+            gl.readPixels(x * ratio, gl.drawingBufferHeight - (y - 40) * ratio, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, seen);
+            return [...seen];
+        });
+        let walls = [];
+        // A picture can be read only while it is being drawn.
+        map.on("render", () => { walls = read(); });
+        await until(() => { map.triggerRepaint(); return walls.length && walls.every((each) => each[3] > 0); });
+        return walls;
+    }"""
+
+    @pytest.fixture
+    def city(self):
+        """Return two walls of 30 m, of a first and a second level of detail."""
+        gpd = pytest.importorskip("geopandas")
+        from shapely.geometry import Polygon
+
+        walls = [
+            Polygon([(west, 52, 0), (east, 52, 0), (east, 52, 30), (west, 52, 30)])
+            for west, east in ((4.0, 4.0005), (4.0006, 4.0011))
+        ]
+        return gpd.GeoDataFrame({"lod": ["1", "2"]}, geometry=walls, crs=4326)
+
+    @pytest.mark.parametrize("live", [False, True])
+    def test_its_surfaces_are_drawn(self, live, city, tmp_path):
+        """On a saved page and in a notebook, which read the layers of deck.gl in two ways."""
+        web_map = WebMap(center=(4.00055, 52), zoom=18, pitch=60, style=EMPTY)
+        web_map.buildings(city, column="lod")
+        if live:
+            page_errors, _, walls = _show_in_notebook(web_map, tmp_path, self.WALLS)
+        else:
+            path = web_map.save(tmp_path / "city.html")
+            page_errors, _, walls = _render_and_probe(path.as_uri(), self.WALLS, 0)
+        assert page_errors == [], page_errors
+        (red, _, blue, _), (red_2, _, blue_2, _) = walls
+        assert blue > red and red_2 > blue_2, walls
+
+
 class TestTheDrawingTool:
     """The cursor says what a click does, though the tool's stylesheet is for another library's names (#927)."""
 
