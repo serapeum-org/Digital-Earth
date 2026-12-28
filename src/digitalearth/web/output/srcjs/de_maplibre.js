@@ -377,7 +377,13 @@
     if (deck.JSONConverter) {
       const configuration = new deck.JSONConfiguration({ classes: deck });
       const converter = new deck.JSONConverter({ configuration });
-      return (spec) => converter.convert(spec);
+      // It copies the data of a layer, and deck.gl takes a copy for new data: a map with a flow would send all of it to
+      // the graphics card again for every frame. Rows and GeoJSON have nothing in them to read, so they are put back.
+      const plain = (data) => Array.isArray(data) || data?.type === "FeatureCollection";
+      return (spec) =>
+        plain(spec.data)
+          ? converter.convert({ ...spec, data: [] }).clone({ data: spec.data })
+          : converter.convert(spec);
     }
     return function (spec) {
       const type = spec["@@type"];

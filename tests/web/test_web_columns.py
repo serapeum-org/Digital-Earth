@@ -294,6 +294,28 @@ class TestWhatThePageMakesOfIt:
         assert position == ["Float64Array", 3, [5, 52, 3]]
         assert color == ["Uint8Array", 4, [1, 2, 3, 4]]
 
+    @pytest.mark.parametrize(
+        "data", [[{"position": [5, 52]}], {"type": "FeatureCollection", "features": []}]
+    )
+    def test_a_notebook_keeps_the_data_of_a_small_table(self, data):
+        """deck.gl's own reader copies it, and an animation would send it to the graphics card for every frame."""
+        layer = {"@@type": "GeoJsonLayer", "id": "t", "data": data, "getColor": "@@=c"}
+        kept, read = _run(
+            f"""
+            const seen = [];
+            Object.assign(deck, {{
+              JSONConfiguration: class {{}},
+              JSONConverter: class {{
+                convert(spec) {{ seen.push(spec.data.length); return new GeoJsonLayer(structuredClone(spec)); }}
+              }},
+            }});
+            const specs = [{json.dumps(layer)}];
+            const read = () => DE.deckLayersFrom(specs)[0].props;
+            console.log(JSON.stringify([read().data === specs[0].data && read().data === specs[0].data, read().getColor]));"""
+        )
+        assert kept is True
+        assert read == "@@=c"
+
     def test_the_numbers_are_read_once(self, small_limit, wells):
         """An animation builds its layers again for every frame."""
         layer = _layer(WebMap().deck_scatter(wells))
