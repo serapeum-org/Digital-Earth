@@ -126,6 +126,20 @@ class TestTheLayer:
         # Two long numbers under a short ramp ran into one.
         assert "gap:12px" in web_map.to_html()
 
+    @pytest.mark.parametrize("filled", [False, True])
+    def test_the_key_of_one_level_is_that_level(self, filled, cloud):
+        """A ramp needs two ends, and would show a number nobody asked for."""
+        web_map = WebMap().density_contours(cloud, levels=[5], filled=filled)
+        key = web_map.last_legend
+        assert (key["kind"], key["values"], len(key["colors"])) == (
+            "categorical",
+            [5],
+            1,
+        )
+        red, green, blue, _ = _contours(web_map)[0]["color"]
+        assert key["colors"] == [f"#{red:02x}{green:02x}{blue:02x}"]
+        assert "/span>5\\u003c/div>" in web_map.legend().to_html()
+
     def test_new_points_need_the_weight_and_no_count(self, cloud):
         """The page works the count out, and reads the weight."""
         web_map = WebMap().density_contours(cloud, name="d")

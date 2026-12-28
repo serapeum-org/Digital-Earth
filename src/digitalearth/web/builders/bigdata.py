@@ -27,7 +27,13 @@ from loguru import logger
 
 from digitalearth.base.ask import UNSET, Ask, Maybe
 from digitalearth.base.bigdata import validate_big_data_threshold
-from digitalearth.base.spec import Encoding, LayerSpec, Scale, Symbology
+from digitalearth.base.spec import (
+    Encoding,
+    LayerSpec,
+    LegendSpec,
+    Scale,
+    Symbology,
+)
 from digitalearth.base.symbology import as_colormap
 from digitalearth.web.builders import columns
 from digitalearth.web.builders.deckrows import deck_drawn
@@ -82,6 +88,58 @@ def _extreme(keep: Any, weights: Any, cells: Any) -> Any:
     held[cells] = weights  # any weight of the square to start from
     keep.at(held, cells, weights)
     return held
+
+
+def _combination(aggregate: str, weight: str | None, caller: str) -> str:
+    """Return how the weights of a square are combined, or refuse what the page cannot do.
+
+    Args:
+        aggregate: The caller's `aggregate=`, in any case.
+        weight: The caller's `weight=`.
+        caller: The builder, for the message.
+
+    Returns:
+        One of :data:`CELL_AGGREGATES`.
+
+    Raises:
+        ValueError: when it is none of those, or does not go with the `weight`.
+    """
+    wanted = aggregate.lower()
+    if wanted not in CELL_AGGREGATES:
+        raise ValueError(
+            f"{caller} combines with one of {list(CELL_AGGREGATES)}; got aggregate={aggregate!r}"
+        )
+    if wanted != "count" and weight is None:
+        raise ValueError(
+            f"{caller} needs weight=, the column to combine, for aggregate={aggregate!r}"
+        )
+    if wanted == "count" and weight is not None:
+        raise ValueError(
+            f"{caller} counts the points unless it is told how to combine {weight!r}; "
+            'pass aggregate="sum", "mean", "max" or "min" with weight='
+        )
+    return wanted
+
+
+def _asked_levels(levels: Sequence[float], caller: str) -> list[float]:
+    """Return the levels a caller names, or refuse a list that does not go up.
+
+    Args:
+        levels: The caller's `levels=`.
+        caller: The builder, for the message.
+
+    Returns:
+        The levels as numbers, from low to high.
+
+    Raises:
+        ValueError: when there are none, or they do not go up.
+    """
+    steps = [as_finite(level, "levels", caller) for level in levels]
+    if not steps or np.any(np.diff(steps) <= 0):
+        raise ValueError(
+            f"{caller} takes levels that go up, from low to high; got {levels!r}"
+        )
+    return steps
 
 
 def _cell_values(places: Any, weights: Any, cell_size: float, aggregate: str) -> Any:
@@ -1131,41 +1189,33 @@ class BigDataMixin(_MixinBase):
         """
         call = "WebMap.density_contours()"
         _require_layer_api()
-        if aggregate.lower() not in CELL_AGGREGATES:
-            raise ValueError(
-                f"{call} combines with one of {list(CELL_AGGREGATES)}; got aggregate={aggregate!r}"
-            )
-        if aggregate.lower() != "count" and weight is None:
-            raise ValueError(
-                f"{call} needs weight=, the column to combine, for aggregate={aggregate!r}"
-            )
-        if aggregate.lower() == "count" and weight is not None:
-            raise ValueError(
-                f"{call} counts the points unless it is told how to combine {weight!r}; "
-                'pass aggregate="sum", "mean", "max" or "min" with weight='
-            )
+        combined = _combination(aggregate, weight, call)
         gdf = self._display_gdf(features, method="density_contours")
         self._require_points(gdf, "density_contours")
         weights = None if weight is None else self._require_column(gdf, weight)
         if isinstance(levels, (int, np.integer)):
-            held = _cell_values(gdf.geometry, weights, cell_size, aggregate.lower())
+            held = _cell_values(gdf.geometry, weights, cell_size, combined)
             steps = _spread_levels(held, int(levels), call)
-            if aggregate.lower() == "count":
+            if combined == "count":
                 steps = sorted({float(max(1, round(step))) for step in steps})
         else:
-            steps = [as_finite(level, "levels", call) for level in levels]
-            if not steps or np.any(np.diff(steps) <= 0):
-                raise ValueError(
-                    f"{call} takes levels that go up, from low to high; got {levels!r}"
-                )
-        scale = Scale.from_finite(np.array(steps))
-        measured = aggregate.lower() if weight is None else f"{aggregate} of {weight}"
-        self.last_legend = self._band_key(measured, scale, cmap, None)
-        self.last_breaks = list(steps)
-        lowest, highest = scale.as_limits()
+            steps = _asked_levels(levels, call)
+        measured = combined if weight is None else f"{combined} of {weight}"
         colours = as_colormap(cmap)(
-            (np.array(steps) - lowest) / (highest - lowest), bytes=True
+            (np.array(steps) - steps[0]) / ((steps[-1] - steps[0]) or 1), bytes=True
         ).tolist()
+        if len(steps) == 1:
+            # A ramp has two ends, and one level has no second number to put there.
+            scale = Scale.categorical(
+                steps, ["#{:02x}{:02x}{:02x}".format(*colours[0])]
+            )
+            self.last_legend = self._legend_dict(
+                LegendSpec.from_scale(scale, title=measured), measured
+            )
+        else:
+            scale = Scale.from_finite(np.array(steps))
+            self.last_legend = self._band_key(measured, scale, cmap, None)
+        self.last_breaks = list(steps)
         # The band above the last level has no end; JSON has no word for that.
         ends = [*steps[1:], sys.float_info.max]
         contours = [
@@ -1183,8 +1233,8 @@ class BigDataMixin(_MixinBase):
         }
         if weight is not None:
             template["getWeight"] = f"@@={weight}"
-        if aggregate.lower() != "count":
-            template["aggregation"] = aggregate.upper()
+        if combined != "count":
+            template["aggregation"] = combined.upper()
         self._index_layer(
             self._layer_id("density-contours", name),
             name,
