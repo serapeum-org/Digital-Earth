@@ -3,8 +3,8 @@
 Two ways to drape a non-rectilinear field on the globe, both the one `globe_mesh` drawn kind:
 `globe_mesh(mesh)` wraps a pyramids UGRID `Mesh2d` (nodes + fan-triangle connectivity, reprojected to EPSG:4326
 through pyramids) with `geovista.Transform.from_unstructured`; `globe_curvilinear(lon2d, lat2d, field)` wraps a
-2-D coordinate grid with `geovista.Transform.from_2d` (explicit 2-D arrays — a curvilinear Dataset source awaits
-pyramids-core#1857). Both return a plain `PolyData` on the plain plotter (no GeoPlotter). Headless; needs the
+2-D coordinate grid with `geovista.Transform.from_2d` (one that a NetCDF file holds is tested in
+`test_curved_grids3d.py`). Both return a plain `PolyData` on the plain plotter (no GeoPlotter). Headless; needs the
 `3d` extra (geovista).
 """
 

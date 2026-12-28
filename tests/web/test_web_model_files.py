@@ -114,8 +114,9 @@ def test_a_file_outside_the_folder_is_not_taken_along(tmp_path):
     folder.mkdir()
     file = folder / "house.gltf"
     file.write_text(json.dumps({"buffers": [{"uri": "../secret.txt"}]}), "utf-8")
+    path = str(file)
     with pytest.raises(ValueError, match="outside its folder"):
-        model_address(str(file))
+        model_address(path)
 
 
 def test_a_figure_keeps_the_path_and_the_page_the_model():

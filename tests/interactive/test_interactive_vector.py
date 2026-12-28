@@ -482,6 +482,18 @@ class TestPolygonsAndChoropleth:
         plot = hv.Store.lookup_options("bokeh", element, "plot").kwargs
         assert plot["clim"] == (0.0, 10.0), f"clim not honoured: {plot.get('clim')}"
 
+    def test_categories_span_a_colormap_that_lists_256_colours(self, m, polygon_fc):
+        """The first class has the first colour of plasma and the last class its last.
+
+        Args:
+            m: The map.
+            polygon_fc: Polygons with a number each.
+        """
+        m.choropleth(polygon_fc, "fid", scheme="categorical", cmap="plasma")
+        style = hv.Store.lookup_options("bokeh", m.layers[0], "style").kwargs
+        drawn = [style["cmap"][str(category)] for category in m.last_breaks]
+        assert (drawn[0], drawn[-1]) == ("#0d0887", "#f0f921")
+
     def test_choropleth_categorical_scheme(self, m, polygon_fc):
         """scheme='categorical' gives one *discrete* colour per distinct value, recording the categories (DC.8).
 

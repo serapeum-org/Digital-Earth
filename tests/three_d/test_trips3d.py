@@ -4,7 +4,7 @@ import geopandas as gpd
 import numpy as np
 import pytest
 from pyramids.dataset import Dataset, GeoReference
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point
 
 from digitalearth.three_d import Scene3D
 
@@ -146,3 +146,31 @@ class TestTrips:
             scene.trajectories(paths, color="red", radius=1, name="p")
             assert scene.mesh_of("p").bounds[1] == pytest.approx(9)
             assert scene.actor_of("p").prop.color.name == "red"
+
+
+class TestTracedParticles:
+    """`trips()` with the paths `trace_particles()` of pyramids works out."""
+
+    def test_a_particle_follows_a_flow_that_changes(self):
+        """A wind that rises evenly from 0 to 10 m/s over an hour carries it 4.5 km in half an hour, 18 km in all."""
+        still, windy = np.zeros((40, 40)), np.full((40, 40), 10.0)
+        flow = Dataset.from_array(
+            np.stack([still, windy, still, still]),
+            geo_ref=GeoReference(
+                top_left_corner=(0.0, 40_000.0), cell_size=1000.0, epsg=32633
+            ),
+            no_data_value=-9999.0,
+        )
+        start = gpd.GeoDataFrame(geometry=[Point(2000.0, 20_000.0)], crs=32633)
+        paths = flow.vector.trace_particles(
+            u_bands=[0, 1],
+            v_bands=[2, 3],
+            times=[0.0, 3600.0],
+            seeds=start,
+            duration=3600.0,
+        )
+        with Scene3D() as scene:
+            scene.trips(paths, trail_length=900, time=1800, name="p")
+            assert scene.mesh_of("p").bounds[1] == pytest.approx(6500, abs=1)
+            scene.set_time(3600)
+            assert scene.mesh_of("p").bounds[1] == pytest.approx(20_000, abs=1)

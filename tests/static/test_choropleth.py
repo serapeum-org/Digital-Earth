@@ -43,6 +43,75 @@ def test_choropleth_polygon_count(polygons):
     assert len(pc.get_paths()) >= len(polygons)
 
 
+def _pixel_at(m, x, y):
+    """Return the RGB triple drawn at display-CRS coordinate (x, y)."""
+    import numpy as np
+
+    m.fig.canvas.draw()
+    pixels = np.asarray(m.fig.canvas.buffer_rgba())
+    px, py = m.ax.transData.transform((x, y))
+    return pixels[pixels.shape[0] - 1 - int(py), int(px), :3].tolist()
+
+
+def _hole_areas():
+    """A GeoDataFrame with an enclave (inner), the ring that surrounds it, and a far solid box."""
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    inner = box(4, 4, 6, 6)
+    ring = box(0, 0, 10, 10).difference(box(4, 4, 6, 6))
+    far = box(20, 0, 30, 10)
+    return gpd.GeoDataFrame(
+        {"pop": [1.0, 2.0, 3.0]}, geometry=[inner, ring, far], crs=4326
+    )
+
+
+def test_choropleth_leaves_the_hole_open():
+    """The enclave keeps its own (lowest) class colour; the ring does not paint over its hole (#915)."""
+    from matplotlib import colormaps
+
+    areas = _hole_areas()
+    m = Map(crs=4326).choropleth(
+        areas, "pop", scheme="equal_interval", k=3, cmap="viridis"
+    )
+    inner = _pixel_at(m, 5, 5)
+    ring = _pixel_at(m, 2, 2)
+    assert inner != ring, f"the enclave was painted with the ring's colour: {inner}"
+    expected = [round(c * 255) for c in colormaps["viridis"](0.0)[:3]]
+    assert max(abs(a - b) for a, b in zip(inner, expected)) <= 2, (
+        f"the enclave should be the lowest class colour {expected}, got {inner}"
+    )
+
+
+def test_polygons_draws_the_hole_outline():
+    """polygons() gives the ring's path a second sub-path, so the hole's edge is stroked too (#915)."""
+    from matplotlib.path import Path as MplPath
+
+    areas = _hole_areas()
+    m = Map(crs=4326).polygons(areas)
+    ring_path = m.artist().get_paths()[1]  # order is [inner, ring, far]
+    moveto = int((ring_path.codes == MplPath.MOVETO).sum())
+    assert moveto == 2, (
+        f"the ring path should open with an exterior and one interior MOVETO, got {moveto}"
+    )
+
+
+def test_choropleth_without_holes_is_unchanged():
+    """A choropleth of hole-free polygons draws one sub-path each — no spurious interior (#915)."""
+    import geopandas as gpd
+    from matplotlib.path import Path as MplPath
+    from shapely.geometry import box
+
+    areas = gpd.GeoDataFrame(
+        {"pop": [1.0, 2.0]}, geometry=[box(0, 0, 10, 10), box(20, 0, 30, 10)], crs=4326
+    )
+    m = Map(crs=4326).choropleth(
+        areas, "pop", scheme="equal_interval", k=2, cmap="viridis"
+    )
+    for path in m.artist().get_paths():
+        assert int((path.codes == MplPath.MOVETO).sum()) == 1
+
+
 class TestTheColormapIsANamedArgument:
     """`cmap=` was only ever a keyword in `**opts`, and is now in the signature (#324).
 
@@ -82,3 +151,20 @@ class TestTheColormapIsANamedArgument:
             built.choropleth(polygons, column="fid", name="areas")
             described = built.figure_spec.layers.get("areas").symbology.props
             assert "cmap" not in described.get("opts", {}), described
+
+
+def test_cartogram_without_column_keeps_holes():
+    """cartogram() with no value column still opens each polygon's holes (#915, no-column branch)."""
+    import geopandas as gpd
+    from matplotlib.path import Path as MplPath
+    from shapely.geometry import box
+
+    ring = box(0, 0, 10, 10).difference(box(4, 4, 6, 6))
+    plain = box(20, 0, 30, 10)
+    areas = gpd.GeoDataFrame({"w": [1.0, 1.0]}, geometry=[ring, plain], crs=4326)
+    m = Map(crs=4326).cartogram(areas, scale="w")  # column defaults to None
+    paths = m.artist().get_paths()
+    moveto = [int((p.codes == MplPath.MOVETO).sum()) for p in paths]
+    assert moveto[0] == 2, (
+        f"the ring cartogram cell should keep its hole, got MOVETOs {moveto}"
+    )

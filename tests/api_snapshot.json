@@ -82,11 +82,18 @@
         "volume"
       ],
       "schemes": [
+        "boxplot",
         "categorical",
         "equal_interval",
         "fisher_jenks",
+        "headtail_breaks",
+        "jenks_caspall",
+        "jenks_caspall_forced",
+        "maximum_breaks",
+        "maxp",
         "natural_breaks",
         "percentiles",
+        "pretty_breaks",
         "quantiles",
         "std_mean"
       ]
@@ -163,11 +170,18 @@
         "vectors"
       ],
       "schemes": [
+        "boxplot",
         "categorical",
         "equal_interval",
         "fisher_jenks",
+        "headtail_breaks",
+        "jenks_caspall",
+        "jenks_caspall_forced",
+        "maximum_breaks",
+        "maxp",
         "natural_breaks",
         "percentiles",
+        "pretty_breaks",
         "quantiles",
         "std_mean"
       ]
@@ -209,6 +223,7 @@
         "basemap",
         "borders",
         "choropleth",
+        "cities",
         "coastlines",
         "contours",
         "custom:matplotlib",
@@ -228,18 +243,27 @@
         "raster",
         "rgb",
         "rivers",
+        "states",
         "streamlines",
         "text",
         "tissot",
         "unstructured",
+        "urban_areas",
         "vectors"
       ],
       "schemes": [
+        "boxplot",
         "categorical",
         "equal_interval",
         "fisher_jenks",
+        "headtail_breaks",
+        "jenks_caspall",
+        "jenks_caspall_forced",
+        "maximum_breaks",
+        "maxp",
         "natural_breaks",
         "percentiles",
+        "pretty_breaks",
         "quantiles",
         "std_mean"
       ]
@@ -333,11 +357,18 @@
         "video_overlay"
       ],
       "schemes": [
+        "boxplot",
         "categorical",
         "equal_interval",
         "fisher_jenks",
+        "headtail_breaks",
+        "jenks_caspall",
+        "jenks_caspall_forced",
+        "maximum_breaks",
+        "maxp",
         "natural_breaks",
         "percentiles",
+        "pretty_breaks",
         "quantiles",
         "std_mean"
       ]
@@ -720,6 +751,7 @@
     "bar_by",
     "boxplot",
     "envelope",
+    "errorbar",
     "facet",
     "gallery",
     "get_option",
@@ -741,10 +773,14 @@
     "set_option",
     "shared_colorbar",
     "shared_colorbars",
+    "stackplot",
+    "stairs",
     "statistics",
+    "step",
     "stripes",
     "table",
     "to_backend",
-    "twin"
+    "twin",
+    "violin"
   ]
 }
