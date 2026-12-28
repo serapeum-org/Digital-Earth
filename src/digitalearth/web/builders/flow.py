@@ -138,6 +138,30 @@ def _starts(field: Any, count: int) -> Any:
     return FeatureCollection.from_xyz(x, y, crs=field.crs)
 
 
+def _turns(longitudes: Any) -> list[int]:
+    """Return how far to move a path so that a viewer on either side of the date line sees it.
+
+    Args:
+        longitudes: The longitudes of its corners. A grid can count them from 0 to 360, and the map has no place at 270.
+
+    Returns:
+        The degrees to add: one number, or two for a path that crosses the date line.
+
+    Examples:
+        - A path at 90 degrees west, and one that crosses the date line:
+            ```python
+            >>> from digitalearth.web.builders.flow import _turns
+            >>> _turns([270.0, 280.0]), _turns([175.0, 185.0])
+            ([-360], [0, -360])
+
+            ```
+    """
+    first, last = (
+        int(np.floor((end + 180) / 360)) for end in (min(longitudes), max(longitudes))
+    )
+    return [-360 * turn for turn in range(first, last + 1)]
+
+
 def _staggered(lines: Any, duration: float, trail: float) -> list[dict[str, Any]]:
     """Spread the starts of the paths over a round of the clock, so that particles come and go all the time.
 
@@ -148,7 +172,7 @@ def _staggered(lines: Any, duration: float, trail: float) -> list[dict[str, Any]
 
     Returns:
         A row for each path as deck.gl takes it, its `path` and its `timestamps`. One that is still under way when the
-        round ends has a second row, which lets it finish in the next.
+        round ends has a second row, which lets it finish in the next, and so has one that crosses the date line.
     """
     starts = np.random.default_rng(0).uniform(0, duration, len(lines))
     rows = []
@@ -156,7 +180,7 @@ def _staggered(lines: Any, duration: float, trail: float) -> list[dict[str, Any]
         every = max(1, -(-(len(times) - 1) // _CORNERS))
         # The last corner stays, because it says where and when the path ends.
         kept = np.unique(np.append(np.arange(0, len(times), every), len(times) - 1))
-        corners = np.round(np.asarray(shape.coords)[kept, :2], 6)
+        corners = np.asarray(shape.coords)[kept, :2]
         moments = np.round(np.asarray(times, dtype=float)[kept] + start, 2)
         for shift in (0.0, duration):
             shown = np.flatnonzero(
@@ -166,13 +190,12 @@ def _staggered(lines: Any, duration: float, trail: float) -> list[dict[str, Any]
                 continue
             # One more at each side: the clock stops between two corners.
             part = slice(max(shown[0] - 1, 0), shown[-1] + 2)
-            if len(moments[part]) > 1:
-                rows.append(
-                    {
-                        "path": corners[part].tolist(),
-                        "timestamps": np.round(moments[part] - shift, 2).tolist(),
-                    }
-                )
+            if len(moments[part]) < 2:
+                continue
+            played = np.round(moments[part] - shift, 2).tolist()
+            for turn in _turns(corners[part, 0]):
+                path = np.round(corners[part] + [turn, 0], 6).tolist()
+                rows.append({"path": path, "timestamps": played})
     return rows
 
 

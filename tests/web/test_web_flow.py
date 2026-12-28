@@ -22,12 +22,12 @@ from digitalearth.web.output import htmldoc
 WIND = "examples/data/europe_wind_april_2010.tif"
 
 
-def _component(values, *, cell_size=0.5, epsg=4326):
+def _component(values, *, west=0.0, cell_size=0.5, epsg=4326):
     """Return one component of a flow as a raster of 20 by 30 cells."""
     return Dataset.from_array(
         np.broadcast_to(np.asarray(values, dtype=float), (20, 30)).copy(),
         geo_ref=GeoReference(
-            top_left_corner=(0.0, 50.0), cell_size=cell_size, epsg=epsg
+            top_left_corner=(west, 50.0), cell_size=cell_size, epsg=epsg
         ),
         no_data_value=-9999.0,
     )
@@ -121,6 +121,30 @@ class TestThePaths:
         assert -2 < lon.min()
         assert lon.max() < -1
         assert np.abs(lat).max() < 1
+
+    def test_a_grid_from_0_to_360_is_on_the_one_world(self):
+        """A viewer west of Greenwich counts from -180, and was shown no particle."""
+        flow = Dataset.from_array(
+            np.full((80, 360), 10.0),
+            geo_ref=GeoReference(top_left_corner=(0, 40), cell_size=1.0, epsg=4326),
+            no_data_value=-9999.0,
+        )
+        rows, _ = _rows(WebMap().streamlines(flow, flow))
+        lons = [np.array(row["path"])[:, 0] for row in rows]
+        assert min(lon.max() for lon in lons) >= -180
+        assert max(lon.min() for lon in lons) < 180
+        west = np.sum([lon.mean() < 0 for lon in lons])
+        assert west == pytest.approx(len(rows) / 2, rel=0.2)
+
+    def test_a_path_across_the_date_line_is_drawn_on_both_sides(self):
+        """A viewer close to the line sees one side of it, on either."""
+        flow = [_component(speed, west=172.0) for speed in (10.0, 0.0)]
+        rows, _ = _rows(WebMap().streamlines(*flow))
+        lons = [np.array(row["path"])[:, 0] for row in rows]
+        east = sorted(lon[0] for lon in lons if lon.max() >= 180)
+        west = sorted(lon[0] + 360 for lon in lons if lon.min() < -180)
+        assert len(east) > 10
+        assert west == pytest.approx(east)
 
     def test_both_components_can_come_from_one_file(self):
         """Bands 1 and 22 are the wind to the east and to the north at the same moment."""
