@@ -1297,6 +1297,8 @@ class ThreeDMixin(_MixinBase):
             )
             return np.column_stack([places.x.to_numpy(), places.y.to_numpy(), heights])
         rows = np.asarray(points, dtype=float)
+        if rows.size == 0:
+            return np.empty((0, 3))
         if rows.ndim == 2 and rows.shape[1] == 2:
             rows = np.column_stack([rows, np.zeros(len(rows))])
         return rows.reshape(-1, rows.shape[-1])[:, :3]

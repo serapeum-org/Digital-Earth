@@ -114,6 +114,11 @@ class TestThreeDNeedEngine:
             "a described deck layer joins the overlay from the queue, not the accumulator"
         )
 
+    def test_a_cloud_without_points_is_an_empty_layer(self):
+        """A selection that found nothing is no reason to fail."""
+        (layer,) = WebMap().point_cloud([]).layers
+        assert layer["data"] == []
+
     def test_tiles_3d_layer(self):
         m = WebMap().tiles_3d("https://example.com/tileset.json")
         assert m._deck_layers[0]["@@type"] == "Tile3DLayer"
