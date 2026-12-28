@@ -25,7 +25,7 @@ import math
 import os
 import pathlib
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import replace as replace_fields
 from functools import partial
@@ -496,6 +496,24 @@ _MAX_FIT_ZOOM = 22.0
 
 #: The latitude Web Mercator stops at; beyond it the projection runs off to infinity.
 _MERCATOR_MAX_LAT = 85.051129
+
+
+def _beside(west: float, east: float, others: Sequence[float]) -> tuple[float, float]:
+    """Move an extent by whole turns to where the other layers lie, when it or theirs crosses the date line.
+
+    Args:
+        west: The western edge, in degrees.
+        east: The eastern edge.
+        others: The extent of the other layers: west, south, east and north.
+
+    Returns:
+        The two edges. An extent from 230 to 290 is the one from -130 to -70, and joined as it is, the two would span
+        the world.
+    """
+    if min(west, others[0]) >= -180 and max(east, others[2]) <= 180:
+        return west, east
+    turned = 360 * round((others[0] + others[2] - west - east) / 720)
+    return west + turned, east + turned
 
 
 def _fitted_view(bounds: Any, padding: Any) -> dict[str, float]:
@@ -1213,6 +1231,7 @@ class WebMapBase:
             self._data_bounds = [west, south, east, north]
             return
         current = self._data_bounds
+        west, east = _beside(west, east, current)
         self._data_bounds = [
             min(current[0], west),
             min(current[1], south),

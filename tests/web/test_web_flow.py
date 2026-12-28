@@ -136,6 +136,15 @@ class TestThePaths:
         west = np.sum([lon.mean() < 0 for lon in lons])
         assert west == pytest.approx(len(rows) / 2, rel=0.2)
 
+    def test_a_field_and_a_flow_open_on_the_same_place(self):
+        """Each is moved onto the one world, and the map would open on all of it if one were not."""
+        flow = [_component(speed, west=230.0) for speed in (10.0, 0.0)]
+        web_map = WebMap().field(flow[0])
+        field = list(web_map._data_bounds)
+        west, _, east, _ = web_map.streamlines(*flow)._data_bounds
+        assert (field[0], field[2]) == (-130, -115)
+        assert (west, east) == pytest.approx((-130, -115), abs=1)
+
     def test_a_path_across_the_date_line_is_drawn_on_both_sides(self):
         """A viewer close to the line sees one side of it, on either."""
         flow = [_component(speed, west=172.0) for speed in (10.0, 0.0)]
