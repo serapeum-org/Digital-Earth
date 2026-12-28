@@ -19,7 +19,7 @@ import geopandas as gpd
 from pyramids.dataset import Dataset, GeoReference
 from shapely.geometry import Point
 
-from digitalearth.base.spec import Bounds
+from digitalearth.base.spec import Bounds, Viewport
 from digitalearth.web import WebMap
 from digitalearth.web.builders import columns
 from digitalearth.web.builders.inview import CloudInView, RasterInView, opened_store
@@ -170,6 +170,13 @@ class TestAPartOfARaster:
         assert 500000 < west < 535000
         assert 5740000 < north <= 5800000
 
+    def test_a_view_its_projection_has_no_place_for_reads_nothing(self):
+        """The far side of the globe, for a raster in a projection of one side."""
+        crs = "+proj=ortho +lat_0=0 +lon_0=0"
+        raster = _raster(np.zeros((10, 10)), -1e6, 1e6, 2e5, crs)
+        view = RasterInView(raster, crs=crs)
+        assert view.at(Bounds(150, -10, 170, 10, crs=4326)) is None
+
     @pytest.mark.parametrize(
         "raster, says",
         [
@@ -282,6 +289,34 @@ class TestAStore:
         web_map = WebMap()
         with pytest.raises(ValueError, match="no variable 'snow'; it has one"):
             web_map.zarr(store, "snow")
+
+    def test_a_band_without_a_value_is_refused(self, tmp_path):
+        """It has no colours, unless the caller says what they span."""
+        empty = np.full((10, 10), -9999.0)
+        path = write_store(tmp_path / "empty.zarr", rain=(empty, 0.0, 50.0, 1.0))
+        web_map = WebMap()
+        with pytest.raises(ValueError, match="no value to draw"):
+            web_map.zarr(path)
+
+    def test_only_the_layers_read_by_view_are_sent(self, store):
+        """Points of a table are on the page already."""
+        web_map = WebMap().zarr(store, name="land")
+        wells = gpd.GeoDataFrame(geometry=[Point(7, 51)], crs=4326)
+        web_map.points(wells).point_cloud(COPC, name="scan")
+        sent = _looked_at(web_map, (5, 51, 6, 53), 8)
+        assert [name for name, _ in sent] == ["showImage", "showTable"]
+
+    def test_a_map_that_was_never_shown_sends_nothing(self, store):
+        """There is no page to send it to."""
+        web_map = WebMap().zarr(store)
+        web_map._show_detail(Viewport(4326, center=(7, 51), zoom=9))
+        assert web_map.layer_ids == ["raster-1"]
+
+    def test_a_view_of_more_than_the_world_gets_the_whole(self, store):
+        """Zoomed out past a full turn, the browser reports no bounds."""
+        web_map = WebMap().zarr(store, name="land")
+        ((_, (_, _, corners)),) = _looked_at(web_map, (-300, -80, 300, 80), 0)
+        assert corners[0] == pytest.approx([5, 53], abs=0.01)
 
     def test_a_store_that_is_not_there_is_refused(self, tmp_path):
         """By its name."""
@@ -434,6 +469,35 @@ class TestACloud:
         with pytest.raises(error, match=says):
             web_map.point_cloud(path, **asked)
         assert web_map.layer_ids == []
+
+    def test_a_field_the_file_does_not_hold_is_refused(self, monkeypatch):
+        """A cloud written without an intensity."""
+        from pointclouds import PointCloud
+
+        flat = np.zeros(2)
+        whole = PointCloud(x=flat, y=flat, z=flat, crs="EPSG:28992")
+        monkeypatch.setattr(PointCloud, "read_file", lambda path: whole)
+        web_map = WebMap()
+        with pytest.raises(ValueError, match="has no 'intensity'"):
+            web_map.point_cloud("a.laz", value_column="intensity")
+
+    def test_a_file_without_points_is_refused(self, monkeypatch):
+        """There is nothing to frame the map on."""
+        from pointclouds import PointCloud
+
+        none = np.zeros(0)
+        whole = PointCloud(x=none, y=none, z=none, crs="EPSG:28992")
+        monkeypatch.setattr(PointCloud, "read_file", lambda path: whole)
+        web_map = WebMap()
+        with pytest.raises(ValueError, match="holds no points"):
+            web_map.point_cloud("a.laz")
+
+    def test_the_reader_is_named_when_it_is_missing(self, monkeypatch):
+        """With the command that installs it."""
+        monkeypatch.setitem(sys.modules, "pointclouds", None)
+        web_map = WebMap()
+        with pytest.raises(ImportError, match=r"digitalearth\[web\]"):
+            web_map.point_cloud(COPC)
 
     def test_a_file_without_a_crs_needs_one(self, monkeypatch):
         """Its numbers could lie anywhere."""

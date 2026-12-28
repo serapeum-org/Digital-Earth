@@ -181,6 +181,42 @@ class TestWhatThePageMakesOfIt:
         )
         assert texts == ["a", "", "d"]
 
+    def test_a_missing_area_moves_no_tooltip(self, small_limit, areas):
+        """Parts, shapes and rows of the table are counted apart."""
+        areas.loc[0, "geometry"] = None
+        table = gpd.GeoDataFrame(
+            {"size": [1, 2, 3, 4]},
+            geometry=[*areas.geometry, box(30, 0, 31, 1)],
+            crs=4326,
+        )
+        layer = _layer(WebMap().deck_polygons(table, name="areas").tooltip(["size"]))
+        sizes = _run(
+            f"""const [layer] = DE.deckLayersFrom([{json.dumps(layer)}]);
+            console.log(JSON.stringify(layer.props.data.map((row) => row.properties.size)));"""
+        )
+        assert sizes == [2, 2, 3, 4]
+
+    def test_other_layers_take_their_columns_as_attributes(self):
+        """Points of a cloud: three numbers for a place, and four bytes for a colour."""
+        layer = {
+            "@@type": "PointCloudLayer",
+            "id": "scan",
+            "data": {
+                "columns": {
+                    "position": columns.packed_array([[5.0, 52.0, 3.0]]),
+                    "color": columns.packed_array(np.uint8([[1, 2, 3, 4]])),
+                }
+            },
+        }
+        length, position, color = _run(
+            f"""const {{ length, attributes }} = DE.deckLayersFrom([{json.dumps(layer)}])[0].props.data;
+            const read = ({{ value, size }}) => [value.constructor.name, size, Array.from(value)];
+            console.log(JSON.stringify([length, read(attributes.getPosition), read(attributes.getColor)]));"""
+        )
+        assert length == 1
+        assert position == ["Float64Array", 3, [5, 52, 3]]
+        assert color == ["Uint8Array", 4, [1, 2, 3, 4]]
+
     def test_the_numbers_are_read_once(self, small_limit, wells):
         """An animation builds its layers again for every frame."""
         layer = _layer(WebMap().deck_scatter(wells))

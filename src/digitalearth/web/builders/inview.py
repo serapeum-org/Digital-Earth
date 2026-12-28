@@ -412,7 +412,8 @@ class CloudInView:
             header = ept.read_header(source)
         elif not self.address.lower().endswith(".copc.laz") and not remote:
             whole = PointCloud.read_file(source)
-            return self._from_memory(whole), whole.bounds, whole.count
+            covers = whole.bounds if whole.count else (0.0,) * 4
+            return self._from_memory(whole), covers, whole.count
         else:
             if remote:
                 source = self._on_a_server()

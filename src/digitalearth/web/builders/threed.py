@@ -1319,8 +1319,8 @@ class ThreeDMixin(_MixinBase):
         """Render a 3-D point cloud as a deck.gl ``PointCloudLayer`` (recipe W5).
 
         A file can hold more points than a page can. It gets at most `max_points` of them, spread over the whole file.
-        In a notebook Python reads the part in view again each time the map comes to rest, so there are more of them close
-        by. A saved page has no Python behind it and keeps the first ones.
+        In a notebook Python reads the part in view again each time the map comes to rest, so there are more of them
+        close by. A saved page has no Python behind it and keeps the first ones.
 
         Args:
             points: A point ``FeatureCollection`` / GeoDataFrame (reprojected to lon/lat), an

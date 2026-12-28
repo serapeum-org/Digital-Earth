@@ -101,8 +101,8 @@ def packed_shapes(geometry: Any) -> dict[str, Any] | None:
     Returns:
         Under `columns`: the `position` of every point or corner; for polygons also where each `ring` starts in that
         list, and each `part` in the list of rings; where each `shape` starts in the list of parts, when one has
-        several; and the row each shape has in the table (`feature`), when some of the table's rows have none. `None` for shapes
-        that are neither all points nor all polygons.
+        several; and the row each shape has in the table (`feature`), when some of the table's rows have none. `None`
+        for shapes that are neither all points nor all polygons.
 
     Examples:
         - A square is a ring of five corners:

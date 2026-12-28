@@ -90,6 +90,15 @@ class TestTheLevels:
         found = _cell_values(places, [3.0, 4.0, 5.0], 1000, aggregate)
         assert found.tolist() == expected
 
+    def test_points_without_a_weight_leave_nothing_to_draw(self):
+        """The message says so, and not that an empty list has no lowest value."""
+        table = gpd.GeoDataFrame(
+            {"rain": [np.nan]}, geometry=gpd.points_from_xy([5], [52]), crs=4326
+        )
+        web_map = WebMap()
+        with pytest.raises(ValueError, match="no point with a place and a weight"):
+            web_map.density_contours(table, aggregate="sum", weight="rain")
+
     def test_a_weight_that_is_missing_counts_nowhere(self):
         """The levels are those of the points that have one."""
         places = gpd.GeoSeries(gpd.points_from_xy([0.001, 0.002], [0.001, 0.002]))

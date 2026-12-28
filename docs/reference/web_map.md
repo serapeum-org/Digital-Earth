@@ -216,8 +216,8 @@ WebMap().field(speed).streamlines(u, v, color=(255, 255, 255))
 ```
 
 `streamlines(u, v)` lets particles drift through a field, given as the speed to the east and to the north in metres per
-second. They move by themselves, in a notebook as on a saved page, and need no `play()`. `band=(1, 22)` takes the two from
-one file. A longer `duration` follows a particle further, which makes it look faster. A figure with a flow cannot be
+second. They move by themselves, in a notebook as on a saved page, and need no `play()`. `band=(1, 22)` takes the two
+from one file. A longer `duration` follows a particle further, which makes it look faster. A figure with a flow cannot be
 written down yet, because a layer names one source and this one has two.
 
 ## Large tables and large files
@@ -230,9 +230,10 @@ written down yet, because a layer names one source and this one has two.
 - `point_cloud(path)` draws a LAS, LAZ or COPC file or an EPT folder, coloured by `value_column=`, by the colours the
   scanner gave the points, or in one `color`. For a file on a server, install `pointclouds[cloud]`.
 
-The page gets a coarse copy of a store or a point cloud: at most 1,024 cells across, or `max_points` points. In a running
-notebook, Python reads the part in view again each time the map comes to rest, and sends it. A saved page has no Python
-behind it and keeps the coarse copy. The file is read again when a stored figure is opened, so it has to be where it was.
+The page gets a coarse copy of a store or a point cloud: at most 1,024 cells across, or `max_points` points. In a
+running notebook, Python reads the part in view again each time the map comes to rest, and sends it. A saved page has no
+Python behind it and keeps the coarse copy. The file is read again when a stored figure is opened, so it has to be where
+it was.
 
 ## Time series
 
