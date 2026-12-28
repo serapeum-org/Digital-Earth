@@ -736,7 +736,8 @@ class TestACityModel:
             page_errors, _, walls = _render_and_probe(path.as_uri(), self.WALLS, 0)
         assert page_errors == [], page_errors
         (red, _, blue, _), (red_2, _, blue_2, _) = walls
-        assert blue > red and red_2 > blue_2, walls
+        assert blue > red, walls
+        assert red_2 > blue_2, walls
 
     @pytest.mark.parametrize("live", [False, True])
     def test_a_model_in_a_file_is_drawn(self, live, tmp_path):

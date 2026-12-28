@@ -82,7 +82,8 @@ def test_a_binary_model_keeps_its_other_part(tmp_path):
         2,
         len(content),
     )
-    assert name == 0x4E4F534A and size % 4 == 0
+    assert name == 0x4E4F534A
+    assert size % 4 == 0
     assert (
         json.loads(content[20 : 20 + size])["meshes"][0]["primitives"][0]["material"]
         == 0
