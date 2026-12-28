@@ -30,12 +30,12 @@
   }
 
   // Points, as the GeoJSON layer takes them: groups of points, lines and polygons, of which two are empty.
-  function pointsFrom({ position }) {
+  function pointsFrom({ position }, size) {
     const group = (positions, count) => {
       const ids = { value: Uint32Array.from({ length: count }, (_, row) => row), size: 1 };
       const starts = { value: new Uint32Array(1), size: 1 };
       return {
-        positions: { value: positions, size: 2 },
+        positions: { value: positions, size },
         featureIds: ids,
         globalFeatureIds: ids,
         pathIndices: starts,
@@ -46,19 +46,19 @@
       };
     };
     const none = () => group(new Float64Array(0), 0);
-    return { points: group(position, position.length / 2), lines: none(), polygons: none() };
+    return { points: group(position, position.length / size), lines: none(), polygons: none() };
   }
 
   // Polygons, a row for each part. Its corners are a view into the one list, and its holes are where each starts.
-  function polygonsFrom({ position, ring, part, shape, feature }, properties) {
+  function polygonsFrom({ position, ring, part, shape, feature }, size, properties) {
     const attributes = properties && attributesOf(feature, properties);
     const rows = [];
     let at = 0;
     for (let each = 0; each + 1 < part.length; each++) {
       while (shape && shape[at + 1] <= each) at++;
       const [first, last] = [ring[part[each]], ring[part[each + 1]]];
-      const polygon = { positions: position.subarray(2 * first, 2 * last) };
-      const holes = Array.from(ring.subarray(part[each] + 1, part[each + 1]), (start) => 2 * (start - first));
+      const polygon = { positions: position.subarray(size * first, size * last) };
+      const holes = Array.from(ring.subarray(part[each] + 1, part[each + 1]), (start) => size * (start - first));
       if (holes.length) polygon.holeIndices = holes;
       rows.push(attributes ? { polygon, ...attributes(shape ? at : each) } : { polygon });
     }
@@ -73,13 +73,13 @@
     const { data, ...rest } = spec;
     if (!tables.has(data)) {
       const columns = Object.fromEntries(Object.entries(data.columns).map(([name, each]) => [name, numbersOf(each)]));
+      const { size } = data.columns.position;
       const asGeoJson = spec["@@type"] === "GeoJsonLayer";
       let made;
-      if (columns.part) made = polygonsFrom(columns, data.properties);
-      else if (asGeoJson) made = pointsFrom(columns);
+      if (columns.part) made = polygonsFrom(columns, size, data.properties);
+      else if (asGeoJson) made = pointsFrom(columns, size);
       else {
         const attribute = (name) => "get" + name[0].toUpperCase() + name.slice(1);
-        const { size } = data.columns.position;
         made = { length: columns.position.length / size, attributes: {} };
         for (const name of ["position", "color"]) {
           if (columns[name]) {
@@ -94,7 +94,9 @@
     // the same settings.
     if (data.columns.part) rest["@@type"] = "PolygonLayer";
     const props = { data: tables.get(data) };
-    if (data.columns.part) Object.assign(props, { positionFormat: "XY", _normalize: false });
+    if (data.columns.part) {
+      Object.assign(props, { positionFormat: data.columns.position.size === 3 ? "XYZ" : "XY", _normalize: false });
+    }
     return [{ ...rest, data: [] }, props];
   };
 })(typeof window !== "undefined" ? window : globalThis);

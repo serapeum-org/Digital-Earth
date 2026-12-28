@@ -7,6 +7,7 @@ draws from it.
 import json
 import shutil
 import subprocess
+from base64 import b64decode
 
 import numpy as np
 import pytest
@@ -108,6 +109,15 @@ class TestWhatIsSent:
         assert _layer(shown)["data"]["properties"] == {"well": ["a", "b", None, "d"]}
         assert _layer(shown)["pickable"] is True
 
+    def test_heights_are_kept(self, small_limit):
+        """A shape without one lies on the ground, as in GeoJSON."""
+        places = [Point(5, 52, 100), Point(6, 52), Point(7, 52, 30)]
+        table = gpd.GeoDataFrame(geometry=places, crs=4326)
+        position = _layer(WebMap().deck_scatter(table))["data"]["columns"]["position"]
+        assert position["size"] == 3
+        numbers = np.frombuffer(b64decode(position["value"]))
+        assert numbers.tolist() == [5, 52, 100, 6, 52, 0, 7, 52, 30]
+
     def test_a_page_of_many_points_is_much_smaller(self):
         """20,000 points with two attributes took 3.8 MB."""
         count = 20_000
@@ -169,6 +179,32 @@ class TestWhatThePageMakesOfIt:
         parts = areas.geometry.explode(index_parts=False)
         drawn = [shapely.get_coordinates(part).ravel().tolist() for part in parts]
         assert [positions for positions, _, _ in rows] == drawn
+
+    def test_heights_reach_the_layer(self, small_limit):
+        """Of points and of areas, whose holes are counted in numbers and not in corners."""
+        flat = Polygon(
+            box(0, 0, 4, 4).exterior.coords, [box(1, 1, 2, 2).exterior.coords]
+        )
+        roof = shapely.force_3d(flat, 9)
+        table = gpd.GeoDataFrame(geometry=[roof, flat, flat], crs=4326)
+        layer = _layer(WebMap().deck_polygons(table))
+        form, (first, second) = _run(
+            f"""const [layer] = DE.deckLayersFrom([{json.dumps(layer)}]);
+            console.log(JSON.stringify([layer.props.positionFormat, layer.props.data.slice(0, 2).map((row) => [
+              Array.from(row.polygon.positions.slice(0, 3)), row.polygon.holeIndices])]));"""
+        )
+        assert form == "XYZ"
+        assert (first[0][2], second[0][2]) == (9, 0)
+        assert first[1] == [15]
+        wells = gpd.GeoDataFrame(
+            geometry=[Point(5, 52, h) for h in (1, 2, 3)], crs=4326
+        )
+        size, places = _run(
+            f"""const {{ points }} = DE.deckLayersFrom([{json.dumps(_layer(WebMap().deck_scatter(wells)))}])[0].props.data;
+            console.log(JSON.stringify([points.positions.size, Array.from(points.positions.value)]));"""
+        )
+        assert size == 3
+        assert places[2::3] == [1, 2, 3]
 
     def test_a_row_without_a_shape_moves_no_other(self, small_limit, wells):
         """The tooltip of the last point is still its own."""

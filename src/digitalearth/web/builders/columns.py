@@ -99,10 +99,10 @@ def packed_shapes(geometry: Any) -> dict[str, Any] | None:
         geometry: The shapes, a GeoSeries in the CRS they are drawn in.
 
     Returns:
-        Under `columns`: the `position` of every point or corner; for polygons also where each `ring` starts in that
-        list, and each `part` in the list of rings; where each `shape` starts in the list of parts, when one has
-        several; and the row each shape has in the table (`feature`), when some of the table's rows have none. `None`
-        for shapes that are neither all points nor all polygons.
+        Under `columns`: the `position` of every point or corner, with its height when any of them has one; for polygons
+        also where each `ring` starts in that list, and each `part` in the list of rings; where each `shape` starts in
+        the list of parts, when one has several; and the row each shape has in the table (`feature`), when some of the
+        table's rows have none. `None` for shapes that are neither all points nor all polygons.
 
     Examples:
         - A square is a ring of five corners:
@@ -127,11 +127,14 @@ def packed_shapes(geometry: Any) -> dict[str, Any] | None:
     kept = np.flatnonzero(~(geometry.isna() | geometry.is_empty).to_numpy())
     shapes = geometry.iloc[kept].reset_index(drop=True)
     types = set(shapes.geom_type)
-    columns = {"position": packed_array(shapes.get_coordinates().to_numpy())}
+    high = bool(shapes.has_z.any())
+    corners = shapes.get_coordinates(include_z=high).to_numpy()
+    # Among shapes with a height, one without lies on the ground.
+    columns = {"position": packed_array(np.nan_to_num(corners) if high else corners)}
     if types and types <= {"Polygon", "MultiPolygon"}:
         parts = shapes.explode(index_parts=False)
-        rings, corners = _ring_sizes(parts)
-        columns |= {"ring": _starts(corners), "part": _starts(rings)}
+        rings, sizes = _ring_sizes(parts)
+        columns |= {"ring": _starts(sizes), "part": _starts(rings)}
         if len(parts) > len(shapes):
             columns["shape"] = _starts(np.bincount(parts.index))
     elif types != {"Point"}:
