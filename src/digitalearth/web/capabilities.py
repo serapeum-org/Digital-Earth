@@ -52,6 +52,7 @@ CAPABILITIES = Capabilities(
             "deck_arc",
             "deck_hexbin",
             "deck_grid",
+            "deck_contours",
             "deck_cells",
             "deck_columns",
             "deck_trips",

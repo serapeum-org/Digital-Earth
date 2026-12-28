@@ -1556,6 +1556,12 @@ _BUILT_IN_KINDS = (
         "data",
     ),
     (
+        "deck_contours",
+        "points",
+        "lines or bands of equal point density, by a deck.gl ContourLayer — web density_contours",
+        "data",
+    ),
+    (
         "deck_cells",
         "polygons",
         "cells of a discrete global grid drawn from their ids by deck.gl — web cells",

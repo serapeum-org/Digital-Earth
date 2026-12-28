@@ -186,6 +186,7 @@ DRAWN_KINDS: tuple[str, ...] = (
     "deck_arc",
     "deck_hexbin",
     "deck_grid",
+    "deck_contours",
     "deck_cells",
     "deck_columns",
     "deck_trips",
@@ -763,6 +764,7 @@ def drawer_for(kind: str) -> Any:
         "deck_arc": bigdata.draw_deck_arc,
         "deck_hexbin": bigdata.draw_deck_aggregate,
         "deck_grid": bigdata.draw_deck_aggregate,
+        "deck_contours": bigdata.draw_deck_aggregate,
         "deck_cells": cells.draw_deck_cells,
         "deck_columns": cells.draw_deck_columns,
         # Time-stamped trajectories as a deck.gl TripsLayer, rebuilt from a row array (one path + timestamps per

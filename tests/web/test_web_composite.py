@@ -892,15 +892,16 @@ class TestNorthUpOrientation:
         captured = {}
         encoder = WebMap._composite_png_datauri
 
-        def spy(unit_stack, *, caller=web_raster._RGB_RECIPE):
+        def spy(unit_stack, *, caller=web_raster._RGB_RECIPE, rows=None):
             """Record the stack handed to the encoder, then encode it normally.
 
             Args:
                 unit_stack: The stretched channels the drawer built.
                 caller: The builder the drawer names for the encoder's own refusal, forwarded as given.
+                rows: Where the drawer puts the rows, forwarded as given.
             """
             captured["stack"] = np.array(unit_stack, copy=True)
-            return encoder(unit_stack, caller=caller)
+            return encoder(unit_stack, caller=caller, rows=rows)
 
         monkeypatch.setattr(WebMap, "_composite_png_datauri", staticmethod(spy))
 

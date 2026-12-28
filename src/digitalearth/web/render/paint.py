@@ -55,8 +55,8 @@ def columns_read(layer: LayerSpec) -> list[str]:
             ```
     """
     props = layer.symbology.props
-    # The browser adds these up for each cluster, so no feature has them.
-    made = props.get("cluster_properties") or {}
+    # The browser works these out for each cluster, or each square of a density, so no feature has them.
+    made = {*(props.get("cluster_properties") or ()), props.get("measured")}
     named = [encoding.field for encoding in layer.symbology.encodings.values()]
     named += [props.get(key) for key in _ROW_COLUMNS]
     named += [held["column"] for held in props.get("viewer_filters") or ()]

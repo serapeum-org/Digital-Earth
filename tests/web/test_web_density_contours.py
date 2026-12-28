@@ -1,0 +1,159 @@
+"""Lines around the places where points lie close together.
+
+`test_web_export_smoke.py` looks at them in a browser, which works the density out.
+"""
+
+import json
+
+import numpy as np
+import pytest
+
+pytest.importorskip("maplibre", reason="the web tier needs the web environment")
+
+import geopandas as gpd
+
+from digitalearth.web import WebMap
+from digitalearth.web.builders.bigdata import CELL_AGGREGATES, _cell_values
+
+
+@pytest.fixture
+def cloud():
+    """Return 500 points around Amsterdam, each with a rainfall."""
+    chance = np.random.default_rng(0)
+    lon, lat = chance.normal([4.9, 52.37], 0.02, (500, 2)).T
+    return gpd.GeoDataFrame(
+        {"rain": np.arange(500.0)}, geometry=gpd.points_from_xy(lon, lat), crs=4326
+    )
+
+
+def _contours(web_map):
+    """Return the lines of the one layer a map draws."""
+    (layer,) = web_map.layers
+    return layer["contours"]
+
+
+class TestTheLevels:
+    """Where the lines are."""
+
+    def test_given_levels_are_drawn_as_they_are(self, cloud):
+        """In the order they came, each in a colour of its own."""
+        lines = _contours(WebMap().density_contours(cloud, levels=[2, 5, 9], width=3))
+        assert [line["threshold"] for line in lines] == [2, 5, 9]
+        assert len({tuple(line["color"]) for line in lines}) == 3
+        assert {line["strokeWidth"] for line in lines} == {3}
+
+    def test_a_number_of_levels_is_spread_over_the_counts(self, cloud):
+        """No line lies above the fullest square, where it would not be drawn."""
+        lines = _contours(WebMap().density_contours(cloud, cell_size=500, levels=4))
+        steps = [line["threshold"] for line in lines]
+        fullest = _cell_values(cloud.geometry, None, 500, "count").max()
+        assert len(steps) == 4
+        assert 0 < steps[0] < steps[-1] < fullest
+        assert np.ptp(np.diff(steps)) <= 1
+        assert all(step == int(step) for step in steps)
+
+    def test_the_levels_of_a_weight_need_not_be_whole(self, cloud):
+        """A mean of rain is seldom one."""
+        lines = _contours(
+            WebMap().density_contours(cloud, aggregate="mean", weight="rain")
+        )
+        assert any(line["threshold"] % 1 for line in lines)
+
+    def test_squares_that_are_all_the_same_have_one_level(self):
+        """Two points far apart."""
+        table = gpd.GeoDataFrame(geometry=gpd.points_from_xy([0, 9], [0, 9]), crs=4326)
+        assert [
+            line["threshold"] for line in _contours(WebMap().density_contours(table))
+        ] == [1]
+
+    def test_bands_join_and_the_last_has_no_end(self, cloud):
+        """A square fuller than the last level is in the last band."""
+        bands = _contours(WebMap().density_contours(cloud, levels=[2, 5], filled=True))
+        (low, first), (second, top) = (band["threshold"] for band in bands)
+        assert (low, first, second) == (2, 5, 5)
+        assert top > 1e300
+        assert "strokeWidth" not in bands[0]
+
+    @pytest.mark.parametrize(
+        "aggregate, expected",
+        [
+            ("count", [2, 1]),
+            ("sum", [7, 5]),
+            ("mean", [3.5, 5]),
+            ("max", [4, 5]),
+            ("min", [3, 5]),
+        ],
+    )
+    def test_a_square_combines_its_weights(self, aggregate, expected):
+        """Two points in one square, one in another."""
+        places = gpd.GeoSeries(gpd.points_from_xy([0.001, 0.002, 5], [0.001, 0.002, 5]))
+        found = _cell_values(places, [3.0, 4.0, 5.0], 1000, aggregate)
+        assert found.tolist() == expected
+
+    def test_a_weight_that_is_missing_counts_nowhere(self):
+        """The levels are those of the points that have one."""
+        places = gpd.GeoSeries(gpd.points_from_xy([0.001, 0.002], [0.001, 0.002]))
+        assert _cell_values(places, [3.0, np.nan], 1000, "sum").tolist() == [3]
+
+
+class TestTheLayer:
+    """What the page is asked for."""
+
+    def test_the_page_combines_what_was_asked(self, cloud):
+        """deck.gl has names of its own for it, and none for a count."""
+        counted = WebMap().density_contours(cloud).layers[0]
+        assert "aggregation" not in counted
+        assert "getWeight" not in counted
+        meant = WebMap().density_contours(cloud, aggregate="mean", weight="rain")
+        assert meant.layers[0]["aggregation"] == "MEAN"
+        assert meant.layers[0]["getWeight"] == "@@=rain"
+        assert set(meant.layers[0]["data"][0]) == {"position", "rain"}
+
+    def test_the_key_explains_the_colours(self, cloud):
+        """From the lowest level to the highest."""
+        web_map = WebMap().density_contours(cloud, levels=[2, 5, 9], name="d").legend()
+        encoding = web_map.get_layer("d").symbology.encoding("color")
+        assert (encoding.field, encoding.scale.as_limits()) == ("count", (2, 9))
+        # Two long numbers under a short ramp ran into one.
+        assert "gap:12px" in web_map.to_html()
+
+    def test_new_points_need_the_weight_and_no_count(self, cloud):
+        """The page works the count out, and reads the weight."""
+        web_map = WebMap().density_contours(cloud, name="d")
+        assert len(web_map.set_data("d", cloud[["geometry"]]).layers[0]["data"]) == 500
+        weighed = WebMap().density_contours(
+            cloud, aggregate="sum", weight="rain", name="d"
+        )
+        with pytest.raises(KeyError, match="'rain'"):
+            weighed.set_data("d", cloud[["geometry"]])
+
+    def test_it_survives_being_written_down(self, cloud, tmp_path):
+        """JSON has no infinity, which the last band goes up to."""
+        path = tmp_path / "cloud.geojson"
+        cloud.to_file(path, driver="GeoJSON")
+        web_map = WebMap().density_contours(str(path), filled=True, name="d")
+        figure = web_map.figure_spec
+        written = json.loads(json.dumps(figure.to_dict(), allow_nan=False))
+        again = WebMap.from_figure(type(figure).from_dict(written))
+        assert _contours(again) == _contours(web_map)
+
+    @pytest.mark.parametrize(
+        "asked, says",
+        [
+            ({"aggregate": "median"}, "median"),
+            ({"aggregate": "mean"}, "weight="),
+            ({"levels": [5, 2]}, "go up"),
+            ({"levels": []}, "go up"),
+            ({"levels": 0}, "at least one"),
+        ],
+    )
+    def test_what_cannot_be_drawn_is_refused(self, asked, says, cloud):
+        """Before the map has a layer."""
+        web_map = WebMap()
+        with pytest.raises(ValueError, match=says):
+            web_map.density_contours(cloud, **asked)
+        assert web_map.layer_ids == []
+
+    def test_every_way_to_combine_is_one_deck_gl_has(self):
+        """`count` is its default, a sum of ones."""
+        assert set(CELL_AGGREGATES) == {"count", "sum", "mean", "max", "min"}

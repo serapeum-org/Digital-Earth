@@ -13,7 +13,7 @@ import numpy as np
 from digitalearth.base.arrays import component_bands, read_masked_band
 from digitalearth.base.crs import declared_crs, is_geographic
 from digitalearth.base.spec import DEFAULT_BAND, LayerSpec, Symbology
-from digitalearth.web.builders.bigdata import DECK_TYPE_KEY
+from digitalearth.web.builders.bigdata import _DEGREE, DECK_TYPE_KEY
 from digitalearth.web.builders.deckrows import deck_drawn
 from digitalearth.web.core.base import _require_layer_api
 
@@ -35,9 +35,6 @@ _CROSSED = 0.2
 
 #: The most corners a path keeps. A path traced through a fine grid has many more than a screen shows.
 _CORNERS = 48
-
-#: The length of a degree of latitude, in metres.
-_DEGREE = 111_320.0
 
 
 def _flow_field(u: Any, v: Any, band: int | Sequence[int]) -> Any:

@@ -185,6 +185,7 @@ DESCRIBED_AND_DRAWN = {
     "deck_arc": lambda m: m.arcs(_lines()),
     "deck_hexbin": lambda m: m.hexbin(_points()),
     "deck_grid": lambda m: m.gridbin(_points()),
+    "deck_contours": lambda m: m.density_contours(_points()),
     "deck_cells": lambda m: m.cells(
         _points().assign(h3="8928308280fffff"), value="value"
     ),

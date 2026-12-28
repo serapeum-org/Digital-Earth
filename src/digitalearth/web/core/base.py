@@ -710,7 +710,14 @@ _BLEND_MODES = ("normal", "multiply", "screen", "add")
 
 #: The kinds whose builders take points only.
 _POINT_KINDS = frozenset(
-    {"heatmap", "clusters", "deck_hexbin", "deck_grid", "deck_columns"}
+    {
+        "heatmap",
+        "clusters",
+        "deck_hexbin",
+        "deck_grid",
+        "deck_contours",
+        "deck_columns",
+    }
 )
 
 

@@ -63,6 +63,7 @@ only what their extra adds:
 | `deck_arc` | — | ✓ | — | — |
 | `deck_cells` | — | ✓ | — | — |
 | `deck_columns` | — | ✓ | — | — |
+| `deck_contours` | — | ✓ | — | — |
 | `deck_grid` | — | ✓ | — | — |
 | `deck_hexbin` | — | ✓ | — | — |
 | `deck_polygons` | — | ✓ | — | — |

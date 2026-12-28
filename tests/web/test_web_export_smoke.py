@@ -885,6 +885,33 @@ class TestAFlow:
         assert coloured > 1000, coloured
 
 
+class TestDensityContours:
+    """The page finds where points lie close together (`density_contours`)."""
+
+    @pytest.mark.parametrize("live", [False, True])
+    def test_the_dense_place_is_filled(self, live, tmp_path):
+        """In the colour of its band, and the empty land around it is not."""
+        import numpy as np
+
+        gpd = pytest.importorskip("geopandas")
+        spread = np.linspace(-0.03, 0.03, 40)
+        lon, lat = (part.ravel() for part in np.meshgrid(5 + spread, 52 + spread))
+        cloud = gpd.GeoDataFrame(geometry=gpd.points_from_xy(lon, lat), crs=4326)
+        web_map = WebMap(center=(5, 52), zoom=9, style=EMPTY)
+        web_map.density_contours(cloud, cell_size=1500, levels=[2, 50], filled=True)
+        places = [[5, 52], [5.2, 52], [5, 52.12]]
+        probe = TestALargeTable.COLOURS.replace("PLACES", json.dumps(places))
+        if live:
+            errors, _, (colours, _) = _show_in_notebook(web_map, tmp_path, probe)
+        else:
+            page = web_map.cursor_position().save(tmp_path / "density.html").as_uri()
+            errors, _, (colours, _) = _render_and_probe(page, probe, 0)
+        assert errors == [], errors
+        inside, *outside = colours
+        assert inside == web_map.layers[0]["contours"][1]["color"]
+        assert outside == [[0] * 4] * 2
+
+
 class TestATallRaster:
     """A raster of many degrees lies where it is, under the layers that show the same places."""
 
