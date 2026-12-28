@@ -10,11 +10,10 @@ GPU-friendly renderers for large feature sets:
   reorderable by id — :func:`draw_deck_geojson` rebuilds it from the recorded template, the same way
   ``point_cloud``/``gltf`` are rebuilt.
 
-Recipe W3 named ``lonboard`` for its zero-copy GeoArrow path, but py-maplibregl's deck integration consumes
-deck.gl **JSON / pydeck** layers, not lonboard widget objects — they cannot be composited into the same
-``maplibre`` widget. We therefore drive deck.gl through ``add_deck_layers`` here, and lonboard is no longer a
-dependency of the ``[web]`` extra: it was installed and never imported. A lonboard-native renderer would be a
-separate widget, and would re-declare it.
+A large table of points or polygons is not written out as GeoJSON: from
+:data:`~digitalearth.web.builders.columns.PACKED_FROM` features on, `deck_scatter` and `deck_polygons` send the
+coordinates as the bytes of numbers, laid out as GeoArrow does, and the page hands them to deck.gl as typed arrays
+(#426). That needs no Arrow library on either side.
 
 Builders that colour by value reuse the base ``_color_expr`` helpers; numpy/maplibre are imported lazily.
 """
@@ -27,6 +26,7 @@ from loguru import logger
 from digitalearth.base.ask import UNSET, Ask, Maybe
 from digitalearth.base.bigdata import validate_big_data_threshold
 from digitalearth.base.spec import LayerSpec, Scale, Symbology
+from digitalearth.web.builders import columns
 from digitalearth.web.builders.deckrows import deck_drawn
 from digitalearth.web.core.base import _require_layer_api, as_finite, placed_features
 
@@ -206,7 +206,11 @@ def draw_deck_geojson(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     _require_layer_api()
     template = required_props(layer, "deck")["deck"]
     placed = placed_features(web_map, data, layer)
-    return deck_drawn(layer, template, geopandas_to_geojson(placed), placed)
+    large = len(placed) >= columns.PACKED_FROM
+    rows = columns.packed_shapes(placed.geometry) if large else None
+    if rows is None:
+        rows = geopandas_to_geojson(placed)
+    return deck_drawn(layer, template, rows, placed)
 
 
 def draw_deck_arc(web_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -608,6 +612,9 @@ class BigDataMixin(_MixinBase):
     ) -> Self:
         """Render points as a GPU deck.gl ``GeoJsonLayer`` (recipe W3).
 
+        A large table goes to the page as numbers, with only the columns a tooltip shows; a small one as GeoJSON, with
+        all of them (see :mod:`~digitalearth.web.builders.columns`).
+
         Since #396 the layer owns a :class:`~digitalearth.base.spec.LayerSpec` and a queue slot, just as
         `point_cloud` and `gltf` do: it appears in :attr:`~digitalearth.web.core.base.WebMapBase.layer_ids`, and
         :meth:`~digitalearth.web.core.base.WebMapBase.remove_layer`,
@@ -722,6 +729,8 @@ class BigDataMixin(_MixinBase):
         _placed: Any = None,
     ) -> Self:
         """Render polygons as a GPU deck.gl ``GeoJsonLayer`` (recipe W3).
+
+        A large table goes to the page as numbers, as it does for :meth:`deck_scatter`.
 
         Since #396 the layer owns a :class:`~digitalearth.base.spec.LayerSpec` and a queue slot, so it is in
         :attr:`~digitalearth.web.core.base.WebMapBase.layer_ids` and is removable, hideable and reorderable by id

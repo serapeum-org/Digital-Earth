@@ -269,10 +269,12 @@
   // What deck.gl calls with the picked object. `templates` is one template for every layer, or one per layer id.
   function deckTooltip(templates) {
     if (!templates) return null;
-    return ({ layer, object }) => {
+    return ({ layer, object, index }) => {
       const template = typeof templates === "string" ? templates : layer && templates[layer.id];
-      if (!template || !object) return null;
-      return { html: renderTemplate(template, object), style: DECK_TOOLTIP_STYLE };
+      // Points that came as numbers are no objects: deck.gl names the row, and the table knows its attributes.
+      const row = object || (index >= 0 ? layer?.props?.data?.rowAt?.(index) : null);
+      if (!template || !row) return null;
+      return { html: renderTemplate(template, row), style: DECK_TOOLTIP_STYLE };
     };
   }
 
@@ -357,6 +359,10 @@
   function deckLayersFrom(specs) {
     const read = deckReader(deckLibrary());
     return (specs || []).map((spec) => {
+      if (spec.data?.columns) {
+        const [rest, props] = DE.tableLayer(spec);
+        return read(rest).clone(props);
+      }
       const { mesh, ...rest } = spec;
       return mesh?.attributes ? read(rest).clone({ mesh: meshFrom(mesh) }) : read(spec);
     });
@@ -606,6 +612,8 @@
   DE.calls = CALLS;
   DE.replay = replay;
   DE.renderTemplate = renderTemplate;
+  DE.deckLayersFrom = deckLayersFrom;
+  DE.deckTooltip = deckTooltip;
   DE.DELayerSwitcher = DELayerSwitcher;
   DE.DEInfoBox = DEInfoBox;
   // Exposed so a test can check popup content is HTML-escaped without having to fire a map event.

@@ -10,6 +10,7 @@ skips cleanly where no browser is installed).
 
 import functools
 import http.server
+import json
 import pathlib
 import re
 import tempfile
@@ -754,6 +755,92 @@ class TestACityModel:
             page_errors, _, seen = _render_and_probe(path.as_uri(), self.WALLS, 0)
         assert page_errors == [], page_errors
         assert all(min(colour) > 0 for colour in seen), seen
+
+
+class TestALargeTable:
+    """What goes to the page as numbers is drawn like what goes as GeoJSON (#426)."""
+
+    #: The colours at some places of the map, and the text shown while the mouse is over the first of them.
+    COLOURS = """async () => {
+        const pause = (time) => new Promise((resolve) => setTimeout(resolve, time));
+        const found = () => (window.DE.live || []).at(-1) || Object.values(window.DE.maps || {})[0];
+        for (let tries = 0; tries < 200 && !(found()?._deOverlay && found().loaded()); tries++) await pause(100);
+        const map = found(), ratio = map.getPixelRatio();
+        const read = () => PLACES.map((place) => {
+            const { x, y } = map.project(place);
+            const gl = map.painter.context.gl;
+            const seen = new Uint8Array(4);
+            gl.readPixels(x * ratio, gl.drawingBufferHeight - y * ratio, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, seen);
+            return [...seen];
+        });
+        let colours = [];
+        map.on("render", () => { colours = read(); });
+        for (let tries = 0; tries < 100 && !colours[0]?.[3]; tries++) { map.triggerRepaint(); await pause(100); }
+        const { x, y } = map.project(PLACES[0]);
+        const picked = map._deOverlay.pickObject({ x, y, radius: 1 });
+        const tooltip = picked && DE.deckTooltip("{{ properties.name }}")(picked);
+        return [colours, tooltip && tooltip.html];
+    }"""
+
+    @pytest.fixture(autouse=True)
+    def small_limit(self, monkeypatch):
+        """Send tables of two features and more as numbers."""
+        from digitalearth.web.builders import columns
+
+        monkeypatch.setattr(columns, "PACKED_FROM", 2)
+
+    def _seen(self, web_map, places, live, tmp_path):
+        """Return the colours at some places, and the tooltip of the first, from a notebook or a saved page."""
+        probe = self.COLOURS.replace("PLACES", json.dumps(places))
+        if live:
+            page_errors, _, seen = _show_in_notebook(web_map, tmp_path, probe)
+        else:
+            page = web_map.save(tmp_path / "large.html").as_uri()
+            page_errors, _, seen = _render_and_probe(page, probe, 0)
+        assert page_errors == [], page_errors
+        return seen
+
+    @pytest.mark.parametrize("live", [False, True])
+    def test_polygons_are_drawn_with_their_holes(self, live, tmp_path):
+        """The hole and the gap between two parts stay empty."""
+        gpd = pytest.importorskip("geopandas")
+        from shapely.geometry import MultiPolygon, Polygon, box
+
+        holed = Polygon(
+            box(0, 0, 4, 4).exterior.coords, [box(1, 1, 3, 3).exterior.coords]
+        )
+        pair = MultiPolygon([box(5, 0, 6, 4), box(7, 0, 8, 4)])
+        areas = gpd.GeoDataFrame(
+            {"name": ["ring", "pair"]}, geometry=[holed, pair], crs=4326
+        )
+        web_map = WebMap(center=(4, 2), zoom=5, style=EMPTY).deck_polygons(
+            areas, fill_color=(255, 0, 0, 255), name="areas"
+        )
+        web_map.tooltip(["name"])
+        places = [[0.5, 2], [5.5, 2], [7.5, 2], [2, 2], [6.5, 2]]
+        colours, tooltip = self._seen(web_map, places, live, tmp_path)
+        red = [255, 0, 0, 255]
+        assert colours == [red, red, red, [0] * 4, [0] * 4]
+        assert tooltip == "ring"
+
+    @pytest.mark.parametrize("live", [False, True])
+    def test_points_are_drawn_where_they_are(self, live, tmp_path):
+        """Close by, where 32 bits would put them a few pixels off."""
+        gpd = pytest.importorskip("geopandas")
+        from shapely.geometry import Point
+
+        places = [[5.1234567, 52.1234567], [5.1235567, 52.1234567]]
+        wells = gpd.GeoDataFrame(
+            {"name": ["west", "east"]}, geometry=[Point(p) for p in places], crs=4326
+        )
+        web_map = WebMap(center=places[0], zoom=21, style=EMPTY).deck_scatter(
+            wells, fill_color=(0, 0, 255, 255), size=3, name="wells"
+        )
+        web_map.tooltip(["name"])
+        between = [5.1235067, 52.1234567]
+        colours, tooltip = self._seen(web_map, [*places, between], live, tmp_path)
+        assert colours == [[0, 0, 255, 255], [0, 0, 255, 255], [0] * 4]
+        assert tooltip == "west"
 
 
 class TestTheDrawingTool:

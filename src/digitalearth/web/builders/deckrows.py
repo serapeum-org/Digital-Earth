@@ -114,7 +114,8 @@ def with_hover_rows(deck_layer: dict, layer: LayerSpec, placed: Any) -> dict:
     """Return a deck.gl layer whose rows carry what its tooltip reads.
 
     A row holds only what the layer draws, because every attribute on it is sent once per feature. The columns a
-    tooltip shows are added when there is one, under `properties`, where a GeoJSON row already keeps them.
+    tooltip shows are added when there is one, under `properties`, where a GeoJSON row already keeps them. A table that
+    goes as numbers keeps them by column.
 
     Args:
         deck_layer: The deck.gl JSON layer a drawer built, with its `data`.
@@ -128,8 +129,14 @@ def with_hover_rows(deck_layer: dict, layer: LayerSpec, placed: Any) -> dict:
     if details is None:
         return deck_layer
     rows = deck_layer["data"]
-    if isinstance(rows, list):
-        names = details.properties("hover")
+    names = details.properties("hover")
+    if "columns" in rows:
+        shown = {
+            name: [_row_value(value) for value in placed[name].tolist()]
+            for name in names
+        }
+        rows = {**rows, "properties": shown}
+    elif isinstance(rows, list):
         columns = [placed[name].tolist() for name in names]
         rows = [
             {
@@ -174,7 +181,7 @@ def deck_drawn(layer: LayerSpec, template: Any, rows: Any, placed: Any = None) -
     Args:
         layer: The layer's description.
         template: The deck.gl JSON the builder recorded: the class, the accessors and the constants.
-        rows: The data the accessors read — a list of rows, or a GeoJSON collection.
+        rows: The data the accessors read — a list of rows, a GeoJSON collection, or a table as numbers.
         placed: The features the rows were built from, one per row, for a tooltip to show their attributes. `None`
             for a layer whose cells are not the caller's features.
 
