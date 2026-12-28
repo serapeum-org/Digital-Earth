@@ -436,6 +436,103 @@ def test_jupyter_round_trips_the_process_global_backend():
     )
 
 
+class TestShowUsesTheChosenNotebookBackend:
+    """What `jupyter()` and PyVista's own setting name is what `show()` displays a scene with."""
+
+    @pytest.fixture
+    def shown(self, monkeypatch):
+        """Record the backend a scene is displayed with, and put the process-wide one back afterwards.
+
+        Yields:
+            The list the backends are added to.
+        """
+        used = []
+        monkeypatch.setattr(
+            "pyvista.jupyter.notebook.handle_plotter",
+            lambda plotter, backend=None, **kwargs: used.append(backend),
+        )
+        previous = pv.global_theme.jupyter_backend
+        pv.set_jupyter_backend(None)
+        yield used
+        pv.set_jupyter_backend(previous)
+
+    @staticmethod
+    def _scene(**settings):
+        """Return a scene that takes itself to be in a notebook."""
+        scene = Scene3D(off_screen=True, notebook=True, **settings)
+        scene.add_mesh(pv.Sphere())
+        return scene
+
+    @staticmethod
+    def _theme(backend):
+        """Return a theme that names a notebook backend."""
+        theme = pv.themes.DocumentTheme()
+        theme.jupyter_backend = backend
+        return theme
+
+    def test_the_one_jupyter_names(self, shown):
+        """A scene that is already drawn follows it too."""
+        with self._scene() as scene:
+            scene.jupyter("static")
+            scene.show()
+        assert shown == ["static"]
+
+    def test_the_one_set_for_the_whole_process(self, shown):
+        """PyVista's own switch works on a scene."""
+        with self._scene() as scene:
+            pv.set_jupyter_backend("static")
+            scene.show()
+        assert shown == ["static"]
+
+    def test_the_environment_does_not_hold_it_back(self, shown, monkeypatch):
+        """`PYVISTA_JUPYTER_BACKEND` is where a process starts, not the last word."""
+        monkeypatch.setenv("PYVISTA_JUPYTER_BACKEND", "html")
+        with self._scene() as scene:
+            scene.jupyter("static")
+            scene.show()
+        assert shown == ["static"]
+
+    def test_the_one_given_to_show_comes_first(self, shown):
+        """The nearest setting wins."""
+        with self._scene() as scene:
+            scene.jupyter("static")
+            scene.show(jupyter_backend="html")
+        assert shown == ["html"]
+
+    def test_a_scenes_own_theme_comes_before_the_process(self, shown):
+        """A theme that names a backend was given to this scene alone."""
+        with self._scene(theme=self._theme("html")) as scene:
+            pv.set_jupyter_backend("static")
+            scene.show()
+        assert shown == ["html"]
+
+    @pytest.mark.parametrize("drawn", [True, False])
+    def test_jupyter_replaces_the_one_of_the_scenes_theme(self, shown, drawn):
+        """It is called on the scene, and leaves the caller's theme as it was."""
+        theme = self._theme("html")
+        with Scene3D(off_screen=True, notebook=True, theme=theme) as scene:
+            if drawn:
+                scene.add_mesh(pv.Sphere())
+            scene.jupyter("static")
+            scene.show()
+        assert (shown, theme.jupyter_backend) == (["static"], "html")
+
+    def test_nothing_chosen_leaves_it_to_pyvista(self, shown):
+        """Without a choice PyVista takes the best one there is."""
+        with self._scene() as scene:
+            scene.show()
+        assert shown == [None]
+
+    def test_outside_a_notebook_it_is_not_mentioned(self, shown, recwarn):
+        """PyVista warns about a notebook backend given in a script, so none is."""
+        with Scene3D(off_screen=True, notebook=False) as scene:
+            scene.add_mesh(pv.Sphere())
+            scene.jupyter("static")
+            scene.show()
+        warned = [str(w.message) for w in recwarn if "jupyter" in str(w.message)]
+        assert (shown, warned) == ([], [])
+
+
 def test_orbit_accepts_a_numpy_viewup(monkeypatch, tmp_path):
     """A numpy array is a valid viewup, which is why the annotation is not `Sequence[float]`.
 

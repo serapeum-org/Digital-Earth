@@ -601,10 +601,10 @@ class AnimationMixin(_MixinBase):
         return path
 
     def jupyter(self, backend: str = "trame") -> None:
-        """Switch PyVista's rendering backend so the scene displays interactively in a notebook.
+        """Choose how :meth:`~digitalearth.three_d.Scene3D.show` displays the scene in a notebook.
 
-        The backend is PyVista's, set process-wide rather than per scene, so it stays in force for every
-        plotter until something changes it back.
+        The backend is PyVista's, set process-wide rather than per scene, so it stays in force for every scene and
+        plotter until something changes it back. `show(jupyter_backend=...)` chooses one for a single call.
 
         Args:
             backend: A PyVista Jupyter backend — ``"trame"`` (default, server/remote), ``"client"`` (vtk.js),
@@ -635,3 +635,11 @@ class AnimationMixin(_MixinBase):
         import pyvista as pv
 
         pv.set_jupyter_backend(backend)
+        theme = (
+            self._plotter_settings["theme"]
+            if self._plotter is None
+            else getattr(self._plotter, "theme", None)
+        )
+        if getattr(theme, "jupyter_backend", None) is not None:
+            # The scene's own theme names a backend, which `show()` would take first. The plotter holds a copy.
+            self.plotter.theme.jupyter_backend = None
