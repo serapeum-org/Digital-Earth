@@ -687,6 +687,8 @@ class BigDataMixin(_MixinBase):
             DECK_TYPE_KEY: "GeoJsonLayer",
             "pointType": "circle",
             "filled": True,
+            # deck.gl's own outline is black and a metre wide, which close by covers a point of a few pixels.
+            "stroked": False,
             "getFillColor": list(fill_color),
             "getPointRadius": float(size),
             "pointRadiusUnits": "pixels",
