@@ -57,6 +57,32 @@ class TestTheExtentAccumulates:
         m = WebMap().basemap().choropleth(boxes, column="pop").points(far)
         assert m._data_bounds == [0.0, 40.0, 7.0, 53.0], m._data_bounds
 
+    @pytest.mark.parametrize(
+        "first, second, joined",
+        [
+            ((170, 179), (175, 186), (170, 186)),
+            ((170, 179), (-185, -174), (170, 186)),
+            ((230, 290), (-130, -70), (230, 290)),
+            ((-150, -140), (130, 140), (-150, 140)),
+        ],
+    )
+    def test_extents_across_the_date_line_are_joined_side_by_side(
+        self, first, second, joined
+    ):
+        """One may count its longitudes on past 180. Extents that stay on the one world are joined as they are.
+
+        Args:
+            first: The west and the east of a layer.
+            second: Those of the next.
+            joined: Those of the map.
+        """
+        from digitalearth.web import WebMap
+
+        m = WebMap()
+        for west, east in (first, second):
+            m._note_lonlat_bounds((west, 0, east, 10))
+        assert m._data_bounds == [joined[0], 0, joined[1], 10]
+
     def test_a_basemap_alone_records_nothing(self):
         """A tile basemap covers the planet, so it says nothing about where to look."""
         from digitalearth.web import WebMap

@@ -80,9 +80,9 @@ def box_from_state(state: Mapping[str, Any] | None) -> Bounds | None:
         - A view of two degrees at each side of the date line:
             ```python
             >>> from digitalearth.web.interaction.events import box_from_state
-            >>> corners = {"_sw": {"lng": 178, "lat": -20}, "_ne": {"lng": 182, "lat": -15}}
-            >>> box_from_state({"center": {"lng": 180, "lat": -17.5}, "bounds": corners}).as_bbox()
-            [178, -20, 182, -15]
+            >>> corners = {"_sw": {"lng": 178.0, "lat": -20.0}, "_ne": {"lng": 182.0, "lat": -15.0}}
+            >>> box_from_state({"center": {"lng": 180.0, "lat": -17.5}, "bounds": corners}).as_bbox()
+            [178.0, -20.0, 182.0, -15.0]
 
             ```
     """
