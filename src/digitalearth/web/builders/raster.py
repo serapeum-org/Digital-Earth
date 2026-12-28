@@ -1701,6 +1701,10 @@ def draw_field(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     props = required_props(layer, "band", "cmap", "vmin", "vmax", "opacity")
     if props.get("tiles") is not None:
         return _tiled_layer(web_map, layer, props)
+    if props.get("store") is not None:
+        web_map._events.subscribe("view", web_map._show_detail)
+        if data is None:
+            data = web_map._raster_in_view(props["store"])[0].at(None)
     source = web_map._display_source_or_skip(data, band=props["band"], layer="field")
     if source is None:
         return None

@@ -154,6 +154,9 @@ web = [
     "ipywidgets >=8",
     "jupyterlab_widgets >=3",
     "anywidget >=0.9",
+    # LAS/LAZ/COPC/EPT reading for `point_cloud(<path>)`, imported lazily, as in the 3d extra. A file on a server also
+    # needs `pointclouds[cloud]`.
+    "pointclouds >=0.1.0",
 ]
 # Place geocoding for the static tier's `Map.locate(place=...)` (PAR-H1): resolve a place name to a bounding
 # box, then frame + tile it. `geopy` is a small pure-Python client to geocoding services (Nominatim/OpenStreetMap

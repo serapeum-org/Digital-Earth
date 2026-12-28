@@ -453,6 +453,13 @@
       map.addControl(map._deOverlay);
     },
     setDeckLayers,
+    // The part of a file that is in view, which a notebook sends in more detail each time the map comes to rest.
+    showImage(map, sourceId, url, coordinates) {
+      map.getSource(sourceId)?.updateImage({ url, coordinates });
+    },
+    showTable(map, layerId, data) {
+      setDeckLayers(map, (map._deckSpecs || []).map((spec) => (spec.id === layerId ? { ...spec, data } : spec)));
+    },
     // A flow plays by itself, wherever its map is drawn: Python sends no frames.
     playFlow(map, layerId, { duration }) {
       runClocks(map, [{ layerId, start: 0, span: duration, loop: true }]);

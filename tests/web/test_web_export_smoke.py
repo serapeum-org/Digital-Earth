@@ -912,6 +912,78 @@ class TestDensityContours:
         assert outside == [[0] * 4] * 2
 
 
+class TestAFileReadByView:
+    """A saved page shows a coarse copy, and a notebook what Python sends for the part in view."""
+
+    def _with_detail(self, web_map, bounds, zoom, tmp_path):
+        """Return the page of a map whose viewer has looked somewhere, with what Python sent then."""
+        from digitalearth.web.output.htmldoc import HtmlDocument
+
+        widget = web_map.render()
+        shown = widget.to_dict()
+        sent = []
+        widget.add_call = lambda name, *args: sent.append([name, list(args)])
+        west, south, east, north = bounds
+        widget.view_state = {
+            "center": {"lng": (west + east) / 2, "lat": (south + north) / 2},
+            "zoom": zoom,
+            "bounds": {
+                "_sw": {"lng": west, "lat": south},
+                "_ne": {"lng": east, "lat": north},
+            },
+        }
+        assert sent
+        page = HtmlDocument.single({**shown, "calls": [*shown["calls"], *sent]})
+        path = tmp_path / "detail.html"
+        path.write_text(page.render(title="detail"), encoding="utf-8")
+        return path
+
+    def test_a_raster_is_sharper_where_the_viewer_looks(self, tmp_path):
+        """One bright cell of a thousandth of the width is not in the coarse copy."""
+        import numpy as np
+
+        from tests.web.test_web_in_view import write_store
+
+        cells = np.zeros((3000, 3000))
+        cells[1500, 1500] = 1
+        store = write_store(tmp_path / "a.zarr", light=(cells, 4.0, 53.0, 0.001))
+        bright = [4 + 1500.5 * 0.001, 53 - 1500.5 * 0.001]
+        web_map = WebMap(center=bright, zoom=14, style=EMPTY)
+        web_map.zarr(store, limits=(0, 1), cmap="gray")
+        probe = TestALargeTable.COLOURS.replace("PLACES", json.dumps([bright]))
+        probe = probe.replace("found()?._deOverlay && ", "")
+        probe = probe.replace("map._deOverlay.pickObject({ x, y, radius: 1 })", "null")
+        coarse = web_map.cursor_position().save(tmp_path / "coarse.html")
+        errors, _, (before, _) = _render_and_probe(coarse.as_uri(), probe, 1000)
+        assert errors == [], errors
+        near = (bright[0] - 0.02, bright[1] - 0.01, bright[0] + 0.02, bright[1] + 0.01)
+        fine = self._with_detail(web_map, near, 14, tmp_path)
+        errors, _, (after, _) = _render_and_probe(fine.as_uri(), probe, 1000)
+        assert errors == [], errors
+        assert before[0][0] == 0
+        assert after[0][0] > 200
+
+    def test_a_cloud_is_drawn_from_its_file(self, tmp_path):
+        """The points are at their place, in the colour of their class."""
+        pytest.importorskip("pointclouds")
+        cloud = "tests/data/point_cloud_28992.copc.laz"
+        web_map = WebMap(center=(5.38765, 52.15523), zoom=18, style=EMPTY)
+        web_map.point_cloud(
+            cloud, value_column="classification", scheme="categorical", size=9
+        )
+        near = (5.3873, 52.1551, 5.3880, 52.1554)
+        fine = self._with_detail(web_map, near, 18, tmp_path)
+        counted = TestAFlow.MOMENTS.replace(
+            "for (let tries = 0; tries < 100 && !(coloured && moment() > first); tries++) await pause(100);",
+            "for (let tries = 0; tries < 50 && !coloured; tries++) { map.triggerRepaint(); await pause(100); }",
+        )
+        assert counted != TestAFlow.MOMENTS
+        for page in (web_map.save(tmp_path / "whole.html"), fine):
+            errors, _, (_, _, coloured) = _render_and_probe(page.as_uri(), counted, 0)
+            assert errors == [], errors
+            assert coloured > 1000, coloured
+
+
 class TestATallRaster:
     """A raster of many degrees lies where it is, under the layers that show the same places."""
 

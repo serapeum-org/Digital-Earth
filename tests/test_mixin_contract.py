@@ -332,6 +332,7 @@ class TestComposedClassMro:
                     "VectorMixin",
                     "BigDataMixin",
                     "FlowMixin",
+                    "InViewMixin",
                     "CellsMixin",
                     "SymbolsMixin",
                     "MeshMixin",

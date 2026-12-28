@@ -127,3 +127,22 @@ North American Regional Reanalysis: long-term monthly mean air temperature 2 m a
 - Source: **NOAA PSL, NCEP North American Regional Reanalysis**, <https://psl.noaa.gov/data/gridded/data.narr.html>
 - Licence: public domain (U.S. Government work); NOAA PSL asks to be credited
 - Citation: Mesinger, F. et al. (2006) *North American Regional Reanalysis.* Bull. Amer. Meteor. Soc. 87, 343-360.
+
+## `golden_beach_lidar.laz` — a stretch of the shore at Golden Beach, Maryland, scanned from the air
+
+About 220,000 points of 380 by 380 metres at the Patuxent River, with their class, intensity and return number, cut from
+the scan `MD_GoldenBeach_2012` of the 3D Elevation Program. The points marked as noise are left out. The coordinates are
+in EPSG:3857 and the heights in metres.
+
+- Source: **U.S. Geological Survey, 3D Elevation Program**, <https://registry.opendata.aws/usgs-lidar/>
+- Licence: US Government work, public domain; the USGS asks to be credited
+
+## `sea_surface_temperature.zarr` — the temperature of the sea in each month of 2021
+
+NOAA Extended Reconstructed Sea Surface Temperature, version 5: monthly means of 2021 on a grid of 2 degrees, in degrees
+Celsius, rounded to a hundredth. A Zarr store in version 2 of the format, with a chunk for each month.
+
+- Source: **NOAA PSL, ERSST v5**, <https://psl.noaa.gov/data/gridded/data.noaa.ersst.v5.html>
+- Licence: public domain (U.S. Government work); NOAA PSL asks to be credited
+- Citation: Huang, B. et al. (2017) *Extended Reconstructed Sea Surface Temperature, Version 5.* Journal of Climate 30,
+  8179-8205.

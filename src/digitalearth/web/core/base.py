@@ -1048,6 +1048,8 @@ class WebMapBase:
         #: Who is told when the viewer clicks or moves the map. Held here and not on a widget, because every
         #: `render` draws on a new one.
         self._events = MapEvents()
+        #: The files that are read by the part in view, open, by what they were opened with.
+        self._in_view: dict[tuple, Any] = {}
         #: The data of each selectable layer as the last widget shows it, so a selection names the rows it was made in.
         self._on_screen: dict[str, tuple[DataRef, Any]] = {}
 
@@ -4727,6 +4729,7 @@ class WebMapBase:
             __exit__: calls this on the way out of a ``with`` block.
         """
         forget_namespace(self._objects_ns)
+        self._in_view.clear()
 
     def __enter__(self) -> Self:
         """Enter the runtime context, returning the map.

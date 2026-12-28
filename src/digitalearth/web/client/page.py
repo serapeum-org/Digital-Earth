@@ -35,6 +35,8 @@ OWN_CALLS = frozenset(
         "linkCamera",
         "playFlow",
         "selectLayer",
+        "showImage",
+        "showTable",
         "swipeOver",
     }
 )

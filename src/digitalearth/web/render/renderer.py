@@ -263,7 +263,9 @@ def draws_from_description(layer: LayerSpec) -> bool:
     """
     if layer.kind in DESCRIPTION_ONLY_KINDS:
         return True
-    return layer.symbology.props.get(_TILED_PROP) is not None
+    props = layer.symbology.props
+    # A store or a file is read by its address, in the parts a viewer looks at.
+    return any(props.get(key) is not None for key in (_TILED_PROP, "store", "file"))
 
 
 #: The MapLibre layer ids a kind's drawer adds beside the layer's own, as suffixes of that id — a graticule's
