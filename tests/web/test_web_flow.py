@@ -109,10 +109,8 @@ class TestThePaths:
 
     def test_the_same_flow_gives_the_same_paths(self, eastward):
         """A figure drawn twice is the same picture."""
-        assert (
-            _rows(WebMap().streamlines(*eastward))[0]
-            == _rows(WebMap().streamlines(*eastward))[0]
-        )
+        first, again = (_rows(WebMap().streamlines(*eastward))[0] for _ in range(2))
+        assert first == again
 
     def test_a_projected_flow_is_placed(self):
         """A grid in metres ends up where it is on the globe."""
@@ -120,15 +118,18 @@ class TestThePaths:
         rows, _ = _rows(WebMap().streamlines(*flow))
         lon, lat = np.concatenate([row["path"] for row in rows]).T
         # The equator and 4.5 degrees west of the zone's middle, which is where 0 m east lies.
-        assert (-2 < lon).all() and (lon < -1).all()
+        assert -2 < lon.min()
+        assert lon.max() < -1
         assert np.abs(lat).max() < 1
 
     def test_both_components_can_come_from_one_file(self):
         """Bands 1 and 22 are the wind to the east and to the north at the same moment."""
         rows, _ = _rows(WebMap().streamlines(WIND, WIND, band=(1, 22)))
         lon, lat = np.concatenate([row["path"] for row in rows]).T
-        assert (-51 < lon).all() and (lon < 51).all()
-        assert (29 < lat).all() and (lat < 81).all()
+        assert -51 < lon.min()
+        assert lon.max() < 51
+        assert 29 < lat.min()
+        assert lat.max() < 81
 
     def test_a_duration_is_how_long_a_particle_is_followed(self, eastward):
         """An hour at 10 m/s is 36 km."""

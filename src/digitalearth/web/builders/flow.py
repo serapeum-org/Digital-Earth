@@ -15,7 +15,7 @@ from digitalearth.base.crs import declared_crs, is_geographic
 from digitalearth.base.spec import DEFAULT_BAND, LayerSpec, Symbology
 from digitalearth.web.builders.bigdata import _DEGREE, DECK_TYPE_KEY
 from digitalearth.web.builders.deckrows import deck_drawn
-from digitalearth.web.core.base import _require_layer_api
+from digitalearth.web.core.base import _require_layer_api, as_finite
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.web.core.base import WebMapBase as _MixinBase
@@ -298,7 +298,10 @@ class FlowMixin(_MixinBase):
                 raise ValueError(
                     f"streamlines({says}=) takes a share above 0 and up to 1; got {number!r}"
                 )
-        if duration is not None and not duration > 0:
+        if (
+            duration is not None
+            and as_finite(duration, "duration", "streamlines()") <= 0
+        ):
             raise ValueError(
                 f"streamlines(duration=) takes a number of seconds above 0; got {duration!r}"
             )

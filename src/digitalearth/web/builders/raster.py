@@ -1320,7 +1320,7 @@ def _rows_on_the_map(corners: Any, count: int) -> tuple[Any, Any]:
 
     (west, top), (east, _), (_, bottom), _ = corners
     north, south = min(top, _MERCATOR_LIMIT), max(bottom, -_MERCATOR_LIMIT)
-    if not north > south:
+    if north <= south:
         # Past the end of the map, or not in degrees: there is no better place for it.
         return None, corners
     upper, lower = _map_height(north), _map_height(south)
