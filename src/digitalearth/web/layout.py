@@ -11,6 +11,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from digitalearth.web.output.htmldoc import HtmlDocument
+
 __all__ = ["MapLayout", "panels", "swipe"]
 
 #: What a layout's page is called when nobody says.
@@ -134,13 +136,7 @@ class MapLayout:
         return out
 
     def _page(
-        self,
-        *,
-        title: str,
-        height: int,
-        offline: bool,
-        base_dir: str | None = None,
-        named: str = "de",
+        self, *, title: str, height: int, offline: bool, base_dir: str | None = None
     ) -> str:
         """Build the page.
 
@@ -149,34 +145,46 @@ class MapLayout:
             height: The height of each map, in pixels.
             offline: Whether to write maplibre-gl into the page.
             base_dir: The folder the page is written into, which tiles beside it are addressed from.
-            named: What the names of the page's elements start with. Several layouts in one notebook share a page, and
-                each needs names of its own.
 
         Returns:
             The HTML.
         """
         from digitalearth.web.output.export import ExportMixin
-        from digitalearth.web.output.htmldoc import HtmlDocument
 
+        page = self._document(height, base_dir=base_dir).render(title=title)
+        return ExportMixin._inline_offline_assets(page) if offline else page
+
+    def _document(
+        self, height: int, *, base_dir: str | None = None, named: str = "de"
+    ) -> HtmlDocument:
+        """Lay the maps out in a document.
+
+        Args:
+            height: The height of each map, in pixels.
+            base_dir: The folder the page is written into, which tiles beside it are addressed from.
+            named: What the names of the page's elements start with. Several layouts in one notebook share a page, and
+                each needs names of its own.
+
+        Returns:
+            The document, to be written as a page or into a cell.
+        """
         states = [
-            each._build_map_widget(base_dir=base_dir).to_dict() for each in self.maps
+            each._build_map_widget(base_dir=base_dir, live=False).to_dict()
+            for each in self.maps
         ]
         animations = played(self.maps, linked=self.link)
         if self.cols is None:
-            document = HtmlDocument.swipe(
+            return HtmlDocument.swipe(
                 *states, height=height, animations=animations, named=named
             )
-        else:
-            document = HtmlDocument.side_by_side(
-                states,
-                animations,
-                cols=self.cols,
-                height=height,
-                group=self._group if self.link else None,
-                named=named,
-            )
-        page = document.render(title=title)
-        return ExportMixin._inline_offline_assets(page) if offline else page
+        return HtmlDocument.side_by_side(
+            states,
+            animations,
+            cols=self.cols,
+            height=height,
+            group=self._group if self.link else None,
+            named=named,
+        )
 
     def _repr_mimebundle_(self, include: Any = None, exclude: Any = None) -> Any:
         """Show the maps in a notebook cell, honouring the `web.inline` option as one map does.
@@ -191,11 +199,9 @@ class MapLayout:
         from digitalearth.web.core.base import _DEFAULT_HEIGHT
 
         height = max(each.height or _DEFAULT_HEIGHT for each in self.maps)
-        # Written into the cell as it is, as one map is: in an `<iframe srcdoc>` MapLibre never finishes loading the
-        # style of a basemap.
-        page = self._page(
-            title=_TITLE, height=height, offline=False, base_dir=".", named=self._group
-        )
+        # Written into the cell itself, as one map is: in an `<iframe srcdoc>` MapLibre never finishes loading the style
+        # of a basemap.
+        page = self._document(height, base_dir=".", named=self._group).render_cell()
         if self.maps[0]._resolve_inline_mode() == "static":
             return {"text/html": page, "text/plain": repr(self)}
         bundle = self.render()._repr_mimebundle_(include=include, exclude=exclude)
@@ -229,8 +235,9 @@ def panels(*maps: Any, cols: int | None = None, link: bool = True) -> MapLayout:
     Args:
         *maps: Two or more :class:`~digitalearth.web.map.WebMap`.
         cols: How many are in a row; the rest go below. `None` puts all of them in one row.
-        link: Whether panning, zooming or tilting one map does the same to the others. They open where the first does,
-            and of several with a `tour()` a saved page plays only the first one's.
+        link: Whether panning, zooming or tilting one map does the same to the others, as far as any of them can be
+            tilted. They open where the first does, and of several with a `tour()` a saved page plays only the first
+            one's.
 
     Returns:
         The layout. A notebook shows it, and `save()` writes one page.
@@ -267,8 +274,9 @@ def panels(*maps: Any, cols: int | None = None, link: bool = True) -> MapLayout:
 def swipe(before: Any, after: Any) -> MapLayout:
     """Lay one map over another, with a divider to drag between them.
 
-    For two states of one place: before and after an event, two dates, two basemaps. The two maps move together. A saved
-    page plays their `trips()`, and the `tour()` of the first that has one.
+    For two states of one place: before and after an event, two dates, two basemaps. The two maps move together, and
+    both tilt as far as the one that tilts furthest. A saved page plays their `trips()`, and the `tour()` of the first
+    that has one.
 
     Args:
         before: The map to the left of the divider.

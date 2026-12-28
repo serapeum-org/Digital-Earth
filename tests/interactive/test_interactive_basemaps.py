@@ -398,3 +398,46 @@ class TestAProviderDescribedByItsNameDrawsBackFromTheFigure:
         url = str(element.data)
         assert FAKE_KEY in url, f"the credential never reached the template: {url}"
         assert "{Z}/{X}/{Y}" in url, f"placeholders were not upper-cased: {url}"
+
+
+class TestACartoBasemap:
+    """CARTO serves its raster basemaps with a key only, and a watermark without one (#914)."""
+
+    @pytest.fixture(autouse=True)
+    def _no_key(self, monkeypatch):
+        """Start without a key, whatever the machine has."""
+        monkeypatch.delenv("CARTO_API_KEY", raising=False)
+
+    def test_a_key_reaches_the_address(self):
+        """And stays out of the figure, as every key does."""
+        from digitalearth.interactive import InteractiveMap
+
+        m = InteractiveMap().basemap("CartoLight", api_key="abc")
+        assert m.layers[0].data.endswith("/light_all/{Z}/{X}/{Y}.png?key=abc")
+        assert "abc" not in str(m.figure_spec.to_dict())
+
+    def test_without_one_the_map_is_drawn_and_the_reason_given(self):
+        """Also for the one the constructor names."""
+        from loguru import logger
+
+        from digitalearth.interactive import InteractiveMap
+
+        said = []
+        sink = logger.add(lambda message: said.append(str(message)), level="WARNING")
+        try:
+            m = InteractiveMap(crs=3857, tiles="CartoDark")
+            m.render()
+        finally:
+            logger.remove(sink)
+        assert m.layers
+        assert [("CARTO_API_KEY" in line) for line in said] == [True]
+
+    def test_no_basemap_a_viewer_can_pick_needs_a_key(self):
+        """The menu has no place to give one."""
+        from digitalearth.base.basemaps import is_carto_basemap, is_keyed_basemap
+        from digitalearth.interactive.app.dashboard import _BASEMAP_CHOICES
+
+        assert not any(
+            is_carto_basemap(each) or is_keyed_basemap(each)
+            for each in _BASEMAP_CHOICES
+        )

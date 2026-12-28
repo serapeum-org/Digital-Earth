@@ -75,6 +75,32 @@ elevation grid from it by masking everything at or below sea level.
 - Citation: Amante, C. and Eakins, B.W. (2009) *ETOPO1 1 Arc-Minute Global Relief Model.* NOAA
   Technical Memorandum NESDIS NGDC-24.
 
+## `heidelberg_birds_h3.csv` — bird records per grid cell
+
+Counted from `heidelberg_birds_2023.geojson`: the number of records and of species in each H3 cell of resolution 8. The
+source, licence and citation are those of that file.
+
+## `heidelberg_worldcover_2021.tif` — land cover around Heidelberg
+
+A part of the ESA WorldCover 2021 v200 map, 8.62-8.74 E, 49.37-49.45 N, in its own cells of about 10 m. The values are
+the class codes of the product, and 0 is no data. Cut from the public file `N48E006` with `pyramids`.
+
+- Source: **ESA WorldCover**, <https://esa-worldcover.org/>
+- Licence: **CC-BY-4.0**. Every map drawn from it carries “© ESA WorldCover project 2021 / Contains modified Copernicus
+  Sentinel data (2021) processed by ESA WorldCover consortium”.
+- Citation: Zanaga, D. et al. (2022) *ESA WorldCover 10 m 2021 v200.* DOI 10.5281/zenodo.7254221.
+
+## `hurricane_tracks_2024.geojson` — hurricane tracks
+
+The eleven Atlantic storms of 2024 that reached hurricane strength, one line each, at six-hourly points. `timestamps`
+holds hours since 1 June 2024 (UTC) and `wind_kt` the one-minute wind in knots, one number per point.
+
+- Source: **NOAA NCEI, IBTrACS v04r01**,
+  <https://www.ncei.noaa.gov/products/international-best-track-archive>
+- Licence: US Government work, public domain.
+- Citation: Knapp, K.R. et al. (2010) *The International Best Track Archive for Climate Stewardship (IBTrACS).*
+  Bulletin of the American Meteorological Society 91: 363-376.
+
 ## Pre-existing fixtures
 
 `acc4000.tif`, `LisbonElevation.tif`, `DEM5km_Rhine_burned_acc.tif`, `points.csv`, `rhine_*.geojson`,

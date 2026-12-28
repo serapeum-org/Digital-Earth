@@ -9,6 +9,7 @@
     "features": [
         {
             "type": "Feature",
+            "id": 0,
             "properties": {
                 "gid": 149,
                 "name": "Plochingen",
@@ -31,6 +32,7 @@
         },
         {
             "type": "Feature",
+            "id": 1,
             "properties": {
                 "gid": 106,
                 "name": "Lauffen",
@@ -53,6 +55,7 @@
         },
         {
             "type": "Feature",
+            "id": 2,
             "properties": {
                 "gid": 158,
                 "name": "Rockenau",
@@ -75,6 +78,7 @@
         },
         {
             "type": "Feature",
+            "id": 3,
             "properties": {
                 "gid": 118,
                 "name": "Maxau",
@@ -97,6 +101,7 @@
         },
         {
             "type": "Feature",
+            "id": 4,
             "properties": {
                 "gid": 174,
                 "name": "Speyer",
@@ -119,6 +124,7 @@
         },
         {
             "type": "Feature",
+            "id": 5,
             "properties": {
                 "gid": 196,
                 "name": "Worms",
@@ -141,6 +147,7 @@
         },
         {
             "type": "Feature",
+            "id": 6,
             "properties": {
                 "gid": 350,
                 "name": "Kemmern",
@@ -163,6 +170,7 @@
         },
         {
             "type": "Feature",
+            "id": 7,
             "properties": {
                 "gid": 409,
                 "name": "Schweinfurt",
@@ -185,6 +193,7 @@
         },
         {
             "type": "Feature",
+            "id": 8,
             "properties": {
                 "gid": 198,
                 "name": "Wuerzburg",
@@ -207,6 +216,7 @@
         },
         {
             "type": "Feature",
+            "id": 9,
             "properties": {
                 "gid": 416,
                 "name": "Steinbach",
@@ -229,6 +239,7 @@
         },
         {
             "type": "Feature",
+            "id": 10,
             "properties": {
                 "gid": 355,
                 "name": "Kleinheubach",
@@ -251,6 +262,7 @@
         },
         {
             "type": "Feature",
+            "id": 11,
             "properties": {
                 "gid": 51,
                 "name": "Frankfurt",
@@ -273,6 +285,7 @@
         },
         {
             "type": "Feature",
+            "id": 12,
             "properties": {
                 "gid": 114,
                 "name": "Mainz",
@@ -295,6 +308,7 @@
         },
         {
             "type": "Feature",
+            "id": 13,
             "properties": {
                 "gid": 31,
                 "name": "Boos",
@@ -317,6 +331,7 @@
         },
         {
             "type": "Feature",
+            "id": 14,
             "properties": {
                 "gid": 62,
                 "name": "Grolsheim",
@@ -339,6 +354,7 @@
         },
         {
             "type": "Feature",
+            "id": 15,
             "properties": {
                 "gid": 117,
                 "name": "Martinstein",
@@ -361,6 +377,7 @@
         },
         {
             "type": "Feature",
+            "id": 16,
             "properties": {
                 "gid": 97,
                 "name": "Kaub",
@@ -383,6 +400,7 @@
         },
         {
             "type": "Feature",
+            "id": 17,
             "properties": {
                 "gid": 115,
                 "name": "Marburg",
@@ -405,6 +423,7 @@
         },
         {
             "type": "Feature",
+            "id": 18,
             "properties": {
                 "gid": 108,
                 "name": "Leun",
@@ -427,6 +446,7 @@
         },
         {
             "type": "Feature",
+            "id": 19,
             "properties": {
                 "gid": 95,
                 "name": "Kalkofen",
@@ -449,6 +469,7 @@
         },
         {
             "type": "Feature",
+            "id": 20,
             "properties": {
                 "gid": 52,
                 "name": "Fremersdorf",
@@ -471,6 +492,7 @@
         },
         {
             "type": "Feature",
+            "id": 21,
             "properties": {
                 "gid": 208,
                 "name": "Cochem",
@@ -493,6 +515,7 @@
         },
         {
             "type": "Feature",
+            "id": 22,
             "properties": {
                 "gid": 263,
                 "name": "Trier",
@@ -515,6 +538,7 @@
         },
         {
             "type": "Feature",
+            "id": 23,
             "properties": {
                 "gid": 203,
                 "name": "Andernach",
@@ -537,6 +561,7 @@
         },
         {
             "type": "Feature",
+            "id": 24,
             "properties": {
                 "gid": 26,
                 "name": "Betzdorf",
@@ -559,6 +584,7 @@
         },
         {
             "type": "Feature",
+            "id": 25,
             "properties": {
                 "gid": 240,
                 "name": "Menden",
@@ -581,6 +607,7 @@
         },
         {
             "type": "Feature",
+            "id": 26,
             "properties": {
                 "gid": 235,
                 "name": "Cologne",
@@ -603,6 +630,7 @@
         },
         {
             "type": "Feature",
+            "id": 27,
             "properties": {
                 "gid": 141,
                 "name": "Oeventrop",
@@ -625,6 +653,7 @@
         },
         {
             "type": "Feature",
+            "id": 28,
             "properties": {
                 "gid": 227,
                 "name": "Hattingen",
@@ -647,6 +676,7 @@
         },
         {
             "type": "Feature",
+            "id": 29,
             "properties": {
                 "gid": 23,
                 "name": "Bentfeld",
@@ -669,6 +699,7 @@
         },
         {
             "type": "Feature",
+            "id": 30,
             "properties": {
                 "gid": 99,
                 "name": "Kesseler",
@@ -691,6 +722,7 @@
         },
         {
             "type": "Feature",
+            "id": 31,
             "properties": {
                 "gid": 238,
                 "name": "Leven",
@@ -713,6 +745,7 @@
         },
         {
             "type": "Feature",
+            "id": 32,
             "properties": {
                 "gid": 259,
                 "name": "Schermbeck",
@@ -735,6 +768,7 @@
         },
         {
             "type": "Feature",
+            "id": 33,
             "properties": {
                 "gid": 255,
                 "name": "Rees",

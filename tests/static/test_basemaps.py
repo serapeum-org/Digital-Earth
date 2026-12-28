@@ -318,6 +318,27 @@ class TestStaticTierDispatch:
 
         monkeypatch.setattr(cleo_tiles, "fetch_single_tile", spy)
         monkeypatch.setenv("PLANET_API_KEY", FAKE_KEY)
+        monkeypatch.delenv("CARTO_API_KEY", raising=False)
+
+    @pytest.mark.parametrize(
+        ("name", "given", "held", "ending"),
+        [
+            ("CartoLight", "abc", None, ".png?key=abc"),
+            ("CartoDB.DarkMatter", None, "held", ".png?key=held"),
+            ("CartoLight", None, None, ".png"),
+        ],
+        ids=["given", "held", "none"],
+    )
+    def test_a_carto_basemap_is_fetched_with_its_key(
+        self, monkeypatch, name, given, held, ending
+    ):
+        """Given with the call, or held by the environment. Without one it is fetched all the same (#914)."""
+        if held:
+            monkeypatch.setenv("CARTO_API_KEY", held)
+        figure_map = self._tropical_map()
+        with pytest.raises(ConnectionError):
+            figure_map.basemap(name, api_key=given)
+        assert self.requested[0].endswith(ending)
 
     @staticmethod
     def _tropical_map():

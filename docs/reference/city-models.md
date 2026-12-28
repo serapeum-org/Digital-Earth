@@ -152,16 +152,22 @@ from digitalearth.web import WebMap
 #   model.to_3dtiles("city_tiles/")             # an OGC 3D Tiles tileset (tileset.json + tiles)
 #   model.to_gltf("city.glb", materials=True)   # or a single textured glTF / GLB
 
-WebMap().tiles_3d("city_tiles/tileset.json").show()        # deck.gl Tile3DLayer (OGC 3D Tiles / Cesium)
-WebMap().gltf("city.glb", lng=4.9, lat=52.4).show()        # deck.gl ScenegraphLayer
+WebMap().tiles_3d("https://example.com/city_tiles/tileset.json").show()   # deck.gl Tile3DLayer (OGC 3D Tiles)
+WebMap().gltf("city.glb", lng=4.9, lat=52.4).show()                       # deck.gl ScenegraphLayer
 ```
 
 Prefer **3D Tiles** for large models and for the `crs=None` convex-hull case that `buildings()` renders only
 crudely: the tileset streams level-of-detail tiles, so a whole city renders at scale without loading every
 surface at once; a single `gltf()` suits one textured building. This mirrors the mainstream pipeline (CesiumJS /
-deck.gl rendering 3D Tiles produced by tools such as `py3dtilers`). `tiles_3d()` / `gltf()` stream an asset over
-the network, so they are not exercised by the hermetic headless test (point them at a local path served by your
-own dev server to try them offline).
+deck.gl rendering 3D Tiles produced by tools such as `py3dtilers`).
+
+`gltf()` puts a model that is in a file into the page, with the files it refers to, so the page can be sent on by
+itself. A tileset is many files, which the browser fetches as it needs them: serve its folder and give `tiles_3d()` the
+address.
+
+!!! note "A model without a material"
+    deck.gl does not draw a surface that has no material. `gltf()` gives such surfaces a plain white one when the model
+    is in a file; a model it reads from a web address needs materials of its own.
 
 See the runnable example: **Web → Textured city models** (`docs/examples/web/city_models_textured.ipynb`), which
 renders a bundled glTF export offline with `gltf()`.
