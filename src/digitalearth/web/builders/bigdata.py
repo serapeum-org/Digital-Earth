@@ -1080,7 +1080,7 @@ class BigDataMixin(_MixinBase):
                 emptiest and the fullest square. Those of a count are whole numbers, so few points may give fewer.
             filled: Whether to fill the bands between the levels, and above the last, instead of drawing lines.
             aggregate: How to combine a square's weights — `"count"` / `"sum"` / `"mean"` / `"max"` / `"min"`.
-            weight: The column whose values are combined; `None` counts the points.
+            weight: The column whose values are combined, which needs an `aggregate` other than `"count"`.
             cmap: The matplotlib colormap the levels take their colours from.
             width: The width of the lines, in pixels.
             opacity: Opacity in `[0, 1]`.
@@ -1091,8 +1091,8 @@ class BigDataMixin(_MixinBase):
             This map (chainable).
 
         Raises:
-            ValueError: when `aggregate` is not one of the five, or combines a `weight` that is not given; and when
-                `levels` do not go up, or are fewer than one.
+            ValueError: when `aggregate` is not one of the five, combines a `weight` that is not given, or is
+                `"count"` for one that is; and when `levels` do not go up, or are fewer than one.
             KeyError: when `weight` names no column.
 
         Examples:
@@ -1138,6 +1138,11 @@ class BigDataMixin(_MixinBase):
         if aggregate.lower() != "count" and weight is None:
             raise ValueError(
                 f"{call} needs weight=, the column to combine, for aggregate={aggregate!r}"
+            )
+        if aggregate.lower() == "count" and weight is not None:
+            raise ValueError(
+                f"{call} counts the points unless it is told how to combine {weight!r}; "
+                'pass aggregate="sum", "mean", "max" or "min" with weight='
             )
         gdf = self._display_gdf(features, method="density_contours")
         self._require_points(gdf, "density_contours")

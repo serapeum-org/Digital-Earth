@@ -151,6 +151,7 @@ class TestTheLayer:
         [
             ({"aggregate": "median"}, "median"),
             ({"aggregate": "mean"}, "weight="),
+            ({"weight": "rain"}, 'aggregate="sum"'),
             ({"levels": [5, 2]}, "go up"),
             ({"levels": []}, "go up"),
             ({"levels": 0}, "at least one"),
