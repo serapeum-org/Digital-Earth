@@ -183,9 +183,12 @@ class TestForAnotherPage:
         assert [each.wkt for each in found] == [each.wkt for each in table.geometry]
 
     def test_the_points_of_a_cloud_are_rows_again(self, small_limit, wells):
-        """Each with its place and its colour."""
+        """Each with its place, its colour and what its tooltip shows."""
         web_map = WebMap().point_cloud(wells, value_column="well", scheme="categorical")
+        web_map.tooltip(["well"])
         (layer,) = web_map.to_deck_spec()["layers"]
+        shown = [each["properties"]["well"] for each in layer["data"]]
+        assert shown == ["a", "b", None, "d"]
         assert layer["getColor"] == "@@=color"
         assert layer["data"][1]["position"] == [6.123456789, 51.987654321, 0]
         assert len(layer["data"][1]["color"]) == 4

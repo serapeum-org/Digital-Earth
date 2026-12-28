@@ -229,24 +229,27 @@ def plain_layer(layer: Mapping[str, Any]) -> dict[str, Any]:
     if not (isinstance(data, Mapping) and "columns" in data):
         return dict(layer)
     columns = {name: _numbers(column) for name, column in data["columns"].items()}
+    shown = data.get("properties") or {}
+
+    def attributes(row: int) -> dict[str, Any]:
+        """Return what a tooltip shows of one row of the table."""
+        return {name: values[row] for name, values in shown.items()}
+
     if layer["@@type"] != "GeoJsonLayer":
         rows = [{"position": place} for place in columns["position"].tolist()]
-        if "color" not in columns:
-            return {**layer, "data": rows}
-        painted = [
-            {**row, "color": colour}
-            for row, colour in zip(rows, columns["color"].tolist())
-        ]
-        return {**layer, "data": painted, "getColor": "@@=color"}
+        plain = {**layer, "data": rows}
+        if shown:
+            for at, row in enumerate(rows):
+                row["properties"] = attributes(at)
+        if "color" in columns:
+            plain["getColor"] = "@@=color"
+            for row, colour in zip(rows, columns["color"].tolist()):
+                row["color"] = colour
+        return plain
     shapes = _geometries(columns)
-    at = columns.get("feature", np.arange(len(shapes)))
-    shown = data.get("properties") or {}
+    places = columns.get("feature", np.arange(len(shapes)))
     features = [
-        {
-            "type": "Feature",
-            "geometry": geometry,
-            "properties": {name: values[row] for name, values in shown.items()},
-        }
-        for geometry, row in zip(shapes, at.tolist())
+        {"type": "Feature", "geometry": geometry, "properties": attributes(row)}
+        for geometry, row in zip(shapes, places.tolist())
     ]
     return {**layer, "data": {"type": "FeatureCollection", "features": features}}
