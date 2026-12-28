@@ -18,7 +18,7 @@ from digitalearth.web import (
     save_swipe,
     swipe_html,
 )
-from digitalearth.web.output.htmldoc import HtmlDocument, MapPanel
+from digitalearth.web.output.htmldoc import HtmlDocument, MapPanel, libraries
 
 
 @pytest.fixture
@@ -460,3 +460,68 @@ class TestOfflineInlining:
         assert out.read_text(encoding="utf-8").startswith("<!-- INLINED -->"), (
             f"{saver}(offline=True) did not inline the assets"
         )
+
+
+class TestRenderCell:
+    """The same document, as a piece of a page that other maps share."""
+
+    @staticmethod
+    def _asked(document):
+        """Return the libraries a cell asks for, in their order."""
+        import json
+        import re
+
+        return json.loads(
+            re.search(r"loadLibraries\((\[.*?\])\)\.then", document.render_cell())[1]
+        )
+
+    @pytest.mark.parametrize(
+        ("calls", "names"),
+        [
+            ([], []),
+            ([["addDeckOverlay", [[]]]], ["h3", "deck", "deckJson"]),
+            ([["addMapboxDraw", [{}]]], ["draw"]),
+            (
+                [
+                    ["addSource", ["a", {"url": "pmtiles://a"}]],
+                    ["setDeckLayers", [[]]],
+                    ["addSource", ["b", {"url": "cog://b"}]],
+                ],
+                ["h3", "deck", "deckJson", "pmtiles", "cog"],
+            ),
+        ],
+        ids=["none", "deck", "draw", "several"],
+    )
+    def test_it_asks_for_what_its_maps_need(self, calls, names):
+        """After maplibre-gl, and with the H3 library before deck.gl, which looks for it while it loads."""
+        document = HtmlDocument.single({"mapOptions": {}, "calls": calls})
+        assert self._asked(document) == ["maplibre", *names]
+
+    def test_a_measure_page_asks_for_the_drawing_tool(self):
+        """It adds the tool itself, so no call of the map tells."""
+        assert "draw" in self._asked(HtmlDocument.measure({"calls": []}))
+
+    def test_it_is_no_page_of_its_own(self):
+        """Its own scripts come along, and every library by name only."""
+        cell = HtmlDocument.swipe({"calls": []}, {"calls": []}, named="x").render_cell()
+        for other in ("<!DOCTYPE", "<html", "<title", "<script src=", "<link"):
+            assert other not in cell
+        assert 'id="x-map-before"' in cell
+        assert "DE.swipe =" in cell, (
+            "maps on top of each other need the feature's script"
+        )
+
+    def test_every_library_has_an_address(self):
+        """The names a cell and the live widget ask for are the ones the table has."""
+        held = libraries()
+        assert set(held) == {
+            "maplibre",
+            "h3",
+            "deck",
+            "deckJson",
+            "draw",
+            "pmtiles",
+            "cog",
+        }
+        for each in held.values():
+            assert all(address.startswith("https://") for address in each.values())

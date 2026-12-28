@@ -254,8 +254,8 @@ class TestLabels:
                         ["get", "km"],
                         {
                             "locale": "en-US",
-                            "min-fraction-digits": 1,
-                            "max-fraction-digits": 1,
+                            "min-fraction-digits": ["literal", 1],
+                            "max-fraction-digits": ["literal", 1],
                         },
                     ],
                     " km",

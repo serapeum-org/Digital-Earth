@@ -22,6 +22,7 @@ goes and the promise that the page decodes with the scheme it was written with.
 import math
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from os import PathLike, fspath
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.ask import UNSET, Ask, Maybe
@@ -96,6 +97,10 @@ def _normalise_tour_keyframe(index: int, keyframe: Any) -> dict[str, Any]:
     for key in ("zoom", "pitch", "bearing"):
         if keyframe.get(key) is not None:
             frame[key] = float(keyframe[key])
+    if "pitch" in frame:
+        from digitalearth.web.core.base import checked_pitch
+
+        checked_pitch(frame["pitch"], f"tour() keyframe {index}")
     if not frame:
         raise ValueError(
             f"tour() keyframe {index} sets no camera field — give at least one of "
@@ -116,6 +121,9 @@ BUILDINGS_MISSING_COLOR = (190, 190, 190, 255)
 #: building mesh in deck.gl's ``METER_OFFSETS`` frame anchored at the model's centroid — a local
 #: equirectangular placement, not a reprojection. The reprojection of the vertices to lon/lat is pyramids'.
 _METERS_PER_DEGREE = 111_320.0
+
+#: deck.gl's `COORDINATE_SYSTEM.METER_OFFSETS`, by its value: not every reader of a written layer knows it by name.
+_METER_OFFSETS = 2
 
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
@@ -250,9 +258,9 @@ def draw_point_cloud(web_map: Any, data: Any, layer: LayerSpec) -> Any:
 def draw_model(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     """Build the deck.gl ``ScenegraphLayer`` for a described glTF/GLB model.
 
-    A model draws from no source in the figure: the asset is fetched by the page from the URL its
-    description carries, and the one position it stands at is what the caller passed — which is why `_data`
-    is unused and why a model layer survives being written down and read back.
+    A model draws from no source in the figure: the page reads it from the address its description carries, or
+    holds it when that is a file, and the one position it stands at is what the caller passed — which is why
+    `_data` is unused and why a model layer survives being written down and read back.
 
     Args:
         _web_map: Unused — every drawer takes the map, and this one draws without it.
@@ -265,8 +273,10 @@ def draw_model(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
 
     Raises:
         ValueError: when the description records none of the values the model is placed from — its URL, its
-            position or its size scale — naming the layer, its kind and what is missing.
+            position or its size scale — naming the layer, its kind and what is missing. Also as
+            :func:`~digitalearth.web.builders.modelfile.model_address` does.
     """
+    from digitalearth.web.builders.modelfile import model_address
     from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
 
     _require_layer_api()
@@ -278,7 +288,7 @@ def draw_model(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
             DECK_TYPE_KEY: "ScenegraphLayer",
             "id": layer.id,
             "data": [{"position": [float(props["lng"]), float(props["lat"])]}],
-            "scenegraph": props["url"],
+            "scenegraph": model_address(props["url"]),
             "getPosition": "@@=position",
             "sizeScale": float(props["size"]),
             "_lighting": "pbr",
@@ -421,7 +431,7 @@ def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
         # One instance at the origin; the whole model lives in the mesh, in metres east/north/up of it.
         "data": [{"position": [0.0, 0.0, 0.0]}],
         "getPosition": "@@=position",
-        "coordinateSystem": "@@#COORDINATE_SYSTEM.METER_OFFSETS",
+        "coordinateSystem": _METER_OFFSETS,
         "coordinateOrigin": list(props["origin"]),
         "mesh": {
             "attributes": {
@@ -968,12 +978,15 @@ class ThreeDMixin(_MixinBase):
         already tilted rather than snapping after load. Pass either alone to change just that one.
 
         Args:
-            pitch: Camera tilt in degrees, `0` (straight down) to `60` (MapLibre's default maximum); `None`
-                leaves the current tilt.
+            pitch: Camera tilt in degrees, from `0` (straight down) to `85`; `None` leaves the current tilt. The
+                horizon, and the sky above it, come into view beyond `60`.
             bearing: Camera rotation in degrees clockwise from north; `None` leaves the current rotation.
 
         Returns:
             This map (chainable).
+
+        Raises:
+            ValueError: when `pitch` is not from 0 to 85.
 
         Examples:
             - A tilt is recorded on the view and chains:
@@ -985,7 +998,9 @@ class ThreeDMixin(_MixinBase):
                 ```
         """
         if pitch is not None:
-            self.pitch = float(pitch)
+            from digitalearth.web.core.base import checked_pitch
+
+            self.pitch = checked_pitch(pitch, "WebMap.view()")
         if bearing is not None:
             self.bearing = float(bearing)
 
@@ -1046,7 +1061,7 @@ class ThreeDMixin(_MixinBase):
 
         Raises:
             ValueError: when `keyframes` is empty, a keyframe is not a mapping, a `center` is not a `[lon, lat]`
-                pair, or a keyframe sets no camera field.
+                pair, a `pitch` is not from 0 to 85, or a keyframe sets no camera field.
 
         Examples:
             - A tour records its keyframes and chains:
@@ -1182,6 +1197,9 @@ class ThreeDMixin(_MixinBase):
         it applies in the live widget and in a saved page alike. The scene has one sky, so a later call
         replaces it.
 
+        The sky, the horizon and the fog in front of it come into view when the map is tilted beyond 60 degrees, as
+        with `view(pitch=75)`. A map with a sky lets its viewer tilt it to 85.
+
         Args:
             sky_color: The upper-sky colour.
             sky_horizon_blend: How far the sky colour blends toward the horizon, in ``[0, 1]``.
@@ -1197,12 +1215,20 @@ class ThreeDMixin(_MixinBase):
             This map (chainable).
 
         Examples:
-            - The call returns the map, so it chains onto a globe scene:
+            - The glow of the air around a globe:
                 ```python
                 >>> from digitalearth.web import WebMap
-                >>> m = WebMap().projection("globe")
-                >>> m.sky(sky_color="#88c6fc") is m
+                >>> m = WebMap().projection("globe").sky(atmosphere_blend=0.8)
+                >>> m.viewport.globe
                 True
+
+                ```
+            - A valley with its horizon in view:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap(center=(6.87, 45.94), zoom=12, pitch=80)
+                >>> m.sky(sky_color="#3b82d6", horizon_color="#f8e8d0").pitch
+                80.0
 
                 ```
         """
@@ -1219,6 +1245,7 @@ class ThreeDMixin(_MixinBase):
         # sky defaults, so unset fields stay at their defaults rather than being re-sent. (A maplibre `Sky`
         # object would serialise all seven with its own defaults, which is not "only what was passed".)
         sky = {key: value for key, value in provided.items() if value is not None}
+        self._has_sky = True
 
         def apply(widget: Any) -> None:
             widget.set_sky(sky)
@@ -1378,21 +1405,19 @@ class ThreeDMixin(_MixinBase):
 
     def gltf(
         self,
-        url: str,
+        url: str | PathLike[str],
         lng: float,
         lat: float,
         *,
         size: float = 1.0,
         name: str | None = None,
     ) -> Self:
-        """Place a glTF/GLB 3-D model at ``(lng, lat)`` as a deck.gl ``ScenegraphLayer`` (recipe W5).
-
-        **Not browser-verified:** the layer spec is built and serialised, but its in-browser render is not
-        covered by the headless smoke test because it fetches a **remote** ``.gltf`` / ``.glb`` asset (the
-        hermetic CI job does not fetch network assets).
+        """Place a glTF/GLB 3-D model at `(lng, lat)` as a deck.gl `ScenegraphLayer`.
 
         Args:
-            url: URL of the ``.gltf`` / ``.glb`` model.
+            url: Address or path of the `.gltf` / `.glb` model. A file goes into the page with the files it refers to,
+                since a browser cannot open them, and its surfaces without a material are drawn plain white. A page
+                reads a web address by itself, and deck.gl does not draw what has no material there.
             lng: Longitude to place the model at.
             lat: Latitude to place the model at.
             size: Model size scale factor.
@@ -1404,8 +1429,10 @@ class ThreeDMixin(_MixinBase):
             This map (chainable).
 
         Raises:
-            ValueError: when ``lng``, ``lat`` or ``size`` is not a finite number — refused at this call,
-                because a figure holding NaN or infinity could not be written down.
+            ValueError: when `lng`, `lat` or `size` is not a finite number — refused at this call, because a figure
+                holding NaN or infinity could not be written down. Also when a file is not a glTF model, or refers to
+                one outside its folder.
+            FileNotFoundError: when a file the model refers to is missing.
         """
         _require_layer_api()
         caller = "WebMap.gltf()"
@@ -1418,7 +1445,7 @@ class ThreeDMixin(_MixinBase):
             kind="model",
             symbology=Symbology(
                 props={
-                    "url": url,
+                    "url": fspath(url),
                     "lng": as_finite(lng, "lng", caller),
                     "lat": as_finite(lat, "lat", caller),
                     "size": as_finite(size, "size", caller),

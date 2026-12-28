@@ -15,6 +15,10 @@ bootstrap and its panels are described in one place.
 
 The maplibre-gl version is pinned to the one py-maplibregl's own template references, so a page
 exported this way loads the same library the widget path does.
+
+A document is written in one of two ways. :meth:`HtmlDocument.render` gives a page of its own, and
+:meth:`HtmlDocument.render_cell` a piece of a page that several share, such as an exported notebook,
+where each library may be loaded once only.
 """
 
 from __future__ import annotations
@@ -49,8 +53,8 @@ _DECK_JS = f"https://unpkg.com/deck.gl@{DECK_VERSION}/dist.min.js"
 _DECK_JSON_JS = f"https://unpkg.com/@deck.gl/json@{DECK_VERSION}/dist.min.js"
 
 #: The ``pmtiles`` client library — loaded only when a panel reads a ``pmtiles://`` source, to register the
-#: protocol MapLibre needs for a PMTiles archive. (The live widget / single-map ``to_html`` ship their own
-#: bundle that registers it already; only this lean multi-panel runtime must add it.)
+#: protocol MapLibre needs for a PMTiles archive. (Only the page py-maplibregl writes for a single map registers it by
+#: itself.)
 PMTILES_VERSION = "4.3.0"
 #: deck.gl asks this library for the shape of an H3 cell, and does not bundle it.
 H3_VERSION = "4.1.0"
@@ -83,6 +87,32 @@ RUNTIME_SCRIPTS = (
 )
 
 _SRCJS = Path(__file__).parent / "srcjs"
+
+
+def libraries() -> dict[str, dict[str, str]]:
+    """Return where each library is loaded from, for the scripts that load them when a map needs them.
+
+    Returns:
+        By name, the address of its `script`, and of its `style` when it has one.
+
+    Examples:
+        - Which of them come with a style:
+            ```python
+            >>> from digitalearth.web.output.htmldoc import libraries
+            >>> [name for name, held in libraries().items() if "style" in held]
+            ['maplibre', 'draw']
+
+            ```
+    """
+    return {
+        "maplibre": {"script": _MAPLIBRE_JS, "style": _MAPLIBRE_CSS},
+        "h3": {"script": _H3_JS},
+        "deck": {"script": _DECK_JS},
+        "deckJson": {"script": _DECK_JSON_JS},
+        "draw": {"script": _DRAW_JS, "style": _DRAW_CSS},
+        "pmtiles": {"script": _PMTILES_JS},
+        "cog": {"script": _COG_JS},
+    }
 
 
 # Assets are cached for the life of the process. They are immutable in a built wheel; a developer
@@ -446,11 +476,10 @@ class HtmlDocument:
     def _reads(self, scheme: str) -> bool:
         """Return ``True`` if any panel reads a source whose address starts with ``scheme``.
 
-        Unlike the live widget and single-map ``to_html`` — which embed a runtime that registers the
-        ``pmtiles`` protocol already — this multi-panel page ships the lean ``de_maplibre.js`` runtime, so it
-        must load the ``pmtiles`` library and register the protocol itself. The same holds for the reader of
-        ``cog://`` files, which neither of those has. Each is loaded only when a panel actually names such a
-        source, read off the serialized panel data.
+        The page py-maplibregl writes for a single map registers the ``pmtiles`` protocol itself. A document of ours
+        ships the lean ``de_maplibre.js`` runtime, so it has to load the ``pmtiles`` library and register the protocol,
+        and the same for the reader of ``cog://`` files, which that page has not got. Each is loaded only when a panel
+        actually names such a source, read off the serialized panel data.
 
         Args:
             scheme: The scheme to look for, such as ``"pmtiles://"``.
@@ -459,6 +488,75 @@ class HtmlDocument:
             Whether any panel's serialized data names a source under it.
         """
         return any(scheme in json.dumps(panel.data) for panel in self.panels)
+
+    def _needed(self) -> list[str]:
+        """Return the libraries the maps need beside maplibre-gl, by their names in :func:`libraries`.
+
+        Returns:
+            The names, in the order they have to be loaded.
+        """
+        deck = self._panels_record("addDeckOverlay", "setDeckLayers")
+        asked = {
+            "h3": deck
+            and '"H3HexagonLayer"' in json.dumps([each.data for each in self.panels]),
+            "deck": deck,
+            "draw": self.needs_draw or self._panels_record("addMapboxDraw"),
+            "pmtiles": self._reads(_PMTILES_SCHEME),
+            "cog": self._reads(_COG_SCHEME),
+        }
+        return [name for name, wanted in asked.items() if wanted]
+
+    def _scripts(self) -> list[str]:
+        """Return the scripts that draw maps, which every page and every cell runs before its own.
+
+        Returns:
+            Their text, in the order they run.
+        """
+        names = [*RUNTIME_SCRIPTS, *(("de_features.js",) if self.feature_js else ())]
+        return [_asset(name) for name in names]
+
+    def render_cell(self) -> str:
+        """Return the maps as a piece of a page that others share, such as a cell of an exported notebook.
+
+        A page of its own loads each library with a tag. Several of those on one page load it several times, and the
+        second copy of deck.gl breaks the layers the first one drew. Here the maps ask for their libraries by name, and
+        each is loaded once, also where the page has an AMD loader that would keep it to itself.
+
+        Returns:
+            The markup and one script. The ids of its elements have to be its own.
+
+        Examples:
+            - No library is loaded with a tag:
+                ```python
+                >>> from digitalearth.web.output.htmldoc import HtmlDocument
+                >>> cell = HtmlDocument.single({"calls": []}, container_id="map-1").render_cell()
+                >>> "<script src=" in cell, 'id="map-1"' in cell
+                (False, True)
+
+                ```
+        """
+        needed = ["maplibre", *self._needed()]
+        if "deck" in needed:
+            # deck.gl looks for the H3 library while it loads, which is once for all maps, so it is there also when it
+            # is a later one that has the cells. A caller's own layers may use the whole of its JSON language.
+            needed = ["maplibre", "h3", "deck", "deckJson"] + [
+                name for name in needed if name not in ("maplibre", "h3", "deck")
+            ]
+        script = "\n".join(
+            [
+                *self._scripts(),
+                f"const LIBRARIES = {json.dumps(libraries())};",
+                _asset("de_libraries.js"),
+                f"loadLibraries({json.dumps(needed)}).then(() => {{",
+                self.bootstrap_js,
+                "}).catch((error) => globalThis.DE.showProblem(",
+                f"  document.getElementById({json.dumps(self.panels[0].container_id)}), error));",
+            ]
+        )
+        return (
+            f"<style>\n{_asset('de_maplibre.css')}\n</style>\n{self.body_html}\n"
+            f"<script>\n(function () {{\n{script}\n}})();\n</script>\n"
+        )
 
     def render(self, *, title: str = "Digital-Earth map") -> str:
         """Return the standalone HTML string.
@@ -475,34 +573,25 @@ class HtmlDocument:
             A complete HTML document: the needed CDN libraries + our CSS/runtime/feature scripts, the
             feature markup, and the bootstrap that builds the maps and starts the feature.
         """
-        scripts = [_asset(name) for name in RUNTIME_SCRIPTS]
-        if self.feature_js:
-            scripts.append(_asset("de_features.js"))
-        scripts.append(self.bootstrap_js)
+        scripts = [*self._scripts(), self.bootstrap_js]
         script_tags = "\n".join(f"<script>\n{js}\n</script>" for js in scripts)
-        needs_deck = self._panels_record("addDeckOverlay", "setDeckLayers")
-        needs_draw = self.needs_draw or self._panels_record("addMapboxDraw")
+        needed = self._needed()
+        tags = {
+            name: f'<script src="{held["script"]}"></script>\n'
+            for name, held in libraries().items()
+            if name in needed
+        }
         draw_css = (
-            f'<link rel="stylesheet" href="{_DRAW_CSS}"/>\n' if needs_draw else ""
+            f'<link rel="stylesheet" href="{_DRAW_CSS}"/>\n' if "draw" in needed else ""
         )
-        draw_js = f'<script src="{_DRAW_JS}"></script>\n' if needs_draw else ""
-        deck_js = f'<script src="{_DECK_JS}"></script>\n' if needs_deck else ""
-        if needs_deck and '"H3HexagonLayer"' in json.dumps(
-            [panel.data for panel in self.panels]
-        ):
-            deck_js = f'<script src="{_H3_JS}"></script>\n{deck_js}'
-        pmtiles_js = (
-            f'<script src="{_PMTILES_JS}"></script>\n'
-            '<script>maplibregl.addProtocol("pmtiles", new pmtiles.Protocol().tile);</script>\n'
-            if self._reads(_PMTILES_SCHEME)
-            else ""
-        )
-        cog_js = (
-            f'<script src="{_COG_JS}"></script>\n'
-            '<script>maplibregl.addProtocol("cog", (...asked) => DE.cogProtocol(...asked));</script>\n'
-            if self._reads(_COG_SCHEME)
-            else ""
-        )
+        if "pmtiles" in needed:
+            tags["pmtiles"] += (
+                '<script>maplibregl.addProtocol("pmtiles", new pmtiles.Protocol().tile);</script>\n'
+            )
+        if "cog" in needed:
+            tags["cog"] += (
+                '<script>maplibregl.addProtocol("cog", (...asked) => DE.cogProtocol(...asked));</script>\n'
+            )
         return (
             "<!DOCTYPE html>\n"
             '<html lang="en">\n<head>\n<meta charset="UTF-8">\n'
@@ -514,10 +603,7 @@ class HtmlDocument:
             "</head>\n<body>\n"
             f"{self.body_html}\n"
             f'<script src="{_MAPLIBRE_JS}"></script>\n'
-            f"{pmtiles_js}"
-            f"{cog_js}"
-            f"{deck_js}"
-            f"{draw_js}"
+            f"{''.join(tags.values())}"
             f"{script_tags}\n"
             "</body>\n</html>\n"
         )

@@ -27,6 +27,10 @@ The *unkeyed* half of a basemap is a single constant: :data:`DEFAULT_BASEMAP_PRO
 backend uses when the caller named none. It lives here rather than in each tier so that a map drawn with no
 explicit basemap looks the same whichever backend rendered it.
 
+**CARTO's rasters** (``"CartoLight"``, ``"CartoDark"``, ``"CartoVoyager"``) are names of their own rather than
+presets. With a key they are a :class:`KeyedTileSource` (:func:`carto_source`); without one a tier draws them as it did
+before CARTO asked for one, and :func:`warn_of_a_missing_carto_key` says why the map shows a watermark.
+
 **Planet NICFI** is the first preset (:func:`planet_nicfi`): ~4.77 m monthly mosaics of the tropics, free for
 non-commercial use under NICFI terms. Two things about it are worth knowing before you rely on it:
 
@@ -57,6 +61,8 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
+
+from loguru import logger
 
 #: ``(west, south, east, north)`` in lon/lat — the shape every bounding box here uses.
 Extent = tuple[float, float, float, float]
@@ -622,6 +628,115 @@ PRESET_KEYWORDS: frozenset[str] = frozenset(
     for factory in KEYED_BASEMAPS.values()
     for keyword in inspect.signature(factory).parameters
 )
+
+
+#: The raster basemaps of CARTO, by their name on every tier and in the catalog of `xyzservices`, both in lower case,
+#: with the style CARTO serves each as. It serves them with a key only since 25 September 2026. The key is free.
+CARTO_STYLES: dict[str, str] = {
+    "cartolight": "light_all",
+    "cartodark": "dark_all",
+    "cartovoyager": "rastertiles/voyager",
+    "cartodb.positron": "light_all",
+    "cartodb.positronnolabels": "light_nolabels",
+    "cartodb.positrononlylabels": "light_only_labels",
+    "cartodb.darkmatter": "dark_all",
+    "cartodb.darkmatternolabels": "dark_nolabels",
+    "cartodb.darkmatteronlylabels": "dark_only_labels",
+    "cartodb.voyager": "rastertiles/voyager",
+    "cartodb.voyagernolabels": "rastertiles/voyager_nolabels",
+    "cartodb.voyageronlylabels": "rastertiles/voyager_only_labels",
+    "cartodb.voyagerlabelsunder": "rastertiles/voyager_labels_under",
+}
+
+#: The environment variable CARTO's key is read from.
+CARTO_KEY_VARIABLE = "CARTO_API_KEY"
+
+
+def is_carto_basemap(name: object) -> bool:
+    """Whether a name is one of CARTO's raster basemaps, which are drawn as a watermark without a key.
+
+    Args:
+        name: The value a caller passed as a basemap; anything not a string is not such a name.
+
+    Returns:
+        `True` for one of them, in upper or lower case.
+
+    Examples:
+        - By the name every tier has for it, and by its name in a catalog:
+            ```python
+            >>> from digitalearth.base.basemaps import is_carto_basemap
+            >>> [is_carto_basemap(name) for name in ("CartoLight", "CartoDB.Positron", "OSM", None)]
+            [True, True, False, False]
+
+            ```
+    """
+    return isinstance(name, str) and name.lower() in CARTO_STYLES
+
+
+def carto_source(name: object, api_key: str | None = None) -> KeyedTileSource | None:
+    """Return where a CARTO raster basemap is served to those who have a key.
+
+    Args:
+        name: The basemap a caller named.
+        api_key: The key; `None` reads `CARTO_API_KEY`.
+
+    Returns:
+        The source, or `None` when the name is no CARTO basemap or there is no key for it. A tier then draws the name as
+        it does any other.
+
+    Examples:
+        - The key ends up in the address, as CARTO asks for it:
+            ```python
+            >>> from digitalearth.base.basemaps import carto_source
+            >>> carto_source("CartoDark", "abc").tile_url("abc")
+            'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png?key=abc'
+
+            ```
+        - Another basemap is left alone:
+            ```python
+            >>> from digitalearth.base.basemaps import carto_source
+            >>> carto_source("OSM", "abc") is None
+            True
+
+            ```
+
+    See Also:
+        warn_of_a_missing_carto_key: says what is wrong when there is none.
+    """
+    if not is_carto_basemap(name) or not (
+        api_key or os.environ.get(CARTO_KEY_VARIABLE, "").strip()
+    ):
+        return None
+    style = CARTO_STYLES[str(name).lower()]
+    return KeyedTileSource(
+        name=f"CARTO.{style}",
+        url_template=f"https://basemaps.cartocdn.com/{style}/{{z}}/{{x}}/{{y}}.png?key={{api_key}}",
+        attribution="© OpenStreetMap contributors © CARTO",
+        credential_env=CARTO_KEY_VARIABLE,
+    )
+
+
+def warn_of_a_missing_carto_key(
+    name: object, api_key: str | None, *, call: str, takes_key: bool = True
+) -> None:
+    """Say why a CARTO raster basemap will be a watermark, when there is no key for it.
+
+    CARTO answers such a request with a picture that says a key is required, and calls it a success, so nothing else on
+    the way tells what is wrong. The map is drawn all the same.
+
+    Args:
+        name: The basemap a caller named.
+        api_key: The key the caller gave, if any.
+        call: What the caller called, for the message.
+        takes_key: Whether that takes an `api_key`. The 3-D scene does not.
+    """
+    if is_carto_basemap(name) and carto_source(name, api_key) is None:
+        given = " or pass api_key=..." if takes_key else ""
+        logger.warning(
+            f"{call}: CARTO serves {name!r} with a key only, and draws a watermark without one. Set the "
+            f"{CARTO_KEY_VARIABLE} environment variable{given}; a key is free at "
+            f"https://carto.com/basemaps/apikey. {DEFAULT_BASEMAP_PROVIDER!r} and 'OSM' need none"
+        )
 
 
 def is_keyed_basemap(name: object) -> bool:

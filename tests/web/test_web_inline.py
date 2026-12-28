@@ -328,3 +328,15 @@ class TestInlineOverridePerInstance:
         digitalearth.set_option("web.inline", "widget")
         scene = digitalearth.quickmap(dataset, backend="web", inline="static")
         assert scene._resolve_inline_mode() == "static"
+
+
+def test_a_static_map_without_the_engine_shows_nothing(monkeypatch):
+    """A bare repr in a notebook may not fail, whatever is installed."""
+    from digitalearth.web import WebMap
+    from digitalearth.web.core import base
+
+    def absent():
+        raise ImportError("install digitalearth[web]")
+
+    monkeypatch.setattr(base, "_require_maplibre", absent)
+    assert WebMap(inline="static")._repr_mimebundle_() == {}

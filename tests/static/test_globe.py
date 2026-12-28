@@ -117,13 +117,10 @@ def test_finite_polygons_drops_nonfinite():
     """_finite_polygons drops rings with any inf/nan vertex and the matching values."""
     good = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]])
     bad = np.array([[0.0, 0.0], [np.inf, 0.0], [1.0, 1.0]])
-    polys, vals, holes = Map._finite_polygons(
-        [good, bad, good], np.array([10.0, 20.0, 30.0])
-    )
+    polys, vals = Map._finite_polygons([good, bad, good], np.array([10.0, 20.0, 30.0]))
     assert len(polys) == 2
     assert vals.tolist() == [10.0, 30.0]
-    assert holes is None
-    polys_only, none_vals, _ = Map._finite_polygons([good, bad])
+    polys_only, none_vals = Map._finite_polygons([good, bad])
     assert len(polys_only) == 1
     assert none_vals is None
 

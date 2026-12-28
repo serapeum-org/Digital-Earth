@@ -15,16 +15,23 @@ cleopatra / matplotlib / numpy are imported lazily inside the methods; importing
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Self
 
 from loguru import logger
 
+from digitalearth.base.areafills import (
+    AreaFill,
+    measure_ramps,
+    palette_record,
+    table_of,
+)
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.spec import (
     DEFAULT_BAND,
     DEFAULT_RAMP_STOPS,
     Encoding,
+    FigureSpec,
     LayerSpec,
     LegendSpec,
     Scale,
@@ -642,8 +649,9 @@ def label_expression(text: DetailField, *, caller: str) -> Any:
             {"max-fraction-digits": 20}
             if text.digits is None
             else {
-                "min-fraction-digits": text.digits,
-                "max-fraction-digits": text.digits,
+                # A literal, because MapLibre takes a bare 0 for no answer and writes up to three decimals.
+                "min-fraction-digits": ["literal", text.digits],
+                "max-fraction-digits": ["literal", text.digits],
             }
         )
         # The locale is named so a map reads the same on every computer, and as its popups do.
@@ -684,7 +692,7 @@ class VectorMixin(_MixinBase):
         column: str,
         scheme: Any | None,
         k: int,
-        cmap: str,
+        cmap: Any,
     ) -> tuple[list, Encoding]:
         """Compile a MapLibre data-driven colour expression for ``column`` and record the breaks.
 
@@ -2074,6 +2082,67 @@ class VectorMixin(_MixinBase):
             source=features,
             asked=ask.named,
             encodings={"color": color_encoding},
+            props=palette_record(cmap),
+        )
+
+    def _fill_foreign_areas(self, figure: FigureSpec) -> FigureSpec:
+        """Colour the choropleths of a figure that another tier described.
+
+        Args:
+            figure: The figure about to be drawn.
+
+        Returns:
+            The figure with the paint this tier's own builder would have recorded for the same column, classes and
+            colours; the same object when every choropleth is this tier's.
+
+        Raises:
+            ValueError: when a layer does not say which column colours it, or its data has no such column.
+        """
+        figure = measure_ramps(figure)
+        tree = figure.layers
+        for layer in figure.layers:
+            if layer.kind == "choropleth" and "paint" not in layer.symbology.props:
+                values = AreaFill.of(layer).values(layer, table_of(figure, layer))
+                symbology = self._foreign_fill(layer, values)
+                tree = tree.replace(replace(layer, symbology=symbology))
+        return figure if tree is figure.layers else replace(figure, layers=tree)
+
+    def _foreign_fill(self, layer: LayerSpec, values: Any) -> Symbology:
+        """Return how this tier draws a choropleth that another tier described.
+
+        Args:
+            layer: The layer.
+            values: The column it is coloured by.
+
+        Returns:
+            The symbology this tier's own builder would have recorded, with the colour key the layer had.
+        """
+        fill = AreaFill.of(layer)
+        cmap = fill.cmap or "viridis"
+        # A ramp runs where it ran, whatever its column holds.
+        colour, encoding = self._color_expr(
+            fill.limits or values, fill.column, fill.scheme, 5, cmap
+        )
+        had = layer.symbology.encoding("color") or encoding
+        asked = () if fill.opacity is None else ("fill-opacity",)
+        return Symbology(
+            encodings={
+                **dict(layer.symbology.encodings),
+                "color": replace(encoding, guide=had.guide),
+            },
+            props={
+                "maplibre_type": "fill",
+                "paint": {
+                    "fill-color": colour,
+                    "fill-opacity": CHOROPLETH_OPACITY
+                    if fill.opacity is None
+                    else fill.opacity,
+                    "fill-outline-color": "#ffffff",
+                },
+                "layout": {},
+                **asked_record(asked),
+                **palette_record(cmap),
+            },
         )
 
     def bivariate(
