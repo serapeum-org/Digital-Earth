@@ -885,6 +885,47 @@ class TestAFlow:
         assert coloured > 1000, coloured
 
 
+class TestATallRaster:
+    """A raster of many degrees lies where it is, under the layers that show the same places."""
+
+    def test_its_cells_are_under_their_latitude(self, tmp_path):
+        """The two white rows of the raster meet at 45 degrees north, and were drawn at 60."""
+        import numpy as np
+        from pyramids.dataset import Dataset, GeoReference
+
+        values = np.zeros((70, 40))
+        values[34:36] = 1
+        raster = Dataset.from_array(
+            values,
+            geo_ref=GeoReference(
+                top_left_corner=(-20.0, 80.0), cell_size=1.0, epsg=4326
+            ),
+            no_data_value=-9999.0,
+        )
+        web_map = WebMap(center=(0, 50), zoom=2.3, style=EMPTY)
+        web_map.field(raster, cmap="gray").cursor_position()
+        probe = """async () => {
+            const pause = (time) => new Promise((resolve) => setTimeout(resolve, time));
+            const found = () => Object.values(window.DE.maps || {})[0];
+            for (let tries = 0; tries < 200 && !found()?.loaded(); tries++) await pause(100);
+            const map = found(), ratio = map.getPixelRatio();
+            const read = () => [45, 60, 30].map((lat) => {
+                const { x, y } = map.project([0, lat]);
+                const gl = map.painter.context.gl, seen = new Uint8Array(4);
+                gl.readPixels(x * ratio, gl.drawingBufferHeight - y * ratio, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, seen);
+                return seen[0];
+            });
+            return new Promise((resolve) => {
+                map.once("render", () => resolve(read()));
+                map.triggerRepaint();
+            });
+        }"""
+        page = web_map.save(tmp_path / "tall.html").as_uri()
+        errors, _, seen = _render_and_probe(page, probe, 1500)
+        assert errors == [], errors
+        assert seen == [255, 0, 0]
+
+
 class TestTheDrawingTool:
     """The cursor says what a click does, though the tool's stylesheet is for another library's names (#927)."""
 
