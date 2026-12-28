@@ -190,8 +190,6 @@ def _staggered(lines: Any, duration: float, trail: float) -> list[dict[str, Any]
                 continue
             # One more at each side: the clock stops between two corners.
             part = slice(max(shown[0] - 1, 0), shown[-1] + 2)
-            if len(moments[part]) < 2:
-                continue
             played = np.round(moments[part] - shift, 2).tolist()
             for turn in _turns(corners[part, 0]):
                 path = np.round(corners[part] + [turn, 0], 6).tolist()

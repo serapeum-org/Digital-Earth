@@ -173,6 +173,15 @@ class TestForAnotherPage:
             )
         assert found[0] == found[1]
 
+    def test_areas_of_one_part_each_are_polygons(self, small_limit):
+        """No list says where a shape starts when each has one part."""
+        table = gpd.GeoDataFrame(
+            geometry=[box(0, 0, 1, 1), box(2, 0, 3, 1), box(4, 0, 5, 1)], crs=4326
+        )
+        (layer,) = WebMap().deck_polygons(table).to_deck_spec()["layers"]
+        found = [shape(each["geometry"]) for each in layer["data"]["features"]]
+        assert [each.wkt for each in found] == [each.wkt for each in table.geometry]
+
     def test_the_points_of_a_cloud_are_rows_again(self, small_limit, wells):
         """Each with its place and its colour."""
         web_map = WebMap().point_cloud(wells, value_column="well", scheme="categorical")
