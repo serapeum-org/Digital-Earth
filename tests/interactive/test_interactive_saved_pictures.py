@@ -142,6 +142,16 @@ class TestAreas:
         assert _share(pixels, "blue", 0.1) > 0.2
         assert _share(pixels, "firebrick", tolerance=0.1) > 0.005
 
+    @pytest.mark.parametrize("fill", ["transparent", "no such colour"])
+    def test_a_fill_that_is_no_colour_leaves_the_outline(self, saved, blocks, fill):
+        """Bokeh knows a colour that is none, and matplotlib knows neither of these."""
+        m = InteractiveMap(crs=4326).polygons(
+            blocks, fill_color=fill, line_color="firebrick", line_width=3
+        )
+        pixels = saved(m)
+        assert _share(pixels, "firebrick", tolerance=0.1) > 0.005
+        assert _coloured(pixels) < 0.1
+
     @PLACES
     def test_circles_on_the_ground_have_their_colour(self, saved, dots, projection):
         """They are areas too, half see-through unless the caller says otherwise."""

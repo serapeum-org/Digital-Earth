@@ -147,6 +147,16 @@ class TestAnImageOutOfSight:
         axes = hv.render(m.projection(name).render(), backend="matplotlib").axes[0]
         assert np.asarray(axes.images[0].get_array())[..., 3].max() == 0
 
+    def test_it_does_not_widen_a_map_of_other_layers(self, sites):
+        """The map is framed on what there is to see."""
+        place = GeoReference(geo=(160, 1, 0, -20, 0, -1), epsg=4326)
+        far = Dataset.from_array(
+            np.ones((3, 10, 10), "float32"), geo_ref=place, no_data_value=-1
+        )
+        m = InteractiveMap(crs=4326).points(sites).rgb(far, bands=[1, 2, 3])
+        west, east, _, _ = _covered(m.projection("Orthographic"))
+        assert -6e6 < west < east < 3e6
+
 
 class TestColourImagesUnderAProjection:
     """A true-colour image and a class raster keep their colours when they are warped."""

@@ -114,6 +114,8 @@ def _colour(value: Any) -> Any:
     """Return a colour matplotlib can read. Bokeh reads the ones of a style sheet as well."""
     from matplotlib.colors import is_color_like
 
+    if value == "transparent":
+        return (0.0, 0.0, 0.0, 0.0)
     if not isinstance(value, str) or is_color_like(value):
         return value
     kind, _, numbers = value.removesuffix(")").partition("(")
@@ -217,6 +219,7 @@ class Paint:
             None if isinstance(colour, str) and colour in columns else _colour(colour)
             for colour in (fill, outline)
         ]
+        flat = [None if colour is _NOTHING else colour for colour in flat]
         told = all(isinstance(colour, (str, tuple, type(None))) for colour in flat)
         if not told or not all(isinstance(share, (int, float)) for share in shares):
             return None  # an opacity or a colour for each shape

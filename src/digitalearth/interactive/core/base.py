@@ -935,7 +935,10 @@ class InteractiveMapBase:
             )
             x, y = self._projection.x_limits, self._projection.y_limits
             blank = [np.zeros((2, 2))] * 4
-            return gv.RGB((x, y, *blank), vdims=names, crs=self._projection)
+            nothing = gv.RGB((x, y, *blank), vdims=names, crs=self._projection)
+            # It covers the whole projection, and must not widen a map of other layers to that.
+            hv.renderer("matplotlib")
+            return nothing.opts(apply_ranges=False, backend="matplotlib")
         edges = [image.dimension_values(axis, expanded=False) for axis in (0, 1)]
         warped = project_image(
             self._placed("RGB", (*edges, *solid), vdims=names),
