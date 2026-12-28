@@ -136,6 +136,17 @@ class TestThePaths:
         west = np.sum([lon.mean() < 0 for lon in lons])
         assert west == pytest.approx(len(rows) / 2, rel=0.2)
 
+    def test_no_path_of_a_grid_in_metres_goes_round_the_world(self):
+        """Its longitudes jump from 180 to -180 where a path crosses the date line."""
+        flow = [
+            _component(speed, west=2_500_000.0, cell_size=50_000.0, epsg=3832)
+            for speed in (10.0, 0.0)
+        ]
+        rows, _ = _rows(WebMap().streamlines(*flow))
+        lons = [np.array(row["path"])[:, 0] for row in rows]
+        assert any(lon.max() > 180 for lon in lons)
+        assert max(np.abs(np.diff(lon)).max() for lon in lons) < 90
+
     def test_a_field_and_a_flow_open_on_the_same_place(self):
         """Each is moved onto the one world, and the map would open on all of it if one were not."""
         flow = [_component(speed, west=230.0) for speed in (10.0, 0.0)]

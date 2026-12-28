@@ -181,6 +181,8 @@ def _staggered(lines: Any, duration: float, trail: float) -> list[dict[str, Any]
         # The last corner stays, because it says where and when the path ends.
         kept = np.unique(np.append(np.arange(0, len(times), every), len(times) - 1))
         corners = np.asarray(shape.coords)[kept, :2]
+        # A path from a grid in metres jumps from 180 to -180, and would be drawn round the world.
+        corners[:, 0] = np.unwrap(corners[:, 0], period=360)
         moments = np.round(np.asarray(times, dtype=float)[kept] + start, 2)
         for shift in (0.0, duration):
             shown = np.flatnonzero(
