@@ -738,6 +738,22 @@ class TestACityModel:
         (red, _, blue, _), (red_2, _, blue_2, _) = walls
         assert blue > red and red_2 > blue_2, walls
 
+    @pytest.mark.parametrize("live", [False, True])
+    def test_a_model_in_a_file_is_drawn(self, live, tmp_path):
+        """A page cannot open the file, and this one has no material, which deck.gl draws as nothing."""
+        model = "examples/data/citymodel_lod2_building.gltf"
+        # A box of 4 by 6 m, 3 m high: twenty times that fills both of the places that are looked at.
+        web_map = WebMap(center=(4.00055, 52), zoom=18, pitch=60, style=EMPTY)
+        web_map.gltf(model, lng=4.0001, lat=52, size=20)
+        if live:
+            page_errors, _, seen = _show_in_notebook(web_map, tmp_path, self.WALLS)
+        else:
+            # The cursor's position is shown by our own script, whose map can be asked for its colours.
+            path = web_map.cursor_position().save(tmp_path / "city.html")
+            page_errors, _, seen = _render_and_probe(path.as_uri(), self.WALLS, 0)
+        assert page_errors == [], page_errors
+        assert all(min(colour) > 0 for colour in seen), seen
+
 
 class TestTheDrawingTool:
     """The cursor says what a click does, though the tool's stylesheet is for another library's names (#927)."""
