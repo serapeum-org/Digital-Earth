@@ -138,6 +138,6 @@ charts.donut(["a", "b"], [1, 2])
         cell = nbformat.v4.new_code_cell(code)
         notebook = nbformat.v4.new_notebook(cells=[cell])
         nbclient.NotebookClient(notebook, timeout=120, kernel_name="python3").execute()
-        first = re.search(r"const js_urls = (.*?);", str(cell.outputs))
-        assert first is not None and "/bokeh-" in first[1]
+        first, *_ = re.findall(r"const js_urls = (.*?);", str(cell.outputs))
+        assert "/bokeh-" in first
         assert any("text/html" in out.get("data", {}) for out in cell.outputs[-1:])
