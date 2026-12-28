@@ -213,7 +213,7 @@ class GeometryExporter(Exporter):
             surface = without_gaps(mesh).extract_surface(algorithm="dataset_surface")
         if surface is None or not surface.n_cells:
             raise ValueError(f"layer {layer!r} has no surface to write")
-        if surface.n_faces_strict:
+        if surface.n_faces:
             return surface.triangulate()
         held, others = "points", ".ply and .vtp"
         if surface.n_lines:
