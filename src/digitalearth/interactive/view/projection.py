@@ -131,17 +131,18 @@ def draw_graticule(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
     gv, _ = _require_holoviz()
     props = held_props(interactive_map, layer)
     step = int(props["step"])
-    element = gv.feature.grid.clone()
-    if step != 30:
-        # cartopy's NaturalEarthFeature, reached through the element GeoViews already built rather
-        # than through an `import cartopy` (DX.3 — the tier never imports cartopy itself).
-        source = element.data
-        element = element.clone(
-            type(source)(source.category, f"graticules_{step}", source.scale)
-        )
+    # cartopy's NaturalEarthFeature, reached through the element GeoViews already built rather than through an
+    # `import cartopy` (DX.3 — the tier never imports cartopy itself). A new one each time, under its own CRS: the
+    # shared one takes the CRS of its file once it has been drawn, and no longer agrees with a copy.
+    shared = gv.feature.grid.data
+    lines = type(shared)(shared.category, f"graticules_{step}", shared.scale)
+    element = gv.feature.grid.clone(lines, crs=lines.crs)
     opts = dict(props.get("opts") or {})
     if opts:
         element = element.opts(**opts)
+    if interactive_map._projection is not None:
+        # The lines close along the edge of the world, and matplotlib fills what is closed.
+        element = element.opts(facecolor="none", backend="matplotlib")
     return DrawnLayer(element=element, style=opts)
 
 
@@ -345,29 +346,47 @@ class ProjectionMixin(_MixinBase):
         """Set the display projection, rendering through the matplotlib backend.
 
         Args:
-            name: A cartopy-projection name GeoViews resolves internally (e.g. ``"Orthographic"``,
-                ``"Robinson"``, ``"Mollweide"``), an EPSG code, or a pre-built cartopy CRS. Pass
-                ``None`` to return to the default Bokeh Web-Mercator path.
+            name: A cartopy-projection name GeoViews resolves internally (e.g. `"Orthographic"`,
+                `"Robinson"`, `"Mollweide"`), an EPSG code, or a pre-built cartopy CRS. Pass
+                `None` to return to the default Bokeh Web-Mercator path.
             **opts: Reserved for future projection options (currently unused).
 
+        A layer added before this call is drawn again where the projection puts it, so the order does not matter.
         A tile basemap composes with a projection: under a non-Mercator projection the tiles are fetched once
-        as a static reprojectable ``gv.RGB`` (see :meth:`_static_tile_rgb`) and cartopy reprojects them with the
+        as a static reprojectable `gv.RGB` (see :meth:`_static_tile_rgb`) and cartopy reprojects them with the
         rest of the matplotlib figure, rather than the live Bokeh WMTS path which is Web-Mercator only.
 
         Returns:
             The same map instance, so builder calls chain.
 
         Raises:
-            ImportError: when the ``interactive`` extra is not installed.
+            ImportError: when the `interactive` extra is not installed.
         """
         # Called for its actionable ImportError; the cartopy projection itself is resolved through the
         # modules GeoViews already imported (`_resolve_projection`).
         _require_holoviz()
-        if name is None:
-            self._projection = None
-            return self
-        self._projection = self._resolve_projection(name)
+        asked = None if name is None else self._resolve_projection(name)
+        if (asked is None) != (self._projection is None) or asked != self._projection:
+            self._projection = asked
+            self._place_again()
         return self
+
+    def _place_again(self) -> None:
+        """Draw the rasters and densities already on the map for the projection it has now.
+
+        The basemap is left to :meth:`render`, which knows the region to fetch.
+        """
+        from digitalearth.interactive.render.renderer import PLACED_RECIPES
+
+        figure = self.figure_spec
+        for index, layer in enumerate(self._layer_tree):
+            if layer.symbology.props.get("via") not in PLACED_RECIPES:
+                continue
+            drawn = self._renderer.draw_layer(figure, layer.id)
+            if drawn is not None:
+                self.layers[index] = drawn.element
+        # A dashboard keeps the figures it has composed; they are of the projection before.
+        self._figure_generation += 1
 
     def _static_tile_rgb(self, tile_source: Any) -> Any:
         """Fetch a static, reprojectable ``gv.RGB`` basemap for the framed extent (projection path).
@@ -399,7 +418,11 @@ class ProjectionMixin(_MixinBase):
             gxmax,
             gymax,
         )  # get_tile_rgb wants (left, bottom, right, top)
-        return gv.util.get_tile_rgb(tile_source, bbox, zoom, bbox_crs=None).relabel(
+        address = tile_source.data
+        if not isinstance(address, str):
+            # A provider from the wider catalogue is an object; the fetcher fills in text.
+            address = address.build_url()
+        return gv.util.get_tile_rgb(address, bbox, zoom, bbox_crs=None).relabel(
             group=_BASEMAP_RGB_GROUP
         )
 

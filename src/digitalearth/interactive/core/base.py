@@ -19,6 +19,7 @@ Unlike the 3-D tier, the engine import is **lazy**: ``import digitalearth.intera
 
 import re
 from collections.abc import Callable, Mapping
+from copy import copy
 from dataclasses import replace as replace_fields
 from functools import reduce, wraps
 from operator import mul
@@ -31,7 +32,7 @@ from digitalearth.base.bigdata import (
     DEFAULT_BIG_DATA_THRESHOLD,
     validate_big_data_threshold,
 )
-from digitalearth.base.crs import OffLimbError
+from digitalearth.base.crs import OffLimbError, is_geographic, is_web_mercator
 from digitalearth.base.custom import MissingObject, custom_kind
 from digitalearth.base.display import (
     auto_cmap,
@@ -239,6 +240,50 @@ def _overlaid(element: Any) -> Any:
     """Return one element as an overlay of itself, which carries map-wide options without touching its own."""
     _, hv = _require_holoviz()
     return element if isinstance(element, hv.Overlay) else hv.Overlay([element])
+
+
+#: Edges no coordinate of a projected CRS reaches, in the order west, east, south, north.
+_ANYWHERE = (-1e9, 1e9, -1e9, 1e9)
+
+
+def free_axes(columns: Any, wanted: tuple[str, str] = ("x", "y")) -> list[str]:
+    """Return names for the two axes of an element that no column of its table has.
+
+    The engine takes a column with the name of an axis for the coordinates.
+
+    Args:
+        columns: The columns of the table.
+        wanted: The names to use when they are free.
+
+    Returns:
+        The names, with an underscore for each time they were taken.
+
+    Examples:
+        - A table that already has an `x`:
+            ```python
+            >>> from digitalearth.interactive.core.base import free_axes
+            >>> free_axes(["id", "x"])
+            ['x_', 'y']
+
+            ```
+    """
+    names = []
+    for name in wanted:
+        while name in columns:
+            name += "_"
+        names.append(name)
+    return names
+
+
+def _show_axes(plot: Any, _element: Any) -> None:
+    """Show the axes and the outline of a drawn map, as a HoloViews hook.
+
+    GeoViews hides both on a map in a projected CRS other than Web Mercator.
+    """
+    figure = plot.state
+    figure.outline_line_alpha = 1.0
+    for axis in (*figure.xaxis, *figure.yaxis):
+        axis.visible = True
 
 
 def _without_remote(page: str) -> str:
@@ -739,6 +784,16 @@ class InteractiveMapBase:
         # highest band, not the layer the caller just added (review H5). The web tier's `_last_layer_id`.
         self._last_layer_id: str | None = None
 
+    @property
+    def _frame(self) -> dict[str, Any]:
+        """The Bokeh options every layer of this map is drawn with: its width, its height and its title.
+
+        Returns:
+            dict: The options. An empty title is left out.
+        """
+        frame = {"width": self.width, "height": self.height}
+        return {**frame, "title": self.title} if self.title else frame
+
     def _raster_element(
         self, x: Any, y: Any, arr: Any, name: str, bounds: Any = None
     ) -> Any:
@@ -762,7 +817,6 @@ class InteractiveMapBase:
         Returns:
             An ``hv.Image`` or ``gv.Image`` element.
         """
-        gv, hv = _require_holoviz()
         # The axes are the better answer wherever they have one: they carry the grid's *direction*, which
         # `SourceView._axes` derives from the geotransform's step signs, and `hv.Image(arr, bounds=...)`
         # assumes row 0 is north and column 0 is west. Placing every read by its bounds mirrored a south-up
@@ -774,14 +828,111 @@ class InteractiveMapBase:
         use_bounds = bounds is not None and degenerate
         data = arr if use_bounds else (x, y, arr)
         placement = {"bounds": tuple(bounds)} if use_bounds else {}
+        return self._placed("Image", data, vdims=[name], **placement)
+
+    def _placed(self, kind: str, data: Any, **options: Any) -> Any:
+        """Build an element from coordinates that are already in the map's CRS.
+
+        Args:
+            kind: The name of the element, which HoloViews and GeoViews share.
+            data: The coordinates and the values.
+            **options: What else the element is built with. Its axes are `x` and `y` unless they are named here.
+
+        Returns:
+            The plain element, drawn where its numbers say. Under a projection, the one that says which CRS the
+            numbers are in, so that it is drawn where they belong.
+        """
+        gv, hv = _require_holoviz()
+        options = {"kdims": ["x", "y"], **options}
         if self._projection is None:
-            return hv.Image(data, kdims=["x", "y"], vdims=[name], **placement)
-        return gv.Image(
-            data,
+            return getattr(hv, kind)(data, **options)
+        crs = gv.util.process_crs(self.crs)
+        return getattr(gv, kind)(data, crs=crs, **options)
+
+    @property
+    def _draws_in_place(self) -> bool:
+        """Whether a coordinate in the map's CRS is drawn where its number says, whatever element it is in.
+
+        Not under a projection, which moves it, and not in Web Mercator, where the engine has to know the CRS to
+        label the axes in degrees.
+        """
+        return self._projection is None and not is_web_mercator(self.crs)
+
+    def _shapes(self) -> tuple[Any, dict[str, Any]]:
+        """Return the module to take a shape from, whose coordinates are the map's, and what to build it with.
+
+        Returns:
+            HoloViews and nothing more where a coordinate is drawn in place. Else GeoViews, which has the same
+            shapes, with the `crs=` they take: it converts them, and cuts off what lies outside the area their CRS
+            was made for.
+        """
+        gv, hv = _require_holoviz()
+        if self._draws_in_place:
+            return hv, {}
+        return gv, {"crs": gv.util.process_crs(self.crs)}
+
+    def _warped(self, image: Any) -> Any:
+        """Lay a colour image out for the map's projection.
+
+        Left to itself, the engine warps it over the whole world, and a small image is a few pixels of that.
+
+        Args:
+            image: An `RGB` in the map's CRS, or a `DynamicMap` of them.
+
+        Returns:
+            The image in the coordinates of the projection, see-through where it covers nothing. On the live map,
+            `image` itself.
+        """
+        if self._projection is None:
+            return image
+        import numpy as np
+
+        gv, hv = _require_holoviz()
+        from geoviews.operation import project_image
+
+        if isinstance(image, hv.DynamicMap):
+            return image.apply(self._warped)
+        channels = [
+            image.dimension_values(channel, flat=False) for channel in image.vdims
+        ]
+        channels = [
+            channel / 255 if channel.dtype == np.uint8 else channel.astype("float64")
+            for channel in channels
+        ]
+        missing = np.isnan(channels).any(axis=0)
+        cover = channels[3] if len(channels) == 4 else np.ones(missing.shape)
+        solid = [np.where(missing, 0.0, channel) for channel in (*channels[:3], cover)]
+        names = ["R", "G", "B", "A"]
+        around = image.range(0), image.range(1)
+        corners = (around[0][0], around[1][0], around[0][1], around[1][1])
+        crs = gv.util.process_crs(self.crs)
+        if not np.isfinite(
+            gv.util.project_extents(corners, crs, self._projection)
+        ).all():
+            logger.warning(
+                "an image lies outside what the projection shows, and is left out"
+            )
+            x, y = self._projection.x_limits, self._projection.y_limits
+            blank = [np.zeros((2, 2))] * 4
+            nothing = gv.RGB((x, y, *blank), vdims=names, crs=self._projection)
+            # It covers the whole projection, and must not widen a map of other layers to that.
+            hv.renderer("matplotlib")
+            return nothing.opts(apply_ranges=False, backend="matplotlib")
+        edges = [image.dimension_values(axis, expanded=False) for axis in (0, 1)]
+        warped = project_image(
+            self._placed("RGB", (*edges, *solid), vdims=names),
+            projection=self._projection,
+        )
+        filled = [
+            np.ma.filled(warped.dimension_values(channel, flat=False), 0.0)
+            for channel in warped.vdims
+        ]
+        edges = [warped.dimension_values(axis, expanded=False) for axis in (0, 1)]
+        return gv.RGB(
+            (*edges, *filled),
             kdims=["x", "y"],
-            vdims=[name],
-            crs=gv.util.process_crs(self.crs),
-            **placement,
+            vdims=names,
+            crs=self._projection,
         )
 
     def _layer_id(self, prefix: str, name: Any = None) -> str:
@@ -2126,10 +2277,7 @@ class InteractiveMapBase:
         if isinstance(kept.get("clim"), list):
             # A figure stores the pair as a list; HoloViews takes a tuple and nothing else.
             kept["clim"] = tuple(kept["clim"])
-        frame: dict = {"width": self.width, "height": self.height}
-        if self.title:
-            frame["title"] = self.title
-        frame.update(bokeh or {})
+        frame: dict = {**self._frame, **(bokeh or {})}
         asked = kept.pop("tools", None)
         if asked is not None:
             frame["tools"] = joined_tools(frame.get("tools"), asked)
@@ -2490,6 +2638,15 @@ class InteractiveMapBase:
 
         logger.warning(f"left out {[item.kind for item in self._furniture]}: {why}")
 
+    def _has_size_key(self) -> bool:
+        """Whether a layer sizes its markers by a column and wants a key for it."""
+        for layer in self._layer_tree:
+            size = layer.symbology.encodings.get("size")
+            if size is not None and size.field is not None:
+                if layer.symbology.props.get("size_key", True):
+                    return True
+        return False
+
     def _furnished(self, obj: Any, *also: Any) -> Any:
         """Return `obj` with the panel's furniture drawn on it.
 
@@ -2501,17 +2658,20 @@ class InteractiveMapBase:
             *also: More hooks to run on the whole figure.
 
         Returns:
-            `obj` unchanged when the panel has no furniture, or when a :meth:`projection` hands the map to
-            matplotlib, which cannot draw a Bokeh control; the log then names what is left out. One element on its own is put in an overlay first:
-            the furniture is drawn by a hook, and setting it on the element would replace the caller's own.
+            `obj` unchanged when the panel has no furniture and no layer needs a key of sizes, or when a
+            :meth:`projection` hands the map to matplotlib, which cannot draw a Bokeh control; the log then names
+            what is left out. One element on its own is put in an overlay first: the furniture is drawn by a hook,
+            and setting it on the element would replace the caller's own.
         """
-        if not self._furniture and not also:
+        sized = self._has_size_key()
+        if not self._furniture and not also and not sized:
             return obj
         if self._projection is not None:
             if self._furniture:
                 self._say_left_out("a map with a projection() is drawn by matplotlib")
             return obj
         _, hv = _require_holoviz()
+        from digitalearth.interactive.builders.sizes import draw_size_keys
         from digitalearth.interactive.decoration.furniture import furniture_hook
 
         if isinstance(obj, (hv.DynamicMap, hv.HoloMap)):
@@ -2520,6 +2680,8 @@ class InteractiveMapBase:
         elif not isinstance(obj, hv.Overlay):
             obj = _overlaid(obj)
         hooks = [
+            *self._axis_hooks,
+            *([draw_size_keys] if sized else []),
             furniture_hook(self._furniture, self.crs),
             *self._furniture_hooks.values(),
             *also,
@@ -2533,17 +2695,56 @@ class InteractiveMapBase:
             obj: The composed figure.
 
         Returns:
-            `obj` unchanged when no projection was set, else the same figure carrying it. The matplotlib
-            renderer is registered first, since that is the backend whose options declare `projection`.
+            The same figure carrying the projection, with each layer's style in the words of matplotlib, which
+            draws it. Without a projection, the figure in the map's own CRS.
         """
-        _, hv = _require_holoviz()
+        _require_holoviz()
         if self._projection is None:
+            return self._in_own_crs(obj)
+        from digitalearth.interactive.render.matplotlib_style import drawn_by_matplotlib
+
+        return drawn_by_matplotlib(obj).opts(
+            projection=self._projection, backend="matplotlib"
+        )
+
+    def _in_own_crs(self, obj: Any) -> Any:
+        """Return `obj` with every layer drawn in the map's CRS.
+
+        A raster is drawn where its numbers say. The layers that know their CRS are not: the engine converts them to
+        Web Mercator unless it is told otherwise, and the two then share axes a million units apart.
+
+        Args:
+            obj: A composed figure of the live map, or a frame of one.
+
+        Returns:
+            `obj` unchanged in Web Mercator, or when no layer in it has a CRS.
+        """
+        if is_web_mercator(self.crs):
             return obj
-        if (
-            "matplotlib" not in hv.Store.renderers
-        ):  # register mpl opts before applying them
-            hv.renderer("matplotlib")
-        return obj.opts(projection=self._projection, backend="matplotlib")
+        gv, hv = _require_holoviz()
+        if isinstance(obj, (hv.DynamicMap, hv.HoloMap)):
+            return obj.apply(self._in_own_crs)
+        if not isinstance(obj, hv.Overlay) and getattr(obj, "crs", None) is None:
+            return obj
+        crs = gv.util.process_crs(self.crs)
+        if not is_geographic(self.crs):
+            # The engine cuts lines and polygons off at the edge of the area a CRS was made for, such as one zone of
+            # UTM. The coordinates are in the CRS already, and hold outside it as well.
+            crs = copy(crs)
+            crs.bounds = _ANYWHERE
+        options: dict[str, Any] = {"projection": crs, "show_bounds": False}
+        if self._axis_hooks:
+            own = hv.Store.lookup_options("bokeh", obj, "plot").kwargs.get("hooks")
+            kept = [hook for hook in own or [] if hook not in self._axis_hooks]
+            options["hooks"] = [*kept, *self._axis_hooks]
+        # A copy: a layer alone on the map may be the caller's own element, and on another map too.
+        return obj.opts(clone=True, backend="bokeh", **options)
+
+    @property
+    def _axis_hooks(self) -> list[Any]:
+        """The hook that shows the axes, for a CRS the engine hides them in: neither degrees nor Web Mercator."""
+        known = is_web_mercator(self.crs) or is_geographic(self.crs)
+        return [] if known else [_show_axes]
 
     def to_html(
         self, *, title: str | None = None, offline: bool = False, fragment: bool = False
@@ -2678,6 +2879,16 @@ class InteractiveMapBase:
             self._say_left_out(
                 f"{Path(path).name} is drawn by matplotlib; save .html to keep them"
             )
+        if not page and self._projection is None:
+            from digitalearth.interactive.render.matplotlib_style import (
+                drawn_by_matplotlib,
+            )
+
+            obj = drawn_by_matplotlib(obj)
+        if suffix not in (".html", ".gif", ".mp4", ".webm"):
+            # The drawn figure rather than what it is drawn from: HoloViews takes a layer that draws itself anew for a
+            # page with controls, and asks for a browser to photograph it.
+            obj = hv.renderer("matplotlib").get_plot(obj)
         hv.save(obj, path, backend="bokeh" if page else "matplotlib", **kwargs)
         return Path(path)
 

@@ -73,3 +73,25 @@ def test_api_cartogram(polygons):
     m = api.cartogram(polygons, scale="fid", column="fid", crs=polygons.epsg)
     assert isinstance(m, Map)
     assert len(m.layers) == 1
+
+
+def test_cartogram_classifies_once_per_feature():
+    """cartogram(scheme=...) cuts classes over one value per feature, not once per part (#888)."""
+    import geopandas as gpd
+    from shapely.geometry import MultiPolygon, box
+
+    from digitalearth.base.spec import Scale
+
+    split = MultiPolygon(
+        [box(i, 0, i + 0.6, 1) for i in range(6)]
+    )  # value 0, six parts
+    singles = [box(x, 0, x + 0.6, 1) for x in (10, 11, 12, 13, 14)]
+    gdf = gpd.GeoDataFrame(
+        {"v": [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]}, geometry=[split, *singles], crs=4326
+    )
+    m = Map(crs=4326).cartogram(gdf, scale="v", column="v", scheme="quantiles", k=3)
+    scale = m.get_layer(m.layer_ids[0]).symbology.encoding("color").scale
+    expected = tuple(Scale.breaks_of(gdf["v"].to_numpy(), "quantiles", 3))
+    assert tuple(scale.breaks) == pytest.approx(expected), (
+        f"cartogram quantiles breaks {tuple(scale.breaks)} should equal the per-feature breaks {expected}"
+    )

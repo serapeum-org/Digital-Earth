@@ -401,3 +401,48 @@ class TestANamedLayerSaysWhereItIsDrawn:
             f"{builder}() reads as {stated or 'nothing'}, but the registry draws {kind!r} "
             f"in the {band_of(kind)} band"
         )
+
+
+class TestAMapOfDecorationAloneHasItsFrame:
+    """The title and the size belong to the map, whatever its only layer is."""
+
+    @pytest.mark.parametrize(
+        "draw",
+        [
+            lambda m: m.basemap(),
+            lambda m: m.tiles("https://example.com/{Z}/{X}/{Y}.png"),
+            lambda m: m.wms("https://example.com/wms", layers="roads"),
+            lambda m: m.cog("https://example.com/a.tif", server="https://example.com"),
+            lambda m: m.stac(
+                "https://example.com/item.json",
+                assets=["visual"],
+                server="https://example.com",
+            ),
+            lambda m: m.coastlines(),
+            lambda m: m.graticule(),
+            lambda m: m.text(0, 0, "here"),
+        ],
+        ids=[
+            "basemap",
+            "tiles",
+            "wms",
+            "cog",
+            "stac",
+            "coastlines",
+            "graticule",
+            "text",
+        ],
+    )
+    def test_the_title_and_the_size_are_the_maps(self, draw):
+        """One layer that takes no colours of its own is still drawn at the map's size, under its title."""
+        m = InteractiveMap(title="My map", width=640, height=360)
+        draw(m)
+        figure = hv.render(m.render())
+        assert figure.title.text == "My map"
+        assert (figure.width, figure.height) == (640, 360)
+
+    def test_a_size_the_caller_gives_the_layer_is_kept(self):
+        """An option for the one layer outranks the map's."""
+        m = InteractiveMap(title="My map").basemap(width=300)
+        figure = hv.render(m.render())
+        assert figure.width == 300

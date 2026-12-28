@@ -345,24 +345,64 @@ def distribution(data: Any, *, column: str | None = None, **opts: Any) -> Any:
     return element.opts(**opts) if opts else element
 
 
-def bivariate(x: Any, y: Any, *, data: Any = None, **opts: Any) -> Any:
-    """Interactive 2-D kernel-density contours of two fields (``hv.Bivariate``) — #644 IBT-1.
+def density_reach(x: Any, y: Any, bandwidths: float = 3.0) -> float:
+    """Return the `cut` that computes a density close around its points.
+
+    The engine lays its grid out to `cut` bandwidths past the points, and measures the bandwidth from both columns
+    put together. Two columns with values far from each other, such as the east and north of a map, then look like
+    one wide spread, and only a few cells of the grid fall on the points.
 
     Args:
-        x: x values, or a column name of ``data``.
-        y: y values (same length as ``x``), or a column name of ``data``.
-        data: Optional (Geo)DataFrame; when given, ``x``/``y`` may name its columns.
-        **opts: HoloViews options applied to the element.
+        x: The first column.
+        y: The second, of the same length.
+        bandwidths: How many bandwidths of the wider column to reach.
 
     Returns:
-        An ``hv.Bivariate`` density of ``y`` against ``x``.
+        The `cut`, never more than `bandwidths`.
+
+    Examples:
+        - Two columns around the same values need no correction:
+            ```python
+            >>> from digitalearth.interactive.charts.charts import density_reach
+            >>> density_reach([0.0, 1.0, 2.0], [0.0, 1.0, 2.0])
+            3.0
+
+            ```
+        - Two columns a thousand apart do:
+            ```python
+            >>> from digitalearth.interactive.charts.charts import density_reach
+            >>> round(density_reach([0.0, 1.0, 2.0], [1000.0, 1001.0, 1002.0]), 4)
+            0.0049
+
+            ```
+    """
+    points = np.column_stack([np.asarray(x, "float64"), np.asarray(y, "float64")])
+    points = points[np.isfinite(points).all(axis=1)]
+    together = float(points.std()) if len(points) else 0.0
+    if together <= 0.0:
+        return bandwidths
+    return bandwidths * min(1.0, float(points.std(axis=0).max()) / together)
+
+
+def bivariate(x: Any, y: Any, *, data: Any = None, **opts: Any) -> Any:
+    """Interactive 2-D kernel-density contours of two fields (`hv.Bivariate`) — #644 IBT-1.
+
+    Args:
+        x: x values, or a column name of `data`.
+        y: y values (same length as `x`), or a column name of `data`.
+        data: Optional (Geo)DataFrame; when given, `x`/`y` may name its columns.
+        **opts: HoloViews options applied to the element. Without a `cut`, the grid the density is computed on is
+            fitted to the points by :func:`density_reach`.
+
+    Returns:
+        An `hv.Bivariate` density of `y` against `x`.
 
     Raises:
-        ImportError: when the ``interactive`` extra is not installed.
+        ImportError: when the `interactive` extra is not installed.
     """
     hv = _require_holoviews()
-    element = hv.Bivariate((column_or_array(data, x), column_or_array(data, y)))
-    return element.opts(**opts) if opts else element
+    x, y = column_or_array(data, x), column_or_array(data, y)
+    return hv.Bivariate((x, y)).opts(**{"cut": density_reach(x, y), **opts})
 
 
 def area(x: Any, y: Any, **opts: Any) -> Any:

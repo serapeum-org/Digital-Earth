@@ -152,6 +152,19 @@ class TestOverview:
         assert tool.x_range.end <= 60
         assert small.x_range.end >= 90
 
+    def test_the_small_map_is_in_the_crs_of_the_large_one(self, wells):
+        """Every layer of it, an element of the caller's own included."""
+        gv = pytest.importorskip("geoviews")
+        own = gv.Points([(4.0, 50.0), (6.0, 52.0)], crs=gv.util.process_crs(4326))
+        m = InteractiveMap(crs=4326).points(wells).add_layer(own).overview()
+        drawn = [
+            renderer.data_source.data["Longitude"]
+            for figure in m.overview_panel.get_root().select({"type": Plot})
+            for renderer in figure.renderers
+            if "Longitude" in renderer.data_source.data
+        ]
+        assert [list(x) for x in drawn] == [[4.0, 6.0], [4.0, 6.0]]
+
     def test_a_projected_map_has_no_overview(self, wells):
         """matplotlib draws it."""
         m = InteractiveMap().points(wells).projection("Robinson")
