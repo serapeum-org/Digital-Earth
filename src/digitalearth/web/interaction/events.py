@@ -61,6 +61,18 @@ def past_the_date_line(bounds: Bounds) -> bool:
 
     Returns:
         `True` when it does, so that it is no rectangle on the one world.
+
+    Examples:
+        - Two views of Fiji, of which one has the date line in it:
+            ```python
+            >>> from digitalearth.base.spec import Bounds
+            >>> from digitalearth.web.interaction.events import past_the_date_line
+            >>> past_the_date_line(Bounds(177, -19, 179, -17, crs=4326))
+            False
+            >>> past_the_date_line(Bounds(179, -19, 181, -17, crs=4326))
+            True
+
+            ```
     """
     west, _, east, _ = bounds.as_bbox()
     return west < -180 or east > 180

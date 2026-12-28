@@ -1204,13 +1204,14 @@ class WebMapBase:
         """Union a layer's lon/lat extent into the running data extent.
 
         Called by the builders' shared choke points — :meth:`_display_gdf` for vector data and
-        ``field`` for rasters — so a new builder inherits framing without doing anything.
+        `field` for rasters — so a new builder inherits framing without doing anything. Layers around the date line
+        can count their longitudes from either side of it, and are joined where they lie next to each other.
 
         Args:
-            bounds: ``(west, south, east, north)`` in the **display CRS**, which is converted to lon/lat
-                here when that is not already what it is — ``fitBounds`` takes degrees, and ``WebMap(crs=)``
-                is a supported public setting. ``None`` is ignored, as is a non-finite value: an empty
-                frame reports ``inf`` bounds, and one unusable layer must not decide where the map looks.
+            bounds: `(west, south, east, north)` in the **display CRS**, which is converted to lon/lat
+                here when that is not already what it is — `fitBounds` takes degrees, and `WebMap(crs=)`
+                is a supported public setting. `None` is ignored, as is a non-finite value: an empty
+                frame reports `inf` bounds, and one unusable layer must not decide where the map looks.
             already_lonlat: Set by callers that hold degrees already — the raster builders, whose corners
                 have to be lon/lat anyway because that is how MapLibre places an image source.
         """

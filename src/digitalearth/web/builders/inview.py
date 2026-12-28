@@ -281,7 +281,8 @@ class RasterInView:
         """Read the part a view shows.
 
         Args:
-            bounds: What the viewer sees, in degrees; `None` for the whole raster.
+            bounds: What the viewer sees, in degrees; `None` for the whole raster. A side can lie past 180 degrees, and
+                a raster in another CRS than degrees is then read whole.
             screen: How many pixels wide the map is, to read no more cells than it shows.
 
         Returns:
