@@ -50,13 +50,14 @@ def rendered_colors(mappable, count):
 
 @pytest.mark.parametrize(
     "cmap",
-    [None, "viridis", "Set2", "coolwarm", "RdBu"],
+    [None, "viridis", "Set2", "coolwarm", "RdBu", "plasma"],
     ids=[
         "default",
         "continuous-default",
         "qualitative",
         "linseg-coolwarm",
         "linseg-rdbu",
+        "long-list",
     ],
 )
 def test_categorical_cmap_agrees_with_the_sibling_tiers(zoned, cmap):
@@ -76,6 +77,14 @@ def test_categorical_cmap_agrees_with_the_sibling_tiers(zoned, cmap):
     )
     _, expected = categorical_colors(zoned["zone"], resolve_categorical_cmap(cmap))
     assert rendered_colors(pc, len(expected)) == [c.lower() for c in expected]
+
+
+def test_categories_span_a_colormap_that_lists_256_colours(zoned):
+    """Three classes take its start, its middle and its end, and the figure still names the colormap."""
+    m = Map(crs=zoned.epsg)
+    m.choropleth(zoned, column="zone", scheme="categorical", cmap="plasma", name="z")
+    assert rendered_colors(m.artist("z"), 3) == ["#0d0887", "#cc4778", "#f0f921"]
+    assert m.figure_spec.layers.get("z").symbology.props["opts"]["cmap"] == "plasma"
 
 
 def test_categorical_cmap_cycles_in_step_with_the_sibling_tiers(polygons):

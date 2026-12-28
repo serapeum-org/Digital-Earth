@@ -248,6 +248,10 @@ class TrajectoryMixin(_MixinBase):
         The layer shows one moment. :meth:`set_time` moves it to another, which is what to call for each frame of
         :meth:`record` or of a dashboard's time slider.
 
+        Particles that a wind or a current carries are drawn the same way. `trace_particles()` of a pyramids
+        `Dataset` works out where they go through a flow that changes in time, and what it returns can be passed
+        as it is.
+
         Args:
             features: Line features, one per trip.
             timestamps: The column holding when each trip passed its vertices, one number per vertex, in rising order.
@@ -288,6 +292,7 @@ class TrajectoryMixin(_MixinBase):
 
         See Also:
             set_time: Move every trip to another moment.
+            pyramids.dataset.Dataset.vector: Its `trace_particles()` works out the paths of particles.
         """
         self._add_described_layer(
             kind="trips",

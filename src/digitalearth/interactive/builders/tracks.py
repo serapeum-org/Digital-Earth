@@ -144,14 +144,13 @@ def draw_tracks(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """
     from digitalearth.interactive.render.renderer import DrawnLayer
 
-    gv, hv = _require_holoviz()
+    _, hv = _require_holoviz()
+    shapes, where = interactive_map._shapes()
     props = held_props(interactive_map, layer)
     steps = track_steps(interactive_map._display_gdf(data, method="tracks"), props)
     ends = ["x0", "y0", "x1", "y1"]
     others = [name for name in steps.columns if name not in ends]
-    element = gv.Segments(
-        steps, kdims=ends, vdims=others, crs=gv.util.process_crs(interactive_map.crs)
-    )
+    element = shapes.Segments(steps, kdims=ends, vdims=others, **where)
     common: dict[str, Any] = {"line_width": 2}
     if props.get("color"):
         common.update(color=props["color"], cmap=props.get("cmap"), colorbar=True)

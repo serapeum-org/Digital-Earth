@@ -385,3 +385,23 @@ class TestTheContract:
     def test_lines_is_not_pending_on_matplotlib(self):
         """The contract's PENDING table stops excusing the tier."""
         assert "lines" not in PENDING["static"], dict(PENDING["static"])
+
+
+def test_lines_classifies_once_per_feature():
+    """A multi-part line feature counts once when classes are cut, matching the per-feature breaks (#888)."""
+    from shapely.geometry import LineString, MultiLineString
+
+    from digitalearth.base.spec import Scale
+    from digitalearth.static import Map
+
+    split = MultiLineString([[(i, 0), (i, 1)] for i in range(6)])  # value 0, six parts
+    singles = [LineString([(x, 0), (x, 1)]) for x in (10, 11, 12, 13, 14)]
+    gdf = gpd.GeoDataFrame(
+        {"v": [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]}, geometry=[split, *singles], crs=4326
+    )
+    m = Map(crs=4326).lines(gdf, column="v", scheme="quantiles", k=3)
+    scale = m.get_layer(m.layer_ids[0]).symbology.encoding("color").scale
+    expected = tuple(Scale.breaks_of(gdf["v"].to_numpy(), "quantiles", 3))
+    assert tuple(scale.breaks) == pytest.approx(expected), (
+        f"lines quantiles breaks {tuple(scale.breaks)} should equal the per-feature breaks {expected}"
+    )

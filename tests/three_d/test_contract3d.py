@@ -29,6 +29,7 @@ import logging
 
 import numpy as np
 import pytest
+from matplotlib.colors import to_hex
 
 pv = pytest.importorskip("pyvista")
 
@@ -345,6 +346,19 @@ class TestC4SchemeAndK:
         assert sorted({int(v) for v in scene.layers[0][0]["scalar"]}) == [0, 1, 2], (
             "three distinct values must become three classes"
         )
+
+    def test_categories_span_a_colormap_that_lists_256_colours(self, scene):
+        """Three classes take the start, the middle and the end of plasma.
+
+        Args:
+            scene: The scene under test.
+        """
+        scene.point_cloud(
+            _points(3), values=np.arange(3), scheme="categorical", cmap="plasma"
+        )
+        table = scene.layers[0][1].mapper.lookup_table
+        drawn = [to_hex(table.map_value(code)[:3]) for code in range(3)]
+        assert drawn == ["#0d0887", "#cc4778", "#f0f921"]
 
     def test_extruded_polygons_classify_by_column(self, scene):
         """``extruded_polygons`` classifies the colour column, leaving the heights alone.
