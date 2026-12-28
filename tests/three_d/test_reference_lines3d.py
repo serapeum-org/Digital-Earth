@@ -1,8 +1,7 @@
 """Tests for 3-D reference geography (digitalearth.three_d.DecorationMixin.coastlines/borders) — TD-5b, #205.
 
-Gated on the optional ``3d`` extra (pyvista). Coastlines/borders are Natural-Earth line overlays available in
-any scene, not only on the globe; the land/ocean polygon *fills* half of #205 stays blocked upstream
-(cleopatra#384) and is not tested here.
+Gated on the optional `3d` extra (pyvista). Coastlines, borders and rivers are Natural-Earth line overlays
+available in any scene, not only on the globe. The filled areas are tested in `test_reference_fill3d.py`.
 """
 
 import logging
@@ -88,3 +87,25 @@ def test_coastlines_resolution_is_recorded_on_the_layer():
     assert props["resolution"] == "110m"
     assert props["color"] == "#112233"
     scene.close()
+
+
+def test_rivers_draw_their_own_layer():
+    """The 13 large rivers of the world, on a flat map and on a globe."""
+    with Scene3D(off_screen=True) as scene:
+        assert scene.rivers() is not None
+        assert scene.layer_ids == ["rivers"]
+        assert scene.mesh_of("rivers").n_points == 1147
+        assert np.ptp(scene.mesh_of("rivers").points[:, 2]) == 0
+    lon, lat = np.linspace(-180, 180, 19), np.linspace(-90, 90, 10)
+    with Scene3D(off_screen=True) as scene:
+        scene.globe(get_source(np.zeros((10, 19)), x=lon, y=lat), coastlines=False)
+        scene.rivers()
+        far = np.linalg.norm(scene.mesh_of("rivers").points, axis=1)
+        np.testing.assert_allclose(far, 1.0, atol=0.01)
+
+
+def test_rivers_reject_an_unknown_resolution():
+    """In the same words as the other lines."""
+    with Scene3D(off_screen=True) as scene:
+        with pytest.raises(ValueError, match="resolution="):
+            scene.rivers("1m")

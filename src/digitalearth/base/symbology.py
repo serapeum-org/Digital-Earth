@@ -69,6 +69,10 @@ MISSING_COLOR = "#cccccc"
 #: a poor fit for categorical). The categorical path swaps it for ``_DEFAULT_CATEGORICAL_CMAP``.
 _CONTINUOUS_DEFAULT_CMAP = "viridis"
 
+#: How many colours a list holds when it is a sampled ramp rather than a palette: matplotlib's `plasma`,
+#: `magma`, `cividis` and `turbo` are lists of 256, and its longest palette has 20.
+_RAMP_LENGTH = 256
+
 #: How a per-feature text label looks when the caller styles nothing — the four values ``labels(features,
 #: column)`` draws with on every tier that has the builder.
 #:
@@ -92,42 +96,39 @@ DEFAULT_LABEL_HALO_WIDTH: float = 1.0
 def resolve_categorical_cmap(cmap: Any = None) -> Any:
     """Pick the colormap for categorical symbology, swapping the continuous default for a qualitative one.
 
-    ``choropleth``'s ``cmap`` defaults to the continuous ``"viridis"`` (right for graduated/continuous
+    `choropleth`'s `cmap` defaults to the continuous `"viridis"` (right for graduated/continuous
     colouring). That sequential map reads poorly as discrete categories, so when the caller leaves the default
-    in place it is swapped for :data:`_DEFAULT_CATEGORICAL_CMAP`; any other explicit ``cmap`` is honoured.
+    in place it is swapped for :data:`_DEFAULT_CATEGORICAL_CMAP`; any other explicit `cmap` is honoured.
 
-    **This is the single sentinel for every tier** — static, interactive and web all resolve ``cmap`` through
-    here before colouring, so one ``cmap`` cannot mean two different things depending on the tier. The static
-    tier must resolve *before* handing off to cleopatra, whose ``PolygonGlyph`` applies the same idea against a
-    **different** sentinel (its own continuous default, ``"coolwarm_r"``): left to itself it would honour an
-    explicit ``"viridis"`` that the sibling tiers swap for ``tab10``.
+    **This is the single sentinel for every tier** — static, interactive and web all resolve `cmap` through
+    here before colouring, so one `cmap` cannot mean two different things depending on the tier. The static
+    tier must resolve *before* handing off to cleopatra, whose `PolygonGlyph` applies the same idea against a
+    **different** sentinel (its own continuous default, `"coolwarm_r"`): left to itself it would honour an
+    explicit `"viridis"` that the sibling tiers swap for `tab10`.
 
-    Note this cannot distinguish "caller left the default" from "caller explicitly passed ``"viridis"``" — both
-    are swapped to the qualitative default. To force a viridis categorical map, pass a distinct spelling such as
-    ``"viridis_r"`` (or sample viridis yourself); this is deliberate, since viridis rarely reads well as
-    discrete categories.
+    Note this cannot distinguish "caller left the default" from "caller explicitly passed `"viridis"`" — both
+    are swapped to the qualitative default. For categories in the colours of viridis, pass `"viridis_r"`.
 
     .. warning::
-        One divergence remains and is **not** fixable from this side: ``cmap="coolwarm_r"`` is cleopatra's own
-        sentinel, so the static tier swaps it for ``tab10`` while the web/interactive tiers honour it. Passing
+        One divergence remains and is **not** fixable from this side: `cmap="coolwarm_r"` is cleopatra's own
+        sentinel, so the static tier swaps it for `tab10` while the web/interactive tiers honour it. Passing
         cleopatra's continuous default explicitly to a categorical map is a pathological edge; it needs an
         upstream change to settle. Tracked in `planning/geolibre-parity/upstream-cleopatra-categorical.md`.
 
-    A **qualitative** (``ListedColormap``) colormap is what belongs here — ``tab10``, ``tab20``, ``Set1``,
-    ``Set2``, ``Paired``. A continuous map is honoured as given, and how well it reads depends on its matplotlib
-    type: a ``LinearSegmentedColormap`` (``coolwarm``, ``RdBu``, ``jet``) is sampled at ``n`` evenly-spaced
-    points, so the categories stay distinct; a perceptual ``ListedColormap`` (``viridis``, ``plasma`` — 256
-    discrete entries) contributes its first ``n``, which are near-identical shades and read poorly. Either way
-    :func:`categorical_colors` and cleopatra sample it identically, so the tiers agree. To spread a perceptual
-    map across the categories, sample it into a shorter ``ListedColormap`` yourself.
+    A **qualitative** (`ListedColormap`) colormap is what belongs here — `tab10`, `tab20`, `Set1`,
+    `Set2`, `Paired`. A continuous map is honoured too, and its colours are taken at evenly-spaced points, so
+    the categories stay distinct. matplotlib holds some continuous maps (`plasma`, `magma`, `cividis`, `turbo`)
+    as a list of 256 colours, which the renderers would read as a palette and hand out from its start, one
+    near-identical shade after another. Such a list comes back as the smooth map it stands for, so that every
+    renderer spreads it.
 
     Args:
-        cmap: The colormap passed to ``choropleth`` (a qualitative map is preferred for categorical), or
-            ``None``/omitted when the caller supplied none — which resolves to the qualitative default.
+        cmap: The colormap passed to `choropleth` (a qualitative map is preferred for categorical), or
+            `None`/omitted when the caller supplied none — which resolves to the qualitative default.
 
     Returns:
-        ``cmap`` unchanged, unless it is ``None`` or the continuous default — then the qualitative categorical
-        default.
+        The qualitative default when `cmap` is `None` or the continuous default; a smooth colormap of the same
+        name when it lists 256 colours or more; otherwise `cmap` unchanged.
 
     Examples:
         - The continuous default is swapped for a qualitative colormap:
@@ -151,9 +152,42 @@ def resolve_categorical_cmap(cmap: Any = None) -> Any:
             'Set2'
 
             ```
+        - A colormap that lists 256 colours becomes a smooth one:
+            ```python
+            >>> from digitalearth.base.symbology import resolve_categorical_cmap
+            >>> plasma = resolve_categorical_cmap("plasma")
+            >>> type(plasma).__name__, plasma.name
+            ('LinearSegmentedColormap', 'plasma')
+
+            ```
     """
-    left_at_default = cmap is None or cmap == _CONTINUOUS_DEFAULT_CMAP
-    return _DEFAULT_CATEGORICAL_CMAP if left_at_default else cmap
+    from matplotlib import colormaps
+    from matplotlib.colors import Colormap
+
+    if cmap is None or cmap == _CONTINUOUS_DEFAULT_CMAP:
+        return _DEFAULT_CATEGORICAL_CMAP
+    # A name nothing is registered under is left for the drawing to refuse, in its own words.
+    known = colormaps.get(cmap) if isinstance(cmap, str) else cmap
+    ramp = _as_ramp(known) if isinstance(known, Colormap) else known
+    return cmap if ramp is known else ramp
+
+
+def _as_ramp(colormap: Any) -> Any:
+    """Return a colormap that lists 256 colours or more as the smooth map it stands for.
+
+    Args:
+        colormap: A `Colormap`.
+
+    Returns:
+        A `LinearSegmentedColormap` through the same colours, under the same name. Any other colormap is
+        returned as it is: a short list is a palette, and a computed map is smooth already.
+    """
+    from matplotlib.colors import LinearSegmentedColormap, ListedColormap
+
+    if not isinstance(colormap, ListedColormap) or colormap.N < _RAMP_LENGTH:
+        return colormap
+    colours = colormap(np.arange(colormap.N))
+    return LinearSegmentedColormap.from_list(colormap.name, colours, N=colormap.N)
 
 
 def is_null(value: Any) -> bool:
@@ -304,38 +338,38 @@ def categorical_colors(
 ) -> tuple[list[Any], list[str]]:
     """Map the distinct values of a field to colours from a colormap, or from a palette given outright (DC.8).
 
-    The categorical analog of ``cleopatra.styling.styles.classify``: instead of binning a continuous range, it assigns
-    one colour per distinct value. Given a colormap — by name or as the object — the sampling mirrors
-    ``cleopatra.styling.styles.categorize`` **exactly** (a sequence of colours is a spelling cleopatra's
-    ``categorize`` does not take, and is cycled here as it was given), so
+    The categorical analog of `cleopatra.styling.styles.classify`: instead of binning a continuous range, it assigns
+    one colour per distinct value. Given a colormap — by name or as the object — the colours are those that
+    `cleopatra.styling.styles.categorize` gives for what :func:`resolve_categorical_cmap` makes of it (a sequence
+    of colours is a spelling cleopatra's `categorize` does not take, and is cycled here as it was given), so
     the web/interactive tiers (which consume this) and the static tier (which consumes cleopatra) render one
-    ``cmap`` as the same colours — a qualitative ``ListedColormap`` (``tab10``/``Set2``/…) contributes its
+    `cmap` as the same colours — a qualitative `ListedColormap` (`tab10`/`Set2`/…) contributes its
     palette entries in order, cycling when there are more categories than colours, while a continuous
-    ``LinearSegmentedColormap`` (``coolwarm``/``RdBu``/…) is sampled at ``n`` **evenly-spaced** points so the
-    categories stay visually distinct rather than collapsing to the first few near-identical LUT entries. This
-    parity is pinned by ``tests/base/test_symbology.py::test_matches_cleopatra_categorize``.
+    map (`coolwarm`, `RdBu`, and `plasma` or `magma`, which matplotlib holds as 256 colours) is sampled at `n`
+    **evenly-spaced** points so the categories stay visually distinct. This agreement is pinned by
+    `tests/base/test_symbology.py::test_matches_cleopatra_categorize`.
 
     Args:
-        values: An array-like of category labels (strings or numbers); nulls (``None``/``NaN``/``pd.NA``) are
+        values: An array-like of category labels (strings or numbers); nulls (`None`/`NaN`/`pd.NA`) are
             ignored (see :func:`is_null`).
         cmap: A matplotlib colormap name, a `Colormap` itself, or an already-built sequence of colours; a
-            qualitative map (``"tab10"``/``"tab20"``/``"Set2"``) is preferred, but a continuous map is
+            qualitative map (`"tab10"`/`"tab20"`/`"Set2"`) is preferred, but a continuous map is
             sampled evenly and honoured too. The three spellings are the ones :func:`sample_cmap` takes,
-            deliberately: the tiers hand a caller's ``cmap`` to whichever of the two the scheme picks, so
+            deliberately: the tiers hand a caller's `cmap` to whichever of the two the scheme picks, so
             one argument has to mean one thing in both (review L9).
 
     Returns:
-        tuple[list, list[str]]: ``(categories, colors)`` — the distinct categories (sorted when sortable) and a
-        ``#rrggbb`` hex colour per category, aligned by index.
+        tuple[list, list[str]]: `(categories, colors)` — the distinct categories (sorted when sortable) and a
+        `#rrggbb` hex colour per category, aligned by index.
 
     Raises:
         ValueError: if there are no non-null values to colour, or if `cmap` is an empty sequence — cycling
             an empty palette would divide by zero, naming neither the argument nor this helper.
         KeyError: for a `cmap` **name** that is not registered, from :func:`as_colormap` via
-            :func:`_palette` — matplotlib's own message naming it (``'nosuch' is not a valid value for
-            colormap.``).
+            :func:`_palette` — matplotlib's own message naming it (`'nosuch' is not a valid value for
+            colormap.`).
         TypeError: for a `cmap` that is neither a name, a `Colormap`, nor iterable — :func:`_palette` reads
-            anything else as a sequence of colours (``'int' object is not iterable``).
+            anything else as a sequence of colours (`'int' object is not iterable`).
 
     Examples:
         - Distinct string categories get distinct colours:
@@ -438,14 +472,14 @@ def _palette(cmap: Any, n: int) -> list[Any]:
         n: How many categories are being coloured, for the continuous case.
 
     Returns:
-        The palette to cycle: a sequence of colours as given; a ``ListedColormap``'s own entries; or a
-        continuous map sampled at `n` evenly-spaced points.
+        The palette to cycle: a sequence of colours as given; the entries of a `ListedColormap` that is a
+        palette; or a continuous map sampled at `n` evenly-spaced points.
 
     Raises:
-        ValueError: when `cmap` is an empty sequence, which the caller would then cycle by ``% 0``.
+        ValueError: when `cmap` is an empty sequence, which the caller would then cycle by `% 0`.
         KeyError: when `cmap` is a name no colormap is registered under, from :func:`as_colormap`.
         TypeError: when `cmap` is neither a name, a `Colormap`, nor iterable — anything else is read as a
-            sequence of colours, and ``list()`` refuses it.
+            sequence of colours, and `list()` refuses it.
     """
     from matplotlib.colors import Colormap
 
@@ -459,11 +493,10 @@ def _palette(cmap: Any, n: int) -> list[Any]:
                 "name, a Colormap, or a non-empty sequence of colours"
             )
         return given
-    colormap = as_colormap(cmap)
-    # Match cleopatra.styling.styles.categorize exactly: a ListedColormap exposes its palette as `.colors` and cycles;
-    # a LinearSegmentedColormap has none, so sample it at n evenly-spaced points (not the first n LUT entries,
-    # which on a 256-entry map are near-identical). Keeping this identical to cleopatra is what makes one cmap
-    # render the same colours on the static tier (via cleopatra) and the web/interactive tiers (via here).
+    colormap = _as_ramp(as_colormap(cmap))
+    # Match cleopatra.styling.styles.categorize: a ListedColormap exposes its palette as `.colors` and cycles; a
+    # LinearSegmentedColormap has none, so sample it at n evenly-spaced points. The static tier hands cleopatra
+    # what `resolve_categorical_cmap` returns, so a list of 256 colours is a ramp on both sides.
     base_colors = getattr(colormap, "colors", None)
     if base_colors is None:
         base_colors = [colormap(x) for x in np.linspace(0.0, 1.0, n)]
