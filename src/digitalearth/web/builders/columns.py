@@ -59,56 +59,83 @@ def packed_array(values: Any) -> dict[str, Any]:
     }
 
 
+def _starts(sizes: Any) -> dict[str, Any]:
+    """Return where each of some runs starts, and where the last one ends, as a page takes it.
+
+    Args:
+        sizes: How long each run is.
+
+    Returns:
+        One number more than there are runs, packed.
+    """
+    return packed_array(np.concatenate([[0], np.cumsum(sizes)]).astype(np.uint32))
+
+
+def _ring_sizes(parts: Any) -> tuple[np.ndarray, np.ndarray]:
+    """Count the rings of some polygons, and the corners of each ring.
+
+    Args:
+        parts: The polygons, a GeoSeries without any of several parts.
+
+    Returns:
+        How many rings each polygon has, and how many corners each ring, the outer one of a polygon first.
+    """
+    holes = parts.count_interior_rings().to_numpy()
+    corners = parts.count_coordinates().to_numpy()
+    first = np.cumsum(1 + holes) - (1 + holes)
+    sizes = np.zeros(int(np.sum(1 + holes)), dtype=np.int64)
+    sizes[first] = corners
+    for row in np.flatnonzero(holes):
+        inner = [len(ring.coords) for ring in parts.iloc[row].interiors]
+        sizes[first[row] + 1 : first[row] + 1 + len(inner)] = inner
+        sizes[first[row]] -= sum(inner)
+    return 1 + holes, sizes
+
+
 def packed_shapes(geometry: Any) -> dict[str, Any] | None:
     """Write points or polygons as columns of numbers.
 
     Args:
-        geometry: The shapes, one per feature, in the CRS they are drawn in.
+        geometry: The shapes, a GeoSeries in the CRS they are drawn in.
 
     Returns:
         Under `columns`: the `position` of every point or corner; for polygons also where each `ring` starts in that
-        list, each `part` in the list of rings, and each `shape` in the list of parts; and the row each shape has in the
-        table (`feature`), when some of the table's rows have none. `None` for shapes that are neither all points nor
-        all polygons.
+        list, and each `part` in the list of rings; where each `shape` starts in the list of parts, when one has several;
+        and the row each shape has in the table (`feature`), when some of the table's rows have none. `None` for shapes
+        that are neither all points nor all polygons.
 
     Examples:
         - A square is a ring of five corners:
             ```python
+            >>> import geopandas as gpd
             >>> from shapely.geometry import box
             >>> from digitalearth.web.builders.columns import packed_shapes
-            >>> sorted(packed_shapes([box(0, 0, 1, 1)])["columns"])
+            >>> sorted(packed_shapes(gpd.GeoSeries([box(0, 0, 1, 1)]))["columns"])
             ['part', 'position', 'ring']
 
             ```
         - A line has no columns to go in:
             ```python
+            >>> import geopandas as gpd
             >>> from shapely.geometry import LineString
             >>> from digitalearth.web.builders.columns import packed_shapes
-            >>> print(packed_shapes([LineString([(0, 0), (1, 1)])]))
+            >>> print(packed_shapes(gpd.GeoSeries([LineString([(0, 0), (1, 1)])])))
             None
 
             ```
     """
-    import shapely
-
-    every = np.asarray(geometry, dtype=object)
-    kept = np.flatnonzero(~(shapely.is_missing(every) | shapely.is_empty(every)))
-    shapes = every[kept]
-    types = {
-        shapely.GeometryType(each) for each in np.unique(shapely.get_type_id(shapes))
-    }
-    if types == {shapely.GeometryType.POINT}:
-        columns = {"position": packed_array(shapely.get_coordinates(shapes))}
-    elif types and types <= {
-        shapely.GeometryType.POLYGON,
-        shapely.GeometryType.MULTIPOLYGON,
-    }:
-        _, corners, starts = shapely.to_ragged_array(shapes, include_z=False)
-        columns = {"position": packed_array(corners)}
-        for name, start in zip(("ring", "part", "shape"), starts):
-            columns[name] = packed_array(start.astype(np.uint32))
-    else:
+    kept = np.flatnonzero(~(geometry.isna() | geometry.is_empty).to_numpy())
+    shapes = geometry.iloc[kept].reset_index(drop=True)
+    types = set(shapes.geom_type)
+    columns = {"position": packed_array(shapes.get_coordinates().to_numpy())}
+    if types and types <= {"Polygon", "MultiPolygon"}:
+        parts = shapes.explode(index_parts=False)
+        rings, corners = _ring_sizes(parts)
+        columns |= {"ring": _starts(corners), "part": _starts(rings)}
+        if len(parts) > len(shapes):
+            columns["shape"] = _starts(np.bincount(parts.index))
+    elif types != {"Point"}:
         return None
-    if len(kept) < len(every):
+    if len(kept) < len(geometry):
         columns["feature"] = packed_array(kept.astype(np.uint32))
     return {"columns": columns}
