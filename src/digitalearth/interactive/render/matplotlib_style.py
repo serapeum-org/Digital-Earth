@@ -489,6 +489,85 @@ class _Finish:
         axes.legend(handles, labels, title=title, loc="upper right")
 
 
+class _Restyler:
+    """Makes the copies of a figure's elements that matplotlib draws, and has it finished when they are drawn."""
+
+    def __init__(self, finish: _Finish) -> None:
+        """Start with nothing said.
+
+        Args:
+            finish: What is done on the figure at the end.
+        """
+        self._finish = finish
+        self._said: set[str] = set()
+
+    def restyle(self, element: Any) -> Any:
+        """Return a copy of one element in matplotlib's words."""
+        import holoviews as hv
+
+        left_out: tuple[str, ...] = ()
+        if isinstance(element, hv.ImageStack):
+            element, left_out = _class_picture(element)
+        carried = CarriedStyle.of(element)
+        own = _set_on(element, "matplotlib")
+        options = {**self._framing(element), **carried.options, **own}
+        hooks = list(own.get("hooks") or [])
+        lost = {*left_out, *carried.lost} - self._name_classes(element, hooks)
+        self._tell(lost)
+        if carried.paint is not None:
+            hooks.append(self._finish.paint(carried.paint))
+        if hooks:
+            options["hooks"] = hooks
+        return element.opts(clone=True, backend="matplotlib", **options)
+
+    @staticmethod
+    def _framing(element: Any) -> dict[str, Any]:
+        """Return the option that has a map reach as far as a raster on it.
+
+        GeoViews frames a map on its shapes alone when it has any, and would cut the raster to them.
+        """
+        import holoviews as hv
+
+        from digitalearth.interactive.view.projection import _BASEMAP_RGB_GROUP
+
+        raster = isinstance(element, (hv.Image, hv.QuadMesh, hv.RGB))
+        framed = raster and element.group != _BASEMAP_RGB_GROUP
+        return {"apply_ranges": True} if framed else {}
+
+    def _name_classes(self, element: Any, hooks: list[Any]) -> set[str]:
+        """Have the classes of a class raster named in the legend of the figure.
+
+        Args:
+            element: The layer.
+            hooks: Its hooks for matplotlib, one of which says which classes it shows.
+
+        Returns:
+            The options this answers for, so that they are not reported as left out.
+        """
+        named = [hook for hook in hooks if isinstance(hook, ClassNames)]
+        if not named:
+            return set()
+        asked = _set_on(element, "bokeh")
+        if asked.get("show_legend") and asked.get("visible", True):
+            title = (asked.get("legend_opts") or {}).get("title")
+            self._finish.name(named[0], title)
+        return {"legend_opts", "legend_position"}
+
+    def _tell(self, lost: set[str]) -> None:
+        """Name in the log what is left out, each option once.
+
+        Not at the end: a layer that draws itself anew is only read when a frame of it is drawn.
+        """
+        from loguru import logger
+
+        new = sorted(lost - self._said)
+        if new:
+            self._said.update(new)
+            logger.warning(
+                f"left out {new}: matplotlib draws this map, and has no such option"
+            )
+
+
 def drawn_by_matplotlib(obj: Any) -> Any:
     """Return a composed figure with every layer's style carried over to matplotlib.
 
@@ -502,49 +581,11 @@ def drawn_by_matplotlib(obj: Any) -> Any:
         matplotlib on a caller's own element is kept.
     """
     import holoviews as hv
-    from loguru import logger
-
-    from digitalearth.interactive.view.projection import _BASEMAP_RGB_GROUP
 
     hv.renderer("matplotlib")
-    pixels = (hv.Image, hv.QuadMesh, hv.RGB)
     if isinstance(obj, (hv.DynamicMap, hv.HoloMap)):
         return obj.apply(drawn_by_matplotlib)
     finish = _Finish()
-    said: set[str] = set()
-
-    def restyle(element: Any) -> Any:
-        """Return a copy of one element in matplotlib's words."""
-        lost: set[str] = set()
-        if isinstance(element, hv.ImageStack):
-            element, left_out = _class_picture(element)
-            lost.update(left_out)
-        carried = CarriedStyle.of(element)
-        own = _set_on(element, "matplotlib")
-        options, hooks = {**carried.options, **own}, list(own.get("hooks") or [])
-        lost.update(carried.lost)
-        named = [hook for hook in hooks if isinstance(hook, ClassNames)]
-        if named:
-            asked = _set_on(element, "bokeh")
-            if asked.get("show_legend") and asked.get("visible", True):
-                title = (asked.get("legend_opts") or {}).get("title")
-                finish.name(named[0], title)
-            lost -= {"legend_opts", "legend_position"}
-        if carried.paint is not None:
-            hooks.append(finish.paint(carried.paint))
-        if isinstance(element, pixels) and element.group != _BASEMAP_RGB_GROUP:
-            # GeoViews frames a map on its shapes alone when it has any, and would cut a raster to them.
-            options.setdefault("apply_ranges", True)
-        if hooks:
-            options["hooks"] = hooks
-        lost -= said
-        if lost:
-            said.update(lost)
-            logger.warning(
-                f"left out {sorted(lost)}: matplotlib draws this map, and has no such option"
-            )
-        return element.opts(clone=True, backend="matplotlib", **options)
-
-    drawn = obj.map(restyle, [hv.Element])
+    drawn = obj.map(_Restyler(finish).restyle, [hv.Element])
     hooks = _set_on(drawn, "matplotlib").get("hooks") or []
     return drawn.opts(clone=True, backend="matplotlib", hooks=[*hooks, finish])
