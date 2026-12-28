@@ -64,6 +64,9 @@ dependencies = [
     # until a shaded layer is actually drawn. It resolves on every project platform (win-64/linux-64/osx-arm64;
     # the workspace excludes osx-64, where numba has no wheels).
     "datashader >=0.19",
+    # Never imported here: it comes with datashader, which names no version. The floor stops an installer from pairing
+    # a new numpy with a numba of years ago, which has no limit on numpy and no wheels for a current Python.
+    "numba >=0.61",
 ]
 
 [project.optional-dependencies]
