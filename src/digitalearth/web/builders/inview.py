@@ -156,8 +156,8 @@ def opened_store(address: str, variable: str | None) -> tuple[Any, str]:
     if not held and variable is None:
         # The one variable there is, which the reader does not name.
         return store, Path(place).stem
-    # The edges of the cells are variables too, and not maps.
-    maps = [name for name in held if not name.endswith(("_bnds", "_bounds"))]
+    # The edges of the cells are variables too, and not maps. A folder lists its files in no order on some systems.
+    maps = sorted(name for name in held if not name.endswith(("_bnds", "_bounds")))
     if variable is None and len(maps) == 1:
         variable = maps[0]
     named = held.get(str(variable), f'ZARR:"{place}":/{variable}')
