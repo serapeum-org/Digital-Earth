@@ -294,6 +294,28 @@ def _draw_recorded_guide(layer: LayerSpec, drawn: DrawnLayer) -> DrawnLayer:
     return drawn.drawn_as(drawn.element.opts(**taken, backend="bokeh"))
 
 
+def _draw_in_frame(frame: Mapping[str, Any], drawn: DrawnLayer) -> DrawnLayer:
+    """Give a drawing the map's width, height and title where its drawer gave it none.
+
+    A layer with colours is styled with them. Tiles, coastlines and text are not, and a map that holds nothing
+    else came out without a title, in the engine's own size.
+
+    Args:
+        frame: The options every layer of the map is drawn with.
+        drawn: What a drawer produced.
+
+    Returns:
+        `drawn` with the missing options, or `drawn` itself when there are none.
+    """
+    import holoviews as hv
+
+    given = hv.Store.lookup_options("bokeh", drawn.element, "plot").kwargs
+    missing = {option: value for option, value in frame.items() if option not in given}
+    if not missing:
+        return drawn
+    return drawn.drawn_as(drawn.element.opts(**missing, backend="bokeh"))
+
+
 def _is_shown(element: Any) -> bool:
     """Whether HoloViews would currently draw one element.
 
@@ -397,6 +419,37 @@ def _recipes() -> dict[str, dict[str, Any]]:
     }
 
 
+#: The recipes that build their element from numbers in the map's CRS. What they build depends on the projection, so
+#: they are drawn again when it changes; every other one hands the engine an element that always names its CRS.
+PLACED_RECIPES: frozenset[str] = frozenset(
+    {
+        "class_stack",
+        "contours",
+        "coords",
+        "datashade",
+        "footprint",
+        "geometry",
+        "graph",
+        "graticule",
+        "hexbin",
+        "image",
+        "kde",
+        "labels",
+        "large_image",
+        "quadmesh",
+        "rasterize",
+        "rgb",
+        "streamlines",
+        "text",
+        "timecube",
+        "tracks",
+        "trajectory",
+        "trimesh",
+        "vectorfield",
+    }
+)
+
+
 def _dispatch(kind: str, recipes: dict[str, Any]) -> Any:
     """Return the drawer for one kind, which picks between the recipes that kind is drawn by.
 
@@ -460,6 +513,8 @@ def _with_steady_colours(layer: LayerSpec, data: Any) -> LayerSpec:
     Returns:
         The description, or the one given when its colours do not depend on the rows drawn.
     """
+    from digitalearth.interactive.builders.colour import whole_range
+
     encoding = layer.symbology.encodings.get("color")
     props = dict(layer.symbology.props)
     opts = dict(props.get("opts") or {})
@@ -468,17 +523,13 @@ def _with_steady_colours(layer: LayerSpec, data: Any) -> LayerSpec:
         encoding is None
         or encoding.field is None
         or encoding.scale is not None
-        or "clim" in styling
         or not hasattr(data, "iloc")
-        or encoding.field not in data.columns
-        or data[encoding.field].dtype.kind not in "iuf"
     ):
         return layer
-    column = data[encoding.field].dropna()
-    low, high = float(column.min()), float(column.max())
-    if column.empty or low >= high:
+    limits = whole_range(data, {**styling, "color": encoding.field})
+    if not limits:
         return layer
-    props["opts"] = {**opts, "clim": [low, high]}
+    props["opts"] = {**opts, "clim": list(limits["clim"])}
     return with_fields(layer, symbology=with_fields(layer.symbology, props=props))
 
 
@@ -727,7 +778,9 @@ class Renderer:
             except NothingToDraw:
                 # Not an error where a filter is what left nothing: a search may find nothing.
                 return DrawnLayer(element=_nothing(self._map), style={})
-        return None if drawn is None else _draw_recorded_guide(layer, drawn)
+        if drawn is None:
+            return None
+        return _draw_in_frame(self._map._frame, _draw_recorded_guide(layer, drawn))
 
     @staticmethod
     def _source_object(figure: FigureSpec, layer: LayerSpec) -> Any:

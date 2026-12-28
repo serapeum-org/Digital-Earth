@@ -523,6 +523,32 @@ class TestDatashade:
         assert "RGB" in element_types, "the shaded raster must still be present"
         assert "Points" in element_types, "the inspect hover layer must be overlaid"
 
+    @pytest.mark.parametrize("crs", [3857, 4326])
+    def test_the_point_under_the_cursor_is_found_with_its_row(self, crs):
+        """Moving the pointer onto a point shows that point and every attribute of its row."""
+        m = InteractiveMap(crs=crs)
+        sites = _sites()
+        m.datashade(sites, column="depth", aggregator="max", inspect=True)
+        drawn = m.render()
+        hv.render(drawn)
+        x, y = (sites.to_crs(crs).geometry.x[7], sites.to_crs(crs).geometry.y[7])
+        for stream in _pointers(drawn):
+            stream.event(x=float(x), y=float(y))
+        (shown,) = [
+            layer for layer in drawn[()].values() if isinstance(layer, hv.Points)
+        ]
+        assert shown.dimension_values(0)[0] == pytest.approx(x)
+        assert shown.dimension_values(1)[0] == pytest.approx(y)
+        row = {vdim.name: shown.dimension_values(vdim)[0] for vdim in shown.vdims}
+        assert row == {"depth": 7.0, "owner": "city 7"}
+
+    def test_the_axes_of_an_inspected_layer_show_longitude_and_latitude(self, m):
+        """The inspected points are built from columns, which have to name the axes themselves."""
+        m.datashade(_sites(), column="depth", aggregator="max", inspect=True)
+        figure = hv.render(m.render())
+        assert figure.xaxis[0].axis_label == "Longitude"
+        assert figure.yaxis[0].axis_label == "Latitude"
+
     def test_inspect_false_leaves_a_bare_rgb(self, m, big_points):
         """Without ``inspect`` the layer is the plain shaded RGB, unchanged."""
         m.datashade(
@@ -847,3 +873,25 @@ class TestTheThresholdCountsRowsNotCharacters:
         assert self._recorded_kind(m, opened, 50) == "points", (
             "an opened 10-row collection was routed through Datashader against a threshold of 50"
         )
+
+
+def _sites():
+    """Twenty points in a row, each with a number and a text of its own."""
+    import geopandas as gpd
+
+    along = np.arange(20)
+    return gpd.GeoDataFrame(
+        {"depth": along.astype(float), "owner": [f"city {i}" for i in along]},
+        geometry=gpd.points_from_xy(along, along / 2),
+        crs=4326,
+    )
+
+
+def _pointers(element) -> list:
+    """The streams of a drawn layer that follow the pointer, however deep they are."""
+    from holoviews.streams import PointerXY
+
+    found = [stream for stream in element.streams if isinstance(stream, PointerXY)]
+    for child in getattr(element.callback, "inputs", []):
+        found += _pointers(child) if isinstance(child, hv.DynamicMap) else []
+    return found
