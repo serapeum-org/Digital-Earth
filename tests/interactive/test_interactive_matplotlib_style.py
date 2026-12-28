@@ -3,7 +3,6 @@
 import geopandas as gpd
 import numpy as np
 import pytest
-from bokeh.models import NumeralTickFormatter
 from loguru import logger
 from matplotlib.colors import to_rgba
 from pyramids.dataset import Dataset, GeoReference
@@ -14,6 +13,7 @@ from digitalearth.interactive.render.matplotlib_style import CarriedStyle
 
 hv = pytest.importorskip("holoviews")
 gv = pytest.importorskip("geoviews")
+bokeh_models = pytest.importorskip("bokeh.models")
 
 
 @pytest.fixture(scope="module")
@@ -221,7 +221,7 @@ class TestCarriedStyle:
             {"legend_opts": {"title": "Kind"}},
             {"colorbar_opts": {"width": 5}},
             {"gridstyle": {"grid_line_color": "red"}},
-            {"xformatter": NumeralTickFormatter()},
+            {"xformatter": bokeh_models.NumeralTickFormatter()},
         ],
         ids=lambda asked: next(iter(asked)),
     )

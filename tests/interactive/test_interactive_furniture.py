@@ -65,8 +65,8 @@ class TestScaleBar:
     def test_it_measures_the_ground_whatever_crs_the_map_has(self, places, crs, ground):
         """The points lie one degree apart, and further north the second is nearer to the middle of a UTM zone."""
         figure = _figure(InteractiveMap(crs=crs).points(places).scale_bar())
-        x = figure.renderers[0].data_source.data
-        apart = np.ptp(np.asarray(next(v for k, v in x.items() if k == "Longitude")))
+        drawn = figure.renderers[0].data_source.data
+        apart = np.ptp(np.asarray(drawn["Longitude" if crs == 3857 else "x"]))
         bar, axis = _bar(figure).range, figure.x_range
         measured = apart * (bar.end - bar.start) / (axis.end - axis.start)
         # In Web Mercator, one degree of longitude at 60 degrees north, on the sphere it is drawn on.

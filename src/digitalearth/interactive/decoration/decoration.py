@@ -351,7 +351,7 @@ def draw_labels(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """
     from digitalearth.interactive.render.renderer import DrawnLayer
 
-    gv, _ = _require_holoviz()
+    _require_holoviz()
     props = held_props(interactive_map, layer)
     needed_props(layer, props, "column")
     column = props["column"]
@@ -390,7 +390,7 @@ def _draw_thinned(interactive_map: Any, gdf: Any, props: dict[str, Any]) -> Any:
 
     from digitalearth.interactive.render.renderer import DrawnLayer
 
-    gv, hv = _require_holoviz()
+    _, hv = _require_holoviz()
     column, priority = props["column"], props["priority"]
     x, y = gdf.geometry.x.to_numpy(), gdf.geometry.y.to_numpy()
     text = gdf[column].astype(str).to_numpy()
@@ -435,7 +435,7 @@ def draw_text(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
     """
     from digitalearth.interactive.render.renderer import DrawnLayer
 
-    gv, _ = _require_holoviz()
+    _require_holoviz()
     props = held_props(interactive_map, layer)
     needed_props(layer, props, "s")
     (x,), (y,) = interactive_map._to_display_xy(

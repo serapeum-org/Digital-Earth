@@ -231,12 +231,7 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     Returns:
         A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
     """
-    from digitalearth.interactive.app.selection import (
-        SOURCE_ROW,
-        own_columns_only,
-        popup_hook,
-        rows_hook,
-    )
+    from digitalearth.interactive.app.selection import own_columns_only
     from digitalearth.interactive.render.renderer import DrawnLayer
 
     props = held_props(interactive_map, layer)
@@ -268,14 +263,7 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     bokeh: dict[str, Any] = {"tools": ["hover"], **own_columns_only(element, common)}
     if size is not None:
         bokeh.update(size_options(common, size, key=props.get("size_key", True)))
-    added = []
-    if SOURCE_ROW in gdf.columns:
-        added.append(rows_hook(interactive_map._drawn_rows, layer.id))
-    if popup:
-        added.append(popup_hook(popup))
-    hatch = {name: common.pop(name) for name in HATCH_OPTIONS if name in common}
-    if hatch:
-        added.append(hatch_hook(hatch, hv_type))
+    added = _added_hooks(interactive_map, layer, hv_type, gdf.columns, common)
     if added:
         own = bokeh.get("hooks") or common.pop("hooks", None) or []
         bokeh["hooks"] = [*own, *added]
@@ -290,6 +278,43 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         common.update(whole_range(gdf, common))
     element = interactive_map._styled(element, common=common or None, bokeh=bokeh)
     return DrawnLayer(element=element, style=common)
+
+
+def _added_hooks(
+    interactive_map: Any,
+    layer: LayerSpec,
+    hv_type: str,
+    columns: Any,
+    common: dict[str, Any],
+) -> list[Any]:
+    """Return the hooks for what a layer asks for and the engine has no option for.
+
+    Args:
+        interactive_map: The map being drawn.
+        layer: The layer's description.
+        hv_type: What it is drawn as.
+        columns: The columns of its table.
+        common: Its style. The hatching is taken out of it.
+
+    Returns:
+        One hook each for a selection, a popup and a hatching.
+    """
+    from digitalearth.interactive.app.selection import (
+        SOURCE_ROW,
+        popup_hook,
+        rows_hook,
+    )
+
+    hooks = []
+    if SOURCE_ROW in columns:
+        hooks.append(rows_hook(interactive_map._drawn_rows, layer.id))
+    popup = held_props(interactive_map, layer).get("popup")
+    if popup:
+        hooks.append(popup_hook(popup))
+    hatch = {name: common.pop(name) for name in HATCH_OPTIONS if name in common}
+    if hatch:
+        hooks.append(hatch_hook(hatch, hv_type))
+    return hooks
 
 
 def _in_view(view: GeometryInView, build: Callable[[Any], Any]) -> Any:
@@ -587,7 +612,7 @@ def _graph_element(interactive_map: Any, nodes: Any, edges: Any, props: dict) ->
     Args:
         interactive_map: The map being drawn.
         nodes: The node table — point geometries carrying the ids the edges name.
-        edges: The edge table, or an iterable of ``(source, target[, weight])`` rows.
+        edges: The edge table, or an iterable of `(source, target[, weight])` rows.
         props: The layer's recorded properties.
 
     Returns:
