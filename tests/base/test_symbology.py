@@ -3,6 +3,8 @@
 import numpy as np
 import pandas as pd
 import pytest
+from matplotlib import colormaps
+from matplotlib.colors import ListedColormap
 
 from digitalearth.base.symbology import (
     categorical_colors,
@@ -112,6 +114,43 @@ def test_resolve_categorical_cmap_swaps_continuous_default():
     )
 
 
+class TestLongColourLists:
+    """A colormap that lists 256 colours is a ramp, so the categories are spread over it."""
+
+    PLASMA = ["#0d0887", "#9c179e", "#ed7953", "#f0f921"]
+
+    @pytest.mark.parametrize("given", ["name", "object"])
+    def test_four_categories_span_the_colormap(self, given):
+        """The first and the last colour are its ends.
+
+        Args:
+            given: How the colormap is given.
+        """
+        cmap = "plasma" if given == "name" else colormaps["plasma"]
+        assert categorical_colors(list("abcd"), cmap)[1] == self.PLASMA
+        resolved = resolve_categorical_cmap(cmap)
+        assert categorical_colors(list("abcd"), resolved)[1] == self.PLASMA
+        assert resolved.name == "plasma"
+
+    @pytest.mark.parametrize("cmap", ["tab10", "tab20", "Set2", "coolwarm"])
+    def test_other_colormaps_are_left_alone(self, cmap):
+        """A short list is a palette, and a computed ramp was spread already.
+
+        Args:
+            cmap: The colormap.
+        """
+        assert resolve_categorical_cmap(cmap) == cmap
+
+    def test_as_many_categories_as_colours_take_one_each(self):
+        """A list of 300 colours made for 300 classes keeps its order."""
+        given = [f"#{i:06x}" for i in range(300)]
+        assert categorical_colors(range(300), ListedColormap(given))[1] == given
+
+    def test_an_unknown_name_is_left_for_the_drawing_to_refuse(self):
+        """The resolver only answers which colormap was meant."""
+        assert resolve_categorical_cmap("no such map") == "no such map"
+
+
 def test_drops_pandas_nullable_na():
     """`pd.NA`/`pd.NaT` are nulls, not categories — a nullable dtype must classify like an object one (M5)."""
     import pandas as pd
@@ -129,24 +168,25 @@ def test_drops_pandas_nullable_na():
 
 @pytest.mark.parametrize(
     "cmap",
-    ["tab10", "Set2", "coolwarm", "RdBu", "jet", "viridis"],
+    ["tab10", "Set2", "coolwarm", "RdBu", "jet", "plasma"],
     ids=[
         "listed-tab10",
         "listed-set2",
         "linseg-coolwarm",
         "linseg-rdbu",
         "linseg-jet",
-        "listed-viridis",
+        "listed-plasma",
     ],
 )
 def test_matches_cleopatra_categorize_across_colormap_kinds(cmap):
-    """Colours match cleopatra for both colormap kinds — a LinearSegmentedColormap must sample evenly, not
-    collapse to the first-n near-identical LUT entries (the cross-tier crack this closes)."""
+    """Colours match cleopatra for every kind of colormap, once it is resolved as the static maps resolve it."""
     from cleopatra.styling.styles import categorize
 
     values = ["a", "b", "c"]
     _, ours = categorical_colors(values, cmap)
-    _, upstream = categorize(np.asarray(values, dtype=object), cmap)
+    _, upstream = categorize(
+        np.asarray(values, dtype=object), resolve_categorical_cmap(cmap)
+    )
     assert [c.lower() for c in ours] == [c.lower() for c in upstream], (
         f"colours must match cleopatra for {cmap}"
     )

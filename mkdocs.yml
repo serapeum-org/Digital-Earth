@@ -214,6 +214,8 @@ nav:
       - 'Symbols, columns & ellipsoids': examples/threed/25_symbols_columns_and_ellipsoids.ipynb
       - 'Models and scans — glTF, lidar, splats': examples/threed/26_models_and_scans.ipynb
       - 'Light and look': examples/threed/27_light_and_look.ipynb
+      - 'Particles in a changing wind': examples/threed/28_particles_in_a_changing_wind.ipynb
+      - 'Curved grids on the globe': examples/threed/29_curved_grids_on_the_globe.ipynb
       - 'City models — CityGML/CityJSON (buildings)': examples/threed/20_city_models.ipynb
     # The gallery's labels are the *method* vocabulary; its filenames are the *render* vocabulary — the
     # `kind=`/`via` token each notebook demonstrates (`imshow`, `contour`, `contourf`, `scatter`, `shapes`,

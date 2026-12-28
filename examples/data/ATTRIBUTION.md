@@ -131,3 +131,25 @@ Made for these notebooks: a turbine with a hub height of 91 m whose rotor turns 
 
 `acc4000.tif`, `LisbonElevation.tif`, `DEM5km_Rhine_burned_acc.tif`, `points.csv`, `rhine_*.geojson`,
 `MetricsHM_Q_Obs.geojson` and `global/ersstv5.nc` predate this file and are used by the other notebooks.
+
+## `europe_wind_april_2010.tif` — the wind over Europe during the Eyjafjallajökull eruption
+
+NCEP/NCAR Reanalysis 1 wind at 500 hPa (about 5.5 km up), every six hours from 14 April 2010 00:00 to 19 April 2010
+00:00 UTC, cut from the yearly `uwnd.2010.nc` and `vwnd.2010.nc` of NOAA PSL to 50° W to 50° E and 30° N to 80° N.
+Bands 1 to 21 are the eastward wind and bands 22 to 42 the northward wind, in metres per second, on the 2.5-degree grid
+of the source.
+
+- Source: **NOAA PSL, NCEP/NCAR Reanalysis 1**, <https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.html>
+- Licence: public domain (U.S. Government work); NOAA PSL asks to be credited
+- Citation: Kalnay, E. et al. (1996) *The NCEP/NCAR 40-Year Reanalysis Project.* Bull. Amer. Meteor. Soc. 77,
+  437-471.
+
+## `north_america_temperature.nc` — January and July on a curved grid
+
+North American Regional Reanalysis: long-term monthly mean air temperature 2 m above the ground, 1981 to 2010, from
+`air.2m.mon.ltm.nc` of NOAA PSL. January and July only, every second row and column of the source, in degrees Celsius.
+`lon2d` and `lat2d` hold the longitude and the latitude of each cell.
+
+- Source: **NOAA PSL, NCEP North American Regional Reanalysis**, <https://psl.noaa.gov/data/gridded/data.narr.html>
+- Licence: public domain (U.S. Government work); NOAA PSL asks to be credited
+- Citation: Mesinger, F. et al. (2006) *North American Regional Reanalysis.* Bull. Amer. Meteor. Soc. 87, 343-360.

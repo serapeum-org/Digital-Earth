@@ -162,6 +162,12 @@ class TestColorExpr:
         stops = [expr[i] for i in range(3, len(expr), 2)]
         assert stops[0] < stops[-1], "constant data must still yield an increasing ramp"
 
+    def test_categories_span_a_colormap_that_lists_256_colours(self):
+        """Four classes are spread over plasma, from its first colour to its last."""
+        kinds = np.array(list("abcd"), dtype=object)
+        expr, _ = WebMap()._color_expr(kinds, "kind", "categorical", 5, "plasma")
+        assert expr[3:-1:2] == ["#0d0887", "#9c179e", "#ed7953", "#f0f921"]
+
     def test_categorical_match_expression(self):
         """scheme='categorical' compiles a MapLibre `match` over the distinct values (DC.8)."""
         m = WebMap()

@@ -132,6 +132,62 @@ class TestFurnitureRoundTrip:
         redrawn.close()
 
 
+class TestScaleBarUnitSystems:
+    """A scale bar rounds to a readable ground length when given a unit system (PAR-F3)."""
+
+    @pytest.mark.parametrize("system", ["metric", "imperial", "astro"])
+    def test_a_unit_system_is_recorded_and_drawn(self, dem, system):
+        """`scale_bar(units=…)` records the system and draws without error.
+
+        Args:
+            dem: The synthetic metric raster fixture.
+            system: The unit system under test.
+
+        Test scenario:
+            The ``units`` and ``metres_per_unit`` keywords ride the furniture ``options`` through to the drawn
+            bar, so the recorded entry carries both and an inset axes is produced for each system.
+        """
+        m = Map(crs=3857)
+        m.field(dem)
+        assert m is m.scale_bar(2000, units=system, metres_per_unit=1.0)
+        item = next(
+            f for f in m.figure_spec.panels[0].furniture if f.kind == "scale_bar"
+        )
+        assert item.options["units"] == system, item.options
+        assert item.options["metres_per_unit"] == 1.0, item.options
+        assert m.furniture_artist("scale_bar") is not None
+        m.close()
+
+    def test_units_survive_a_figure_round_trip(self, dem, tmp_path):
+        """A stored figure redraws a unit-system scale bar with the same system and scale.
+
+        Args:
+            dem: The synthetic metric raster fixture.
+            tmp_path: Temporary directory for the serialisable field source.
+
+        Test scenario:
+            A bar given ``units="imperial"`` and a per-unit ground distance is described, serialised and read
+            back; the redrawn panel's scale bar carries the same two values, so the unit system is portable, not
+            a draw-time-only detail.
+        """
+        path = tmp_path / "dem.tif"
+        dem.io.to_file(str(path))
+
+        src = Map(crs=3857)
+        src.field(str(path))
+        src.scale_bar(2000, units="imperial", metres_per_unit=111_320.0)
+        stored = src.figure_spec.to_dict()
+        src.close()
+
+        redrawn = Map(crs=3857).draw_figure(FigureSpec.from_dict(stored))
+        item = next(
+            f for f in redrawn.figure_spec.panels[0].furniture if f.kind == "scale_bar"
+        )
+        assert item.options["units"] == "imperial", item.options
+        assert item.options["metres_per_unit"] == 111_320.0, item.options
+        redrawn.close()
+
+
 class TestLocationSetsAnchor:
     """A cleopatra `location` sets the abstract corner the panel records."""
 

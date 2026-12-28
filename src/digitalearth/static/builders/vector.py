@@ -1272,7 +1272,7 @@ def draw_grid_cells(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     # 1-based band, nodata -> NaN (shared helper)
     values = read_masked_band(ds, layer.symbology.props["band"]).ravel()
     # drop far-side cells on a globe
-    polygons, values = scene._finite_polygons(polygons, values)
+    polygons, values, _ = scene._finite_polygons(polygons, values)
     drawn = scene._polygon_layer(polygons, values, **opts)
     return drawn.colored_by(source_field(data, layer.symbology.props["band"]))
 
@@ -1600,6 +1600,82 @@ def draw_tri(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     return drawn.colored_by(drawing.field)
 
 
+def _ring_orientation(ring: np.ndarray) -> float:
+    """Return the sign of a closed ring's signed area: `+1` counter-clockwise, `-1` clockwise."""
+    x, y = ring[:, 0], ring[:, 1]
+    area = float(np.sum(x[:-1] * y[1:] - x[1:] * y[:-1]))
+    return 1.0 if area >= 0.0 else -1.0
+
+
+def _ring_codes(n: int) -> np.ndarray:
+    """matplotlib path codes that close an `n`-vertex ring: `MOVETO`, `LINETO` …, `CLOSEPOLY`."""
+    codes = np.full(n, MplPath.LINETO, dtype=np.uint8)
+    codes[0] = MplPath.MOVETO
+    codes[-1] = MplPath.CLOSEPOLY
+    return codes
+
+
+def _compound_polygon_path(
+    exterior: np.ndarray, interiors: list[np.ndarray]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Build one `(vertices, codes)` matplotlib path for a polygon that encloses holes.
+
+    The exterior ring is followed by each interior ring in a single compound path. matplotlib fills with
+    the non-zero winding rule, so an interior that winds the same way as the exterior is reversed first —
+    only an oppositely-wound inner ring cuts a hole rather than overpainting it (#915). An interior with a
+    non-finite vertex (the far side of a globe) is dropped so it cannot poison the whole path.
+
+    Args:
+        exterior: The polygon's closed exterior ring as an `(n, 2)` array.
+        interiors: The polygon's interior rings (holes), each a closed `(m, 2)` array.
+
+    Returns:
+        `(vertices, codes)`: the stacked ring coordinates and the matching matplotlib path codes, ready
+        for `matplotlib.collections.PolyCollection.set_verts_and_codes`.
+    """
+    rings = [exterior]
+    ext_sign = _ring_orientation(exterior)
+    for ring in interiors:
+        if not np.isfinite(ring).all():
+            continue
+        if _ring_orientation(ring) == ext_sign:
+            ring = ring[::-1]
+        rings.append(ring)
+    vertices = np.vstack(rings)
+    codes = np.concatenate([_ring_codes(len(ring)) for ring in rings])
+    return vertices, codes
+
+
+def _apply_polygon_holes(
+    artist: PolyCollection,
+    polygons: list[np.ndarray],
+    holes: list[list[np.ndarray]],
+) -> None:
+    """Re-path a drawn `PolyCollection` so each polygon's interior rings open as holes (#915).
+
+    Does nothing when no polygon has a hole, leaving the glyph's own paths untouched; otherwise it replaces
+    every path with one compound exterior-plus-interiors path per polygon, keeping the path order (and so
+    the per-polygon face colours) exactly as the glyph drew them.
+
+    Args:
+        artist: The `PolyCollection` the polygon glyph produced, one path per polygon in `polygons`.
+        polygons: The exterior rings, positionally aligned with `artist`'s paths.
+        holes: The interior rings per polygon, aligned one-to-one with `polygons`.
+    """
+    if not any(holes):
+        return
+    vertices: list[np.ndarray] = []
+    codes: list[np.ndarray] = []
+    for exterior, interiors in zip(polygons, holes):
+        if interiors:
+            ring_verts, ring_codes = _compound_polygon_path(exterior, interiors)
+        else:
+            ring_verts, ring_codes = exterior, _ring_codes(len(exterior))
+        vertices.append(ring_verts)
+        codes.append(ring_codes)
+    artist.set_verts_and_codes(vertices, codes)
+
+
 def draw_choropleth(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     """Fill the polygons a described choropleth asks for, coloured by the column it names.
 
@@ -1624,18 +1700,18 @@ def draw_choropleth(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         geom_label="polygon",
     )
     _require_column(gdf, props["column"], "column", _CHOROPLETH_CALLER)
-    polygons, repeats = scene._polygon_vertices(gdf.geometry)
+    polygons, repeats, holes = scene._polygon_vertices(gdf.geometry)
     values = np.repeat(gdf[props["column"]].to_numpy(), repeats)
     # A continuous/graduated ramp needs numbers; only the categorical fill reads the strings. Refuse a text
     # column by name, the same way `points` does, rather than crash in cleopatra's numeric path (#332).
     if not _is_categorical_scheme(props["scheme"]):
         _require_numeric_ramp(values, props["column"], _CHOROPLETH_CALLER)
     # drop far-side polygons on a globe
-    polygons, values = scene._finite_polygons(polygons, values)
+    polygons, values, holes = scene._finite_polygons(polygons, values, holes)
     scheme = props["scheme"]
     if scheme is not None:  # None means a continuous ramp: classify nothing
         opts["scheme"], opts["k"] = scheme, props["k"]
-    return scene._polygon_layer(polygons, values, **opts)
+    return scene._polygon_layer(polygons, values, holes=holes, **opts)
 
 
 def draw_shapes(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
@@ -1659,10 +1735,10 @@ def draw_shapes(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         name="polygons",
         geom_label="polygon",
     )
-    polygons, _ = scene._polygon_vertices(gdf.geometry)
+    polygons, _, holes = scene._polygon_vertices(gdf.geometry)
     # drop far-side polygons on a globe
-    polygons, _ = scene._finite_polygons(polygons)
-    return scene._polygon_layer(polygons, **drawing_style(scene, layer))
+    polygons, _, holes = scene._finite_polygons(polygons, holes=holes)
+    return scene._polygon_layer(polygons, holes=holes, **drawing_style(scene, layer))
 
 
 def draw_voronoi(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
@@ -1699,7 +1775,7 @@ def draw_voronoi(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     polygons, values = _clipped_cell_rings(cells, boundary, col_vals, column)
     values_arr = np.asarray(values) if values is not None else None
     # drop far-side cells on a globe
-    polygons, values_arr = scene._finite_polygons(polygons, values_arr)
+    polygons, values_arr, _ = scene._finite_polygons(polygons, values_arr)
     return scene._polygon_layer(polygons, values_arr, **drawing_style(scene, layer))
 
 
@@ -1732,15 +1808,15 @@ def draw_cartogram(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         affine_scale(g, xfact=f, yfact=f, origin="centroid")
         for g, f in zip(gdf.geometry, factors)
     ]
-    polygons, repeats = scene._polygon_vertices(scaled)
+    polygons, repeats, holes = scene._polygon_vertices(scaled)
     column = props["column"]
     if column is None:
-        polygons, _ = scene._finite_polygons(polygons)
-        return scene._polygon_layer(polygons, **opts)
+        polygons, _, holes = scene._finite_polygons(polygons, holes=holes)
+        return scene._polygon_layer(polygons, holes=holes, **opts)
     _require_column(gdf, column, "column", _CARTOGRAM_CALLER)
     values = np.repeat(gdf[column].to_numpy(), repeats)
-    polygons, values = scene._finite_polygons(polygons, values)
-    return scene._polygon_layer(polygons, values, **opts)
+    polygons, values, holes = scene._finite_polygons(polygons, values, holes)
+    return scene._polygon_layer(polygons, values, holes=holes, **opts)
 
 
 def draw_quadtree(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
@@ -1788,7 +1864,7 @@ def draw_quadtree(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     cells = scene._quadtree_cells(xs, ys, agg_fn, props["nmax"], props["nmin"])
     polygons, values = _clipped_cell_boxes(cells, scene._clip_geometry(clip))
     values_arr = np.asarray(values, dtype=float)
-    polygons, values_arr = scene._finite_polygons(polygons, values_arr)
+    polygons, values_arr, _ = scene._finite_polygons(polygons, values_arr)
     drawn = scene._polygon_layer(polygons, values_arr, **drawing_style(scene, layer))
     # Without a column the reducer counts the points in each cell, whatever `agg` names, so the cells are
     # coloured by a count rather than by any attribute (see :func:`_quadtree_reducer`).
@@ -2329,6 +2405,8 @@ class VectorMixin(_MixinBase):
         self,
         polygons: list[np.ndarray],
         values: np.ndarray | None = None,
+        *,
+        holes: list[list[np.ndarray]] | None = None,
         **opts,
     ) -> DrawnLayer:
         """Draw polygons as a value-filled (``values`` given) or outline-only ``PolygonGlyph`` layer.
@@ -2348,6 +2426,9 @@ class VectorMixin(_MixinBase):
         Args:
             polygons: Polygon rings as ``(N, 2)`` vertex arrays.
             values: Optional per-polygon scalar values; when ``None`` only the outlines are drawn.
+            holes: Optional per-polygon interior rings, aligned with `polygons`. When any polygon carries
+                a hole the drawn collection is re-pathed so the holes open instead of being painted over
+                (#915); `None` leaves the glyph's own paths untouched.
             **opts: Styling kwargs forwarded to ``PolygonGlyph``.
 
         Returns:
@@ -2373,9 +2454,14 @@ class VectorMixin(_MixinBase):
             drawn = self._render_glyph(glyph, artist="plot", **plot_style)
             if classified:
                 _draw_missing_neutral(drawn.artist)
-            return drawn
-        glyph = PolygonGlyph(polygons, ax=self.ax, fig=self.fig, **opts)
-        return self._render_glyph(glyph, artist="plot", outline_only=True, **plot_style)
+        else:
+            glyph = PolygonGlyph(polygons, ax=self.ax, fig=self.fig, **opts)
+            drawn = self._render_glyph(
+                glyph, artist="plot", outline_only=True, **plot_style
+            )
+        if holes is not None:
+            _apply_polygon_holes(drawn.artist, polygons, holes)
+        return drawn
 
     @_skips_off_limb
     def points(
@@ -3508,70 +3594,84 @@ class VectorMixin(_MixinBase):
 
     @staticmethod
     def _polygon_vertices(geometry: Any) -> tuple:
-        """Return (vertex-arrays, repeat-counts) for a geopandas geometry series.
+        """Return (vertex-arrays, repeat-counts, hole-rings) for a geopandas geometry series.
 
         Polygons contribute their exterior ring; MultiPolygons contribute one ring per part (so a single
         feature can map to several drawn polygons). The repeat count per feature lets callers expand a
-        per-feature value array to per-polygon.
+        per-feature value array to per-polygon. Each drawn polygon also carries its interior rings, so a
+        choropleth or outline can leave an enclave or a lake open instead of painting over it (#915).
 
         Args:
-            geometry: An iterable of shapely ``Polygon``/``MultiPolygon`` geometries — a geopandas
+            geometry: An iterable of shapely `Polygon`/`MultiPolygon` geometries — a geopandas
                 geometry series, already in the display CRS.
 
         Returns:
-            ``(polygons, repeats)``: one ``(n, 2)`` array of exterior-ring coordinates per drawn polygon,
-            and one count per input feature saying how many of those polygons it contributed — ``1`` for a
-            ``Polygon``, the number of parts for a ``MultiPolygon``.
+            `(polygons, repeats, holes)`: one `(n, 2)` array of exterior-ring coordinates per drawn
+            polygon; one count per input feature saying how many of those polygons it contributed (`1`
+            for a `Polygon`, the number of parts for a `MultiPolygon`); and, aligned one-to-one with
+            `polygons`, the list of `(m, 2)` interior-ring arrays each drawn polygon encloses (an empty
+            list when it has none).
         """
         polygons: list[np.ndarray] = []
         repeats: list[int] = []
+        holes: list[list[np.ndarray]] = []
         for geom in geometry:
             parts = list(geom.geoms) if geom.geom_type == "MultiPolygon" else [geom]
-            polygons.extend(np.asarray(p.exterior.coords) for p in parts)
+            for part in parts:
+                polygons.append(np.asarray(part.exterior.coords))
+                holes.append([np.asarray(ring.coords) for ring in part.interiors])
             repeats.append(len(parts))
-        return polygons, repeats
+        return polygons, repeats, holes
 
     @staticmethod
     def _finite_polygons(
-        polygons: list[np.ndarray], values: np.ndarray | None = None
+        polygons: list[np.ndarray],
+        values: np.ndarray | None = None,
+        holes: list[list[np.ndarray]] | None = None,
     ) -> tuple:
-        """Drop polygons with any non-finite vertex (and the matching values).
+        """Drop polygons with any non-finite vertex (and the matching values and holes).
 
         On a projected/globe map the far hemisphere reprojects to non-finite coordinates; matplotlib's
-        ``PolyCollection`` would otherwise receive ``inf``/``nan`` vertices and fail or draw garbage. Keeps
-        only fully-finite rings, preserving order and the positional alignment between rings and ``values``.
+        `PolyCollection` would otherwise receive `inf`/`nan` vertices and fail or draw garbage. Keeps
+        only fully-finite rings, preserving order and the positional alignment between rings, `values` and
+        `holes`.
 
         Args:
-            polygons: Polygon rings as ``(N, 2)`` vertex arrays; any ring with an ``inf``/``nan`` vertex is
+            polygons: Polygon rings as `(N, 2)` vertex arrays; any ring with an `inf`/`nan` vertex is
                 dropped.
-            values: Optional per-polygon scalar values, positionally aligned with ``polygons``. When given,
+            values: Optional per-polygon scalar values, positionally aligned with `polygons`. When given,
                 the same rings are dropped from it so the two stay aligned.
+            holes: Optional per-polygon interior rings, aligned with `polygons`. When given, the same
+                rings are dropped from it so it stays aligned; `None` leaves the third return element `None`.
 
         Returns:
-            ``(kept_polygons, kept_values)`` — the surviving rings, and either the filtered ``values`` array
-            or ``None`` when ``values`` was ``None``.
+            `(kept_polygons, kept_values, kept_holes)` — always three elements. The surviving rings; the
+            filtered `values` array, or `None` when `values` was `None`; and the holes filtered by the
+            same mask, or `None` when `holes` was `None`.
 
         Examples:
-            - A ring with an ``inf`` vertex is dropped along with its value:
+            - A ring with an `inf` vertex is dropped along with its value (holes default to `None`):
                 ```python
                 >>> import numpy as np
                 >>> from digitalearth.static import Map
                 >>> good = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]])
                 >>> bad = np.array([[0.0, 0.0], [np.inf, 0.0], [1.0, 1.0]])
-                >>> kept, vals = Map._finite_polygons([good, bad, good], np.array([10.0, 20.0, 30.0]))
+                >>> kept, vals, holes = Map._finite_polygons([good, bad, good], np.array([10.0, 20.0, 30.0]))
                 >>> len(kept)
                 2
                 >>> vals.tolist()
                 [10.0, 30.0]
+                >>> holes is None
+                True
 
                 ```
-            - Without values, only the finite rings come back and the second slot is ``None``:
+            - Without values, only the finite rings come back and the value slot is `None`:
                 ```python
                 >>> import numpy as np
                 >>> from digitalearth.static import Map
                 >>> good = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]])
                 >>> bad = np.array([[np.nan, 0.0], [1.0, 0.0], [1.0, 1.0]])
-                >>> kept, vals = Map._finite_polygons([good, bad])
+                >>> kept, vals, _ = Map._finite_polygons([good, bad])
                 >>> len(kept), vals
                 (1, None)
 
@@ -3579,9 +3679,9 @@ class VectorMixin(_MixinBase):
         """
         keep = [i for i, p in enumerate(polygons) if np.isfinite(p).all()]
         kept = [polygons[i] for i in keep]
-        if values is None:
-            return kept, None
-        return kept, np.asarray(values)[keep]
+        kept_values = None if values is None else np.asarray(values)[keep]
+        kept_holes = None if holes is None else [holes[i] for i in keep]
+        return kept, kept_values, kept_holes
 
     @_skips_off_limb
     def choropleth(
@@ -3597,67 +3697,65 @@ class VectorMixin(_MixinBase):
         visible: bool = True,
         **opts: Any,
     ) -> Self:
-        """Fill polygons coloured by a feature attribute (pyramids ``FeatureCollection`` → ``PolygonGlyph``).
+        """Fill polygons coloured by a feature attribute (pyramids `FeatureCollection` → `PolygonGlyph`).
 
         Args:
-            features: A pyramids ``FeatureCollection`` of polygons, or a path or URL to one
+            features: A pyramids `FeatureCollection` of polygons, or a path or URL to one
                 (reprojected to the display CRS). Only a path-backed layer can be written down.
             column: Name of the column whose values colour the polygons — numeric for a continuous or
                 graduated scale, or any nominal labels (strings, region codes, …) under
-                ``scheme="categorical"``.
-            scheme: How the values are classified. ``None`` (default) is a **continuous** ramp; a named
-                scheme (``"quantiles"``, ``"fisher_jenks"``, ``"equal_interval"``, …) or an explicit
-                sequence of bin edges is graduated into ``k`` classes; ``"categorical"`` gives every
+                `scheme="categorical"`.
+            scheme: How the values are classified. `None` (default) is a **continuous** ramp; a named
+                scheme (`"quantiles"`, `"fisher_jenks"`, `"equal_interval"`, …) or an explicit
+                sequence of bin edges is graduated into `k` classes; `"categorical"` gives every
                 distinct value its own colour (an unordered attribute such as a land-use class or region
-                name — ``k`` does not apply, and ``vmin``/``vmax``/``levels``/``color_scale`` are ignored),
+                name — `k` does not apply, and `vmin`/`vmax`/`levels`/`color_scale` are ignored),
                 keyed by a swatch legend rather than a colorbar. Spelled the same way, with the same
-                default, on every backend: ``scheme=None`` is a continuous ramp everywhere, so the same
+                default, on every backend: `scheme=None` is a continuous ramp everywhere, so the same
                 call classifies identically on all four tiers. Either kind of classification leaves a
-                missing value (``NaN``/``None``/``pd.NA``) outside every class, so those features are
+                missing value (`NaN`/`None`/`pd.NA`) outside every class, so those features are
                 drawn a neutral grey — not dropped, and not painted as the lowest class. A continuous
                 ramp has no classes and is left to matplotlib.
-            k: Number of classes a named ``scheme`` is cut into (ignored when ``scheme`` is ``None`` or
-                ``"categorical"``).
-            opacity: How opaque the fill is, in ``[0, 1]``. This is the spelling `CHANNELS` (in
+            k: Number of classes a named `scheme` is cut into (ignored when `scheme` is `None` or
+                `"categorical"`).
+            opacity: How opaque the fill is, in `[0, 1]`. This is the spelling `CHANNELS` (in
                 `digitalearth.base.spec.encoding`) and the Core contract use, so the same channel is
                 written the same way wherever it is offered (#332). Measured, `choropleth` names it on
                 all three 2-D tiers — static, web and interactive; the 3-D tier names it only on
                 `volume`, not on its polygon builder `extruded_polygons`.
-                matplotlib's own ``alpha`` is what it arrives as. ``None`` (default) sets no opacity at
-                all, which is not the same as ``1.0``: measured, `opacity=None` leaves
+                matplotlib's own `alpha` is what it arrives as. `None` (default) sets no opacity at
+                all, which is not the same as `1.0`: measured, `opacity=None` leaves
                 `artist.get_alpha()` at `None` — the colormap's own alpha channel still in force —
                 while `opacity=1.0` sets it to `1.0`.
-            cmap: The colormap the fill is drawn with, forwarded to ``PolygonGlyph`` exactly as a
-                ``cmap=`` in ``**opts`` always was. Named in the signature because the Core declares it
-                as a keyword of ``choropleth`` on every tier, and a keyword that works but is not
+            cmap: The colormap the fill is drawn with, forwarded to `PolygonGlyph` exactly as a
+                `cmap=` in `**opts` always was. Named in the signature because the Core declares it
+                as a keyword of `choropleth` on every tier, and a keyword that works but is not
                 written down is one a caller has to read the source to find (#324).
-            name: The caller's own name for the layer, used as its id and its label; ``None``
+            name: The caller's own name for the layer, used as its id and its label; `None`
                 (default) generates one from the kind, and a name already on the figure is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
+                `-2`, `-3`, … (#321).
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it
                 hidden, so a switcher reading the figure agrees with the axes (#327).
-            **opts: Styling kwargs forwarded to ``PolygonGlyph``. For a categorical scheme, ``cmap`` should
-                be a **qualitative** (``ListedColormap``) map — ``"tab10"`` (the default), ``"Set2"``,
-                ``"Paired"``, … A continuous ``LinearSegmentedColormap`` (``"coolwarm"``, ``"RdBu"``) is
-                sampled at evenly-spaced points so the categories stay distinct; a perceptual
-                ``ListedColormap`` (``"viridis"``, ``"plasma"``) is accepted but reads poorly (its first
-                *n* of 256 entries are near-identical shades). The colours are identical to the
-                web/interactive tiers either way.
+            **opts: Styling kwargs forwarded to `PolygonGlyph`. For a categorical scheme, `cmap` should
+                be a **qualitative** (`ListedColormap`) map — `"tab10"` (the default), `"Set2"`,
+                `"Paired"`, … A continuous map (`"coolwarm"`, `"plasma"`) is sampled at evenly-spaced
+                points so the categories stay distinct; `"viridis"` is taken for the default and gives
+                `"tab10"`. The colours are identical to the web/interactive tiers either way.
 
         Returns:
             This map (chainable). The drawn artist is reached with
-            :meth:`~digitalearth.static.core.scene.Scene.artist` — ``map.artist()`` for the layer just
-            drawn, or ``map.artist(layer_id)`` by name — and a layer the display CRS could not place
+            :meth:`~digitalearth.static.core.scene.Scene.artist` — `map.artist()` for the layer just
+            drawn, or `map.artist(layer_id)` by name — and a layer the display CRS could not place
             drew nothing, so it is absent from the figure and refused there. See
             :meth:`~digitalearth.static.builders.raster.RasterMixin.field` for why the return value is the
             map rather than the artist (ST-20).
 
         Raises:
-            KeyError: if ``column`` names no feature attribute — the refusal names ``choropleth()`` and
+            KeyError: if `column` names no feature attribute — the refusal names `choropleth()` and
                 lists the columns the features do have (via :func:`_require_column`).
 
         Examples:
-            - Colour buffered point features by their ``fid`` column and count the drawn polygons:
+            - Colour buffered point features by their `fid` column and count the drawn polygons:
                 ```python
                 >>> import matplotlib
                 >>> matplotlib.use("Agg")
