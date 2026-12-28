@@ -195,8 +195,8 @@ def plain_layer(layer: Mapping[str, Any]) -> dict[str, Any]:
         layer: The layer, as this map draws it. Its table may be columns, which only `de_columns.js` reads.
 
     Returns:
-        A copy. Columns are GeoJSON again, or rows for a cloud of points, with the attributes a tooltip shows. Other data
-        is the layer's own.
+        A copy. Columns are GeoJSON again, or rows for a cloud of points, with the attributes a tooltip shows. Other
+        data is the layer's own.
 
     Examples:
         - A point of a cloud, which the layer reads by name again:

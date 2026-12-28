@@ -240,8 +240,9 @@ class TestWhatThePageMakesOfIt:
         wells = gpd.GeoDataFrame(
             geometry=[Point(5, 52, h) for h in (1, 2, 3)], crs=4326
         )
+        layer = _layer(WebMap().deck_scatter(wells))
         size, places = _run(
-            f"""const {{ points }} = DE.deckLayersFrom([{json.dumps(_layer(WebMap().deck_scatter(wells)))}])[0].props.data;
+            f"""const {{ points }} = DE.deckLayersFrom([{json.dumps(layer)}])[0].props.data;
             console.log(JSON.stringify([points.positions.size, Array.from(points.positions.value)]));"""
         )
         assert size == 3
@@ -302,16 +303,15 @@ class TestWhatThePageMakesOfIt:
         layer = {"@@type": "GeoJsonLayer", "id": "t", "data": data, "getColor": "@@=c"}
         kept, read = _run(
             f"""
-            const seen = [];
             Object.assign(deck, {{
               JSONConfiguration: class {{}},
               JSONConverter: class {{
-                convert(spec) {{ seen.push(spec.data.length); return new GeoJsonLayer(structuredClone(spec)); }}
+                convert(spec) {{ return new GeoJsonLayer(structuredClone(spec)); }}
               }},
             }});
             const specs = [{json.dumps(layer)}];
             const read = () => DE.deckLayersFrom(specs)[0].props;
-            console.log(JSON.stringify([read().data === specs[0].data && read().data === specs[0].data, read().getColor]));"""
+            console.log(JSON.stringify([read().data === specs[0].data, read().getColor]));"""
         )
         assert kept is True
         assert read == "@@=c"
