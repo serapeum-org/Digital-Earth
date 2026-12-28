@@ -76,6 +76,27 @@ def test_the_poles_are_left_out():
     assert latitudes[shown > 128].mean() == pytest.approx(45, abs=0.3)
 
 
+@pytest.mark.parametrize(
+    "west, drawn", [(200, -160), (0, -360), (140, 140), (-20, -20)]
+)
+def test_a_raster_past_the_date_line_is_turned(west, drawn):
+    """The browser draws nothing of a picture whose middle lies at 180 degrees or past it."""
+    width = 360 if west == 0 else 60
+    raster = Dataset.from_array(
+        np.zeros((20, width)),
+        geo_ref=GeoReference(top_left_corner=(west, 10.0), cell_size=1.0, epsg=4326),
+        no_data_value=-9999.0,
+    )
+    web_map = WebMap().field(raster)
+    ((_, source),) = [
+        args
+        for name, args in web_map.render().to_dict()["calls"]
+        if name == "addSource"
+    ]
+    assert source["coordinates"][0][0] == pytest.approx(drawn)
+    assert source["coordinates"][1][0] == pytest.approx(drawn + width)
+
+
 def test_a_missing_cell_does_not_darken_its_neighbour():
     """The rows between a white cell and one without a value are clearer, and still white."""
     values = np.ones((70, 8))

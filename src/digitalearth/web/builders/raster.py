@@ -1394,6 +1394,9 @@ def _placed_corners(web_map: Any, source: Any, caller: str) -> Any:
             "needs; reproject the dataset so its extent is representable",
         )
         return None
+    # A grid that counts from 0 to 360 can have its middle at 180 or past it, where the browser draws no picture.
+    turned = 360 * math.floor(((corners[0][0] + corners[1][0]) / 2 + 180) / 360)
+    corners = [[lng - turned, lat] for lng, lat in corners]
     # Already lon/lat, so the framing takes them as they are.
     web_map._note_lonlat_bounds(
         (corners[0][0], corners[2][1], corners[1][0], corners[0][1])
