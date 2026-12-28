@@ -68,16 +68,11 @@ def _widened(bounds: Bounds) -> tuple[float, float, float, float]:
         bounds: What the viewer sees, in degrees.
 
     Returns:
-        West, south, east and north, on the one world.
+        West, south, east and north. The margin can go past 180 degrees east or west.
     """
     west, south, east, north = bounds.as_bbox()
     wide, high = _MARGIN * (east - west), _MARGIN * (north - south)
-    return (
-        max(west - wide, -180.0),
-        max(south - high, -90.0),
-        min(east + wide, 180.0),
-        min(north + high, 90.0),
-    )
+    return west - wide, max(south - high, -90.0), east + wide, min(north + high, 90.0)
 
 
 def _box_in(crs: Any, box: tuple[float, ...]) -> tuple[float, ...]:
@@ -93,6 +88,7 @@ def _box_in(crs: Any, box: tuple[float, ...]) -> tuple[float, ...]:
     from pyramids.base.crs import reproject_coordinates
 
     west, south, east, north = box
+    west, east = max(west, -180.0), min(east, 180.0)
     # Points along the edges, because a straight edge in degrees is a curve elsewhere.
     along, up = np.linspace(west, east, 21), np.linspace(south, north, 21)
     lon = np.concatenate([along, along, np.full(21, west), np.full(21, east)])
@@ -256,9 +252,10 @@ class RasterInView:
         whole = abs(across * self.dataset.columns)
         return bool(is_geographic(self._known)) and abs(whole - 360) < abs(across)
 
+    @staticmethod
     def _span(
-        self, start: float, step: float, count: int, low: float, high: float
-    ) -> Any:
+        start: float, step: float, count: int, low: float, high: float
+    ) -> tuple[int, int]:
         """Return which cells along one axis lie between two places.
 
         Args:
@@ -286,13 +283,8 @@ class RasterInView:
             A pyramids `Dataset` of one band; `None` when the raster is not in view.
         """
         data = self.dataset
-        left, across, _, top, _, down = data.geotransform
-        if self._goes_round:
-            # From -180 to 180, wherever the raster starts to count.
-            turns = round((-180 - left) / across)
-            first, last = turns, turns + data.columns
-        else:
-            first, last = 0, data.columns
+        _, across, _, top, _, down = data.geotransform
+        first, last = self._columns(-180.0, 180.0) if self._goes_round else (0, None)
         begin, end = 0, data.rows
         if bounds is not None:
             box: tuple[float, ...] = _widened(bounds)
@@ -301,12 +293,9 @@ class RasterInView:
             if not np.isfinite(box).all():
                 return None
             west, south, east, north = box
-            shift = first if self._goes_round else 0
-            columns = self._span(
-                left + shift * across, across, last - first, west, east
-            )
-            first, last = columns[0] + first, columns[1] + first
+            first, last = self._columns(west, east)
             begin, end = self._span(top, down, data.rows, south, north)
+        last = data.columns if last is None else last
         if first >= last or begin >= end:
             return None
         most = self.cells
@@ -325,7 +314,7 @@ class RasterInView:
             cells,
             geo_ref=GeoReference(
                 geo=(
-                    left + first * across,
+                    self._edge(first, last),
                     across * (last - first) / cells.shape[1],
                     0.0,
                     top + begin * down,
@@ -336,6 +325,47 @@ class RasterInView:
             ),
             no_data_value=missing_value(data, self.band),
         )
+
+    def _columns(self, west: float, east: float) -> tuple[int, int]:
+        """Return the columns between two places, counted on past the raster's edge when it goes round the world.
+
+        Args:
+            west: The one place, in the raster's CRS.
+            east: The other.
+
+        Returns:
+            The number of the first column, and one past the last. The same number twice when there are none.
+        """
+        left, across, *_ = self.dataset.geotransform
+        count = self.dataset.columns
+        if self._goes_round:
+            first = int(np.floor((west - left) / across + 1e-6))
+            last = int(np.ceil((east - left) / across - 1e-6))
+            return first, min(last, first + count)
+        # A grid of the Pacific counts from 140 to 260, and a viewer beyond the date line from -180.
+        turns = (0.0, 360.0, -360.0) if is_geographic(self._known) else (0.0,)
+        spans = [
+            self._span(left, across, count, west + turn, east + turn) for turn in turns
+        ]
+        return max(spans, key=lambda span: span[1] - span[0])
+
+    def _edge(self, first: int, last: int) -> float:
+        """Return where a part begins, on the one world the map has a place for.
+
+        Args:
+            first: The part's first column.
+            last: One past its last.
+
+        Returns:
+            The place of its western edge. In degrees, the middle of the part lies from -180 up to 180: the browser
+            draws nothing of a picture whose middle lies past that.
+        """
+        left, across, *_ = self.dataset.geotransform
+        edge = left + first * across
+        if is_geographic(self._known):
+            middle = edge + (last - first) * across / 2
+            edge -= 360 * np.floor((middle + 180) / 360)
+        return float(edge)
 
     def _runs(self, first: int, last: int) -> list[tuple[int, int]]:
         """Return the columns of a part as they are stored.

@@ -147,6 +147,32 @@ class TestAPartOfARaster:
         greenwich = RasterInView(raster).at(Bounds(-10, 0, 10, 10, crs=4326))
         assert set(greenwich.io.read_array()[0]) == {340, 350, 0, 10}
 
+    @pytest.mark.parametrize(
+        "view, west, first",
+        [
+            ((165, 170), 163.75, 23),
+            ((-175, -170), -176.25, 43),
+            ((-179, -170), -181.25, 38),
+        ],
+    )
+    def test_a_grid_across_the_date_line_is_read_on_both_sides(self, view, west, first):
+        """From 140 to 200 degrees east, for a viewer who counts from -180 to 180."""
+        columns_ = np.tile(np.arange(60.0), (20, 1))
+        raster = _raster(columns_, 140, 10, 1)
+        part = RasterInView(raster).at(Bounds(view[0], -5, view[1], 5, crs=4326))
+        cells = part.io.read_array()
+        assert cells[0, 0] == first
+        assert part.geotransform[0] <= west < part.geotransform[0] + 1
+
+    def test_a_grid_past_the_date_line_is_drawn_on_the_one_world(self):
+        """From 200 to 260 degrees east, which is 160 to 100 west. The map has no place at 230."""
+        raster = _raster(np.tile(np.arange(60.0), (20, 1)), 200, 10, 1)
+        whole = RasterInView(raster).at(None)
+        assert whole.geotransform[0] == -160
+        part = RasterInView(raster).at(Bounds(-150, -5, -140, 5, crs=4326))
+        assert part.geotransform[0] == -153
+        assert part.io.read_array()[0, 0] == 7
+
     def test_a_raster_that_starts_in_the_south_is_not_upside_down(self):
         """Its rows go up, and so do the ones that are read."""
         values = np.repeat(np.arange(10.0), 10).reshape(10, 10)
