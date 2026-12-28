@@ -1368,7 +1368,7 @@ def _with_rows(rgba: Any, rows: Any) -> Any:
 
 
 def _placed_corners(web_map: Any, source: Any, caller: str) -> Any:
-    """Return a raster's lon/lat corners and frame the map on them, or report that it cannot be placed.
+    """Return a raster's lon/lat corners, or report that it cannot be placed.
 
     Computed here rather than in the builder so a source's corners are read **once**: the builder records
     what was asked for, and everything derived from the data is derived where the data is read.
@@ -1396,12 +1396,38 @@ def _placed_corners(web_map: Any, source: Any, caller: str) -> Any:
         return None
     # A grid that counts from 0 to 360 can have its middle at 180 or past it, where the browser draws no picture.
     turned = 360 * math.floor(((corners[0][0] + corners[1][0]) / 2 + 180) / 360)
-    corners = [[lng - turned, lat] for lng, lat in corners]
+    return [[lng - turned, lat] for lng, lat in corners]
+
+
+def _frame_on(web_map: Any, corners: Any) -> None:
+    """Let the map open on a raster. Called once its picture is made, since a refused raster is not on the map.
+
+    Args:
+        web_map: The map being drawn.
+        corners: The raster's corners, as :func:`_placed_corners` returns them.
+    """
     # Already lon/lat, so the framing takes them as they are.
     web_map._note_lonlat_bounds(
         (corners[0][0], corners[2][1], corners[1][0], corners[0][1])
     )
-    return corners
+
+
+def _limits_drawn(props: Any, scale: Any) -> tuple[Any, Any]:
+    """Return the values the ends of a ramp stand for.
+
+    Args:
+        props: The layer's props, whose `vmin` and `vmax` win.
+        scale: The scale the key shows, or `None`. Measured from the cells again, other data would be drawn in the
+            same colours.
+
+    Returns:
+        The lowest and the highest; `None` for one that is to be measured from the cells.
+    """
+    vmin, vmax = props["vmin"], props["vmax"]
+    if scale is None:
+        return vmin, vmax
+    lowest, highest = scale.as_limits()
+    return lowest if vmin is None else vmin, highest if vmax is None else vmax
 
 
 def _image_layer(_web_map: Any, layer: LayerSpec, url: str, coordinates: Any) -> Any:
@@ -1719,12 +1745,7 @@ def draw_field(web_map: Any, data: Any, layer: LayerSpec) -> Any:
         values = values[::-1]
     scale = getattr(dict(layer.symbology.encodings).get("color"), "scale", None)
     classes = classes_of(scale, props["cmap"])
-    vmin, vmax = props["vmin"], props["vmax"]
-    if scale is not None and classes is None:
-        # The scale the key shows. Measured from the cells again, other data would be drawn in the same colours.
-        lowest, highest = scale.as_limits()
-        vmin = lowest if vmin is None else vmin
-        vmax = highest if vmax is None else vmax
+    vmin, vmax = _limits_drawn(props, scale if classes is None else None)
     corners = _placed_corners(web_map, source, "field")
     if corners is None:
         return None
@@ -1732,6 +1753,7 @@ def draw_field(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     url = web_map._rgba_png_datauri(
         values, props["cmap"], vmin=vmin, vmax=vmax, classes=classes, rows=rows
     )
+    _frame_on(web_map, corners)
     if layer.id not in web_map._legends and scale is not None:
         # A layer this map's own `field()` built had its key filed as it was indexed. One drawn from a figure —
         # another tier's, or this tier's read back — arrives with only its colour encoding, so the key is
@@ -1835,6 +1857,7 @@ def draw_rgb_composite(web_map: Any, data: Any, layer: LayerSpec) -> Any:
         return None
     rows, coordinates = _rows_on_the_map(corners, len(colours))
     url = web_map._composite_png_datauri(colours, caller=via, rows=rows)
+    _frame_on(web_map, corners)
     return _image_layer(web_map, layer, url, coordinates)
 
 

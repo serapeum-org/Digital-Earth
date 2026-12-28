@@ -97,6 +97,22 @@ def test_a_raster_past_the_date_line_is_turned(west, drawn):
     assert source["coordinates"][1][0] == pytest.approx(drawn + width)
 
 
+@pytest.mark.parametrize("bands", [1, 3])
+def test_a_raster_that_is_refused_leaves_the_view_alone(bands):
+    """The map would open on a layer it does not have."""
+    empty = np.full((bands, 10, 10), -9999.0)
+    raster = Dataset.from_array(
+        empty if bands > 1 else empty[0],
+        geo_ref=GeoReference(top_left_corner=(0.0, 50.0), cell_size=1.0, epsg=4326),
+        no_data_value=-9999.0,
+    )
+    web_map = WebMap()
+    draw = web_map.field if bands == 1 else web_map.rgb_composite
+    with pytest.raises(ValueError, match="finite"):
+        draw(raster)
+    assert web_map._data_bounds is None
+
+
 def test_a_missing_cell_does_not_darken_its_neighbour():
     """The rows between a white cell and one without a value are clearer, and still white."""
     values = np.ones((70, 8))
