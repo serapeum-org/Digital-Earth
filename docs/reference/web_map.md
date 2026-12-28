@@ -209,6 +209,31 @@ it (CORS). When the page cannot read the file, the map says so in its corner.
 A small raster plotted **without** `TileRoute` is inlined as a `data:` URI rather than tiled, so it is not
 affected and opens from `file://` directly.
 
+## Wind and currents
+
+```python
+WebMap().field(speed).streamlines(u, v, color=(255, 255, 255))
+```
+
+`streamlines(u, v)` lets particles drift through a field, given as the speed to the east and to the north in metres per
+second. They move by themselves, in a notebook as on a saved page, and need no `play()`. `band=(1, 22)` takes the two from
+one file. A longer `duration` follows a particle further, which makes it look faster. A figure with a flow cannot be
+written down yet, because a layer names one source and this one has two.
+
+## Large tables and large files
+
+- `deck_scatter()` and `deck_polygons()` draw on the graphics card. From 5,000 features on the page gets their
+  coordinates as numbers instead of text, with only the columns a `tooltip()` shows. A page of 200,000 points is 4 MB.
+- `density_contours(points, cell_size=, levels=)` draws lines, or bands with `filled=True`, where points lie close
+  together. `weight=` and `aggregate=` add up a column instead of counting.
+- `zarr(store, variable)` draws a variable of a Zarr store, in a folder or on a server.
+- `point_cloud(path)` draws a LAS, LAZ or COPC file or an EPT folder, coloured by `value_column=`, by the colours the
+  scanner gave the points, or in one `color`. For a file on a server, install `pointclouds[cloud]`.
+
+The page gets a coarse copy of a store or a point cloud: at most 1,024 cells across, or `max_points` points. In a running
+notebook, Python reads the part in view again each time the map comes to rest, and sends it. A saved page has no Python
+behind it and keeps the coarse copy. The file is read again when a stored figure is opened, so it has to be where it was.
+
 ## Time series
 
 `timeslider(collection)` gives a notebook an `ipywidgets` slider. A **saved** page has no kernel, so it gets a
