@@ -137,6 +137,16 @@ in EPSG:3857 and the heights in metres.
 - Source: **U.S. Geological Survey, 3D Elevation Program**, <https://registry.opendata.aws/usgs-lidar/>
 - Licence: US Government work, public domain; the USGS asks to be credited
 
+## `healdsburg_plaza_lidar.laz` — the square of Healdsburg, California, scanned from the air in colour
+
+About 100,000 points around Healdsburg Plaza, with their class, intensity, return number and colour, cut from the scan
+`USGS_LPC_CA_Sonoma_A2_2013_LAS_2017` of the 3D Elevation Program and thinned. The points marked as noise are left out.
+The coordinates are in EPSG:3857. The heights are in feet in the source; here they are in metres above the square, whose
+ground is zero.
+
+- Source: **U.S. Geological Survey, 3D Elevation Program**, <https://registry.opendata.aws/usgs-lidar/>
+- Licence: US Government work, public domain; the USGS asks to be credited
+
 ## `sea_surface_temperature.zarr` — the temperature of the sea in each month of 2021
 
 NOAA Extended Reconstructed Sea Surface Temperature, version 5: monthly means of 2021 on a grid of 2 degrees, in degrees
