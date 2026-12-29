@@ -13,7 +13,11 @@ pytest.importorskip("maplibre", reason="the web tier needs the web environment")
 import geopandas as gpd
 
 from digitalearth.web import WebMap
-from digitalearth.web.builders.bigdata import CELL_AGGREGATES, _cell_values
+from digitalearth.web.builders.bigdata import (
+    CELL_AGGREGATES,
+    _as_one_cloud,
+    _cell_values,
+)
 
 
 @pytest.fixture
@@ -181,3 +185,65 @@ class TestTheLayer:
     def test_every_way_to_combine_is_one_deck_gl_has(self):
         """`count` is its default, a sum of ones."""
         assert set(CELL_AGGREGATES) == {"count", "sum", "mean", "max", "min"}
+
+
+def _around(*longitudes):
+    """Return points at some longitudes, a little apart from south to north."""
+    places = gpd.points_from_xy(longitudes, np.linspace(-18, -17, len(longitudes)))
+    return gpd.GeoDataFrame(geometry=places, crs=4326)
+
+
+class TestTheDateLine:
+    """The page lays one grid over all the points, so a cloud should not lie on both ends of it."""
+
+    @pytest.mark.parametrize(
+        ("longitudes", "sent"),
+        [
+            ([178.0, 179.0, 181.0, 182.0], [178.0, 179.0, 181.0, 182.0]),
+            ([178.0, 179.0, -179.0, -178.0], [178.0, 179.0, 181.0, 182.0]),
+            ([178.0, -179.0, -170.0], [-182.0, -179.0, -170.0]),
+            ([538.0, 541.0], [178.0, 181.0]),
+        ],
+    )
+    def test_a_cloud_across_it_stays_one(self, longitudes, sent):
+        """However its longitudes are counted, and on the side where most of it lies."""
+        (layer,) = WebMap().density_contours(_around(*longitudes)).layers
+        assert [row["position"][0] for row in layer["data"]] == sent
+
+    @pytest.mark.parametrize("turn", [0.0, 360.0])
+    def test_far_places_are_not_joined(self, turn):
+        """Samoa and Europe lie on their own sides, where a viewer at each finds them."""
+        table = _around(-172.0 + turn, 5.0 + turn, 10.0 + turn)
+        (layer,) = WebMap().density_contours(table, cell_size=5000).layers
+        sent = [row["position"][0] for row in layer["data"]]
+        assert sent == [-172.0, 5.0, 10.0]
+
+    def test_a_point_without_a_place(self):
+        """It takes no part in finding the cloud, and one point is a cloud."""
+        assert _as_one_cloud(np.array([181.0])).tolist() == [-179.0]
+        joined = _as_one_cloud(np.array([179.0, np.nan, -179.5]))
+        assert joined[[0, 2]].tolist() == [179.0, 180.5]
+        assert np.isnan(joined[1])
+
+
+class TestTheNumberOfSquares:
+    """A browser runs out of memory on too many of them."""
+
+    def test_squares_too_small_for_the_points_are_refused(self):
+        """The message names a size that fits, and that size is taken."""
+        world = gpd.GeoDataFrame(
+            geometry=gpd.points_from_xy([-170, 0, 170], [-50, 0, 60]), crs=4326
+        )
+        with pytest.raises(ValueError, match=r"cell_size of (\d+) metres") as refused:
+            WebMap().density_contours(world)
+        fits = float(refused.value.args[0].split("cell_size of ")[1].split()[0])
+        assert 1000 < fits < 10000
+        WebMap().density_contours(world, cell_size=fits)
+        with pytest.raises(ValueError, match="cell_size"):
+            WebMap().density_contours(world, cell_size=fits * 0.9, levels=[1])
+
+    @pytest.mark.parametrize("longitudes", [[5.0], [5.0, 5.0], [179.5, -179.5]])
+    def test_few_points_and_a_cloud_across_the_date_line_are_not(self, longitudes):
+        """The squares between the two sides of the date line are not laid."""
+        web_map = WebMap().density_contours(_around(*longitudes))
+        assert len(web_map.layers) == 1

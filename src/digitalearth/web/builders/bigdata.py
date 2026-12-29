@@ -18,6 +18,7 @@ coordinates as the bytes of numbers, laid out as GeoArrow does, and the page han
 Builders that colour by value reuse the base ``_color_expr`` helpers; numpy/maplibre are imported lazily.
 """
 
+import math
 import sys
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Self
@@ -36,7 +37,7 @@ from digitalearth.base.spec import (
 )
 from digitalearth.base.symbology import as_colormap
 from digitalearth.web.builders import columns
-from digitalearth.web.builders.deckrows import deck_drawn, placed_in_range
+from digitalearth.web.builders.deckrows import deck_drawn, placed_in_range, whole_turns
 from digitalearth.web.core.base import _require_layer_api, as_finite, placed_features
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
@@ -56,6 +57,9 @@ DECK_TYPE_KEY = "@@type"
 
 #: The length of a degree of latitude, in metres.
 _DEGREE = 111_320.0
+
+#: The most squares a contour layer may lay. The page holds each of them, and takes about 25 MB for a million.
+_MOST_SQUARES = 20_000_000
 
 #: The cluster aggregates ``cluster(color_by=...)`` offers, mapped to the MapLibre ``clusterProperties``
 #: operator that accumulates them in the browser (``["+", map]`` sums, ``["max", map]`` takes the maximum).
@@ -173,6 +177,67 @@ def _cell_values(places: Any, weights: Any, cell_size: float, aggregate: str) ->
     squares = np.floor(np.stack([lon / wide, lat / high], axis=1)[known])
     _, cells = np.unique(squares, axis=0, return_inverse=True)
     return CELL_AGGREGATES[aggregate](held[known], cells.ravel())
+
+
+def _as_one_cloud(longitudes: Any) -> Any:
+    """Return the longitudes of points with those on the two sides of the date line next to each other.
+
+    The page lays one grid over all the points of a contour layer. With points at 179 and at -179 it would go around the
+    world, draw false lines along the date line, and need a gigabyte for squares of a kilometre.
+
+    Args:
+        longitudes: The longitudes, in degrees.
+
+    Returns:
+        The longitudes from -180 to 180. Points that lie around the date line, within a quarter of the world, are
+        counted on past it instead, on the side where most of the cloud lies.
+
+    Examples:
+        - Points around Fiji, and points in Samoa and in Europe, which stay apart:
+            ```python
+            >>> import numpy as np
+            >>> from digitalearth.web.builders.bigdata import _as_one_cloud
+            >>> _as_one_cloud(np.array([177.0, 179.0, -179.0])).tolist()
+            [177.0, 179.0, 181.0]
+            >>> _as_one_cloud(np.array([188.0, 5.0, 10.0])).tolist()
+            [-172.0, 5.0, 10.0]
+
+            ```
+    """
+    held = longitudes - whole_turns(longitudes)
+    known = np.sort(held[np.isfinite(held)])
+    gaps = np.diff(known)
+    if not gaps.size or gaps.max() < 270:
+        return held
+    last, first = known[gaps.argmax()], known[gaps.argmax() + 1]
+    joined = held + 360 * (held <= last)
+    return joined - whole_turns((first + last + 360) / 2)
+
+
+def _refuse_too_many_squares(places: Any, cell_size: float, caller: str) -> None:
+    """Refuse squares that are too small for the area the points cover.
+
+    Args:
+        places: The points, in degrees.
+        cell_size: The side of a square, in metres.
+        caller: The builder, for the message.
+
+    Raises:
+        ValueError: when more than :data:`_MOST_SQUARES` would cover the points. The message has a size that fits.
+    """
+    corners = np.stack([_as_one_cloud(places.x.to_numpy()), places.y.to_numpy()])
+    corners = corners[:, np.isfinite(corners).all(axis=0)]
+    if not corners.size:
+        return
+    across, down = np.ptp(corners, axis=1) * _DEGREE
+    area = across * np.cos(np.radians(corners[1].mean())) * down
+    smallest = math.sqrt(area / _MOST_SQUARES)
+    if cell_size < smallest:
+        step = 10 ** (math.floor(math.log10(smallest)) - 1)
+        raise ValueError(
+            f"{caller} would lay more squares over these points than a browser can hold; pass a cell_size of "
+            f"{math.ceil(smallest / step) * step:g} metres or more, got {cell_size:g}"
+        )
 
 
 def _spread_levels(values: Any, count: int, caller: str) -> list[float]:
@@ -424,10 +489,12 @@ def draw_deck_aggregate(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     template = props["deck"]
     weight = props["weight"]
     placed = placed_in_range(web_map, data, layer)
+    longitudes = placed.geometry.x.to_numpy()
+    if layer.kind == "deck_contours":
+        longitudes = _as_one_cloud(longitudes)
     rows = []
-    for _, row in placed.iterrows():
-        geom = row.geometry
-        record: dict[str, Any] = {"position": [float(geom.x), float(geom.y)]}
+    for lng, (_, row) in zip(longitudes.tolist(), placed.iterrows()):
+        record: dict[str, Any] = {"position": [lng, float(row.geometry.y)]}
         if weight is not None:
             record[weight] = float(row[weight])
         rows.append(record)
@@ -1131,10 +1198,14 @@ class BigDataMixin(_MixinBase):
         or fills the bands between the levels. Each line has the colour of its level, which
         :meth:`~digitalearth.web.legends.legend.LegendMixin.legend` explains.
 
+        Points around the date line are one cloud. A viewer who zooms in until the date line is off the screen sees it
+        on the side where most of the cloud lies, and nothing on the other.
+
         Args:
             features: A point `FeatureCollection` / GeoDataFrame (or a path/URL to one).
             cell_size: The side of a square, in metres. Smaller squares follow the points more closely, and need more
-                points to give a smooth line.
+                points to give a smooth line. The page holds every square between the points, also the empty ones, so
+                points far apart need larger squares: about 6 km for points all over the world.
             levels: The counts to draw a line at, from low to high, or how many levels to spread evenly between the
                 emptiest and the fullest square. Those of a count are whole numbers, so few points may give fewer.
             filled: Whether to fill the bands between the levels, and above the last, instead of drawing lines.
@@ -1151,7 +1222,8 @@ class BigDataMixin(_MixinBase):
 
         Raises:
             ValueError: when `aggregate` is not one of the five, has no `weight` to combine, or is `"count"` while a
-                `weight` is given; and when `levels` do not go up, or are fewer than one.
+                `weight` is given; when `levels` do not go up, or are fewer than one; and when `cell_size` is so small
+                that a browser cannot hold the squares.
             KeyError: when `weight` names no column.
 
         Examples:
@@ -1207,6 +1279,7 @@ class BigDataMixin(_MixinBase):
         gdf = self._display_gdf(features, method="density_contours")
         self._require_points(gdf, "density_contours")
         weights = None if weight is None else self._require_column(gdf, weight)
+        _refuse_too_many_squares(gdf.geometry, cell_size, call)
         if isinstance(levels, (int, np.integer)):
             held = _cell_values(gdf.geometry, weights, cell_size, combined)
             steps = _spread_levels(held, int(levels), call)
