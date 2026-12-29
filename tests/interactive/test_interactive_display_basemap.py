@@ -1,0 +1,133 @@
+"""A basemap on a non-Mercator display CRS warps into that CRS instead of being refused (#944).
+
+Named ``test_interactive_*`` so the ``test-interactive`` pixi task — which globs ``tests/test_interactive_*.py``
+and runs in the ``interactive`` env — picks it up. Everything here is offline: the tile fetch
+(``geoviews.util.get_tile_rgb``) is stubbed with a small EPSG:3857 ``gv.RGB`` so no network or real tiles are
+needed, and the pyramids warp runs on that stub.
+"""
+
+import numpy as np
+import pytest
+
+from digitalearth.interactive import InteractiveMap
+from digitalearth.interactive.view.projection import _element_extent
+
+hv = pytest.importorskip("holoviews")
+gv = pytest.importorskip("geoviews")
+
+
+def _stub_mercator_rgb(monkeypatch):
+    """Replace ``get_tile_rgb`` with an offline stub returning an EPSG:3857 mosaic over the requested area.
+
+    Args:
+        monkeypatch: pytest's attribute patcher.
+
+    Returns:
+        The ``calls`` dict the stub records its ``bbox``/``zoom`` into, so a test can read what it was asked for.
+    """
+    import geoviews.util as gvutil
+    from pyramids.base.crs import reproject_coordinates
+
+    calls: dict = {}
+
+    def _stub(address, bbox, zoom, bbox_crs=None):
+        calls["address"], calls["bbox"], calls["zoom"] = address, bbox, zoom
+        xs, ys = reproject_coordinates(
+            [bbox[0], bbox[2]], [bbox[1], bbox[3]], from_crs=4326, to_crs=3857
+        )
+        image = np.full((16, 16, 3), 180, dtype="uint8")
+        return gv.RGB(image, bounds=(xs[0], ys[0], xs[1], ys[1]))
+
+    monkeypatch.setattr(gvutil, "get_tile_rgb", _stub)
+    return calls
+
+
+def _basemap_element(interactive_map):
+    """Return the one drawn tile/basemap element of a rendered map.
+
+    Args:
+        interactive_map: A map whose ``render`` has run.
+
+    Returns:
+        The drawn basemap element (``gv.WMTS``/``gv.Tiles``/``gv.RGB``).
+    """
+    drawn = [
+        d.element
+        for d in interactive_map._renderer.drawn.values()
+        if type(d.element).__name__ in ("WMTS", "Tiles", "RGB")
+    ]
+    assert len(drawn) == 1, f"expected exactly one basemap element, got {drawn}"
+    return drawn[0]
+
+
+class TestNonMercatorDisplayBasemap:
+    """``basemap``/``tiles`` on a non-3857 display CRS draw a reprojected static ``gv.RGB`` (#944)."""
+
+    def test_mercator_map_keeps_live_wmts(self, dataset, monkeypatch):
+        """On the default ``crs=3857`` the basemap is unchanged — live, pannable WMTS tiles, not an image."""
+        _stub_mercator_rgb(monkeypatch)
+        m = InteractiveMap(crs=3857).field(dataset).basemap("OSM")
+        m.render()
+        assert type(_basemap_element(m)).__name__ == "WMTS", (
+            "a Web-Mercator map must still draw live WMTS tiles"
+        )
+
+    def test_non_mercator_map_draws_a_reprojected_rgb(self, dataset, monkeypatch):
+        """On ``crs=4326`` the basemap is a static ``gv.RGB`` warped into the display CRS, not a refusal."""
+        _stub_mercator_rgb(monkeypatch)
+        m = InteractiveMap(crs=4326).field(dataset).basemap("OSM")
+        m.render()
+        element = _basemap_element(m)
+        assert isinstance(element, gv.RGB), (
+            "a non-Mercator basemap must be a static gv.RGB"
+        )
+        xs = element.dimension_values(0, expanded=False)
+        assert float(xs.max()) < 360.0, (
+            f"the basemap must be reprojected into 4326 degrees, got x up to {float(xs.max())}"
+        )
+
+    def test_the_reprojected_basemap_lands_on_the_data(self, dataset, monkeypatch):
+        """The warped basemap's extent overlaps the data's — it lands on the map, not millions of metres off."""
+        _stub_mercator_rgb(monkeypatch)
+        m = InteractiveMap(crs=4326).field(dataset).basemap("OSM")
+        m.render()
+        base_element = _basemap_element(m)
+        base = _element_extent(base_element)
+        data = next(
+            extent
+            for d in m._renderer.drawn.values()
+            if d.element is not base_element
+            and (extent := _element_extent(d.element)) is not None
+        )
+        assert data is not None and base is not None
+        assert base[0] < data[2] and base[2] > data[0], (
+            "basemap and data must overlap in x"
+        )
+        assert base[1] < data[3] and base[3] > data[1], (
+            "basemap and data must overlap in y"
+        )
+
+    def test_raw_tiles_url_also_reprojects(self, dataset, monkeypatch):
+        """``tiles(url=...)`` takes the same warp path on a non-3857 map as ``basemap``."""
+        _stub_mercator_rgb(monkeypatch)
+        m = InteractiveMap(crs=4326).field(dataset)
+        m.tiles("https://a.tile.example/{z}/{x}/{y}.png")
+        m.render()
+        assert isinstance(_basemap_element(m), gv.RGB), (
+            "a raw-URL basemap must also reproject on a non-Mercator display CRS"
+        )
+
+    def test_basemap_before_data_is_refused_but_after_is_drawn(
+        self, dataset, monkeypatch
+    ):
+        """The basemap frames on the data, so it must follow a data layer on a non-3857 map (#944)."""
+        _stub_mercator_rgb(monkeypatch)
+        with pytest.raises(ValueError, match="nothing to frame on"):
+            InteractiveMap(crs=4326).basemap("OSM")  # no data to warp onto yet
+        m = (
+            InteractiveMap(crs=4326).field(dataset).basemap("OSM")
+        )  # data first, then the basemap
+        m.render()
+        assert isinstance(_basemap_element(m), gv.RGB), (
+            "a basemap added after the data must draw a reprojected gv.RGB"
+        )
