@@ -422,7 +422,7 @@ def _surface_attribute_records(gdf: Any) -> list:
                     value
                 )  # dates, numpy scalars, … -> a stable string
         records.append(clean)
-    return records
+    return records or [{} for _ in range(len(gdf.geometry))]
 
 
 def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
