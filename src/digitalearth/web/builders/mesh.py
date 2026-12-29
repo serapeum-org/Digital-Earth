@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Self
 from digitalearth.base.spec import LayerSpec, Symbology
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.web.builders.bigdata import DECK_TYPE_KEY
+from digitalearth.web.builders.deckrows import whole_turns
 from digitalearth.web.core.base import DISPLAY_CRS, _require_layer_api
 
 #: deck.gl RGBA (0-255 per channel) a mesh's faces are filled with when the caller names no colour. A translucent
@@ -68,6 +69,9 @@ def draw_trimesh(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
 
     _require_layer_api()
     props = required_props(layer, "polygons", "fill_color", "line_color")
+    rings = props["polygons"]
+    middles = [(min(ring)[0] + max(ring)[0]) / 2 for ring in rings]
+    turns = whole_turns(middles).tolist()
     return DrawnLayer(
         source_id=None,
         source_spec=None,
@@ -76,7 +80,10 @@ def draw_trimesh(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
             "id": layer.id,
             # One row per triangle; the accessor reads the ring off it, as the point-cloud layer reads its
             # position. The rings are plain lists of [lon, lat] pairs, so the layer is pure JSON.
-            "data": [{"polygon": ring} for ring in props["polygons"]],
+            "data": [
+                {"polygon": [[lng - turn, lat] for lng, lat in ring] if turn else ring}
+                for ring, turn in zip(rings, turns)
+            ],
             "getPolygon": "@@=polygon",
             "getFillColor": list(props["fill_color"]),
             "getLineColor": list(props["line_color"]),

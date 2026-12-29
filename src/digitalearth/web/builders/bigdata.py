@@ -36,7 +36,7 @@ from digitalearth.base.spec import (
 )
 from digitalearth.base.symbology import as_colormap
 from digitalearth.web.builders import columns
-from digitalearth.web.builders.deckrows import deck_drawn
+from digitalearth.web.builders.deckrows import deck_drawn, placed_in_range
 from digitalearth.web.core.base import _require_layer_api, as_finite, placed_features
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
@@ -353,7 +353,8 @@ def draw_deck_geojson(web_map: Any, data: Any, layer: LayerSpec) -> Any:
         ValueError: when the description records no ``deck`` template — the deck.gl layer dict the builder
             recorded — naming the layer, its kind and what is missing.
         TypeError: when the figure's source is not a vector layer, and OffLimbError when the warp places
-            none of its geometry and the map is `strict` — both from :func:`placed_features`.
+            none of its geometry and the map is `strict` — both from
+            :func:`~digitalearth.web.core.base.placed_features`.
     """
     from maplibre.sources import geopandas_to_geojson
 
@@ -361,7 +362,7 @@ def draw_deck_geojson(web_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     _require_layer_api()
     template = required_props(layer, "deck")["deck"]
-    placed = placed_features(web_map, data, layer)
+    placed = placed_in_range(web_map, data, layer)
     large = len(placed) >= columns.PACKED_FROM
     rows = columns.packed_shapes(placed.geometry) if large else None
     if rows is None:
@@ -388,7 +389,7 @@ def draw_deck_arc(web_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     _require_layer_api()
     template = required_props(layer, "deck")["deck"]
-    placed = placed_features(web_map, data, layer)
+    placed = placed_in_range(web_map, data, layer)
     rows = []
     for geom in placed.geometry:
         coords = list(geom.coords)
@@ -422,7 +423,7 @@ def draw_deck_aggregate(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     props = required_props(layer, "deck", "weight")
     template = props["deck"]
     weight = props["weight"]
-    placed = placed_features(web_map, data, layer)
+    placed = placed_in_range(web_map, data, layer)
     rows = []
     for _, row in placed.iterrows():
         geom = row.geometry
@@ -459,7 +460,7 @@ def draw_deck_trips(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     props = required_props(layer, "deck", "timestamps")
     template = props["deck"]
     ts_col = props["timestamps"]
-    placed = placed_features(web_map, data, layer)
+    placed = placed_in_range(web_map, data, layer)
     rows = []
     for _, row in placed.iterrows():
         path = [[float(coord[0]), float(coord[1])] for coord in row.geometry.coords]

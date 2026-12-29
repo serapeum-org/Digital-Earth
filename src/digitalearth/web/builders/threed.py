@@ -241,7 +241,7 @@ def draw_point_cloud(web_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     from digitalearth.web.builders import columns
     from digitalearth.web.builders.columns import packed_array
-    from digitalearth.web.builders.deckrows import deck_drawn, row_colors
+    from digitalearth.web.builders.deckrows import deck_drawn, row_colors, whole_turns
     from digitalearth.web.builders.inview import cloud_rows
     from digitalearth.web.render.renderer import required_props
 
@@ -263,6 +263,8 @@ def draw_point_cloud(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     fill, column = props.get("fill"), props.get("value_column")
     colours = None if fill is None else row_colors(fill, placed[column])
     positions = ThreeDMixin._point_positions(placed, props["z_column"])
+    lngs = positions[:, 0]
+    positions = np.column_stack([lngs - whole_turns(lngs), positions[:, 1:]])
     rows: Any
     if len(positions) >= columns.PACKED_FROM:
         rows = {"columns": {"position": packed_array(positions)}}
@@ -298,18 +300,22 @@ def draw_model(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
             position or its size scale — naming the layer, its kind and what is missing. Also as
             :func:`~digitalearth.web.builders.modelfile.model_address` does.
     """
+    from digitalearth.web.builders.deckrows import whole_turns
     from digitalearth.web.builders.modelfile import model_address
     from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
 
     _require_layer_api()
     props = required_props(layer, "url", "lng", "lat", "size")
+    lng = float(props["lng"])
     return DrawnLayer(
         source_id=None,
         source_spec=None,
         layer={
             DECK_TYPE_KEY: "ScenegraphLayer",
             "id": layer.id,
-            "data": [{"position": [float(props["lng"]), float(props["lat"])]}],
+            "data": [
+                {"position": [lng - float(whole_turns(lng)), float(props["lat"])]}
+            ],
             "scenegraph": model_address(props["url"]),
             "getPosition": "@@=position",
             "sizeScale": float(props["size"]),
@@ -442,11 +448,13 @@ def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
         ValueError: when the description records none of the mesh values the layer is built from — naming the
             layer, its kind and what is missing.
     """
+    from digitalearth.web.builders.deckrows import whole_turns
     from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
 
     _require_layer_api()
     props = required_props(layer, "positions", "colors", "indices", "origin")
     stored = layer.symbology.props
+    lng, *rest = props["origin"]
     deck_layer = {
         DECK_TYPE_KEY: "SimpleMeshLayer",
         "id": layer.id,
@@ -454,7 +462,7 @@ def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
         "data": [{"position": [0.0, 0.0, 0.0]}],
         "getPosition": "@@=position",
         "coordinateSystem": _METER_OFFSETS,
-        "coordinateOrigin": list(props["origin"]),
+        "coordinateOrigin": [lng - float(whole_turns(lng)), *rest],
         "mesh": {
             "attributes": {
                 "POSITION": {"value": list(props["positions"]), "size": 3},

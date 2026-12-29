@@ -13,6 +13,7 @@ import numpy as np
 
 from digitalearth.base.spec import LayerSpec
 from digitalearth.base.symbology import MISSING_COLOR, is_null
+from digitalearth.web.core.base import placed_features
 from digitalearth.web.decoration.details import recorded_details
 
 __all__ = [
@@ -20,8 +21,11 @@ __all__ = [
     "FEATURE_DECK_KINDS",
     "deck_drawn",
     "deck_tooltip",
+    "in_range",
+    "placed_in_range",
     "row_colors",
     "row_numbers",
+    "whole_turns",
     "with_hover_rows",
 ]
 
@@ -41,6 +45,80 @@ FEATURE_DECK_KINDS: frozenset[str] = frozenset(
 
 #: The deck.gl kinds that bin points themselves, so a row on the map is a bin and not one of the caller's features.
 BINNED_DECK_KINDS: frozenset[str] = frozenset({"deck_hexbin", "deck_grid"})
+
+
+def whole_turns(longitudes: Any) -> Any:
+    """Return how far places are from the range of longitudes that a deck.gl layer is seen in.
+
+    A table can count its longitudes from 0 to 360. The browser wraps those of its own layers, and draws nothing of a
+    deck.gl layer at 255 degrees for a viewer who looks at 105 degrees west, which is the same place.
+
+    Args:
+        longitudes: One longitude or an array of them, in degrees.
+
+    Returns:
+        The degrees to take off each, a multiple of 360. It is 0 from -180 to 180, both included.
+
+    Examples:
+        - Denver, counted from 0 to 360, and the two ends of the range:
+            ```python
+            >>> from digitalearth.web.builders.deckrows import whole_turns
+            >>> whole_turns([255.0, -180.0, 180.0]).tolist()
+            [360.0, 0.0, 0.0]
+
+            ```
+    """
+    held = np.asarray(longitudes, dtype=float)
+    return np.where(np.abs(held) <= 180, 0.0, 360 * np.floor((held + 180) / 360))
+
+
+def in_range(frame: Any) -> Any:
+    """Return a table with the middle of every shape between 180 degrees west and 180 degrees east.
+
+    Args:
+        frame: The table, in longitude and latitude.
+
+    Returns:
+        The table itself when nothing has to move, and otherwise a copy. A shape moves as a whole, by whole turns.
+
+    Examples:
+        - Denver and Utrecht, counted from 0 to 360:
+            ```python
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.web.builders.deckrows import in_range
+            >>> cities = FeatureCollection.from_xyz([255.0, 5.0], [39.75, 52.0], crs=4326)
+            >>> in_range(cities).geometry.x.tolist()
+            [-105.0, 5.0]
+
+            ```
+    """
+    shapes = frame.geometry
+    edges = shapes.bounds
+    turns = whole_turns((edges["minx"] + edges["maxx"]) / 2)
+    away = np.unique(turns[np.isfinite(turns) & (turns != 0)])
+    if not away.size:
+        return frame
+    for turn in away.tolist():
+        shapes = shapes.where(turns != turn, shapes.translate(xoff=-turn))
+    return frame.assign(**{shapes.name: shapes})
+
+
+def placed_in_range(web_map: Any, data: Any, layer: LayerSpec) -> Any:
+    """Return a drawer's source in longitude and latitude, where a deck.gl layer is seen.
+
+    Args:
+        web_map: The map being drawn.
+        data: The layer's source.
+        layer: The layer's description.
+
+    Returns:
+        The table that :func:`~digitalearth.web.core.base.placed_features` makes, as :func:`in_range` leaves it.
+
+    Raises:
+        TypeError: when the source is not a vector layer, and OffLimbError when none of it can be placed and the map
+            is `strict`, both from :func:`~digitalearth.web.core.base.placed_features`.
+    """
+    return in_range(placed_features(web_map, data, layer))
 
 
 def row_colors(fill: Mapping[str, Any], values: Any) -> list[list[int]]:

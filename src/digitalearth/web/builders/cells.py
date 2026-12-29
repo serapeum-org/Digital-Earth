@@ -16,8 +16,13 @@ from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.spec import Encoding, LayerSpec, Symbology
 from digitalearth.web.builders.bigdata import DECK_TYPE_KEY
-from digitalearth.web.builders.deckrows import deck_drawn, row_colors, row_numbers
-from digitalearth.web.core.base import _require_layer_api, as_finite, placed_features
+from digitalearth.web.builders.deckrows import (
+    deck_drawn,
+    placed_in_range,
+    row_colors,
+    row_numbers,
+)
+from digitalearth.web.core.base import _require_layer_api, as_finite
 from digitalearth.web.decoration.details import with_shown_values
 
 if TYPE_CHECKING:
@@ -183,7 +188,7 @@ def draw_deck_columns(web_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     _require_layer_api()
     props = required_props(layer, "deck")
-    placed = placed_features(web_map, data, layer)
+    placed = placed_in_range(web_map, data, layer)
     positions = [[float(point.x), float(point.y)] for point in placed.geometry]
     return deck_drawn(
         layer, props["deck"], _rows(layer, placed, {"position": positions}), placed

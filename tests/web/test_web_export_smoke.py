@@ -842,6 +842,26 @@ class TestALargeTable:
         assert colours == [[0, 0, 255, 255], [0, 0, 255, 255], [0] * 4]
         assert tooltip == "west"
 
+    @pytest.mark.parametrize("live", [False, True])
+    def test_a_table_counted_from_0_to_360(self, live, tmp_path):
+        """260 degrees east is 100 degrees west, where the map opens (#943)."""
+        gpd = pytest.importorskip("geopandas")
+        from shapely.geometry import Point
+
+        wells = gpd.GeoDataFrame(
+            {"name": ["west", "east"]},
+            geometry=[Point(260, 40), Point(262, 40)],
+            crs=4326,
+        )
+        web_map = WebMap(center=(-100, 40), zoom=6, style=EMPTY).deck_scatter(
+            wells, fill_color=(0, 0, 255, 255), size=5, name="wells"
+        )
+        web_map.tooltip(["name"])
+        places = [[-100, 40], [-98, 40], [-99, 40]]
+        colours, tooltip = self._seen(web_map, places, live, tmp_path)
+        assert colours == [[0, 0, 255, 255], [0, 0, 255, 255], [0] * 4]
+        assert tooltip == "west"
+
 
 class TestAFlow:
     """The particles of a wind move by themselves, in a notebook as on a saved page."""
