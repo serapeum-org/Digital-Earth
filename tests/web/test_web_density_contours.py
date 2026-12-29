@@ -234,13 +234,16 @@ class TestTheNumberOfSquares:
         world = gpd.GeoDataFrame(
             geometry=gpd.points_from_xy([-170, 0, 170], [-50, 0, 60]), crs=4326
         )
+        web_map = WebMap()
         with pytest.raises(ValueError, match=r"cell_size of (\d+) metres") as refused:
-            WebMap().density_contours(world)
+            web_map.density_contours(world)
         fits = float(refused.value.args[0].split("cell_size of ")[1].split()[0])
         assert 1000 < fits < 10000
-        WebMap().density_contours(world, cell_size=fits)
+        web_map.density_contours(world, cell_size=fits)
+        smaller = fits * 0.9
         with pytest.raises(ValueError, match="cell_size"):
-            WebMap().density_contours(world, cell_size=fits * 0.9, levels=[1])
+            web_map.density_contours(world, cell_size=smaller, levels=[1])
+        assert len(web_map.layers) == 1, "a refused layer is not on the map"
 
     @pytest.mark.parametrize("longitudes", [[5.0], [5.0, 5.0], [179.5, -179.5]])
     def test_few_points_and_a_cloud_across_the_date_line_are_not(self, longitudes):
