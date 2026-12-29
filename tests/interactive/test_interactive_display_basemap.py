@@ -132,3 +132,26 @@ class TestNonMercatorDisplayBasemap:
         assert isinstance(_basemap_element(m), gv.RGB), (
             "a basemap added after the data must draw a reprojected gv.RGB"
         )
+
+    def test_extent_past_the_mercator_limit_is_clamped_not_refused(self, monkeypatch):
+        """A framed extent reaching past the Web-Mercator latitude band still draws a basemap, clamped.
+
+        Bokeh fetches tiles through EPSG:3857, which stops at about 85 degrees of latitude, so a global or
+        high-latitude extent once made the tile fetch refuse. The extent is clamped to the Mercator band
+        before the fetch, so the map gets a basemap over that band — blank beyond it — the way the static tier
+        does, rather than raising.
+        """
+        calls = _stub_mercator_rgb(monkeypatch)
+        m = (
+            InteractiveMap(crs=4326)
+            .set_bounds((-180.0, -89.0, 180.0, 89.0))
+            .basemap("OSM")
+        )
+        m.render()
+        assert isinstance(_basemap_element(m), gv.RGB), (
+            "a clamped global extent must still draw a reprojected basemap, not raise"
+        )
+        south, north = calls["bbox"][1], calls["bbox"][3]
+        assert -85.06 < south < -85.05 and 85.05 < north < 85.06, (
+            f"the fetch latitude must be clamped to the Web-Mercator band, got bbox {calls['bbox']}"
+        )

@@ -95,6 +95,11 @@ def _element_extent(element: Any) -> tuple[float, float, float, float] | None:
 #: world-fraction matches the framed span is ``log2(world / span)``.
 _WEB_MERCATOR_WORLD_M = 40_075_016.0
 
+#: The latitude where Web Mercator is truncated to a square; XYZ tiles exist only within this band. A framed
+#: extent is clamped to it before any EPSG:3857 work so a global or high-latitude map still gets a basemap over
+#: its Mercator-valid band (blank beyond it), rather than a reprojection refusal.
+_WEB_MERCATOR_MAX_LAT = 85.0511287798
+
 
 def _tile_zoom_for(span_m: float) -> int:
     """Pick the XYZ zoom level whose tile resolution matches a framed span, clamped to the usual web range.
@@ -412,12 +417,21 @@ class ProjectionMixin(_MixinBase):
         import geoviews as gv
 
         box = self._frame_bounds or self._fitted_box(0.0)
-        # The zoom comes from the Web-Mercator metre span, so it is read off `box.to_crs(3857)` — a no-op on a
-        # 3857 map (the projection path), and correct on a non-Mercator display CRS (#944), where `box` is in
-        # degrees or some other unit `_tile_zoom_for` must not be handed.
-        mxmin, mxmax, _mymin, _mymax = box.to_crs(3857).as_mpl()
-        zoom = _tile_zoom_for(mxmax - mxmin)
+        # Take the framed extent in lon/lat, then clamp its latitude to the Web-Mercator band before any 3857
+        # work. Tiles exist only within `_WEB_MERCATOR_MAX_LAT`, and an extent reaching past it — a global field,
+        # or one padded beyond the pole — cannot be reprojected through EPSG:3857 at all. Clamping draws the
+        # basemap over the Mercator-valid band (blank beyond it), the way the static tier does, rather than
+        # refusing the basemap outright (#944). Longitude is left alone: Mercator spans the full 360 degrees.
         gxmin, gxmax, gymin, gymax = box.to_crs(4326).as_mpl()
+        gymin = max(gymin, -_WEB_MERCATOR_MAX_LAT)
+        gymax = min(gymax, _WEB_MERCATOR_MAX_LAT)
+        # The zoom comes from the Web-Mercator metre span of the clamped extent. Routing it through a 4326 box
+        # is a no-op for a 3857 map (the span round-trips to the same metres) and is what lets a non-Mercator
+        # display CRS (#944) be handed to `_tile_zoom_for` as metres rather than degrees.
+        mxmin, mxmax, _mymin, _mymax = (
+            Bounds(gxmin, gymin, gxmax, gymax, 4326).to_crs(3857).as_mpl()
+        )
+        zoom = _tile_zoom_for(mxmax - mxmin)
         bbox = (
             gxmin,
             gymin,
