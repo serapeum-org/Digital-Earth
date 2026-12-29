@@ -302,6 +302,15 @@ def draw_tiles(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
         if opts:
             element = element.opts(**opts)
         return DrawnLayer(element=element, style=opts)
+    if not same_crs(interactive_map.crs, 3857):
+        # Bokeh renders live WMTS tiles in EPSG:3857 only, so on any other display CRS fetch one static RGB
+        # mosaic and warp it into that CRS (#944) — the same answer the 3-D tier gives its draped tiles
+        # (#610) — so the basemap lands on the data instead of being refused. ``level`` is a live-tile
+        # option with no meaning for a static image, so it is not applied.
+        element = interactive_map._display_tile_rgb(element)
+        if opts:
+            element = element.opts(**opts)
+        return DrawnLayer(element=element, style=opts)
     if opts:
         element = element.opts(**opts)
     element = element.opts(level=props["level"])
@@ -702,7 +711,10 @@ class DecorationMixin(_MixinBase):
 
         Returns:
             The same map instance, so builder calls chain — the tile layer is drawn *beneath* the data,
-            because the basemap band puts it there, whenever in the chain it was added.
+            because the basemap band puts it there, whenever in the chain it was added. On the default
+            ``crs=3857`` the basemap is live, pannable WMTS tiles; on any other display CRS it is drawn once
+            as a **static** image warped into that CRS (#944) — it lands on the data but does not re-tile as
+            the viewer zooms, the same trade-off a non-Mercator :meth:`projection` makes.
 
         Examples:
             - Put a street map beneath a raster:
@@ -732,9 +744,10 @@ class DecorationMixin(_MixinBase):
                 ```
 
         Raises:
-            ValueError: when the display CRS is not Web Mercator (Bokeh tiles are 3857-only), or when a
-                provider name is unknown. A non-Mercator :meth:`projection` is allowed — the basemap is
-                fetched as a static reprojectable ``gv.RGB`` instead of refused.
+            ValueError: when ``provider`` is a raw URL template (pass it to :meth:`tiles`), or when a provider
+                name is unknown. A non-Mercator display CRS is **not** refused — the basemap is fetched as a
+                static reprojected ``gv.RGB`` warped into the display CRS instead (#944), as it already is
+                under a non-Mercator :meth:`projection`.
             ImportError: when a keyed provider is requested without an ``api_key``.
         """
         if isinstance(provider, str) and "://" in provider:
@@ -776,12 +789,15 @@ class DecorationMixin(_MixinBase):
             **opts: Extra HoloViews style options applied to the tile element.
 
         Returns:
-            The same map instance, so builder calls chain.
+            The same map instance, so builder calls chain. On the default ``crs=3857`` the tiles are live and
+            pannable; on any other display CRS they are drawn once as a static image warped into that CRS
+            (#944), the same trade-off a non-Mercator :meth:`projection` makes.
 
         Raises:
             ValueError: when ``url`` is not a URL template (use :meth:`basemap` for a named provider or keyed
-                preset), or when the display CRS is not Web Mercator. A non-Mercator :meth:`projection` is
-                allowed — the tiles are fetched as a static reprojectable ``gv.RGB`` instead of refused.
+                preset). A non-Mercator display CRS is **not** refused — the tiles are fetched as a static
+                reprojected ``gv.RGB`` warped into the display CRS instead (#944), as under a non-Mercator
+                :meth:`projection`.
 
         Examples:
             - Draw a custom XYZ URL template:
@@ -982,15 +998,14 @@ class DecorationMixin(_MixinBase):
             **opts: Extra HoloViews style options applied to the tile element.
 
         Returns:
-            The same map instance (chainable).
-
-        Raises:
-            ValueError: when the display CRS is not Web Mercator.
+            The same map instance (chainable). On a non-3857 display CRS the layer draws as a static
+            reprojected image rather than live tiles (#944); see :meth:`basemap`.
         """
         _require_holoviz()
-        # The display-CRS ceiling stays: tiles need a Web-Mercator display CRS. A non-Mercator *projection*
-        # is now allowed — the drawer fetches a static reprojected RGB for it.
-        self._require_web_mercator(caller)
+        # A non-3857 display CRS is no longer refused: live Bokeh tiles are Web-Mercator-only, but the drawer
+        # fetches a static RGB mosaic and warps it into the display CRS (#944), as it already does for a
+        # non-Mercator projection(). The Natural-Earth features and the other Bokeh-only decorations still
+        # guard on crs=3857 — this reprojection is wired for basemap/tiles alone.
         # An explicit basemap()/tiles() call supersedes any provider passed to the constructor, so render()'s
         # one-shot hook does not also prepend a second basemap (L2).
         self._tiles_provider = None

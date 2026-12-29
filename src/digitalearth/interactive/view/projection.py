@@ -411,10 +411,13 @@ class ProjectionMixin(_MixinBase):
         """
         import geoviews as gv
 
-        merc = self._frame_bounds or self._fitted_box(0.0)
-        mxmin, mxmax, _mymin, _mymax = merc.as_mpl()
+        box = self._frame_bounds or self._fitted_box(0.0)
+        # The zoom comes from the Web-Mercator metre span, so it is read off `box.to_crs(3857)` — a no-op on a
+        # 3857 map (the projection path), and correct on a non-Mercator display CRS (#944), where `box` is in
+        # degrees or some other unit `_tile_zoom_for` must not be handed.
+        mxmin, mxmax, _mymin, _mymax = box.to_crs(3857).as_mpl()
         zoom = _tile_zoom_for(mxmax - mxmin)
-        gxmin, gxmax, gymin, gymax = merc.to_crs(4326).as_mpl()
+        gxmin, gxmax, gymin, gymax = box.to_crs(4326).as_mpl()
         bbox = (
             gxmin,
             gymin,
@@ -428,6 +431,60 @@ class ProjectionMixin(_MixinBase):
         return gv.util.get_tile_rgb(address, bbox, zoom, bbox_crs=None).relabel(
             group=_BASEMAP_RGB_GROUP
         )
+
+    def _display_tile_rgb(self, tile_source: Any) -> Any:
+        """Fetch a basemap and warp it into a non-Mercator display CRS as a ``gv.RGB`` (#944).
+
+        Bokeh renders live WMTS tiles in EPSG:3857 only, so a map drawn in any other display CRS cannot show
+        them live. Rather than refuse, the tiles for the framed extent are fetched once as an RGB mosaic (the
+        same `geoviews.util.get_tile_rgb` fetch :meth:`_static_tile_rgb` performs, which returns the mosaic in
+        EPSG:3857) and warped into the display CRS through pyramids
+        (:func:`~digitalearth.base.crs.warp_tile_image_to_crs`) — the same answer the 3-D tier gives its draped
+        tiles (#610). The result is a *static* image: it is placed at the reprojected extent so it lands on the
+        data, but it does not re-tile as the viewer pans, exactly as the `projection()` basemap does not.
+
+        Args:
+            tile_source: The ``gv.WMTS``/``gv.Tiles`` element :meth:`_build_tiles` resolved.
+
+        Returns:
+            A ``gv.RGB`` holding the reprojected tile mosaic, tagged with the map's display CRS so GeoViews
+            draws it at the same coordinates as the data rather than reprojecting it again.
+
+        Raises:
+            ValueError: when the map has nothing to frame on (via :meth:`_fitted_box`).
+        """
+        import geoviews as gv
+        import numpy as np
+
+        from digitalearth.base.crs import warp_tile_image_to_crs
+
+        mosaic = self._static_tile_rgb(
+            tile_source
+        )  # a gv.RGB in EPSG:3857 for the framed extent
+        xs = mosaic.dimension_values(0, expanded=False)
+        ys = mosaic.dimension_values(1, expanded=False)
+        image = np.dstack(
+            [mosaic.dimension_values(d, flat=False) for d in mosaic.vdims]
+        )
+        rows, cols = image.shape[:2]
+        xmin, xmax = float(xs.min()), float(xs.max())
+        ymin, ymax = float(ys.min()), float(ys.max())
+        # `dimension_values` give cell centres; grow the extent by half a cell to its edges. HoloViews grids
+        # run south-to-north, so flip the rows to put the north edge first — the orientation the warp's
+        # negative-y geo-transform expects.
+        half_x = (xmax - xmin) / (cols - 1) / 2 if cols > 1 else 0.0
+        half_y = (ymax - ymin) / (rows - 1) / 2 if rows > 1 else 0.0
+        extent_3857 = (xmin - half_x, ymin - half_y, xmax + half_x, ymax + half_y)
+        north_up = image[::-1] if ys[0] < ys[-1] else image
+        warped, (west, south, east, north) = warp_tile_image_to_crs(
+            north_up, extent_3857, self.crs
+        )
+        return gv.RGB(
+            warped,
+            bounds=(west, south, east, north),
+            vdims=["R", "G", "B", "A"],
+            crs=gv.util.process_crs(self.crs),
+        ).relabel(group=_BASEMAP_RGB_GROUP)
 
     @staticmethod
     def _resolve_projection(name: Any) -> Any:
