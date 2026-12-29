@@ -252,6 +252,8 @@ def draw_point_cloud(web_map: Any, data: Any, layer: LayerSpec) -> Any:
         "getPosition": "@@=position",
         "getColor": list(props["color"]),
         "pointSize": float(props["size"]),
+        # A point has no surface: light would only darken the colour it was given.
+        "material": False,
     }
     if layer.symbology.props.get("file") is not None:
         web_map._events.subscribe("view", web_map._show_detail)

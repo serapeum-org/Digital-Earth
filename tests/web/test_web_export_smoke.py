@@ -862,6 +862,27 @@ class TestALargeTable:
         assert colours == [[0, 0, 255, 255], [0, 0, 255, 255], [0] * 4]
         assert tooltip == "west"
 
+    @pytest.mark.parametrize("live", [False, True])
+    @pytest.mark.parametrize("pitch", [0, 45])
+    def test_a_cloud_has_the_colours_of_its_key(self, pitch, live, tmp_path):
+        """A point has no surface, so no light darkens it, from above as from the side (#946)."""
+        gpd = pytest.importorskip("geopandas")
+        from shapely.geometry import Point
+
+        places = [[5, 52], [5.001, 52]]
+        points = gpd.GeoDataFrame(
+            {"kind": ["ground", "water"]},
+            geometry=[Point(p) for p in places],
+            crs=4326,
+        )
+        web_map = WebMap(center=places[0], zoom=16, pitch=pitch, style=EMPTY)
+        web_map.point_cloud(points, value_column="kind", scheme="categorical", size=12)
+        key = [
+            [*bytes.fromhex(c.lstrip("#")), 255] for c in web_map.last_legend["colors"]
+        ]
+        colours, _ = self._seen(web_map, places, live, tmp_path)
+        assert colours == key
+
 
 class TestAFlow:
     """The particles of a wind move by themselves, in a notebook as on a saved page."""

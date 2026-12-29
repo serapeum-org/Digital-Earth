@@ -114,6 +114,11 @@ class TestThreeDNeedEngine:
             "a described deck layer joins the overlay from the queue, not the accumulator"
         )
 
+    def test_no_light_falls_on_a_point_cloud(self, points_gdf):
+        """Light would only darken the colour of a point, which has no surface (#946)."""
+        (layer,) = WebMap().point_cloud(points_gdf, color=(170, 210, 255)).layers
+        assert (layer["getColor"], layer["material"]) == ([170, 210, 255], False)
+
     def test_a_cloud_without_points_is_an_empty_layer(self):
         """A selection that found nothing is no reason to fail."""
         (layer,) = WebMap().point_cloud([]).layers
