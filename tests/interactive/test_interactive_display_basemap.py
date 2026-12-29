@@ -122,8 +122,9 @@ class TestNonMercatorDisplayBasemap:
     ):
         """The basemap frames on the data, so it must follow a data layer on a non-3857 map (#944)."""
         _stub_mercator_rgb(monkeypatch)
+        empty = InteractiveMap(crs=4326)
         with pytest.raises(ValueError, match="nothing to frame on"):
-            InteractiveMap(crs=4326).basemap("OSM")  # no data to warp onto yet
+            empty.basemap("OSM")  # no data to warp onto yet
         m = (
             InteractiveMap(crs=4326).field(dataset).basemap("OSM")
         )  # data first, then the basemap

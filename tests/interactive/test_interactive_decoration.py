@@ -63,11 +63,12 @@ class TestTiles:
     def test_non_mercator_basemap_frames_on_the_data(self):
         """On a non-3857 map the basemap reprojects to the data's extent, so it must follow a data layer (#944).
 
-        The old blanket ``crs=3857`` refusal is gone; what remains is the framing requirement — a basemap added
+        The old blanket `crs=3857` refusal is gone; what remains is the framing requirement — a basemap added
         before any data has nothing to warp onto. This path raises before any tile fetch, so it stays offline.
         """
+        empty = InteractiveMap(crs=4326)
         with pytest.raises(ValueError, match="nothing to frame on"):
-            InteractiveMap(crs=4326).basemap("OSM")
+            empty.basemap("OSM")
 
     def test_chains(self, m):
         assert m.basemap() is m
