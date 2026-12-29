@@ -47,17 +47,19 @@ FEATURE_DECK_KINDS: frozenset[str] = frozenset(
 BINNED_DECK_KINDS: frozenset[str] = frozenset({"deck_hexbin", "deck_grid"})
 
 
-def whole_turns(longitudes: Any) -> Any:
-    """Return how far places are from the range of longitudes that a deck.gl layer is seen in.
+def whole_turns(west: Any, east: Any = None) -> Any:
+    """Return how far places or shapes are from the range of longitudes that a deck.gl layer is seen in.
 
     A table can count its longitudes from 0 to 360. The browser wraps those of its own layers, and draws nothing of a
     deck.gl layer at 255 degrees for a viewer who looks at 105 degrees west, which is the same place.
 
     Args:
-        longitudes: One longitude or an array of them, in degrees.
+        west: The longitudes of places, or of the western ends of shapes, in degrees.
+        east: The longitudes of the eastern ends; `None` for places.
 
     Returns:
-        The degrees to take off each, a multiple of 360. It is 0 from -180 to 180, both included.
+        The degrees to take off each, a multiple of 360. It is 0 from -180 to 180, both included, and for a shape that
+        lies partly in that range: moved, it would no longer be seen from the side where it is seen now.
 
     Examples:
         - Denver, counted from 0 to 360, and the two ends of the range:
@@ -67,13 +69,23 @@ def whole_turns(longitudes: Any) -> Any:
             [360.0, 0.0, 0.0]
 
             ```
+        - A flight from Auckland to Honolulu, across the date line, and one from Honolulu to Los Angeles:
+            ```python
+            >>> from digitalearth.web.builders.deckrows import whole_turns
+            >>> whole_turns([174.8, 202.1], [202.1, 241.6]).tolist()
+            [0.0, 360.0]
+
+            ```
     """
-    held = np.asarray(longitudes, dtype=float)
-    return np.where(np.abs(held) <= 180, 0.0, 360 * np.floor((held + 180) / 360))
+    first = np.asarray(west, dtype=float)
+    last = first if east is None else np.asarray(east, dtype=float)
+    middle = (first + last) / 2
+    seen = (np.abs(middle) <= 180) | ((first < 180) & (last > -180))
+    return np.where(seen, 0.0, 360 * np.floor((middle + 180) / 360))
 
 
 def in_range(frame: Any) -> Any:
-    """Return a table with the middle of every shape between 180 degrees west and 180 degrees east.
+    """Return a table with every shape between 180 degrees west and 180 degrees east, or across the date line.
 
     Args:
         frame: The table, in longitude and latitude.
@@ -94,7 +106,7 @@ def in_range(frame: Any) -> Any:
     """
     shapes = frame.geometry
     edges = shapes.bounds
-    turns = whole_turns((edges["minx"] + edges["maxx"]) / 2)
+    turns = whole_turns(edges["minx"], edges["maxx"])
     away = np.unique(turns[np.isfinite(turns) & (turns != 0)])
     if not away.size:
         return frame

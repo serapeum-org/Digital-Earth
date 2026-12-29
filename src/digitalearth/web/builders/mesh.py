@@ -70,8 +70,9 @@ def draw_trimesh(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
     _require_layer_api()
     props = required_props(layer, "polygons", "fill_color", "line_color")
     rings = props["polygons"]
-    middles = [(min(ring)[0] + max(ring)[0]) / 2 for ring in rings]
-    turns = whole_turns(middles).tolist()
+    turns = whole_turns(
+        [min(ring)[0] for ring in rings], [max(ring)[0] for ring in rings]
+    ).tolist()
     return DrawnLayer(
         source_id=None,
         source_spec=None,

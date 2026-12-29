@@ -141,6 +141,36 @@ class TestLongitudesFrom0To360:
         ]
         assert sent == [-180.0, 170.0, 180.0, -170.0]
 
+    @pytest.mark.parametrize(
+        ("west", "east", "sent"),
+        [
+            (174.75, 202.25, 174.75),
+            (160.0, 181.0, 160.0),
+            (180.0, 190.0, -180.0),
+            (-202.25, -174.75, -202.25),
+            (-190.0, -180.0, 170.0),
+        ],
+    )
+    def test_a_shape_across_the_date_line_stays(self, west, east, sent):
+        """The side that is seen as it is counted would be lost. One that only touches the line moves."""
+        zone = gpd.GeoDataFrame(geometry=[box(west, 0, east, 9)], crs=4326)
+        (layer,) = WebMap().deck_polygons(zone).layers
+        ((ring,),) = [
+            each["geometry"]["coordinates"] for each in layer["data"]["features"]
+        ]
+        assert min(ring)[0] == sent
+        flight = gpd.GeoDataFrame(
+            geometry=[LineString([(west, 0), (east, 9)])], crs=4326
+        )
+        (layer,) = WebMap().arcs(flight).layers
+        assert layer["data"][0]["source"][0] == sent
+
+    def test_so_does_a_triangle(self):
+        """The first two of the mesh reach across the date line, and the third lies past it."""
+        (layer,) = WebMap().trimesh(_mesh(284.75)).layers
+        wests = [min(row["polygon"])[0] for row in layer["data"]]
+        assert wests == [179.75, 179.75, -179.25]
+
     def test_the_map_still_opens_on_a_mesh_across_the_date_line(self):
         """The view is worked out from the mesh as it is counted, not from the two halves of it."""
         m = WebMap().trimesh(_mesh(284.5))
