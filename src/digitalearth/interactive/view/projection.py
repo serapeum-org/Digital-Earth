@@ -100,6 +100,11 @@ _WEB_MERCATOR_WORLD_M = 40_075_016.0
 #: its Mercator-valid band (blank beyond it), rather than a reprojection refusal.
 _WEB_MERCATOR_MAX_LAT = 85.0511287798
 
+#: The longitude edge of the Web-Mercator world. A framed extent is clamped to it alongside the latitude band:
+#: data reaching a hair past the antimeridian (e.g. a global field whose western edge is -180.2 degrees) would
+#: otherwise wrap when round-tripped through EPSG:3857, collapsing the measured span and over-zooming the mosaic.
+_WEB_MERCATOR_MAX_LON = 180.0
+
 
 def _tile_zoom_for(span_m: float) -> int:
     """Pick the XYZ zoom level whose tile resolution matches a framed span, clamped to the usual web range.
@@ -417,14 +422,18 @@ class ProjectionMixin(_MixinBase):
         import geoviews as gv
 
         box = self._frame_bounds or self._fitted_box(0.0)
-        # Take the framed extent in lon/lat, then clamp its latitude to the Web-Mercator band before any 3857
-        # work. Tiles exist only within `_WEB_MERCATOR_MAX_LAT`, and an extent reaching past it — a global field,
-        # or one padded beyond the pole — cannot be reprojected through EPSG:3857 at all. Clamping draws the
-        # basemap over the Mercator-valid band (blank beyond it), the way the static tier does, rather than
-        # refusing the basemap outright (#944). Longitude is left alone: Mercator spans the full 360 degrees.
+        # Take the framed extent in lon/lat, then clamp it to the Web-Mercator world before any 3857 work. Tiles
+        # exist only within `_WEB_MERCATOR_MAX_LAT`, and an extent reaching past it — a global field, or one padded
+        # beyond the pole — cannot be reprojected through EPSG:3857 at all. Clamping draws the basemap over the
+        # Mercator-valid band (blank beyond it), the way the static tier does, rather than refusing the basemap
+        # outright (#944). Longitude is clamped to `_WEB_MERCATOR_MAX_LON` for the same reason: a western edge a
+        # hair past -180 degrees wraps when round-tripped through EPSG:3857 below, collapsing the measured span to
+        # a few hundred kilometres and over-zooming the mosaic into a multi-gigabyte fetch that cannot be warped.
         gxmin, gxmax, gymin, gymax = box.to_crs(4326).as_mpl()
         gymin = max(gymin, -_WEB_MERCATOR_MAX_LAT)
         gymax = min(gymax, _WEB_MERCATOR_MAX_LAT)
+        gxmin = max(gxmin, -_WEB_MERCATOR_MAX_LON)
+        gxmax = min(gxmax, _WEB_MERCATOR_MAX_LON)
         # The zoom comes from the Web-Mercator metre span of the clamped extent. Routing it through a 4326 box
         # is a no-op for a 3857 map (the span round-trips to the same metres) and is what lets a non-Mercator
         # display CRS (#944) be handed to `_tile_zoom_for` as metres rather than degrees.

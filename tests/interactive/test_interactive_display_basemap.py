@@ -155,3 +155,32 @@ class TestNonMercatorDisplayBasemap:
         assert -85.06 < south < -85.05 and 85.05 < north < 85.06, (
             f"the fetch latitude must be clamped to the Web-Mercator band, got bbox {calls['bbox']}"
         )
+
+    def test_extent_past_the_antimeridian_is_clamped_so_the_mosaic_stays_small(
+        self, monkeypatch
+    ):
+        """A western edge a hair past -180 degrees must not wrap and over-zoom the basemap mosaic.
+
+        A global field whose extent runs to -180.3 degrees longitude once collapsed when its span was measured
+        through EPSG:3857: the out-of-range longitude wrapped to +179.7, shrinking the world-width to a few
+        hundred kilometres so the zoom jumped to a level whose mosaic is tens of thousands of pixels wide — a
+        multi-gigabyte fetch the warp cannot allocate. Clamping longitude to the Web-Mercator edge keeps the
+        measured span global, so the zoom stays at the world level and the mosaic stays small.
+        """
+        calls = _stub_mercator_rgb(monkeypatch)
+        m = (
+            InteractiveMap(crs=4326)
+            .set_bounds((-180.3, -85.0, 173.4, 85.0))
+            .basemap("OSM")
+        )
+        m.render()
+        assert isinstance(_basemap_element(m), gv.RGB), (
+            "a near-global extent past the antimeridian must still draw a reprojected basemap, not raise"
+        )
+        west = calls["bbox"][0]
+        assert -180.001 <= west <= -179.999, (
+            f"the fetch longitude must be clamped to the Web-Mercator edge, got bbox {calls['bbox']}"
+        )
+        assert calls["zoom"] <= 3, (
+            f"a global span must stay at a low zoom, not wrap to an over-zoomed mosaic, got zoom {calls['zoom']}"
+        )
