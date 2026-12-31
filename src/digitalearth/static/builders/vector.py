@@ -35,6 +35,7 @@ from matplotlib.colors import (
 from matplotlib.path import Path as MplPath
 from matplotlib.patheffects import withStroke
 from pyramids.dataset import Dataset
+from pyramids.feature import FeatureCollection
 from shapely import MultiPoint, MultiPolygon, Polygon, box, voronoi_polygons
 from shapely.affinity import scale as affine_scale
 
@@ -587,6 +588,11 @@ def _categorical_fill(
 def _is_categorical_scheme(scheme: Any) -> bool:
     """Return whether ``scheme`` asks for the categorical fill (case-insensitive ``"categorical"``)."""
     return isinstance(scheme, str) and scheme.lower() == "categorical"
+
+
+def _is_greedy_scheme(scheme: Any) -> bool:
+    """Return whether `scheme` asks for neighbours in different colours (`"greedy"`, in any case)."""
+    return isinstance(scheme, str) and scheme.strip().lower() == "greedy"
 
 
 def _resolve_user_defined(scheme: Any, opts: dict[str, Any]) -> Any:
@@ -1784,6 +1790,53 @@ def draw_choropleth(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     )
 
 
+def draw_greedy(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
+    """Fill polygons so that neighbours differ, which is all their colours say.
+
+    pyramids finds the neighbours and gives each area a class. The classes are drawn as categories without their
+    legend, and no colour is published for the layer: a key would explain numbers that mean nothing.
+
+    Args:
+        scene: The map being drawn on.
+        data: The pyramids `FeatureCollection` of polygons the layer draws.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the `PolyCollection`.
+
+    Raises:
+        OffLimbError: when the warp places none of the geometry in the display CRS.
+        ValueError: when the collection is empty or holds non-polygon geometry.
+    """
+    gdf = scene._vector_input(
+        data,
+        geom_types=("Polygon", "MultiPolygon"),
+        name="polygons",
+        geom_label="polygon",
+    )
+    # Coloured as given and not as drawn: on a globe, neighbours can lie on the far side.
+    areas = FeatureCollection(data)
+    shaped = ~areas.geometry.is_empty.to_numpy()
+    classes = np.zeros(len(areas), dtype=int)
+    classes[shaped] = FeatureCollection(areas[shaped]).greedy_colors()
+    parts = _PolygonParts.of(gdf.geometry).placed()
+    opts = {"add_colorbar": False, **drawing_style(scene, layer)}
+    palette = layer.symbology.props.get("palette")
+    if palette is not None:
+        # A scene that does not hold the caller's colormap object still knows its name.
+        opts.setdefault("cmap", palette)
+    drawn = scene._polygon_layer(
+        parts.outlines,
+        classes[parts.owners],
+        holes=parts.holes,
+        **{**opts, "scheme": "categorical"},
+    )
+    # Stated, so that the numbers of the classes are not taken for the edges of a scheme.
+    shown = np.unique(classes[parts.owners]).tolist()
+    colors = [to_hex(drawn.artist.to_rgba(code)) for code in range(len(shown))]
+    return replace(drawn, scale=Scale.categorical(shown, colors))
+
+
 def draw_shapes(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     """Draw the polygon outlines a described shapes layer asks for, without fill.
 
@@ -2782,7 +2835,7 @@ class VectorMixin(_MixinBase):
         Raises:
             KeyError: when no layer has that id.
             ValueError: when the layer is not one of points, lines or polygons, or its colours follow a column without
-                steps.
+                steps, or the neighbours of each area, which a style file cannot say.
 
         See Also:
             save_style: writes it to a file.
@@ -2802,6 +2855,11 @@ class VectorMixin(_MixinBase):
             raise ValueError(
                 f"layer {chosen!r} ({layer.kind}) is not drawn as points, lines or polygons, which is what a style "
                 "file describes"
+            )
+        if layer.symbology.props.get("via") == "greedy":
+            raise ValueError(
+                f"layer {chosen!r} colours its areas by their neighbours, and a style file describes colours by "
+                "the values of a column"
             )
         look = {**_artist_look(artist, shape), "name": layer.label or chosen}
         encoding = layer.symbology.encoding("color")
@@ -3977,9 +4035,12 @@ class VectorMixin(_MixinBase):
                 The Core spelling, the same one :meth:`choropleth` and the web/interactive tiers use.
             scheme: How ``column`` is classified — ``None`` (default) is a continuous ramp, a named scheme
                 (``"quantiles"``, ``"equal_interval"``, …) cuts it into ``k`` classes, and ``"categorical"``
-                gives every distinct value its own colour. Ignored when ``column`` is ``None``.
-            k: Number of classes a named ``scheme`` is cut into; ignored when ``scheme`` is ``None`` or
-                ``"categorical"``.
+                gives every distinct value its own colour. `"greedy"` needs no `column`: it fills the areas so that
+                no two neighbours have the same colour. The colours mean nothing else, so they have no legend.
+                Neighbours are areas that touch; two that overlap, even by a sliver, do not count, and can get the
+                same colour.
+            k: Number of classes a named ``scheme`` is cut into; ignored when ``scheme`` is ``None``,
+                ``"categorical"`` or `"greedy"`.
             cmap: The colormap the fill is drawn with; ``None`` leaves cleopatra's default.
             opacity: How opaque the layer is, in ``[0, 1]``. The spelling
                 :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use (#332);
@@ -4003,6 +4064,7 @@ class VectorMixin(_MixinBase):
         Raises:
             ValueError: if ``scheme`` is given with no ``column`` to classify — a scheme classifies a
                 column, so one with nothing to classify is refused rather than silently ignored (#331); or
+                if `scheme="greedy"` is given with a `column`, which it does not read; or
                 if ``color`` is a ``matplotlib.colors.Normalize`` or cleopatra ``ColorScaling`` while
                 ``column`` is ``None`` — an outline layer draws a uniform fill with no values to scale, so a
                 colour *scaling* is refused; pass ``column=`` to colour polygons by a column.
@@ -4010,8 +4072,31 @@ class VectorMixin(_MixinBase):
                 lists the columns the features do have (via :func:`_require_column`). A filled ``polygons``
                 layer draws through the ``choropleth`` recipe, so a non-numeric ``column`` on a continuous or
                 graduated ramp raises ``ValueError`` from the same recipe, also naming ``choropleth()``.
+
+        Examples:
+            - Colour nine cells so that no two that touch look the same:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> import geopandas as gpd
+                >>> from pyramids.feature import FeatureCollection
+                >>> from shapely.geometry import box
+                >>> from digitalearth.static import Map
+                >>> cells = [box(i, j, i + 1, j + 1) for j in range(3) for i in range(3)]
+                >>> areas = FeatureCollection(gpd.GeoDataFrame(geometry=cells, crs=4326))
+                >>> with Map(crs=4326) as m:
+                ...     _ = m.polygons(areas, scheme="greedy")
+                ...     m.artist().get_array().astype(int).tolist()
+                [0, 1, 0, 2, 3, 2, 0, 1, 0]
+
+                ```
         """
-        if scheme is not None and not column:
+        greedy = _is_greedy_scheme(scheme)
+        if greedy and column is not None:
+            raise ValueError(
+                f"{_POLYGONS_CALLER}: scheme='greedy' colours areas by their neighbours, so it takes no column="
+            )
+        if scheme is not None and not column and not greedy:
             # A scheme classifies a column, so one with no column to classify is a dropped styling request:
             # an outline-only `polygons` layer silently ignored it. Refuse it by name, as `points` and the
             # interactive tier do (#331, #332), rather than drawing plain outlines and saying nothing.
@@ -4023,7 +4108,7 @@ class VectorMixin(_MixinBase):
             opts["cmap"] = cmap
         if opacity is not None:
             opts["alpha"] = opacity
-        if column is None:
+        if column is None and not greedy:
             _refuse_colour_norm(
                 opts.get("color"),
                 _POLYGONS_CALLER,
@@ -4043,19 +4128,22 @@ class VectorMixin(_MixinBase):
                 )
             )
             return self
-        # A filled polygon layer is a choropleth: it records the same kind and is drawn by the same recipe.
+        # A filled polygon layer is a choropleth: it records the same kind and is drawn by the same recipe, or by
+        # its own where the colours come from the neighbours.
+        recipe = (
+            {"via": "greedy"}
+            if greedy
+            else {"via": "choropleth", "column": column, "scheme": scheme, "k": k}
+        )
         self._draw(
             LayerRecord(
-                _polygon_kind(column),
+                _polygon_kind(scheme if greedy else column),
                 source=features,
                 name=name,
                 visible=visible,
                 symbology=Symbology(
                     props={
-                        "via": "choropleth",
-                        "column": column,
-                        "scheme": scheme,
-                        "k": k,
+                        **recipe,
                         # A name travels among the keywords; a colormap object is held beside the layer.
                         **({} if isinstance(cmap, str) else palette_record(cmap)),
                     }

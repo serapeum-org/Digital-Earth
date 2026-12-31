@@ -333,6 +333,7 @@ def _recipes() -> dict[str, dict[str, Any]]:
         "choropleth": {
             "grid_cells": vector.draw_grid_cells,
             "choropleth": vector.draw_choropleth,
+            "greedy": vector.draw_greedy,
             "voronoi": vector.draw_voronoi,
             "cartogram": vector.draw_cartogram,
             "quadtree": vector.draw_quadtree,

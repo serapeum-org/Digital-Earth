@@ -117,6 +117,8 @@ CAPABILITIES = Capabilities(
             # points(shade=True): aggregate a large point cloud into a density image (PAR-H3), via datashader
             # (a core dependency).
             "density_shading",
+            # polygons(scheme="greedy"). Not one of the schemes: those cut a column into classes, on every tier.
+            "greedy_colors",
         }
     ),
     absent={

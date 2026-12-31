@@ -65,6 +65,7 @@ FEATURES: Mapping[str, str] = MappingProxyType(
         "density_shading": (
             "a large point cloud can be aggregated into a density image rather than drawn point by point"
         ),
+        "greedy_colors": "areas can be filled so that neighbours differ, without a column to colour by",
         "animation": "a sequence of frames over a dimension",
         "export_image": "the figure can be written as a raster image",
         "export_vector": "the figure can be written as a vector image",

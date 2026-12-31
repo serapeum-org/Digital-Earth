@@ -184,6 +184,7 @@ only what their extra adds:
 | `geocoder` | — | ✓ | ✓ | — |
 | `geolocate` | — | ✓ | — | — |
 | `globe_control` | — | ✓ | — | — |
+| `greedy_colors` | ✓ | — | — | — |
 | `layer_switcher` | — | ✓ | ✓ | — |
 | `legend` | ✓ | ✓ | ✓ | ✓ |
 | `lighting` | — | — | — | ✓ |
