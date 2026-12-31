@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from digitalearth.base.spec import FigureSpec, PanelSpec
 from digitalearth.three_d.core.base import DEFAULT_CAMERA, PANEL_ID
+from digitalearth.three_d.decoration.decoration import _drop_chart
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     import pyvista as pv
@@ -147,6 +148,8 @@ def _redraw_into(scene: Any, plotter: "pv.Plotter", empty: FigureSpec) -> None:
     # Bind through the setter so the scene's camera, vertical scale and decoration are applied to the active
     # cell; then draw every described layer into it through the scene's real renderer, which keeps each
     # layer's styling (a plain add_mesh here would lose the cmap/scalars the builder chose).
+    # A figure can only be drawn in one window at a time.
+    _drop_chart(previous)
     scene.plotter = plotter
     scene._renderer.apply(empty, figure)
     # The scene built its own single-cell plotter when its first layer was drawn; now that it is rebound to the

@@ -269,3 +269,22 @@ class TestEachSceneKeepsWhatIsItsOwn:
         )
         assert places[0] == pytest.approx((0.39, 0.78, 0.49, 0.98))
         assert places[1] == pytest.approx((0.89, 0.78, 0.99, 0.98))
+
+    @pytest.mark.parametrize("effect_first", [True, False])
+    def test_a_chart_that_was_shown_before(self, effect_first):
+        """Its figure has been drawn at the size of a cell already, in the window its scene had."""
+        steps = [lambda s: s.depth_of_field(), lambda s: s.chart(_lime_chart())]
+
+        def show(scene):
+            for step in steps if effect_first else reversed(steps):
+                step(scene)
+            scene.screenshot()
+
+        places = _cells(
+            lambda renderer: renderer._de_chart.position,
+            show,
+            show,
+            window_size=(400, 200),
+        )
+        # 0.68 and 0.02 of a cell of 200 by 200.
+        assert places == [(136, 4), (136, 4)]

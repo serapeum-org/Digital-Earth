@@ -747,6 +747,9 @@ def _draw_chart(plotter: Any, spec: dict[str, Any]) -> None:
     # Nearly solid, so that it can be read over whatever is behind it.
     chart.background_color = (1.0, 1.0, 1.0, 0.85)
     plotter.add_chart(chart)
+    # PyVista puts it in its place only when it changes its size, which it does not for a figure that was shown before.
+    width, height = cell.GetSize()
+    chart.position = int(spec["loc"][0] * width), int(spec["loc"][1] * height)
     setattr(cell, "_de_chart", chart)
     # A chart added to an open window waits for the next frame.
     if hasattr(plotter, "render"):
