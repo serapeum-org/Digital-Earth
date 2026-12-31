@@ -395,11 +395,15 @@ class TestWarpTileImageToCrs:
         _, (west, south, east, north) = warp_tile_image_to_crs(
             np.zeros((4, 4, 3), "uint8"), (0.0, 0.0, 1113.0, 1113.0), 4326
         )
-        assert round(west, 3) + 0.0 == 0.0 and round(south, 3) + 0.0 == 0.0, (
-            f"the south-west corner must stay at the origin, got ({west}, {south})"
+        assert round(west, 3) + 0.0 == 0.0, f"west must stay at the origin, got {west}"
+        assert round(south, 3) + 0.0 == 0.0, (
+            f"south must stay at the origin, got {south}"
         )
-        assert round(east, 3) == 0.01 and round(north, 3) == 0.01, (
-            f"a 1113 m box must reproject to ~0.01 degrees, got east={east}, north={north}"
+        assert round(east, 3) == 0.01, (
+            f"a 1113 m box must reproject east to ~0.01 degrees, got {east}"
+        )
+        assert round(north, 3) == 0.01, (
+            f"a 1113 m box must reproject north to ~0.01 degrees, got {north}"
         )
 
     @pytest.mark.parametrize(

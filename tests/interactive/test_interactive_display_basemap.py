@@ -99,13 +99,12 @@ class TestNonMercatorDisplayBasemap:
             if d.element is not base_element
             and (extent := _element_extent(d.element)) is not None
         )
-        assert data is not None and base is not None
-        assert base[0] < data[2] and base[2] > data[0], (
-            "basemap and data must overlap in x"
-        )
-        assert base[1] < data[3] and base[3] > data[1], (
-            "basemap and data must overlap in y"
-        )
+        assert data is not None, "the data layer must have an extent"
+        assert base is not None, "the basemap must have an extent"
+        assert base[0] < data[2], "basemap must start west of the data's east edge"
+        assert base[2] > data[0], "basemap must end east of the data's west edge"
+        assert base[1] < data[3], "basemap must start south of the data's north edge"
+        assert base[3] > data[1], "basemap must end north of the data's south edge"
 
     def test_raw_tiles_url_also_reprojects(self, dataset, monkeypatch):
         """``tiles(url=...)`` takes the same warp path on a non-3857 map as ``basemap``."""
@@ -152,8 +151,11 @@ class TestNonMercatorDisplayBasemap:
             "a clamped global extent must still draw a reprojected basemap, not raise"
         )
         south, north = calls["bbox"][1], calls["bbox"][3]
-        assert -85.06 < south < -85.05 and 85.05 < north < 85.06, (
-            f"the fetch latitude must be clamped to the Web-Mercator band, got bbox {calls['bbox']}"
+        assert -85.06 < south < -85.05, (
+            f"south must clamp to the Web-Mercator band, got bbox {calls['bbox']}"
+        )
+        assert 85.05 < north < 85.06, (
+            f"north must clamp to the Web-Mercator band, got bbox {calls['bbox']}"
         )
 
     def test_extent_past_the_antimeridian_is_clamped_so_the_mosaic_stays_small(
