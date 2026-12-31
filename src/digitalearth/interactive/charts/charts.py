@@ -47,6 +47,7 @@ from digitalearth.base.chartdata import (
     field_values,
     grouped_series,
 )
+from digitalearth.interactive.core.base import _load_engine
 
 __all__ = [
     "histogram",
@@ -97,8 +98,7 @@ def _require_holoviews():
         import holoviews as hv
     except ImportError as err:
         raise ImportError(_INSTALL_HINT) from err
-    if "bokeh" not in hv.Store.renderers:
-        hv.renderer("bokeh")
+    _load_engine()
     return hv
 
 

@@ -26,6 +26,7 @@ __all__ = [
     "is_geographic",
     "reproject",
     "source_epsg",
+    "warp_tile_image_to_crs",
 ]
 
 
@@ -471,3 +472,82 @@ def reproject(dataset: Any, crs: Any) -> Any:
             f"the data lies outside what {crs!r} can show: no geometry came back with a finite coordinate"
         )
     return warped
+
+
+def warp_tile_image_to_crs(
+    image: Any,
+    extent_3857: tuple[float, float, float, float],
+    crs: Any,
+) -> tuple[np.ndarray, tuple[float, float, float, float]]:
+    """Warp a Web-Mercator (EPSG:3857) tile image into a display CRS through pyramids.
+
+    Web-map tiles come stitched in EPSG:3857; a map drawn in any other CRS needs them resampled into *its*
+    grid so a basemap lands on the data rather than millions of metres away. The image is wrapped as a
+    pyramids raster at its 3857 extent and reprojected with `Dataset.spatial.to_crs` (a GDAL warp) — the GIS
+    step kept in pyramids, as every CRS operation here is. An opaque alpha band is added before the warp so
+    the resampled-out corners of a rotated reprojection come back transparent (the destination is initialised
+    to the `0` no-data value) rather than black. Both the interactive tier (#944) and the 3-D tier (#610) warp
+    their tiles this way; the 3-D tier keeps its own band-first variant for PyVista textures.
+
+    Args:
+        image: The stitched tile image, `(H, W, 3)` or `(H, W, 4)` RGB(A), band-last, with row `0` at the
+            north edge (`extent_3857`'s `north`).
+        extent_3857: The image's `(west, south, east, north)` extent in EPSG:3857 metres.
+        crs: The display CRS to warp into, in any form pyramids accepts (EPSG int, authority string, WKT,
+            PROJ4, pyproj CRS).
+
+    Returns:
+        The warped image as `(H', W', 4)` uint8 RGBA, band-last, and its `(west, south, east, north)` extent
+        in `crs`.
+
+    Raises:
+        ValueError: when `image` is not an `(H, W, 3|4)` RGB(A) array.
+
+    Examples:
+        - A one-metre 3857 tile warped to EPSG:4326 keeps its extent in degrees and an RGBA image:
+            ```python
+            >>> import numpy as np
+            >>> from digitalearth.base.crs import warp_tile_image_to_crs
+            >>> image = np.full((8, 8, 3), 200, "uint8")
+            >>> warped, extent = warp_tile_image_to_crs(image, (0.0, 0.0, 1113.0, 1113.0), 4326)
+            >>> warped.shape[2]
+            4
+            >>> [round(v, 3) + 0.0 for v in extent]  # + 0.0 normalises a -0.0
+            [0.0, 0.0, 0.01, 0.01]
+
+            ```
+        - A three-band image gains an opaque alpha band:
+            ```python
+            >>> import numpy as np
+            >>> from digitalearth.base.crs import warp_tile_image_to_crs
+            >>> warped, _ = warp_tile_image_to_crs(np.zeros((4, 4, 3), "uint8"), (0.0, 0.0, 1113.0, 1113.0), 4326)
+            >>> int(warped[..., 3].max())
+            255
+
+            ```
+    """
+    from pyramids.base.georeference import GeoReference
+    from pyramids.dataset import Dataset
+
+    west, south, east, north = (float(value) for value in extent_3857)
+    array = np.asarray(image)
+    if array.ndim != 3 or array.shape[2] not in (3, 4):
+        raise ValueError(
+            f"a tile image must be (H, W, 3|4) RGB(A); got shape {array.shape}"
+        )
+    if array.shape[2] == 3:
+        opaque = np.full(array.shape[:2] + (1,), 255, dtype=array.dtype)
+        array = np.concatenate([array, opaque], axis=2)
+    rows, cols = array.shape[:2]
+    bands = np.ascontiguousarray(
+        np.transpose(array, (2, 0, 1))
+    )  # (4, H, W) band-first for pyramids
+    geo = (west, (east - west) / cols, 0.0, north, 0.0, -(north - south) / rows)
+    source = Dataset.from_array(
+        bands, geo_ref=GeoReference(geo=geo, epsg=3857), no_data_value=0
+    )
+    warped = source.spatial.to_crs(crs, method="bilinear")
+    out = np.asarray(warped.io.read_array()).astype("uint8")  # (4, H', W')
+    out = np.transpose(out, (1, 2, 0))  # back to band-last (H', W', 4)
+    west_d, south_d, east_d, north_d = (float(value) for value in warped.total_bounds)
+    return out, (west_d, south_d, east_d, north_d)

@@ -111,14 +111,19 @@ class TestStaticRepr:
         )
 
     def test_static_iframe_is_sized_to_the_map_plus_toolbar_headroom(self):
-        """#644 review L1: the iframe carries the map's width and its height plus the toolbar headroom."""
-        from digitalearth.interactive.core.base import _IFRAME_TOOLBAR_HEADROOM
+        """#644 review L1: the iframe carries the map's width and height plus the room the toolbar needs."""
+        from digitalearth.interactive.core.base import (
+            _IFRAME_SIDE_HEADROOM,
+            _IFRAME_TOOLBAR_HEADROOM,
+        )
 
         m = InteractiveMap(width=321, height=234, inline="static").add_layer(
             hv.Points([(0, 0), (1, 1)])
         )
         html = m._repr_mimebundle_()[0]["text/html"]
-        assert 'width="321"' in html, "the iframe must pass the map's own width through"
+        assert f'width="{321 + _IFRAME_SIDE_HEADROOM}"' in html, (
+            "the iframe width must be the map width plus the margin of the page in it"
+        )
         assert f'height="{234 + _IFRAME_TOOLBAR_HEADROOM}"' in html, (
             "the iframe height must be the map height plus the toolbar headroom"
         )
