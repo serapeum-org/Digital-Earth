@@ -1260,9 +1260,10 @@ class InteractiveMapBase:
         # Translate any recipe recorded by another tier to this tier's own before drawing, so a figure that
         # crossed from the web or static tier draws here instead of being refused for an unknown `via`. A
         # same-tier figure passes through unchanged.
+        from digitalearth.base.areafills import filled_polygons
         from digitalearth.interactive.render.renderer import retarget_via
 
-        figure = retarget_via(figure)
+        figure = retarget_via(filled_polygons(figure, own="common"))
         self._sources = dict(figure.sources)
         self._furniture = list(figure.panels[0].furniture)
         self._change(figure)

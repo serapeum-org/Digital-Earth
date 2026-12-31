@@ -23,6 +23,17 @@ def states():
     return read
 
 
+@pytest.fixture(scope="module")
+def areas():
+    """Three unit boxes with `size` 2, 5 and 8 — the #947 reproduction."""
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    shapes = [box(i, 0, i + 1, 1) for i in range(3)]
+    frame = gpd.GeoDataFrame({"size": [2.0, 5.0, 8.0]}, geometry=shapes, crs=4326)
+    return FeatureCollection(frame)
+
+
 def _style(scene):
     """Return the options the one layer of an interactive map is drawn with."""
     (drawn,) = scene._renderer.drawn.values()
@@ -134,3 +145,35 @@ def test_a_ramp_that_was_blended_stays_blended(states):
         copy = to_backend(replace(figure, layers=layers), "interactive")
     cmap = _style(copy)["cmap"]
     assert (len(cmap), cmap[0], cmap[-1]) == (256, "#ff0000", "#0000ff")
+
+
+class TestPolygonsColouredByAColumn:
+    """`polygons(column=...)` keeps the colours #886 carries for `choropleth()`, across tiers (#947)."""
+
+    def test_the_static_copy_is_filled_by_the_column(self, areas):
+        """A ramp the interactive tier drew is re-read as a choropleth and filled on the static one."""
+        from matplotlib.colors import to_hex
+
+        source = InteractiveMap().polygons(areas, column="size", cmap="YlGnBu")
+        with to_backend(source.figure_spec, "static") as copy:
+            artist = copy.artist(copy.layer_ids[0])
+            artist.update_scalarmappable()
+            drawn = [to_hex(colour) for colour in artist.get_facecolor()]
+        assert drawn == ["#ffffd9", "#40b5c4", "#081d58"]
+
+    def test_the_interactive_tier_keeps_its_own_ramp_a_ramp(self, areas):
+        """Its own column-coloured polygons carry the `common` sentinel, so they are drawn as polygons."""
+        source = InteractiveMap().polygons(areas, column="size", cmap="YlGnBu")
+        copy = to_backend(source.figure_spec, "interactive")
+        assert copy.get_layer(copy.layer_ids[0]).kind == "polygons"
+        assert _style(copy)["color"] == "size"
+
+    def test_a_web_polygon_layer_colours_the_interactive_tier(self, areas):
+        """A ramp the web tier drew is re-read here and coloured by the column (needs maplibre)."""
+        pytest.importorskip("maplibre")
+        from digitalearth.web import WebMap
+
+        source = WebMap().polygons(areas, column="size", cmap="YlGnBu")
+        copy = to_backend(source.figure_spec, "interactive")
+        style = _style(copy)
+        assert (style["color"], style["cmap"]) == ("size", "YlGnBu")
