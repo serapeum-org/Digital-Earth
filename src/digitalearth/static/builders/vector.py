@@ -13,7 +13,7 @@ from functools import wraps
 from math import isfinite
 from numbers import Integral
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Self, cast
 
 import numpy as np
 from cleopatra.glyphs.base.glyph import ColorScaling
@@ -1948,7 +1948,8 @@ def draw_greedy(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     # Stated, so that the numbers of the classes are not taken for the edges of a scheme.
     shown = np.unique(classes[parts.owners]).tolist()
     colors = [to_hex(drawn.artist.to_rgba(code)) for code in range(len(shown))]
-    return replace(drawn, scale=Scale.categorical(shown, colors))
+    # `replace` is typed as "some dataclass"; see `DrawnLayer.colored_by`.
+    return cast("DrawnLayer", replace(drawn, scale=Scale.categorical(shown, colors)))
 
 
 def draw_shapes(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
