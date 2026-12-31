@@ -1,7 +1,7 @@
 """A basemap on a non-Mercator display CRS warps into that CRS instead of being refused (#944).
 
-Named ``test_interactive_*`` so the ``test-interactive`` pixi task — which globs ``tests/test_interactive_*.py``
-and runs in the ``interactive`` env — picks it up. Everything here is offline: the tile fetch
+It lives under ``tests/interactive/``, which the ``test-interactive`` pixi task runs in the ``interactive``
+env, so it is collected there regardless of its name. Everything here is offline: the tile fetch
 (``geoviews.util.get_tile_rgb``) is stubbed with a small EPSG:3857 ``gv.RGB`` so no network or real tiles are
 needed, and the pyramids warp runs on that stub.
 """
