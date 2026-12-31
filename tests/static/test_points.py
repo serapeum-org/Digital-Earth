@@ -144,6 +144,7 @@ class TestPointsInOneColour:
         with Map(crs=4326) as m:
             m.points(_places(size=[2.0, 5.0, 8.0]), color="none", **asked)
             assert _fills(m) == set()
+            assert m.layer_style().opacity == 0.0
 
     def test_a_column_wins(self):
         """As in `lines()`: the column named by the caller colours the points."""

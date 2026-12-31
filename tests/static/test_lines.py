@@ -419,3 +419,4 @@ def test_lines_without_a_colour_stay_without(asked):
         m.lines(line, color="none", **asked)
         m.fig.canvas.draw()
         assert len(m.artist().get_edgecolor()) == 0
+        assert m.layer_style().opacity == 0.0

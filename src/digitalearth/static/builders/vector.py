@@ -1212,12 +1212,13 @@ def _plain_style(artist: Any, shape: str, look: dict[str, Any]) -> LayerStyle:
         look: What :func:`_artist_look` read of it.
 
     Returns:
-        The style. Polygons without a fill take the colour of their outline, and are clear.
+        The style. Polygons without a fill take the colour of their outline, and are clear. So is a layer drawn
+        without any colour.
     """
     edges, faces = artist.get_edgecolor(), artist.get_facecolor()
-    if shape == "polygon" and not len(faces):
-        look = {**look, "opacity": 0.0}
     drawn = edges if shape == "line" or not len(faces) else faces
+    if not len(drawn) or (shape == "polygon" and not len(faces)):
+        look = {**look, "opacity": 0.0}
     one = StyleClass(to_hex(drawn[0]) if len(drawn) else "#808080")
     return LayerStyle(shape, (one,), **look)
 
