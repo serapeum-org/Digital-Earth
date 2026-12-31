@@ -71,6 +71,7 @@ from digitalearth.three_d.decoration.furniture import (
 )
 from digitalearth.three_d.decoration.look import (
     cell_of,
+    keep_effect_in_cell,
     place_lights,
     settle_shadows,
     show_inset,
@@ -1574,6 +1575,8 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
         "disable_depth_of_field",
         bool(held.get("depth_of_field")),
     )
+    if watched:
+        keep_effect_in_cell(cell, bool(held.get("ssao") or held.get("depth_of_field")))
     _toggle_pass(
         plotter,
         "_de_stereo",

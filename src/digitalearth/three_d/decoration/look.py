@@ -22,6 +22,7 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
 __all__ = [
     "LookMixin",
     "cell_of",
+    "keep_effect_in_cell",
     "place_lights",
     "settle_shadows",
     "show_inset",
@@ -336,23 +337,28 @@ def settle_shadows(renderer: Any, on: bool) -> None:
     if on and order is None:
         order = renderer._de_shadow_order = _shadows_in_order(renderer)
     if order is not None:
-        steps, usual, shaded = order
+        whole, steps, usual, shaded = order
         steps.SetOpaquePass(shaded if on else usual)
+        if on and renderer.GetPass() is None:
+            renderer.SetPass(whole)
         if not on:
             # Nothing else would, once it is not among the passes that are used.
             shaded.ReleaseGraphicsResources(renderer.GetRenderWindow())
+            if renderer.GetPass() is whole:
+                # PyVista leaves it there, and a renderer draws a little differently with it than without any.
+                renderer.SetPass(None)
     _before_each_frame(renderer, "_de_unlit_watch", _declare_place if on else None)
 
 
-def _shadows_in_order(renderer: Any) -> tuple[Any, Any, Any] | None:
+def _shadows_in_order(renderer: Any) -> tuple[Any, Any, Any, Any] | None:
     """Take the shadow passes out of the list PyVista put them in, to be used for what is solid instead.
 
     Args:
         renderer: The renderer.
 
     Returns:
-        The pass that draws a scene step by step, what it draws the solid step with, and the same with shadows. `None`
-        when the passes are not as expected, and then they are left as they are.
+        The pass that draws the whole scene, the one in it that does so step by step, what that draws the solid step
+        with, and the same with shadows. `None` when the passes are not as expected, and then they are left as they are.
     """
     from vtkmodules.vtkRenderingOpenGL2 import vtkRenderPassCollection, vtkSequencePass
 
@@ -379,7 +385,7 @@ def _shadows_in_order(renderer: Any) -> tuple[Any, Any, Any] | None:
         held.AddItem(each)
     shaded = vtkSequencePass()
     shaded.SetPasses(held)
-    return steps[0], steps[0].GetOpaquePass(), shaded
+    return last, steps[0], steps[0].GetOpaquePass(), shaded
 
 
 def _declare_place(renderer: Any, _event: str) -> None:
@@ -407,6 +413,39 @@ def _declare_place(renderer: Any, _event: str) -> None:
                 break
         else:
             shader.AddFragmentShaderReplacement(_PLACE, True, _ANY_PLACE, False)
+
+
+def keep_effect_in_cell(renderer: Any, on: bool) -> None:
+    """Have the picture of a renderer with ambient occlusion or depth of field put in its own cell of the window.
+
+    VTK draws the result of both at the lower left of the window, whatever cell it is of, and takes the depths from the
+    wrong height when there are cells above. A cell stayed empty then, or was blurred in the wrong places (#964).
+
+    Args:
+        renderer: The renderer.
+        on: Whether it has one of the two.
+    """
+    shares = tuple(renderer.GetViewport()) != (0.0, 0.0, 1.0, 1.0)
+    prepare = _put_in_cell if on and shares else None
+    _before_each_frame(renderer, "_de_cell_watch", prepare)
+
+
+def _put_in_cell(renderer: Any, _event: str) -> None:
+    """Let the picture of a renderer go through a pass that knows its cell, and changes nothing else.
+
+    Args:
+        renderer: The renderer that is about to draw.
+    """
+    from vtkmodules.vtkRenderingOpenGL2 import vtkToneMappingPass
+
+    last = renderer.GetPass()
+    if last is None or last.IsA("vtkToneMappingPass"):
+        return
+    keep = vtkToneMappingPass()
+    keep.SetToneMappingType(vtkToneMappingPass.Clamp)
+    keep.SetExposure(1.0)
+    keep.SetDelegatePass(last)
+    renderer.SetPass(keep)
 
 
 def _before_each_frame(renderer: Any, name: str, prepare: Any) -> None:

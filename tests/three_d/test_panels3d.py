@@ -72,7 +72,7 @@ def test_grid_refuses_a_shape_too_small():
 
 def _block(do=None) -> Scene3D:
     """Return a headless scene with a white slab and a block, and something done to it."""
-    scene = Scene3D(off_screen=True)
+    scene = Scene3D(off_screen=True, window_size=(200, 200))
     scene.add_mesh(pv.Box((-3, 3, -3, 3, -1, 0)), color="white")
     scene.add_mesh(pv.Cube(center=(0, 0, 1)), color="tan")
     if do is not None:
@@ -82,6 +82,7 @@ def _block(do=None) -> Scene3D:
 
 def _cells(read, *does, **settings) -> list:
     """Compose a scene for each thing to do, draw them, and return what is read from the renderer of each."""
+    settings.setdefault("window_size", (200 * len(does), 200))
     plotter = grid([_block(do) for do in does], off_screen=True, **settings)
     plotter.screenshot()
     state = [read(renderer) for renderer in plotter.renderers]
@@ -110,17 +111,63 @@ def _lime_chart() -> Figure:
     return figure
 
 
-#: How each effect is seen on the renderer that has it.
-EFFECTS = {
-    # The usual pass stays when they are turned off. Shadows add two to it.
-    "shadows": lambda renderer: (
-        renderer._render_passes._pass_collection.GetNumberOfItems() > 1
-    ),
-    "ambient_occlusion": lambda renderer: renderer.GetPass() is not None,
-    "depth_of_field": lambda renderer: renderer.GetPass() is not None,
-    "transparency": lambda renderer: bool(renderer.GetUseDepthPeeling()),
-    "hidden_line_removal": lambda renderer: bool(renderer.GetUseHiddenLineRemoval()),
-}
+#: The size of a cell in the tests that compare pictures.
+SIZE = 120
+#: What each cell of a grid keeps for itself.
+EFFECTS = [
+    "shadows",
+    "ambient_occlusion",
+    "depth_of_field",
+    "transparency",
+    "hidden_line_removal",
+]
+
+
+def _busy(effect: str | None) -> Scene3D:
+    """Return a scene in which every effect is seen, with one of them, or without any."""
+    scene = Scene3D(off_screen=True, window_size=(SIZE, SIZE))
+    scene.add_mesh(pv.Box((-3, 3, -3, 3, -1, 0)), color="white")
+    scene.add_mesh(pv.Cube(center=(-1, -1, 1)), color="tan")
+    # Coarse enough to see its back through it.
+    wires = pv.Sphere(1.2, (1.2, 1.2, 1.4), theta_resolution=7, phi_resolution=7)
+    scene.add_mesh(wires, style="wireframe", color="black")
+    # The nearer one is drawn first, which is wrong unless they are sorted.
+    for depth, color in ((0.6, "red"), (-0.6, "blue")):
+        ball = pv.Sphere(0.9, (1.5 + depth, -1.5 + depth, 1 + depth))
+        scene.add_mesh(ball, color=color, opacity=0.5)
+    scene.sun(azimuth=135, elevation=45)
+    return scene if effect is None else getattr(scene, effect)()
+
+
+def _pictures(plotter, rows: int, columns: int) -> list:
+    """Return the picture of each cell, without the frame that is drawn round it, and close the plotter."""
+    whole = plotter.screenshot().astype(int)
+    plotter.close()
+    return [
+        whole[row * SIZE :, column * SIZE :][4 : SIZE - 4, 4 : SIZE - 4]
+        for row in range(rows)
+        for column in range(columns)
+    ]
+
+
+def _alone(effect: str | None, beside: str):
+    """Return the picture of the busy scene in a grid of one cell.
+
+    Args:
+        effect: The effect it has, or `None`.
+        beside: The effect of the scene it is compared to. To sort what is see-through, multisampling is turned off, and
+            a window has one setting for it.
+    """
+    plotter = grid([_busy(effect)], off_screen=True, window_size=(SIZE, SIZE))
+    if beside == "transparency":
+        plotter.disable_anti_aliasing()
+        plotter.enable_anti_aliasing("fxaa")
+    return _pictures(plotter, 1, 1)[0]
+
+
+def _apart(one, other) -> float:
+    """Return how far two pictures are from each other, for the average number in them."""
+    return float(np.abs(one - other).mean())
 
 
 def _colours(renderer) -> list[str]:
@@ -136,22 +183,32 @@ def _sun(color):
 class TestEachSceneKeepsWhatIsItsOwn:
     """The scenes of a grid share a window, and what one asks for is not for the others (#964)."""
 
-    @pytest.mark.parametrize("cells", [(True, True), (True, False), (False, True)])
-    @pytest.mark.parametrize("effect, seen", EFFECTS.items(), ids=EFFECTS)
-    def test_an_effect(self, effect, seen, cells):
-        """It is in the cells of the scenes that have it."""
-        does = [(lambda s: getattr(s, effect)()) if on else None for on in cells]
-        assert _cells(seen, *does) == list(cells)
+    @pytest.mark.parametrize(
+        "cells", [(True, False, False, True), (False, True, True, False)]
+    )
+    @pytest.mark.parametrize("effect", EFFECTS)
+    def test_an_effect(self, effect, cells):
+        """Each cell looks as its scene does in a window of its own, with the effect or without it."""
+        with_it, without = _alone(effect, effect), _alone(None, effect)
+        assert _apart(with_it, without) > 0.2, "the effect is not seen"
+        plotter = grid(
+            [_busy(effect if on else None) for on in cells],
+            shape=(2, 2),
+            off_screen=True,
+            window_size=(2 * SIZE, 2 * SIZE),
+        )
+        for index, (seen, on) in enumerate(zip(_pictures(plotter, 2, 2), cells)):
+            assert _apart(seen, with_it if on else without) < 0.05, f"cell {index}"
 
-    @pytest.mark.parametrize("effect, seen", EFFECTS.items(), ids=EFFECTS)
-    def test_an_effect_turned_off_in_the_last_cell(self, effect, seen):
+    @pytest.mark.parametrize("effect", EFFECTS)
+    def test_an_effect_turned_off_in_the_last_cell(self, effect):
         """The other scene keeps it."""
-        scenes = [_block(lambda s: getattr(s, effect)()) for _ in range(2)]
-        plotter = grid(scenes, off_screen=True)
+        scenes = [_busy(effect), _busy(effect)]
+        plotter = grid(scenes, off_screen=True, window_size=(2 * SIZE, SIZE))
         getattr(scenes[1], effect)(False)
-        left = [seen(renderer) for renderer in plotter.renderers]
-        plotter.close()
-        assert left == [True, False]
+        kept, gone = _pictures(plotter, 1, 2)
+        assert _apart(kept, _alone(effect, effect)) < 0.05
+        assert _apart(gone, _alone(None, effect)) < 0.05
 
     @pytest.mark.parametrize("cells", [(True, True), (True, False), (False, True)])
     def test_stereo_is_for_the_whole_window(self, cells):
