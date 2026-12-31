@@ -35,7 +35,7 @@ _CORNERS = {
     "top-left": (0.0, 1.0),
     "top-right": (1.0, 1.0),
 }
-#: The gap between an inset and the edge of the window, as a share of the window.
+#: The gap between an inset and the edge of the window, or of its cell of one, as a share of it.
 _MARGIN = 0.02
 #: Where VTK declares the place of a pixel in its shaders, and one to fall back on. Where VTK declares it too, inside
 #: `main`, its own is the one that is used.
@@ -183,7 +183,8 @@ class LookMixin(_MixinBase):
             scene: The other :class:`~digitalearth.three_d.scene3d.Scene3D`. Its layers are copied as they are now, so
                 it can be closed afterwards; its labels and colour bars are left out. `None` takes the inset away.
             loc: `"bottom-left"`, `"bottom-right"`, `"top-left"` or `"top-right"`.
-            size: How much of the window it takes: one share for both ways, or `(width, height)`.
+            size: How much of the window it takes, or of its cell in a :func:`~digitalearth.three_d.grid`: one share for
+                both ways, or `(width, height)`.
             follow: Whether the inset turns with this scene's camera. It keeps its own distance.
             border: Colour of the line around it, or `None` for none.
 

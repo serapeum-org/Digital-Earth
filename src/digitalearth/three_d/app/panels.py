@@ -66,7 +66,9 @@ def grid(
     use the returned plotter from here on, not the scenes.
 
     What a scene was given beside its layers stays in its cell: its effects such as shadows, its sun and lamps, its box
-    and floor, its chart and its inset. Only :meth:`~digitalearth.three_d.Scene3D.stereo` is for the whole window.
+    and floor, its chart and its inset. Two things are for the whole window:
+    :meth:`~digitalearth.three_d.Scene3D.stereo`, and how edges are smoothed, which
+    :meth:`~digitalearth.three_d.Scene3D.transparency` in any of the scenes changes.
 
     Args:
         scenes: The scenes to place, in reading order (left to right, top to bottom).

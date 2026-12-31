@@ -3198,13 +3198,14 @@ class DecorationMixin(_MixinBase):
         A matplotlib ``Figure`` — built through **cleopatra**, the tier's plotting layer, or any matplotlib
         figure — pinned in a corner of the render window as a :class:`pyvista.ChartMPL`, for a value
         distribution, a time series or a colour key beside the 3-D data. Figure furniture like :meth:`axes`,
-        re-applied on each plotter the scene is dressed with; ``chart(None)`` removes it.
+        re-applied on each plotter the scene is dressed with; `chart(None)` removes it.
 
         Args:
             figure: A matplotlib `Figure` to embed, or a :class:`~digitalearth.base.profile.Profile` to plot.
                 `None` (the default) removes the chart.
-            size: The chart's size as a fraction of the window, ``(width, height)``.
-            loc: The chart's lower-left corner as a fraction of the window, ``(x, y)``.
+            size: The chart's size as a fraction of the window, `(width, height)`, or of its cell in a
+                :func:`~digitalearth.three_d.grid`.
+            loc: The chart's lower-left corner as a fraction of the same, `(x, y)`.
 
         Returns:
             This scene, so decoration chains.
