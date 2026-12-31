@@ -13,7 +13,10 @@ pv = pytest.importorskip("pyvista")
 from digitalearth.base.sources import get_source  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
 from digitalearth.three_d.app.panels import grid  # noqa: E402
-from digitalearth.three_d.decoration.furniture import DataBox  # noqa: E402
+from digitalearth.three_d.decoration.furniture import (  # noqa: E402
+    DataBox,
+    handles_beside_data,
+)
 
 
 def _relief() -> object:
@@ -474,6 +477,16 @@ class TestFurnitureFitsTheData:
     def test_the_handles_of_a_cut_are_not_data(self, block, cut):
         """They reach past the layer that is cut."""
         getattr(block, cut)("block")
+        block.bounding_box()
+        assert _drawn(block, BOX) == pytest.approx((10, 20, 10, 20, 5, 7))
+
+    def test_the_handles_of_a_tool_that_failed_are_not_data(self, block):
+        """They are still there."""
+        cut = block.plotter.add_mesh_clip_plane
+        with pytest.raises(ValueError, match="too late"):
+            with handles_beside_data(block.plotter):
+                cut(pv.Box((10, 20, 10, 20, 5, 7)))
+                raise ValueError("too late")
         block.bounding_box()
         assert _drawn(block, BOX) == pytest.approx((10, 20, 10, 20, 5, 7))
 

@@ -85,10 +85,12 @@ def handles_beside_data(plotter: Any, *, meshes: bool = False) -> Iterator[None]
     import pyvista as pv
 
     before = list(plotter.renderer.GetViewProps())
-    yield
-    for prop in plotter.renderer.GetViewProps():
-        if prop not in before and (meshes or not isinstance(prop, pv.Prop3D)):
-            set_beside_data(prop)
+    try:
+        yield
+    finally:
+        for prop in plotter.renderer.GetViewProps():
+            if prop not in before and (meshes or not isinstance(prop, pv.Prop3D)):
+                set_beside_data(prop)
 
 
 def data_bounds(renderer: Any) -> np.ndarray | None:
