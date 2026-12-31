@@ -397,7 +397,8 @@ def _constant_colour(color: Any, caller: str, shape: str) -> str | None:
         shape: What the layer draws, for the message: `"line"` or `"point"`.
 
     Returns:
-        The colour as a hex string with its opacity.
+        The colour as a hex string with its opacity, or `"none"` as it is: in hex that is a black one can see
+        through, and an opacity given beside it would bring the black out.
 
     Raises:
         ValueError: for text that is not a matplotlib colour. A column name is a plausible slip, since `color=` and
@@ -411,6 +412,8 @@ def _constant_colour(color: Any, caller: str, shape: str) -> str | None:
             '#ff0000ff'
             >>> _constant_colour((0, 0, 1, 0.5), "Map.points()", "point")
             '#0000ff80'
+            >>> _constant_colour("none", "Map.points()", "point")
+            'none'
             >>> _constant_colour(LogNorm(1, 10), "Map.points()", "point") is None
             True
 
@@ -418,6 +421,8 @@ def _constant_colour(color: Any, caller: str, shape: str) -> str | None:
     """
     if not isinstance(color, str) and (color is None or not is_color_like(color)):
         return None
+    if isinstance(color, str) and color.lower() == "none":
+        return "none"
     try:
         return to_hex(color, keep_alpha=True)
     except (ValueError, TypeError):
@@ -950,7 +955,7 @@ def _point_colours(
         # One colour for every point (#951), so the collection's own numbers are not read. The glyph draws it with
         # an opacity of its own, so that of a see-through colour goes there.
         values, color_field, opts["flat_color"] = None, None, constant[:7]
-        if constant[7:] != "ff":
+        if constant[7:] not in ("", "ff"):  # "none" has no opacity
             opts.setdefault("alpha", int(constant[7:], 16) / 255)
     else:
         values = src.z.values if src.z is not None else None

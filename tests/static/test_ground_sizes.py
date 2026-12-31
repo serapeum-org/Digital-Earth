@@ -169,6 +169,18 @@ class TestTheirColours:
             m.points(_places(*self.PLACES), size=GroundRadius(1000), **asked)
             assert set(_fills(m)) == {fill}
 
+    @pytest.mark.parametrize(
+        "asked, edge", [({}, "#ff000080"), ({"opacity": 1.0}, "#ff0000ff")]
+    )
+    def test_an_outline_without_a_fill(self, asked, edge):
+        """`color="none"` leaves the fill out, and the outline keeps its own opacity."""
+        places, size = _places(*self.PLACES), GroundRadius(1000)
+        with Map(crs=3857) as m:
+            m.points(places, size=size, color="none", edgecolor="red", **asked)
+            assert _fills(m) == []
+            drawn = m.artist().get_edgecolor()
+            assert {to_hex(each, keep_alpha=True) for each in drawn} == {edge}
+
 
 class TestWhatIsRefused:
     """Each with a reason."""

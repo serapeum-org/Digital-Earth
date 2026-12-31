@@ -405,3 +405,17 @@ def test_lines_classifies_once_per_feature():
     assert tuple(scale.breaks) == pytest.approx(expected), (
         f"lines quantiles breaks {tuple(scale.breaks)} should equal the per-feature breaks {expected}"
     )
+
+
+@pytest.mark.parametrize("asked", [{}, {"opacity": 0.5}])
+def test_lines_without_a_colour_stay_without(asked):
+    """`color="none"` draws nothing, and an opacity does not turn it into black."""
+    from shapely.geometry import LineString
+
+    from digitalearth.static import Map
+
+    line = gpd.GeoDataFrame(geometry=[LineString([(0, 0), (1, 1)])], crs=4326)
+    with Map(crs=4326) as m:
+        m.lines(line, color="none", **asked)
+        m.fig.canvas.draw()
+        assert len(m.artist().get_edgecolor()) == 0

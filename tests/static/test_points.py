@@ -130,7 +130,6 @@ class TestPointsInOneColour:
             ({"color": (1, 0, 0, 0.5)}, "#ff000080"),
             ({"color": "#ff000080"}, "#ff000080"),
             ({"color": (1, 0, 0, 0.5), "opacity": 0.2}, "#ff000033"),
-            ({"color": "none"}, "#00000000"),
         ],
     )
     def test_the_opacity_of_a_colour_is_kept(self, asked, fill):
@@ -138,6 +137,13 @@ class TestPointsInOneColour:
         with Map(crs=4326) as m:
             m.points(_places(size=[2.0, 5.0, 8.0]), **asked)
             assert _fills(m) == {fill}
+
+    @pytest.mark.parametrize("asked", [{}, {"opacity": 0.8}])
+    def test_no_colour_stays_none(self, asked):
+        """An opacity does not turn it into black."""
+        with Map(crs=4326) as m:
+            m.points(_places(size=[2.0, 5.0, 8.0]), color="none", **asked)
+            assert _fills(m) == set()
 
     def test_a_column_wins(self):
         """As in `lines()`: the column named by the caller colours the points."""
