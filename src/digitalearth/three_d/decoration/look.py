@@ -422,8 +422,8 @@ class _Place:
     """The passes that put the picture of a renderer in its cell.
 
     Attributes:
-        whole: The outer one, which is the renderer's pass.
-        scissor: The one that says which part of the window is drawn in. It is the outer one in a window of its own.
+        whole: The outer one, which is the renderer's pass. It copies the picture as it is.
+        scissor: The one in it, which says which part of that picture is drawn in.
         held: The passes they were put round last, from the outside in.
     """
 
@@ -492,8 +492,9 @@ def _passes_of(outer: Any) -> list[Any]:
 def _put_in_cell(renderer: Any, _event: str = "") -> None:
     """Let the picture of a renderer go through passes that know its cell and change nothing else, if it needs them.
 
-    Depth of field needs one in a window of its own as well. It leaves it to others to say which part of the window can
-    be drawn in, and in the first frame of a window nobody has, so that frame was black (#902).
+    Depth of field needs them in a window of its own as well. It leaves it to others to say which part of the window can
+    be drawn in, and in the first frame of a window nobody has, so that frame was black (#902). It also blurs a little
+    differently with some drivers when it draws in the window itself, and a cell is to look like a window of its own.
 
     Args:
         renderer: The renderer that is about to draw.
@@ -510,12 +511,8 @@ def _put_in_cell(renderer: Any, _event: str = "") -> None:
     if not names & (_FROM_THE_CORNER if shares else {"vtkDepthOfFieldPass"}):
         return
     if placed is None:
-        whole = scissor = vtkCameraPass()
-        if shares:
-            # It copies the picture as it is.
-            whole = vtkFramebufferPass()
-            whole.SetDelegatePass(scissor)
-        placed = renderer._de_cell_pass = _Place(whole, scissor)
+        placed = renderer._de_cell_pass = _Place(vtkFramebufferPass(), vtkCameraPass())
+        placed.whole.SetDelegatePass(placed.scissor)
     placed.held = held
     placed.scissor.SetDelegatePass(last)
     renderer.SetPass(placed.whole)
