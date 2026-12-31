@@ -194,5 +194,7 @@ class TestPolygonsColouredByAColumn:
         source = InteractiveMap().polygons(areas, column="size", cmap="YlGnBu")
         fill = _fill(to_backend(source.figure_spec, "web"))["fill-color"]
         assert "#3388ff" not in str(fill)
-        assert 2.0 in fill and 8.0 in fill
-        assert "#ffffd9" in str(fill) and "#081d58" in str(fill)
+        assert 2.0 in fill
+        assert 8.0 in fill
+        assert "#ffffd9" in str(fill)
+        assert "#081d58" in str(fill)

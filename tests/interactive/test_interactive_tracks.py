@@ -159,7 +159,8 @@ class TestMeasuredMotion:
         figure = hv.render(m.render())
         hover = next(t for t in figure.toolbar.tools if isinstance(t, HoverTool))
         labels = [label for label, _ in hover.tooltips]
-        assert "speed" in labels and "heading" in labels
+        assert "speed" in labels
+        assert "heading" in labels
 
     def test_the_same_square_in_knots(self, square):
         """The nautical mile reads the same distances as knots."""
