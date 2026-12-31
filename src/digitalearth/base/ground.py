@@ -51,6 +51,20 @@ class GroundRadius:
             500
 
             ```
+        - A radius that is no length is refused:
+            ```python
+            >>> from digitalearth import GroundRadius
+            >>> try:
+            ...     GroundRadius(-5)
+            ... except ValueError as error:
+            ...     print(error)
+            GroundRadius needs a positive number of metres or a column name; got -5
+
+            ```
+
+    See Also:
+        GroundEllipse: an ellipse, turned to a bearing.
+        GroundRectangle: a rectangle, turned to a bearing.
     """
 
     metres: float | str
@@ -165,11 +179,41 @@ class GroundEllipse:
         _check_sides(self, "a_m", "b_m")
 
     def described(self, symbology: Symbology, _frame: Any = None) -> Symbology:
-        """Return a point layer's description with this ellipse in it; see `GroundRadius.described`."""
+        """Return a point layer's description with this ellipse in it.
+
+        Args:
+            symbology: The description without a size.
+            _frame: Unused. Taken so that every size is asked alike.
+
+        Returns:
+            The description, from which :func:`ground_size` reads the ellipse back.
+        """
         return _described(symbology, ellipse=[self.a_m, self.b_m, self.bearing])
 
     def outlines(self, points: Any) -> tuple[np.ndarray, list[np.ndarray]]:
-        """Return the ellipse around each point, in the points' order; see `GroundRadius.outlines`."""
+        """Return the ellipse around each point.
+
+        Args:
+            points: A pyramids `FeatureCollection` of points in degrees.
+
+        Returns:
+            The number of the row each ellipse is of, in the points' order, and its line as `(n, 2)` coordinates in
+            degrees.
+
+        Examples:
+            - An ellipse that lies east to west is wider than it is high, both in degrees:
+                ```python
+                >>> import geopandas as gpd
+                >>> from pyramids.feature import FeatureCollection
+                >>> from shapely.geometry import Point
+                >>> from digitalearth import GroundEllipse
+                >>> places = FeatureCollection(gpd.GeoDataFrame(geometry=[Point(0, 0)], crs=4326))
+                >>> rows, (line,) = GroundEllipse(200_000, 100_000, bearing=90).outlines(places)
+                >>> [round(float(size), 1) for size in line.max(axis=0) - line.min(axis=0)]
+                [3.6, 1.8]
+
+                ```
+        """
         shapes = points.geodesic_ellipses(self.a_m, self.b_m, bearing=self.bearing)
         return np.arange(len(points)), _outlines(shapes)
 
@@ -205,13 +249,43 @@ class GroundRectangle:
         _check_sides(self, "width_m", "height_m")
 
     def described(self, symbology: Symbology, _frame: Any = None) -> Symbology:
-        """Return a point layer's description with this rectangle in it; see `GroundRadius.described`."""
+        """Return a point layer's description with this rectangle in it.
+
+        Args:
+            symbology: The description without a size.
+            _frame: Unused. Taken so that every size is asked alike.
+
+        Returns:
+            The description, from which :func:`ground_size` reads the rectangle back.
+        """
         return _described(
             symbology, rectangle=[self.width_m, self.height_m, self.bearing]
         )
 
     def outlines(self, points: Any) -> tuple[np.ndarray, list[np.ndarray]]:
-        """Return the rectangle around each point, in the points' order; see `GroundRadius.outlines`."""
+        """Return the rectangle around each point.
+
+        Args:
+            points: A pyramids `FeatureCollection` of points in degrees.
+
+        Returns:
+            The number of the row each rectangle is of, in the points' order, and its line as `(n, 2)` coordinates
+            in degrees.
+
+        Examples:
+            - The line runs through the four corners and back to the first:
+                ```python
+                >>> import geopandas as gpd
+                >>> from pyramids.feature import FeatureCollection
+                >>> from shapely.geometry import Point
+                >>> from digitalearth import GroundRectangle
+                >>> places = FeatureCollection(gpd.GeoDataFrame(geometry=[Point(0, 0)], crs=4326))
+                >>> rows, (line,) = GroundRectangle(200_000, 100_000).outlines(places)
+                >>> len(line), [round(float(size), 1) for size in line.max(axis=0) - line.min(axis=0)]
+                (5, [1.8, 0.9])
+
+                ```
+        """
         shapes = points.geodesic_rectangles(
             self.width_m, self.height_m, bearing=self.bearing
         )

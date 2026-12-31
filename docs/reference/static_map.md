@@ -146,6 +146,44 @@ A layer that marks none of its bands — every pattern empty, or every hatched b
 `legend(): layer 'sig' marks none of its 4 hatched bands, …` at `WARNING`. The guide is still recorded on the
 layer, so the figure says what was asked for.
 
+## Points at their size on the ground
+
+`points(size=6)` is the size of a marker, which stays the same however large the area is. A sampling radius or the
+area an instrument sees has a size in metres instead, and `size=` takes that as well:
+
+```python
+from digitalearth import GroundEllipse, GroundRadius, GroundRectangle
+
+m.points(gauges, size=GroundRadius(5_000), color="red")                 # 5 km around each gauge
+m.points(gauges, size=GroundRadius("reach_m"), column="flow")           # a radius per gauge, from a column
+m.points(soundings, size=GroundEllipse(15_000, 5_000, bearing=45))      # 30 by 10 km, to the north-east
+m.points(scenes, size=GroundRectangle(185_000, 180_000, bearing=12))    # a satellite scene
+```
+
+pyramids works out the shapes on the ellipsoid, so a circle of 5 km is drawn larger on a Web Mercator map near the
+poles than at the equator, as the land under it is. One over the 180th meridian stays in one piece, and one that a
+globe hides or cuts is left out. The shapes are half see-through unless `opacity=` says otherwise.
+
+::: digitalearth.base.ground
+    options:
+      heading_level: 3
+      members:
+        - GroundRadius
+        - GroundEllipse
+        - GroundRectangle
+
+## Neighbours in different colours
+
+A map of regions often needs no more than to tell them apart. `polygons(regions, scheme="greedy")` fills them so
+that no two neighbours have the same colour, without a column. The colours mean nothing else, so there is no legend.
+
+```python
+m.polygons(regions, scheme="greedy", cmap="Set2", edgecolor="white")
+```
+
+Neighbours are areas that touch, along an edge or at a corner. Two areas whose borders overlap, even by a sliver, do
+not count as neighbours and can get the same colour, which is common in borders that were digitised one by one.
+
 ## Overlays computed from the globe itself
 
 `nightshade(when)` shades the night side of the day/night terminator at one instant, and `tissot()` draws
