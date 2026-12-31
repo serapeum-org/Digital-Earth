@@ -13,6 +13,8 @@ without touching this composition. Builder methods return ``self`` so calls chai
 
 from digitalearth.web.builders.bigdata import BigDataMixin
 from digitalearth.web.builders.cells import CellsMixin
+from digitalearth.web.builders.flow import FlowMixin
+from digitalearth.web.builders.inview import InViewMixin
 from digitalearth.web.builders.mesh import MeshMixin
 from digitalearth.web.builders.raster import RasterMixin
 from digitalearth.web.builders.splats import SplatMixin
@@ -31,6 +33,8 @@ class WebMap(
     RasterMixin,
     VectorMixin,
     BigDataMixin,
+    FlowMixin,
+    InViewMixin,
     CellsMixin,
     SymbolsMixin,
     MeshMixin,

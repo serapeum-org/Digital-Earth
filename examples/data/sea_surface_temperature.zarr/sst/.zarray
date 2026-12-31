@@ -1,0 +1,21 @@
+{
+ "zarr_format": 2,
+ "shape": [
+  12,
+  89,
+  180
+ ],
+ "chunks": [
+  1,
+  89,
+  180
+ ],
+ "dtype": "<f4",
+ "compressor": {
+  "id": "zlib",
+  "level": 9
+ },
+ "fill_value": -9999.0,
+ "order": "C",
+ "filters": null
+}

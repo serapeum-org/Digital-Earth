@@ -52,6 +52,14 @@ def polygons_gdf():
     )
 
 
+def test_a_scatter_point_has_no_outline(points_gdf):
+    """deck.gl draws a black one of a metre by itself, which covers the point from about zoom 18."""
+    from digitalearth.web import WebMap
+
+    (layer,) = WebMap().deck_scatter(points_gdf).layers
+    assert layer["stroked"] is False
+
+
 class TestDrawDeckGeojsonDescriptionContract:
     """``draw_deck_geojson`` rebuilds from the recorded ``deck`` template, and refuses a description missing it."""
 

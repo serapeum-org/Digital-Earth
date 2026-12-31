@@ -39,7 +39,7 @@ from shapely import MultiPoint, Polygon, box, voronoi_polygons
 from shapely.affinity import scale as affine_scale
 
 from digitalearth.base.areafills import AreaFill, blended, palette_record
-from digitalearth.base.arrays import NAN_REDUCERS, read_masked_band
+from digitalearth.base.arrays import NAN_REDUCERS, component_bands, read_masked_band
 from digitalearth.base.crs import declared_crs, reproject
 from digitalearth.base.points import PointArrays
 from digitalearth.base.sources import MeshSource, get_source, require_drawable
@@ -1364,8 +1364,9 @@ def draw_uv_field(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     kind = props["via"]
     opts = drawing_style(scene, layer)
     u_dataset, v_dataset = data
-    su = scene._prepare(u_dataset, props["band"])
-    sv = scene._prepare(v_dataset, props["band"])
+    u_band, v_band = component_bands(props["band"])
+    su = scene._prepare(u_dataset, u_band)
+    sv = scene._prepare(v_dataset, v_band)
     xs, ys = su.x.values, su.y.values
     u, v = su.z.values, sv.z.values
     # streamplot (and a tidy grid generally) needs strictly increasing axes; raster y runs north->south,

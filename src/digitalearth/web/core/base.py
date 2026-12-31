@@ -25,7 +25,7 @@ import math
 import os
 import pathlib
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import replace as replace_fields
 from functools import partial
@@ -498,6 +498,24 @@ _MAX_FIT_ZOOM = 22.0
 _MERCATOR_MAX_LAT = 85.051129
 
 
+def _beside(west: float, east: float, others: Sequence[float]) -> tuple[float, float]:
+    """Move an extent by whole turns to where the other layers lie, when it or theirs crosses the date line.
+
+    Args:
+        west: The western edge, in degrees.
+        east: The eastern edge.
+        others: The extent of the other layers: west, south, east and north.
+
+    Returns:
+        The two edges. An extent from 230 to 290 is the one from -130 to -70, and joined as it is, the two would span
+        the world.
+    """
+    if min(west, others[0]) >= -180 and max(east, others[2]) <= 180:
+        return west, east
+    turned = 360 * round((others[0] + others[2] - west - east) / 720)
+    return west + turned, east + turned
+
+
 def _fitted_view(bounds: Any, padding: Any) -> dict[str, float]:
     """Return the deck.gl view that frames `bounds` in :data:`_DECK_VIEWPORT`.
 
@@ -710,7 +728,14 @@ _BLEND_MODES = ("normal", "multiply", "screen", "add")
 
 #: The kinds whose builders take points only.
 _POINT_KINDS = frozenset(
-    {"heatmap", "clusters", "deck_hexbin", "deck_grid", "deck_columns"}
+    {
+        "heatmap",
+        "clusters",
+        "deck_hexbin",
+        "deck_grid",
+        "deck_contours",
+        "deck_columns",
+    }
 )
 
 
@@ -1041,6 +1066,8 @@ class WebMapBase:
         #: Who is told when the viewer clicks or moves the map. Held here and not on a widget, because every
         #: `render` draws on a new one.
         self._events = MapEvents()
+        #: The files that are read by the part in view, open, by what they were opened with.
+        self._in_view: dict[tuple, Any] = {}
         #: The data of each selectable layer as the last widget shows it, so a selection names the rows it was made in.
         self._on_screen: dict[str, tuple[DataRef, Any]] = {}
 
@@ -1177,13 +1204,14 @@ class WebMapBase:
         """Union a layer's lon/lat extent into the running data extent.
 
         Called by the builders' shared choke points — :meth:`_display_gdf` for vector data and
-        ``field`` for rasters — so a new builder inherits framing without doing anything.
+        `field` for rasters — so a new builder inherits framing without doing anything. Layers around the date line
+        can count their longitudes from either side of it, and are joined where they lie next to each other.
 
         Args:
-            bounds: ``(west, south, east, north)`` in the **display CRS**, which is converted to lon/lat
-                here when that is not already what it is — ``fitBounds`` takes degrees, and ``WebMap(crs=)``
-                is a supported public setting. ``None`` is ignored, as is a non-finite value: an empty
-                frame reports ``inf`` bounds, and one unusable layer must not decide where the map looks.
+            bounds: `(west, south, east, north)` in the **display CRS**, which is converted to lon/lat
+                here when that is not already what it is — `fitBounds` takes degrees, and `WebMap(crs=)`
+                is a supported public setting. `None` is ignored, as is a non-finite value: an empty
+                frame reports `inf` bounds, and one unusable layer must not decide where the map looks.
             already_lonlat: Set by callers that hold degrees already — the raster builders, whose corners
                 have to be lon/lat anyway because that is how MapLibre places an image source.
         """
@@ -1204,6 +1232,7 @@ class WebMapBase:
             self._data_bounds = [west, south, east, north]
             return
         current = self._data_bounds
+        west, east = _beside(west, east, current)
         self._data_bounds = [
             min(current[0], west),
             min(current[1], south),
@@ -4395,7 +4424,14 @@ class WebMapBase:
         for layer, anchor in zip(self._queued, self._deck_anchors()):
             self._apply_layer(widget, layer, deck, anchor)
         if deck:
+            from digitalearth.web.builders.flow import FLOW_ROUND_KEY
+
             widget.add_deck_layers(deck, tooltip=self._deck_tooltips(deck))
+            for flow in deck:
+                if FLOW_ROUND_KEY in flow:
+                    widget.add_call(
+                        "playFlow", flow["id"], {"duration": flow[FLOW_ROUND_KEY]}
+                    )
         if self._panels:
             from maplibre.controls import InfoBoxControl
 
@@ -4444,9 +4480,10 @@ class WebMapBase:
 
         Returns:
             A dict with three keys. `initialViewState` is the centre and zoom the map was given, or else a view
-            framing its data in 600 by 400 pixels, so a smaller host may crop the edges. `layers` holds the
-            deck.gl layers, bottom first; the layer dicts are copies, while their `data` is shared with the map.
-            `mapStyle` is the basemap style, a URL or a style `dict`.
+            framing its data in 600 by 400 pixels, so a smaller host may crop the edges. `layers` holds the deck.gl
+            layers, bottom first; the layer dicts are copies, while their `data` is shared with the map. A large
+            table, which goes to this map's own page as numbers, is written out for the other host. `mapStyle` is the
+            basemap style, a URL or a style `dict`.
 
         Examples:
             - The view and style of a map with no deck.gl layers yet:
@@ -4497,6 +4534,7 @@ class WebMapBase:
             Copies of the deck.gl layers the entry adds, and the names of the visible layers it adds that only
             MapLibre can draw. Both are empty for an entry that draws nothing.
         """
+        from digitalearth.web.builders.columns import plain_layer
         from digitalearth.web.render.renderer import DECK_ROUTE, shown
 
         if isinstance(entry, _DeckOverlay):
@@ -4510,7 +4548,7 @@ class WebMapBase:
         if built is None:
             return [], []
         if built.route == DECK_ROUTE:
-            return [dict(built.layer)], []
+            return [plain_layer(built.layer)], []
         return [], [entry.layer_id] if shown(built) else []
 
     def _deck_view(self) -> dict[str, float]:
@@ -4713,6 +4751,7 @@ class WebMapBase:
             __exit__: calls this on the way out of a ``with`` block.
         """
         forget_namespace(self._objects_ns)
+        self._in_view.clear()
 
     def __enter__(self) -> Self:
         """Enter the runtime context, returning the map.

@@ -10,6 +10,7 @@ skips cleanly where no browser is installed).
 
 import functools
 import http.server
+import json
 import pathlib
 import re
 import tempfile
@@ -754,6 +755,315 @@ class TestACityModel:
             page_errors, _, seen = _render_and_probe(path.as_uri(), self.WALLS, 0)
         assert page_errors == [], page_errors
         assert all(min(colour) > 0 for colour in seen), seen
+
+
+class TestALargeTable:
+    """What goes to the page as numbers is drawn like what goes as GeoJSON (#426)."""
+
+    #: The colours at some places of the map, and the text shown while the mouse is over the first of them.
+    COLOURS = """async () => {
+        const pause = (time) => new Promise((resolve) => setTimeout(resolve, time));
+        const found = () => (window.DE.live || []).at(-1) || Object.values(window.DE.maps || {})[0];
+        for (let tries = 0; tries < 200 && !(found()?._deOverlay && found().loaded()); tries++) await pause(100);
+        const map = found(), ratio = map.getPixelRatio();
+        const read = () => PLACES.map((place) => {
+            const { x, y } = map.project(place);
+            const gl = map.painter.context.gl;
+            const seen = new Uint8Array(4);
+            gl.readPixels(x * ratio, gl.drawingBufferHeight - y * ratio, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, seen);
+            return [...seen];
+        });
+        let colours = [];
+        map.on("render", () => { colours = read(); });
+        for (let tries = 0; tries < 100 && !colours[0]?.[3]; tries++) { map.triggerRepaint(); await pause(100); }
+        const { x, y } = map.project(PLACES[0]);
+        const picked = map._deOverlay.pickObject({ x, y, radius: 1 });
+        const tooltip = picked && DE.deckTooltip("{{ properties.name }}")(picked);
+        return [colours, tooltip && tooltip.html];
+    }"""
+
+    @pytest.fixture(autouse=True)
+    def small_limit(self, monkeypatch):
+        """Send tables of two features and more as numbers."""
+        from digitalearth.web.builders import columns
+
+        monkeypatch.setattr(columns, "PACKED_FROM", 2)
+
+    def _seen(self, web_map, places, live, tmp_path):
+        """Return the colours at some places, and the tooltip of the first, from a notebook or a saved page."""
+        probe = self.COLOURS.replace("PLACES", json.dumps(places))
+        if live:
+            page_errors, _, seen = _show_in_notebook(web_map, tmp_path, probe)
+        else:
+            page = web_map.save(tmp_path / "large.html").as_uri()
+            page_errors, _, seen = _render_and_probe(page, probe, 0)
+        assert page_errors == [], page_errors
+        return seen
+
+    @pytest.mark.parametrize("live", [False, True])
+    def test_polygons_are_drawn_with_their_holes(self, live, tmp_path):
+        """The hole and the gap between two parts stay empty."""
+        gpd = pytest.importorskip("geopandas")
+        from shapely.geometry import MultiPolygon, Polygon, box
+
+        holed = Polygon(
+            box(0, 0, 4, 4).exterior.coords, [box(1, 1, 3, 3).exterior.coords]
+        )
+        pair = MultiPolygon([box(5, 0, 6, 4), box(7, 0, 8, 4)])
+        areas = gpd.GeoDataFrame(
+            {"name": ["ring", "pair"]}, geometry=[holed, pair], crs=4326
+        )
+        web_map = WebMap(center=(4, 2), zoom=5, style=EMPTY).deck_polygons(
+            areas, fill_color=(255, 0, 0, 255), name="areas"
+        )
+        web_map.tooltip(["name"])
+        places = [[0.5, 2], [5.5, 2], [7.5, 2], [2, 2], [6.5, 2]]
+        colours, tooltip = self._seen(web_map, places, live, tmp_path)
+        red = [255, 0, 0, 255]
+        assert colours == [red, red, red, [0] * 4, [0] * 4]
+        assert tooltip == "ring"
+
+    @pytest.mark.parametrize("live", [False, True])
+    def test_points_are_drawn_where_they_are(self, live, tmp_path):
+        """Close by, where 32 bits would put them a few pixels off."""
+        gpd = pytest.importorskip("geopandas")
+        from shapely.geometry import Point
+
+        places = [[5.1234567, 52.1234567], [5.1235567, 52.1234567]]
+        wells = gpd.GeoDataFrame(
+            {"name": ["west", "east"]}, geometry=[Point(p) for p in places], crs=4326
+        )
+        web_map = WebMap(center=places[0], zoom=21, style=EMPTY).deck_scatter(
+            wells, fill_color=(0, 0, 255, 255), size=3, name="wells"
+        )
+        web_map.tooltip(["name"])
+        between = [5.1235067, 52.1234567]
+        colours, tooltip = self._seen(web_map, [*places, between], live, tmp_path)
+        assert colours == [[0, 0, 255, 255], [0, 0, 255, 255], [0] * 4]
+        assert tooltip == "west"
+
+    @pytest.mark.parametrize("live", [False, True])
+    def test_a_table_counted_from_0_to_360(self, live, tmp_path):
+        """260 degrees east is 100 degrees west, where the map opens (#943)."""
+        gpd = pytest.importorskip("geopandas")
+        from shapely.geometry import Point
+
+        wells = gpd.GeoDataFrame(
+            {"name": ["west", "east"]},
+            geometry=[Point(260, 40), Point(262, 40)],
+            crs=4326,
+        )
+        web_map = WebMap(center=(-100, 40), zoom=6, style=EMPTY).deck_scatter(
+            wells, fill_color=(0, 0, 255, 255), size=5, name="wells"
+        )
+        web_map.tooltip(["name"])
+        places = [[-100, 40], [-98, 40], [-99, 40]]
+        colours, tooltip = self._seen(web_map, places, live, tmp_path)
+        assert colours == [[0, 0, 255, 255], [0, 0, 255, 255], [0] * 4]
+        assert tooltip == "west"
+
+    @pytest.mark.parametrize("live", [False, True])
+    @pytest.mark.parametrize("pitch", [0, 45])
+    def test_a_cloud_has_the_colours_of_its_key(self, pitch, live, tmp_path):
+        """A point has no surface, so no light darkens it, from above as from the side (#946)."""
+        gpd = pytest.importorskip("geopandas")
+        from shapely.geometry import Point
+
+        places = [[5, 52], [5.001, 52]]
+        points = gpd.GeoDataFrame(
+            {"kind": ["ground", "water"]},
+            geometry=[Point(p) for p in places],
+            crs=4326,
+        )
+        web_map = WebMap(center=places[0], zoom=16, pitch=pitch, style=EMPTY)
+        web_map.point_cloud(points, value_column="kind", scheme="categorical", size=12)
+        key = [
+            [*bytes.fromhex(c.lstrip("#")), 255] for c in web_map.last_legend["colors"]
+        ]
+        colours, _ = self._seen(web_map, places, live, tmp_path)
+        assert colours == key
+
+
+class TestAFlow:
+    """The particles of a wind move by themselves, in a notebook as on a saved page."""
+
+    #: The moment the overlay draws, read twice, and how many of the map's pixels the particles colour.
+    MOMENTS = """async () => {
+        const pause = (time) => new Promise((resolve) => setTimeout(resolve, time));
+        const found = () => (window.DE.live || []).at(-1) || Object.values(window.DE.maps || {})[0];
+        for (let tries = 0; tries < 200 && !(found()?._deOverlay && found().loaded()); tries++) await pause(100);
+        const map = found(), moment = () => map._deckSpecs[0].currentTime;
+        const count = () => {
+            const gl = map.painter.context.gl;
+            const { drawingBufferWidth: across, drawingBufferHeight: down } = gl;
+            const seen = new Uint8Array(4 * across * down);
+            gl.readPixels(0, 0, across, down, gl.RGBA, gl.UNSIGNED_BYTE, seen);
+            return seen.filter((value, at) => at % 4 === 3 && value > 0).length;
+        };
+        let coloured = 0;
+        map.on("render", () => { coloured = Math.max(coloured, count()); });
+        const first = moment();
+        for (let tries = 0; tries < 100 && !(coloured && moment() > first); tries++) await pause(100);
+        const second = moment();
+        await pause(500);
+        return [second, moment(), coloured];
+    }"""
+
+    @pytest.mark.parametrize("live", [False, True])
+    def test_it_plays(self, live, tmp_path):
+        """Without `play()`, which a notebook needs for the paths of `trips()`."""
+        wind = "examples/data/europe_wind_april_2010.tif"
+        web_map = WebMap(center=(10, 55), zoom=2, style=EMPTY)
+        web_map.streamlines(wind, wind, band=(1, 22), color=(255, 0, 0))
+        if live:
+            errors, _, seen = _show_in_notebook(web_map, tmp_path, self.MOMENTS)
+        else:
+            page = web_map.save(tmp_path / "wind.html").as_uri()
+            errors, _, seen = _render_and_probe(page, self.MOMENTS, 0)
+        assert errors == [], errors
+        before, after, coloured = seen
+        assert after != before
+        assert coloured > 1000, coloured
+
+
+class TestDensityContours:
+    """The page finds where points lie close together (`density_contours`)."""
+
+    @pytest.mark.parametrize("live", [False, True])
+    def test_the_dense_place_is_filled(self, live, tmp_path):
+        """In the colour of its band, and the empty land around it is not."""
+        import numpy as np
+
+        gpd = pytest.importorskip("geopandas")
+        spread = np.linspace(-0.03, 0.03, 40)
+        lon, lat = (part.ravel() for part in np.meshgrid(5 + spread, 52 + spread))
+        cloud = gpd.GeoDataFrame(geometry=gpd.points_from_xy(lon, lat), crs=4326)
+        web_map = WebMap(center=(5, 52), zoom=9, style=EMPTY)
+        web_map.density_contours(cloud, cell_size=1500, levels=[2, 50], filled=True)
+        places = [[5, 52], [5.2, 52], [5, 52.12]]
+        probe = TestALargeTable.COLOURS.replace("PLACES", json.dumps(places))
+        if live:
+            errors, _, (colours, _) = _show_in_notebook(web_map, tmp_path, probe)
+        else:
+            page = web_map.cursor_position().save(tmp_path / "density.html").as_uri()
+            errors, _, (colours, _) = _render_and_probe(page, probe, 0)
+        assert errors == [], errors
+        inside, *outside = colours
+        assert inside == web_map.layers[0]["contours"][1]["color"]
+        assert outside == [[0] * 4] * 2
+
+
+class TestAFileReadByView:
+    """A saved page shows a coarse copy, and a notebook what Python sends for the part in view."""
+
+    def _with_detail(self, web_map, bounds, zoom, tmp_path):
+        """Return the page of a map whose viewer has looked somewhere, with what Python sent then."""
+        from digitalearth.web.output.htmldoc import HtmlDocument
+
+        widget = web_map.render()
+        shown = widget.to_dict()
+        sent = []
+        widget.add_call = lambda name, *args: sent.append([name, list(args)])
+        west, south, east, north = bounds
+        widget.view_state = {
+            "center": {"lng": (west + east) / 2, "lat": (south + north) / 2},
+            "zoom": zoom,
+            "bounds": {
+                "_sw": {"lng": west, "lat": south},
+                "_ne": {"lng": east, "lat": north},
+            },
+        }
+        assert sent
+        page = HtmlDocument.single({**shown, "calls": [*shown["calls"], *sent]})
+        path = tmp_path / "detail.html"
+        path.write_text(page.render(title="detail"), encoding="utf-8")
+        return path
+
+    def test_a_raster_is_sharper_where_the_viewer_looks(self, tmp_path):
+        """One bright cell of a thousandth of the width is not in the coarse copy."""
+        import numpy as np
+
+        from tests.web.test_web_in_view import write_store
+
+        cells = np.zeros((3000, 3000))
+        cells[1500, 1500] = 1
+        store = write_store(tmp_path / "a.zarr", light=(cells, 4.0, 53.0, 0.001))
+        bright = [4 + 1500.5 * 0.001, 53 - 1500.5 * 0.001]
+        web_map = WebMap(center=bright, zoom=14, style=EMPTY)
+        web_map.zarr(store, limits=(0, 1), cmap="gray")
+        probe = TestALargeTable.COLOURS.replace("PLACES", json.dumps([bright]))
+        probe = probe.replace("found()?._deOverlay && ", "")
+        probe = probe.replace("map._deOverlay.pickObject({ x, y, radius: 1 })", "null")
+        coarse = web_map.cursor_position().save(tmp_path / "coarse.html")
+        errors, _, (before, _) = _render_and_probe(coarse.as_uri(), probe, 1000)
+        assert errors == [], errors
+        near = (bright[0] - 0.02, bright[1] - 0.01, bright[0] + 0.02, bright[1] + 0.01)
+        fine = self._with_detail(web_map, near, 14, tmp_path)
+        errors, _, (after, _) = _render_and_probe(fine.as_uri(), probe, 1000)
+        assert errors == [], errors
+        assert before[0][0] == 0
+        assert after[0][0] > 200
+
+    def test_a_cloud_is_drawn_from_its_file(self, tmp_path):
+        """The points are at their place, in the colour of their class."""
+        pytest.importorskip("pointclouds")
+        cloud = "tests/data/point_cloud_28992.copc.laz"
+        web_map = WebMap(center=(5.38765, 52.15523), zoom=18, style=EMPTY)
+        web_map.point_cloud(
+            cloud, value_column="classification", scheme="categorical", size=9
+        )
+        near = (5.3873, 52.1551, 5.3880, 52.1554)
+        fine = self._with_detail(web_map, near, 18, tmp_path)
+        counted = TestAFlow.MOMENTS.replace(
+            "for (let tries = 0; tries < 100 && !(coloured && moment() > first); tries++) await pause(100);",
+            "for (let tries = 0; tries < 50 && !coloured; tries++) { map.triggerRepaint(); await pause(100); }",
+        )
+        assert counted != TestAFlow.MOMENTS
+        for page in (web_map.save(tmp_path / "whole.html"), fine):
+            errors, _, (_, _, coloured) = _render_and_probe(page.as_uri(), counted, 0)
+            assert errors == [], errors
+            assert coloured > 1000, coloured
+
+
+class TestATallRaster:
+    """A raster of many degrees lies where it is, under the layers that show the same places."""
+
+    def test_its_cells_are_under_their_latitude(self, tmp_path):
+        """The two white rows of the raster meet at 45 degrees north, and were drawn at 60."""
+        import numpy as np
+        from pyramids.dataset import Dataset, GeoReference
+
+        values = np.zeros((70, 40))
+        values[34:36] = 1
+        raster = Dataset.from_array(
+            values,
+            geo_ref=GeoReference(
+                top_left_corner=(-20.0, 80.0), cell_size=1.0, epsg=4326
+            ),
+            no_data_value=-9999.0,
+        )
+        web_map = WebMap(center=(0, 50), zoom=2.3, style=EMPTY)
+        web_map.field(raster, cmap="gray").cursor_position()
+        probe = """async () => {
+            const pause = (time) => new Promise((resolve) => setTimeout(resolve, time));
+            const found = () => Object.values(window.DE.maps || {})[0];
+            for (let tries = 0; tries < 200 && !found()?.loaded(); tries++) await pause(100);
+            const map = found(), ratio = map.getPixelRatio();
+            const read = () => [45, 60, 30].map((lat) => {
+                const { x, y } = map.project([0, lat]);
+                const gl = map.painter.context.gl, seen = new Uint8Array(4);
+                gl.readPixels(x * ratio, gl.drawingBufferHeight - y * ratio, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, seen);
+                return seen[0];
+            });
+            return new Promise((resolve) => {
+                map.once("render", () => resolve(read()));
+                map.triggerRepaint();
+            });
+        }"""
+        page = web_map.save(tmp_path / "tall.html").as_uri()
+        errors, _, seen = _render_and_probe(page, probe, 1500)
+        assert errors == [], errors
+        assert seen == [255, 0, 0]
 
 
 class TestTheDrawingTool:

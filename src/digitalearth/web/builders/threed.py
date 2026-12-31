@@ -220,7 +220,7 @@ def draw_terrain(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
 
 
 def draw_point_cloud(web_map: Any, data: Any, layer: LayerSpec) -> Any:
-    """Build the deck.gl ``PointCloudLayer`` for a described point cloud.
+    """Build the deck.gl `PointCloudLayer` for a described point cloud.
 
     Args:
         web_map: The map being drawn, whose display CRS a GeoDataFrame source is placed in.
@@ -237,21 +237,47 @@ def draw_point_cloud(web_map: Any, data: Any, layer: LayerSpec) -> Any:
             its point size or the column its heights come from — naming the layer, its kind and what is
             missing.
     """
-    from digitalearth.web.builders.deckrows import deck_drawn
+    import numpy as np
+
+    from digitalearth.web.builders import columns
+    from digitalearth.web.builders.columns import packed_array
+    from digitalearth.web.builders.deckrows import deck_drawn, row_colors, whole_turns
+    from digitalearth.web.builders.inview import cloud_rows
     from digitalearth.web.render.renderer import required_props
 
     _require_layer_api()
     props = required_props(layer, "color", "size", "z_column")
-    placed = (
-        placed_features(web_map, data, layer) if hasattr(data, "geometry") else data
-    )
-    template = {
+    template: dict[str, Any] = {
         DECK_TYPE_KEY: "PointCloudLayer",
         "getPosition": "@@=position",
         "getColor": list(props["color"]),
         "pointSize": float(props["size"]),
+        # A point has no surface: light would only darken the colour it was given.
+        "material": False,
     }
-    rows = ThreeDMixin._point_cloud_data(placed, props["z_column"])
+    if layer.symbology.props.get("file") is not None:
+        web_map._events.subscribe("view", web_map._show_detail)
+        file = web_map._cloud_in_view(props["file"])
+        return deck_drawn(layer, template, cloud_rows(file, props, None))
+    placed = (
+        placed_features(web_map, data, layer) if hasattr(data, "geometry") else data
+    )
+    fill, column = props.get("fill"), props.get("value_column")
+    colours = None if fill is None else row_colors(fill, placed[column])
+    positions = ThreeDMixin._point_positions(placed, props["z_column"])
+    lngs = positions[:, 0]
+    positions = np.column_stack([lngs - whole_turns(lngs), positions[:, 1:]])
+    rows: Any
+    if len(positions) >= columns.PACKED_FROM:
+        rows = {"columns": {"position": packed_array(positions)}}
+        if colours is not None:
+            painted = np.array(colours).astype(np.uint8)
+            rows["columns"]["color"] = packed_array(painted)
+    else:
+        rows = [{"position": place} for place in positions.tolist()]
+        if colours is not None:
+            template["getColor"] = "@@=color"
+            rows = [{**row, "color": colour} for row, colour in zip(rows, colours)]
     return deck_drawn(layer, template, rows, placed)
 
 
@@ -276,18 +302,22 @@ def draw_model(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
             position or its size scale — naming the layer, its kind and what is missing. Also as
             :func:`~digitalearth.web.builders.modelfile.model_address` does.
     """
+    from digitalearth.web.builders.deckrows import whole_turns
     from digitalearth.web.builders.modelfile import model_address
     from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
 
     _require_layer_api()
     props = required_props(layer, "url", "lng", "lat", "size")
+    lng = float(props["lng"])
     return DrawnLayer(
         source_id=None,
         source_spec=None,
         layer={
             DECK_TYPE_KEY: "ScenegraphLayer",
             "id": layer.id,
-            "data": [{"position": [float(props["lng"]), float(props["lat"])]}],
+            "data": [
+                {"position": [lng - float(whole_turns(lng)), float(props["lat"])]}
+            ],
             "scenegraph": model_address(props["url"]),
             "getPosition": "@@=position",
             "sizeScale": float(props["size"]),
@@ -394,7 +424,7 @@ def _surface_attribute_records(gdf: Any) -> list:
                     value
                 )  # dates, numpy scalars, … -> a stable string
         records.append(clean)
-    return records
+    return records or [{} for _ in range(len(gdf.geometry))]
 
 
 def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
@@ -420,11 +450,13 @@ def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
         ValueError: when the description records none of the mesh values the layer is built from — naming the
             layer, its kind and what is missing.
     """
+    from digitalearth.web.builders.deckrows import whole_turns
     from digitalearth.web.render.renderer import DECK_ROUTE, DrawnLayer, required_props
 
     _require_layer_api()
     props = required_props(layer, "positions", "colors", "indices", "origin")
     stored = layer.symbology.props
+    lng, *rest = props["origin"]
     deck_layer = {
         DECK_TYPE_KEY: "SimpleMeshLayer",
         "id": layer.id,
@@ -432,7 +464,7 @@ def draw_buildings(_web_map: Any, _data: Any, layer: LayerSpec) -> Any:
         "data": [{"position": [0.0, 0.0, 0.0]}],
         "getPosition": "@@=position",
         "coordinateSystem": _METER_OFFSETS,
-        "coordinateOrigin": list(props["origin"]),
+        "coordinateOrigin": [lng - float(whole_turns(lng)), *rest],
         "mesh": {
             "attributes": {
                 "POSITION": {"value": list(props["positions"]), "size": 3},
@@ -1253,75 +1285,91 @@ class ThreeDMixin(_MixinBase):
         return self._queue(apply)
 
     @staticmethod
-    def _point_cloud_data(points: Any, z_column: str | None) -> list:
-        """Build deck.gl ``PointCloudLayer`` rows (``[{"position": [x, y, z]}, …]``) from ``points``.
+    def _point_positions(points: Any, z_column: str | None) -> Any:
+        """Return where the points of a cloud are.
 
         Args:
-            points: A point GeoDataFrame (z from ``z_column`` or 0) or an ``(N, 2|3)`` array-like of
+            points: A point GeoDataFrame (z from `z_column` or 0) or an `(N, 2|3)` array-like of
                 coordinates.
             z_column: Elevation column for a GeoDataFrame input; ignored for array input.
 
         Returns:
-            A list of ``{"position": [lng, lat, z]}`` dicts for the deck layer's ``data``.
+            Longitude, latitude and height, `(N, 3)`.
         """
         import numpy as np
 
         if hasattr(points, "geometry"):
-            xs = points.geometry.x.to_numpy()
-            ys = points.geometry.y.to_numpy()
-            zs = (
-                np.asarray(points[z_column], dtype=float)
-                if z_column is not None
-                else np.zeros(len(points))
+            places = points.geometry
+            heights = (
+                np.zeros(len(points))
+                if z_column is None
+                else np.asarray(points[z_column], dtype=float)
             )
-            return [
-                {"position": [float(x), float(y), float(z)]}
-                for x, y, z in zip(xs, ys, zs)
-            ]
+            return np.column_stack([places.x.to_numpy(), places.y.to_numpy(), heights])
         rows = np.asarray(points, dtype=float)
-        return [
-            {
-                "position": [
-                    float(r[0]),
-                    float(r[1]),
-                    float(r[2]) if r.shape[0] > 2 else 0.0,
-                ]
-            }
-            for r in rows
-        ]
+        if rows.size == 0:
+            return np.empty((0, 3))
+        if rows.ndim == 2 and rows.shape[1] == 2:
+            rows = np.column_stack([rows, np.zeros(len(rows))])
+        return rows.reshape(-1, rows.shape[-1])[:, :3]
 
     def point_cloud(
         self,
         points: Any,
         *,
         z_column: str | None = None,
+        value_column: str | None = None,
+        scheme: Any | None = None,
+        k: int = 5,
+        cmap: str = "viridis",
         color: Sequence[int] = (255, 140, 0),
         size: float = 2.0,
+        crs: Any = None,
+        max_points: int = 200_000,
         name: str | None = None,
     ) -> Self:
-        """Render a 3-D point cloud as a deck.gl ``PointCloudLayer`` (recipe W5).
+        """Render a 3-D point cloud as a deck.gl `PointCloudLayer` (recipe W5).
+
+        A file can hold more points than a page can. It gets at most `max_points` of them, spread over the whole file.
+        In a notebook Python reads the part in view again each time the map comes to rest, so there are more of them
+        close by. A saved page has no Python behind it and keeps the first ones.
 
         Args:
-            points: A point ``FeatureCollection`` / GeoDataFrame (reprojected to lon/lat) or an
-                ``(N, 2|3)`` coordinate array.
+            points: A point `FeatureCollection` / GeoDataFrame (reprojected to lon/lat), an
+                `(N, 2|3)` coordinate array, or the path of a LAS, LAZ or COPC file or an EPT folder. The last two
+                have an index, so that only the part in view is read. They can also be on a server, a folder by the
+                address of its `ept.json`; that needs `pointclouds[cloud]`.
             z_column: Elevation column for a GeoDataFrame input (0 when omitted).
+            value_column: What the points are coloured by: a column of a GeoDataFrame, or `classification`, `intensity`,
+                `return_number`, `x`, `y` or `z` of a file. `None` takes the colours a file has, else `color`.
+            scheme: How the values are classified; `None` is a continuous ramp, and `"categorical"` gives each value a
+                colour of its own.
+            k: The number of classes of a `scheme`.
+            cmap: The matplotlib colormap for `value_column`.
             color: RGB point colour (0-255 per channel).
-            size: Point size in pixels. The same ``size`` that means marker size on every tier.
-            name: What the cloud is addressed by — ``set_visible``, ``move_layer``, ``replace_layer`` and
-                ``remove_layer`` all take it. ``None`` generates ``deck-pointcloud-1``,
-                ``deck-pointcloud-2``, … as every other unnamed layer is numbered.
+            size: Point size in pixels. The same `size` that means marker size on every tier.
+            crs: The CRS of a file that names none.
+            max_points: The most points of a file that are drawn at a time.
+            name: What the cloud is addressed by — `set_visible`, `move_layer`, `replace_layer` and
+                `remove_layer` all take it. `None` generates `deck-pointcloud-1`,
+                `deck-pointcloud-2`, … as every other unnamed layer is numbered.
 
         Returns:
             This map (chainable).
 
         Raises:
-            TypeError: when ``points`` is a raster. The full vector guard would be too strict
-                here — a bare ``(N, 2|3)`` coordinate array is a valid input — so only a raster
+            TypeError: when `points` is a raster. The full vector guard would be too strict
+                here — a bare `(N, 2|3)` coordinate array is a valid input — so only a raster
                 is refused.
+            FileNotFoundError: when `points` is a path that names nothing.
+            ImportError: when a file is given and `pointclouds` is not installed.
+            KeyError: when `value_column` is no column of the table.
+            ValueError: when a file is not a point cloud, names no CRS and none was given, or has no such field; and
+                when `value_column` is given for a bare array, which has no columns.
 
         Examples:
-            - An ``(N, 3)`` xyz table becomes deck.gl positions verbatim, in lon/lat/height order
-              (needs the ``web`` extra, so the block is skipped without it):
+            - An `(N, 3)` xyz table becomes deck.gl positions verbatim, in lon/lat/height order
+              (needs the `web` extra, so the block is skipped without it):
                 ```python
                 >>> import numpy as np                               # doctest: +SKIP
                 >>> from digitalearth.web import WebMap              # doctest: +SKIP
@@ -1333,8 +1381,8 @@ class ThreeDMixin(_MixinBase):
                 [{'position': [0.0, 0.0, 5.0]}, {'position': [1.0, 1.0, 9.0]}]
 
                 ```
-            - A GeoDataFrame is reprojected to lon/lat first, and ``z_column`` supplies the
-              height — omit it and every point sits flat at ``z = 0``:
+            - A GeoDataFrame is reprojected to lon/lat first, and `z_column` supplies the
+              height — omit it and every point sits flat at `z = 0`:
                 ```python
                 >>> import geopandas as gpd                          # doctest: +SKIP
                 >>> from shapely.geometry import Point               # doctest: +SKIP
@@ -1347,19 +1395,60 @@ class ThreeDMixin(_MixinBase):
                 [{'position': [0.0, 0.0, 12.0]}, {'position': [1.0, 1.0, 30.0]}]
 
                 ```
+            - A laser scan from its file, coloured by what each point was found to be:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap(pitch=60).point_cloud(
+                ...     "examples/data/golden_beach_lidar.laz",
+                ...     value_column="classification",
+                ...     scheme="categorical",
+                ...     max_points=10_000,
+                ...     name="scan",
+                ... )
+                >>> m.last_legend["values"]
+                [1, 2, 9, 10, 11]
+
+                ```
+
         See Also:
             digitalearth.web.builders.threed.ThreeDMixin.tiles_3d: streams a prebuilt 3-D tileset instead.
             digitalearth.three_d.Scene3D.point_cloud: the PyVista tier's desktop counterpart.
         """
         _require_layer_api()
         # point_cloud also accepts a raw sequence of xyz triples, so the full vector guard would be too
-        # strict here; reject only a raster, which would otherwise die inside `_point_cloud_data`.
+        # strict here; reject only a raster, which would otherwise die inside `_point_positions`.
         self._reject_raster(points, "point_cloud")
-        placed = (
-            self._display_gdf(points, method="point_cloud")
-            if hasattr(points, "geometry")
-            else points
-        )
+        held = None
+        if isinstance(points, (str, PathLike)):
+            held = {
+                "address": fspath(points),
+                "most": int(max_points),
+                "crs": None if crs is None else str(crs),
+            }
+            placed = None
+            values = self._file_values(held, value_column)
+        elif hasattr(points, "geometry"):
+            placed = self._display_gdf(points, method="point_cloud")
+            values = (
+                None
+                if value_column is None
+                else self._require_column(placed, value_column)
+            )
+        else:
+            placed, values = points, None
+            if value_column is not None:
+                raise ValueError(
+                    "point_cloud(value_column=) names a column, and an array has none; pass a GeoDataFrame or a file"
+                )
+        encodings: dict[str, Encoding] = {}
+        fill = None
+        if values is not None:
+            _, encodings["color"] = self._color_expr(
+                values, value_column, scheme, k, cmap
+            )
+            # The key's own values and colours, so what is drawn and what explains it are one classification.
+            key = self.last_legend or {}
+            fill = {part: key[part] for part in ("kind", "values", "colors")}
         layer_id = self._layer_id("deck-pointcloud", name)
         # The colour, the point size and the height column, as values: :func:`draw_point_cloud` builds the
         # deck.gl layer from exactly this plus the source. The caller's own reference is what a figure can be
@@ -1368,14 +1457,19 @@ class ThreeDMixin(_MixinBase):
             layer_id,
             name,
             kind="point_cloud",
-            source=points,
+            # A file is read by its address, in parts, so the figure names it there and not as a source.
+            source=points if held is None else None,
             placed=placed,
             symbology=Symbology(
+                encodings=encodings,
                 props={
                     "color": list(color),
                     "size": float(size),
                     "z_column": z_column,
-                }
+                    "value_column": value_column,
+                    "fill": fill,
+                    "file": held,
+                },
             ),
         )
         return self

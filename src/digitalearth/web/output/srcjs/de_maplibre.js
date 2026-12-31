@@ -269,10 +269,12 @@
   // What deck.gl calls with the picked object. `templates` is one template for every layer, or one per layer id.
   function deckTooltip(templates) {
     if (!templates) return null;
-    return ({ layer, object }) => {
+    return ({ layer, object, index }) => {
       const template = typeof templates === "string" ? templates : layer && templates[layer.id];
-      if (!template || !object) return null;
-      return { html: renderTemplate(template, object), style: DECK_TOOLTIP_STYLE };
+      // Points that came as numbers are no objects: deck.gl names the row, and the table knows its attributes.
+      const row = object || (index >= 0 ? layer?.props?.data?.rowAt?.(index) : null);
+      if (!template || !row) return null;
+      return { html: renderTemplate(template, row), style: DECK_TOOLTIP_STYLE };
     };
   }
 
@@ -357,6 +359,10 @@
   function deckLayersFrom(specs) {
     const read = deckReader(deckLibrary());
     return (specs || []).map((spec) => {
+      if (spec.data?.columns) {
+        const [rest, props] = DE.tableLayer(spec);
+        return read(rest).clone(props);
+      }
       const { mesh, ...rest } = spec;
       return mesh?.attributes ? read(rest).clone({ mesh: meshFrom(mesh) }) : read(spec);
     });
@@ -371,7 +377,13 @@
     if (deck.JSONConverter) {
       const configuration = new deck.JSONConfiguration({ classes: deck });
       const converter = new deck.JSONConverter({ configuration });
-      return (spec) => converter.convert(spec);
+      // It copies the data of a layer, and deck.gl takes a copy for new data: a map with a flow would send all of it to
+      // the graphics card again for every frame. Rows and GeoJSON have nothing in them to read, so they are put back.
+      const plain = (data) => Array.isArray(data) || data?.type === "FeatureCollection";
+      return (spec) =>
+        plain(spec.data)
+          ? converter.convert({ ...spec, data: [] }).clone({ data: spec.data })
+          : converter.convert(spec);
     }
     return function (spec) {
       const type = spec["@@type"];
@@ -447,6 +459,17 @@
       map.addControl(map._deOverlay);
     },
     setDeckLayers,
+    // The part of a file that is in view, which a notebook sends in more detail each time the map comes to rest.
+    showImage(map, sourceId, url, coordinates) {
+      map.getSource(sourceId)?.updateImage({ url, coordinates });
+    },
+    showTable(map, layerId, data) {
+      setDeckLayers(map, (map._deckSpecs || []).map((spec) => (spec.id === layerId ? { ...spec, data } : spec)));
+    },
+    // A flow plays by itself, wherever its map is drawn: Python sends no frames.
+    playFlow(map, layerId, { duration }) {
+      runClocks(map, [{ layerId, start: 0, span: duration, loop: true }]);
+    },
     addMapboxDraw(map, options, position, shapes) {
       // The control is written for Mapbox GL and finds its place by class names, which are MapLibre's here.
       const classes = (global.MapboxDraw.constants || {}).classes;
@@ -519,12 +542,22 @@
       if (!(span > 0)) span = 1;
       clocks.push({ layerId: t.layerId, start: range[0], span: span, loop: t.loop !== false });
     });
+    runClocks(map, clocks);
+  }
+
+  // Sweep the time of some layers for as long as the map is there. One loop drives all of a map's clocks, because every
+  // step hands the overlay all of its layers.
+  function runClocks(map, clocks) {
     if (!clocks.length || !map._deOverlay) return;
+    const running = map._deClocks;
+    map._deClocks = [...(running || []), ...clocks];
+    if (running) return;
     let t0 = null;
     function frame(now) {
+      if (map._removed) return;
       if (t0 === null) t0 = now;
       const elapsed = now - t0;
-      clocks.forEach(function (c) {
+      map._deClocks.forEach(function (c) {
         let phase = (elapsed % TRIPS_LOOP_WALL_MS) / TRIPS_LOOP_WALL_MS;
         if (!c.loop) phase = Math.min(elapsed / TRIPS_LOOP_WALL_MS, 1);
         setSpecCurrentTime(map._deckSpecs, c.layerId, c.start + phase * c.span);
@@ -606,6 +639,8 @@
   DE.calls = CALLS;
   DE.replay = replay;
   DE.renderTemplate = renderTemplate;
+  DE.deckLayersFrom = deckLayersFrom;
+  DE.deckTooltip = deckTooltip;
   DE.DELayerSwitcher = DELayerSwitcher;
   DE.DEInfoBox = DEInfoBox;
   // Exposed so a test can check popup content is HTML-escaped without having to fire a map event.

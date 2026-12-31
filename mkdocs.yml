@@ -221,6 +221,7 @@ nav:
       - 'Tilted scenes, light & camera tours': examples/web/05_tilted_scenes_and_light.ipynb
       - 'Movement & time': examples/web/06_movement_and_time.ipynb
       - 'Compare maps & use data from the web': examples/web/07_compare_and_web_sources.ipynb
+      - 'Wind, density & large files': examples/web/08_wind_density_and_large_files.ipynb
     # The gallery's labels are the *method* vocabulary; its filenames are the *render* vocabulary — the
     # `kind=`/`via` token each notebook demonstrates (`imshow`, `contour`, `contourf`, `scatter`, `shapes`,
     # and `pcolormesh`, `quiver`, `tricontourf`, … beside them). Those tokens are all live, so the five that

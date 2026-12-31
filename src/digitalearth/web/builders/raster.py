@@ -93,6 +93,9 @@ _MAX_TILE_ZOOM = 20
 #: to be clamped rather than computed.
 _MERCATOR_LIMIT = 85.05112878
 
+#: How many rows a picture is given at most when a raster needs more of them to lie where it is.
+_TEXTURE_ROWS = 4096
+
 #: Cells the colour-limit scan reads. A tiled route colours each tile on its own, so every tile has to be
 #: coloured on the *same* limits or neighbours disagree across their shared edge. They are measured from a
 #: decimated read — reading the band whole to measure it is the cost the route exists to avoid.
@@ -593,6 +596,7 @@ def _coloured_png(
     vmin: float | None = None,
     vmax: float | None = None,
     nodata: Any = None,
+    rows: Any = None,
 ) -> bytes | None:
     """Colour-map a 2-D array to an RGBA PNG, drawing what it has no value for transparent.
 
@@ -609,6 +613,7 @@ def _coloured_png(
         nodata: A sentinel value drawn transparent alongside the non-finite cells, or ``None``. A windowed
             tile read hands back the raster's own NoData rather than NaN — including in the padding of an
             edge tile — so without it the whole margin of a pyramid is coloured as data.
+        rows: Where the rows go in the picture (:func:`_rows_on_the_map`); `None` leaves them as they are.
 
     Returns:
         The PNG bytes, or ``None`` when no cell has a value to colour. ``None`` rather than an exception
@@ -630,10 +635,12 @@ def _coloured_png(
     data, valid, (lo, hi) = domain
     rgba = as_colormap(cmap)(Normalize(vmin=lo, vmax=hi)(np.where(valid, data, lo)))
     rgba[~valid, 3] = 0.0  # NoData → transparent
-    return _png_bytes(rgba)
+    return _png_bytes(_with_rows(rgba, rows))
 
 
-def _classed_png(values: Any, classes: BandClasses) -> bytes | None:
+def _classed_png(
+    values: Any, classes: BandClasses, *, rows: Any = None
+) -> bytes | None:
     """Colour a 2-D array class by class to an RGBA PNG, drawing what it has no value for transparent.
 
     The classed counterpart of :func:`_coloured_png`: each cell takes its class's colour — binned by
@@ -643,6 +650,7 @@ def _classed_png(values: Any, classes: BandClasses) -> bytes | None:
     Args:
         values: A 2-D (possibly masked) array of band values, already oriented north-up.
         classes: The band's classes and their colours.
+        rows: Where the rows go in the picture (:func:`_rows_on_the_map`); `None` leaves them as they are.
 
     Returns:
         The PNG bytes, or `None` when no cell has a value to colour.
@@ -678,7 +686,7 @@ def _classed_png(values: Any, classes: BandClasses) -> bytes | None:
         )
         rgba[~known] = to_rgba_array(MISSING_COLOR)[0]
     rgba[index < 0, 3] = 0.0  # NoData → transparent
-    return _png_bytes(rgba)
+    return _png_bytes(_with_rows(rgba, rows))
 
 
 def _written_pyramid(
@@ -1122,12 +1130,13 @@ def _composite_limits(
     return channel_limits(np.stack(scans, axis=-1))
 
 
-def _composite_png(unit_stack: Any) -> bytes | None:
+def _composite_png(unit_stack: Any, *, rows: Any = None) -> bytes | None:
     """Encode a stretched ``(rows, cols, 3)`` stack as PNG bytes.
 
     Args:
         unit_stack: Channel values already stretched to ``[0, 1]`` and read as red, green and blue by here
             (an HSV composite has been converted — see :func:`_composed_rgb`); NaN marks NoData.
+        rows: Where the rows go in the picture (:func:`_rows_on_the_map`); `None` leaves them as they are.
 
     Returns:
         The PNG bytes, or ``None`` when no pixel is finite in all three channels — nothing to draw, which for
@@ -1142,7 +1151,7 @@ def _composite_png(unit_stack: Any) -> bytes | None:
     rgba = np.zeros(stack.shape[:2] + (4,), dtype=float)
     rgba[..., :3] = np.clip(np.where(np.isfinite(stack), stack, 0.0), 0.0, 1.0)
     rgba[..., 3] = valid.astype(float)  # NoData in any channel → transparent
-    return _png_bytes(rgba)
+    return _png_bytes(_with_rows(rgba, rows))
 
 
 def _limit_pairs(limits: Any) -> list[tuple[Any, ...]] | None:
@@ -1260,8 +1269,132 @@ def _composed_rgb(via: str, unit_stack: Any) -> Any:
     return np.where(complete, hsv_to_rgb(np.where(complete, stack, 0.0)), np.nan)
 
 
+def _map_height(lat: Any) -> Any:
+    """Return how far from the equator a latitude is drawn, on a map whose world is 2 pi wide.
+
+    Args:
+        lat: A latitude in degrees, or an array of them.
+
+    Returns:
+        The distance, negative to the south.
+    """
+    import numpy as np
+
+    return np.arcsinh(np.tan(np.radians(lat)))
+
+
+def _rows_on_the_map(corners: Any, count: int) -> tuple[Any, Any]:
+    """Return where a raster's rows have to go in its picture for it to lie where the raster is.
+
+    MapLibre stretches a picture evenly between its corners, and on its map a degree of latitude gets longer toward the
+    poles. The rows of a raster are the same number of degrees each, so one that spans many degrees was drawn too far
+    from the equator: 45 degrees north at 60, in a raster from 10 to 80.
+
+    Args:
+        corners: The raster's lon/lat corners, clockwise from the north-west.
+        count: How many rows the raster has.
+
+    Returns:
+        For each row of the picture, from the north, the row of the raster it shows, with a fraction for one between two
+        rows; `None` for a raster so low that none of its rows is off by a quarter of a row. And the corners of the
+        picture: those of the raster, unless it goes past the end of the map near a pole.
+
+    Examples:
+        - Two rows of a degree can stay as they are:
+            ```python
+            >>> from digitalearth.web.builders.raster import _rows_on_the_map
+            >>> _rows_on_the_map([[0, 52], [1, 52], [1, 50], [0, 50]], 2)[0] is None
+            True
+
+            ```
+        - The northern half of 0 to 80 degrees takes up two thirds of the map:
+            ```python
+            >>> from digitalearth.web.builders.raster import _rows_on_the_map
+            >>> rows, _ = _rows_on_the_map([[0, 80], [1, 80], [1, 0], [0, 0]], 80)
+            >>> round(float((rows < 39.5).mean()), 2)
+            0.69
+
+            ```
+    """
+    import numpy as np
+
+    (west, top), (east, _), (_, bottom), _ = corners
+    north, south = min(top, _MERCATOR_LIMIT), max(bottom, -_MERCATOR_LIMIT)
+    if north <= south:
+        # Past the end of the map, or not in degrees: there is no better place for it.
+        return None, corners
+    upper, lower = _map_height(north), _map_height(south)
+    edges = np.clip(np.linspace(top, bottom, count + 1), south, north)
+    middles = (upper - _map_height((edges[:-1] + edges[1:]) / 2)) / (upper - lower)
+    whole = (north, south) == (top, bottom)
+    if whole and np.abs(middles * count - np.arange(count) - 0.5).max() < 0.25:
+        return None, corners
+    heights = -np.diff(_map_height(edges))
+    # The lowest row of the raster keeps a row of the picture, up to what every graphics card holds.
+    needed = math.ceil((upper - lower) / heights[heights > 1e-9].min())
+    needed = max(count, min(needed, _TEXTURE_ROWS))
+    drawn = upper - (np.arange(needed) + 0.5) / needed * (upper - lower)
+    latitudes = np.degrees(np.arctan(np.sinh(drawn)))
+    rows = np.clip((top - latitudes) / (top - bottom) * count - 0.5, 0, count - 1)
+    return rows, [[west, north], [east, north], [east, south], [west, south]]
+
+
+def _with_rows(rgba: Any, rows: Any) -> Any:
+    """Return a picture with its rows where the map wants them.
+
+    Args:
+        rgba: The picture, `(rows, columns, 4)` from 0 to 1.
+        rows: The row each row of the result shows, as :func:`_rows_on_the_map` returns them. One between two rows is
+            mixed from both, as the browser mixes the columns. `None` keeps the picture.
+
+    Returns:
+        The picture.
+    """
+    import numpy as np
+
+    if rows is None:
+        return rgba
+    first = np.floor(rows).astype(int)
+    second = np.minimum(first + 1, len(rgba) - 1)
+    share = (rows - first).astype(np.float32)[:, None, None]
+    # Colours count by their opacity, so a cell without a value does not darken the one beside it.
+    held = np.asarray(rgba, dtype=np.float32).copy()
+    held[..., :3] *= held[..., 3:]
+    mixed = held[first] * (1 - share) + held[second] * share
+    np.divide(
+        mixed[..., :3], mixed[..., 3:], out=mixed[..., :3], where=mixed[..., 3:] > 0
+    )
+    return np.clip(mixed, 0, 1)
+
+
+def on_the_one_world(west: float, east: float) -> tuple[float, float]:
+    """Move an extent by whole turns, so that its middle lies from -180 up to 180.
+
+    A grid can count its longitudes from 0 to 360, and the browser draws nothing of a picture whose middle lies at 180
+    or past it.
+
+    Args:
+        west: The western edge, in degrees.
+        east: The eastern edge.
+
+    Returns:
+        The two edges.
+
+    Examples:
+        - A grid of North America that counts on past 180:
+            ```python
+            >>> from digitalearth.web.builders.raster import on_the_one_world
+            >>> on_the_one_world(230.0, 290.0)
+            (-130.0, -70.0)
+
+            ```
+    """
+    turned = 360 * math.floor(((west + east) / 2 + 180) / 360)
+    return west - turned, east - turned
+
+
 def _placed_corners(web_map: Any, source: Any, caller: str) -> Any:
-    """Return a raster's lon/lat corners and frame the map on them, or report that it cannot be placed.
+    """Return a raster's lon/lat corners, or report that it cannot be placed.
 
     Computed here rather than in the builder so a source's corners are read **once**: the builder records
     what was asked for, and everything derived from the data is derived where the data is read.
@@ -1287,11 +1420,39 @@ def _placed_corners(web_map: Any, source: Any, caller: str) -> Any:
             "needs; reproject the dataset so its extent is representable",
         )
         return None
+    west, east = on_the_one_world(corners[0][0], corners[1][0])
+    return [[lng, lat] for lng, (_, lat) in zip((west, east, east, west), corners)]
+
+
+def _frame_on(web_map: Any, corners: Any) -> None:
+    """Let the map open on a raster. Called once its picture is made, since a refused raster is not on the map.
+
+    Args:
+        web_map: The map being drawn.
+        corners: The raster's corners, as :func:`_placed_corners` returns them.
+    """
     # Already lon/lat, so the framing takes them as they are.
     web_map._note_lonlat_bounds(
         (corners[0][0], corners[2][1], corners[1][0], corners[0][1])
     )
-    return corners
+
+
+def _limits_drawn(props: Any, scale: Any) -> tuple[Any, Any]:
+    """Return the values the ends of a ramp stand for.
+
+    Args:
+        props: The layer's props, whose `vmin` and `vmax` win.
+        scale: The scale the key shows, or `None`. Measured from the cells again, other data would be drawn in the
+            same colours.
+
+    Returns:
+        The lowest and the highest; `None` for one that is to be measured from the cells.
+    """
+    vmin, vmax = props["vmin"], props["vmax"]
+    if scale is None:
+        return vmin, vmax
+    lowest, highest = scale.as_limits()
+    return lowest if vmin is None else vmin, highest if vmax is None else vmax
 
 
 def _image_layer(_web_map: Any, layer: LayerSpec, url: str, coordinates: Any) -> Any:
@@ -1594,6 +1755,10 @@ def draw_field(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     props = required_props(layer, "band", "cmap", "vmin", "vmax", "opacity")
     if props.get("tiles") is not None:
         return _tiled_layer(web_map, layer, props)
+    if props.get("store") is not None:
+        web_map._events.subscribe("view", web_map._show_detail)
+        if data is None:
+            data = web_map._raster_in_view(props["store"])[0].at(None)
     source = web_map._display_source_or_skip(data, band=props["band"], layer="field")
     if source is None:
         return None
@@ -1605,18 +1770,15 @@ def draw_field(web_map: Any, data: Any, layer: LayerSpec) -> Any:
         values = values[::-1]
     scale = getattr(dict(layer.symbology.encodings).get("color"), "scale", None)
     classes = classes_of(scale, props["cmap"])
-    vmin, vmax = props["vmin"], props["vmax"]
-    if scale is not None and classes is None:
-        # The scale the key shows. Measured from the cells again, other data would be drawn in the same colours.
-        lowest, highest = scale.as_limits()
-        vmin = lowest if vmin is None else vmin
-        vmax = highest if vmax is None else vmax
-    url = web_map._rgba_png_datauri(
-        values, props["cmap"], vmin=vmin, vmax=vmax, classes=classes
-    )
-    coordinates = _placed_corners(web_map, source, "field")
-    if coordinates is None:
+    vmin, vmax = _limits_drawn(props, scale if classes is None else None)
+    corners = _placed_corners(web_map, source, "field")
+    if corners is None:
         return None
+    rows, coordinates = _rows_on_the_map(corners, len(values))
+    url = web_map._rgba_png_datauri(
+        values, props["cmap"], vmin=vmin, vmax=vmax, classes=classes, rows=rows
+    )
+    _frame_on(web_map, corners)
     if layer.id not in web_map._legends and scale is not None:
         # A layer this map's own `field()` built had its key filed as it was indexed. One drawn from a figure —
         # another tier's, or this tier's read back — arrives with only its colour encoding, so the key is
@@ -1712,13 +1874,15 @@ def draw_rgb_composite(web_map: Any, data: Any, layer: LayerSpec) -> Any:
         stack = stack[::-1]
     from digitalearth.base.stretch import stretch_to_unit
 
-    url = web_map._composite_png_datauri(
-        _composed_rgb(via, stretch_to_unit(stack, _stretch_limits(props["limits"]))),
-        caller=via,
+    colours = _composed_rgb(
+        via, stretch_to_unit(stack, _stretch_limits(props["limits"]))
     )
-    coordinates = _placed_corners(web_map, source, via)
-    if coordinates is None:
+    corners = _placed_corners(web_map, source, via)
+    if corners is None:
         return None
+    rows, coordinates = _rows_on_the_map(corners, len(colours))
+    url = web_map._composite_png_datauri(colours, caller=via, rows=rows)
+    _frame_on(web_map, corners)
     return _image_layer(web_map, layer, url, coordinates)
 
 
@@ -2957,7 +3121,9 @@ with tiles=TileRoute("cog", path)
         return self
 
     @staticmethod
-    def _composite_png_datauri(unit_stack: Any, *, caller: str = "a composite") -> str:
+    def _composite_png_datauri(
+        unit_stack: Any, *, caller: str = "a composite", rows: Any = None
+    ) -> str:
         """Encode a stretched ``(rows, cols, 3)`` stack as a ``data:image/png;base64,`` URI.
 
         Args:
@@ -2965,6 +3131,7 @@ with tiles=TileRoute("cog", path)
                 here (an HSV composite has been converted — see :func:`_composed_rgb`); NaN marks NoData.
             caller: What to name in the refusal below. Both composites reach this encoder, so a builder
                 written into the message would send the reader of the other one's failure to the wrong call.
+            rows: Where the rows go in the picture (:func:`_rows_on_the_map`); `None` leaves them as they are.
 
         Returns:
             The PNG data-URI string.
@@ -2975,7 +3142,7 @@ with tiles=TileRoute("cog", path)
         """
         import base64
 
-        payload = _composite_png(unit_stack)
+        payload = _composite_png(unit_stack, rows=rows)
         if payload is None:
             raise ValueError(
                 f"{caller} got a stack with no pixel finite in all three bands"
@@ -3032,6 +3199,7 @@ with tiles=TileRoute("cog", path)
         vmin: float | None = None,
         vmax: float | None = None,
         classes: BandClasses | None = None,
+        rows: Any = None,
     ) -> str:
         """Colour-map a 2-D array to an RGBA PNG and return it as a ``data:image/png;base64,`` URI.
 
@@ -3049,6 +3217,7 @@ with tiles=TileRoute("cog", path)
             vmax: Upper colour limit; ``None`` uses the finite maximum.
             classes: The band's classes, to colour it class by class; ``None`` colours it along `cmap`'s
                 ramp between `vmin` and `vmax`.
+            rows: Where the rows go in the picture (:func:`_rows_on_the_map`); `None` leaves them as they are.
 
         Returns:
             The PNG data-URI string.
@@ -3097,9 +3266,9 @@ with tiles=TileRoute("cog", path)
         import base64
 
         payload = (
-            _coloured_png(values, cmap, vmin=vmin, vmax=vmax)
+            _coloured_png(values, cmap, vmin=vmin, vmax=vmax, rows=rows)
             if classes is None
-            else _classed_png(values, classes)
+            else _classed_png(values, classes, rows=rows)
         )
         if payload is None:
             raise ValueError("field() got a band with no finite values to colour")

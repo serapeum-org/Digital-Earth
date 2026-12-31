@@ -8,6 +8,7 @@ import numpy as np
 
 from digitalearth.base.spec import LayerSpec, Symbology
 from digitalearth.base.splats import Splats
+from digitalearth.web.builders.deckrows import whole_turns
 from digitalearth.web.core.base import _require_layer_api, as_finite
 
 if TYPE_CHECKING:
@@ -116,8 +117,9 @@ def draw_gaussian_splats(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     if not len(splats.places):
         web_map._skipped(layer.id, "there are no splats to draw")
         return None
+    lng, lat = props["at"]
     options = {
-        "at": list(props["at"]),
+        "at": [lng - float(whole_turns(lng)), lat],
         "altitude": props["altitude"],
         "splats": packed(splats),
     }

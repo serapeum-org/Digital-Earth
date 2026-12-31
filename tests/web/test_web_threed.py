@@ -1,6 +1,6 @@
 """DW.4 — web-tier 3-D builders: extrusion, point cloud, 3D tiles, glTF, terrain, globe.
 
-``_point_cloud_data`` is pure and tested without the engine; the builders that construct ``maplibre`` /
+``_point_positions`` is pure and tested without the engine; the builders that construct ``maplibre`` /
 deck.gl layers ``importorskip`` maplibre and assert the registered layer / deck spec.
 """
 
@@ -34,25 +34,21 @@ def points_gdf():
     return gpd.GeoDataFrame({"elev": [5.0, 15.0, 25.0, 35.0]}, geometry=geoms, crs=4326)
 
 
-class TestPointCloudData:
-    """``_point_cloud_data`` builds deck position rows (no engine)."""
+class TestPointPositions:
+    """``_point_positions`` says where the points of a cloud are (no engine)."""
 
     def test_from_xyz_array(self):
-        rows = WebMap()._point_cloud_data(
-            np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]), None
-        )
-        assert rows[0]["position"] == [1.0, 2.0, 3.0]
-        assert rows[1]["position"] == [4.0, 5.0, 6.0]
+        places = WebMap._point_positions([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], None)
+        assert places.tolist() == [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
 
     def test_from_xy_array_defaults_z_zero(self):
-        rows = WebMap()._point_cloud_data(np.array([[1.0, 2.0], [3.0, 4.0]]), None)
-        assert rows[0]["position"] == [1.0, 2.0, 0.0]
+        places = WebMap._point_positions(np.array([[1.0, 2.0], [3.0, 4.0]]), None)
+        assert places.tolist() == [[1.0, 2.0, 0.0], [3.0, 4.0, 0.0]]
 
     def test_from_geodataframe_uses_z_column(self, points_gdf):
-        rows = WebMap()._point_cloud_data(points_gdf, "elev")
-        assert len(rows) == 4
-        assert rows[0]["position"][2] == 5.0
-        assert rows[3]["position"][2] == 35.0
+        places = WebMap._point_positions(points_gdf, "elev")
+        assert places[:, 2].tolist() == [5.0, 15.0, 25.0, 35.0]
+        assert places[3].tolist() == [3.0, 3.0, 35.0]
 
 
 class TestThreeDNeedEngine:
@@ -117,6 +113,16 @@ class TestThreeDNeedEngine:
         assert m._deck_layers is None, (
             "a described deck layer joins the overlay from the queue, not the accumulator"
         )
+
+    def test_no_light_falls_on_a_point_cloud(self, points_gdf):
+        """Light would only darken the colour of a point, which has no surface (#946)."""
+        (layer,) = WebMap().point_cloud(points_gdf, color=(170, 210, 255)).layers
+        assert (layer["getColor"], layer["material"]) == ([170, 210, 255], False)
+
+    def test_a_cloud_without_points_is_an_empty_layer(self):
+        """A selection that found nothing is no reason to fail."""
+        (layer,) = WebMap().point_cloud([]).layers
+        assert layer["data"] == []
 
     def test_tiles_3d_layer(self):
         m = WebMap().tiles_3d("https://example.com/tileset.json")

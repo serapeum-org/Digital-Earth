@@ -82,6 +82,12 @@ class TestViewFromState:
         assert view.bounds is None
         assert view.center == (4.9, 52.4)
 
+    def test_a_view_without_a_box_still_has_a_center(self):
+        """The browser may report where it looks before it says how much it shows."""
+        view = view_from_state({"center": STATE["center"], "zoom": 3})
+        assert view.bounds is None
+        assert view.center == (4.9, 52.4)
+
     @pytest.mark.parametrize("turns", [1, -1, 2])
     def test_a_view_of_a_repeated_world_is_the_same_view(self, turns):
         """The map counts on past the date line; the place is the one it was."""

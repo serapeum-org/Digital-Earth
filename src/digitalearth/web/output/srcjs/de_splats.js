@@ -109,7 +109,7 @@
   const AXES = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1];
 
   function unpack(encoded) {
-    const bytes = Uint8Array.from(atob(encoded), (each) => each.charCodeAt(0));
+    const bytes = DE.bytesOf(encoded);
     const numbers = new Float32Array(bytes.buffer);
     const count = bytes.length / BYTES;
     const rows = Math.max(1, Math.ceil(count / ACROSS));
