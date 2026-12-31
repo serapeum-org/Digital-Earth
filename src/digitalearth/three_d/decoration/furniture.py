@@ -6,6 +6,8 @@ stretches the result again. It also draws them again by itself when something is
 
 import inspect
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
@@ -54,10 +56,28 @@ def set_beside_data(actor: Any) -> Any:
     return actor
 
 
+@contextmanager
+def handles_beside_data(plotter: Any, *, meshes: bool = False) -> Iterator[None]:
+    """Mark the handles of a tool that is added meanwhile, which reach past the data they are for.
+
+    Args:
+        plotter: The plotter the tool is added to.
+        meshes: Whether its meshes are handles as well, such as the arrows a model is moved by. The mesh a tool cuts
+            is data.
+    """
+    import pyvista as pv
+
+    before = list(plotter.renderer.GetViewProps())
+    yield
+    for prop in plotter.renderer.GetViewProps():
+        if prop not in before and (meshes or not isinstance(prop, pv.Prop3D)):
+            set_beside_data(prop)
+
+
 def data_bounds(renderer: Any) -> np.ndarray | None:
     """Return the box the data is in, without the exaggeration.
 
-    Hidden layers, labels and what :func:`set_beside_data` marked are left out.
+    Hidden layers, labels, and what :func:`set_beside_data` and :func:`handles_beside_data` marked are left out.
 
     Args:
         renderer: The renderer the data is drawn in.

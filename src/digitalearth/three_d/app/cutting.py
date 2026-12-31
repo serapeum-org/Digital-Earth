@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from digitalearth.three_d.core.actors import without_gaps
+from digitalearth.three_d.decoration.furniture import handles_beside_data
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
@@ -63,13 +64,14 @@ class CuttingMixin(_MixinBase):
             cut = whole.clip_scalar(scalars="away", value=0.0, invert=inside)
             self._draw_cut(cut, mesh, layer_id, name, kwargs, lift)
 
-        self.plotter.add_sphere_widget(
-            _cut,
-            center=middle * stretch,
-            radius=size,
-            style="wireframe",
-            color="grey",
-        )
+        with handles_beside_data(self.plotter):
+            self.plotter.add_sphere_widget(
+                _cut,
+                center=middle * stretch,
+                radius=size,
+                style="wireframe",
+                color="grey",
+            )
         return self.plotter.actors.get(name)
 
     def clip_to(
@@ -216,9 +218,9 @@ class CuttingMixin(_MixinBase):
         if kwargs.get("initial_points") is not None:
             kwargs.setdefault("n_handles", len(kwargs["initial_points"]))
         lift = self.renderer.lift_of(layer_id)
-        actor = self.plotter.add_mesh_slice_spline(
-            self._cut_mesh(layer_id, kwargs, lift), **kwargs
-        )
+        mesh = self._cut_mesh(layer_id, kwargs, lift)
+        with handles_beside_data(self.plotter):
+            actor = self.plotter.add_mesh_slice_spline(mesh, **kwargs)
         return self.renderer.follow(layer_id, None, actor, lift)
 
     def _cut_mesh(self, layer_id: str, style: dict[str, Any], lift: float = 0.0) -> Any:

@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
+from digitalearth.three_d.decoration.furniture import handles_beside_data
+
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
@@ -107,9 +109,9 @@ class InteractionMixin(_MixinBase):
             The clipped-mesh actor PyVista produced.
         """
         self._unlit_if_volume(layer_id, kwargs)
-        actor = self.plotter.add_mesh_clip_plane(
-            self._widget_mesh(layer_id), normal=normal, **kwargs
-        )
+        mesh = self._widget_mesh(layer_id)
+        with handles_beside_data(self.plotter):
+            actor = self.plotter.add_mesh_clip_plane(mesh, normal=normal, **kwargs)
         return self.renderer.follow(
             layer_id, None, actor, self.renderer.lift_of(layer_id)
         )
@@ -129,9 +131,9 @@ class InteractionMixin(_MixinBase):
             The slice actor PyVista produced.
         """
         self._unlit_if_volume(layer_id, kwargs)
-        actor = self.plotter.add_mesh_slice(
-            self._widget_mesh(layer_id), normal=normal, **kwargs
-        )
+        mesh = self._widget_mesh(layer_id)
+        with handles_beside_data(self.plotter):
+            actor = self.plotter.add_mesh_slice(mesh, normal=normal, **kwargs)
         return self.renderer.follow(
             layer_id, None, actor, self.renderer.lift_of(layer_id)
         )
@@ -150,7 +152,9 @@ class InteractionMixin(_MixinBase):
             The clipped-mesh actor PyVista produced.
         """
         self._unlit_if_volume(layer_id, kwargs)
-        actor = self.plotter.add_mesh_clip_box(self._widget_mesh(layer_id), **kwargs)
+        mesh = self._widget_mesh(layer_id)
+        with handles_beside_data(self.plotter):
+            actor = self.plotter.add_mesh_clip_box(mesh, **kwargs)
         return self.renderer.follow(
             layer_id, None, actor, self.renderer.lift_of(layer_id)
         )
@@ -321,12 +325,13 @@ class InteractionMixin(_MixinBase):
         old = self._model_widgets.pop(layer_id, None)
         if old is not None:
             old.remove()
-        self._model_widgets[layer_id] = self.plotter.add_affine_transform_widget(
-            box,
-            interact_callback=lambda matrix: put_model(actor, matrix),
-            release_callback=_let_go,
-            **kwargs,
-        )
+        with handles_beside_data(self.plotter, meshes=True):
+            self._model_widgets[layer_id] = self.plotter.add_affine_transform_widget(
+                box,
+                interact_callback=lambda matrix: put_model(actor, matrix),
+                release_callback=_let_go,
+                **kwargs,
+            )
         return self
 
     def enable_picking(

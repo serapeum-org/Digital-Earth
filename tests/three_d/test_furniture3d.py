@@ -431,6 +431,42 @@ class TestFurnitureFitsTheData:
         block.bounding_box()
         assert _drawn(block, BOX) == pytest.approx((10, 20, 10, 20, 5, 7))
 
+    def test_labelled_axes_are_not_data(self, block):
+        """They keep the largest extent they had, and are drawn round the floor as well."""
+        block.axes().bounding_box().floor(pad=0.1)
+        block.add_mesh(pv.Box((30, 40, 10, 20, 0, 9)), name="other")
+        block.screenshot()
+        block.set_visible("other", False)
+        for _frame in range(4):
+            block.axes().screenshot()
+        assert _drawn(block, BOX) == pytest.approx((10, 20, 10, 20, 5, 7))
+        assert _drawn(block, FLOOR) == pytest.approx((9.5, 20.5, 9.5, 20.5, 5, 5))
+
+    @pytest.mark.parametrize(
+        "cut", ["clip_plane", "clip_box", "clip_sphere", "slice_planes"]
+    )
+    def test_the_handles_of_a_cut_are_not_data(self, block, cut):
+        """They reach past the layer that is cut."""
+        getattr(block, cut)("block")
+        block.bounding_box()
+        assert _drawn(block, BOX) == pytest.approx((10, 20, 10, 20, 5, 7))
+
+    def test_the_handles_of_a_section_are_not_data(self, block):
+        """The points its line is drawn through are balls of some size."""
+        block.set_visible("block", False)
+        section = block.cross_section("block")
+        block.bounding_box()
+        assert _drawn(block, BOX) == pytest.approx(section.GetBounds())
+
+    def test_the_handles_of_a_model_are_not_data(self, block, tmp_path):
+        """The arrows it is moved by are longer than the model."""
+        pv.Box((10, 20, 10, 20, 5, 7)).triangulate().save(tmp_path / "model.stl")
+        block.import_model(tmp_path / "model.stl", name="model")
+        block.bounding_box()
+        before = _drawn(block, BOX)
+        block.move_model("model")
+        assert _drawn(block, BOX) == pytest.approx(before)
+
     def test_one_that_is_replaced_is_let_go(self, block):
         """Neither the scene nor the renderer goes on fitting a box that is gone."""
         for width in (1, 2, 3):
