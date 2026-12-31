@@ -17,6 +17,7 @@ Unlike the 3-D tier, the engine import is **lazy**: ``import digitalearth.intera
 ``interactive`` extra installed; only calling a builder/render method raises an actionable ``ImportError``.
 """
 
+import html
 import re
 from collections.abc import Callable, Mapping
 from copy import copy
@@ -2805,7 +2806,13 @@ class InteractiveMapBase:
             save: write the page to a file.
         """
         _, hv = _require_holoviz()
-        page = self._static_inline_html(self.render(), hv, title=title, offline=offline)
+        obj = self.render()
+        if self._projection is not None:
+            # Only matplotlib knows the projection; the live Bokeh page would be an ordinary Mercator map. The
+            # same picture the notebook cell shows (:meth:`_as_picture`) becomes the page, or the fragment itself
+            # — a picture carries its own pixels, so it needs no scripts and no iframe to isolate them.
+            return self._picture_page(obj, hv, title=title, fragment=fragment)
+        page = self._static_inline_html(obj, hv, title=title, offline=offline)
         if not fragment:
             return page
         return self._as_inline_iframe(page, pasted=True)
@@ -2911,6 +2918,17 @@ class InteractiveMapBase:
             Path(path).write_text(
                 self.to_html(title=title, offline=True), encoding="utf-8"
             )
+            return Path(path)
+        if page and self._projection is not None:
+            # A projected .html is the matplotlib picture, not a live Bokeh page — the same answer the cell and
+            # to_html() give. offline is irrelevant: a picture carries its own pixels, so to_html() embeds them
+            # either way. Only title reaches it; the Bokeh-specific kwargs (fmt/dpi) have nothing to act on.
+            title = kwargs.pop("title", None)
+            if kwargs:
+                raise ValueError(
+                    f"save() of a map with a projection() takes title= and nothing else; got {sorted(kwargs)}"
+                )
+            Path(path).write_text(self.to_html(title=title), encoding="utf-8")
             return Path(path)
         if not page:
             self._refuse_bbox_tiles(f"save({Path(path).name!r})")
@@ -3118,6 +3136,35 @@ class InteractiveMapBase:
         size = self.width / _PICTURE_DPI, self.height / _PICTURE_DPI
         sized = obj.opts(clone=True, fig_inches=size, backend="matplotlib")
         return renderer.components(sized)
+
+    def _picture_page(
+        self, obj: Any, hv: Any, *, title: str | None = None, fragment: bool = False
+    ) -> str:
+        """Draw a map with a projection as HTML, for a page or to paste into one.
+
+        Reuses :meth:`_as_picture` so the page carries the very picture a notebook cell shows: an ``<img>``
+        of a matplotlib render in the map's projection, as large as the map. A picture needs no scripts, so
+        the fragment is the ``<img>`` on its own — not an ``<iframe>``, which only exists to isolate a live
+        map's scripts.
+
+        Args:
+            obj: The composed figure from :meth:`render`.
+            hv: The imported ``holoviews`` module (the caller's single import, reused).
+            title: The page's ``<title>``; ``None`` leaves it off. Ignored for a fragment, which has no head.
+            fragment: Return the ``<img>`` on its own instead of a whole page.
+
+        Returns:
+            The ``<img>`` fragment, or a standalone HTML page holding it.
+        """
+        data, _ = self._as_picture(obj, hv)
+        picture = data["text/html"]
+        if fragment:
+            return picture
+        head = f"<title>{html.escape(title)}</title>\n" if title else ""
+        return (
+            '<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n'
+            f"{head}</head>\n<body>\n{picture}\n</body>\n</html>\n"
+        )
 
     def _resolve_inline_mode(self) -> str:
         """Resolve this map's inline mode to ``"widget"`` or ``"static"`` for the repr (#634).
