@@ -33,7 +33,10 @@ OWN_CALLS = frozenset(
         "followData",
         "highlightLayer",
         "linkCamera",
+        "playFlow",
         "selectLayer",
+        "showImage",
+        "showTable",
         "swipeOver",
     }
 )
@@ -54,17 +57,21 @@ def _reads_a_cog(source: Mapping[str, Any]) -> bool:
     return str(source.get("url") or "").startswith("cog://")
 
 
-def _draws_a_mesh(layers: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether a recorded overlay has a layer whose mesh is written down in it.
+def _draws_numbers(layers: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether a recorded overlay has a layer whose mesh or table is written down in it as numbers.
 
     Args:
         layers: The layers of deck.gl, as `addDeckOverlay` was given them.
 
     Returns:
-        `True` for a mesh of values. deck.gl takes those as typed arrays, which only our own script makes of them; a
-        mesh that is an address is fetched by deck.gl.
+        `True` for a mesh of values, and for a table that was sent as columns. deck.gl takes those as typed arrays,
+        which only our own script makes of them; a mesh that is an address is fetched by deck.gl.
     """
-    return any(isinstance(layer.get("mesh"), Mapping) for layer in layers)
+    return any(
+        isinstance(layer.get("mesh"), Mapping)
+        or (isinstance(layer.get("data"), Mapping) and "columns" in layer["data"])
+        for layer in layers
+    )
 
 
 @dataclass(frozen=True)
@@ -84,13 +91,13 @@ class PageWriter:
         """Whether the page is drawn by the tier's own script.
 
         Returns:
-            `True` when the map does something py-maplibregl's page cannot host, or has a file or a mesh that page
-            cannot read.
+            `True` when the map does something py-maplibregl's page cannot host, or has a file, a mesh or a table that
+            page cannot read.
         """
         return self.animation is not None or any(
             name in OWN_CALLS
             or (name == "addSource" and _reads_a_cog(args[1]))
-            or (name == "addDeckOverlay" and _draws_a_mesh(args[0]))
+            or (name == "addDeckOverlay" and _draws_numbers(args[0]))
             for name, args in self.widget.to_dict()["calls"]
         )
 

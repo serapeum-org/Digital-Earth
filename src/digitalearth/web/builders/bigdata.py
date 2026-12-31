@@ -10,24 +10,34 @@ GPU-friendly renderers for large feature sets:
   reorderable by id — :func:`draw_deck_geojson` rebuilds it from the recorded template, the same way
   ``point_cloud``/``gltf`` are rebuilt.
 
-Recipe W3 named ``lonboard`` for its zero-copy GeoArrow path, but py-maplibregl's deck integration consumes
-deck.gl **JSON / pydeck** layers, not lonboard widget objects — they cannot be composited into the same
-``maplibre`` widget. We therefore drive deck.gl through ``add_deck_layers`` here, and lonboard is no longer a
-dependency of the ``[web]`` extra: it was installed and never imported. A lonboard-native renderer would be a
-separate widget, and would re-declare it.
+A large table of points or polygons is not written out as GeoJSON: from
+:data:`~digitalearth.web.builders.columns.PACKED_FROM` features on, `deck_scatter` and `deck_polygons` send the
+coordinates as the bytes of numbers, laid out as GeoArrow does, and the page hands them to deck.gl as typed arrays
+(#426). That needs no Arrow library on either side.
 
 Builders that colour by value reuse the base ``_color_expr`` helpers; numpy/maplibre are imported lazily.
 """
 
-from collections.abc import Sequence
+import math
+import sys
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Self
 
+import numpy as np
 from loguru import logger
 
 from digitalearth.base.ask import UNSET, Ask, Maybe
 from digitalearth.base.bigdata import validate_big_data_threshold
-from digitalearth.base.spec import LayerSpec, Scale, Symbology
-from digitalearth.web.builders.deckrows import deck_drawn
+from digitalearth.base.spec import (
+    Encoding,
+    LayerSpec,
+    LegendSpec,
+    Scale,
+    Symbology,
+)
+from digitalearth.base.symbology import as_colormap
+from digitalearth.web.builders import columns
+from digitalearth.web.builders.deckrows import deck_drawn, placed_in_range, whole_turns
 from digitalearth.web.core.base import _require_layer_api, as_finite, placed_features
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
@@ -45,11 +55,222 @@ HEATMAP_OPACITY = 0.8
 
 DECK_TYPE_KEY = "@@type"
 
+#: The length of a degree of latitude, in metres.
+_DEGREE = 111_320.0
+
+#: The most squares a contour layer may lay. The page holds each of them, and takes about 25 MB for a million.
+_MOST_SQUARES = 20_000_000
+
 #: The cluster aggregates ``cluster(color_by=...)`` offers, mapped to the MapLibre ``clusterProperties``
 #: operator that accumulates them in the browser (``["+", map]`` sums, ``["max", map]`` takes the maximum).
 #: A name outside this table is refused rather than accepted and left building nothing — the inertness
 #: #242/#244 removed from the controls.
 CLUSTER_AGGREGATES = {"sum": "+", "max": "max"}
+
+#: How the weights in a square are combined: over the weights of every point, and the square each point is in.
+CELL_AGGREGATES = {
+    "count": lambda weights, cells: np.bincount(cells),
+    "sum": lambda weights, cells: np.bincount(cells, weights),
+    "mean": lambda weights, cells: np.bincount(cells, weights) / np.bincount(cells),
+    "max": lambda weights, cells: _extreme(np.maximum, weights, cells),
+    "min": lambda weights, cells: _extreme(np.minimum, weights, cells),
+}
+
+
+def _extreme(keep: Any, weights: Any, cells: Any) -> Any:
+    """Return the largest or the smallest weight in each square.
+
+    Args:
+        keep: `np.maximum` or `np.minimum`.
+        weights: The weight of every point.
+        cells: The number of the square each point is in.
+
+    Returns:
+        One weight for each square.
+    """
+    held = np.empty(cells.max() + 1)
+    held[cells] = weights  # any weight of the square to start from
+    keep.at(held, cells, weights)
+    return held
+
+
+def _combination(aggregate: str, weight: str | None, caller: str) -> str:
+    """Return how the weights of a square are combined, or refuse what the page cannot do.
+
+    Args:
+        aggregate: The caller's `aggregate=`, in any case.
+        weight: The caller's `weight=`.
+        caller: The builder, for the message.
+
+    Returns:
+        One of :data:`CELL_AGGREGATES`.
+
+    Raises:
+        ValueError: when it is none of those, or does not go with the `weight`.
+    """
+    wanted = aggregate.lower()
+    if wanted not in CELL_AGGREGATES:
+        raise ValueError(
+            f"{caller} combines with one of {list(CELL_AGGREGATES)}; got aggregate={aggregate!r}"
+        )
+    if wanted != "count" and weight is None:
+        raise ValueError(
+            f"{caller} needs weight=, the column to combine, for aggregate={aggregate!r}"
+        )
+    if wanted == "count" and weight is not None:
+        raise ValueError(
+            f"{caller} counts the points unless it is told how to combine {weight!r}; "
+            'pass aggregate="sum", "mean", "max" or "min" with weight='
+        )
+    return wanted
+
+
+def _asked_levels(levels: Sequence[float], caller: str) -> list[float]:
+    """Return the levels a caller names, or refuse a list that does not go up.
+
+    Args:
+        levels: The caller's `levels=`.
+        caller: The builder, for the message.
+
+    Returns:
+        The levels as numbers, from low to high.
+
+    Raises:
+        ValueError: when there are none, or they do not go up.
+    """
+    steps = [as_finite(level, "levels", caller) for level in levels]
+    if not steps or np.any(np.diff(steps) <= 0):
+        raise ValueError(
+            f"{caller} takes levels that go up, from low to high; got {levels!r}"
+        )
+    return steps
+
+
+def _cell_values(places: Any, weights: Any, cell_size: float, aggregate: str) -> Any:
+    """Return what the squares that hold a point come to, much as the page works it out.
+
+    Args:
+        places: The points, in degrees.
+        weights: Their weights, or `None` to count them.
+        cell_size: The side of a square, in metres.
+        aggregate: One of :data:`CELL_AGGREGATES`.
+
+    Returns:
+        A number for each square. The page may lay its squares elsewhere, so its numbers differ a little.
+
+    Examples:
+        - Two points in one square and one in another:
+            ```python
+            >>> import geopandas as gpd
+            >>> from digitalearth.web.builders.bigdata import _cell_values
+            >>> places = gpd.GeoSeries(gpd.points_from_xy([0.001, 0.002, 5.0], [0.001, 0.002, 5.0]))
+            >>> _cell_values(places, None, 1000, "count").tolist()
+            [2, 1]
+
+            ```
+    """
+    lon, lat = places.x.to_numpy(), places.y.to_numpy()
+    high = cell_size / _DEGREE
+    wide = high / np.cos(np.radians(lat.mean()))
+    held = np.ones(len(lon)) if weights is None else np.asarray(weights, dtype=float)
+    known = np.isfinite(lon) & np.isfinite(lat) & np.isfinite(held)
+    squares = np.floor(np.stack([lon / wide, lat / high], axis=1)[known])
+    _, cells = np.unique(squares, axis=0, return_inverse=True)
+    return CELL_AGGREGATES[aggregate](held[known], cells.ravel())
+
+
+def _as_one_cloud(longitudes: Any) -> Any:
+    """Return the longitudes of points with those on the two sides of the date line next to each other.
+
+    The page lays one grid over all the points of a contour layer. With points at 179 and at -179 it would go around the
+    world, draw false lines along the date line, and need a gigabyte for squares of a kilometre.
+
+    Args:
+        longitudes: The longitudes, in degrees.
+
+    Returns:
+        The longitudes from -180 to 180. Points that lie around the date line, within a quarter of the world, are
+        counted on past it instead, on the side where most of the cloud lies.
+
+    Examples:
+        - Points around Fiji, and points in Samoa and in Europe, which stay apart:
+            ```python
+            >>> import numpy as np
+            >>> from digitalearth.web.builders.bigdata import _as_one_cloud
+            >>> _as_one_cloud(np.array([177.0, 179.0, -179.0])).tolist()
+            [177.0, 179.0, 181.0]
+            >>> _as_one_cloud(np.array([188.0, 5.0, 10.0])).tolist()
+            [-172.0, 5.0, 10.0]
+
+            ```
+    """
+    held = longitudes - whole_turns(longitudes)
+    known = np.sort(held[np.isfinite(held)])
+    gaps = np.diff(known)
+    if not gaps.size or gaps.max() < 270:
+        return held
+    last, first = known[gaps.argmax()], known[gaps.argmax() + 1]
+    joined = held + 360 * (held <= last)
+    return joined - whole_turns((first + last + 360) / 2)
+
+
+def _refuse_too_many_squares(places: Any, cell_size: float, caller: str) -> None:
+    """Refuse squares that are too small for the area the points cover.
+
+    Args:
+        places: The points, in degrees.
+        cell_size: The side of a square, in metres.
+        caller: The builder, for the message.
+
+    Raises:
+        ValueError: when more than :data:`_MOST_SQUARES` would cover the points. The message has a size that fits.
+    """
+    corners = np.stack([_as_one_cloud(places.x.to_numpy()), places.y.to_numpy()])
+    corners = corners[:, np.isfinite(corners).all(axis=0)]
+    if not corners.size:
+        return
+    across, down = np.ptp(corners, axis=1) * _DEGREE
+    area = across * np.cos(np.radians(corners[1].mean())) * down
+    smallest = math.sqrt(area / _MOST_SQUARES)
+    if cell_size < smallest:
+        step = 10 ** (math.floor(math.log10(smallest)) - 1)
+        raise ValueError(
+            f"{caller} would lay more squares over these points than a browser can hold; pass a cell_size of "
+            f"{math.ceil(smallest / step) * step:g} metres or more, got {cell_size:g}"
+        )
+
+
+def _spread_levels(values: Any, count: int, caller: str) -> list[float]:
+    """Return levels spread evenly between the lowest and the highest of some values.
+
+    Args:
+        values: The values.
+        count: How many levels.
+        caller: The builder, for the message.
+
+    Returns:
+        The levels, from low to high. Just the value where all are the same.
+
+    Raises:
+        ValueError: when `count` is not above 0, or there are no values.
+
+    Examples:
+        - Three levels between 0 and 40:
+            ```python
+            >>> from digitalearth.web.builders.bigdata import _spread_levels
+            >>> _spread_levels([0, 7, 40], 3, "density_contours()")
+            [10.0, 20.0, 30.0]
+
+            ```
+    """
+    if count < 1:
+        raise ValueError(f"{caller} draws at least one level; got levels={count!r}")
+    if len(values) == 0:
+        raise ValueError(f"{caller} got no point with a place and a weight")
+    lowest, highest = float(min(values)), float(max(values))
+    if lowest == highest:
+        return [highest]
+    return [float(step) for step in np.linspace(lowest, highest, count + 2)[1:-1]]
 
 
 def draw_heatmap(web_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -197,7 +418,8 @@ def draw_deck_geojson(web_map: Any, data: Any, layer: LayerSpec) -> Any:
         ValueError: when the description records no ``deck`` template — the deck.gl layer dict the builder
             recorded — naming the layer, its kind and what is missing.
         TypeError: when the figure's source is not a vector layer, and OffLimbError when the warp places
-            none of its geometry and the map is `strict` — both from :func:`placed_features`.
+            none of its geometry and the map is `strict` — both from
+            :func:`~digitalearth.web.core.base.placed_features`.
     """
     from maplibre.sources import geopandas_to_geojson
 
@@ -205,8 +427,12 @@ def draw_deck_geojson(web_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     _require_layer_api()
     template = required_props(layer, "deck")["deck"]
-    placed = placed_features(web_map, data, layer)
-    return deck_drawn(layer, template, geopandas_to_geojson(placed), placed)
+    placed = placed_in_range(web_map, data, layer)
+    large = len(placed) >= columns.PACKED_FROM
+    rows = columns.packed_shapes(placed.geometry) if large else None
+    if rows is None:
+        rows = geopandas_to_geojson(placed)
+    return deck_drawn(layer, template, rows, placed)
 
 
 def draw_deck_arc(web_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -228,7 +454,7 @@ def draw_deck_arc(web_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     _require_layer_api()
     template = required_props(layer, "deck")["deck"]
-    placed = placed_features(web_map, data, layer)
+    placed = placed_in_range(web_map, data, layer)
     rows = []
     for geom in placed.geometry:
         coords = list(geom.coords)
@@ -242,7 +468,7 @@ def draw_deck_arc(web_map: Any, data: Any, layer: LayerSpec) -> Any:
 
 
 def draw_deck_aggregate(web_map: Any, data: Any, layer: LayerSpec) -> Any:
-    """Build the deck.gl layer a `hexbin` or `gridbin` layer describes.
+    """Build the deck.gl layer a `hexbin`, `gridbin` or `density_contours` layer describes.
 
     The template carries the cell's size, the aggregation and the `@@=position` (and, when a weight column was
     named, ``@@=<weight>``) accessors; this fills the ``data`` with one ``{"position": [lon, lat]}`` row per
@@ -262,11 +488,13 @@ def draw_deck_aggregate(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     props = required_props(layer, "deck", "weight")
     template = props["deck"]
     weight = props["weight"]
-    placed = placed_features(web_map, data, layer)
+    placed = placed_in_range(web_map, data, layer)
+    longitudes = placed.geometry.x.to_numpy()
+    if layer.kind == "deck_contours":
+        longitudes = _as_one_cloud(longitudes)
     rows = []
-    for _, row in placed.iterrows():
-        geom = row.geometry
-        record: dict[str, Any] = {"position": [float(geom.x), float(geom.y)]}
+    for lng, (_, row) in zip(longitudes.tolist(), placed.iterrows()):
+        record: dict[str, Any] = {"position": [lng, float(row.geometry.y)]}
         if weight is not None:
             record[weight] = float(row[weight])
         rows.append(record)
@@ -299,7 +527,7 @@ def draw_deck_trips(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     props = required_props(layer, "deck", "timestamps")
     template = props["deck"]
     ts_col = props["timestamps"]
-    placed = placed_features(web_map, data, layer)
+    placed = placed_in_range(web_map, data, layer)
     rows = []
     for _, row in placed.iterrows():
         path = [[float(coord[0]), float(coord[1])] for coord in row.geometry.coords]
@@ -329,6 +557,10 @@ class BigDataMixin(_MixinBase):
         digitalearth.web.map.WebMap: the composition that supplies the state these methods use.
         digitalearth.web.core.base.WebMapBase: the typing-only base declared above the class.
     """
+
+    if TYPE_CHECKING:  # what the sibling mixins of the composed map provide
+        _band_key: Callable[..., dict]
+        _require_column: Callable[[Any, str], Any]
 
     @staticmethod
     def _require_points(gdf: Any, method: str) -> None:
@@ -608,6 +840,9 @@ class BigDataMixin(_MixinBase):
     ) -> Self:
         """Render points as a GPU deck.gl ``GeoJsonLayer`` (recipe W3).
 
+        A large table goes to the page as numbers, with only the columns a tooltip shows; a small one as GeoJSON, with
+        all of them (see :mod:`~digitalearth.web.builders.columns`).
+
         Since #396 the layer owns a :class:`~digitalearth.base.spec.LayerSpec` and a queue slot, just as
         `point_cloud` and `gltf` do: it appears in :attr:`~digitalearth.web.core.base.WebMapBase.layer_ids`, and
         :meth:`~digitalearth.web.core.base.WebMapBase.remove_layer`,
@@ -687,6 +922,8 @@ class BigDataMixin(_MixinBase):
             DECK_TYPE_KEY: "GeoJsonLayer",
             "pointType": "circle",
             "filled": True,
+            # deck.gl's own outline is black and a metre wide, which close by covers a point of a few pixels.
+            "stroked": False,
             "getFillColor": list(fill_color),
             "getPointRadius": float(size),
             "pointRadiusUnits": "pixels",
@@ -720,6 +957,8 @@ class BigDataMixin(_MixinBase):
         _placed: Any = None,
     ) -> Self:
         """Render polygons as a GPU deck.gl ``GeoJsonLayer`` (recipe W3).
+
+        A large table goes to the page as numbers, as it does for :meth:`deck_scatter`.
 
         Since #396 the layer owns a :class:`~digitalearth.base.spec.LayerSpec` and a queue slot, so it is in
         :attr:`~digitalearth.web.core.base.WebMapBase.layer_ids` and is removable, hideable and reorderable by id
@@ -937,6 +1176,165 @@ class BigDataMixin(_MixinBase):
             name=name,
             visible=visible,
         )
+
+    def density_contours(
+        self,
+        features: Any,
+        *,
+        cell_size: float = 1000.0,
+        levels: int | Sequence[float] = 5,
+        filled: bool = False,
+        aggregate: str = "count",
+        weight: str | None = None,
+        cmap: str = "viridis",
+        width: float = 2.0,
+        opacity: float = 1.0,
+        name: str | None = None,
+        visible: bool = True,
+    ) -> Self:
+        """Draw lines around the places where points lie close together, on the GPU.
+
+        The page counts the points in squares, as :meth:`gridbin` does, and draws a line where the count passes a level,
+        or fills the bands between the levels. Each line has the colour of its level, which
+        :meth:`~digitalearth.web.legends.legend.LegendMixin.legend` explains.
+
+        Points around the date line are one cloud. A viewer who zooms in until the date line is off the screen sees it
+        on the side where most of the cloud lies, and nothing on the other.
+
+        Args:
+            features: A point `FeatureCollection` / GeoDataFrame (or a path/URL to one).
+            cell_size: The side of a square, in metres. Smaller squares follow the points more closely, and need more
+                points to give a smooth line. The page holds every square between the points, also the empty ones, so
+                points far apart need larger squares: about 6 km for points all over the world.
+            levels: The counts to draw a line at, from low to high, or how many levels to spread evenly between the
+                emptiest and the fullest square. Those of a count are whole numbers, so few points may give fewer.
+            filled: Whether to fill the bands between the levels, and above the last, instead of drawing lines.
+            aggregate: How to combine a square's weights — `"count"` / `"sum"` / `"mean"` / `"max"` / `"min"`.
+            weight: The column whose values are combined, which needs an `aggregate` other than `"count"`.
+            cmap: The matplotlib colormap the levels take their colours from.
+            width: The width of the lines, in pixels.
+            opacity: Opacity in `[0, 1]`.
+            name: The layer id; `None` numbers it `density-contours-1`, `density-contours-2`, …
+            visible: Whether the layer starts drawn.
+
+        Returns:
+            This map (chainable).
+
+        Raises:
+            ValueError: when `aggregate` is not one of the five, has no `weight` to combine, or is `"count"` while a
+                `weight` is given; when `levels` do not go up, or are fewer than one; and when `cell_size` is so small
+                that a browser cannot hold the squares.
+            KeyError: when `weight` names no column.
+
+        Examples:
+            - Two lines around the centre of a cloud of points, and their key:
+                ```python
+                >>> import geopandas as gpd
+                >>> import numpy as np
+                >>> from digitalearth.web import WebMap
+                >>> lon, lat = np.random.default_rng(0).normal([4.9, 52.37], 0.02, (500, 2)).T
+                >>> cloud = gpd.GeoDataFrame(geometry=gpd.points_from_xy(lon, lat), crs=4326)
+                >>> m = WebMap().density_contours(cloud, cell_size=500, levels=[5, 10]).legend()
+                >>> [contour["threshold"] for contour in m.layers[0]["contours"]]
+                [5.0, 10.0]
+
+                ```
+            - Bands of the people who live in squares of 2 km, instead of the number of places:
+                ```python
+                >>> import geopandas as gpd
+                >>> from digitalearth.web import WebMap
+                >>> places = gpd.GeoDataFrame(
+                ...     {"people": [900.0, 400.0, 2500.0]},
+                ...     geometry=gpd.points_from_xy([4.900, 4.901, 5.120], [52.370, 52.370, 52.090]),
+                ...     crs=4326,
+                ... )
+                >>> m = WebMap().density_contours(
+                ...     places, cell_size=2000, levels=[1000, 2000], filled=True, aggregate="sum", weight="people"
+                ... )
+                >>> m.layers[0]["contours"][0]["threshold"], m.last_legend["column"]
+                ([1000.0, 2000.0], 'sum of people')
+
+                ```
+            - A weight does not say by itself how it is combined:
+                ```python
+                >>> import geopandas as gpd
+                >>> from digitalearth.web import WebMap
+                >>> places = gpd.GeoDataFrame(
+                ...     {"people": [900.0]}, geometry=gpd.points_from_xy([4.9], [52.37]), crs=4326
+                ... )
+                >>> WebMap().density_contours(places, weight="people")  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: WebMap.density_contours() counts the points unless it is told how to combine 'people'; ...
+
+                ```
+
+        See Also:
+            digitalearth.web.builders.bigdata.BigDataMixin.gridbin: draws the squares themselves.
+            digitalearth.web.builders.bigdata.BigDataMixin.heatmap: shades the density, without levels.
+        """
+        call = "WebMap.density_contours()"
+        _require_layer_api()
+        combined = _combination(aggregate, weight, call)
+        gdf = self._display_gdf(features, method="density_contours")
+        self._require_points(gdf, "density_contours")
+        weights = None if weight is None else self._require_column(gdf, weight)
+        _refuse_too_many_squares(gdf.geometry, cell_size, call)
+        if isinstance(levels, (int, np.integer)):
+            held = _cell_values(gdf.geometry, weights, cell_size, combined)
+            steps = _spread_levels(held, int(levels), call)
+            if combined == "count":
+                steps = sorted({float(max(1, round(step))) for step in steps})
+        else:
+            steps = _asked_levels(levels, call)
+        measured = combined if weight is None else f"{combined} of {weight}"
+        colours = as_colormap(cmap)(
+            (np.array(steps) - steps[0]) / ((steps[-1] - steps[0]) or 1), bytes=True
+        ).tolist()
+        if len(steps) == 1:
+            # A ramp has two ends, and one level has no second number to put there.
+            scale = Scale.categorical(
+                steps, ["#{:02x}{:02x}{:02x}".format(*colours[0])]
+            )
+            self.last_legend = self._legend_dict(
+                LegendSpec.from_scale(scale, title=measured), measured
+            )
+        else:
+            scale = Scale.from_finite(np.array(steps))
+            self.last_legend = self._band_key(measured, scale, cmap, None)
+        self.last_breaks = list(steps)
+        # The band above the last level has no end; JSON has no word for that.
+        ends = [*steps[1:], sys.float_info.max]
+        contours = [
+            {"threshold": [low, high] if filled else low, "color": colour}
+            | ({} if filled else {"strokeWidth": float(width)})
+            for low, high, colour in zip(steps, ends, colours)
+        ]
+        template: dict[str, Any] = {
+            DECK_TYPE_KEY: "ContourLayer",
+            "getPosition": "@@=position",
+            "cellSize": float(cell_size),
+            "gpuAggregation": False,
+            "contours": contours,
+            "opacity": as_finite(opacity, "opacity", call),
+        }
+        if weight is not None:
+            template["getWeight"] = f"@@={weight}"
+        if combined != "count":
+            template["aggregation"] = combined.upper()
+        self._index_layer(
+            self._layer_id("density-contours", name),
+            name,
+            kind="deck_contours",
+            visible=visible,
+            source=features,
+            placed=gdf,
+            symbology=Symbology(
+                encodings={"color": Encoding.by_field("color", measured, scale=scale)},
+                props={"deck": template, "weight": weight, "measured": measured},
+            ),
+        )
+        return self
 
     def _binned(
         self,

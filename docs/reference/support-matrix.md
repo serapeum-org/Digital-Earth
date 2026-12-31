@@ -33,7 +33,7 @@ only what their extra adds:
 
 - **static** — `numpy`, `pandas`, `matplotlib`, `geopandas`, `cleopatra`, `xyzservices`, `pyramids-core`, `loguru`,
   `pyyaml`, `datashader`, `numba`
-- **web** — `maplibre`, `ipywidgets`, `jupyterlab_widgets`, `anywidget`
+- **web** — `maplibre`, `ipywidgets`, `jupyterlab_widgets`, `anywidget`, `pointclouds`
 - **interactive** — `geoviews`, `holoviews`, `hvplot`, `datashader`, `panel`, `cartopy`
 - **3d** — `pyvista`, `geovista`, `pointclouds`, `imageio`, `imageio-ffmpeg`
 
@@ -63,6 +63,7 @@ only what their extra adds:
 | `deck_arc` | — | ✓ | — | — |
 | `deck_cells` | — | ✓ | — | — |
 | `deck_columns` | — | ✓ | — | — |
+| `deck_contours` | — | ✓ | — | — |
 | `deck_grid` | — | ✓ | — | — |
 | `deck_hexbin` | — | ✓ | — | — |
 | `deck_polygons` | — | ✓ | — | — |
@@ -105,7 +106,7 @@ only what their extra adds:
 | `segments` | — | — | ✓ | — |
 | `slices` | — | — | — | ✓ |
 | `states` | ✓ | — | ✓ | — |
-| `streamlines` | ✓ | — | ✓ | ✓ |
+| `streamlines` | ✓ | ✓ | ✓ | ✓ |
 | `tensors` | — | — | — | ✓ |
 | `terrain` | — | ✓ | — | ✓ |
 | `text` | ✓ | ✓ | ✓ | ✓ |
@@ -242,7 +243,6 @@ omissions with no positive counterpart on any backend, so they appear only in th
   north when it is clicked
 - **`raster_renderer`** — a raster is drawn as an image and contours are their own builder, so there is no
   choice of renderer to make on top of one
-- **`streamlines`** — there is no streamline primitive to trace a field with in a browser
 - **`unstructured`** — a scattered point collection has no MapLibre layer type to triangulate into, so a
   Delaunay mesh of points goes to the static tier; a UGRID mesh's own faces are drawn through the 'mesh' kind
 - **`vectors`** — MapLibre has no arrow glyph; a u/v field is drawn on the static or interactive tier

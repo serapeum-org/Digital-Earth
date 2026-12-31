@@ -16,11 +16,12 @@ producing an empty Bokeh layer.
 
 import os
 import warnings
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any, Self
 
 from digitalearth.base.areafills import AreaFill, blended
+from digitalearth.base.arrays import component_bands
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.bigdata import refuse_complex_polygons
 from digitalearth.base.crs import reproject
@@ -1889,13 +1890,15 @@ class VectorMixin(_MixinBase):
             **opts,
         )
 
-    def _uv_arrays(self, u: Any, v: Any, *, band: int, density: float) -> tuple:
+    def _uv_arrays(
+        self, u: Any, v: Any, *, band: int | Sequence[int], density: float
+    ) -> tuple:
         """Extract subsampled ``(x, y, u, v)`` display-CRS arrays from two pyramids bands.
 
         Args:
             u: The eastward-component ``Dataset`` / ``Source`` (reprojected through pyramids).
             v: The northward-component ``Dataset`` / ``Source`` (same grid as ``u``).
-            band: 1-based band read from each.
+            band: 1-based band read from each, or the two bands when they differ.
             density: Keep-fraction in ``(0, 1]`` — the grid is strided by ``round(1/density)`` so the
                 field stays legible at web resolution (``1.0`` keeps every cell).
 
@@ -1906,8 +1909,9 @@ class VectorMixin(_MixinBase):
             ValueError: when ``density`` is not in ``(0, 1]``.
         """
         _refuse_density(density)
-        su = self._to_display_source(u, band=band)
-        sv = self._to_display_source(v, band=band)
+        u_band, v_band = component_bands(band)
+        su = self._to_display_source(u, band=u_band)
+        sv = self._to_display_source(v, band=v_band)
         step = max(1, round(1.0 / density))
         x = su.x.values[::step]
         y = su.y.values[::step]

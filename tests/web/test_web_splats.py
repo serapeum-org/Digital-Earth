@@ -38,7 +38,8 @@ def _node(script):
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    source = f"globalThis.DE = {{ calls: {{}} }};\n{htmldoc._asset('de_splats.js')}\n{script}"
+    assets = [htmldoc._asset(name) for name in ("de_columns.js", "de_splats.js")]
+    source = "\n".join(["globalThis.DE = { calls: {} };", *assets, script])
     result = subprocess.run(
         [node, "-"], input=source, capture_output=True, encoding="utf-8", check=False
     )

@@ -359,6 +359,17 @@ def test_surface_attribute_records_tolerates_a_frame_without_geometry():
     assert _surface_attribute_records(_NoGeom()) == [{}, {}]
 
 
+def test_buildings_draws_a_table_that_has_only_shapes():
+    """It is the mesh of the same table with attributes, and each surface has an empty record (#945)."""
+    walls = _semantic_city_gdf().iloc[[0, 0]]
+    bare = _layer_of(WebMap().buildings(walls[["geometry"]], color="#c8b496"))
+    named = _layer_of(WebMap().buildings(walls, color="#c8b496"))
+    assert bare.pop("_surfaceAttributes") == [{}, {}]
+    assert named.pop("_surfaceAttributes") == [{"surface_type": "WallSurface"}] * 2
+    assert bare["_vertexSurface"] == [0, 0, 0, 0, 1, 1, 1, 1]
+    assert bare == named
+
+
 def test_buildings_refuses_when_every_surface_triangulates_to_nothing(monkeypatch):
     """When no surface yields any triangle, buildings() raises its 'no surface to draw' refusal (CMF-1).
 

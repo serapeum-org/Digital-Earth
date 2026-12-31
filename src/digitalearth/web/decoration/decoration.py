@@ -215,7 +215,7 @@ def _legend_rows(kind: str, values: list, colors: list, labels: list | None) -> 
         ramp = ", ".join(_css_color(color) for color in colors)
         return (
             f'<div style="height:10px;border-radius:2px;background:linear-gradient(to right,{ramp})"></div>'
-            f'<div style="display:flex;justify-content:space-between;margin-top:2px">'
+            f'<div style="display:flex;justify-content:space-between;gap:12px;margin-top:2px">'
             f"<span>{_text(_format_number(values[0]))}</span>"
             f"<span>{_text(_format_number(values[-1]))}</span></div>"
         )

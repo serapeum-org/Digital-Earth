@@ -27,7 +27,10 @@ requires-python = ">= 3.11, <4"
 # GDAL is deliberately absent: pyramids-core vendors its own (`pyramids/_vendor/osgeo`), so anything declared
 # here would be a second copy that is never imported — see the note in `[tool.pixi.dependencies]`.
 dependencies = [
-    "numpy >=2.0.0",
+    # Below 2.6 because of numba, which datashader needs and which has no release for numpy 2.6 yet (0.68.1 asks for
+    # `numpy<2.6`). Without the limit a resolver may take numpy 2.6 and go back to a numba from 2021, which does not
+    # install on Python 3.13.
+    "numpy >=2.0.0,<2.6",
     "pandas >=2.0.0",
     # base/ imports both directly (pandas in symbology, matplotlib's colour registry in
     # categorical_colors), so they are declared rather than inherited from geopandas'/cleopatra's
@@ -157,6 +160,9 @@ web = [
     "ipywidgets >=8",
     "jupyterlab_widgets >=3",
     "anywidget >=0.9",
+    # LAS/LAZ/COPC/EPT reading for `point_cloud(<path>)`, imported lazily, as in the 3d extra. A file on a server also
+    # needs `pointclouds[cloud]`.
+    "pointclouds >=0.1.0",
 ]
 # Place geocoding for the static tier's `Map.locate(place=...)` (PAR-H1): resolve a place name to a bounding
 # box, then frame + tile it. `geopy` is a small pure-Python client to geocoding services (Nominatim/OpenStreetMap

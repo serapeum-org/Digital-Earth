@@ -479,7 +479,8 @@ class TestSetData:
         assert set(registry._OBJECTS) <= registered
 
     @pytest.mark.parametrize(
-        "build", ["heatmap", "cluster", "hexbin", "gridbin", "columns"]
+        "build",
+        ["heatmap", "cluster", "hexbin", "gridbin", "density_contours", "columns"],
     )
     def test_a_layer_of_points_refuses_other_shapes(self, points, build):
         """As its builder does: it would draw nothing, or fail on a shape without an x."""

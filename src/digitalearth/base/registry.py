@@ -1180,7 +1180,7 @@ _BUILT_IN_KINDS = (
     (
         "streamlines",
         "raster",
-        "flow lines through a u/v field — static streamplot, interactive streamlines",
+        "flow lines through a u/v field — static streamplot, interactive/web streamlines",
         "data",
     ),
     (
@@ -1553,6 +1553,12 @@ _BUILT_IN_KINDS = (
         "deck_grid",
         "points",
         "point density binned into squares on the GPU as a deck.gl GridLayer — web gridbin",
+        "data",
+    ),
+    (
+        "deck_contours",
+        "points",
+        "lines or bands of equal point density, by a deck.gl ContourLayer — web density_contours",
         "data",
     ),
     (
