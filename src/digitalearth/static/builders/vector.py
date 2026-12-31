@@ -2861,15 +2861,15 @@ class VectorMixin(_MixinBase):
             map rather than the artist (ST-20).
 
         Raises:
-            KeyError: if `column` or `size_column` names no feature attribute — the refusal names
-                `Map.points()` and lists the columns the features do have (via :func:`_require_column`).
+            KeyError: if `column`, `size_column` or the column of a `GroundRadius` names no feature attribute — the
+                refusal names `Map.points()` and lists the columns the features do have (via :func:`_require_column`).
             ValueError: if `scheme` is given with no `column` to classify — a scheme classifies a
                 column, so one with nothing to classify is refused rather than silently dropped (#331); or
                 if `color` is a `matplotlib.colors.Normalize` or cleopatra `ColorScaling` but the
                 features carry no numeric value for it to scale; a colour *scaling* needs values, so it is
                 refused rather than dropped; or if `color` is text that is no matplotlib colour, such as the name of
                 a column; or if `size` is a size on the ground and `size_column` is given as well, `features` holds
-                anything but points, or no point has a positive radius.
+                anything but points, the column of a `GroundRadius` holds text, or no point has a positive radius.
 
         Examples:
             - Draw places in one colour, whatever numbers they carry:
