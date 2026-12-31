@@ -341,3 +341,62 @@ class TestSimplifiedLinesOfSeveralParts:
         m = InteractiveMap().lines(twice, column="n", resample=True)
         (renderer,) = hv.render(m.render()).renderers
         assert set(renderer.data_source.data["n"]) == set(range(16))
+
+
+class TestAFrameSurvivesIntoTheImage:
+    """``set_bounds`` has to hold on the saved image, not only on the live map.
+
+    The frame was kept for a raster alone but dropped the moment the map gained a shapes layer or a
+    projection: it was handed to whichever backend was current when ``render`` ran rather than to
+    matplotlib, which draws the image, so the picture was cut to its layers instead of the asked-for
+    region (#942). The raster covers a ninth of the frame, so an image that keeps the frame is mostly the
+    blank page and one that drops it is mostly colour.
+    """
+
+    @pytest.fixture
+    def small(self):
+        """A small raster off in one corner of a frame nine times its width and height."""
+        values = np.linspace(-40, 40, 2500, dtype="float32").reshape(50, 50)
+        place = GeoReference(geo=(8, 0.01, 0, 50, 0, -0.01), epsg=4326)
+        return Dataset.from_array(values, geo_ref=place, no_data_value=-999)
+
+    @pytest.fixture
+    def near(self):
+        """Two points inside the raster — the shapes layer that used to crop the frame to itself."""
+        return gpd.GeoDataFrame(
+            geometry=gpd.points_from_xy([8.1, 8.4], [49.6, 49.9]), crs=4326
+        )
+
+    def test_a_raster_alone_keeps_its_frame(self, saved, small):
+        """The one case that already worked, pinned so it stays working."""
+        m = InteractiveMap(crs=4326).field(small, cmap="autumn")
+        m.set_bounds((6, 47.5, 10.5, 52))
+        assert _coloured(saved(m)) < 0.1
+
+    def test_a_shapes_layer_does_not_drop_the_frame(self, saved, small, near):
+        """A raster plus points: the image was cut to the raster before #942."""
+        m = InteractiveMap(crs=4326).field(small, cmap="autumn").points(near)
+        m.set_bounds((6, 47.5, 10.5, 52))
+        assert _coloured(saved(m)) < 0.1
+
+    def test_a_projection_does_not_drop_the_frame(self, saved, small):
+        """A projection took the same path and lost the frame the same way."""
+        m = InteractiveMap(crs=4326).field(small, cmap="autumn").projection("PlateCarree")
+        m.set_bounds((6, 47.5, 10.5, 52))
+        assert _coloured(saved(m)) < 0.1
+
+    def test_a_metre_frame_is_right_on_a_robinson_image(self, saved):
+        """DoD: a frame given in EPSG:3857 lands on an image drawn in Robinson.
+
+        The frame's corners are in the map's CRS (metres here); a projected axis is in the projection's
+        own coordinates, so they have to be turned into Robinson's before they can frame it.
+        """
+        metre = 111_319.0  # one degree east at the equator, in Web-Mercator metres
+        values = np.linspace(-40, 40, 2500, dtype="float32").reshape(50, 50)
+        place = GeoReference(
+            geo=(8 * metre, 0.01 * metre, 0, 50 * metre, 0, -0.01 * metre), epsg=3857
+        )
+        small = Dataset.from_array(values, geo_ref=place, no_data_value=-999)
+        m = InteractiveMap(crs=3857).field(small, cmap="autumn").projection("Robinson")
+        m.set_bounds((6 * metre, 47.5 * metre, 10.5 * metre, 52 * metre))
+        assert _coloured(saved(m)) < 0.1

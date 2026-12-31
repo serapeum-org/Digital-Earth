@@ -342,15 +342,38 @@ class ProjectionMixin(_MixinBase):
 
         Returns:
             `obj` carrying the projection, from the base implementation, plus the ``xlim``/``ylim`` of the
-            region :meth:`set_bounds` asked for. Unframed, it is whatever the base returned — this tier's
-            default is the view the engine autoranges to, and an unasked-for limit would take that away.
+            region :meth:`set_bounds` asked for — set on **both** backends by name, so the frame holds on
+            the live Bokeh map and on the matplotlib image a :meth:`save` writes, and under a projection the
+            frame's corners are the projection's coordinates on the matplotlib side. Unframed, it is whatever
+            the base returned — this tier's default is the view the engine autoranges to, and an unasked-for
+            limit would take that away.
         """
         projected = super()._projected(obj)
         framed = self._frame_bounds
         if framed is None:
             return projected
         xmin, xmax, ymin, ymax = framed.as_mpl()
-        return projected.opts(xlim=(xmin, xmax), ylim=(ymin, ymax))
+        gv, hv = _require_holoviz()
+        # The live map is Bokeh's and reads the frame in the map's own CRS. Named so it lands on that
+        # backend's store rather than on whichever one happens to be current when ``render`` runs.
+        hv.renderer("bokeh")
+        projected = projected.opts(
+            xlim=(xmin, xmax), ylim=(ymin, ymax), backend="bokeh"
+        )
+        if self._projection is None:
+            xlim, ylim = (xmin, xmax), (ymin, ymax)
+        else:
+            # A projected matplotlib axis is drawn in the projection's coordinates, not the map's, so the
+            # frame's corners are turned into them first (``project_extents`` returns west, south, east, north).
+            crs = gv.util.process_crs(self.crs)
+            west, south, east, north = gv.util.project_extents(
+                (xmin, ymin, xmax, ymax), crs, self._projection
+            )
+            xlim, ylim = (west, east), (south, north)
+        # A saved image is matplotlib's, so the frame has to reach that backend too; without naming it the
+        # option fell on whatever backend was current and the image was cut to its layers instead (#942).
+        hv.renderer("matplotlib")
+        return projected.opts(xlim=xlim, ylim=ylim, backend="matplotlib")
 
     def projection(self, name: Any, **opts: Any) -> Self:
         """Set the display projection, rendering through the matplotlib backend.
