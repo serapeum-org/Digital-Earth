@@ -484,11 +484,15 @@ class TestShowUsesTheChosenNotebookBackend:
             scene.show()
         assert shown == ["static"]
 
-    def test_the_environment_does_not_hold_it_back(self, shown, monkeypatch):
+    @pytest.mark.parametrize("own_switch", [True, False])
+    def test_the_environment_does_not_hold_it_back(
+        self, shown, monkeypatch, own_switch
+    ):
         """`PYVISTA_JUPYTER_BACKEND` is where a process starts, not the last word."""
         monkeypatch.setenv("PYVISTA_JUPYTER_BACKEND", "html")
         with self._scene() as scene:
-            scene.jupyter("static")
+            choose = scene.jupyter if own_switch else pv.set_jupyter_backend
+            choose("static")
             scene.show()
         assert shown == ["static"]
 

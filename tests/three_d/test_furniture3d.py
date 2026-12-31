@@ -363,6 +363,8 @@ class TestFurnitureFitsTheData:
         box = getattr(block.plotter, BOX)
         assert block.plotter.renderer.HasViewProp(box)
         assert box.prop.line_width == 9
+        # The refused one is not met again by what is drawn next.
+        assert block.floor() is block
 
     @pytest.mark.parametrize(
         "verb, asked, error",
@@ -386,6 +388,64 @@ class TestFurnitureFitsTheData:
         block.add_mesh(pv.Box((10, 20, 10, 20, 5, 7)), name="other")
         block.spread_layers(30)
         assert getattr(block.plotter, BOX).GetBounds() == (10, 20, 10, 20, 5, 37)
+
+    def test_each_part_of_the_look_of_a_floor(self, block):
+        """What is asked for is what it is drawn with."""
+        block.floor(
+            lighting=True,
+            show_edges=True,
+            edge_color="red",
+            pickable=True,
+            line_width=4,
+        )
+        floor = getattr(block.plotter, FLOOR)
+        prop = floor.prop
+        assert (prop.lighting, prop.show_edges, prop.line_width) == (True, True, 4)
+        assert (prop.edge_color.name, floor.GetPickable()) == ("red", 1)
+
+    def test_the_look_a_floor_starts_with(self, block):
+        """Flat, without edges, and a click goes through it."""
+        block.floor()
+        floor = getattr(block.plotter, FLOOR)
+        look = (floor.prop.lighting, floor.prop.show_edges, floor.GetPickable())
+        assert look == (False, False, 0)
+
+    def test_the_cells_of_a_floor(self, block):
+        """Two along x and three along y, which only the edges show."""
+        block.floor(i_resolution=2, j_resolution=3)
+        points = getattr(block.plotter, FLOOR).mapper.dataset.points
+        assert [len(np.unique(points[:, side])) for side in (0, 1)] == [3, 4]
+
+    def test_each_part_of_the_look_of_a_box(self, block):
+        """Lines like tubes, and which side of a face is left out."""
+        block.bounding_box(render_lines_as_tubes=True, culling="back", lighting=False)
+        prop = getattr(block.plotter, BOX).prop
+        look = (prop.render_lines_as_tubes, prop.culling, prop.lighting)
+        assert look == (True, "back", False)
+
+    def test_what_is_not_data(self, block):
+        """An actor that says it has no bounds, as a sky does, and one with nothing in it."""
+        far = block.plotter.add_mesh(pv.Box((900, 910, 0, 1, 0, 1)))
+        far.use_bounds = False
+        block.plotter.add_actor(pv.Actor(mapper=pv.DataSetMapper(pv.PolyData())))
+        block.bounding_box()
+        assert _drawn(block, BOX) == pytest.approx((10, 20, 10, 20, 5, 7))
+
+    def test_one_that_is_replaced_is_let_go(self, block):
+        """Neither the scene nor the renderer goes on fitting a box that is gone."""
+        for width in (1, 2, 3):
+            block.bounding_box(line_width=width)
+        assert len(block.plotter._de_fitted) == 1
+        block.bounding_box(False).screenshot()
+        assert not block.plotter.renderer.HasObserver("StartEvent")
+
+    @pytest.mark.parametrize("asked", [True, False])
+    def test_framing_the_scene_again_can_be_asked_for(self, block, asked):
+        """The camera is left where it is otherwise."""
+        block.plotter.camera.position = placed = (400.0, 450.0, 900.0)
+        block.bounding_box(reset_camera=asked)
+        moved = tuple(block.plotter.camera.position) != pytest.approx(placed)
+        assert moved is asked
 
     def test_a_box_on_a_plotter_of_its_own(self):
         """It follows what is added there directly."""

@@ -218,6 +218,48 @@ def test_the_box_button_switches_the_box_of_the_scene(live_page, drawn):
     assert tuple(camera) == pytest.approx(seen)
 
 
+def test_the_box_button_keeps_the_zoom_after_the_isometric_view(live_page):
+    """PyVista frames the scene again for the next actor after that view, unless it is told not to.
+
+    Args:
+        live_page: Builds the page without a browser.
+    """
+    scene = Scene3D(off_screen=True)
+    scene.terrain(_dem())
+    page = scene.serve(mode="server")
+    scene.plotter.view_isometric()
+    # As a viewer moves it, which is not through PyVista.
+    camera = scene.plotter.renderer.GetActiveCamera()
+    camera.SetPosition(4.0, 4.5, 10.0)
+    page.viewer.server.state[page.viewer.OUTLINE] = True
+    page.viewer.server.state.flush()
+    position = camera.GetPosition()
+    scene.close()
+    assert position == pytest.approx((4.0, 4.5, 10.0))
+
+
+def test_the_box_button_sends_the_new_picture(live_page, monkeypatch):
+    """The browser shows the old one until it is given another.
+
+    Args:
+        live_page: Builds the page without a browser.
+        monkeypatch: Replaces what sends it.
+    """
+    scene = Scene3D(off_screen=True)
+    scene.terrain(_dem())
+    page = scene.serve(mode="server")
+    sent = []
+
+    def _send(*_args, **_kwargs):
+        sent.append(scene.plotter._de_bbox_actor is not None)
+
+    monkeypatch.setattr(page.viewer, "update", _send)
+    page.viewer.server.state[page.viewer.OUTLINE] = True
+    page.viewer.server.state.flush()
+    scene.close()
+    assert sent[-1:] == [True], "nothing was sent after the box was drawn"
+
+
 @pytest.mark.parametrize("edges", [True, False])
 def test_the_edges_button_opens_showing_what_is_drawn(live_page, edges):
     """The edges button starts in step with the scene, so its first click changes the picture.

@@ -6,6 +6,8 @@ cover that each builder returns the scene, that its pass toggles on and off, and
 plotter swapped in after they were set — all headless.
 """
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -13,6 +15,7 @@ pv = pytest.importorskip("pyvista")
 
 from digitalearth.base.sources import get_source  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
+from digitalearth.three_d.decoration import decoration  # noqa: E402
 
 
 def _relief() -> object:
@@ -242,6 +245,23 @@ class TestEffectsWithTheDefaultTheme:
         )
         two_balls.stereo().hidden_line_removal()
         assert calls == [], calls
+
+    def test_the_first_frame_is_drawn_once(self, two_balls, monkeypatch):
+        """Not again on each redraw, which would double the work."""
+        drawn = []
+        monkeypatch.setattr(decoration, "_draw_a_frame_first", drawn.append)
+        two_balls.depth_of_field().stereo().stereo(False)
+        assert drawn == [two_balls.plotter], len(drawn)
+
+    @pytest.mark.parametrize("off_screen", [True, False])
+    def test_a_first_frame_does_not_open_a_window(self, off_screen):
+        """Drawing in a window that is on the screen is what opens it."""
+        frames = []
+        window = SimpleNamespace(Render=lambda: frames.append(1))
+        decoration._draw_a_frame_first(
+            SimpleNamespace(off_screen=off_screen, render_window=window)
+        )
+        assert len(frames) == off_screen
 
     def test_a_window_that_is_not_open_is_left_alone(self):
         """The effects are recorded for a stand-in plotter, which has none of them, and nothing is drawn in it."""
