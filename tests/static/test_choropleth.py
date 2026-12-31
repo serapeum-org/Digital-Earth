@@ -267,3 +267,27 @@ class TestClassifyFeatures:
         opts = {"scheme": "quantiles"}
         _classify_features(opts, None)
         assert opts["scheme"] == "quantiles"
+
+
+@pytest.mark.parametrize(
+    "draw",
+    [
+        lambda m, areas: m.choropleth(areas, column="v"),
+        lambda m, areas: m.choropleth(areas, column="v", scheme="categorical"),
+        lambda m, areas: m.cartogram(areas, scale="v", column="v"),
+        lambda m, areas: m.polygons(areas, scheme="greedy"),
+    ],
+    ids=["ramp", "categories", "cartogram", "greedy"],
+)
+def test_a_fill_the_globe_cuts_throughout_is_skipped(draw):
+    """An area over the edge is not drawn, and a layer of nothing else is a warning and no error."""
+    import geopandas as gpd
+    from pyramids.feature import FeatureCollection
+    from shapely.geometry import box
+
+    areas = FeatureCollection(
+        gpd.GeoDataFrame({"v": [1.0]}, geometry=[box(85, 0, 95, 10)], crs=4326)
+    )
+    with Map(crs="+proj=ortho +lat_0=0 +lon_0=0") as m:
+        draw(m, areas)
+        assert m.layer_ids == []

@@ -124,6 +124,21 @@ class TestPointsInOneColour:
             drawn = m.artist().get_sizes().tolist()
             assert drawn == sizes if sizes else len(set(drawn)) == 3
 
+    @pytest.mark.parametrize(
+        "asked, fill",
+        [
+            ({"color": (1, 0, 0, 0.5)}, "#ff000080"),
+            ({"color": "#ff000080"}, "#ff000080"),
+            ({"color": (1, 0, 0, 0.5), "opacity": 0.2}, "#ff000033"),
+            ({"color": "none"}, "#00000000"),
+        ],
+    )
+    def test_the_opacity_of_a_colour_is_kept(self, asked, fill):
+        """Unless `opacity=` says otherwise."""
+        with Map(crs=4326) as m:
+            m.points(_places(size=[2.0, 5.0, 8.0]), **asked)
+            assert _fills(m) == {fill}
+
     def test_a_column_wins(self):
         """As in `lines()`: the column named by the caller colours the points."""
         places = _places(size=[2.0, 5.0, 8.0])

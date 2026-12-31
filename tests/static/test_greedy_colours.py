@@ -120,3 +120,17 @@ def test_a_style_file_is_refused(grid):
         m.polygons(grid, scheme="greedy", name="cells")
         with pytest.raises(ValueError, match="'cells'.*by their neighbours"):
             m.layer_style("cells")
+
+
+def test_a_stored_figure_keeps_a_colormap_object(grid, tmp_path):
+    """matplotlib's own are written down by name."""
+    from matplotlib import colormaps
+
+    path = tmp_path / "cells.geojson"
+    grid.to_file(path)
+    with Map(crs=4326) as m, Map(crs=4326) as again:
+        m.polygons(str(path), scheme="greedy", cmap=colormaps["Set2"])
+        stored = json.loads(json.dumps(m.figure_spec.to_dict()))
+        again.draw_figure(FigureSpec.from_dict(stored))
+        assert _fills(m)[0] == colormaps["Set2"](0)
+        assert _fills(again) == _fills(m)

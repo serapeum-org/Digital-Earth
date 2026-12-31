@@ -76,6 +76,17 @@ def test_shapes_that_all_fall_over_the_edge_are_skipped():
         assert m.layer_ids == []
 
 
+def test_an_empty_point_has_no_shape():
+    """It is left out with its value, and a table of nothing else is skipped."""
+    with Map(crs=3857) as m:
+        places = _places(Point(), Point(5, 5), v=[1.0, 2.0])
+        m.points(places, size=GroundRadius(1000), column="v")
+        assert m.artist().get_array().tolist() == [2.0]
+    with Map(crs=3857) as m:
+        m.points(_places(Point()), size=GroundRadius(1000))
+        assert m.layer_ids == []
+
+
 class TestARadiusPerPlace:
     """`GroundRadius("column")` reads each radius from the table."""
 
@@ -95,6 +106,12 @@ class TestARadiusPerPlace:
         with Map(crs=3857) as m:
             with pytest.raises(ValueError, match="no point has a positive radius"):
                 m.points(_places(Point(0, 0), r=[0.0]), size=GroundRadius("r"))
+
+    def test_a_column_of_text_is_named(self):
+        """Rather than failing to turn a word into a number."""
+        with Map(crs=3857) as m:
+            with pytest.raises(ValueError, match=r"Map\.points\(\).*size='r'"):
+                m.points(_places(Point(0, 0), r=["wide"]), size=GroundRadius("r"))
 
     def test_a_missing_column_is_named(self):
         """With the columns there are."""
@@ -140,6 +157,7 @@ class TestTheirColours:
             ({}, "#1f77b480"),
             ({"color": "red"}, "#ff000080"),
             ({"color": "red", "opacity": 0.2}, "#ff000033"),
+            ({"color": (1, 0, 0, 0.2)}, "#ff000033"),
         ],
     )
     def test_one_colour_is_half_see_through(self, asked, fill):

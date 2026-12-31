@@ -918,8 +918,8 @@ def _point_colours(
         fc: The points, in the display CRS.
         src: The same points as a source, which knows the number the collection carries.
         layer: The layer's description.
-        opts: The glyph options, changed in place: one colour under `color` moves to `flat_color`, or is dropped
-            where a column colours the points.
+        opts: The glyph options, changed in place: one colour under `color` moves to `flat_color`, and its own
+            opacity to `alpha` unless the caller gave one. It is dropped where a column colours the points.
 
     Returns:
         The values and the name of the field they are of, or `None` twice where nothing varies.
@@ -947,8 +947,11 @@ def _point_colours(
         if not _is_categorical_scheme(opts.get("scheme")):
             _require_numeric_ramp(values, column, _POINTS_CALLER)
     elif constant is not None:
-        # One colour for every point (#951), so the collection's own numbers are not read.
-        values, color_field, opts["flat_color"] = None, None, constant
+        # One colour for every point (#951), so the collection's own numbers are not read. The glyph draws it with
+        # an opacity of its own, so that of a see-through colour goes there.
+        values, color_field, opts["flat_color"] = None, None, constant[:7]
+        if constant[7:] != "ff":
+            opts.setdefault("alpha", int(constant[7:], 16) / 255)
     else:
         values = src.z.values if src.z is not None else None
         color_field = source_field(src)
@@ -1046,6 +1049,8 @@ def _ground_rings(
 
     points = FeatureCollection(reproject(data, 4326))
     (there,) = np.nonzero(~points.geometry.is_empty.to_numpy())
+    if not there.size:
+        return there, []
     points = FeatureCollection(points.iloc[there])
     rows, lines = size.outlines(points)
     lons = points.geometry.x.to_numpy()[rows]
@@ -1072,16 +1077,18 @@ def draw_footprint(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     Raises:
         OffLimbError: when the display CRS places none of the points, or none of the shapes whole.
         KeyError: when the points have no column of the name given for the radius or the colour.
-        ValueError: when the collection is empty or holds anything but points, or when no point has a radius.
+        ValueError: when the collection is empty or holds anything but points, when the column of the radius holds
+            text, or when no point has a radius.
     """
-    opts = {"alpha": _FOOTPRINT_ALPHA, **drawing_style(scene, layer)}
+    opts = drawing_style(scene, layer)
     size = ground_size(layer.symbology.props)
     fc = scene._vector_input(
         data, geom_types=("Point",), name="points", geom_label="point"
     )
     if isinstance(size, GroundRadius) and isinstance(size.metres, str):
-        _require_column(fc, size.metres, "size", _POINTS_CALLER)
+        _numeric_column(fc, size.metres, "size", _POINTS_CALLER)
     values, color_field = _point_colours(fc, get_source(fc), layer, opts)
+    opts.setdefault("alpha", _FOOTPRINT_ALPHA)
     flat = opts.pop("flat_color", _PLAIN_POINT_COLOR)
     rows, rings = _ground_rings(scene, data, size)
     if not rings:
@@ -2735,7 +2742,13 @@ class VectorMixin(_MixinBase):
         Returns:
             What the render produced, as a :class:`~digitalearth.static.render.renderer.DrawnLayer` — the drawers
             that call this hand it straight back to the renderer, which is what records the layer.
+
+        Raises:
+            OffLimbError: when there are values to colour by and no polygon left to colour, such as when the edge of
+                a globe cuts every area.
         """
+        if values is not None and not len(polygons):
+            raise OffLimbError(f"{self.crs!r} shows none of the areas whole")
         # Any scheme — categorical or graduated — puts a missing value outside every class, so it is the
         # classified layers (not the continuous ramp) that need the neutral "bad" colour.
         classified = opts.get("scheme") is not None
