@@ -308,9 +308,11 @@ class InteractionMixin(_MixinBase):
         # The widget drives an actor of PyVista's own, which a model made of several parts is not. It is given a box
         # nobody sees, and the model follows it.
         put_model(actor, None)
-        box = self.plotter.add_mesh(
-            pv.Box(actor.GetBounds()), opacity=0.0, pickable=False, reset_camera=False
-        )
+        held = pv.Box(actor.GetBounds())
+        with handles_beside_data(self.plotter, meshes=True):
+            box = self.plotter.add_mesh(
+                held, opacity=0.0, pickable=False, reset_camera=False
+            )
         placed = layer.symbology.props.get("transform")
         box.user_matrix = np.eye(4) if placed is None else np.array(placed)
         put_model(actor, box.user_matrix)

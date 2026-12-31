@@ -501,6 +501,26 @@ class TestFurnitureFitsTheData:
         block.move_model("model")
         assert _drawn(block, BOX) == pytest.approx(before)
 
+    def test_a_model_that_can_be_moved_takes_the_box_along(self, block, tmp_path):
+        """What holds its arrows is a box nobody sees, which is larger than a turned model and outlives it."""
+        pv.Sphere(radius=5).save(tmp_path / "ball.stl")
+        block.remove_layer("block")
+        block.import_model(tmp_path / "ball.stl", name="ball")
+        turned = np.eye(4)
+        turned[:2, :2] = [[0.6, -0.8], [0.8, 0.6]]
+        block.place_model("ball", turned)
+        block.bounding_box()
+        before = _drawn(block, BOX)
+        block.move_model("ball")
+        assert _drawn(block, BOX) == pytest.approx(before)
+        turned[0, 3] = 500
+        block.place_model("ball", turned)
+        assert _drawn(block, BOX)[:2] == pytest.approx(
+            (before[0] + 500, before[1] + 500)
+        )
+        block.set_visible("ball", False).screenshot()
+        assert not getattr(block.plotter.renderer, BOX).GetVisibility()
+
     def test_one_that_is_replaced_is_let_go(self, block):
         """Neither the scene nor the renderer goes on fitting a box that is gone."""
         for width in (1, 2, 3):
