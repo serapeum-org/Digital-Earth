@@ -348,8 +348,9 @@ def place_lights(scene: Any, globe: bool | None = None) -> None:
     plotter = scene.plotter
     if not hasattr(plotter, "add_light"):
         return
-    for lamp in getattr(plotter, "_de_lamps", ()):
-        plotter.renderer.RemoveLight(lamp)
+    cell = cell_of(plotter)
+    for lamp in getattr(cell, "_de_lamps", ()):
+        cell.RemoveLight(lamp)
     height = _lamp_height(scene, globe)
     stretch = np.array([1.0, 1.0, height])
     lamps = []
@@ -363,9 +364,9 @@ def place_lights(scene: Any, globe: bool | None = None) -> None:
             # From 90 degrees on, VTK takes a lamp for a bare bulb rather than a spotlight.
             cone_angle=90.0 if held["cone"] is None else held["cone"],
         )
-        plotter.add_light(lamp)
+        plotter.add_light(lamp, only_active=True)
         lamps.append(lamp)
-    plotter._de_lamps, plotter._de_lamp_height = lamps, height
+    cell._de_lamps, cell._de_lamp_height = lamps, height
 
 
 def _lamp_height(scene: Any, globe: bool | None) -> float:
@@ -387,7 +388,7 @@ def settle_lights(scene: Any, globe: bool) -> None:
         scene: The scene, which may not hold that layer yet.
         globe: Whether that layer makes it a globe.
     """
-    placed = getattr(scene.plotter, "_de_lamp_height", None)
+    placed = getattr(cell_of(scene.plotter), "_de_lamp_height", None)
     if scene._decoration.get("lights") and placed not in (
         None,
         _lamp_height(scene, globe),

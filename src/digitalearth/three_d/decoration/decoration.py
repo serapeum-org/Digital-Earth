@@ -1473,7 +1473,7 @@ def _apply_sun(plotter: Any, sun: dict[str, Any]) -> None:
     distance = diagonal * 2.0
     # A controlled directional sun: drop the default lights so the azimuth/elevation is what lights the scene,
     # then place one distant light along the sun direction (positional=False makes it directional).
-    plotter.remove_all_lights()
+    plotter.remove_all_lights(only_active=True)
     light = pv.Light(
         position=(
             centre[0] + dx * distance,
@@ -1485,7 +1485,7 @@ def _apply_sun(plotter: Any, sun: dict[str, Any]) -> None:
     )
     light.positional = False
     light.intensity = float(sun.get("intensity", 1.0))
-    plotter.add_light(light)
+    plotter.add_light(light, only_active=True)
 
 
 def _toggle_pass(
@@ -1590,7 +1590,7 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
     # not stack lights). Applied after the sun above so that, with both set, the kit is what shows — there is no
     # "off" that would leave the scene unlit.
     if held.get("lightkit") and hasattr(plotter, "enable_lightkit"):
-        plotter.enable_lightkit()
+        plotter.enable_lightkit(only_active=True)
     _apply_environment(plotter, held.get("environment"))
     # Last, because the sun and the light kit each start by taking every light away.
     if held.get("lights"):

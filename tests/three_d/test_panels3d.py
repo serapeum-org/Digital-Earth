@@ -146,3 +146,27 @@ class TestEachSceneKeepsWhatIsItsOwn:
         does = [(lambda s: s.stereo()) if on else None for on in cells]
         stereo = _cells(lambda r: bool(r.GetRenderWindow().GetStereoRender()), *does)
         assert stereo == [True, True]
+
+    def test_a_sun_lights_its_own_scene(self):
+        """The last one lit them all."""
+        assert _cells(_colours, _sun("red"), _sun("blue")) == [["red"], ["blue"]]
+
+    @pytest.mark.parametrize("sun_first", [True, False])
+    def test_a_sun_leaves_the_usual_lights_of_the_other(self, sun_first):
+        """Those of a scene that asked for nothing, and those of one with a light kit."""
+        usual = _cells(lambda r: len(r.lights), None, None)[0]
+        assert usual > 1
+        for other in (None, lambda s: s.lightkit()):
+            does = [_sun("red"), other] if sun_first else [other, _sun("red")]
+            expected = [1, usual] if sun_first else [usual, 1]
+            assert _cells(lambda r: len(r.lights), *does) == expected
+
+    @pytest.mark.parametrize("cells", [(1, 1), (1, 0), (0, 1), (2, 1)])
+    def test_a_lamp_lights_its_own_scene(self, cells):
+        """It is added to the lights that are there."""
+
+        def lamps(count):
+            return lambda s: [s.light((2, 2, 4), color="lime") for _ in range(count)]
+
+        lit = _cells(lambda r: _colours(r).count("lime"), *map(lamps, cells))
+        assert lit == list(cells)
