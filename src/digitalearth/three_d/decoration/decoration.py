@@ -71,8 +71,8 @@ from digitalearth.three_d.decoration.furniture import (
 )
 from digitalearth.three_d.decoration.look import (
     cell_of,
-    keep_unlit_in_shadows,
     place_lights,
+    settle_shadows,
     show_inset,
 )
 
@@ -1548,8 +1548,9 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
         "disable_shadows",
         bool(held.get("shadows")),
     )
-    if hasattr(cell, "AddObserver"):
-        keep_unlit_in_shadows(cell, bool(held.get("shadows")))
+    watched = hasattr(cell, "AddObserver")
+    if watched:
+        settle_shadows(cell, bool(held.get("shadows")))
     _toggle_pass(
         plotter, "_de_ssao", "enable_ssao", "disable_ssao", bool(held.get("ssao"))
     )
@@ -2430,8 +2431,8 @@ class DecorationMixin(_MixinBase):
         Shadows need a light to cast them, so pair this with :meth:`sun`. Like the sun, it is drawn view state,
         re-applied on each plotter the scene is dressed with; `on=False` turns it off and keeps it off.
 
-        No shadow falls on lines, points and surfaces that are not lit, such as :meth:`extruded_polygons`. They look as
-        they do without shadows.
+        No shadow falls on lines, points, surfaces that are not lit, such as :meth:`extruded_polygons`, and anything
+        see-through. They look as they do without shadows.
 
         Args:
             on: Whether shadows are drawn.

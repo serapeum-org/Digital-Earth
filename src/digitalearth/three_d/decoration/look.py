@@ -22,8 +22,8 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
 __all__ = [
     "LookMixin",
     "cell_of",
-    "keep_unlit_in_shadows",
     "place_lights",
+    "settle_shadows",
     "show_inset",
 ]
 
@@ -306,42 +306,87 @@ def cell_of(plotter: Any) -> Any:
     return getattr(plotter, "renderer", plotter)
 
 
-def keep_unlit_in_shadows(renderer: Any, on: bool) -> None:
-    """Let what no light falls on be drawn while a renderer draws shadows, or stop seeing to it.
+def settle_shadows(renderer: Any, on: bool) -> None:
+    """Draw what is not solid, and what no light falls on, as it should be while a renderer has shadows.
 
-    VTK's shadow pass asks every shader for the place of the pixel, `vertexVC`, but VTK declares that only in the
-    shader of what is lit. That of a line, a point or an unlit surface does not compile then, and it is not drawn
-    (#963). It is seen to before each frame, so that it holds for layers that come later.
+    PyVista draws the whole scene, and then what is solid once more with shadows on it, over anything see-through, any
+    volume and any chart in front of it. Here the shadows are part of drawing what is solid, and all else comes after
+    it as usual.
 
     Args:
-        renderer: The renderer.
-        on: Whether it draws shadows.
+        renderer: The renderer, whose shadow pass was turned on or off just before.
+        on: Whether it has shadows.
 
     Examples:
         - A red ball that no light falls on, in the middle of the picture:
             ```python
             >>> import pyvista as pv
-            >>> from digitalearth.three_d.decoration.look import keep_unlit_in_shadows
+            >>> from digitalearth.three_d.decoration.look import settle_shadows
             >>> plotter = pv.Plotter(off_screen=True, window_size=(120, 90))
             >>> _ = plotter.add_mesh(pv.Sphere(), color="red", lighting=False)
             >>> plotter.enable_shadows()
-            >>> keep_unlit_in_shadows(plotter.renderer, True)
+            >>> settle_shadows(plotter.renderer, True)
             >>> plotter.screenshot()[45, 60].tolist()
             [255, 0, 0]
             >>> plotter.close()
 
             ```
     """
-    watch = getattr(renderer, "_de_unlit_watch", None)
-    if on and watch is None:
-        renderer._de_unlit_watch = renderer.AddObserver("StartEvent", _declare_place)
-    elif not on and watch is not None:
-        renderer.RemoveObserver(watch)
-        renderer._de_unlit_watch = None
+    order = getattr(renderer, "_de_shadow_order", None)
+    if on and order is None:
+        order = renderer._de_shadow_order = _shadows_in_order(renderer)
+    if order is not None:
+        steps, usual, shaded = order
+        steps.SetOpaquePass(shaded if on else usual)
+        if not on:
+            # Nothing else would, once it is not among the passes that are used.
+            shaded.ReleaseGraphicsResources(renderer.GetRenderWindow())
+    _before_each_frame(renderer, "_de_unlit_watch", _declare_place if on else None)
+
+
+def _shadows_in_order(renderer: Any) -> tuple[Any, Any, Any] | None:
+    """Take the shadow passes out of the list PyVista put them in, to be used for what is solid instead.
+
+    Args:
+        renderer: The renderer.
+
+    Returns:
+        The pass that draws a scene step by step, what it draws the solid step with, and the same with shadows. `None`
+        when the passes are not as expected, and then they are left as they are.
+    """
+    from vtkmodules.vtkRenderingOpenGL2 import vtkRenderPassCollection, vtkSequencePass
+
+    last = renderer.GetPass()
+    while last is not None and not last.IsA("vtkCameraPass"):
+        last = last.GetDelegatePass() if hasattr(last, "GetDelegatePass") else None
+    listed = getattr(
+        getattr(last, "GetDelegatePass", lambda: None)(), "GetPasses", None
+    )
+    if listed is None:
+        return None
+    passes = [listed().GetItemAsObject(i) for i in range(listed().GetNumberOfItems())]
+    steps = [each for each in passes if each.IsA("vtkRenderStepsPass")]
+    shadows = [
+        each
+        for each in passes
+        if each.IsA("vtkShadowMapBakerPass") or each.IsA("vtkShadowMapPass")
+    ]
+    if len(steps) != 1 or len(shadows) != 2:
+        return None
+    held = vtkRenderPassCollection()
+    for each in shadows:
+        listed().RemoveItem(each)
+        held.AddItem(each)
+    shaded = vtkSequencePass()
+    shaded.SetPasses(held)
+    return steps[0], steps[0].GetOpaquePass(), shaded
 
 
 def _declare_place(renderer: Any, _event: str) -> None:
     """Declare `vertexVC` in the shader of every actor that has not got it yet.
+
+    VTK's shadow pass asks every shader for it, the place of the pixel, but VTK declares it only in the shader of what
+    is lit. That of a line, a point or an unlit surface does not compile then, and it is not drawn (#963).
 
     Args:
         renderer: The renderer that is about to draw.
@@ -362,6 +407,22 @@ def _declare_place(renderer: Any, _event: str) -> None:
                 break
         else:
             shader.AddFragmentShaderReplacement(_PLACE, True, _ANY_PLACE, False)
+
+
+def _before_each_frame(renderer: Any, name: str, prepare: Any) -> None:
+    """Have something done before each frame of a renderer, once, or no longer.
+
+    Args:
+        renderer: The renderer.
+        name: What it is filed under.
+        prepare: What to do, called with the renderer and the event, or `None` to stop.
+    """
+    watch = getattr(renderer, name, None)
+    if prepare is not None and watch is None:
+        setattr(renderer, name, renderer.AddObserver("StartEvent", prepare))
+    elif prepare is None and watch is not None:
+        renderer.RemoveObserver(watch)
+        setattr(renderer, name, None)
 
 
 def place_lights(scene: Any, globe: bool | None = None) -> None:

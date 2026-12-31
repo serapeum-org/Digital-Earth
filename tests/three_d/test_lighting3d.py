@@ -9,6 +9,7 @@ swapped in, and the argument refusals — all headless.
 import geopandas as gpd
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
 from shapely.geometry import LineString, Polygon, box
 
 pv = pytest.importorskip("pyvista")
@@ -161,6 +162,39 @@ UNLIT = {
 }
 
 
+def _cube() -> np.ndarray:
+    """Return a cube of numbers with a block of ones in it."""
+    cube = np.zeros((6, 8, 8))
+    cube[2:4, 2:6, 2:6] = 1
+    return cube
+
+
+def _red_chart() -> Figure:
+    """Return a chart that is mostly red."""
+    figure = Figure(figsize=(2, 2))
+    figure.add_subplot().axhspan(0, 1, color="red")
+    return figure
+
+
+#: What is drawn after everything solid, each in front of the slab.
+DRAWN_LATER = {
+    "extruded_polygons": lambda s: s.extruded_polygons(
+        _features(box(2, 2, 9, 9), h=[3.0]), height="h", color="red", opacity=0.6
+    ),
+    "lines": lambda s: s.lines(
+        _features(LineString([(1, 1), (10, 10)])),
+        color="red",
+        line_width=9,
+        opacity=0.5,
+    ),
+    "mesh": lambda s: s.add_mesh(pv.Sphere(4, (5, 5, 3)), color="red", opacity=0.5),
+    "volume": lambda s: s.volume(
+        _cube(), cmap="autumn", show_scalar_bar=False, origin=(2, 2, 0)
+    ),
+    "chart": lambda s: s.chart(_red_chart(), size=(0.4, 0.4), loc=(0.3, 0.2)),
+}
+
+
 def _red(scene) -> int:
     """Return how many pixels of a scene are red or yellow."""
     picture = scene.screenshot().astype(int)
@@ -179,7 +213,11 @@ class TestShadowsLeaveNothingOut:
             yield built
 
     @pytest.mark.parametrize("shadows_first", [True, False])
-    @pytest.mark.parametrize("draw", UNLIT.values(), ids=UNLIT)
+    @pytest.mark.parametrize(
+        "draw",
+        [*UNLIT.values(), *DRAWN_LATER.values()],
+        ids=[*UNLIT, *(f"{name} later" for name in DRAWN_LATER)],
+    )
     def test_it_looks_as_it_does_without_them(self, ground, draw, shadows_first):
         """Whichever is asked for first, also after a picture was made."""
         if shadows_first:
@@ -204,6 +242,15 @@ class TestShadowsLeaveNothingOut:
         before = ground.screenshot()
         ground.shadows().screenshot()
         assert (ground.shadows(False).screenshot() == before).all()
+
+    def test_they_can_be_turned_on_again(self, ground):
+        """In the same window, and they fall where they fell."""
+        ground.add_mesh(pv.Cube(center=(5, 5, 3)), color="white")
+        without = ground.screenshot()
+        first = ground.shadows().screenshot()
+        assert (np.abs(first.astype(int) - without) > 20).any(axis=-1).sum() > 100
+        ground.shadows(False).screenshot()
+        assert (ground.shadows().screenshot() == first).all()
 
     def test_a_shader_is_changed_once(self, ground):
         """Changing it for each frame would build it again for each frame. One of the caller's is kept."""
