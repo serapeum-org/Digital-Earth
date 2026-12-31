@@ -112,7 +112,10 @@ def _lime_chart() -> Figure:
 
 #: How each effect is seen on the renderer that has it.
 EFFECTS = {
-    "shadows": lambda renderer: renderer.GetPass() is not None,
+    # The usual pass stays when they are turned off. Shadows add two to it.
+    "shadows": lambda renderer: (
+        renderer._render_passes._pass_collection.GetNumberOfItems() > 1
+    ),
     "ambient_occlusion": lambda renderer: renderer.GetPass() is not None,
     "depth_of_field": lambda renderer: renderer.GetPass() is not None,
     "transparency": lambda renderer: bool(renderer.GetUseDepthPeeling()),
@@ -139,6 +142,16 @@ class TestEachSceneKeepsWhatIsItsOwn:
         """It is in the cells of the scenes that have it."""
         does = [(lambda s: getattr(s, effect)()) if on else None for on in cells]
         assert _cells(seen, *does) == list(cells)
+
+    @pytest.mark.parametrize("effect, seen", EFFECTS.items(), ids=EFFECTS)
+    def test_an_effect_turned_off_in_the_last_cell(self, effect, seen):
+        """The other scene keeps it."""
+        scenes = [_block(lambda s: getattr(s, effect)()) for _ in range(2)]
+        plotter = grid(scenes, off_screen=True)
+        getattr(scenes[1], effect)(False)
+        left = [seen(renderer) for renderer in plotter.renderers]
+        plotter.close()
+        assert left == [True, False]
 
     @pytest.mark.parametrize("cells", [(True, True), (True, False), (False, True)])
     def test_stereo_is_for_the_whole_window(self, cells):
@@ -184,6 +197,18 @@ class TestEachSceneKeepsWhatIsItsOwn:
             "sky": lambda s: s.environment(lime, show=True),
         }[what]
         seen = _green(*(do if on else None for on in cells))
-        assert [count > 100 for count in seen] == list(cells), seen
-        if all(cells):
-            assert seen[0] == pytest.approx(seen[1], rel=0.05)
+        # The same as in a window of its own.
+        alone = _green(do)[0]
+        assert alone > 100
+        assert seen == pytest.approx([alone * on for on in cells], rel=0.05)
+
+    def test_an_inset_is_as_large_in_its_cell_as_in_a_window(self):
+        """Its size and the gap beside it are shares of the cell."""
+        ball = Scene3D(off_screen=True)
+        ball.add_mesh(pv.Sphere())
+        places = _cells(
+            lambda renderer: renderer._de_inset.GetViewport(),
+            *[lambda s: s.inset(ball, loc="top-right", size=0.2)] * 2,
+        )
+        assert places[0] == pytest.approx((0.39, 0.78, 0.49, 0.98))
+        assert places[1] == pytest.approx((0.89, 0.78, 0.99, 0.98))

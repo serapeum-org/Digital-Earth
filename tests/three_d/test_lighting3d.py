@@ -216,6 +216,13 @@ class TestShadowsLeaveNothingOut:
         assert held.GetNumberOfShaderReplacements() == 2
         assert held.GetMTime() == changed
 
+    def test_nothing_is_seen_to_once_they_are_off(self, ground):
+        """However often they were asked for."""
+        ground.shadows().shadows()
+        assert ground.plotter.renderer.HasObserver("StartEvent")
+        ground.shadows(False)
+        assert not ground.plotter.renderer.HasObserver("StartEvent")
+
     def test_no_shader_fails(self, ground):
         """VTK only writes that down, and goes on without the actor."""
         for draw in UNLIT.values():
