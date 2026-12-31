@@ -214,6 +214,13 @@ def _drawn(scene, attribute):
 FLOOR, BOX = "_de_floor_actor", "_de_bbox_actor"
 
 
+def _add_a_plane_and_fail(plotter):
+    """Add a tool with its handles, and stop before it is finished."""
+    with handles_beside_data(plotter):
+        plotter.add_mesh_clip_plane(pv.Box((10, 20, 10, 20, 5, 7)))
+        raise ValueError("too late")
+
+
 class TestFurnitureFitsTheData:
     """The floor and the box lie at the edge of the data, whatever is done to the scene (#903)."""
 
@@ -482,11 +489,9 @@ class TestFurnitureFitsTheData:
 
     def test_the_handles_of_a_tool_that_failed_are_not_data(self, block):
         """They are still there."""
-        cut = block.plotter.add_mesh_clip_plane
+        plotter = block.plotter
         with pytest.raises(ValueError, match="too late"):
-            with handles_beside_data(block.plotter):
-                cut(pv.Box((10, 20, 10, 20, 5, 7)))
-                raise ValueError("too late")
+            _add_a_plane_and_fail(plotter)
         block.bounding_box()
         assert _drawn(block, BOX) == pytest.approx((10, 20, 10, 20, 5, 7))
 
