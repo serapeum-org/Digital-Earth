@@ -9,9 +9,8 @@ needed here. The data CRS is declared via ``gv.util.process_crs(self.crs)``: Geo
 CRS object *internally* (the hvPlot pattern), keeping cartopy out of this package (DX.3). Reprojection to
 the display CRS happens upstream in pyramids (``FeatureCollection.to_crs``) before the element is built.
 
-**Barbs are matplotlib-only** — Bokeh has no wind-barb glyph, so ``barbs`` renders through HoloViews'
-matplotlib backend (a static PNG via ``save``); it logs that it is not interactive rather than silently
-producing an empty Bokeh layer.
+`barbs` takes its options in matplotlib's words, on the live map as in a saved image. A notebook shows a map with barbs
+in a frame of its own, because the browser needs one more script for them.
 """
 
 import os
@@ -589,6 +588,18 @@ def _refuse_density(density: float) -> None:
         raise ValueError(f"density must be in (0, 1], got {density!r}")
 
 
+#: The options of `barbs()`, which are matplotlib's, by the name the live map has for them. Of two that mean the same,
+#: the later one is taken.
+_LIVE_BARBS: Mapping[str, str] = {
+    "alpha": "line_alpha",
+    "cmap": "cmap",
+    "color": "line_color",
+    "barbcolor": "line_color",
+    "linewidth": "line_width",
+    "visible": "visible",
+}
+
+
 def draw_uv_field(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Build the arrow, barb or streamline field a described u/v layer asks for.
 
@@ -640,7 +651,10 @@ def draw_uv_field(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
             element, common=common, bokeh={"tools": ["hover"]}
         )
         return DrawnLayer(element=element, style=common)
-    element = element.opts(backend="matplotlib", **opts) if opts else element
+    if opts:
+        element = element.opts(backend="matplotlib", **opts)
+        live = {name: opts[own] for own, name in _LIVE_BARBS.items() if own in opts}
+        element = element.opts(backend="bokeh", **live) if live else element
     return DrawnLayer(element=element, style=opts)
 
 
@@ -2047,10 +2061,10 @@ class VectorMixin(_MixinBase):
         visible: bool = True,
         **opts: Any,
     ) -> Self:
-        """Add wind barbs of a u/v field — **matplotlib backend only** (parity with ``Map.barbs``).
+        """Add wind barbs of a u/v field (parity with ``Map.barbs``).
 
-        ``gv.WindBarbs`` has no Bokeh renderer, so barbs are a static matplotlib layer; this logs
-        that they are non-interactive rather than silently producing an empty Bokeh layer.
+        A notebook shows a map with barbs in a frame of its own. It pans and zooms like any other, but what a reader
+        does on it does not reach Python.
 
         Args:
             u: Eastward-component ``Dataset`` / ``Source``; reprojected through pyramids.
@@ -2064,7 +2078,8 @@ class VectorMixin(_MixinBase):
             visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
                 hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the
                 element while the figure went on calling it visible (#327).
-            **opts: Extra HoloViews style options applied to the element.
+            **opts: Extra style options in matplotlib's words. The live map follows `color`, `barbcolor`, `linewidth`,
+                `alpha`, `cmap` and `visible`; the others, such as `length`, are for a saved image.
 
         Returns:
             The same map instance, so builder calls chain.
@@ -2073,19 +2088,12 @@ class VectorMixin(_MixinBase):
             ImportError: when the installed GeoViews has no ``WindBarbs`` element.
             ValueError: when ``density`` is not in ``(0, 1]``.
         """
-        from loguru import logger
-
         gv, _ = _require_holoviz()
         # Refused here, because the message answers the builder the caller called.
         if not hasattr(gv, "WindBarbs"):
             raise ImportError(
-                "barbs need gv.WindBarbs (GeoViews ≥1.11 with the matplotlib backend); it is "
-                "absent in this GeoViews build"
+                "barbs need gv.WindBarbs (GeoViews ≥1.15); it is absent in this GeoViews build"
             )
-        logger.info(
-            "barbs render through the matplotlib backend only (Bokeh has no wind-barb glyph); "
-            "save to a .png, not interactive .html — a vector file is the static tier's (Map)"
-        )
         held: dict[str, Any] = {}
         described_opts = describe_opts(held, opts)
         return self.add_layer(

@@ -95,6 +95,16 @@ def _element_extent(element: Any) -> tuple[float, float, float, float] | None:
 #: world-fraction matches the framed span is ``log2(world / span)``.
 _WEB_MERCATOR_WORLD_M = 40_075_016.0
 
+#: The latitude where Web Mercator is truncated to a square; XYZ tiles exist only within this band. A framed
+#: extent is clamped to it before any EPSG:3857 work so a global or high-latitude map still gets a basemap over
+#: its Mercator-valid band (blank beyond it), rather than a reprojection refusal.
+_WEB_MERCATOR_MAX_LAT = 85.0511287798
+
+#: The longitude edge of the Web-Mercator world. A framed extent is clamped to it alongside the latitude band:
+#: data reaching a hair past the antimeridian (e.g. a global field whose western edge is -180.2 degrees) would
+#: otherwise wrap when round-tripped through EPSG:3857, collapsing the measured span and over-zooming the mosaic.
+_WEB_MERCATOR_MAX_LON = 180.0
+
 
 def _tile_zoom_for(span_m: float) -> int:
     """Pick the XYZ zoom level whose tile resolution matches a framed span, clamped to the usual web range.
@@ -351,6 +361,9 @@ class ProjectionMixin(_MixinBase):
                 `None` to return to the default Bokeh Web-Mercator path.
             **opts: Reserved for future projection options (currently unused).
 
+        A notebook shows the map as a picture, as large as its `width` and `height`, when the map itself is the last
+        line of a cell. What `render()` returns is drawn by whatever the session draws with, which knows no projection.
+
         A layer added before this call is drawn again where the projection puts it, so the order does not matter.
         A tile basemap composes with a projection: under a non-Mercator projection the tiles are fetched once
         as a static reprojectable `gv.RGB` (see :meth:`_static_tile_rgb`) and cartopy reprojects them with the
@@ -408,10 +421,26 @@ class ProjectionMixin(_MixinBase):
         """
         import geoviews as gv
 
-        merc = self._frame_bounds or self._fitted_box(0.0)
-        mxmin, mxmax, _mymin, _mymax = merc.as_mpl()
+        box = self._frame_bounds or self._fitted_box(0.0)
+        # Take the framed extent in lon/lat, then clamp it to the Web-Mercator world before any 3857 work. Tiles
+        # exist only within `_WEB_MERCATOR_MAX_LAT`, and an extent reaching past it — a global field, or one padded
+        # beyond the pole — cannot be reprojected through EPSG:3857 at all. Clamping draws the basemap over the
+        # Mercator-valid band (blank beyond it), the way the static tier does, rather than refusing the basemap
+        # outright (#944). Longitude is clamped to `_WEB_MERCATOR_MAX_LON` for the same reason: a western edge a
+        # hair past -180 degrees wraps when round-tripped through EPSG:3857 below, collapsing the measured span to
+        # a few hundred kilometres and over-zooming the mosaic into a multi-gigabyte fetch that cannot be warped.
+        gxmin, gxmax, gymin, gymax = box.to_crs(4326).as_mpl()
+        gymin = max(gymin, -_WEB_MERCATOR_MAX_LAT)
+        gymax = min(gymax, _WEB_MERCATOR_MAX_LAT)
+        gxmin = max(gxmin, -_WEB_MERCATOR_MAX_LON)
+        gxmax = min(gxmax, _WEB_MERCATOR_MAX_LON)
+        # The zoom comes from the Web-Mercator metre span of the clamped extent. Routing it through a 4326 box
+        # is a no-op for a 3857 map (the span round-trips to the same metres) and is what lets a non-Mercator
+        # display CRS (#944) be handed to `_tile_zoom_for` as metres rather than degrees.
+        mxmin, mxmax, _mymin, _mymax = (
+            Bounds(gxmin, gymin, gxmax, gymax, 4326).to_crs(3857).as_mpl()
+        )
         zoom = _tile_zoom_for(mxmax - mxmin)
-        gxmin, gxmax, gymin, gymax = merc.to_crs(4326).as_mpl()
         bbox = (
             gxmin,
             gymin,
@@ -425,6 +454,60 @@ class ProjectionMixin(_MixinBase):
         return gv.util.get_tile_rgb(address, bbox, zoom, bbox_crs=None).relabel(
             group=_BASEMAP_RGB_GROUP
         )
+
+    def _display_tile_rgb(self, tile_source: Any) -> Any:
+        """Fetch a basemap and warp it into a non-Mercator display CRS as a ``gv.RGB`` (#944).
+
+        Bokeh renders live WMTS tiles in EPSG:3857 only, so a map drawn in any other display CRS cannot show
+        them live. Rather than refuse, the tiles for the framed extent are fetched once as an RGB mosaic (the
+        same `geoviews.util.get_tile_rgb` fetch :meth:`_static_tile_rgb` performs, which returns the mosaic in
+        EPSG:3857) and warped into the display CRS through pyramids
+        (:func:`~digitalearth.base.crs.warp_tile_image_to_crs`) — the same answer the 3-D tier gives its draped
+        tiles (#610). The result is a *static* image: it is placed at the reprojected extent so it lands on the
+        data, but it does not re-tile as the viewer pans, exactly as the `projection()` basemap does not.
+
+        Args:
+            tile_source: The ``gv.WMTS``/``gv.Tiles`` element :meth:`_build_tiles` resolved.
+
+        Returns:
+            A ``gv.RGB`` holding the reprojected tile mosaic, tagged with the map's display CRS so GeoViews
+            draws it at the same coordinates as the data rather than reprojecting it again.
+
+        Raises:
+            ValueError: when the map has nothing to frame on (via :meth:`_fitted_box`).
+        """
+        import geoviews as gv
+        import numpy as np
+
+        from digitalearth.base.crs import warp_tile_image_to_crs
+
+        mosaic = self._static_tile_rgb(
+            tile_source
+        )  # a gv.RGB in EPSG:3857 for the framed extent
+        xs = mosaic.dimension_values(0, expanded=False)
+        ys = mosaic.dimension_values(1, expanded=False)
+        image = np.dstack(
+            [mosaic.dimension_values(d, flat=False) for d in mosaic.vdims]
+        )
+        rows, cols = image.shape[:2]
+        xmin, xmax = float(xs.min()), float(xs.max())
+        ymin, ymax = float(ys.min()), float(ys.max())
+        # `dimension_values` give cell centres; grow the extent by half a cell to its edges. HoloViews grids
+        # run south-to-north, so flip the rows to put the north edge first — the orientation the warp's
+        # negative-y geo-transform expects.
+        half_x = (xmax - xmin) / (cols - 1) / 2 if cols > 1 else 0.0
+        half_y = (ymax - ymin) / (rows - 1) / 2 if rows > 1 else 0.0
+        extent_3857 = (xmin - half_x, ymin - half_y, xmax + half_x, ymax + half_y)
+        north_up = image[::-1] if ys[0] < ys[-1] else image
+        warped, (west, south, east, north) = warp_tile_image_to_crs(
+            north_up, extent_3857, self.crs
+        )
+        return gv.RGB(
+            warped,
+            bounds=(west, south, east, north),
+            vdims=["R", "G", "B", "A"],
+            crs=gv.util.process_crs(self.crs),
+        ).relabel(group=_BASEMAP_RGB_GROUP)
 
     @staticmethod
     def _resolve_projection(name: Any) -> Any:

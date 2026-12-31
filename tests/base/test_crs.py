@@ -20,6 +20,7 @@ from digitalearth.base.crs import (
     is_geographic,
     reproject,
     source_epsg,
+    warp_tile_image_to_crs,
 )
 
 #: An orthographic projection centred on the Gulf of Guinea — everything past a quarter turn from (0, 0) is
@@ -341,3 +342,90 @@ class TestAuthorityCode:
             that genuinely has none, nor raise on input it cannot parse.
         """
         assert authority_code(crs) is None, f"{crs!r} names no authority code"
+
+
+class TestWarpTileImageToCrs:
+    """``warp_tile_image_to_crs`` reprojects a Web-Mercator tile image into a display CRS through pyramids."""
+
+    def test_rgb_image_gains_an_opaque_alpha_band(self):
+        """A 3-band RGB tile comes back 4-band RGBA with a fully opaque alpha where it was painted.
+
+        Test scenario:
+            An ``(H, W, 3)`` image has no alpha; the warp adds an opaque one before reprojecting so the
+            resampled-out corners (filled with the ``0`` no-data value) read transparent, not black.
+        """
+        image = np.full((8, 8, 3), 200, dtype="uint8")
+        warped, _ = warp_tile_image_to_crs(image, (0.0, 0.0, 1113.0, 1113.0), 4326)
+        assert warped.shape[2] == 4, (
+            f"a warped tile must be RGBA, got shape {warped.shape}"
+        )
+        assert warped.dtype == np.uint8, (
+            f"a warped tile must be uint8, got {warped.dtype}"
+        )
+        assert int(warped[..., 3].max()) == 255, (
+            f"the added alpha must be opaque where painted, got max {int(warped[..., 3].max())}"
+        )
+
+    def test_rgba_image_keeps_its_own_alpha(self):
+        """A 4-band RGBA tile is warped as-is, its alpha carried through, not overwritten with 255.
+
+        Test scenario:
+            Passing an image that already has an alpha band must skip the opaque-band step; a semi-opaque
+            alpha of 128 survives the bilinear warp in the image interior.
+        """
+        image = np.dstack(
+            [np.full((8, 8), 200, "uint8")] * 3 + [np.full((8, 8), 128, "uint8")]
+        )
+        warped, _ = warp_tile_image_to_crs(image, (0.0, 0.0, 1113.0, 1113.0), 4326)
+        assert warped.shape[2] == 4, (
+            f"a warped RGBA tile stays 4-band, got shape {warped.shape}"
+        )
+        painted = warped[..., 3][warped[..., 3] > 0]
+        assert 120 <= int(np.median(painted)) <= 136, (
+            f"the original alpha of 128 must be preserved, got median {int(np.median(painted))}"
+        )
+
+    def test_extent_comes_back_in_the_display_crs(self):
+        """The returned extent is in the target CRS units: a tiny 3857 metre box becomes ~0.01 degrees.
+
+        Test scenario:
+            A 1113 m square at the EPSG:3857 origin reprojects to about 0.01 degrees in EPSG:4326, so the
+            returned ``(west, south, east, north)`` is degree-scaled, not metre-scaled.
+        """
+        _, (west, south, east, north) = warp_tile_image_to_crs(
+            np.zeros((4, 4, 3), "uint8"), (0.0, 0.0, 1113.0, 1113.0), 4326
+        )
+        assert round(west, 3) + 0.0 == 0.0, f"west must stay at the origin, got {west}"
+        assert round(south, 3) + 0.0 == 0.0, (
+            f"south must stay at the origin, got {south}"
+        )
+        assert round(east, 3) == 0.01, (
+            f"a 1113 m box must reproject east to ~0.01 degrees, got {east}"
+        )
+        assert round(north, 3) == 0.01, (
+            f"a 1113 m box must reproject north to ~0.01 degrees, got {north}"
+        )
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            np.zeros((4, 4), "uint8"),
+            np.zeros((4, 4, 5), "uint8"),
+            np.zeros((4, 4, 1), "uint8"),
+        ],
+        ids=["2d", "5-band", "1-band"],
+    )
+    def test_a_non_rgb_image_is_refused(self, bad):
+        """An array that is not ``(H, W, 3|4)`` raises ``ValueError`` naming its shape.
+
+        Args:
+            bad: An image array of an unsupported shape.
+
+        Test scenario:
+            Only RGB/RGBA tile images can be warped; anything else must fail fast rather than mangle bands.
+        """
+        with pytest.raises(ValueError, match=r"\(H, W, 3\|4\) RGB") as exc:
+            warp_tile_image_to_crs(bad, (0.0, 0.0, 1113.0, 1113.0), 4326)
+        assert str(bad.shape) in str(exc.value), (
+            f"the error must name the offending shape {bad.shape}, got: {exc.value}"
+        )
