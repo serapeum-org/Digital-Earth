@@ -2422,8 +2422,8 @@ class DecorationMixin(_MixinBase):
         Shadows need a light to cast them, so pair this with :meth:`sun`. Like the sun, it is drawn view state,
         re-applied on each plotter the scene is dressed with; `on=False` turns it off and keeps it off.
 
-        No shadow falls on lines, points, surfaces that are not lit, such as :meth:`extruded_polygons`, and anything
-        see-through. They look as they do without shadows.
+        No shadow falls on what no light falls on, such as plain lines and points and :meth:`extruded_polygons`, or on
+        anything see-through. They look as they do without shadows.
 
         Args:
             on: Whether shadows are drawn.
