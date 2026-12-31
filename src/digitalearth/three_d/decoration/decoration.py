@@ -2590,6 +2590,29 @@ class DecorationMixin(_MixinBase):
 
         Returns:
             This scene, so decoration chains.
+
+        Examples:
+            - A dark picture behind a white ball, seen in the corner of the frame:
+                ```python
+                >>> import pathlib, tempfile
+                >>> import numpy as np
+                >>> import pyvista as pv
+                >>> from PIL import Image
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True, window_size=(120, 90))
+                >>> _ = scene.add_mesh(pv.Sphere(), color="white")
+                >>> with tempfile.TemporaryDirectory() as folder:
+                ...     sky = pathlib.Path(folder) / "sky.png"
+                ...     Image.fromarray(np.full((9, 12, 3), 40, dtype="uint8")).save(sky)
+                ...     corner = scene.backdrop(sky).screenshot()[45, 20]
+                >>> corner.tolist()
+                [40, 40, 40]
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            environment: a sky that can also be seen together with :meth:`depth_of_field`.
         """
         _leave_ssaa(self.plotter)
         self.plotter.add_background_image(image_path, **kwargs)
@@ -2855,6 +2878,8 @@ class DecorationMixin(_MixinBase):
         Depth of field blurs what is far from the camera's focal plane, drawing the eye to the focused subject —
         a cinematic cue for a hero still of a city or terrain. It is drawn view state like :meth:`shadows`,
         re-applied on each plotter; `on=False` turns it off and keeps it off.
+
+        A :meth:`backdrop` cannot be seen with it, which is logged as a warning, and :meth:`transparency` has no effect.
 
         Args:
             on: Whether depth of field is enabled.

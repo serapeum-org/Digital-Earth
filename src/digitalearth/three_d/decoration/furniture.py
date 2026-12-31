@@ -35,16 +35,59 @@ def set_beside_data(actor: Any) -> Any:
 
     Returns:
         The same actor.
+
+    Examples:
+        - A second block that does not make the box round the first any wider:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d.decoration.furniture import data_bounds, set_beside_data
+            >>> plotter = pv.Plotter(off_screen=True)
+            >>> _ = plotter.add_mesh(pv.Box((0, 4, 0, 4, 1, 3)))
+            >>> _ = set_beside_data(plotter.add_mesh(pv.Box((90, 99, 0, 4, 1, 3))))
+            >>> data_bounds(plotter.renderer).tolist()
+            [[0.0, 4.0], [0.0, 4.0], [1.0, 3.0]]
+            >>> plotter.close()
+
+            ```
     """
     actor.SetObjectName(_BESIDE)
     return actor
 
 
 def data_bounds(renderer: Any) -> np.ndarray | None:
-    """Return the box the data is in as `(3, 2)` numbers, without the exaggeration, or `None` when there is none.
+    """Return the box the data is in, without the exaggeration.
+
+    Hidden layers, labels and what :func:`set_beside_data` marked are left out.
 
     Args:
         renderer: The renderer the data is drawn in.
+
+    Returns:
+        The lower and upper end along each axis, as `(3, 2)` numbers, or `None` when there is no data.
+
+    Examples:
+        - A block drawn twice as tall as it is:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d.decoration.furniture import data_bounds
+            >>> plotter = pv.Plotter(off_screen=True)
+            >>> plotter.set_scale(zscale=2)
+            >>> _ = plotter.add_mesh(pv.Box((0, 4, 0, 4, 1, 3)))
+            >>> data_bounds(plotter.renderer).tolist()
+            [[0.0, 4.0], [0.0, 4.0], [1.0, 3.0]]
+            >>> plotter.close()
+
+            ```
+        - Nothing drawn yet:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d.decoration.furniture import data_bounds
+            >>> plotter = pv.Plotter(off_screen=True)
+            >>> print(data_bounds(plotter.renderer))
+            None
+            >>> plotter.close()
+
+            ```
     """
     boxes = []
     for actor in renderer.actors.values():
@@ -69,6 +112,9 @@ def _side(face: Any) -> str:
     Args:
         face: The side. A letter alone is the lower end, as PyVista reads it.
 
+    Returns:
+        A key of :data:`FACES`.
+
     Raises:
         ValueError: when there is no such side.
     """
@@ -84,6 +130,24 @@ def fit_furniture(scene: Any) -> None:
 
     Args:
         scene: The scene. One without a window has neither yet.
+
+    Examples:
+        - After something was added to the plotter behind the scene's back:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d import Scene3D
+            >>> from digitalearth.three_d.decoration.furniture import fit_furniture
+            >>> scene = Scene3D(off_screen=True)
+            >>> _ = scene.add_mesh(pv.Box((0, 4, 0, 4, 1, 3)))
+            >>> _ = scene.bounding_box()
+            >>> _ = scene.plotter.add_mesh(pv.Box((0, 9, 0, 4, 1, 3)), render=False)
+            >>> fit_furniture(scene)
+            >>> [box] = [one for one in scene.plotter.actors.values() if one.GetObjectName()]
+            >>> [float(end) for end in box.GetBounds()]
+            [0.0, 9.0, 0.0, 4.0, 1.0, 3.0]
+            >>> scene.close()
+
+            ```
     """
     for piece in getattr(getattr(scene, "_plotter", None), _FITTED, []):
         piece.fit()
@@ -133,6 +197,18 @@ class DataFurniture(ABC):
 
         Raises:
             TypeError: for one it does not take.
+
+        Examples:
+            - A colour spelled in another way than PyVista does:
+                ```python
+                >>> from digitalearth.three_d.decoration.furniture import DataBox
+                >>> DataBox.check({"color": "red"})
+                >>> DataBox.check({"colour": "red"})  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                TypeError: 'colour' is not a keyword of it; it takes ['color', 'corner_factor', ...]
+
+                ```
         """
         taken = {
             name
@@ -152,6 +228,9 @@ class DataFurniture(ABC):
 
         Args:
             box: The ends of the data along each axis, as `(3, 2)` numbers.
+
+        Returns:
+            The shape, in the coordinates of the data.
         """
 
     @abstractmethod
@@ -191,7 +270,11 @@ class DataFurniture(ABC):
         return self
 
     def draw(self) -> Any:
-        """Put it round the data, keep it there, and return its actor."""
+        """Put it round the data and keep it there.
+
+        Returns:
+            Its actor.
+        """
         if self._actor is None:
             self.build()
         actor = self._actor
@@ -278,6 +361,9 @@ class DataBox(DataFurniture):
 
         Args:
             box: The ends of the data along each axis.
+
+        Returns:
+            Lines, or six faces with `outline=False`.
         """
         import pyvista as pv
 
@@ -330,6 +416,18 @@ class DataFloor(DataFurniture):
             >>> plotter.close()
 
             ```
+        - A wall behind the data, half as wide again as the data is:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d.decoration.furniture import DataFloor
+            >>> plotter = pv.Plotter(off_screen=True)
+            >>> _ = plotter.add_mesh(pv.Box((0, 4, 0, 4, 1, 3)))
+            >>> wall = DataFloor(plotter, face="+x", pad=0.5).draw()
+            >>> [float(end) for end in wall.GetBounds()]
+            [4.0, 4.0, -1.0, 5.0, 0.5, 3.5]
+            >>> plotter.close()
+
+            ```
     """
 
     def __init__(
@@ -377,6 +475,9 @@ class DataFloor(DataFurniture):
 
         Args:
             box: The ends of the data along each axis.
+
+        Returns:
+            The plane, in as many cells as were asked for.
         """
         import pyvista as pv
 

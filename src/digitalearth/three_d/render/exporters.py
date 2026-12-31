@@ -205,6 +205,9 @@ class GeometryExporter(Exporter):
             layer: The layer, for a refusal.
             suffix: The file's ending, for a refusal.
 
+        Returns:
+            A mesh of triangles only, of lines only or of points only.
+
         Raises:
             ValueError: when there is nothing to write, or nothing the file can hold.
         """

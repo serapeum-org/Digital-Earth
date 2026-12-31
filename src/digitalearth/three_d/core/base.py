@@ -406,8 +406,8 @@ def house_theme() -> "pv.themes.Theme":
     """Return Digital-Earth's default PyVista theme (document-style, anti-aliased).
 
     Returns:
-        pyvista.themes.Theme: a tuned :class:`pyvista.themes.DocumentTheme` — white background, ``viridis``
-        default colormap, SSAA anti-aliasing — for clean publication-grade frames.
+        pyvista.themes.Theme: a tuned :class:`pyvista.themes.DocumentTheme` — white background, `viridis`
+        default colormap, SSAA anti-aliasing, and no notebook backend of its own — for clean publication-grade frames.
 
     Examples:
         - Read back the settings a scene renders with by default:
@@ -433,7 +433,7 @@ def house_theme() -> "pv.themes.Theme":
             ```
 
     See Also:
-        Scene3DBase: applies this theme whenever its ``theme`` argument is left as ``None``.
+        Scene3DBase: applies this theme whenever its `theme` argument is left as `None`.
     """
     import pyvista as pv
 
@@ -2898,7 +2898,7 @@ class Scene3DBase:
 
         Examples:
             - Off-screen (as in CI, or under :data:`pyvista.OFF_SCREEN`) it renders a frame and returns without
-              opening a window. What comes back is pyvista's own return value, which its ``return_cpos``
+              opening a window. What comes back is pyvista's own return value, which its `return_cpos`
               theme setting decides — do not rely on it:
                 ```python
                 >>> import pyvista as pv

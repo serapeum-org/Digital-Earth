@@ -296,6 +296,19 @@ class SectionMixin(_MixinBase):
                 >>> scene.close()
 
                 ```
+            - One sheet 1500 metres up, on a map in degrees, where a metre is a small part of a unit:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True, crs=4326)
+                >>> cube = np.random.default_rng(0).random((3, 5, 5))
+                >>> place = {"origin": (5, 50, None), "spacing": (0.1, 0.1, None), "levels": [0, 1000, 3000]}
+                >>> _ = scene.slices(cube, at=[1500], name="s", **place)
+                >>> round(float(scene.mesh_of("s").points[0, 2]) * 111320)
+                1500
+                >>> scene.close()
+
+                ```
         """
         cuts = written_cuts("slices", axis, count, at, along, along_crs)
         self._add_described_layer(
@@ -473,6 +486,9 @@ def _mesh_relief(scene: Any, mesh: Any, props: dict[str, Any]) -> Any:
         scene: The scene being drawn into.
         mesh: The mesh.
         props: The layer's properties, out of which the values are taken.
+
+    Returns:
+        The surface, with its heights in the array it is coloured by, or `None`.
 
     Raises:
         ValueError: when there is another number of values than nodes or triangles.
@@ -658,6 +674,9 @@ def cut_planes(
         scene: The scene being drawn into.
         grid: The cube.
         props: The layer's properties, out of which what :func:`written_cuts` stored is taken.
+
+    Returns:
+        One `(normal, point)` pair for each sheet, in the units the cube is drawn in.
     """
     axis, count, at = (props.pop(key) for key in ("axis", "count", "at"))
     along, along_crs = props.pop("along", None), props.pop("along_crs", None)

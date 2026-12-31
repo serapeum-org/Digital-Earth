@@ -607,12 +607,12 @@ class AnimationMixin(_MixinBase):
         plotter until something changes it back. `show(jupyter_backend=...)` chooses one for a single call.
 
         Args:
-            backend: A PyVista Jupyter backend — ``"trame"`` (default, server/remote), ``"client"`` (vtk.js),
-                ``"static"`` (screenshot), or ``"html"``.
+            backend: A PyVista Jupyter backend — `"trame"` (default, server/remote), `"client"` (vtk.js),
+                `"static"` (screenshot), or `"html"`.
 
         Examples:
             - Switch to the static (screenshot) backend and read the change back. The restore is in a
-              ``finally`` because the backend is process-wide: doctests share one interpreter, and a failure
+              `finally` because the backend is process-wide: doctests share one interpreter, and a failure
               between the switch and the restore would leave every later one on a renderer nobody chose:
                 ```python
                 >>> import pyvista as pv
