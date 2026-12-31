@@ -386,6 +386,46 @@ def _refuse_colour_norm(color: Any, caller: str, remedy: str) -> None:
         )
 
 
+def _constant_colour(color: Any, caller: str, shape: str) -> str | None:
+    """Return `color=` as one colour, or `None` when it is a scaling or was not given.
+
+    Args:
+        color: The caller's `color=` value.
+        caller: The public call, for the message.
+        shape: What the layer draws, for the message: `"line"` or `"point"`.
+
+    Returns:
+        The colour as a hex string with its opacity.
+
+    Raises:
+        ValueError: for text that is not a matplotlib colour. A column name is a plausible slip, since `color=` and
+            `column=` sit next to each other, so the refusal says how to colour by a column.
+
+    Examples:
+        - A colour in any of matplotlib's spellings, and a scaling, which is not one:
+            ```python
+            >>> from matplotlib.colors import LogNorm
+            >>> _constant_colour("red", "Map.points()", "point")
+            '#ff0000ff'
+            >>> _constant_colour((0, 0, 1, 0.5), "Map.points()", "point")
+            '#0000ff80'
+            >>> _constant_colour(LogNorm(1, 10), "Map.points()", "point") is None
+            True
+
+            ```
+    """
+    if not isinstance(color, str) and (color is None or not is_color_like(color)):
+        return None
+    try:
+        return to_hex(color, keep_alpha=True)
+    except (ValueError, TypeError):
+        raise ValueError(
+            f"{caller} needs color= as one matplotlib colour for every {shape}, and "
+            f"{color!r} is not one. To colour the {shape}s by a column's values instead, pass "
+            f"column={color!r}"
+        ) from None
+
+
 def _resolve_line_colour(color: Any, column: str | None, opts: dict) -> str | None:
     """Resolve ``lines``' ``color=`` to a constant line colour, or stash a scaling in ``opts``.
 
@@ -413,21 +453,10 @@ def _resolve_line_colour(color: Any, column: str | None, opts: dict) -> str | No
             "Pass column= to choose the values to scale, or a matplotlib colour for one "
             "constant line colour.",
         )
-    if isinstance(color, str) or (color is not None and is_color_like(color)):
-        # `color=` and `column=` sit next to each other in the signature, so a column name under `color=` is a
-        # plausible slip — and `to_hex` answered it with matplotlib's "Invalid RGBA argument", which names
-        # neither this method nor either keyword (review L4).
-        try:
-            return to_hex(color, keep_alpha=True)
-        except (ValueError, TypeError):
-            raise ValueError(
-                f"{_LINES_CALLER} needs color= as one matplotlib colour for every line, and "
-                f"{color!r} is not one. To colour the lines by a column's values instead, pass "
-                f"column={color!r}"
-            ) from None
-    if color is not None:
+    constant = _constant_colour(color, _LINES_CALLER, "line")
+    if constant is None and color is not None:
         opts["color"] = color
-    return None
+    return constant
 
 
 def _numeric_column(gdf: Any, column: str, argument: str, caller: str) -> np.ndarray:
@@ -892,6 +921,9 @@ def draw_scatter(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     # empty-guard; any geometry (centroid fallback) OK
     fc = scene._vector_input(data, name="points")
     src = get_source(fc)
+    constant = _constant_colour(opts.get("color"), _POINTS_CALLER, "point")
+    if constant is not None:
+        del opts["color"]  # the glyph reads its `color` as a scaling of the values
     column = layer.symbology.props.get("column")
     if column is not None:
         # The caller named the column to colour by, so it decides the values rather than the collection's
@@ -907,6 +939,9 @@ def draw_scatter(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
         # text column by name here rather than let it die inside cleopatra's numeric path (#332).
         if not _is_categorical_scheme(opts.get("scheme")):
             _require_numeric_ramp(values, column, _POINTS_CALLER)
+    elif constant is not None:
+        # One colour for every point (#951), so the collection's own numbers are not read.
+        values, color_field, opts["flat_color"] = None, None, constant
     else:
         values = src.z.values if src.z is not None else None
         color_field = source_field(src)
@@ -2633,7 +2668,10 @@ class VectorMixin(_MixinBase):
             visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
                 hidden, so a switcher reading the figure agrees with the axes (#327).
             **opts: Further ``ScatterGlyph`` styling kwargs (``size_limits``, ``size_scale``,
-                ``size_legend``, ``size_legend_values``, …).
+                ``size_legend``, ``size_legend_values``, …). `color` is one of two things: a matplotlib colour, such
+                as `"red"` or `(1, 0, 0)`, paints every point with it, also when the features carry a number; a
+                `matplotlib.colors.Normalize`, such as `LogNorm`, scales the values the points are coloured by. Given
+                together with `column`, a colour gives way to the column, as it does in `lines()`.
                 :func:`~digitalearth.static.render.compat._fold_marker_size` is the one place that knows
                 cleopatra's constructor calls the marker size ``point_size``.
 
@@ -2652,7 +2690,24 @@ class VectorMixin(_MixinBase):
                 column, so one with nothing to classify is refused rather than silently dropped (#331); or
                 if ``color`` is a ``matplotlib.colors.Normalize`` or cleopatra ``ColorScaling`` but the
                 features carry no numeric value for it to scale; a colour *scaling* needs values, so it is
-                refused rather than dropped.
+                refused rather than dropped; or if `color` is text that is no matplotlib colour, such as the name of
+                a column.
+
+        Examples:
+            - Draw places in one colour, whatever numbers they carry:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from matplotlib.colors import to_hex
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.static import Map
+                >>> places = FeatureCollection.read_file("tests/data/points.geojson")
+                >>> with Map(crs=places.epsg) as m:
+                ...     _ = m.points(places, color="red")
+                ...     {to_hex(each) for each in m.artist().get_facecolor()}
+                {'#ff0000'}
+
+                ```
 
         """
         if shade:
@@ -2693,6 +2748,9 @@ class VectorMixin(_MixinBase):
         if opacity is not None:
             # Named `opacity` here and `alpha` where it reaches matplotlib, as on choropleth.
             opts["alpha"] = opacity
+        constant = _constant_colour(opts.get("color"), _POINTS_CALLER, "point")
+        if constant is not None:
+            opts["color"] = constant  # as text, which a stored figure keeps
         _travel_safe_size_opts(opts)
         self._draw(
             LayerRecord(

@@ -1,5 +1,7 @@
 """Tests for T2.2 — Map point/cell methods (points/grid_points/point_cloud/grid_cells)."""
 
+import pytest
+
 from digitalearth.static import Map
 
 
@@ -75,3 +77,88 @@ def test_grid_cells_nulls_nodata_cells():
     assert int(np.isfinite(values).sum()) == 3, (
         f"exactly the nodata cell should be nulled, got {values}"
     )
+
+
+def _places(**columns):
+    """Return three places with the given columns."""
+    import geopandas as gpd
+    from pyramids.feature import FeatureCollection
+    from shapely.geometry import Point
+
+    shapes = [Point(i, 0) for i in range(3)]
+    return FeatureCollection(gpd.GeoDataFrame(columns, geometry=shapes, crs=4326))
+
+
+def _fills(m):
+    """Return the colours a drawn layer is filled with, as a set of hex strings with their opacity."""
+    from matplotlib.colors import to_hex
+
+    m.fig.canvas.draw()
+    return {to_hex(each, keep_alpha=True) for each in m.artist().get_facecolor()}
+
+
+class TestPointsInOneColour:
+    """`color=` as one colour paints every point, whatever the table holds (#951)."""
+
+    @pytest.mark.parametrize("color", ["red", (1, 0, 0), "#f00"])
+    @pytest.mark.parametrize(
+        "columns", [{"size": [2.0, 5.0, 8.0]}, {"name": ["a", "b", "c"]}]
+    )
+    def test_every_point_has_it(self, columns, color):
+        """A number column in the table is not used instead."""
+        with Map(crs=4326) as m:
+            m.points(_places(**columns), color=color)
+            assert _fills(m) == {"#ff0000ff"}
+            layer = m.get_layer(m.layer_ids[0])
+            assert layer.symbology.encoding("color") is None
+
+    @pytest.mark.parametrize(
+        "asked, sizes",
+        [({"size": 30}, [30.0]), ({"size_column": "size"}, None)],
+    )
+    def test_opacity_and_sizes_work_beside_it(self, asked, sizes):
+        """The other channels keep their own meaning."""
+        with Map(crs=4326) as m:
+            m.points(_places(size=[2.0, 5.0, 8.0]), color="red", opacity=0.5, **asked)
+            assert _fills(m) == {"#ff000080"}
+            drawn = m.artist().get_sizes().tolist()
+            assert drawn == sizes if sizes else len(set(drawn)) == 3
+
+    def test_a_column_wins(self):
+        """As in `lines()`: the column named by the caller colours the points."""
+        places = _places(size=[2.0, 5.0, 8.0])
+        with Map(crs=4326) as both, Map(crs=4326) as column:
+            both.points(places, column="size", color="red")
+            column.points(places, column="size")
+            assert _fills(both) == _fills(column)
+            assert len(_fills(both)) == 3
+
+    def test_a_scaling_still_scales(self):
+        """A `LogNorm` under `color=` is not a colour, and colours the values as before."""
+        from matplotlib.colors import LogNorm
+
+        with Map(crs=4326) as m:
+            m.points(_places(size=[2.0, 5.0, 8.0]), column="size", color=LogNorm(1, 10))
+            assert _fills(m) == {"#5875e1ff", "#9fbfffff", "#f7ad90ff"}
+
+    def test_a_column_name_is_refused_with_the_right_keyword(self):
+        """`color="size"` is a slip for `column="size"`."""
+        places = _places(size=[2.0, 5.0, 8.0])
+        with Map(crs=4326) as m:
+            with pytest.raises(ValueError, match=r"Map\.points\(\).*column='size'"):
+                m.points(places, color="size")
+
+    def test_it_survives_a_stored_figure(self, tmp_path):
+        """A colour given as numbers is written down as text and read back."""
+        import json
+
+        from digitalearth.base.spec import FigureSpec
+
+        path = tmp_path / "places.geojson"
+        _places(size=[2.0, 5.0, 8.0]).to_file(path)
+        with Map(crs=4326) as m:
+            m.points(str(path), color=(1, 0, 0))
+            stored = json.loads(json.dumps(m.figure_spec.to_dict()))
+        with Map(crs=4326) as again:
+            again.draw_figure(FigureSpec.from_dict(stored))
+            assert _fills(again) == {"#ff0000ff"}
