@@ -14,10 +14,12 @@ record, so a key moves with its layer, goes away with it, and is carried by the 
 varies with nothing — a flat fill, a basemap, a coastline — carries no colour encoding and is refused a key
 rather than given an empty one.
 
-Tile basemaps (``gv.tile_sources``) and Natural-Earth features (``gv.feature``) are Web-Mercator-only in
-Bokeh, so every decoration guards on the default ``crs=3857`` display CRS (``_require_web_mercator``) —
-on any other CRS they would silently misalign with the pre-reprojected data layers. Constructing these
-elements touches no network; tiles/coastline geometry is fetched by the renderer at display time.
+Natural-Earth features (``gv.feature``) are Web-Mercator-only in Bokeh, so ``coastlines`` / ``features``
+guard on the default ``crs=3857`` display CRS (``_require_web_mercator``) — on any other CRS they would
+silently misalign with the pre-reprojected data layers. Tile basemaps (``gv.tile_sources``) are no longer
+refused off Web Mercator: on a non-Mercator display CRS ``tiles`` / ``basemap`` fetch one static RGB mosaic
+and warp it into that CRS (#944). Constructing these elements touches no network; tiles/coastline geometry
+is fetched by the renderer at display time.
 """
 
 from collections.abc import Callable, Mapping
