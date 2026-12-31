@@ -165,8 +165,9 @@ def arrow_hook(where: str, pixels: float) -> Any:
         up = data["y1"].astype("float64") - data["y0"].astype("float64")
         given = data[_HEADING].astype("float64")
         # A stopped step has no direction of its own (`arctan2(0, 0)` would be a misleading north), so it takes
-        # the last heading its own track had — a stopped ship keeps pointing the way it last went.
-        moved = (across != 0.0) | (up != 0.0)
+        # the last heading its own track had — a stopped ship keeps pointing the way it last went. Movement is
+        # the displacement magnitude being positive (avoids a float equality test; S1244).
+        moved = np.hypot(across, up) > 0.0
         drawn = np.where(moved, np.degrees(np.arctan2(across, up)), np.nan)
         carried = pd.Series(drawn).groupby(pd.Series(data[_TRACK])).ffill().to_numpy()
         clockwise = np.where(np.isnan(given), carried, given)
