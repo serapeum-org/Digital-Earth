@@ -675,12 +675,13 @@ def _drop_chart(plotter: Any) -> None:
     """
     if plotter is None:
         return
-    chart = getattr(plotter, "_de_chart", None)
+    cell = cell_of(plotter)
+    chart = getattr(cell, "_de_chart", None)
     if chart is not None:
         # Already gone is the state we want, so a failed remove is fine.
         with suppress(Exception):
             plotter.remove_chart(chart)
-        setattr(plotter, "_de_chart", None)
+        setattr(cell, "_de_chart", None)
 
 
 def _draw_floor(plotter: Any, style: dict[str, Any]) -> None:
@@ -735,7 +736,8 @@ def _draw_chart(plotter: Any, spec: dict[str, Any]) -> None:
         spec: The ``{"figure": ..., "size": ..., "loc": ...}`` the chart call recorded — a matplotlib figure
             (built through cleopatra, the tier's plotting layer) and its placement in the window.
     """
-    if getattr(plotter, "_de_chart", None) is not None:
+    cell = cell_of(plotter)
+    if getattr(cell, "_de_chart", None) is not None:
         return
     import pyvista as pv
 
@@ -744,7 +746,7 @@ def _draw_chart(plotter: Any, spec: dict[str, Any]) -> None:
     # Nearly solid, so that it can be read over whatever is behind it.
     chart.background_color = (1.0, 1.0, 1.0, 0.85)
     plotter.add_chart(chart)
-    setattr(plotter, "_de_chart", chart)
+    setattr(cell, "_de_chart", chart)
     # A chart added to an open window waits for the next frame.
     if hasattr(plotter, "render"):
         plotter.render()
@@ -1595,7 +1597,7 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
     # Last, because the sun and the light kit each start by taking every light away.
     if held.get("lights"):
         place_lights(scene)
-    if held.get("inset") and getattr(plotter, "_de_inset", None) is None:
+    if held.get("inset") and getattr(cell, "_de_inset", None) is None:
         show_inset(scene)
 
 
@@ -1613,17 +1615,18 @@ def _apply_environment(plotter: Any, spec: dict[str, Any] | None) -> None:
     """
     if spec is None or not hasattr(plotter, "set_environment_texture"):
         return
-    if getattr(plotter, "_de_environment_spec", None) is spec:
+    cell = cell_of(plotter)
+    if getattr(cell, "_de_environment_spec", None) is spec:
         return
     from digitalearth.three_d.builders.terrain import _as_texture
 
     plotter.set_environment_texture(
         _as_texture(spec["texture"]), is_srgb=spec["is_srgb"]
     )
-    setattr(plotter, "_de_environment_spec", spec)
+    setattr(cell, "_de_environment_spec", spec)
     # A map's up is z, where an environment's is y unless it is told. This puts the middle of the image in the north.
-    plotter.renderer.SetEnvironmentUp(0.0, 0.0, 1.0)
-    plotter.renderer.SetEnvironmentRight(0.0, 1.0, 0.0)
+    cell.SetEnvironmentUp(0.0, 0.0, 1.0)
+    cell.SetEnvironmentRight(0.0, 1.0, 0.0)
     _show_sky(plotter, spec)
 
 
@@ -1634,10 +1637,11 @@ def _show_sky(plotter: Any, spec: dict[str, Any] | None) -> None:
         plotter: The plotter to draw on.
         spec: What :meth:`DecorationMixin.environment` recorded, or `None`.
     """
-    old = getattr(plotter, "_de_sky", None)
+    cell = cell_of(plotter)
+    old = getattr(cell, "_de_sky", None)
     if old is not None:
-        plotter.renderer.RemoveActor(old)
-        setattr(plotter, "_de_sky", None)
+        cell.RemoveActor(old)
+        setattr(cell, "_de_sky", None)
     if spec is None or not spec.get("show"):
         return
     from vtkmodules.vtkRenderingOpenGL2 import vtkOpenGLSkybox
@@ -1650,8 +1654,8 @@ def _show_sky(plotter: Any, spec: dict[str, Any] | None) -> None:
     sky.SetTexture(picture)
     sky.SetProjectionToSphere()
     sky.SetPickable(False)
-    plotter.renderer.AddActor(sky)
-    setattr(plotter, "_de_sky", sky)
+    cell.AddActor(sky)
+    setattr(cell, "_de_sky", sky)
 
 
 def _label_anchors(
@@ -3162,7 +3166,7 @@ class DecorationMixin(_MixinBase):
                 self._plotter, "remove_environment_texture"
             ):
                 self._plotter.remove_environment_texture()
-                setattr(self._plotter, "_de_environment_spec", None)
+                setattr(cell_of(self._plotter), "_de_environment_spec", None)
                 _show_sky(self._plotter, None)
             return self
         self._decoration["environment"] = {

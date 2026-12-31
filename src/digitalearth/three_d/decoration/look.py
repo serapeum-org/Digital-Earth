@@ -405,10 +405,11 @@ def show_inset(scene: Any) -> None:
     from vtkmodules.vtkRenderingCore import vtkRenderer
 
     plotter = scene.plotter
-    old = getattr(plotter, "_de_inset", None)
+    cell = cell_of(plotter)
+    old = getattr(cell, "_de_inset", None)
     if old is not None:
         plotter.render_window.RemoveRenderer(old)
-        plotter._de_inset = None
+        cell._de_inset = None
     held = scene._decoration.get("inset")
     if held is None or not hasattr(plotter, "render_window"):
         return
@@ -417,7 +418,15 @@ def show_inset(scene: Any) -> None:
     x = _MARGIN + left * (1 - 2 * _MARGIN - width)
     y = _MARGIN + low * (1 - 2 * _MARGIN - height)
     view = vtkRenderer()
-    view.SetViewport(x, y, x + width, y + height)
+    # Its place is a share of the cell, which is the whole window for a scene of its own.
+    west, south, east, north = cell.GetViewport()
+    across, up = east - west, north - south
+    view.SetViewport(
+        west + across * x,
+        south + up * y,
+        west + across * (x + width),
+        south + up * (y + height),
+    )
     view.SetBackground(*shown.background)
     view.SetInteractive(0)
     for part in shown.parts:
@@ -431,11 +440,9 @@ def show_inset(scene: Any) -> None:
     camera.DeepCopy(shown.camera)
     view.ResetCameraClippingRange()
     if held["follow"]:
-        view.AddObserver(
-            "StartEvent", lambda *_event: _turn_with(view, plotter.renderer)
-        )
+        view.AddObserver("StartEvent", lambda *_event: _turn_with(view, cell))
     plotter.render_window.AddRenderer(view)
-    plotter._de_inset = view
+    cell._de_inset = view
 
 
 def _frame(color: Any) -> Any:

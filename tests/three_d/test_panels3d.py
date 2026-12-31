@@ -170,3 +170,20 @@ class TestEachSceneKeepsWhatIsItsOwn:
 
         lit = _cells(lambda r: _colours(r).count("lime"), *map(lamps, cells))
         assert lit == list(cells)
+
+    @pytest.mark.parametrize("cells", [(True, True), (True, False), (False, True)])
+    @pytest.mark.parametrize("what", ["chart", "inset", "sky"])
+    def test_what_is_drawn_beside_the_data(self, what, cells, tmp_path):
+        """A chart and an inset lie in a corner of the cell, and a sky is behind it."""
+        ball = Scene3D(off_screen=True)
+        ball.add_mesh(pv.Sphere(), color="lime", lighting=False)
+        lime = np.full((32, 64, 3), (0, 255, 0), dtype="uint8")
+        do = {
+            "chart": lambda s: s.chart(_lime_chart()),
+            "inset": lambda s: s.inset(ball),
+            "sky": lambda s: s.environment(lime, show=True),
+        }[what]
+        seen = _green(*(do if on else None for on in cells))
+        assert [count > 100 for count in seen] == list(cells), seen
+        if all(cells):
+            assert seen[0] == pytest.approx(seen[1], rel=0.05)
