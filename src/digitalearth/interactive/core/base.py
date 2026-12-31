@@ -2911,26 +2911,9 @@ class InteractiveMapBase:
         _, hv = _require_holoviz()
         page = suffix == ".html"
         if page and offline:
-            title = kwargs.pop("title", None)
-            if kwargs:
-                raise ValueError(
-                    f"save(offline=True) takes title= and nothing else; got {sorted(kwargs)}"
-                )
-            Path(path).write_text(
-                self.to_html(title=title, offline=True), encoding="utf-8"
-            )
-            return Path(path)
+            return self._save_html_page(path, kwargs, offline=True)
         if page and self._projection is not None:
-            # A projected .html is the matplotlib picture, not a live Bokeh page — the same answer the cell and
-            # to_html() give. offline is irrelevant: a picture carries its own pixels, so to_html() embeds them
-            # either way. Only title reaches it; the Bokeh-specific kwargs (fmt/dpi) have nothing to act on.
-            title = kwargs.pop("title", None)
-            if kwargs:
-                raise ValueError(
-                    f"save() of a map with a projection() takes title= and nothing else; got {sorted(kwargs)}"
-                )
-            Path(path).write_text(self.to_html(title=title), encoding="utf-8")
-            return Path(path)
+            return self._save_html_page(path, kwargs, offline=False)
         if not page:
             self._refuse_bbox_tiles(f"save({Path(path).name!r})")
         obj = self.render()
@@ -2949,6 +2932,32 @@ class InteractiveMapBase:
             # page with controls, and asks for a browser to photograph it.
             obj = hv.renderer("matplotlib").get_plot(obj)
         hv.save(obj, path, backend="bokeh" if page else "matplotlib", **kwargs)
+        return Path(path)
+
+    def _save_html_page(self, path: Any, kwargs: dict, *, offline: bool) -> Path:
+        """Write an ``.html`` page that :meth:`to_html` produces, for the two cases that bypass the Bokeh save.
+
+        An ``offline`` page embeds its scripts; a projected map (``offline=False`` here, reached only when a
+        projection is set) is the matplotlib picture, the same answer the cell and :meth:`to_html` give. Both
+        take ``title=`` and nothing else — the Bokeh-specific ``fmt``/``dpi`` have nothing to act on, so a
+        leftover keyword is refused rather than ignored.
+
+        Args:
+            path: The output ``.html`` path.
+            kwargs: The forwarded keywords; only ``title`` is honoured, any other is an error.
+            offline: Embed the scripts for an offline page; ``False`` writes the projected picture page.
+
+        Returns:
+            pathlib.Path: the file written.
+
+        Raises:
+            ValueError: when a keyword other than ``title`` is given.
+        """
+        title = kwargs.pop("title", None)
+        if kwargs:
+            how = "save(offline=True)" if offline else "save() of a map with a projection()"
+            raise ValueError(f"{how} takes title= and nothing else; got {sorted(kwargs)}")
+        Path(path).write_text(self.to_html(title=title, offline=offline), encoding="utf-8")
         return Path(path)
 
     def _web_mercator_axes(self, obj: Any) -> Any:
