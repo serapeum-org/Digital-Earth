@@ -127,6 +127,116 @@ class TestTracks:
             m.tracks(alone, "ship")
 
 
+class TestMeasuredMotion:
+    """`speed_unit` measures each step's speed and heading from its positions and times."""
+
+    @pytest.fixture
+    def square(self):
+        """One ship, an hour between the four corners of a degree square."""
+        return FeatureCollection(
+            gpd.GeoDataFrame(
+                {
+                    "ship": ["A"] * 4,
+                    "seen": gpd.pd.date_range("2026-01-01", periods=4, freq="h"),
+                },
+                geometry=gpd.points_from_xy([0.0, 1.0, 1.0, 0.0], [0.0, 0.0, 1.0, 1.0]),
+                crs=4326,
+            )
+        )
+
+    def test_the_speed_and_heading_are_measured_and_shown(self, square):
+        """km/h from the square's sides, and both go in the tooltip; `color="speed"` draws."""
+        m = InteractiveMap().tracks(
+            square, "ship", time="seen", speed_unit="km/h", color="speed"
+        )
+        layer = m.layers[0]
+        assert layer.dimension_values("speed").round(1).tolist() == [
+            111.3,
+            110.6,
+            111.3,
+        ]
+        assert layer.dimension_values("heading").round(1).tolist() == [90.0, 0.0, 270.0]
+        figure = hv.render(m.render())
+        hover = next(t for t in figure.toolbar.tools if isinstance(t, HoverTool))
+        labels = [label for label, _ in hover.tooltips]
+        assert "speed" in labels and "heading" in labels
+
+    def test_the_same_square_in_knots(self, square):
+        """The nautical mile reads the same distances as knots."""
+        layer = (
+            InteractiveMap()
+            .tracks(square, "ship", time="seen", speed_unit="kn")
+            .layers[0]
+        )
+        assert layer.dimension_values("speed").round(1).tolist() == [60.1, 59.7, 60.1]
+
+    def test_without_a_time_it_is_refused(self, square):
+        """The speed needs how long each step took."""
+        with pytest.raises(ValueError, match="time"):
+            InteractiveMap().tracks(square, "ship", speed_unit="km/h")
+
+    def test_an_unknown_unit_is_refused(self, square):
+        """By name."""
+        with pytest.raises(ValueError, match="furlong"):
+            InteractiveMap().tracks(square, "ship", time="seen", speed_unit="furlong/h")
+
+    def test_its_own_speed_column_is_not_overwritten(self, ships):
+        """Measured and given values are never mixed: the fixture already has `speed`."""
+        with pytest.raises(ValueError, match="speed"):
+            InteractiveMap().tracks(ships, "ship", time="seen", speed_unit="km/h")
+
+    def test_two_positions_at_the_same_time_have_no_speed(self):
+        """`nan`, never an infinite speed; the heading is still defined."""
+        fc = FeatureCollection(
+            gpd.GeoDataFrame(
+                {"ship": ["A", "A"], "seen": gpd.pd.to_datetime(["2026-01-01"] * 2)},
+                geometry=gpd.points_from_xy([0.0, 1.0], [0.0, 0.0]),
+                crs=4326,
+            )
+        )
+        layer = (
+            InteractiveMap()
+            .tracks(fc, "ship", time="seen", speed_unit="km/h")
+            .layers[0]
+        )
+        assert np.isnan(layer.dimension_values("speed")).all()
+        assert np.isfinite(layer.dimension_values("heading")).all()
+
+    def test_a_stopped_ship_keeps_its_last_heading(self):
+        """The stop reuses the last step that moved, so its arrow points east, not north."""
+        fc = FeatureCollection(
+            gpd.GeoDataFrame(
+                {
+                    "ship": ["A"] * 3,
+                    "seen": gpd.pd.date_range("2026-01-01", periods=3, freq="h"),
+                },
+                geometry=gpd.points_from_xy([0.0, 1.0, 1.0], [0.0, 0.0, 0.0]),
+                crs=4326,
+            )
+        )
+        m = InteractiveMap().tracks(fc, "ship", time="seen")
+        steps, (heads,) = _drawn(m)
+        rows = list(heads.view.filter.indices)
+        angles = -np.degrees(steps.data_source.data["track_angle"])
+        assert [round(float(angles[r])) for r in rows] == [90]
+
+    def test_a_track_that_never_moved_has_no_arrow(self):
+        """Every step is a stop, so there is nothing to point."""
+        fc = FeatureCollection(
+            gpd.GeoDataFrame(
+                {
+                    "ship": ["A"] * 3,
+                    "seen": gpd.pd.date_range("2026-01-01", periods=3, freq="h"),
+                },
+                geometry=gpd.points_from_xy([3.0, 3.0, 3.0], [3.0, 3.0, 3.0]),
+                crs=4326,
+            )
+        )
+        m = InteractiveMap().tracks(fc, "ship", time="seen", arrows="all")
+        _, (heads,) = _drawn(m)
+        assert list(heads.view.filter.indices) == []
+
+
 class TestHatches:
     """Polygons take Bokeh's hatching."""
 
