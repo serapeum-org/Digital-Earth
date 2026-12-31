@@ -7,6 +7,7 @@ from shapely.geometry import Point
 
 from digitalearth.base.spec import FigureSpec
 from digitalearth.three_d import Scene3D
+from digitalearth.three_d.decoration.letters import solid_letters
 
 pytest.importorskip("pyvista")
 
@@ -199,6 +200,19 @@ class TestSolidText:
             scene.text(0, 0, "x", solid=True, letter_height=10, name="x", crs=None)
             assert scene.mesh_of("f").bounds[5] > scene.mesh_of("x").bounds[5] + 2
             assert scene.mesh_of("f").split_bodies().n_blocks == 2
+
+    @pytest.mark.parametrize(
+        "text, pieces",
+        [
+            (r"$\sqrt{x}$", 3),
+            (r"$\sqrt{ab}$", 4),
+            (r"$v = \sqrt{2 g h}$", 8),
+            ("o8B", 3),
+        ],
+    )
+    def test_nothing_is_missing(self, text, pieces):
+        """A root sign overlaps its bar without being a hole in it (#905)."""
+        assert solid_letters(text, 10, 1).split_bodies().n_blocks == pieces
 
     def test_on_a_globe_they_stand_outwards(self):
         """With their feet on the sphere."""

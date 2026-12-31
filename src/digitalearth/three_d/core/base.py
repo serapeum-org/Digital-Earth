@@ -57,7 +57,7 @@ from digitalearth.three_d.render.animated_page import write_animated_page
 from digitalearth.three_d.render.exporters import EXPORTERS, Exporter
 from digitalearth.three_d.render.kinds import KINDS
 from digitalearth.three_d.render.renderer import Renderer3D
-from digitalearth.three_d.view.views import named_view
+from digitalearth.three_d.view.views import keep_default_angle, named_view
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     import pyvista as pv
@@ -406,8 +406,8 @@ def house_theme() -> "pv.themes.Theme":
     """Return Digital-Earth's default PyVista theme (document-style, anti-aliased).
 
     Returns:
-        pyvista.themes.Theme: a tuned :class:`pyvista.themes.DocumentTheme` — white background, ``viridis``
-        default colormap, SSAA anti-aliasing — for clean publication-grade frames.
+        pyvista.themes.Theme: a tuned :class:`pyvista.themes.DocumentTheme` — white background, `viridis`
+        default colormap, SSAA anti-aliasing, and no notebook backend of its own — for clean publication-grade frames.
 
     Examples:
         - Read back the settings a scene renders with by default:
@@ -433,7 +433,7 @@ def house_theme() -> "pv.themes.Theme":
             ```
 
     See Also:
-        Scene3DBase: applies this theme whenever its ``theme`` argument is left as ``None``.
+        Scene3DBase: applies this theme whenever its `theme` argument is left as `None`.
     """
     import pyvista as pv
 
@@ -442,6 +442,9 @@ def house_theme() -> "pv.themes.Theme":
     theme.cmap = "viridis"
     theme.anti_aliasing = "ssaa"
     theme.font.color = "black"
+    # A theme takes this from the environment. Left there it would hide a later `pv.set_jupyter_backend()`, which has
+    # the same starting point.
+    theme.jupyter_backend = None
     return theme
 
 
@@ -856,6 +859,7 @@ class Scene3DBase:
         plotter = self._plotter
         if plotter is None:  # pragma: no cover - only called with one in hand
             return
+        keep_default_angle(plotter)
         if hasattr(plotter, "set_scale"):
             plotter.set_scale(zscale=self._vertical, render=False)
         self._apply_camera()
@@ -2883,6 +2887,9 @@ class Scene3DBase:
     def show(self, **kwargs: Any) -> Any:
         """Display the scene interactively (or render a frame off-screen).
 
+        In a notebook the scene is displayed with the backend named by `jupyter_backend=` here, else by the theme the
+        scene was given, else by :meth:`~digitalearth.three_d.Scene3D.jupyter` or `pyvista.set_jupyter_backend()`.
+
         Args:
             **kwargs: Forwarded to :meth:`pyvista.Plotter.show`.
 
@@ -2891,7 +2898,7 @@ class Scene3DBase:
 
         Examples:
             - Off-screen (as in CI, or under :data:`pyvista.OFF_SCREEN`) it renders a frame and returns without
-              opening a window. What comes back is pyvista's own return value, which its ``return_cpos``
+              opening a window. What comes back is pyvista's own return value, which its `return_cpos`
               theme setting decides — do not rely on it:
                 ```python
                 >>> import pyvista as pv
@@ -2917,7 +2924,18 @@ class Scene3DBase:
             screenshot: returns the rendered frame as an array instead of displaying it.
         """
         self._apply_camera()
-        return self.plotter.show(**kwargs)
+        plotter = self.plotter
+        # PyVista warns about a notebook backend outside a notebook.
+        if (
+            getattr(plotter, "notebook", False)
+            and kwargs.get("jupyter_backend") is None
+        ):
+            import pyvista as pv
+
+            kwargs["jupyter_backend"] = (
+                plotter.theme.jupyter_backend or pv.global_theme.jupyter_backend
+            )
+        return plotter.show(**kwargs)
 
     def close(self) -> None:
         """Close the wrapped plotter and free its render window.

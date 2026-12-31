@@ -264,7 +264,9 @@ class SectionMixin(_MixinBase):
             data: A 3-D `(level, row, column)` array, or a pyramids `DatasetCollection`.
             axis: What the sheets are stacked along: `"x"`, `"y"` or `"z"`.
             count: How many sheets, spaced evenly.
-            at: Where to cut along the axis, in world coordinates, instead of `count` even places.
+            at: Where to cut along the axis, instead of `count` even places: the coordinates of the map along `"x"`
+                and `"y"`, and heights along `"z"`. Those are in metres with `levels`, and otherwise in the units of
+                `origin` and `spacing`.
             along: A path to stand the sheets across, such as a river: `(N, 2)` coordinates or a `FeatureCollection`
                 whose first feature is the line. `axis` and `at` are not used with it.
             along_crs: What the coordinates of `along` are in, when it does not say.
@@ -291,6 +293,19 @@ class SectionMixin(_MixinBase):
                 >>> _ = scene.slices(np.random.default_rng(0).random((7, 5, 5)), count=3, name="s")
                 >>> sorted({round(float(z), 3) for z in scene.mesh_of("s").points[:, 2]})
                 [1.0, 3.0, 5.0]
+                >>> scene.close()
+
+                ```
+            - One sheet 1500 metres up, on a map in degrees, where a metre is a small part of a unit:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True, crs=4326)
+                >>> cube = np.random.default_rng(0).random((3, 5, 5))
+                >>> place = {"origin": (5, 50, None), "spacing": (0.1, 0.1, None), "levels": [0, 1000, 3000]}
+                >>> _ = scene.slices(cube, at=[1500], name="s", **place)
+                >>> round(float(scene.mesh_of("s").points[0, 2]) * 111320)
+                1500
                 >>> scene.close()
 
                 ```
@@ -472,6 +487,9 @@ def _mesh_relief(scene: Any, mesh: Any, props: dict[str, Any]) -> Any:
         mesh: The mesh.
         props: The layer's properties, out of which the values are taken.
 
+    Returns:
+        The surface, with its heights in the array it is coloured by, or `None`.
+
     Raises:
         ValueError: when there is another number of values than nodes or triangles.
     """
@@ -488,7 +506,8 @@ def _mesh_relief(scene: Any, mesh: Any, props: dict[str, Any]) -> Any:
         values = _face_values_to_nodes(mesh, values)
     surface = _mesh_surface(scene, mesh, values, values, "node", crs)
     if surface is not None:
-        surface.point_data[ELEVATION] = surface.point_data.pop(VALUE)
+        # Taking the array off and putting it back under the other name leaves PyVista reading memory that was freed.
+        surface.rename_array(VALUE, ELEVATION)
     return surface
 
 
@@ -655,6 +674,9 @@ def cut_planes(
         scene: The scene being drawn into.
         grid: The cube.
         props: The layer's properties, out of which what :func:`written_cuts` stored is taken.
+
+    Returns:
+        One `(normal, point)` pair for each sheet, in the units the cube is drawn in.
     """
     axis, count, at = (props.pop(key) for key in ("axis", "count", "at"))
     along, along_crs = props.pop("along", None), props.pop("along_crs", None)
@@ -666,7 +688,14 @@ def cut_planes(
     places = low + (np.arange(count) + 0.5) / count * (high - low)
     middle, normal = np.array(grid.center), np.eye(3)[index]
     cuts = []
-    for place in places if at is None else at:
+    if at is not None:
+        # Heights are given in metres, as the levels are, also where the map is in degrees (#904). A cube without
+        # levels is drawn in the units of its origin and spacing, and so are the places in it.
+        metres = axis == "z" and props.get("levels") is not None
+        places = np.asarray(at) * (
+            vertical_unit_scale(scene.display_crs) if metres else 1.0
+        )
+    for place in places:
         middle[index] = place
         cuts.append((normal, middle.copy()))
     return cuts

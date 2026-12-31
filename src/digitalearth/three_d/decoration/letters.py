@@ -46,11 +46,12 @@ def solid_letters(text: str, height: float, depth: float) -> "pv.PolyData":
     outline = TextPath((0, 0), text, size=100 * height / capital)
     loops = (np.asarray(loop, dtype="float64") for loop in outline.to_polygons())
     rings = [ring for ring in loops if len(ring) > 3]
-    # A ring inside an odd number of others is a hole, as in an "o"; inside an even number it is a letter again.
+    # A ring inside an odd number of others is a hole, as in an "o"; inside an even number it is a letter again. All of
+    # it has to be inside: a root sign only overlaps the bar above it (#905).
     within = np.array(
         [
             [
-                i != j and Path(outer).contains_point(ring[0])
+                i != j and bool(Path(outer).contains_points(ring).all())
                 for j, outer in enumerate(rings)
             ]
             for i, ring in enumerate(rings)

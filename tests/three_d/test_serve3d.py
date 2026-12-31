@@ -158,7 +158,7 @@ def test_the_page_shows_the_scene_as_it_was_built(live_page, opener):
     renderer = scene.plotter.renderer
 
     def _look():
-        box = renderer.bounding_box_actor.prop
+        box = scene.plotter.renderer._de_bbox_actor.prop
         titles = renderer.cube_axes_actor.GetXTitle()
         return (
             bool(scene.actor_of("relief").prop.show_edges),
@@ -177,6 +177,113 @@ def test_the_page_shows_the_scene_as_it_was_built(live_page, opener):
     assert built[0] is True
     assert opened == built
     assert clicked == built
+
+
+@pytest.mark.parametrize("drawn", [True, False])
+def test_the_box_button_switches_the_box_of_the_scene(live_page, drawn):
+    """It opens in step with the scene, and brings the box back as it was, round the stretched relief.
+
+    Args:
+        live_page: Builds the page without a browser.
+        drawn: Whether the scene has a box when the page opens.
+    """
+    scene = Scene3D(off_screen=True)
+    scene.vertical_exaggeration = 3
+    scene.terrain(_dem(), name="relief")
+    if drawn:
+        scene.bounding_box(line_width=5)
+    page = scene.serve(mode="server")
+    state, button = page.viewer.server.state, page.viewer.OUTLINE
+    opened = state[button]
+    if drawn:
+        # Changed from Python while the page is open.
+        scene.bounding_box(line_width=7)
+    seen = scene.plotter.camera.position = (4.0, 4.5, 10.0)
+
+    def _click():
+        state[button] = not state[button]
+        state.flush()
+        return scene.plotter.renderer._de_bbox_actor
+
+    boxes = [_click(), _click(), _click()]
+    shown = boxes[1] if drawn else boxes[2]
+    height = scene.actor_of("relief").GetBounds()[4:]
+    camera, own = scene.plotter.camera.position, scene.plotter.renderer
+    scene.close()
+    assert opened is drawn
+    assert [box is not None for box in boxes] == [not drawn, drawn, not drawn]
+    assert shown.GetBounds()[4:] == pytest.approx(height)
+    assert shown.prop.line_width == (7 if drawn else 1)
+    assert own.bounding_box_actor is None, "PyVista's own box is there too"
+    assert tuple(camera) == pytest.approx(seen)
+
+
+def test_the_ruler_button_leaves_the_box_and_the_floor_at_the_data(live_page):
+    """PyVista draws the ruler itself, round everything it has ever seen.
+
+    Args:
+        live_page: Builds the page without a browser.
+    """
+    scene = Scene3D(off_screen=True)
+    scene.add_mesh(pv.Box((10, 20, 10, 20, 5, 7)), name="block")
+    scene.add_mesh(pv.Box((30, 40, 10, 20, 0, 9)), name="other")
+    scene.bounding_box().floor(pad=0.1)
+    page = scene.serve(mode="server")
+    page.viewer.server.state[page.viewer.GRID] = True
+    page.viewer.server.state.flush()
+    ruler = scene.plotter.renderer.cube_axes_actor
+    scene.set_visible("other", False)
+    for _frame in range(4):
+        scene.vertical_exaggeration = 4
+        scene.screenshot()
+    drawn = scene.plotter.renderer
+    box, floor = drawn._de_bbox_actor.GetBounds(), drawn._de_floor_actor.GetBounds()
+    scene.close()
+    assert ruler is not None, "the ruler was not drawn"
+    assert box == pytest.approx((10, 20, 10, 20, 20, 28))
+    assert floor == pytest.approx((9.5, 20.5, 9.5, 20.5, 20, 20))
+
+
+def test_the_box_button_keeps_the_zoom_after_the_isometric_view(live_page):
+    """PyVista frames the scene again for the next actor after that view, unless it is told not to.
+
+    Args:
+        live_page: Builds the page without a browser.
+    """
+    scene = Scene3D(off_screen=True)
+    scene.terrain(_dem())
+    page = scene.serve(mode="server")
+    scene.plotter.view_isometric()
+    # As a viewer moves it, which is not through PyVista.
+    camera = scene.plotter.renderer.GetActiveCamera()
+    camera.SetPosition(4.0, 4.5, 10.0)
+    page.viewer.server.state[page.viewer.OUTLINE] = True
+    page.viewer.server.state.flush()
+    position = camera.GetPosition()
+    scene.close()
+    assert position == pytest.approx((4.0, 4.5, 10.0))
+
+
+def test_the_box_button_sends_the_new_picture(live_page, monkeypatch):
+    """The browser shows the old one until it is given another.
+
+    Args:
+        live_page: Builds the page without a browser.
+        monkeypatch: Replaces what sends it.
+    """
+    scene = Scene3D(off_screen=True)
+    scene.terrain(_dem())
+    page = scene.serve(mode="server")
+    sent = []
+
+    def _send(*_args, **_kwargs):
+        sent.append(scene.plotter.renderer._de_bbox_actor is not None)
+
+    monkeypatch.setattr(page.viewer, "update", _send)
+    page.viewer.server.state[page.viewer.OUTLINE] = True
+    page.viewer.server.state.flush()
+    scene.close()
+    assert sent[-1:] == [True], "nothing was sent after the box was drawn"
 
 
 @pytest.mark.parametrize("edges", [True, False])

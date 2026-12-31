@@ -205,6 +205,9 @@ class GeometryExporter(Exporter):
             layer: The layer, for a refusal.
             suffix: The file's ending, for a refusal.
 
+        Returns:
+            A mesh of triangles only, of lines only or of points only.
+
         Raises:
             ValueError: when there is nothing to write, or nothing the file can hold.
         """
@@ -213,7 +216,7 @@ class GeometryExporter(Exporter):
             surface = without_gaps(mesh).extract_surface(algorithm="dataset_surface")
         if surface is None or not surface.n_cells:
             raise ValueError(f"layer {layer!r} has no surface to write")
-        if surface.n_faces_strict:
+        if surface.n_faces:
             return surface.triangulate()
         held, others = "points", ".ply and .vtp"
         if surface.n_lines:

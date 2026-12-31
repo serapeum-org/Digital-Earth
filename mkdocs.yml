@@ -213,6 +213,11 @@ nav:
       - 'Real-world DEM (earthlens)': examples/threed/18_real_world_dem_earthlens.ipynb
       - 'Cartographic furniture & styling': examples/threed/19_cartographic_furniture.ipynb
       - 'Layers on a terrain and a globe': examples/threed/22_layers_on_terrain_and_globe.ipynb
+      - 'Under the ground — geology, wells, sections': examples/threed/23_under_the_ground.ipynb
+      - 'Wind and storms — flow, tracks, films': examples/threed/24_wind_and_storms.ipynb
+      - 'Symbols, columns & ellipsoids': examples/threed/25_symbols_columns_and_ellipsoids.ipynb
+      - 'Models and scans — glTF, lidar, splats': examples/threed/26_models_and_scans.ipynb
+      - 'Light and look': examples/threed/27_light_and_look.ipynb
       - 'Particles in a changing wind': examples/threed/28_particles_in_a_changing_wind.ipynb
       - 'Curved grids on the globe': examples/threed/29_curved_grids_on_the_globe.ipynb
       - 'City models — CityGML/CityJSON (buildings)': examples/threed/20_city_models.ipynb

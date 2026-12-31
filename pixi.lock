@@ -8969,6 +8969,7 @@ packages:
   - loguru>=0.7.3
   - pyyaml>=6.0
   - datashader>=0.19
+  - numba>=0.61
   - pyvista[jupyter]>=0.48 ; extra == '3d'
   - geovista>=0.5.3 ; extra == '3d'
   - pointclouds>=0.1.0 ; extra == '3d'

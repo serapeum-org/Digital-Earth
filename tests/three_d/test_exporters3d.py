@@ -1,6 +1,7 @@
 """Writing a scene to geometry files, checked by opening them again."""
 
 import logging
+import warnings
 
 import numpy as np
 import pytest
@@ -69,6 +70,16 @@ class TestOneLayer:
         with caplog.at_level(logging.WARNING):
             scene.save(tmp_path / "ball.stl", layer="ball")
         assert not caplog.records
+
+    @pytest.mark.parametrize("suffix", [".stl", ".ply", ".vtp"])
+    def test_nothing_deprecated_is_called(self, scene, tmp_path, suffix):
+        """A warning would be shown to whoever saves a layer, and what it is about is removed later."""
+        with warnings.catch_warnings(record=True) as said:
+            warnings.simplefilter("always")
+            scene.save(tmp_path / f"ball{suffix}", layer="ball")
+        # VTK calls something NumPy has deprecated, which is not ours to change.
+        ours = [each for each in said if "PyVista" in each.category.__name__]
+        assert [str(each.message) for each in ours] == []
 
     def test_which_layer_has_to_be_clear(self, scene, tmp_path):
         """With several to choose from it is asked for, and with one it is not."""

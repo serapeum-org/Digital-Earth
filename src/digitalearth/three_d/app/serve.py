@@ -64,7 +64,7 @@ _DASHBOARD_CONTROLS: tuple[str, ...] = (
 _DASHBOARD_MODES: tuple[str, ...] = ("trame", "client", "server")
 
 
-def _settle(viewer: Any) -> None:
+def _settle(viewer: Any, scene: Any) -> None:
     """Stop PyVista's menu buttons from acting on their opening values.
 
     Each button's opening value counts as a change, which a running server holds back until the state next
@@ -75,8 +75,10 @@ def _settle(viewer: Any) -> None:
 
     Args:
         viewer: PyVista's viewer for the page.
+        scene: The scene on the page.
     """
     state = viewer.server.state
+    _switch_own_box(viewer, scene)
     # PyVista opens these two as "off" whatever the scene uses, so a first click would change nothing.
     state[viewer.PARALLEL] = bool(viewer.plotter.camera.parallel_projection)
     state[viewer.EDGES] = any(actor.prop.show_edges for actor in viewer.actors.values())
@@ -88,6 +90,32 @@ def _settle(viewer: Any) -> None:
         viewer.PARALLEL,
         viewer.SERVER_RENDERING,
     )
+
+
+def _switch_own_box(viewer: Any, scene: Any) -> None:
+    """Let the menu's box button switch the box of the scene, not the one PyVista draws.
+
+    PyVista's does not fit data whose heights are exaggerated, and has none of the look the scene's was given (#903).
+
+    Args:
+        viewer: PyVista's viewer for the page.
+        scene: The scene on the page.
+    """
+    state, name = viewer.server.state, viewer.OUTLINE
+    # Without this a first box would frame the whole scene again, and move the viewer.
+    look: dict[str, Any] = {"reset_camera": False}
+    state[name] = "bounding_box" in scene._decoration
+
+    def _switch(**values: Any) -> None:
+        for renderer in viewer.plotter.renderers:
+            renderer.remove_bounding_box(render=False)
+        # As it is now, since it can be changed from Python while the page is open.
+        look.update(scene._decoration.get("bounding_box", {}))
+        scene.bounding_box(bool(values[name]), **look)
+        viewer.update()
+
+    # PyVista listens too, and was here first, so its box is there to be taken away.
+    state.change(name)(_switch)
 
 
 class ServeMixin(_MixinBase):
@@ -157,7 +185,7 @@ class ServeMixin(_MixinBase):
         # A frozen `mode="html"` page has no viewer, because nothing on it reports back.
         viewer = getattr(view, "viewer", None)
         if viewer is not None:
-            _settle(viewer)
+            _settle(viewer, self)
         return view
 
     def dashboard(

@@ -155,6 +155,15 @@ class TestVectorSlices:
         scene.vector_slices(_eastward(), axis="x", at=[2], density=4, name="a")
         assert scene.mesh_of("a").bounds[0] == pytest.approx(2)
 
+    def test_a_height_is_in_metres_on_a_map_in_degrees(self):
+        """As the levels are (#904)."""
+        with Scene3D(off_screen=True, crs=4326) as built:
+            built.vector_slices(
+                _eastward(), at=[1500], levels=[0, 1000, 2000], density=4, name="a"
+            )
+            low, high = built.mesh_of("a").bounds[4:]
+            assert (low + high) / 2 * 111_320 == pytest.approx(1500, rel=1e-3)
+
     def test_the_longest_arrow_reaches_the_next(self, scene):
         """Unless a factor is given."""
         scene.vector_slices(_eastward((2, 11, 11)), density=5, name="a")

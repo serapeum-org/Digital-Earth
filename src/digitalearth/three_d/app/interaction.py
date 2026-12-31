@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
+from digitalearth.three_d.decoration.furniture import handles_beside_data
+
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
@@ -107,9 +109,9 @@ class InteractionMixin(_MixinBase):
             The clipped-mesh actor PyVista produced.
         """
         self._unlit_if_volume(layer_id, kwargs)
-        actor = self.plotter.add_mesh_clip_plane(
-            self._widget_mesh(layer_id), normal=normal, **kwargs
-        )
+        mesh = self._widget_mesh(layer_id)
+        with handles_beside_data(self.plotter):
+            actor = self.plotter.add_mesh_clip_plane(mesh, normal=normal, **kwargs)
         return self.renderer.follow(
             layer_id, None, actor, self.renderer.lift_of(layer_id)
         )
@@ -129,9 +131,9 @@ class InteractionMixin(_MixinBase):
             The slice actor PyVista produced.
         """
         self._unlit_if_volume(layer_id, kwargs)
-        actor = self.plotter.add_mesh_slice(
-            self._widget_mesh(layer_id), normal=normal, **kwargs
-        )
+        mesh = self._widget_mesh(layer_id)
+        with handles_beside_data(self.plotter):
+            actor = self.plotter.add_mesh_slice(mesh, normal=normal, **kwargs)
         return self.renderer.follow(
             layer_id, None, actor, self.renderer.lift_of(layer_id)
         )
@@ -150,7 +152,9 @@ class InteractionMixin(_MixinBase):
             The clipped-mesh actor PyVista produced.
         """
         self._unlit_if_volume(layer_id, kwargs)
-        actor = self.plotter.add_mesh_clip_box(self._widget_mesh(layer_id), **kwargs)
+        mesh = self._widget_mesh(layer_id)
+        with handles_beside_data(self.plotter):
+            actor = self.plotter.add_mesh_clip_box(mesh, **kwargs)
         return self.renderer.follow(
             layer_id, None, actor, self.renderer.lift_of(layer_id)
         )
@@ -292,6 +296,28 @@ class InteractionMixin(_MixinBase):
             KeyError: when no layer has that id.
             ValueError: when the layer is not an imported model.
 
+        Examples:
+            - A shed with arrows to drag it by, which code can still move, here 10 to the east:
+                ```python
+                >>> import pathlib, tempfile
+                >>> import numpy as np
+                >>> import pyvista as pv
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> with tempfile.TemporaryDirectory() as folder:
+                ...     file = pathlib.Path(folder) / "shed.stl"
+                ...     pv.Box((0, 4, 0, 6, 0, 3)).triangulate().save(file)
+                ...     _ = scene.import_model(file, name="shed")
+                >>> _ = scene.move_model("shed")
+                >>> place = np.eye(4)
+                >>> place[0, 3] = 10
+                >>> _ = scene.place_model("shed", place)
+                >>> scene.actor_of("shed").GetBounds()[:2]
+                (10.0, 14.0)
+                >>> scene.close()
+
+                ```
+
         See Also:
             digitalearth.three_d.builders.mesh.MeshMixin.place_model: Put it somewhere from code.
         """
@@ -304,9 +330,11 @@ class InteractionMixin(_MixinBase):
         # The widget drives an actor of PyVista's own, which a model made of several parts is not. It is given a box
         # nobody sees, and the model follows it.
         put_model(actor, None)
-        box = self.plotter.add_mesh(
-            pv.Box(actor.GetBounds()), opacity=0.0, pickable=False, reset_camera=False
-        )
+        held = pv.Box(actor.GetBounds())
+        with handles_beside_data(self.plotter, meshes=True):
+            box = self.plotter.add_mesh(
+                held, opacity=0.0, pickable=False, reset_camera=False
+            )
         placed = layer.symbology.props.get("transform")
         box.user_matrix = np.eye(4) if placed is None else np.array(placed)
         put_model(actor, box.user_matrix)
@@ -321,12 +349,13 @@ class InteractionMixin(_MixinBase):
         old = self._model_widgets.pop(layer_id, None)
         if old is not None:
             old.remove()
-        self._model_widgets[layer_id] = self.plotter.add_affine_transform_widget(
-            box,
-            interact_callback=lambda matrix: put_model(actor, matrix),
-            release_callback=_let_go,
-            **kwargs,
-        )
+        with handles_beside_data(self.plotter, meshes=True):
+            self._model_widgets[layer_id] = self.plotter.add_affine_transform_widget(
+                box,
+                interact_callback=lambda matrix: put_model(actor, matrix),
+                release_callback=_let_go,
+                **kwargs,
+            )
         return self
 
     def enable_picking(
