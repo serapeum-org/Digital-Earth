@@ -1254,6 +1254,19 @@ class TestGreatCircle:
         assert max(lon for lon, _ in geom.geoms[0].coords) > 179.0
         assert min(lon for lon, _ in geom.geoms[1].coords) < -178.0
 
+    def test_a_short_line_across_the_meridian_splits_without_crashing(self):
+        """A crossing on the first segment must not build single-point parts (shapely refuses those)."""
+        from digitalearth.interactive.builders.vector import _along_great_circle
+
+        dense = _along_great_circle(_route((179.5, 10.0), (-179.9, 10.2)))
+        geom = dense.geometry.iloc[0]
+        assert geom.geom_type == "MultiLineString"
+        assert len(geom.geoms) == 2, "the crossing splits the short line in two"
+        for part in geom.geoms:
+            assert len(part.coords) >= 2, "each part is a drawable line, not a lone point"
+        assert round(max(lon for lon, _ in geom.geoms[0].coords), 1) == 180.0
+        assert round(min(lon for lon, _ in geom.geoms[1].coords), 1) == -180.0
+
     def test_a_row_without_a_geometry_is_skipped_and_the_rest_drawn(self):
         """``geodesic_segmentize`` refuses a null geometry, so the empty row is dropped and the rest densified."""
         import geopandas as gpd

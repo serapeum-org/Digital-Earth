@@ -318,7 +318,8 @@ def _split_at_antimeridian(geom: Any, crs: Any, fc_type: type) -> Any:
     parts: list[list[Any]] = []
     for line in _line_coordinates(geom):
         parts.extend(_cut_longitude_jumps(line))
-    if len(parts) == 1:
+    parts = [run for run in parts if len(run) >= 2]
+    if len(parts) <= 1:
         return geom
     feature = {
         "type": "Feature",
@@ -344,16 +345,40 @@ def _cut_longitude_jumps(coordinates: list[Any]) -> list[list[Any]]:
     Args:
         coordinates: The ``(lon, lat)`` vertices of one densified line, in degrees.
 
+    Each break carries the meridian point (``+-180`` at the latitude the segment crosses it) into both runs,
+    so the two parts meet at the meridian and neither is left a lone, undrawable vertex -- the case when the
+    crossing falls on the first or last segment (``shapely`` refuses a one-point line).
+
     Returns:
         One or more coordinate runs; a single run when the line never crosses the meridian.
     """
     runs = [[coordinates[0]]]
     for previous, current in zip(coordinates, coordinates[1:]):
         if abs(current[0] - previous[0]) > _ANTIMERIDIAN_JUMP_DEG:
-            runs.append([current])
+            exit_lon = 180.0 if previous[0] > current[0] else -180.0
+            latitude = _meridian_latitude(previous, current, exit_lon)
+            runs[-1].append((exit_lon, latitude))
+            runs.append([(-exit_lon, latitude), current])
         else:
             runs[-1].append(current)
     return runs
+
+
+def _meridian_latitude(previous: Any, current: Any, exit_lon: float) -> float:
+    """Return the latitude at which the segment ``previous`` -> ``current`` crosses ``exit_lon`` (``+-180``).
+
+    Args:
+        previous: The ``(lon, lat)`` vertex before the meridian jump.
+        current: The ``(lon, lat)`` vertex after it, on the far side of ``+-180``.
+        exit_lon: The meridian the segment leaves through, ``180.0`` eastbound or ``-180.0`` westbound.
+
+    Returns:
+        The crossing latitude, linearly interpolated along the segment after unwrapping ``current`` so the
+        two longitudes are continuous across the meridian.
+    """
+    unwrapped = current[0] + 360.0 if previous[0] > current[0] else current[0] - 360.0
+    fraction = (exit_lon - previous[0]) / (unwrapped - previous[0])
+    return previous[1] + fraction * (current[1] - previous[1])
 
 
 def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
