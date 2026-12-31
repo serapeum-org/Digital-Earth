@@ -202,3 +202,36 @@ class TestNonMercatorDisplayBasemap:
         assert calls == {}, (
             f"a refused WMS layer must never reach the tile fetcher, but it recorded {calls}"
         )
+
+    def test_the_reprojected_basemap_is_not_vertically_mirrored(
+        self, dataset, monkeypatch
+    ):
+        """The warped basemap keeps north at the top — the row-flip in ``_display_tile_rgb`` is not inverted.
+
+        ``_display_tile_rgb`` flips the mosaic rows so the array is north-up before the negative-y warp. A wrong
+        flip would mirror the basemap top-for-bottom under the data, which every type/units/overlap assertion
+        would still pass. Paint the stub mosaic's north edge bright and assert the bright band lands north of
+        the warped image's mid-latitude.
+        """
+        import geoviews.util as gvutil
+        from pyramids.base.crs import reproject_coordinates
+
+        def _stub(address, bbox, zoom, bbox_crs=None):
+            xs, ys = reproject_coordinates(
+                [bbox[0], bbox[2]], [bbox[1], bbox[3]], from_crs=4326, to_crs=3857
+            )
+            image = np.full((16, 16, 3), 20, dtype="uint8")
+            image[0:3] = 240  # row 0 is the north edge for bounds with north as ymax
+            return gv.RGB(image, bounds=(xs[0], ys[0], xs[1], ys[1]))
+
+        monkeypatch.setattr(gvutil, "get_tile_rgb", _stub)
+        m = InteractiveMap(crs=4326).field(dataset).basemap("OSM")
+        m.render()
+        element = _basemap_element(m)
+        ys = element.dimension_values(1, expanded=False)
+        reds = np.asarray(element.dimension_values("R", flat=False))
+        bright_y = ys[reds.mean(axis=1).argmax()]
+        assert bright_y > float(np.median(ys)), (
+            f"the bright north edge must land north of centre, but the brightest row is at y={bright_y} "
+            f"(median {float(np.median(ys))}) — the warped basemap is vertically mirrored"
+        )
