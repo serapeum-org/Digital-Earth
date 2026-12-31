@@ -2809,21 +2809,34 @@ class InteractiveMapBase:
             return page
         return self._as_inline_iframe(page, pasted=True)
 
-    def _refuse_bbox_tiles(self, what: str) -> None:
-        """Refuse a WMS layer where matplotlib draws the map, which fetches tiles by column and row only.
+    def _refuse_bbox_tiles(
+        self,
+        what: str,
+        *,
+        reason: str = "draws the map with matplotlib",
+        remedy: str = "save an .html page, or remove the layer first",
+    ) -> None:
+        """Refuse a WMS layer on a path that fetches tiles by column and row only.
+
+        A WMS layer's ``provider`` is a ``{XMIN},{YMIN},{XMAX},{YMAX}`` bbox template; the static tile fetch
+        (`geoviews.util.get_tile_rgb`) is XYZ-only and cannot fill it. Both the matplotlib draw (a
+        `projection` or a raster `save`) and the non-Mercator basemap warp take that fetch, so each refuses a
+        WMS layer up front rather than reaching the fetcher with an unfilled template. The default `reason`
+        and `remedy` describe the matplotlib draw; the warp path overrides them.
 
         Args:
             what: What the caller asked for, for the message.
+            reason: Why the caller cannot fetch a WMS layer, as the middle of the message.
+            remedy: What the caller can do instead, as the end of the message.
 
         Raises:
-            ValueError: when a layer is a WMS. A hidden one too: matplotlib builds it all the same.
+            ValueError: when a layer is a WMS. A hidden one too: the fetch is attempted all the same.
         """
         for layer in self._layer_tree:
             address = layer.symbology.props.get("provider")
             if isinstance(address, str) and "{XMIN}" in address:
                 raise ValueError(
-                    f"{what} draws the map with matplotlib, which cannot fetch the WMS layer {layer.id!r}; save "
-                    "an .html page, or remove the layer first"
+                    f"{what} {reason}, which cannot fetch the WMS layer {layer.id!r}; {remedy}"
                 )
 
     def save(self, path: Any, *, offline: bool = False, **kwargs: Any) -> Path:

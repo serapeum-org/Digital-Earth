@@ -307,6 +307,14 @@ def draw_tiles(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
         # mosaic and warp it into that CRS (#944) — the same answer the 3-D tier gives its draped tiles
         # (#610) — so the basemap lands on the data instead of being refused. ``level`` is a live-tile
         # option with no meaning for a static image, so it is not applied.
+        # The static fetch is XYZ-only, so a WMS (bbox-template) layer cannot take this path — refuse it up
+        # front with a clear message, the parity the projection branch above keeps, rather than let its
+        # unfilled ``{XMIN}`` template reach the fetcher and fail obscurely.
+        interactive_map._refuse_bbox_tiles(
+            "a non-Mercator display CRS",
+            reason="fetches the basemap as a static image",
+            remedy="use the Web-Mercator display CRS (crs=3857) to keep live tiles, or remove the layer first",
+        )
         element = interactive_map._display_tile_rgb(element)
         if opts:
             element = element.opts(**opts)

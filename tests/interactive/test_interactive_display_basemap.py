@@ -184,3 +184,21 @@ class TestNonMercatorDisplayBasemap:
         assert calls["zoom"] <= 3, (
             f"a global span must stay at a low zoom, not wrap to an over-zoomed mosaic, got zoom {calls['zoom']}"
         )
+
+    def test_wms_on_a_non_mercator_crs_is_refused_not_fetched_blindly(
+        self, dataset, monkeypatch
+    ):
+        """A WMS (bbox-template) basemap cannot be warped onto a non-3857 CRS, so it is refused up front.
+
+        The static reprojection path fetches through ``get_tile_rgb``, an XYZ-tile fetcher that cannot fill a
+        ``{XMIN},{YMIN},{XMAX},{YMAX}`` WMS template. On a non-Mercator display CRS such a layer must raise a
+        clear ``ValueError`` — the parity the projection path keeps — rather than reach the fetcher with an
+        unfilled template and fail obscurely downstream.
+        """
+        calls = _stub_mercator_rgb(monkeypatch)
+        m = InteractiveMap(crs=4326).field(dataset)
+        with pytest.raises(ValueError, match="WMS layer"):
+            m.wms("https://ows.example/service", "OSM-WMS")
+        assert calls == {}, (
+            f"a refused WMS layer must never reach the tile fetcher, but it recorded {calls}"
+        )
