@@ -35,7 +35,7 @@ from matplotlib.colors import (
 from matplotlib.path import Path as MplPath
 from matplotlib.patheffects import withStroke
 from pyramids.dataset import Dataset
-from shapely import MultiPoint, Polygon, box, voronoi_polygons
+from shapely import MultiPoint, MultiPolygon, Polygon, box, voronoi_polygons
 from shapely.affinity import scale as affine_scale
 
 from digitalearth.base.areafills import AreaFill, blended, palette_record
@@ -1819,6 +1819,33 @@ def draw_voronoi(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     return scene._polygon_layer(parts.outlines, values_arr, holes=parts.holes, **opts)
 
 
+def _placed_part(area: Any) -> MultiPolygon:
+    """Return the polygons of an area that have a place on the map.
+
+    Args:
+        area: A polygon or a multipolygon in the display CRS.
+
+    Returns:
+        Those the display CRS places whole. None are left of an area on the far side of a globe, and an empty shape
+        keeps the areas in line with their values.
+
+    Examples:
+        - The part at infinity, which is where a globe puts what it hides, is left out:
+            ```python
+            >>> import numpy as np
+            >>> from shapely.geometry import MultiPolygon, Polygon, box
+            >>> hidden = Polygon([(np.inf, np.inf), (np.inf, 0), (0, np.inf)])
+            >>> [each.bounds for each in _placed_part(MultiPolygon([hidden, box(0, 0, 2, 1)])).geoms]
+            [(0.0, 0.0, 2.0, 1.0)]
+            >>> _placed_part(hidden).is_empty
+            True
+
+            ```
+    """
+    polygons = getattr(area, "geoms", (area,))
+    return MultiPolygon([each for each in polygons if np.isfinite(each.bounds).all()])
+
+
 def draw_cartogram(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     """Scale each polygon about its centroid by the column a described cartogram names, and draw it.
 
@@ -1844,8 +1871,9 @@ def draw_cartogram(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     )
     scale_values = _numeric_column(gdf, props["scale"], "scale", _CARTOGRAM_CALLER)
     factors = scene._scale_factors(scale_values, tuple(props["limits"]))
+    # What a globe hides is at infinity and has no centroid to scale about, so it is left out first.
     scaled = [
-        affine_scale(g, xfact=f, yfact=f, origin="centroid")
+        affine_scale(_placed_part(g), xfact=f, yfact=f, origin="centroid")
         for g, f in zip(gdf.geometry, factors)
     ]
     parts = _PolygonParts.of(scaled).placed()
