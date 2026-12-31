@@ -12,6 +12,13 @@ from digitalearth.base.ground import (
 from digitalearth.base.spec import Symbology
 
 
+@pytest.mark.parametrize("wrong", [0, -5, np.nan, np.inf, True, "", None])
+def test_a_radius_that_is_none_is_refused(wrong):
+    """The same as for a side, except that text is the name of a column."""
+    with pytest.raises(ValueError, match="positive number of metres or a column name"):
+        GroundRadius(wrong)
+
+
 @pytest.mark.parametrize("wrong", [0, -5, np.nan, np.inf, True, "500", None])
 @pytest.mark.parametrize("kind", [GroundEllipse, GroundRectangle])
 def test_a_length_that_is_none_is_refused(kind, wrong):
