@@ -19,7 +19,7 @@ if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at r
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
     _MixinBase = object
 
-__all__ = ["LookMixin", "place_lights", "show_inset"]
+__all__ = ["LookMixin", "keep_unlit_in_shadows", "place_lights", "show_inset"]
 
 #: Where an inset can sit, as the shares of the free width and height to its left and below it.
 _CORNERS = {
@@ -30,6 +30,10 @@ _CORNERS = {
 }
 #: The gap between an inset and the edge of the window, as a share of the window.
 _MARGIN = 0.02
+#: Where VTK declares the place of a pixel in its shaders, and one to fall back on. Where VTK declares it too, inside
+#: `main`, its own is the one that is used.
+_PLACE = "//VTK::PositionVC::Dec"
+_ANY_PLACE = f"{_PLACE}\nvec4 vertexVC = vec4(0.0, 0.0, 0.0, 1.0);\n"
 
 
 class LookMixin(_MixinBase):
@@ -267,6 +271,49 @@ def _place3(place: Any, name: str) -> list[float]:
     if held.shape != (3,) or not np.isfinite(held).all():
         raise ValueError(f"a light's {name} is three numbers, got {place!r}")
     return [float(v) for v in held]
+
+
+def keep_unlit_in_shadows(renderer: Any, on: bool) -> None:
+    """Let what no light falls on be drawn while a renderer draws shadows, or stop seeing to it.
+
+    VTK's shadow pass asks every shader for the place of the pixel, `vertexVC`, but VTK declares that only in the
+    shader of what is lit. That of a line, a point or an unlit surface does not compile then, and it is not drawn
+    (#963). It is seen to before each frame, so that it holds for layers that come later.
+
+    Args:
+        renderer: The renderer.
+        on: Whether it draws shadows.
+    """
+    watch = getattr(renderer, "_de_unlit_watch", None)
+    if on and watch is None:
+        renderer._de_unlit_watch = renderer.AddObserver("StartEvent", _declare_place)
+    elif not on and watch is not None:
+        renderer.RemoveObserver(watch)
+        renderer._de_unlit_watch = None
+
+
+def _declare_place(renderer: Any, _event: str) -> None:
+    """Declare `vertexVC` in the shader of every actor that has not got it yet.
+
+    Args:
+        renderer: The renderer that is about to draw.
+    """
+    from vtkmodules.vtkCommonCore import reference
+
+    for actor in renderer.GetActors():
+        shader = actor.GetShaderProperty()
+        old, first, new, every = (
+            reference(""),
+            reference(0),
+            reference(""),
+            reference(0),
+        )
+        for i in range(shader.GetNumberOfShaderReplacements()):
+            shader.GetNthShaderReplacement(i, old, first, new, every)
+            if str(new) == _ANY_PLACE:
+                break
+        else:
+            shader.AddFragmentShaderReplacement(_PLACE, True, _ANY_PLACE, False)
 
 
 def place_lights(scene: Any, globe: bool | None = None) -> None:
