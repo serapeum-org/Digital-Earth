@@ -60,6 +60,8 @@ def set_beside_data(actor: Any) -> Any:
 def handles_beside_data(plotter: Any, *, meshes: bool = False) -> Iterator[None]:
     """Mark the handles of a tool that is added meanwhile, which reach past the data they are for.
 
+    They are marked as well when the tool fails, since those it had added by then stay in the scene.
+
     Args:
         plotter: The plotter the tool is added to.
         meshes: Whether its meshes are handles as well, such as the arrows a model is moved by. The mesh a tool cuts

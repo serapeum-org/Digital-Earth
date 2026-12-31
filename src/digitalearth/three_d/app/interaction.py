@@ -296,6 +296,28 @@ class InteractionMixin(_MixinBase):
             KeyError: when no layer has that id.
             ValueError: when the layer is not an imported model.
 
+        Examples:
+            - A shed with arrows to drag it by, which code can still move, here 10 to the east:
+                ```python
+                >>> import pathlib, tempfile
+                >>> import numpy as np
+                >>> import pyvista as pv
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> with tempfile.TemporaryDirectory() as folder:
+                ...     file = pathlib.Path(folder) / "shed.stl"
+                ...     pv.Box((0, 4, 0, 6, 0, 3)).triangulate().save(file)
+                ...     _ = scene.import_model(file, name="shed")
+                >>> _ = scene.move_model("shed")
+                >>> place = np.eye(4)
+                >>> place[0, 3] = 10
+                >>> _ = scene.place_model("shed", place)
+                >>> scene.actor_of("shed").GetBounds()[:2]
+                (10.0, 14.0)
+                >>> scene.close()
+
+                ```
+
         See Also:
             digitalearth.three_d.builders.mesh.MeshMixin.place_model: Put it somewhere from code.
         """
