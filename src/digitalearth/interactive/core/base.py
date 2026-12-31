@@ -2923,13 +2923,44 @@ class InteractiveMapBase:
                 drawn_by_matplotlib,
             )
 
-            obj = drawn_by_matplotlib(obj)
+            obj = self._web_mercator_axes(drawn_by_matplotlib(obj))
         if suffix not in (".html", ".gif", ".mp4", ".webm"):
             # The drawn figure rather than what it is drawn from: HoloViews takes a layer that draws itself anew for a
             # page with controls, and asks for a browser to photograph it.
             obj = hv.renderer("matplotlib").get_plot(obj)
         hv.save(obj, path, backend="bokeh" if page else "matplotlib", **kwargs)
         return Path(path)
+
+    def _web_mercator_axes(self, obj: Any) -> Any:
+        """State the map's Web-Mercator projection on an image that mixes a metre raster with a geographic layer.
+
+        A Web-Mercator map states no projection of its own — EPSG:3857 is Bokeh's default — so :meth:`save`
+        draws the image on plain matplotlib axes. That is right for a raster and for shapes, which are all in
+        the map's metres, but the Natural-Earth reference layers (``coastlines``, ``graticule``, ``features``)
+        are cut in lon/lat whatever the display CRS is. On plain axes the degree layers and the metre raster
+        share one coordinate space a million units apart, so the axes autorange to the degrees and push the
+        raster off the frame (blank), or — when the two ranges do not even overlap — matplotlib raises on the
+        empty intersection (``'vertices' must be 2D with shape (N, 2)``; #937). Naming the map's Web-Mercator
+        projection builds a cartopy axis in metres, so GeoViews reprojects the geographic layers onto the
+        raster rather than drawing them beside it — the same answer the explicit :meth:`projection` path gives.
+
+        Args:
+            obj: The composed figure, already restyled for matplotlib.
+
+        Returns:
+            ``obj`` carrying the Web-Mercator projection when the map is Web-Mercator and a layer sits in
+            another CRS; ``obj`` unchanged otherwise, so a raster-only or all-metre save keeps its plain axes.
+        """
+        if not is_web_mercator(self.crs):
+            return obj
+        gv, _ = _require_holoviz()
+        map_crs = gv.util.process_crs(self.crs)
+        foreign = any(
+            getattr(element, "crs", None) is not None
+            and getattr(element, "crs", None) != map_crs
+            for element in self.layers
+        )
+        return obj.opts(projection=map_crs, backend="matplotlib") if foreign else obj
 
     def show(self) -> Any:
         """Render the map and display it inline when IPython is available.
