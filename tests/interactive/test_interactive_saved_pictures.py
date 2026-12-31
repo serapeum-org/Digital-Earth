@@ -381,7 +381,11 @@ class TestAFrameSurvivesIntoTheImage:
 
     def test_a_projection_does_not_drop_the_frame(self, saved, small):
         """A projection took the same path and lost the frame the same way."""
-        m = InteractiveMap(crs=4326).field(small, cmap="autumn").projection("PlateCarree")
+        m = (
+            InteractiveMap(crs=4326)
+            .field(small, cmap="autumn")
+            .projection("PlateCarree")
+        )
         m.set_bounds((6, 47.5, 10.5, 52))
         assert _coloured(saved(m)) < 0.1
 

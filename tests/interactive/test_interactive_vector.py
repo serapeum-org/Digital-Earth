@@ -1234,9 +1234,9 @@ class TestGreatCircle:
 
         geom = _along_great_circle(_route(_AMS, _LAX)).geometry.iloc[0]
         assert geom.geom_type == "LineString"
-        assert (
-            len(geom.coords) == 91
-        ), "100 km geodesic densification of AMS->LAX is 91 points"
+        assert len(geom.coords) == 91, (
+            "100 km geodesic densification of AMS->LAX is 91 points"
+        )
         assert round(max(lat for _lon, lat in geom.coords), 2) == 64.55
 
     def test_tokyo_to_san_francisco_is_cut_in_two_at_the_meridian(self):
@@ -1263,7 +1263,9 @@ class TestGreatCircle:
         assert geom.geom_type == "MultiLineString"
         assert len(geom.geoms) == 2, "the crossing splits the short line in two"
         for part in geom.geoms:
-            assert len(part.coords) >= 2, "each part is a drawable line, not a lone point"
+            assert len(part.coords) >= 2, (
+                "each part is a drawable line, not a lone point"
+            )
         assert round(max(lon for lon, _ in geom.geoms[0].coords), 1) == 180.0
         assert round(min(lon for lon, _ in geom.geoms[1].coords), 1) == -180.0
 
@@ -1271,7 +1273,9 @@ class TestGreatCircle:
         """A crossing the other way (west over -180) exits at -180 and re-enters at +180."""
         from digitalearth.interactive.builders.vector import _along_great_circle
 
-        geom = _along_great_circle(_route((-179.9, 10.0), (179.5, 10.2))).geometry.iloc[0]
+        geom = _along_great_circle(_route((-179.9, 10.0), (179.5, 10.2))).geometry.iloc[
+            0
+        ]
         assert geom.geom_type == "MultiLineString"
         assert len(geom.geoms) == 2
         assert round(min(lon for lon, _ in geom.geoms[0].coords), 1) == -180.0
@@ -1285,11 +1289,15 @@ class TestGreatCircle:
 
         from digitalearth.interactive.builders.vector import _along_great_circle
 
-        mls = MultiLineString([[(179.0, 10.0), (-179.0, 10.5)], [(0.0, 0.0), (1.0, 1.0)]])
+        mls = MultiLineString(
+            [[(179.0, 10.0), (-179.0, 10.5)], [(0.0, 0.0), (1.0, 1.0)]]
+        )
         fc = FeatureCollection(gpd.GeoDataFrame({"r": ["m"]}, geometry=[mls], crs=4326))
         geom = _along_great_circle(fc).geometry.iloc[0]
         assert geom.geom_type == "MultiLineString"
-        assert len(geom.geoms) == 3, "the crossing part splits in two, the other part stays whole"
+        assert len(geom.geoms) == 3, (
+            "the crossing part splits in two, the other part stays whole"
+        )
 
     def test_a_row_without_a_geometry_is_skipped_and_the_rest_drawn(self):
         """``geodesic_segmentize`` refuses a null geometry, so the empty row is dropped and the rest densified."""
@@ -1307,9 +1315,9 @@ class TestGreatCircle:
             )
         )
         dense = _along_great_circle(fc)
-        assert list(dense["route"]) == [
-            "ams-lax"
-        ], "the missing-geometry row is skipped"
+        assert list(dense["route"]) == ["ams-lax"], (
+            "the missing-geometry row is skipped"
+        )
         assert len(dense.geometry.iloc[0].coords) == 91
 
     def test_a_projected_multipart_layer_is_densified_without_splitting(self):

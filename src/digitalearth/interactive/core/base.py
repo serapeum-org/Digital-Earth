@@ -2955,9 +2955,17 @@ class InteractiveMapBase:
         """
         title = kwargs.pop("title", None)
         if kwargs:
-            how = "save(offline=True)" if offline else "save() of a map with a projection()"
-            raise ValueError(f"{how} takes title= and nothing else; got {sorted(kwargs)}")
-        Path(path).write_text(self.to_html(title=title, offline=offline), encoding="utf-8")
+            how = (
+                "save(offline=True)"
+                if offline
+                else "save() of a map with a projection()"
+            )
+            raise ValueError(
+                f"{how} takes title= and nothing else; got {sorted(kwargs)}"
+            )
+        Path(path).write_text(
+            self.to_html(title=title, offline=offline), encoding="utf-8"
+        )
         return Path(path)
 
     def _web_mercator_axes(self, obj: Any) -> Any:
