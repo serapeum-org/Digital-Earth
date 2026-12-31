@@ -1267,6 +1267,30 @@ class TestGreatCircle:
         assert round(max(lon for lon, _ in geom.geoms[0].coords), 1) == 180.0
         assert round(min(lon for lon, _ in geom.geoms[1].coords), 1) == -180.0
 
+    def test_a_westbound_short_crossing_leaves_the_meridian_at_minus_180(self):
+        """A crossing the other way (west over -180) exits at -180 and re-enters at +180."""
+        from digitalearth.interactive.builders.vector import _along_great_circle
+
+        geom = _along_great_circle(_route((-179.9, 10.0), (179.5, 10.2))).geometry.iloc[0]
+        assert geom.geom_type == "MultiLineString"
+        assert len(geom.geoms) == 2
+        assert round(min(lon for lon, _ in geom.geoms[0].coords), 1) == -180.0
+        assert round(max(lon for lon, _ in geom.geoms[1].coords), 1) == 180.0
+
+    def test_a_geographic_multipart_line_splits_only_its_crossing_part(self):
+        """Each part of a multi-line is densified; only the one crossing +-180 is cut, the rest kept."""
+        import geopandas as gpd
+        from pyramids.feature import FeatureCollection
+        from shapely.geometry import MultiLineString
+
+        from digitalearth.interactive.builders.vector import _along_great_circle
+
+        mls = MultiLineString([[(179.0, 10.0), (-179.0, 10.5)], [(0.0, 0.0), (1.0, 1.0)]])
+        fc = FeatureCollection(gpd.GeoDataFrame({"r": ["m"]}, geometry=[mls], crs=4326))
+        geom = _along_great_circle(fc).geometry.iloc[0]
+        assert geom.geom_type == "MultiLineString"
+        assert len(geom.geoms) == 3, "the crossing part splits in two, the other part stays whole"
+
     def test_a_row_without_a_geometry_is_skipped_and_the_rest_drawn(self):
         """``geodesic_segmentize`` refuses a null geometry, so the empty row is dropped and the rest densified."""
         import geopandas as gpd
