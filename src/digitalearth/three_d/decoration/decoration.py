@@ -2441,8 +2441,10 @@ class DecorationMixin(_MixinBase):
         """Turn screen-space ambient occlusion on or off (VTK's SSAO pass).
 
         Ambient occlusion darkens crevices and contact points, which reads as depth without a second light. It
-        is drawn view state like :meth:`sun` and :meth:`shadows`, re-applied on each plotter; ``on=False`` turns
+        is drawn view state like :meth:`sun` and :meth:`shadows`, re-applied on each plotter; `on=False` turns
         it off and keeps it off.
+
+        A :meth:`backdrop` cannot be seen with it, which is logged as a warning.
 
         Args:
             on: Whether ambient occlusion is drawn.
@@ -2469,6 +2471,7 @@ class DecorationMixin(_MixinBase):
         else:
             self._decoration.pop("ssao", None)
         redraw_decoration(self)
+        self._warn_if_backdrop_is_lost()
         return self
 
     def transparency(self, on: bool = True) -> Self:
@@ -2617,14 +2620,17 @@ class DecorationMixin(_MixinBase):
         return self
 
     def _warn_if_backdrop_is_lost(self) -> None:
-        """Say that a backdrop cannot be seen under the depth-of-field pass, which draws nothing behind the scene."""
+        """Say that a backdrop cannot be seen under an effect that draws nothing behind the scene."""
         behind = getattr(self._plotter, "renderers", None)
-        if self._decoration.get("depth_of_field") and getattr(
-            behind, "has_active_background_renderer", False
-        ):
+        if not getattr(behind, "has_active_background_renderer", False):
+            return
+        effects = {"depth_of_field": "depth_of_field", "ssao": "ambient_occlusion"}
+        lost = [verb for key, verb in effects.items() if self._decoration.get(key)]
+        if lost:
             logger.warning(
-                "backdrop() does not show together with depth_of_field(), and the background turns black; use "
-                "environment(show=True) for a sky, or leave one of them out"
+                "backdrop() does not show together with %s(), and the background turns black; use "
+                "environment(show=True) for a sky, or leave one of them out",
+                "() or ".join(lost),
             )
 
     def logo(self, image_path: Any = None, **kwargs: Any) -> Self:

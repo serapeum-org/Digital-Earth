@@ -28,17 +28,18 @@ def scene():
     built.close()
 
 
-def _png(tmp_path):
-    """Write a tiny 2x2 RGB PNG and return its path.
+def _png(tmp_path, level=0):
+    """Write an RGB PNG of 120 by 90 pixels and return its path.
 
     Args:
         tmp_path: pytest temp dir.
+        level: Its one shade of grey, from 0 to 255.
 
     Returns:
         The written PNG path as a string.
     """
     path = tmp_path / "img.png"
-    imageio.imwrite(str(path), np.zeros((2, 2, 3), dtype=np.uint8))
+    imageio.imwrite(str(path), np.full((90, 120, 3), level, dtype=np.uint8))
     return str(path)
 
 
@@ -150,17 +151,28 @@ class TestPolishToggles:
             monkeypatch.setattr(built, "screenshot", None)
             assert np.isfinite(built.depth_image()).any()
 
+    @pytest.mark.parametrize("effect", ["depth_of_field", "ambient_occlusion"])
     @pytest.mark.parametrize("backdrop_first", [True, False])
-    def test_a_backdrop_with_depth_of_field_is_warned_about(
-        self, backdrop_first, tmp_path, caplog
+    def test_a_backdrop_that_is_lost_is_warned_about(
+        self, effect, backdrop_first, tmp_path, caplog
     ):
-        """VTK blurs the picture behind the scene away, which leaves it nearly black."""
+        """These effects draw nothing behind the scene, which leaves the background black."""
         with Scene3D(off_screen=True, window_size=(120, 90)) as built:
             built.add_mesh(pv.Sphere())
-            steps = [lambda: built.backdrop(_png(tmp_path)), built.depth_of_field]
+            picture = _png(tmp_path, 120)
+            steps = [lambda: built.backdrop(picture), getattr(built, effect)]
             for step in steps if backdrop_first else reversed(steps):
                 step()
-        assert caplog.text.count("depth_of_field()") == 1, caplog.text
+            assert built.screenshot()[45, 20].max() < 20, "the picture is seen"
+        assert caplog.text.count(f"{effect}()") == 1, caplog.text
+
+    def test_a_backdrop_that_is_seen_is_not_warned_about(self, tmp_path, caplog):
+        """The other effects leave it where it is."""
+        with Scene3D(off_screen=True, window_size=(120, 90)) as built:
+            built.add_mesh(pv.Sphere())
+            built.backdrop(_png(tmp_path, 120)).shadows().transparency()
+            assert built.screenshot()[45, 20].tolist() == [120, 120, 120]
+        assert "backdrop" not in caplog.text
 
     def test_a_backdrop_shows_with_the_default_theme(self, tmp_path):
         """It was black (#902)."""
