@@ -451,10 +451,10 @@ class TestFurnitureFitsTheData:
         block.bounding_box()
         assert _drawn(block, BOX) == pytest.approx((10, 20, 10, 20, 5, 7))
 
-    def test_the_handles_of_a_section_are_not_data(self, block):
+    def test_the_handles_of_a_path_are_not_data(self, block):
         """The points its line is drawn through are balls of some size."""
         block.set_visible("block", False)
-        section = block.cross_section("block")
+        section = block.slice_path("block")
         block.bounding_box()
         assert _drawn(block, BOX) == pytest.approx(section.GetBounds())
 
