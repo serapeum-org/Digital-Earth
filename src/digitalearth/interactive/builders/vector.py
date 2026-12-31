@@ -147,6 +147,7 @@ def _vector_symbology(
     color: Encoding | None = None,
     resample: dict | None = None,
     palette: Any = None,
+    great_circle: bool = False,
 ) -> Symbology:
     """Return the description a vector layer is drawn from.
 
@@ -173,6 +174,8 @@ def _vector_symbology(
             (order 24). This is a *binding*, not style the builder resolved: it says what the layer **is**,
             which is why an unstyled classified layer still carries it while publishing no constant.
         palette: The colormap a classified layer was asked for (:func:`_palette`).
+        great_circle: Whether :func:`draw_vector` lays the line on the geodesic at draw time (#879). Recorded
+            only when `True`, so an ordinary layer's description is exactly what it was.
 
     Returns:
         The symbology. Written by a helper rather than inline at five call sites, so the five kinds cannot
@@ -190,6 +193,7 @@ def _vector_symbology(
             **asked_record(asked),
             **(resample or {}),
             **({"palette": palette} if palette is not None else {}),
+            **({"great_circle": True} if great_circle else {}),
         },
     )
 
@@ -249,6 +253,109 @@ def _foreign_fill(layer: LayerSpec, gdf: Any) -> dict[str, Any]:
     }
 
 
+#: The ground gap, in metres, between the points inserted along a great-circle line. At 100 km the drawn line
+#: stays within ~0.4 km of the true path on a transatlantic route while adding few points (#879).
+_GREAT_CIRCLE_STEP_M = 100_000
+
+#: Two neighbouring longitudes further apart than this many degrees are a jump across the 180th meridian, not a
+#: real step, so the line is cut between them rather than drawn across the whole map (#879).
+_ANTIMERIDIAN_JUMP_DEG = 180.0
+
+
+def _along_great_circle(features: Any) -> Any:
+    """Densify line features along the geodesic, split where they cross the 180th meridian.
+
+    The draw-time half of ``lines(great_circle=True)`` (#879). The builder only records the flag and keeps the
+    caller's own two-point line, so a saved figure stays small; this turns each straight segment into the
+    shortest path over the ground at the moment it is drawn, by delegating the geodesy to pyramids'
+    ``FeatureCollection.geodesic_segmentize``. ``geodesic_segmentize`` leaves the 180th-meridian split to the
+    caller (a planar map would otherwise join the two longitudes either side of it with a line across the whole
+    world), so each densified path is cut there into a ``MultiLineString`` that stays **one row** — hover,
+    selection and ``column=`` still work on it. ``geodesic_segmentize`` also refuses a null geometry, while
+    ``lines()`` draws the other rows today, so a row without a geometry is dropped and the rest densified.
+
+    Args:
+        features: The layer's source — a pyramids ``FeatureCollection`` (or a GeoDataFrame) of line geometries.
+
+    Returns:
+        A pyramids ``FeatureCollection``, the rows with a geometry densified along the geodesic (and cut at the
+        180th meridian when their longitudes cross it), the empty-geometry rows dropped.
+    """
+    from pyramids.feature import FeatureCollection
+
+    fc = (
+        features
+        if isinstance(features, FeatureCollection)
+        else FeatureCollection(features)
+    )
+    # `geodesic_segmentize` refuses a null or empty geometry; drop those rows so the rest still densify, which
+    # keeps `lines()`'s own behaviour of drawing the features that have a geometry.
+    present = fc[fc.geometry.notna() & ~fc.geometry.is_empty]
+    dense = FeatureCollection(present).geodesic_segmentize(_GREAT_CIRCLE_STEP_M)
+    if not getattr(dense.crs, "is_geographic", False):
+        # Only longitudes in degrees cross the 180th meridian; a projected line cannot, and testing its metre
+        # steps against 180 would cut it at every vertex.
+        return dense
+    geometry = dense.geometry
+    dense[geometry.name] = [
+        _split_at_antimeridian(geom, dense.crs, FeatureCollection) for geom in geometry
+    ]
+    return dense
+
+
+def _split_at_antimeridian(geom: Any, crs: Any, fc_type: type) -> Any:
+    """Cut one densified line where its longitudes jump the 180th meridian, else return it unchanged.
+
+    Args:
+        geom: A densified ``LineString`` or ``MultiLineString`` in geographic degrees.
+        crs: The collection's CRS, attached to any rebuilt geometry.
+        fc_type: The ``FeatureCollection`` class, used to build the split geometry through pyramids (so this
+            tier never imports shapely — DX.3).
+
+    Returns:
+        ``geom`` when it never crosses the meridian, or a ``MultiLineString`` of the parts it was cut into.
+    """
+    parts: list[list[Any]] = []
+    for line in _line_coordinates(geom):
+        parts.extend(_cut_longitude_jumps(line))
+    if len(parts) == 1:
+        return geom
+    feature = {
+        "type": "Feature",
+        "geometry": {
+            "type": "MultiLineString",
+            "coordinates": [[list(point) for point in part] for part in parts],
+        },
+        "properties": {},
+    }
+    return fc_type.from_features([feature], crs=crs).geometry.iloc[0]
+
+
+def _line_coordinates(geom: Any) -> list[list[Any]]:
+    """Return the coordinate sequence of each line in ``geom`` (one for a ``LineString``, many for a multi)."""
+    if geom.geom_type == "MultiLineString":
+        return [list(part.coords) for part in geom.geoms]
+    return [list(geom.coords)]
+
+
+def _cut_longitude_jumps(coordinates: list[Any]) -> list[list[Any]]:
+    """Split one coordinate sequence into runs, breaking where two neighbours jump the 180th meridian.
+
+    Args:
+        coordinates: The ``(lon, lat)`` vertices of one densified line, in degrees.
+
+    Returns:
+        One or more coordinate runs; a single run when the line never crosses the meridian.
+    """
+    runs = [[coordinates[0]]]
+    for previous, current in zip(coordinates, coordinates[1:]):
+        if abs(current[0] - previous[0]) > _ANTIMERIDIAN_JUMP_DEG:
+            runs.append([current])
+        else:
+            runs[-1].append(current)
+    return runs
+
+
 def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Build the HoloViews element for any of the kinds that share the vector shape.
 
@@ -271,8 +378,13 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     from digitalearth.interactive.app.selection import own_columns_only
     from digitalearth.interactive.render.renderer import DrawnLayer
 
+    props = held_props(interactive_map, layer)
+    if props.get("great_circle"):
+        # `lines(great_circle=True)` kept the caller's straight line and only recorded the flag; lay it on the
+        # geodesic now, before the reproject, so a saved figure stays small and redraws identically (#879).
+        data = _along_great_circle(data)
     gdf = interactive_map._display_gdf(data, method=layer.kind)
-    props = {**held_props(interactive_map, layer), **_foreign_fill(layer, gdf)}
+    props = {**props, **_foreign_fill(layer, gdf)}
     hv_type = props.get("hv_type") or _HV_TYPE_FOR_KIND[layer.kind]
     # The size is read before the relabelling below, which turns a column into text.
     gdf, size = sized_frame(gdf, size_channel(layer, hv_type))
@@ -1055,6 +1167,7 @@ class VectorMixin(_MixinBase):
         cmap: str = "viridis",
         width: float | None = None,
         opacity: float | None = None,
+        great_circle: bool = False,
         resample: bool = False,
         resample_options: dict | None = None,
         name: str | None = None,
@@ -1079,6 +1192,14 @@ class VectorMixin(_MixinBase):
             cmap: Colormap used when `column` is given.
             width: Line width in screen pixels; `None` (default) leaves HoloViews' own. HoloViews reads
                 it as `line_width`, so a bare number is the line's thickness rather than the plot's.
+            great_circle: Draw each line along the shortest path over the ground (the geodesic) rather than
+                as a straight segment between its ends — a flight route or satellite link then curves north
+                the way it does on the globe, reaching latitudes above either endpoint. `False` (default)
+                draws the caller's own vertices. The densification happens when the layer is drawn, so the
+                saved figure keeps the original two-point line and only records the flag; a route crossing
+                the 180th meridian is drawn in two parts that end at the meridian, staying one feature so
+                hover, selection and `column=` still work. The web backend's :meth:`arcs` uses the same name
+                for the same thing (#879).
             opacity: How opaque the layer is, in `[0, 1]`. The spelling
                 :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use (#332);
                 HoloViews reads it as `alpha` through :func:`apply_opacity`. `None` (default) hands the
@@ -1154,6 +1275,7 @@ class VectorMixin(_MixinBase):
                 plan.encoding,
                 palette=_palette(scheme, cmap),
                 resample=_resample_props(resample, resample_options),
+                great_circle=great_circle,
             ),
         )
 
