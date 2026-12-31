@@ -11,6 +11,7 @@ gpd = pytest.importorskip("geopandas")
 from bokeh.models import HoverTool, Legend  # noqa: E402
 from pyramids.feature import FeatureCollection  # noqa: E402
 
+from digitalearth.base.ground import GroundEllipse, GroundRectangle
 from digitalearth.base.spec import Encoding  # noqa: E402
 from digitalearth.interactive import (  # noqa: E402
     GroundRadius,
@@ -321,3 +322,38 @@ class TestGroundRadius:
         m, radius = InteractiveMap(), GroundRadius("metres")
         with pytest.raises(ValueError, match="no point has a positive radius"):
             m.points(towns, size=radius)
+
+    @pytest.mark.parametrize(
+        "size", [GroundEllipse(1000, 500), GroundRectangle(1000, 500)], ids=str
+    )
+    def test_the_shapes_it_does_not_draw_are_refused(self, towns, size):
+        """At the call, and in a figure the static map described."""
+        from digitalearth import Map, to_backend
+
+        m = InteractiveMap()
+        with pytest.raises(ValueError, match="takes a GroundRadius"):
+            m.points(towns, size=size)
+        with Map(crs=3857) as static:
+            figure = static.points(towns, size=size).figure_spec
+            with pytest.raises(ValueError, match="takes a GroundRadius"):
+                to_backend(figure, "interactive")
+
+    def test_the_static_map_draws_the_same_circles(self, towns):
+        """Not markers, which is what a recipe it does not know becomes."""
+        from matplotlib.collections import PolyCollection
+
+        from digitalearth import to_backend
+
+        m = InteractiveMap().points(towns, size=GroundRadius(1000), name="towns")
+        with to_backend(m.figure_spec, "matplotlib") as static:
+            circles = static.artist("towns")
+            assert isinstance(circles, PolyCollection)
+            assert len(circles.get_paths()) == 3
+
+    def test_it_draws_the_circles_of_a_static_figure(self, towns):
+        """The two tiers describe a radius alike."""
+        from digitalearth import Map, to_backend
+
+        with Map(crs=3857) as static:
+            figure = static.points(towns, size=GroundRadius(1000)).figure_spec
+            assert len(to_backend(figure, "interactive").layers[0]) == 3

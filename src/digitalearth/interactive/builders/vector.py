@@ -45,6 +45,7 @@ from digitalearth.interactive.builders.sizes import (
     PIXELS,
     GroundRadius,
     SizeBy,
+    refuse_other_shapes,
     size_channel,
     size_options,
     sized_frame,
@@ -1017,6 +1018,7 @@ class VectorMixin(_MixinBase):
         # Resolved here rather than at the top of the method, so the aggregating route above — which forwards
         # `**opts` to `rasterize` and never draws a marker — is reached with the keyword untouched.
         ask = Ask()
+        refuse_other_shapes(size)
         if isinstance(size, str):
             size = SizeBy(size)
         common: dict = dict(plan.styling)

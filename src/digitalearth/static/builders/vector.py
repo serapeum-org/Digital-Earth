@@ -42,6 +42,7 @@ from shapely.affinity import scale as affine_scale
 from digitalearth.base.areafills import AreaFill, blended, palette_record
 from digitalearth.base.arrays import NAN_REDUCERS, component_bands, read_masked_band
 from digitalearth.base.crs import declared_crs, reproject
+from digitalearth.base.ground import FOOTPRINT, GroundRadius, GroundSize, ground_size
 from digitalearth.base.points import PointArrays
 from digitalearth.base.sources import MeshSource, get_source, require_drawable
 from digitalearth.base.spec import (
@@ -908,25 +909,25 @@ def _skips_off_limb(builder: Callable) -> Callable:
     return guarded
 
 
-def draw_scatter(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
-    """Draw the point layer a described scatter asks for, through ``cleopatra.ScatterGlyph``.
+def _point_colours(
+    fc: Any, src: Any, layer: LayerSpec, opts: dict[str, Any]
+) -> tuple[np.ndarray | None, str | None]:
+    """Return what colours the points of a layer: a value for each, or one colour for all.
 
     Args:
-        scene: The map being drawn on.
-        data: The pyramids ``FeatureCollection`` the layer draws.
+        fc: The points, in the display CRS.
+        src: The same points as a source, which knows the number the collection carries.
         layer: The layer's description.
+        opts: The glyph options, changed in place: one colour under `color` moves to `flat_color`, or is dropped
+            where a column colours the points.
 
     Returns:
-        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the scatter ``PathCollection``.
+        The values and the name of the field they are of, or `None` twice where nothing varies.
 
     Raises:
-        OffLimbError: when the warp places none of the geometry in the display CRS.
-        ValueError: when the collection is empty.
+        KeyError: when the points have no such column.
+        ValueError: when a ramp is asked for over a column of text, or a scaling over no values.
     """
-    opts = drawing_style(scene, layer)
-    # empty-guard; any geometry (centroid fallback) OK
-    fc = scene._vector_input(data, name="points")
-    src = get_source(fc)
     constant = _constant_colour(opts.get("color"), _POINTS_CALLER, "point")
     if constant is not None:
         del opts["color"]  # the glyph reads its `color` as a scaling of the values
@@ -962,6 +963,29 @@ def draw_scatter(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
                 "give them a numeric column to scale, or pass a matplotlib colour for one constant marker "
                 "colour.",
             )
+    return values, color_field
+
+
+def draw_scatter(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
+    """Draw the point layer a described scatter asks for, through ``cleopatra.ScatterGlyph``.
+
+    Args:
+        scene: The map being drawn on.
+        data: The pyramids ``FeatureCollection`` the layer draws.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the scatter ``PathCollection``.
+
+    Raises:
+        OffLimbError: when the warp places none of the geometry in the display CRS.
+        ValueError: when the collection is empty.
+    """
+    opts = drawing_style(scene, layer)
+    # empty-guard; any geometry (centroid fallback) OK
+    fc = scene._vector_input(data, name="points")
+    src = get_source(fc)
+    values, color_field = _point_colours(fc, src, layer, opts)
     size_column = layer.symbology.props.get("size_column")
     if size_column is not None:
         _require_column(fc, size_column, "size_column", _POINTS_CALLER)
@@ -992,6 +1016,83 @@ def draw_scatter(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     # collection with none draws uniform markers and the glyph carries no value array, so no colour
     # encoding is published for it.
     return drawn.colored_by(color_field)
+
+
+#: How see-through a shape on the ground is unless the caller says, so that shapes that overlap can be told apart.
+_FOOTPRINT_ALPHA = 0.5
+
+#: The colour of markers that nothing colours, which shapes on the ground share.
+_PLAIN_POINT_COLOR = "#1f77b4"
+
+
+def _ground_rings(
+    scene: Any, data: Any, size: GroundSize
+) -> tuple[np.ndarray, list[np.ndarray]]:
+    """Return the shape around each point as a line in the display CRS.
+
+    Args:
+        scene: The map being drawn on.
+        data: The points, as given.
+        size: Their size on the ground.
+
+    Returns:
+        The number of the row each shape is of, and its line. A shape the display CRS cannot place whole is left out,
+        and one over the edge of the world stays in one piece.
+    """
+    from digitalearth.static.builders.decoration import (
+        _continuous_ring,
+        _projected_rings,
+    )
+
+    points = FeatureCollection(reproject(data, 4326))
+    (there,) = np.nonzero(~points.geometry.is_empty.to_numpy())
+    points = FeatureCollection(points.iloc[there])
+    rows, lines = size.outlines(points)
+    lons = points.geometry.x.to_numpy()[rows]
+    if same_crs(scene.crs, 4326):
+        rings = [_continuous_ring(line, lon) for line, lon in zip(lines, lons)]
+    else:
+        lats = points.geometry.y.to_numpy()[rows]
+        rings = _projected_rings(scene, lines, lons, lats)
+    kept = [i for i, ring in enumerate(rings) if np.isfinite(ring).all()]
+    return there[rows[kept]], [rings[i] for i in kept]
+
+
+def draw_footprint(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
+    """Draw points at their size on the ground: a circle, an ellipse or a rectangle around each.
+
+    Args:
+        scene: The map being drawn on.
+        data: The pyramids `FeatureCollection` of points the layer draws.
+        layer: The layer's description, which says how large they are.
+
+    Returns:
+        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the `PolyCollection`.
+
+    Raises:
+        OffLimbError: when the display CRS places none of the points, or none of the shapes whole.
+        KeyError: when the points have no column of the name given for the radius or the colour.
+        ValueError: when the collection is empty or holds anything but points, or when no point has a radius.
+    """
+    opts = {"alpha": _FOOTPRINT_ALPHA, **drawing_style(scene, layer)}
+    size = ground_size(layer.symbology.props)
+    fc = scene._vector_input(
+        data, geom_types=("Point",), name="points", geom_label="point"
+    )
+    if isinstance(size, GroundRadius) and isinstance(size.metres, str):
+        _require_column(fc, size.metres, "size", _POINTS_CALLER)
+    values, color_field = _point_colours(fc, get_source(fc), layer, opts)
+    flat = opts.pop("flat_color", _PLAIN_POINT_COLOR)
+    rows, rings = _ground_rings(scene, data, size)
+    if not rings:
+        raise OffLimbError(f"{scene.crs!r} shows none of the points' shapes whole")
+    if values is not None:
+        # Over every point, as `choropleth` does: one the map does not show still counts for the classes.
+        _classify_features(opts, values)
+        drawn = scene._polygon_layer(rings, values[rows], **opts)
+        return drawn.colored_by(color_field)
+    glyph = PolygonGlyph(rings, facecolor=flat, ax=scene.ax, fig=scene.fig, **opts)
+    return scene._render_glyph(glyph, artist="plot")
 
 
 def draw_shaded_points(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
@@ -2672,7 +2773,7 @@ class VectorMixin(_MixinBase):
         scheme: Any | None = None,
         k: int = 5,
         cmap: Any | None = None,
-        size: float | None = None,
+        size: float | GroundSize | None = None,
         opacity: float | None = None,
         size_column: str | None = None,
         shade: bool = False,
@@ -2697,6 +2798,10 @@ class VectorMixin(_MixinBase):
             cmap: The colormap the points are coloured through; ``None`` leaves cleopatra's default.
             size: The marker's visual size, spelled the same way on every backend (#251); ``None`` leaves
                 cleopatra's default. Reaches ``ScatterGlyph`` as its own ``point_size``.
+                A size on the ground draws a shape around each point instead of a marker, as large as it is on the
+                map: :class:`~digitalearth.GroundRadius` a circle, :class:`~digitalearth.GroundEllipse` an ellipse and
+                :class:`~digitalearth.GroundRectangle` a rectangle, all in metres. The shapes are coloured as markers
+                are, and half see-through unless `opacity` says otherwise. One that a globe hides or cuts is left out.
             opacity: How opaque the markers are, in ``[0, 1]``. The spelling
                 :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use (#332);
                 ``None`` (default) sets no opacity at all, and matplotlib's own ``alpha`` is what it
@@ -2744,7 +2849,8 @@ class VectorMixin(_MixinBase):
                 if ``color`` is a ``matplotlib.colors.Normalize`` or cleopatra ``ColorScaling`` but the
                 features carry no numeric value for it to scale; a colour *scaling* needs values, so it is
                 refused rather than dropped; or if `color` is text that is no matplotlib colour, such as the name of
-                a column.
+                a column; or if `size` is a size on the ground and `size_column` is given as well, `features` holds
+                anything but points, or no point has a positive radius.
 
         Examples:
             - Draw places in one colour, whatever numbers they carry:
@@ -2759,6 +2865,26 @@ class VectorMixin(_MixinBase):
                 ...     _ = m.points(places, color="red")
                 ...     {to_hex(each) for each in m.artist().get_facecolor()}
                 {'#ff0000'}
+
+                ```
+            - Draw a circle of 500 km around a place next to the 180th meridian. It is 1000 km wide, in one piece:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth import GroundEllipse, GroundRadius, GroundRectangle
+                >>> sites = FeatureCollection(gpd.GeoDataFrame(geometry=[Point(179.9, 0)], crs=4326))
+                >>> def width(size):
+                ...     with Map(crs=3857) as m:
+                ...         x = m.points(sites, size=size).artist().get_paths()[0].vertices[:, 0]
+                ...         return round(float(x.max() - x.min()) / 1000)
+                >>> width(GroundRadius(500_000))
+                1000
+
+                ```
+            - Draw an ellipse that lies east to west, and a rectangle:
+                ```python
+                >>> width(GroundEllipse(500_000, 200_000, bearing=90)), width(GroundRectangle(400_000, 200_000))
+                (1000, 400)
 
                 ```
 
@@ -2796,7 +2922,7 @@ class VectorMixin(_MixinBase):
             # The classify group ScatterGlyph reads: scheme cuts the values into k classes, the same path
             # the field and polygon builders take.
             opts["scheme"], opts["k"] = scheme, k
-        if size is not None:
+        if size is not None and not isinstance(size, GroundSize):
             opts["size"] = size
         if opacity is not None:
             # Named `opacity` here and `alpha` where it reaches matplotlib, as on choropleth.
@@ -2805,19 +2931,23 @@ class VectorMixin(_MixinBase):
         if constant is not None:
             opts["color"] = constant  # as text, which a stored figure keeps
         _travel_safe_size_opts(opts)
+        symbology = Symbology(
+            props={"via": "scatter", "column": column, "size_column": size_column}
+        )
+        if isinstance(size, GroundSize):
+            if size_column is not None:
+                raise ValueError(
+                    f"{_POINTS_CALLER}: size= is a size on the ground and size_column= sizes markers; "
+                    "give one of them"
+                )
+            symbology = size.described(symbology)
         self._draw(
             LayerRecord(
                 "points",
                 source=features,
                 name=name,
                 visible=visible,
-                symbology=Symbology(
-                    props={
-                        "via": "scatter",
-                        "column": column,
-                        "size_column": size_column,
-                    }
-                ),
+                symbology=symbology,
                 opts=opts,
             )
         )
@@ -2835,7 +2965,8 @@ class VectorMixin(_MixinBase):
         Raises:
             KeyError: when no layer has that id.
             ValueError: when the layer is not one of points, lines or polygons, or its colours follow a column without
-                steps, or the neighbours of each area, which a style file cannot say.
+                steps, or the neighbours of each area, or its points have a size on the ground, which a style file
+                cannot say.
 
         See Also:
             save_style: writes it to a file.
@@ -2855,6 +2986,11 @@ class VectorMixin(_MixinBase):
             raise ValueError(
                 f"layer {chosen!r} ({layer.kind}) is not drawn as points, lines or polygons, which is what a style "
                 "file describes"
+            )
+        if layer.symbology.props.get("via") == FOOTPRINT:
+            raise ValueError(
+                f"layer {chosen!r} draws its points at their size on the ground, and a style file measures a "
+                "marker in pixels"
             )
         if layer.symbology.props.get("via") == "greedy":
             raise ValueError(

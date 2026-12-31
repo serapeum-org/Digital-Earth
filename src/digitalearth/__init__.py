@@ -275,6 +275,7 @@ load_installed_plugins()
 #: :data:`_LAZY_EXPORTS` is the name -> module index `__getattr__` looks names up in.
 _LAZY_MODULES = {
     "digitalearth.api": ("quickmap", "quickplot", "to_backend"),
+    "digitalearth.base.ground": ("GroundEllipse", "GroundRadius", "GroundRectangle"),
     "digitalearth.base.sources": ("DimensionInfo", "Source", "get_source"),
     "digitalearth.base.options": ("get_option", "set_option"),
     "digitalearth.base.stylefiles": ("LayerStyle", "StyleClass"),
@@ -344,6 +345,7 @@ if TYPE_CHECKING:
     from digitalearth import ops as ops
     from digitalearth import static as static
     from digitalearth.api import quickmap, quickplot, to_backend
+    from digitalearth.base.ground import GroundEllipse, GroundRadius, GroundRectangle
     from digitalearth.base.options import get_option, set_option
     from digitalearth.base.sources import DimensionInfo, Source, get_source
     from digitalearth.base.stylefiles import LayerStyle, StyleClass
@@ -401,6 +403,9 @@ __all__ = [
     "Pick",
     "LayerStyle",
     "StyleClass",
+    "GroundEllipse",
+    "GroundRadius",
+    "GroundRectangle",
     "TexturedGlobe",
     "facet",
     "grid",

@@ -11,6 +11,12 @@ import numpy as np
 
 from digitalearth.base.bigdata import refuse_complex_polygons
 from digitalearth.base.crs import is_geographic, is_web_mercator
+from digitalearth.base.ground import (
+    GroundEllipse,
+    GroundRadius,
+    GroundRectangle,
+    ground_size,
+)
 from digitalearth.base.spec import Encoding, LayerSpec, Scale, Symbology
 from digitalearth.interactive.core.base import (
     _require_holoviz,
@@ -109,53 +115,20 @@ class SizeBy:
         )
 
 
-@dataclass(frozen=True)
-class GroundRadius:
-    """Draw each point as a circle with this radius on the ground, so it grows as the map zooms in.
+def refuse_other_shapes(size: Any) -> None:
+    """Refuse a size on the ground that this tier does not draw.
 
-    Attributes:
-        metres: One radius for every point, or the name of a column holding one each. A row whose radius is
-            missing or not positive is left out.
+    Args:
+        size: What the caller passed as `size=`, or what a figure describes.
 
     Raises:
-        ValueError: when `metres` is neither a positive number nor a column name.
-
-    Examples:
-        - A sampling radius of half a kilometre:
-            ```python
-            >>> from digitalearth.interactive import GroundRadius
-            >>> GroundRadius(500).metres
-            500
-
-            ```
+        ValueError: for an ellipse or a rectangle.
     """
-
-    metres: float | str
-
-    def __post_init__(self) -> None:
-        """Check the radius; see the class for what is refused."""
-        if isinstance(self.metres, str):
-            valid = bool(self.metres)
-        else:
-            valid = not isinstance(self.metres, bool) and np.isfinite(self.metres)
-            valid = valid and self.metres > 0
-        if not valid:
-            raise ValueError(
-                f"GroundRadius needs a positive number of metres or a column name; got {self.metres!r}"
-            )
-
-    def described(self, symbology: Symbology, _frame: Any) -> Symbology:
-        """Return a point layer's description with this radius in it.
-
-        Args:
-            symbology: The description without a size.
-            _frame: Unused — the radius is read as the layer is drawn. Taken so both sizes are asked alike.
-
-        Returns:
-            The description, drawn by :func:`draw_footprint`.
-        """
-        recorded = {"via": "footprint", "radius": self.metres}
-        return replace(symbology, props={**symbology.props, **recorded})
+    if isinstance(size, (GroundEllipse, GroundRectangle)):
+        raise ValueError(
+            f"InteractiveMap.points() draws circles on the ground, so size= takes a GroundRadius; got {size!r}, "
+            "which the static map draws"
+        )
 
 
 def ground_circles(
@@ -397,7 +370,7 @@ def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         attributes, so the tooltip and the colours work as they do for a marker.
 
     Raises:
-        ValueError: when no point has a usable radius.
+        ValueError: when no point has a usable radius, or the figure asks for an ellipse or a rectangle.
     """
     from pyramids.base.crs import reproject_coordinates
     from pyramids.feature.geometry import create_polygon
@@ -421,16 +394,13 @@ def draw_footprint(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     labels = props.get("labels")
     if labels:
         gdf = _as_labels(gdf, labels["column"], labels["missing"])
-    metres = props["radius"]
-    radii = (
-        gdf[metres].to_numpy(dtype="float64")
-        if isinstance(metres, str)
-        else np.full(len(gdf), float(metres))
-    )
+    size = ground_size(props)
+    refuse_other_shapes(size)
+    radii = cast(GroundRadius, size).radii(gdf)
     centres = PointArrays.from_features(gdf, centroids=False)
     usable = np.isfinite(centres.x) & np.isfinite(centres.y) & (radii > 0)
     if not usable.any():
-        raise NothingToDraw(f"no point has a positive radius in {metres!r}")
+        raise NothingToDraw(f"no point has a positive radius in {props['radius']!r}")
     if not usable.all():
         from loguru import logger
 
