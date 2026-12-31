@@ -103,21 +103,24 @@ class TestARadiusPerPlace:
 
     def test_a_table_without_one_is_refused(self):
         """Rather than drawn as an empty layer."""
+        places, size = _places(Point(0, 0), r=[0.0]), GroundRadius("r")
         with Map(crs=3857) as m:
             with pytest.raises(ValueError, match="no point has a positive radius"):
-                m.points(_places(Point(0, 0), r=[0.0]), size=GroundRadius("r"))
+                m.points(places, size=size)
 
     def test_a_column_of_text_is_named(self):
         """Rather than failing to turn a word into a number."""
+        places, size = _places(Point(0, 0), r=["wide"]), GroundRadius("r")
         with Map(crs=3857) as m:
             with pytest.raises(ValueError, match=r"Map\.points\(\).*size='r'"):
-                m.points(_places(Point(0, 0), r=["wide"]), size=GroundRadius("r"))
+                m.points(places, size=size)
 
     def test_a_missing_column_is_named(self):
         """With the columns there are."""
+        places, size = _places(Point(0, 0), r=[1.0]), GroundRadius("rr")
         with Map(crs=3857) as m:
             with pytest.raises(KeyError, match=r"size='rr'.*available: \['r'\]"):
-                m.points(_places(Point(0, 0), r=[1.0]), size=GroundRadius("rr"))
+                m.points(places, size=size)
 
 
 class TestTheirColours:
@@ -175,16 +178,17 @@ class TestWhatIsRefused:
     )
     def test_a_second_size(self, asked):
         """A shape on the ground has one size, and a density image has none."""
+        places, size = _places(EDGE, v=[1.0]), GroundRadius(1000)
         with Map(crs=3857) as m:
             with pytest.raises(ValueError, match="size"):
-                m.points(_places(EDGE, v=[1.0]), size=GroundRadius(1000), **asked)
+                m.points(places, size=size, **asked)
 
     def test_a_line(self):
         """Only a point has a circle around it."""
-        lines = _places(LineString([(0, 0), (1, 1)]))
+        lines, size = _places(LineString([(0, 0), (1, 1)])), GroundRadius(1000)
         with Map(crs=3857) as m:
             with pytest.raises(ValueError, match="point"):
-                m.points(lines, size=GroundRadius(1000))
+                m.points(lines, size=size)
 
     def test_a_style_file(self):
         """It measures a marker in pixels."""
