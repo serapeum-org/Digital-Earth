@@ -5,6 +5,7 @@ each cell is drawn, and that the layout is validated.
 """
 
 import gc
+from collections import Counter
 
 import numpy as np
 import pytest
@@ -173,6 +174,18 @@ def _apart(one, other) -> float:
     return float(np.abs(one - other).mean())
 
 
+def _assert_same(seen, expected, what: str = "") -> None:
+    """Check that two pictures are the same, and say where and by how much they are not."""
+    off = np.abs(seen - expected)
+    rows, columns, _band = np.nonzero(off)
+    pairs = Counter(zip(seen[off > 0].tolist(), expected[off > 0].tolist()))
+    assert _apart(seen, expected) < 0.05, (
+        f"{what}: {rows.size} of {off.size} numbers are off, by {np.unique(off).tolist()[:40]}, in rows "
+        f"{rows.min()} to {rows.max()} and columns {columns.min()} to {columns.max()}; "
+        f"most often {pairs.most_common(12)}"
+    )
+
+
 def _cloud() -> Scene3D:
     """Return a scene with a cloud of points, always the same one."""
     scene = Scene3D(off_screen=True)
@@ -208,7 +221,7 @@ class TestEachSceneKeepsWhatIsItsOwn:
             window_size=(2 * SIZE, 2 * SIZE),
         )
         for index, (seen, on) in enumerate(zip(_pictures(plotter, 2, 2), cells)):
-            assert _apart(seen, with_it if on else without) < 0.05, f"cell {index}"
+            _assert_same(seen, with_it if on else without, f"cell {index}")
 
     @pytest.mark.parametrize("order", [(0, 1), (1, 0)])
     def test_shadows_beside_depth_of_field(self, order):
@@ -221,7 +234,7 @@ class TestEachSceneKeepsWhatIsItsOwn:
         )
         assert plotter.render_window.GetNeverRendered()
         for seen, effect in zip(_pictures(plotter, 1, 2), effects):
-            assert _apart(seen, _alone(effect, effect)) < 0.05, effect
+            _assert_same(seen, _alone(effect, effect), effect)
 
     def test_a_point_cloud(self):
         """Its eye-dome lighting left every cell but the last one empty."""
@@ -230,7 +243,7 @@ class TestEachSceneKeepsWhatIsItsOwn:
         four, size = [_cloud() for _ in range(4)], (2 * SIZE, 2 * SIZE)
         plotter = grid(four, shape=(2, 2), off_screen=True, window_size=size)
         for index, seen in enumerate(_pictures(plotter, 2, 2)):
-            assert _apart(seen, alone) < 0.05, f"cell {index}"
+            _assert_same(seen, alone, f"cell {index}")
 
     def test_one_of_two_effects_turned_off(self):
         """The eye-dome lighting of a cloud stays, and the depth of field is released."""
@@ -243,7 +256,7 @@ class TestEachSceneKeepsWhatIsItsOwn:
             other, changed = _pictures(plotter, 1, 2)
             del scenes, plotter
             gc.collect()
-        assert _apart(changed, other) < 0.05
+        _assert_same(changed, other)
         assert caught.error_events == []
 
     @pytest.mark.parametrize("cells", [1, 2])
@@ -278,8 +291,8 @@ class TestEachSceneKeepsWhatIsItsOwn:
             del scenes, plotter
             gc.collect()
         assert caught.error_events == []
-        assert _apart(kept, _alone(effect, effect)) < 0.05
-        assert _apart(gone, _alone(None, effect)) < 0.05
+        _assert_same(kept, _alone(effect, effect), "the one that keeps it")
+        _assert_same(gone, _alone(None, effect), "the one without it")
 
     @pytest.mark.parametrize("cells", [(True, True), (True, False), (False, True)])
     def test_stereo_is_for_the_whole_window(self, cells):
