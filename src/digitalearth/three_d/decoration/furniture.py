@@ -64,6 +64,23 @@ def handles_beside_data(plotter: Any, *, meshes: bool = False) -> Iterator[None]
         plotter: The plotter the tool is added to.
         meshes: Whether its meshes are handles as well, such as the arrows a model is moved by. The mesh a tool cuts
             is data.
+
+    Yields:
+        Nothing. The tool is added inside the `with` block.
+
+    Examples:
+        - A plane that cuts a block, whose own outline is larger than the block:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d.decoration.furniture import data_bounds, handles_beside_data
+            >>> plotter = pv.Plotter(off_screen=True)
+            >>> with handles_beside_data(plotter):
+            ...     _ = plotter.add_mesh_clip_plane(pv.Box((10, 20, 10, 20, 5, 7)), normal="z")
+            >>> data_bounds(plotter.renderer).round(2).tolist()[:2]
+            [[10.0, 20.0], [10.0, 20.0]]
+            >>> plotter.close()
+
+            ```
     """
     import pyvista as pv
 

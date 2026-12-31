@@ -2444,7 +2444,7 @@ class DecorationMixin(_MixinBase):
         is drawn view state like :meth:`sun` and :meth:`shadows`, re-applied on each plotter; `on=False` turns
         it off and keeps it off.
 
-        A :meth:`backdrop` cannot be seen with it, which is logged as a warning.
+        A :meth:`backdrop` cannot be seen with it, which is logged as a warning, and :meth:`transparency` has no effect.
 
         Args:
             on: Whether ambient occlusion is drawn.
@@ -2482,8 +2482,9 @@ class DecorationMixin(_MixinBase):
         one. Depth peeling blends them in depth order. It is drawn view state like :meth:`shadows`, re-applied
         on each plotter; `on=False` turns it off and keeps it off.
 
-        It has no effect together with :meth:`depth_of_field`, which draws the scene in a way of its own. Edges are
-        smoothed by FXAA from then on, since VTK cannot sort with multisampling.
+        It has no effect together with :meth:`shadows`, :meth:`ambient_occlusion` or :meth:`depth_of_field`, which
+        draw the scene in a way of their own. Edges are smoothed by FXAA from then on, since VTK cannot sort with
+        multisampling.
 
         Args:
             on: Whether depth peeling is enabled.
@@ -2687,7 +2688,8 @@ class DecorationMixin(_MixinBase):
         if plotter.off_screen:
             # PyVista reads the distances of the last frame, and only once there has been one.
             self.screenshot()
-        # Smoothing and most effects draw in buffers of their own, which leaves the distances of the window empty (#902).
+        # Smoothing and most effects draw in buffers of their own, which leaves the distances of the window empty
+        # (#902).
         effects = plotter.renderer.GetPass()
         plotter.renderer.SetPass(None)
         try:
