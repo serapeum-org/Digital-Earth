@@ -2784,7 +2784,8 @@ class InteractiveMapBase:
             offline: Put the scripts inside the page, about 3 MB, so it opens without the network. A basemap still
                 needs it, and so does a formula in a title or a label; the log says so when the map has tiles.
             fragment: Return an `<iframe>` holding the whole page instead of the page itself. Its scripts and styles
-                stay apart from the page it is pasted into, so several maps can share one page.
+                stay apart from the page it is pasted into, so several maps can share one page. A map with a
+                projection returns the `<img>` of its picture directly instead, which needs no iframe isolation.
 
         Returns:
             The HTML.
