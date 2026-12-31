@@ -200,6 +200,26 @@ class TestEachSceneKeepsWhatIsItsOwn:
         for index, (seen, on) in enumerate(zip(_pictures(plotter, 2, 2), cells)):
             assert _apart(seen, with_it if on else without) < 0.05, f"cell {index}"
 
+    @pytest.mark.parametrize("cells", [1, 2])
+    def test_a_cell_is_put_in_its_place_once(self, cells):
+        """However many frames are drawn, and not at all in a window with one scene."""
+        plotter = grid(
+            [_busy("ambient_occlusion") for _ in range(cells)],
+            off_screen=True,
+            window_size=(cells * SIZE, SIZE),
+        )
+        for _frame in range(3):
+            plotter.screenshot()
+        placed = []
+        for renderer in plotter.renderers:
+            step, names = renderer.GetPass(), []
+            while hasattr(step, "GetDelegatePass"):
+                names.append(step.GetClassName())
+                step = step.GetDelegatePass()
+            placed.append(names.count("vtkToneMappingPass"))
+        plotter.close()
+        assert placed == {1: [0], 2: [1, 1]}[cells]
+
     @pytest.mark.parametrize("effect", EFFECTS)
     def test_an_effect_turned_off_in_the_last_cell(self, effect):
         """The other scene keeps it."""
@@ -270,9 +290,10 @@ class TestEachSceneKeepsWhatIsItsOwn:
         assert places[0] == pytest.approx((0.39, 0.78, 0.49, 0.98))
         assert places[1] == pytest.approx((0.89, 0.78, 0.99, 0.98))
 
+    @pytest.mark.parametrize("size", [200, 300])
     @pytest.mark.parametrize("effect_first", [True, False])
-    def test_a_chart_that_was_shown_before(self, effect_first):
-        """Its figure has been drawn at the size of a cell already, in the window its scene had."""
+    def test_a_chart_that_was_shown_before(self, effect_first, size):
+        """Its figure has been drawn in the window its scene had, of 200 by 200, and cells can have another size."""
         steps = [lambda s: s.depth_of_field(), lambda s: s.chart(_lime_chart())]
 
         def show(scene):
@@ -284,7 +305,7 @@ class TestEachSceneKeepsWhatIsItsOwn:
             lambda renderer: renderer._de_chart.position,
             show,
             show,
-            window_size=(400, 200),
+            window_size=(2 * size, size),
         )
-        # 0.68 and 0.02 of a cell of 200 by 200.
-        assert places == [(136, 4), (136, 4)]
+        place = (int(0.68 * size), int(0.02 * size))
+        assert places == [place, place]

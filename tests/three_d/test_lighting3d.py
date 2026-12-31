@@ -6,6 +6,8 @@ passes toggle on and off (and persist across a decoration redraw), that lighting
 swapped in, and the argument refusals — all headless.
 """
 
+import gc
+
 import geopandas as gpd
 import numpy as np
 import pytest
@@ -16,6 +18,7 @@ pv = pytest.importorskip("pyvista")
 
 from digitalearth.base.sources import get_source  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
+from digitalearth.three_d.decoration.look import settle_shadows  # noqa: E402
 
 
 def _relief() -> object:
@@ -243,14 +246,46 @@ class TestShadowsLeaveNothingOut:
         ground.shadows().screenshot()
         assert (ground.shadows(False).screenshot() == before).all()
 
-    def test_they_can_be_turned_on_again(self, ground):
-        """In the same window, and they fall where they fell."""
-        ground.add_mesh(pv.Cube(center=(5, 5, 3)), color="white")
-        without = ground.screenshot()
-        first = ground.shadows().screenshot()
-        assert (np.abs(first.astype(int) - without) > 20).any(axis=-1).sum() > 100
-        ground.shadows(False).screenshot()
-        assert (ground.shadows().screenshot() == first).all()
+    @pytest.mark.parametrize("theme", [None, pv.themes.DocumentTheme()])
+    def test_they_can_be_turned_on_again(self, theme):
+        """In the same window, and they fall where they fell. The default theme has a pass of its own."""
+        with Scene3D(off_screen=True, window_size=(300, 200), theme=theme) as scene:
+            scene.add_mesh(pv.Box((0, 11, 0, 11, -3, -1)), color="white")
+            scene.add_mesh(pv.Cube(center=(5, 5, 3)), color="white")
+            scene.sun(azimuth=135, elevation=45)
+            without = scene.screenshot()
+            first = scene.shadows().screenshot()
+            assert (np.abs(first.astype(int) - without) > 20).any(axis=-1).sum() > 100
+            assert (scene.shadows(False).screenshot() == without).all()
+            assert (scene.shadows().screenshot() == first).all()
+
+    def test_nothing_is_left_behind_when_they_are_off(self):
+        """VTK complains about shadow maps that nobody released, once the scene is gone."""
+        with pv.VtkErrorCatcher() as caught:
+            with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
+                scene.add_mesh(pv.Cube())
+                scene.shadows().screenshot()
+                scene.shadows(False).screenshot()
+            del scene
+            gc.collect()
+        assert caught.error_events == []
+
+    @pytest.mark.parametrize("passes", ["none", "without shadows"])
+    def test_passes_it_does_not_know_are_left_alone(self, passes):
+        """Another version of PyVista may put them together in another way."""
+        plotter = pv.Plotter(off_screen=True, window_size=(150, 100))
+        plotter.add_mesh(pv.Cube(), color="tan")
+        if passes != "none":
+            plotter.enable_shadows()
+            plotter.disable_shadows()
+        before, held = plotter.screenshot(), plotter.renderer.GetPass()
+        settle_shadows(plotter.renderer, True)
+        plotter.render()
+        after, still = plotter.screenshot(), plotter.renderer.GetPass()
+        settle_shadows(plotter.renderer, False)
+        plotter.close()
+        assert still is held
+        assert (after == before).all()
 
     def test_a_shader_is_changed_once(self, ground):
         """Changing it for each frame would build it again for each frame. One of the caller's is kept."""
