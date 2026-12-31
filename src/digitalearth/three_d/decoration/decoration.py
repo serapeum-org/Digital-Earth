@@ -70,6 +70,7 @@ from digitalearth.three_d.decoration.furniture import (
     set_beside_data,
 )
 from digitalearth.three_d.decoration.look import (
+    cell_of,
     keep_unlit_in_shadows,
     place_lights,
     show_inset,
@@ -622,7 +623,7 @@ def _redraw_actor(plotter: Any, attr: str, make: Any) -> None:
         make: A zero-argument callable that adds the actor and returns it.
     """
     _drop_actor(plotter, attr)
-    setattr(getattr(plotter, "renderer", plotter), attr, make())
+    setattr(cell_of(plotter), attr, make())
 
 
 def _drop_actor(plotter: Any, attr: str) -> None:
@@ -634,7 +635,7 @@ def _drop_actor(plotter: Any, attr: str) -> None:
     """
     if plotter is None:
         return
-    holder = getattr(plotter, "renderer", plotter)
+    holder = cell_of(plotter)
     actor = getattr(holder, attr, None)
     if actor is not None:
         # Already gone is the state we want, so a failed remove is fine.
@@ -1488,29 +1489,36 @@ def _apply_sun(plotter: Any, sun: dict[str, Any]) -> None:
 
 
 def _toggle_pass(
-    plotter: Any, flag: str, enable_name: str, disable_name: str, on: bool
+    plotter: Any,
+    flag: str,
+    enable_name: str,
+    disable_name: str,
+    on: bool,
+    **options: Any,
 ) -> None:
-    """Turn a render pass (shadows / ambient occlusion) on or off, once per plotter.
+    """Turn a render pass (shadows / ambient occlusion) on or off, once in the active cell of a plotter.
 
     Args:
         plotter: The plotter to toggle the pass on.
-        flag: The attribute the plotter records this pass's state under, so a later decoration redraw on the
-            same plotter does not stack a second copy of the pass.
+        flag: The attribute the cell records this pass's state under, so a later decoration redraw does not stack a
+            second copy of the pass.
         enable_name: The plotter method that turns the pass on.
         disable_name: The plotter method that turns it off.
         on: Whether the pass should be on.
+        **options: Keywords of both methods.
     """
     enable = getattr(plotter, enable_name, None)
     if enable is None:
         return
-    if on and not getattr(plotter, flag, False):
-        enable()
-        setattr(plotter, flag, True)
-    elif not on and getattr(plotter, flag, False):
+    cell = cell_of(plotter)
+    if on and not getattr(cell, flag, False):
+        enable(**options)
+        setattr(cell, flag, True)
+    elif not on and getattr(cell, flag, False):
         disable = getattr(plotter, disable_name, None)
         if disable is not None:
-            disable()
-        setattr(plotter, flag, False)
+            disable(**options)
+        setattr(cell, flag, False)
 
 
 def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
@@ -1527,6 +1535,7 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
         held: The scene's decoration state, which carries `sun` / `shadows` / `ssao` / `depth_peeling` /
             `depth_of_field` / `stereo` when set.
     """
+    cell = cell_of(plotter)
     sun = held.get("sun")
     if sun is not None and hasattr(plotter, "add_light"):
         _apply_sun(plotter, sun)
@@ -1537,16 +1546,16 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
         "disable_shadows",
         bool(held.get("shadows")),
     )
-    if hasattr(getattr(plotter, "renderer", None), "AddObserver"):
-        keep_unlit_in_shadows(plotter.renderer, bool(held.get("shadows")))
+    if hasattr(cell, "AddObserver"):
+        keep_unlit_in_shadows(cell, bool(held.get("shadows")))
     _toggle_pass(
         plotter, "_de_ssao", "enable_ssao", "disable_ssao", bool(held.get("ssao"))
     )
-    if held.get("depth_peeling") and not getattr(plotter, "_de_depth_peeling", False):
+    if held.get("depth_peeling") and not getattr(cell, "_de_depth_peeling", False):
         _leave_multisampling(plotter)
     if held.get("stereo") or held.get("hidden_line"):
         _leave_ssaa(plotter)
-    if held.get("depth_of_field") and not getattr(plotter, "_de_depth_of_field", False):
+    if held.get("depth_of_field") and not getattr(cell, "_de_depth_of_field", False):
         _draw_a_frame_first(plotter)
     _toggle_pass(
         plotter,
@@ -1575,6 +1584,7 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
         "enable_hidden_line_removal",
         "disable_hidden_line_removal",
         bool(held.get("hidden_line")),
+        all_renderers=False,
     )
     # lightkit is a one-way restore of PyVista's default five-light studio kit (idempotent: re-applying it does
     # not stack lights). Applied after the sun above so that, with both set, the kit is what shows — there is no

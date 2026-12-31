@@ -98,9 +98,9 @@ class TestShadowsAndAmbientOcclusion:
             scene: The scene under test.
         """
         scene.sun(azimuth=135.0, elevation=30.0).shadows()
-        on = getattr(scene.plotter, "_de_shadows", False)
+        on = getattr(scene.plotter.renderer, "_de_shadows", False)
         scene.shadows(False)
-        off = getattr(scene.plotter, "_de_shadows", False)
+        off = getattr(scene.plotter.renderer, "_de_shadows", False)
         assert (on, off) == (True, False), (on, off)
 
     def test_ambient_occlusion_toggles_on_and_off(self, scene):
@@ -110,9 +110,9 @@ class TestShadowsAndAmbientOcclusion:
             scene: The scene under test.
         """
         scene.ambient_occlusion()
-        on = getattr(scene.plotter, "_de_ssao", False)
+        on = getattr(scene.plotter.renderer, "_de_ssao", False)
         scene.ambient_occlusion(False)
-        off = getattr(scene.plotter, "_de_ssao", False)
+        off = getattr(scene.plotter.renderer, "_de_ssao", False)
         assert (on, off) == (True, False), (on, off)
 
     def test_lighting_renders_headless(self, scene):

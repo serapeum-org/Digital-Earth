@@ -58,9 +58,9 @@ class TestTransparency:
             scene: The scene under test.
         """
         scene.transparency()
-        on = getattr(scene.plotter, "_de_depth_peeling", False)
+        on = getattr(scene.plotter.renderer, "_de_depth_peeling", False)
         scene.transparency(False)
-        off = getattr(scene.plotter, "_de_depth_peeling", False)
+        off = getattr(scene.plotter.renderer, "_de_depth_peeling", False)
         assert (on, off) == (True, False), (on, off)
 
 
@@ -82,9 +82,9 @@ class TestDepthOfField:
             scene: The scene under test.
         """
         scene.depth_of_field()
-        on = getattr(scene.plotter, "_de_depth_of_field", False)
+        on = getattr(scene.plotter.renderer, "_de_depth_of_field", False)
         scene.depth_of_field(False)
-        off = getattr(scene.plotter, "_de_depth_of_field", False)
+        off = getattr(scene.plotter.renderer, "_de_depth_of_field", False)
         assert (on, off) == (True, False), (on, off)
 
 
@@ -106,9 +106,9 @@ class TestStereo:
             scene: The scene under test.
         """
         scene.stereo()
-        on = getattr(scene.plotter, "_de_stereo", False)
+        on = getattr(scene.plotter.renderer, "_de_stereo", False)
         scene.stereo(False)
-        off = getattr(scene.plotter, "_de_stereo", False)
+        off = getattr(scene.plotter.renderer, "_de_stereo", False)
         assert (on, off) == (True, False), (on, off)
 
 
@@ -129,8 +129,8 @@ class TestRenderStateIsViewState:
         replacement = pv.Plotter(off_screen=True)
         try:
             scene.plotter = replacement
-            peeling = getattr(replacement, "_de_depth_peeling", False)
-            dof = getattr(replacement, "_de_depth_of_field", False)
+            peeling = getattr(replacement.renderer, "_de_depth_peeling", False)
+            dof = getattr(replacement.renderer, "_de_depth_of_field", False)
             assert (peeling, dof) == (True, True), (peeling, dof)
         finally:
             replacement.close()

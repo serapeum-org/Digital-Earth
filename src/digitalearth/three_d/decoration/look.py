@@ -19,7 +19,13 @@ if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at r
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
     _MixinBase = object
 
-__all__ = ["LookMixin", "keep_unlit_in_shadows", "place_lights", "show_inset"]
+__all__ = [
+    "LookMixin",
+    "cell_of",
+    "keep_unlit_in_shadows",
+    "place_lights",
+    "show_inset",
+]
 
 #: Where an inset can sit, as the shares of the free width and height to its left and below it.
 _CORNERS = {
@@ -271,6 +277,20 @@ def _place3(place: Any, name: str) -> list[float]:
     if held.shape != (3,) or not np.isfinite(held).all():
         raise ValueError(f"a light's {name} is three numbers, got {place!r}")
     return [float(v) for v in held]
+
+
+def cell_of(plotter: Any) -> Any:
+    """Return where what belongs to one scene is kept: the renderer of the active cell of its plotter.
+
+    The scenes of a :func:`~digitalearth.three_d.grid` share a plotter, and each has a renderer of its own.
+
+    Args:
+        plotter: The plotter. A stand-in without a renderer is returned itself.
+
+    Returns:
+        The renderer, or the stand-in.
+    """
+    return getattr(plotter, "renderer", plotter)
 
 
 def keep_unlit_in_shadows(renderer: Any, on: bool) -> None:

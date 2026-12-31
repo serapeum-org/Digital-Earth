@@ -6,6 +6,7 @@ each cell is drawn, and that the layout is validated.
 
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
 
 pv = pytest.importorskip("pyvista")
 
@@ -67,3 +68,81 @@ def test_grid_refuses_a_shape_too_small():
     scenes = [_scene(), _scene(), _scene()]
     with pytest.raises(ValueError, match="cells for"):
         grid(scenes, shape=(1, 2), off_screen=True)
+
+
+def _block(do=None) -> Scene3D:
+    """Return a headless scene with a white slab and a block, and something done to it."""
+    scene = Scene3D(off_screen=True)
+    scene.add_mesh(pv.Box((-3, 3, -3, 3, -1, 0)), color="white")
+    scene.add_mesh(pv.Cube(center=(0, 0, 1)), color="tan")
+    if do is not None:
+        do(scene)
+    return scene
+
+
+def _cells(read, *does, **settings) -> list:
+    """Compose a scene for each thing to do, draw them, and return what is read from the renderer of each."""
+    plotter = grid([_block(do) for do in does], off_screen=True, **settings)
+    plotter.screenshot()
+    state = [read(renderer) for renderer in plotter.renderers]
+    plotter.close()
+    return state
+
+
+def _green(*does) -> list[int]:
+    """Return how many pixels of each cell are green."""
+    size = 200
+    plotter = grid(
+        [_block(do) for do in does],
+        off_screen=True,
+        window_size=(size * len(does), size),
+    )
+    picture = plotter.screenshot().astype(int)
+    plotter.close()
+    green = picture[..., 1] - picture[..., 0] > 90
+    return green.reshape(size, len(does), size).sum(axis=(0, 2)).tolist()
+
+
+def _lime_chart() -> Figure:
+    """Return a chart that is mostly green."""
+    figure = Figure(figsize=(2, 2))
+    figure.add_subplot().axhspan(0, 1, color="lime")
+    return figure
+
+
+#: How each effect is seen on the renderer that has it.
+EFFECTS = {
+    "shadows": lambda renderer: renderer.GetPass() is not None,
+    "ambient_occlusion": lambda renderer: renderer.GetPass() is not None,
+    "depth_of_field": lambda renderer: renderer.GetPass() is not None,
+    "transparency": lambda renderer: bool(renderer.GetUseDepthPeeling()),
+    "hidden_line_removal": lambda renderer: bool(renderer.GetUseHiddenLineRemoval()),
+}
+
+
+def _colours(renderer) -> list[str]:
+    """Return the colours of the lights of a renderer."""
+    return [light.diffuse_color.name for light in renderer.lights]
+
+
+def _sun(color):
+    """Return what gives a scene a sun of a colour."""
+    return lambda scene: scene.sun(azimuth=135, elevation=45, color=color)
+
+
+class TestEachSceneKeepsWhatIsItsOwn:
+    """The scenes of a grid share a window, and what one asks for is not for the others (#964)."""
+
+    @pytest.mark.parametrize("cells", [(True, True), (True, False), (False, True)])
+    @pytest.mark.parametrize("effect, seen", EFFECTS.items(), ids=EFFECTS)
+    def test_an_effect(self, effect, seen, cells):
+        """It is in the cells of the scenes that have it."""
+        does = [(lambda s: getattr(s, effect)()) if on else None for on in cells]
+        assert _cells(seen, *does) == list(cells)
+
+    @pytest.mark.parametrize("cells", [(True, True), (True, False), (False, True)])
+    def test_stereo_is_for_the_whole_window(self, cells):
+        """One scene that asks for it is enough, and one that does not leaves it on."""
+        does = [(lambda s: s.stereo()) if on else None for on in cells]
+        stereo = _cells(lambda r: bool(r.GetRenderWindow().GetStereoRender()), *does)
+        assert stereo == [True, True]
