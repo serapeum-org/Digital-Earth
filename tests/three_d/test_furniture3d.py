@@ -477,6 +477,14 @@ class TestFurnitureFitsTheData:
         block.bounding_box()
         assert _drawn(block, BOX) == pytest.approx((10, 20, 10, 20, 5, 7))
 
+    def test_a_model_that_was_there_stays_data(self, block, tmp_path):
+        """It is a plain VTK object, as the handles that come after it are."""
+        pv.Box((30, 40, 10, 20, 0, 9)).triangulate().save(tmp_path / "model.obj")
+        block.import_model(tmp_path / "model.obj", name="model")
+        block.clip_plane("block")
+        block.bounding_box()
+        assert _drawn(block, BOX) == pytest.approx((10, 40, 10, 20, 0, 9))
+
     def test_the_handles_of_a_path_are_not_data(self, block):
         """The points its line is drawn through are balls of some size."""
         block.set_visible("block", False)
