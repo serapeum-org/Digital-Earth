@@ -434,24 +434,25 @@ def _constant_colour(color: Any, caller: str, shape: str) -> str | None:
 
 
 def _resolve_line_colour(color: Any, column: str | None, opts: dict) -> str | None:
-    """Resolve ``lines``' ``color=`` to a constant line colour, or stash a scaling in ``opts``.
+    """Resolve `lines`' `color=` to a constant line colour, or stash a scaling in `opts`.
 
-    The three ways ``color=`` is read, lifted out of :meth:`VectorMixin.lines` so the builder stays within
-    its cognitive-complexity budget: a colour *scaling* (``Normalize``/``ColorScaling``) with no ``column`` to
+    The three ways `color=` is read, lifted out of :meth:`VectorMixin.lines` so the builder stays within
+    its cognitive-complexity budget: a colour *scaling* (`Normalize`/`ColorScaling`) with no `column` to
     scale is refused (#380); a matplotlib colour becomes the constant line colour (hex); anything else — a
-    scaling paired with a ``column``, chiefly — is left in ``opts`` for the glyph to apply.
+    scaling paired with a `column`, chiefly — is left in `opts` for the glyph to apply.
 
     Args:
-        color: The caller's ``color=`` value.
-        column: The ``column`` the lines are coloured by, or ``None`` for a constant colour.
-        opts: The glyph options, mutated in place when ``color`` is a scaling the glyph should apply.
+        color: The caller's `color=` value.
+        column: The `column` the lines are coloured by, or `None` for a constant colour.
+        opts: The glyph options, mutated in place when `color` is a scaling the glyph should apply.
 
     Returns:
-        The constant line colour as a hex string, or ``None`` when the colour is left to ``opts``/the glyph.
+        The constant line colour as a hex string, or `"none"` as it is; `None` when the colour is left to
+        `opts`/the glyph.
 
     Raises:
-        ValueError: if ``color`` is a colour *scaling* with no ``column`` to scale (#380), or a string that
-            is not a matplotlib colour — the refusal names ``column=`` as the keyword that takes a column.
+        ValueError: if `color` is a colour *scaling* with no `column` to scale (#380), or a string that
+            is not a matplotlib colour — the refusal names `column=` as the keyword that takes a column.
     """
     if column is None:
         _refuse_colour_norm(
