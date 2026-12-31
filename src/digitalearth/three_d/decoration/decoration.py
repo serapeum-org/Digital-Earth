@@ -361,7 +361,7 @@ def _draw_axes_box(plotter: Any, crs: Any, style: dict[str, Any]) -> None:
             options[key] = title
     # PyVista replaces the renderer's one `CubeAxesActor` rather than stacking a second, so re-applying this
     # on every plotter the scene is dressed with leaves one box (measured, PyVista 0.48.4).
-    set_beside_data(plotter.show_bounds(**options))
+    plotter.show_bounds(**options)
 
 
 def _draw_orientation_axes(plotter: Any, crs: Any, style: dict[str, Any]) -> None:

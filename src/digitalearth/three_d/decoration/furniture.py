@@ -94,7 +94,8 @@ def handles_beside_data(plotter: Any, *, meshes: bool = False) -> Iterator[None]
 def data_bounds(renderer: Any) -> np.ndarray | None:
     """Return the box the data is in, without the exaggeration.
 
-    Hidden layers, labels, and what :func:`set_beside_data` and :func:`handles_beside_data` marked are left out.
+    Hidden layers, labels, the labelled axes, and what :func:`set_beside_data` and :func:`handles_beside_data` marked
+    are left out.
 
     Args:
         renderer: The renderer the data is drawn in.
@@ -128,7 +129,8 @@ def data_bounds(renderer: Any) -> np.ndarray | None:
     """
     boxes = []
     for actor in renderer.actors.values():
-        if actor.GetObjectName() == _BESIDE:
+        # The labelled axes are known by where PyVista keeps them, since a served page has a button that draws them.
+        if actor.GetObjectName() == _BESIDE or actor is renderer.cube_axes_actor:
             continue
         if not (actor.GetVisibility() and actor.GetUseBounds()):
             continue

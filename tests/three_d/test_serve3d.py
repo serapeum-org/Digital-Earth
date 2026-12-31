@@ -218,6 +218,32 @@ def test_the_box_button_switches_the_box_of_the_scene(live_page, drawn):
     assert tuple(camera) == pytest.approx(seen)
 
 
+def test_the_ruler_button_leaves_the_box_and_the_floor_at_the_data(live_page):
+    """PyVista draws the ruler itself, round everything it has ever seen.
+
+    Args:
+        live_page: Builds the page without a browser.
+    """
+    scene = Scene3D(off_screen=True)
+    scene.add_mesh(pv.Box((10, 20, 10, 20, 5, 7)), name="block")
+    scene.add_mesh(pv.Box((30, 40, 10, 20, 0, 9)), name="other")
+    scene.bounding_box().floor(pad=0.1)
+    page = scene.serve(mode="server")
+    page.viewer.server.state[page.viewer.GRID] = True
+    page.viewer.server.state.flush()
+    ruler = scene.plotter.renderer.cube_axes_actor
+    scene.set_visible("other", False)
+    for _frame in range(4):
+        scene.vertical_exaggeration = 4
+        scene.screenshot()
+    drawn = scene.plotter.renderer
+    box, floor = drawn._de_bbox_actor.GetBounds(), drawn._de_floor_actor.GetBounds()
+    scene.close()
+    assert ruler is not None, "the ruler was not drawn"
+    assert box == pytest.approx((10, 20, 10, 20, 20, 28))
+    assert floor == pytest.approx((9.5, 20.5, 9.5, 20.5, 20, 20))
+
+
 def test_the_box_button_keeps_the_zoom_after_the_isometric_view(live_page):
     """PyVista frames the scene again for the next actor after that view, unless it is told not to.
 
