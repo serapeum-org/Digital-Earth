@@ -12,6 +12,7 @@ pv = pytest.importorskip("pyvista")
 
 from digitalearth.base.sources import get_source  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
+from digitalearth.three_d.app.panels import grid  # noqa: E402
 from digitalearth.three_d.decoration.furniture import DataBox  # noqa: E402
 
 
@@ -204,7 +205,7 @@ def test_turning_furniture_off_when_never_drawn_is_a_noop(scene):
 def _drawn(scene, attribute):
     """Return the box a piece of furniture is drawn in, after a frame."""
     scene.screenshot()
-    return getattr(scene.plotter, attribute).GetBounds()
+    return getattr(scene.plotter.renderer, attribute).GetBounds()
 
 
 FLOOR, BOX = "_de_floor_actor", "_de_bbox_actor"
@@ -251,7 +252,9 @@ class TestFurnitureFitsTheData:
         block.floor(color="blue", opacity=0.4)
         block.add_mesh(pv.Sphere(), name="other")
         block.screenshot()
-        box, floor = (getattr(block.plotter, name).prop for name in (BOX, FLOOR))
+        box, floor = (
+            getattr(block.plotter.renderer, name).prop for name in (BOX, FLOOR)
+        )
         assert (box.line_width, box.color.name) == (7, "red")
         assert (floor.opacity, floor.color.name) == (0.4, "blue")
 
@@ -288,14 +291,16 @@ class TestFurnitureFitsTheData:
     def test_corners_only(self, block):
         """A small corner factor leaves the middle of each edge open."""
         block.bounding_box(corner_factor=0.1)
-        whole = block.plotter._de_bbox_actor.mapper.dataset.length
-        lengths = block.plotter._de_bbox_actor.mapper.dataset.compute_cell_sizes()
+        whole = block.plotter.renderer._de_bbox_actor.mapper.dataset.length
+        lengths = (
+            block.plotter.renderer._de_bbox_actor.mapper.dataset.compute_cell_sizes()
+        )
         assert lengths["Length"].max() < whole / 5
 
     def test_a_solid_box(self, block):
         """`outline=False` draws its sides."""
         block.bounding_box(outline=False)
-        assert block.plotter._de_bbox_actor.mapper.dataset.n_faces == 6
+        assert block.plotter.renderer._de_bbox_actor.mapper.dataset.n_faces == 6
 
     @pytest.mark.parametrize("verb", ["floor", "bounding_box"])
     def test_what_is_refused(self, block, verb):
@@ -343,8 +348,22 @@ class TestFurnitureFitsTheData:
         block.floor().bounding_box()
         block.add_mesh(pv.Box((30, 40, 10, 20, 0, 9)), name="other")
         block.save(tmp_path / name)
-        assert getattr(block.plotter, BOX).GetBounds() == (10, 40, 10, 20, 0, 9)
-        assert getattr(block.plotter, FLOOR).GetBounds() == (10, 40, 10, 20, 0, 0)
+        assert getattr(block.plotter.renderer, BOX).GetBounds() == (
+            10,
+            40,
+            10,
+            20,
+            0,
+            9,
+        )
+        assert getattr(block.plotter.renderer, FLOOR).GetBounds() == (
+            10,
+            40,
+            10,
+            20,
+            0,
+            0,
+        )
 
     def test_without_data_they_are_not_seen(self, block):
         """They come back with the next layer."""
@@ -353,14 +372,14 @@ class TestFurnitureFitsTheData:
         assert (block.screenshot() == 255).all()
         block.add_mesh(pv.Box((0, 1, 0, 1, 0, 1)), name="next")
         assert _drawn(block, BOX) == pytest.approx((0, 1, 0, 1, 0, 1))
-        assert getattr(block.plotter, BOX).GetVisibility()
+        assert getattr(block.plotter.renderer, BOX).GetVisibility()
 
     def test_a_refused_colour_leaves_the_old_one(self, block):
         """The box that was there is still drawn."""
         block.bounding_box(color="red", line_width=9)
         with pytest.raises(ValueError, match="notacolour"):
             block.bounding_box(color="notacolour")
-        box = getattr(block.plotter, BOX)
+        box = getattr(block.plotter.renderer, BOX)
         assert block.plotter.renderer.HasViewProp(box)
         assert box.prop.line_width == 9
         # The refused one is not met again by what is drawn next.
@@ -387,7 +406,14 @@ class TestFurnitureFitsTheData:
         block.bounding_box()
         block.add_mesh(pv.Box((10, 20, 10, 20, 5, 7)), name="other")
         block.spread_layers(30)
-        assert getattr(block.plotter, BOX).GetBounds() == (10, 20, 10, 20, 5, 37)
+        assert getattr(block.plotter.renderer, BOX).GetBounds() == (
+            10,
+            20,
+            10,
+            20,
+            5,
+            37,
+        )
 
     def test_each_part_of_the_look_of_a_floor(self, block):
         """What is asked for is what it is drawn with."""
@@ -398,7 +424,7 @@ class TestFurnitureFitsTheData:
             pickable=True,
             line_width=4,
         )
-        floor = getattr(block.plotter, FLOOR)
+        floor = getattr(block.plotter.renderer, FLOOR)
         prop = floor.prop
         assert (prop.lighting, prop.show_edges, prop.line_width) == (True, True, 4)
         assert (prop.edge_color.name, floor.GetPickable()) == ("red", 1)
@@ -406,20 +432,20 @@ class TestFurnitureFitsTheData:
     def test_the_look_a_floor_starts_with(self, block):
         """Flat, without edges, and a click goes through it."""
         block.floor()
-        floor = getattr(block.plotter, FLOOR)
+        floor = getattr(block.plotter.renderer, FLOOR)
         look = (floor.prop.lighting, floor.prop.show_edges, floor.GetPickable())
         assert look == (False, False, 0)
 
     def test_the_cells_of_a_floor(self, block):
         """Two along x and three along y, which only the edges show."""
         block.floor(i_resolution=2, j_resolution=3)
-        points = getattr(block.plotter, FLOOR).mapper.dataset.points
+        points = getattr(block.plotter.renderer, FLOOR).mapper.dataset.points
         assert [len(np.unique(points[:, side])) for side in (0, 1)] == [3, 4]
 
     def test_each_part_of_the_look_of_a_box(self, block):
         """Lines like tubes, and which side of a face is left out."""
         block.bounding_box(render_lines_as_tubes=True, culling="back", lighting=False)
-        prop = getattr(block.plotter, BOX).prop
+        prop = getattr(block.plotter.renderer, BOX).prop
         look = (prop.render_lines_as_tubes, prop.culling, prop.lighting)
         assert look == (True, "back", False)
 
@@ -482,6 +508,31 @@ class TestFurnitureFitsTheData:
         block.bounding_box(reset_camera=asked)
         moved = tuple(block.plotter.camera.position) != pytest.approx(placed)
         assert moved is asked
+
+    @pytest.mark.parametrize(
+        "furnish",
+        [
+            lambda scene: scene.bounding_box(color="red"),
+            lambda scene: scene.floor(pad=1, color="red"),
+            lambda scene: scene.origin_axes(line_width=4),
+        ],
+        ids=["bounding_box", "floor", "origin_axes"],
+    )
+    def test_every_scene_of_a_grid_has_its_own(self, furnish):
+        """The one drawn next does not take away that of the one before."""
+        scenes = [Scene3D(off_screen=True), Scene3D(off_screen=True)]
+        for scene in scenes:
+            scene.add_mesh(
+                pv.Box((-2, -1, -2, -1, -2, -1)), color="white", name="block"
+            )
+            furnish(scene)
+        plotter = grid(scenes, off_screen=True, window_size=(400, 200))
+        colours = plotter.screenshot().astype(int)
+        plotter.close()
+        red = (colours[..., 0] - colours[..., 1] > 60).reshape(200, 2, 200)
+        seen = red.sum(axis=(0, 2)).tolist()
+        assert min(seen) > 20, seen
+        assert seen[0] == pytest.approx(seen[1], rel=0.1), seen
 
     def test_a_box_on_a_plotter_of_its_own(self):
         """It follows what is added there directly."""

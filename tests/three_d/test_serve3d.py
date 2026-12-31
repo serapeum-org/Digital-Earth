@@ -158,7 +158,7 @@ def test_the_page_shows_the_scene_as_it_was_built(live_page, opener):
     renderer = scene.plotter.renderer
 
     def _look():
-        box = scene.plotter._de_bbox_actor.prop
+        box = scene.plotter.renderer._de_bbox_actor.prop
         titles = renderer.cube_axes_actor.GetXTitle()
         return (
             bool(scene.actor_of("relief").prop.show_edges),
@@ -203,7 +203,7 @@ def test_the_box_button_switches_the_box_of_the_scene(live_page, drawn):
     def _click():
         state[button] = not state[button]
         state.flush()
-        return scene.plotter._de_bbox_actor
+        return scene.plotter.renderer._de_bbox_actor
 
     boxes = [_click(), _click(), _click()]
     shown = boxes[1] if drawn else boxes[2]
@@ -251,7 +251,7 @@ def test_the_box_button_sends_the_new_picture(live_page, monkeypatch):
     sent = []
 
     def _send(*_args, **_kwargs):
-        sent.append(scene.plotter._de_bbox_actor is not None)
+        sent.append(scene.plotter.renderer._de_bbox_actor is not None)
 
     monkeypatch.setattr(page.viewer, "update", _send)
     page.viewer.server.state[page.viewer.OUTLINE] = True

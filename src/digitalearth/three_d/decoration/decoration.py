@@ -605,41 +605,38 @@ def draw_basemap(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | 
 
 
 def _redraw_actor(plotter: Any, attr: str, make: Any) -> None:
-    """Add a furniture actor to the plotter, replacing any prior one it put there.
+    """Add a furniture actor to the active cell of a plotter, replacing any prior one put there.
 
     Furniture is re-applied on every decoration redraw, so an actor added afresh each time would stack. This
-    files the actor under ``attr`` on the plotter and removes the prior one before adding the new, exactly as
-    the named scale-bar actor replaces itself — so a redraw keeps the furniture count flat.
+    files the actor under `attr` on the renderer and removes the prior one before adding the new, exactly as
+    the named scale-bar actor replaces itself — so a redraw keeps the furniture count flat. The renderer rather than
+    the plotter, since the scenes of a :func:`~digitalearth.three_d.grid` share a plotter.
 
     Args:
         plotter: The plotter to draw on.
         attr: The attribute the actor is filed under, so the next redraw can remove it first.
         make: A zero-argument callable that adds the actor and returns it.
     """
-    prior = getattr(plotter, attr, None)
-    if prior is not None:
-        # A plotter that cannot remove it is already without it, so a failed remove is the state we want.
-        with suppress(Exception):
-            plotter.remove_actor(prior, render=False)
-        setattr(plotter, attr, None)
-    setattr(plotter, attr, make())
+    _drop_actor(plotter, attr)
+    setattr(getattr(plotter, "renderer", plotter), attr, make())
 
 
 def _drop_actor(plotter: Any, attr: str) -> None:
-    """Remove a furniture actor the scene filed on the plotter, if there is one and a plotter to remove from.
+    """Remove a furniture actor the scene filed on the active renderer, if there is one and a plotter to remove from.
 
     Args:
-        plotter: The plotter the actor was filed on, or ``None`` when the scene has no window yet.
+        plotter: The plotter the actor was drawn on, or `None` when the scene has no window yet.
         attr: The attribute the actor is filed under.
     """
     if plotter is None:
         return
-    actor = getattr(plotter, attr, None)
+    holder = getattr(plotter, "renderer", plotter)
+    actor = getattr(holder, attr, None)
     if actor is not None:
         # Already gone is the state we want, so a failed remove is fine.
         with suppress(Exception):
             plotter.remove_actor(actor, render=False)
-        setattr(plotter, attr, None)
+        setattr(holder, attr, None)
 
 
 def _profile_figure(profile: Profile) -> Any:
