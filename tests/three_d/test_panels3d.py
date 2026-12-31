@@ -4,6 +4,8 @@ Gated on the optional ``3d`` extra (pyvista). Checks that several scenes compose
 each cell is drawn, and that the layout is validated.
 """
 
+import gc
+
 import numpy as np
 import pytest
 from matplotlib.figure import Figure
@@ -12,6 +14,7 @@ pv = pytest.importorskip("pyvista")
 
 from digitalearth.base.sources import get_source
 from digitalearth.three_d import Scene3D, grid
+from digitalearth.three_d.decoration.look import _passes_of
 
 
 def _scene(flip: bool = False) -> Scene3D:
@@ -200,6 +203,36 @@ class TestEachSceneKeepsWhatIsItsOwn:
         for index, (seen, on) in enumerate(zip(_pictures(plotter, 2, 2), cells)):
             assert _apart(seen, with_it if on else without) < 0.05, f"cell {index}"
 
+    @pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+    def test_shadows_beside_depth_of_field(self, order):
+        """No frame is drawn before every cell is complete, since shadows are cast for good in the first one."""
+        effects = [("shadows", "depth_of_field")[i] for i in order]
+        plotter = grid(
+            [_busy(effect) for effect in effects],
+            off_screen=True,
+            window_size=(2 * SIZE, SIZE),
+        )
+        assert plotter.render_window.GetNeverRendered()
+        for seen, effect in zip(_pictures(plotter, 1, 2), effects):
+            assert _apart(seen, _alone(effect, effect)) < 0.05, effect
+
+    def test_a_point_cloud(self):
+        """Its eye-dome lighting left every cell but the last one empty."""
+
+        def cloud():
+            scene = Scene3D(off_screen=True)
+            places = np.random.default_rng(1).random((400, 3))
+            scene.point_cloud(places, color="tan")
+            return scene
+
+        alone = grid([cloud()], off_screen=True, window_size=(SIZE, SIZE))
+        alone = _pictures(alone, 1, 1)[0]
+        size = (2 * SIZE, 2 * SIZE)
+        four = [cloud() for _ in range(4)]
+        plotter = grid(four, shape=(2, 2), off_screen=True, window_size=size)
+        for index, seen in enumerate(_pictures(plotter, 2, 2)):
+            assert _apart(seen, alone) < 0.05, f"cell {index}"
+
     @pytest.mark.parametrize("cells", [1, 2])
     def test_a_cell_is_put_in_its_place_once(self, cells):
         """However many frames are drawn, and not at all in a window with one scene."""
@@ -209,24 +242,29 @@ class TestEachSceneKeepsWhatIsItsOwn:
             window_size=(cells * SIZE, SIZE),
         )
         for _frame in range(3):
-            plotter.screenshot()
-        placed = []
-        for renderer in plotter.renderers:
-            step, names = renderer.GetPass(), []
-            while hasattr(step, "GetDelegatePass"):
-                names.append(step.GetClassName())
-                step = step.GetDelegatePass()
-            placed.append(names.count("vtkToneMappingPass"))
+            plotter.render()
+        placed = [
+            [each.GetClassName() for each in _passes_of(renderer.GetPass())].count(
+                "vtkFramebufferPass"
+            )
+            for renderer in plotter.renderers
+        ]
         plotter.close()
         assert placed == {1: [0], 2: [1, 1]}[cells]
 
     @pytest.mark.parametrize("effect", EFFECTS)
     def test_an_effect_turned_off_in_the_last_cell(self, effect):
-        """The other scene keeps it."""
-        scenes = [_busy(effect), _busy(effect)]
-        plotter = grid(scenes, off_screen=True, window_size=(2 * SIZE, SIZE))
-        getattr(scenes[1], effect)(False)
-        kept, gone = _pictures(plotter, 1, 2)
+        """The other scene keeps it, and VTK has nothing to complain about, as it does when a pass is lost."""
+        with pv.VtkErrorCatcher() as caught:
+            scenes = [_busy(effect), _busy(effect)]
+            plotter = grid(scenes, off_screen=True, window_size=(2 * SIZE, SIZE))
+            plotter.screenshot()
+            getattr(scenes[1], effect)(False)
+            plotter.render()
+            kept, gone = _pictures(plotter, 1, 2)
+            del scenes, plotter
+            gc.collect()
+        assert caught.error_events == []
         assert _apart(kept, _alone(effect, effect)) < 0.05
         assert _apart(gone, _alone(None, effect)) < 0.05
 

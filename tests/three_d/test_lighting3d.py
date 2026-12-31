@@ -259,13 +259,16 @@ class TestShadowsLeaveNothingOut:
             assert (scene.shadows(False).screenshot() == without).all()
             assert (scene.shadows().screenshot() == first).all()
 
-    def test_nothing_is_left_behind_when_they_are_off(self):
-        """VTK complains about shadow maps that nobody released, once the scene is gone."""
+    @pytest.mark.parametrize(
+        "effect", ["shadows", "ambient_occlusion", "depth_of_field"]
+    )
+    def test_nothing_is_left_behind_when_it_is_off(self, effect):
+        """VTK complains about shadow maps and pictures that nobody released, once the scene is gone."""
         with pv.VtkErrorCatcher() as caught:
             with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
                 scene.add_mesh(pv.Cube())
-                scene.shadows().screenshot()
-                scene.shadows(False).screenshot()
+                getattr(scene, effect)().screenshot()
+                getattr(scene, effect)(False).screenshot()
             del scene
             gc.collect()
         assert caught.error_events == []
@@ -301,9 +304,9 @@ class TestShadowsLeaveNothingOut:
     def test_nothing_is_seen_to_once_they_are_off(self, ground):
         """However often they were asked for."""
         ground.shadows().shadows()
-        assert ground.plotter.renderer.HasObserver("StartEvent")
+        assert ground.plotter.renderer._de_unlit_watch is not None
         ground.shadows(False)
-        assert not ground.plotter.renderer.HasObserver("StartEvent")
+        assert ground.plotter.renderer._de_unlit_watch is None
 
     def test_no_shader_fails(self, ground):
         """VTK only writes that down, and goes on without the actor."""

@@ -539,13 +539,28 @@ class TestFurnitureFitsTheData:
         block.set_visible("ball", False).screenshot()
         assert not getattr(block.plotter.renderer, BOX).GetVisibility()
 
-    def test_one_that_is_replaced_is_let_go(self, block):
+    def test_one_that_is_replaced_is_let_go(self, block, monkeypatch):
         """Neither the scene nor the renderer goes on fitting a box that is gone."""
+        renderer, watching, seen = block.plotter.renderer, set(), []
+        add, remove = renderer.AddObserver, renderer.RemoveObserver
+
+        def added(*asked):
+            seen.append(add(*asked))
+            watching.add(seen[-1])
+            return seen[-1]
+
+        def removed(watch):
+            watching.discard(watch)
+            remove(watch)
+
+        monkeypatch.setattr(renderer, "AddObserver", added)
+        monkeypatch.setattr(renderer, "RemoveObserver", removed)
         for width in (1, 2, 3):
             block.bounding_box(line_width=width)
         assert len(block.plotter._de_fitted) == 1
         block.bounding_box(False).screenshot()
-        assert not block.plotter.renderer.HasObserver("StartEvent")
+        assert len(seen) == 3
+        assert watching == set()
 
     @pytest.mark.parametrize("asked", [True, False])
     def test_framing_the_scene_again_can_be_asked_for(self, block, asked):

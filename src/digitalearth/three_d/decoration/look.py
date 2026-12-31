@@ -22,7 +22,7 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
 __all__ = [
     "LookMixin",
     "cell_of",
-    "keep_effect_in_cell",
+    "keep_effects_in_cell",
     "place_lights",
     "settle_shadows",
     "show_inset",
@@ -41,6 +41,10 @@ _MARGIN = 0.02
 #: `main`, its own is the one that is used.
 _PLACE = "//VTK::PositionVC::Dec"
 _ANY_PLACE = f"{_PLACE}\nvec4 vertexVC = vec4(0.0, 0.0, 0.0, 1.0);\n"
+#: The passes that draw their result at the lower left of the window, whatever cell it is of.
+_FROM_THE_CORNER = {"vtkSSAOPass", "vtkDepthOfFieldPass", "vtkEDLShading"}
+#: What OpenGL calls blending.
+_GL_BLEND = 0x0BE2
 
 
 class LookMixin(_MixinBase):
@@ -348,7 +352,7 @@ def settle_shadows(renderer: Any, on: bool) -> None:
             if renderer.GetPass() is whole:
                 # PyVista leaves it there, and a renderer draws a little differently with it than without any.
                 renderer.SetPass(None)
-    _before_each_frame(renderer, "_de_unlit_watch", _declare_place if on else None)
+    _with_each_frame(renderer, "_de_unlit_watch", _declare_place if on else None)
 
 
 def _shadows_in_order(renderer: Any) -> tuple[Any, Any, Any, Any] | None:
@@ -363,14 +367,11 @@ def _shadows_in_order(renderer: Any) -> tuple[Any, Any, Any, Any] | None:
     """
     from vtkmodules.vtkRenderingOpenGL2 import vtkRenderPassCollection, vtkSequencePass
 
-    last = renderer.GetPass()
-    while last is not None and not last.IsA("vtkCameraPass"):
-        last = last.GetDelegatePass() if hasattr(last, "GetDelegatePass") else None
-    listed = getattr(
-        getattr(last, "GetDelegatePass", lambda: None)(), "GetPasses", None
-    )
-    if listed is None:
+    order = _passes_of(renderer.GetPass())
+    # The one that draws the scene has a list of them in it. Another of its kind may be put round an effect.
+    if len(order) < 2 or not hasattr(order[-1], "GetPasses"):
         return None
+    last, listed = order[-2], order[-1].GetPasses
     passes = [listed().GetItemAsObject(i) for i in range(listed().GetNumberOfItems())]
     steps = [each for each in passes if each.IsA("vtkRenderStepsPass")]
     shadows = [
@@ -416,51 +417,138 @@ def _declare_place(renderer: Any, _event: str) -> None:
             shader.AddFragmentShaderReplacement(_PLACE, True, _ANY_PLACE, False)
 
 
-def keep_effect_in_cell(renderer: Any, on: bool) -> None:
-    """Have the picture of a renderer with ambient occlusion or depth of field put in its own cell of the window.
+@dataclass
+class _Place:
+    """The passes that put the picture of a renderer in its cell.
 
-    VTK draws the result of both at the lower left of the window, whatever cell it is of, and takes the depths from the
-    wrong height when there are cells above. A cell stayed empty then, or was blurred in the wrong places (#964).
+    Attributes:
+        whole: The outer one, which is the renderer's pass.
+        scissor: The one that says which part of the window is drawn in. It is the outer one in a window of its own.
+        held: The passes they were put round last, from the outside in.
+    """
+
+    whole: Any
+    scissor: Any
+    held: Sequence[Any] = ()
+
+
+def keep_effects_in_cell(renderer: Any) -> None:
+    """Have the picture of a renderer put in its own cell of the window, whatever effects it has now or gets later.
+
+    VTK draws the result of ambient occlusion, depth of field and eye-dome lighting at the lower left of the window,
+    whatever cell it is of, and takes the depths from the wrong height when there are cells above. A cell stayed empty
+    then, or was blurred in the wrong places (#964).
 
     Args:
-        renderer: The renderer.
-        on: Whether it has one of the two.
+        renderer: The renderer, whose effects were turned on or off just before.
+
+    Examples:
+        - A red ball in the first of two cells, with depth of field:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d.decoration.look import keep_effects_in_cell
+            >>> plotter = pv.Plotter(shape=(1, 2), off_screen=True, window_size=(200, 100))
+            >>> _ = plotter.add_mesh(pv.Sphere(), color="red", lighting=False)
+            >>> plotter.enable_depth_of_field()
+            >>> keep_effects_in_cell(plotter.renderer)
+            >>> plotter.screenshot()[50, 50].tolist()
+            [255, 0, 0]
+            >>> plotter.close()
+
+            ```
     """
-    shares = tuple(renderer.GetViewport()) != (0.0, 0.0, 1.0, 1.0)
-    prepare = _put_in_cell if on and shares else None
-    _before_each_frame(renderer, "_de_cell_watch", prepare)
+    _with_each_frame(renderer, "_de_cell_watch", _put_in_cell)
+    _with_each_frame(renderer, "_de_blend_watch", _blend_again, "EndEvent")
+    placed = getattr(renderer, "_de_cell_pass", None)
+    if placed is None:
+        _put_in_cell(renderer)
+        return
+    lost = [each for each in placed.held if each.GetClassName() in _FROM_THE_CORNER]
+    _put_in_cell(renderer)
+    used = _passes_of(renderer.GetPass())
+    if placed.whole not in used:
+        renderer._de_cell_pass = None
+        lost += [placed.whole, placed.scissor]
+    for each in lost:
+        if each not in used:
+            # Nothing else releases it. What it was given to draw is still used, and would be released with it.
+            each.SetDelegatePass(None)
+            each.ReleaseGraphicsResources(renderer.GetRenderWindow())
 
 
-def _put_in_cell(renderer: Any, _event: str) -> None:
-    """Let the picture of a renderer go through a pass that knows its cell, and changes nothing else.
+def _passes_of(outer: Any) -> list[Any]:
+    """Return a render pass and the ones inside it, from the outside in.
+
+    Args:
+        outer: The pass, or `None`.
+    """
+    found = []
+    while outer is not None:
+        found.append(outer)
+        outer = outer.GetDelegatePass() if hasattr(outer, "GetDelegatePass") else None
+    return found
+
+
+def _put_in_cell(renderer: Any, _event: str = "") -> None:
+    """Let the picture of a renderer go through passes that know its cell and change nothing else, if it needs them.
+
+    Depth of field needs one in a window of its own as well. It leaves it to others to say which part of the window can
+    be drawn in, and in the first frame of a window nobody has, so that frame was black (#902).
 
     Args:
         renderer: The renderer that is about to draw.
     """
-    from vtkmodules.vtkRenderingOpenGL2 import vtkToneMappingPass
+    from vtkmodules.vtkRenderingOpenGL2 import vtkCameraPass, vtkFramebufferPass
 
     last = renderer.GetPass()
-    if last is None or last.IsA("vtkToneMappingPass"):
+    placed = getattr(renderer, "_de_cell_pass", None)
+    if last is None or placed is not None and last is placed.whole:
         return
-    keep = vtkToneMappingPass()
-    keep.SetToneMappingType(vtkToneMappingPass.Clamp)
-    keep.SetExposure(1.0)
-    keep.SetDelegatePass(last)
-    renderer.SetPass(keep)
+    held = _passes_of(last)
+    names = {each.GetClassName() for each in held}
+    shares = tuple(renderer.GetViewport()) != (0.0, 0.0, 1.0, 1.0)
+    if not names & (_FROM_THE_CORNER if shares else {"vtkDepthOfFieldPass"}):
+        return
+    if placed is None:
+        whole = scissor = vtkCameraPass()
+        if shares:
+            # It copies the picture as it is.
+            whole = vtkFramebufferPass()
+            whole.SetDelegatePass(scissor)
+        placed = renderer._de_cell_pass = _Place(whole, scissor)
+    placed.held = held
+    placed.scissor.SetDelegatePass(last)
+    renderer.SetPass(placed.whole)
 
 
-def _before_each_frame(renderer: Any, name: str, prepare: Any) -> None:
-    """Have something done before each frame of a renderer, once, or no longer.
+def _blend_again(renderer: Any, _event: str) -> None:
+    """Turn blending on again, as a window does before each frame, for the cells, charts and insets still to be drawn.
+
+    Depth of field and eye-dome lighting leave it off, and what is see-through in the cells after them was drawn wrong.
+
+    Args:
+        renderer: The renderer that has just drawn.
+    """
+    placed = getattr(renderer, "_de_cell_pass", None)
+    if placed is not None and renderer.GetPass() is placed.whole:
+        renderer.GetRenderWindow().GetState().vtkglEnable(_GL_BLEND)
+
+
+def _with_each_frame(
+    renderer: Any, name: str, do: Any, event: str = "StartEvent"
+) -> None:
+    """Have something done with each frame of a renderer, once, or no longer.
 
     Args:
         renderer: The renderer.
         name: What it is filed under.
-        prepare: What to do, called with the renderer and the event, or `None` to stop.
+        do: What to do, called with the renderer and the event, or `None` to stop.
+        event: When: `"StartEvent"` is before the frame is drawn, and `"EndEvent"` after it.
     """
     watch = getattr(renderer, name, None)
-    if prepare is not None and watch is None:
-        setattr(renderer, name, renderer.AddObserver("StartEvent", prepare))
-    elif prepare is None and watch is not None:
+    if do is not None and watch is None:
+        setattr(renderer, name, renderer.AddObserver(event, do))
+    elif do is None and watch is not None:
         renderer.RemoveObserver(watch)
         setattr(renderer, name, None)
 

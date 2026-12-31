@@ -71,7 +71,7 @@ from digitalearth.three_d.decoration.furniture import (
 )
 from digitalearth.three_d.decoration.look import (
     cell_of,
-    keep_effect_in_cell,
+    keep_effects_in_cell,
     place_lights,
     settle_shadows,
     show_inset,
@@ -975,19 +975,6 @@ def _leave_multisampling(plotter: Any) -> None:
         setattr(plotter, "_de_left_ssaa", True)
 
 
-def _draw_a_frame_first(plotter: Any) -> None:
-    """Draw one frame before the depth-of-field pass is turned on.
-
-    The first frame a window draws with that pass is black, unless SSAA is on (#902).
-
-    Args:
-        plotter: The plotter about to be given the pass. A window that is not open yet is left alone, since drawing in
-            it would open it; its second frame is right.
-    """
-    if getattr(plotter, "off_screen", False) and hasattr(plotter, "render_window"):
-        plotter.render_window.Render()
-
-
 def _add_labels(
     scene: Any, layer: LayerSpec, anchors: Any, texts: list[str], **style: Any
 ) -> Any:
@@ -1562,8 +1549,6 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
         _leave_multisampling(plotter)
     if held.get("stereo") or held.get("hidden_line"):
         _leave_ssaa(plotter)
-    if held.get("depth_of_field") and not getattr(cell, "_de_depth_of_field", False):
-        _draw_a_frame_first(plotter)
     _toggle_pass(
         plotter,
         "_de_depth_peeling",
@@ -1579,7 +1564,7 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
         bool(held.get("depth_of_field")),
     )
     if watched:
-        keep_effect_in_cell(cell, bool(held.get("ssao") or held.get("depth_of_field")))
+        keep_effects_in_cell(cell)
     _toggle_pass(
         plotter,
         "_de_stereo",
