@@ -172,18 +172,21 @@ class TestMeasuredMotion:
 
     def test_without_a_time_it_is_refused(self, square):
         """The speed needs how long each step took."""
+        drawn = InteractiveMap()
         with pytest.raises(ValueError, match="time"):
-            InteractiveMap().tracks(square, "ship", speed_unit="km/h")
+            drawn.tracks(square, "ship", speed_unit="km/h")
 
     def test_an_unknown_unit_is_refused(self, square):
         """By name."""
+        drawn = InteractiveMap()
         with pytest.raises(ValueError, match="furlong"):
-            InteractiveMap().tracks(square, "ship", time="seen", speed_unit="furlong/h")
+            drawn.tracks(square, "ship", time="seen", speed_unit="furlong/h")
 
     def test_its_own_speed_column_is_not_overwritten(self, ships):
         """Measured and given values are never mixed: the fixture already has `speed`."""
+        drawn = InteractiveMap()
         with pytest.raises(ValueError, match="speed"):
-            InteractiveMap().tracks(ships, "ship", time="seen", speed_unit="km/h")
+            drawn.tracks(ships, "ship", time="seen", speed_unit="km/h")
 
     def test_two_positions_at_the_same_time_have_no_speed(self):
         """`nan`, never an infinite speed; the heading is still defined."""
