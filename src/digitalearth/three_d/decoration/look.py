@@ -289,6 +289,19 @@ def cell_of(plotter: Any) -> Any:
 
     Returns:
         The renderer, or the stand-in.
+
+    Examples:
+        - The second of two cells, after it was made the active one:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d.decoration.look import cell_of
+            >>> plotter = pv.Plotter(shape=(1, 2), off_screen=True)
+            >>> plotter.subplot(0, 1)
+            >>> cell_of(plotter).GetViewport()
+            (0.5, 0.0, 1.0, 1.0)
+            >>> plotter.close()
+
+            ```
     """
     return getattr(plotter, "renderer", plotter)
 
@@ -303,6 +316,21 @@ def keep_unlit_in_shadows(renderer: Any, on: bool) -> None:
     Args:
         renderer: The renderer.
         on: Whether it draws shadows.
+
+    Examples:
+        - A red ball that no light falls on, in the middle of the picture:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d.decoration.look import keep_unlit_in_shadows
+            >>> plotter = pv.Plotter(off_screen=True, window_size=(120, 90))
+            >>> _ = plotter.add_mesh(pv.Sphere(), color="red", lighting=False)
+            >>> plotter.enable_shadows()
+            >>> keep_unlit_in_shadows(plotter.renderer, True)
+            >>> plotter.screenshot()[45, 60].tolist()
+            [255, 0, 0]
+            >>> plotter.close()
+
+            ```
     """
     watch = getattr(renderer, "_de_unlit_watch", None)
     if on and watch is None:
@@ -337,7 +365,7 @@ def _declare_place(renderer: Any, _event: str) -> None:
 
 
 def place_lights(scene: Any, globe: bool | None = None) -> None:
-    """Put the scene's lamps on its plotter, in place of the ones put there before.
+    """Put the scene's lamps in its cell of the plotter, in place of the ones put there before.
 
     Args:
         scene: The scene. Its lamps are given in metres and drawn at its vertical exaggeration.
@@ -397,10 +425,10 @@ def settle_lights(scene: Any, globe: bool) -> None:
 
 
 def show_inset(scene: Any) -> None:
-    """Put the scene's inset on its plotter, in place of the one put there before.
+    """Put the scene's inset in its cell of the plotter, in place of the one put there before.
 
     Args:
-        scene: The scene whose window the inset is drawn in.
+        scene: The scene whose window, or cell of a window, the inset is drawn in.
     """
     from vtkmodules.vtkRenderingCore import vtkRenderer
 

@@ -61,21 +61,24 @@ def grid(
     """Compose several 3-D scenes into one subplot window, optionally with linked cameras.
 
     Each scene is redrawn into its own cell through its own renderer, so its layers keep their styling. The
-    scenes are **consumed**: each is rebound to the shared plotter (as the 2-D ``grid`` consumes its maps), so
+    scenes are **consumed**: each is rebound to the shared plotter (as the 2-D `grid` consumes its maps), so
     use the returned plotter from here on, not the scenes.
+
+    What a scene was given beside its layers stays in its cell: its effects such as shadows, its sun and lamps, its box
+    and floor, its chart and its inset. Only :meth:`~digitalearth.three_d.Scene3D.stereo` is for the whole window.
 
     Args:
         scenes: The scenes to place, in reading order (left to right, top to bottom).
-        shape: The ``(rows, cols)`` layout; ``None`` puts them in a single row.
+        shape: The `(rows, cols)` layout; `None` puts them in a single row.
         link: Link the cells' cameras so orbiting one orbits all — the point of a side-by-side comparison.
         window_size: The whole window's size in pixels.
-        off_screen: Render without a window; ``None`` follows :data:`pyvista.OFF_SCREEN`.
+        off_screen: Render without a window; `None` follows :data:`pyvista.OFF_SCREEN`.
 
     Returns:
-        The composed :class:`pyvista.Plotter`, ready to ``show()`` or ``screenshot()``.
+        The composed :class:`pyvista.Plotter`, ready to `show()` or `screenshot()`.
 
     Raises:
-        ValueError: if ``scenes`` is empty, or ``shape`` has fewer cells than there are scenes.
+        ValueError: if `scenes` is empty, or `shape` has fewer cells than there are scenes.
 
     Examples:
         - Two DEMs side by side under one linked camera:
@@ -91,6 +94,21 @@ def grid(
             >>> plotter = grid([left, right], shape=(1, 2), off_screen=True)
             >>> len(plotter.renderers)
             2
+            >>> plotter.close()
+
+            ```
+        - The same ball in the light of the morning and of the evening:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d import Scene3D
+            >>> from digitalearth.three_d.app.panels import grid
+            >>> scenes = [Scene3D(off_screen=True), Scene3D(off_screen=True)]
+            >>> for scene, azimuth, color in zip(scenes, (90, 270), ("gold", "orange")):
+            ...     _ = scene.add_mesh(pv.Sphere(), color="white")
+            ...     _ = scene.sun(azimuth=azimuth, elevation=20, color=color)
+            >>> plotter = grid(scenes, off_screen=True)
+            >>> [renderer.lights[0].diffuse_color.name for renderer in plotter.renderers]
+            ['gold', 'orange']
             >>> plotter.close()
 
             ```

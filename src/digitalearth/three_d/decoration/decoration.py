@@ -671,7 +671,7 @@ def _drop_chart(plotter: Any) -> None:
     """Remove the embedded 2-D chart the scene filed on the plotter, if there is one.
 
     Args:
-        plotter: The plotter the chart was filed on, or ``None`` when the scene has no window yet.
+        plotter: The plotter the chart was drawn on, or `None` when the scene has no window yet.
     """
     if plotter is None:
         return
@@ -726,15 +726,15 @@ def _draw_origin_axes(plotter: Any, style: dict[str, Any]) -> None:
 def _draw_chart(plotter: Any, spec: dict[str, Any]) -> None:
     """Embed a 2-D matplotlib chart in a corner of the scene (`add_chart` via `ChartMPL`).
 
-    Added at most once per plotter — a :class:`pyvista.ChartMPL` is bound to the plotter it is added to, so a
-    redraw on the same plotter must not add a second; a plotter swapped in (which has no chart filed) gets a
+    Added at most once per cell — a :class:`pyvista.ChartMPL` is bound to the cell it is added to, so a
+    redraw in the same cell must not add a second; a plotter swapped in (which has no chart filed) gets a
     fresh one. :meth:`DecorationMixin.chart` removes the filed chart before recording a new spec, so a changed
     chart re-adds.
 
     Args:
         plotter: The plotter to embed the chart on.
-        spec: The ``{"figure": ..., "size": ..., "loc": ...}`` the chart call recorded — a matplotlib figure
-            (built through cleopatra, the tier's plotting layer) and its placement in the window.
+        spec: The `{"figure": ..., "size": ..., "loc": ...}` the chart call recorded — a matplotlib figure
+            (built through cleopatra, the tier's plotting layer) and its placement in the cell.
     """
     cell = cell_of(plotter)
     if getattr(cell, "_de_chart", None) is not None:
@@ -1447,12 +1447,12 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
 
 
 def _apply_sun(plotter: Any, sun: dict[str, Any]) -> None:
-    """Place a single distant directional light along a sun azimuth/elevation on the plotter.
+    """Place a single distant directional light along a sun azimuth/elevation in the active cell of the plotter.
 
     Args:
         plotter: The plotter to light.
-        sun: The ``azimuth``, ``elevation`` (degrees), ``intensity`` and ``color`` :meth:`DecorationMixin.sun`
-            recorded. Azimuth is measured from grid north (``+y``) clockwise; elevation from the horizon.
+        sun: The `azimuth`, `elevation` (degrees), `intensity` and `color` :meth:`DecorationMixin.sun`
+            recorded. Azimuth is measured from grid north (`+y`) clockwise; elevation from the horizon.
     """
     import pyvista as pv
 
@@ -1602,16 +1602,16 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
 
 
 def _apply_environment(plotter: Any, spec: dict[str, Any] | None) -> None:
-    """Drape the scene's environment map on the plotter, turning image-based lighting on.
+    """Drape the scene's environment map on the active cell of the plotter, turning image-based lighting on.
 
     The environment is drawn view state like the sun: re-applied to whichever plotter the scene is dressed with.
     The texture is read through the tier's own image-I/O path
-    (:func:`~digitalearth.three_d.builders.terrain._as_texture`), not GIS, and built once per ``spec`` — a redraw
-    with the same spec is a no-op, a fresh ``environment()`` call is a new spec and re-applies.
+    (:func:`~digitalearth.three_d.builders.terrain._as_texture`), not GIS, and built once per `spec` — a redraw
+    with the same spec is a no-op, a fresh `environment()` call is a new spec and re-applies.
 
     Args:
         plotter: The plotter to drape on.
-        spec: The ``{"texture": ..., "is_srgb": ...}`` the scene recorded, or ``None`` when no environment is set.
+        spec: The `{"texture": ..., "is_srgb": ...}` the scene recorded, or `None` when no environment is set.
     """
     if spec is None or not hasattr(plotter, "set_environment_texture"):
         return
@@ -2941,7 +2941,9 @@ class DecorationMixin(_MixinBase):
         """Turn stereoscopic rendering on or off (VTK's stereo render).
 
         Stereo renders the scene from two eye positions for anaglyph glasses or a headset. It is drawn view
-        state like :meth:`shadows`, re-applied on each plotter; ``on=False`` turns it off and keeps it off.
+        state like :meth:`shadows`, re-applied on each plotter; `on=False` turns it off and keeps it off.
+
+        It is for the whole window, so in a :func:`~digitalearth.three_d.grid` one scene that asks for it is enough.
 
         Args:
             on: Whether stereo rendering is enabled.
