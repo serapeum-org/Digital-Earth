@@ -19,7 +19,14 @@ if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at r
 else:  # at runtime the mixin stays a plain class, so the composed MRO is unchanged
     _MixinBase = object
 
-__all__ = ["LookMixin", "place_lights", "show_inset"]
+__all__ = [
+    "LookMixin",
+    "cell_of",
+    "keep_effects_in_cell",
+    "place_lights",
+    "settle_shadows",
+    "show_inset",
+]
 
 #: Where an inset can sit, as the shares of the free width and height to its left and below it.
 _CORNERS = {
@@ -28,8 +35,16 @@ _CORNERS = {
     "top-left": (0.0, 1.0),
     "top-right": (1.0, 1.0),
 }
-#: The gap between an inset and the edge of the window, as a share of the window.
+#: The gap between an inset and the edge of the window, or of its cell of one, as a share of it.
 _MARGIN = 0.02
+#: Where VTK declares the place of a pixel in its shaders, and one to fall back on. Where VTK declares it too, inside
+#: `main`, its own is the one that is used.
+_PLACE = "//VTK::PositionVC::Dec"
+_ANY_PLACE = f"{_PLACE}\nvec4 vertexVC = vec4(0.0, 0.0, 0.0, 1.0);\n"
+#: The passes that draw their result at the lower left of the window, whatever cell it is of.
+_FROM_THE_CORNER = {"vtkSSAOPass", "vtkDepthOfFieldPass", "vtkEDLShading"}
+#: What OpenGL calls blending.
+_GL_BLEND = 0x0BE2
 
 
 class LookMixin(_MixinBase):
@@ -172,7 +187,8 @@ class LookMixin(_MixinBase):
             scene: The other :class:`~digitalearth.three_d.scene3d.Scene3D`. Its layers are copied as they are now, so
                 it can be closed afterwards; its labels and colour bars are left out. `None` takes the inset away.
             loc: `"bottom-left"`, `"bottom-right"`, `"top-left"` or `"top-right"`.
-            size: How much of the window it takes: one share for both ways, or `(width, height)`.
+            size: How much of the window it takes, or of its cell in a :func:`~digitalearth.three_d.grid`: one share for
+                both ways, or `(width, height)`.
             follow: Whether the inset turns with this scene's camera. It keeps its own distance.
             border: Colour of the line around it, or `None` for none.
 
@@ -269,8 +285,273 @@ def _place3(place: Any, name: str) -> list[float]:
     return [float(v) for v in held]
 
 
+def cell_of(plotter: Any) -> Any:
+    """Return where what belongs to one scene is kept: the renderer of the active cell of its plotter.
+
+    The scenes of a :func:`~digitalearth.three_d.grid` share a plotter, and each has a renderer of its own.
+
+    Args:
+        plotter: The plotter. A stand-in without a renderer is returned itself.
+
+    Returns:
+        The renderer, or the stand-in.
+
+    Examples:
+        - The second of two cells, after it was made the active one:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d.decoration.look import cell_of
+            >>> plotter = pv.Plotter(shape=(1, 2), off_screen=True)
+            >>> plotter.subplot(0, 1)
+            >>> cell_of(plotter).GetViewport()
+            (0.5, 0.0, 1.0, 1.0)
+            >>> plotter.close()
+
+            ```
+    """
+    return getattr(plotter, "renderer", plotter)
+
+
+def settle_shadows(renderer: Any, on: bool) -> None:
+    """Draw what is not solid, and what no light falls on, as it should be while a renderer has shadows.
+
+    PyVista draws the whole scene, and then what is solid once more with shadows on it, over anything see-through, any
+    volume and any chart in front of it. Here the shadows are part of drawing what is solid, and all else comes after
+    it as usual.
+
+    Args:
+        renderer: The renderer, whose shadow pass was turned on or off just before.
+        on: Whether it has shadows.
+
+    Examples:
+        - A red ball that no light falls on, in the middle of the picture:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d.decoration.look import settle_shadows
+            >>> plotter = pv.Plotter(off_screen=True, window_size=(120, 90))
+            >>> _ = plotter.add_mesh(pv.Sphere(), color="red", lighting=False)
+            >>> plotter.enable_shadows()
+            >>> settle_shadows(plotter.renderer, True)
+            >>> plotter.screenshot()[45, 60].tolist()
+            [255, 0, 0]
+            >>> plotter.close()
+
+            ```
+    """
+    order = getattr(renderer, "_de_shadow_order", None)
+    if on and order is None:
+        order = renderer._de_shadow_order = _shadows_in_order(renderer)
+    if order is not None:
+        whole, steps, usual, shaded = order
+        steps.SetOpaquePass(shaded if on else usual)
+        if on and renderer.GetPass() is None:
+            renderer.SetPass(whole)
+        if not on:
+            # Nothing else would, once it is not among the passes that are used.
+            shaded.ReleaseGraphicsResources(renderer.GetRenderWindow())
+            if renderer.GetPass() is whole:
+                # PyVista leaves it there, and a renderer draws a little differently with it than without any.
+                renderer.SetPass(None)
+    _with_each_frame(renderer, "_de_unlit_watch", _declare_place if on else None)
+
+
+def _shadows_in_order(renderer: Any) -> tuple[Any, Any, Any, Any] | None:
+    """Take the shadow passes out of the list PyVista put them in, to be used for what is solid instead.
+
+    Args:
+        renderer: The renderer.
+
+    Returns:
+        The pass that draws the whole scene, the one in it that does so step by step, what that draws the solid step
+        with, and the same with shadows. `None` when the passes are not as expected, and then they are left as they are.
+    """
+    from vtkmodules.vtkRenderingOpenGL2 import vtkRenderPassCollection, vtkSequencePass
+
+    order = _passes_of(renderer.GetPass())
+    # The one that draws the scene has a list of them in it. Another of its kind may be put round an effect.
+    if len(order) < 2 or not hasattr(order[-1], "GetPasses"):
+        return None
+    last, listed = order[-2], order[-1].GetPasses
+    passes = [listed().GetItemAsObject(i) for i in range(listed().GetNumberOfItems())]
+    steps = [each for each in passes if each.IsA("vtkRenderStepsPass")]
+    shadows = [
+        each
+        for each in passes
+        if each.IsA("vtkShadowMapBakerPass") or each.IsA("vtkShadowMapPass")
+    ]
+    if len(steps) != 1 or len(shadows) != 2:
+        return None
+    held = vtkRenderPassCollection()
+    for each in shadows:
+        listed().RemoveItem(each)
+        held.AddItem(each)
+    shaded = vtkSequencePass()
+    shaded.SetPasses(held)
+    return last, steps[0], steps[0].GetOpaquePass(), shaded
+
+
+def _declare_place(renderer: Any, _event: str) -> None:
+    """Declare `vertexVC` in the shader of every actor that has not got it yet.
+
+    VTK's shadow pass asks every shader for it, the place of the pixel, but VTK declares it only in the shader of what
+    is lit. That of a line, a point or an unlit surface does not compile then, and it is not drawn (#963).
+
+    Args:
+        renderer: The renderer that is about to draw.
+    """
+    from vtkmodules.vtkCommonCore import reference
+
+    for actor in renderer.GetActors():
+        shader = actor.GetShaderProperty()
+        old, first, new, every = (
+            reference(""),
+            reference(0),
+            reference(""),
+            reference(0),
+        )
+        for i in range(shader.GetNumberOfShaderReplacements()):
+            shader.GetNthShaderReplacement(i, old, first, new, every)
+            if str(new) == _ANY_PLACE:
+                break
+        else:
+            shader.AddFragmentShaderReplacement(_PLACE, True, _ANY_PLACE, False)
+
+
+@dataclass
+class _Place:
+    """The passes that put the picture of a renderer in its cell.
+
+    Attributes:
+        whole: The outer one, which is the renderer's pass. It copies the picture as it is.
+        scissor: The one in it, which says which part of that picture is drawn in.
+        held: The passes they were put round last, from the outside in.
+    """
+
+    whole: Any
+    scissor: Any
+    held: Sequence[Any] = ()
+
+
+def keep_effects_in_cell(renderer: Any) -> None:
+    """Have the picture of a renderer put in its own cell of the window, whatever effects it has now or gets later.
+
+    VTK draws the result of ambient occlusion, depth of field and eye-dome lighting at the lower left of the window,
+    whatever cell it is of, and takes the depths from the wrong height when there are cells above. A cell stayed empty
+    then, or was blurred in the wrong places (#964).
+
+    Args:
+        renderer: The renderer, whose effects were turned on or off just before.
+
+    Examples:
+        - A red ball in the first of two cells, with depth of field:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d.decoration.look import keep_effects_in_cell
+            >>> plotter = pv.Plotter(shape=(1, 2), off_screen=True, window_size=(200, 100))
+            >>> _ = plotter.add_mesh(pv.Sphere(), color="red", lighting=False)
+            >>> plotter.enable_depth_of_field()
+            >>> keep_effects_in_cell(plotter.renderer)
+            >>> plotter.screenshot()[50, 50].tolist()
+            [255, 0, 0]
+            >>> plotter.close()
+
+            ```
+    """
+    _with_each_frame(renderer, "_de_cell_watch", _put_in_cell)
+    _with_each_frame(renderer, "_de_blend_watch", _blend_again, "EndEvent")
+    placed = getattr(renderer, "_de_cell_pass", None)
+    if placed is None:
+        _put_in_cell(renderer)
+        return
+    lost = [each for each in placed.held if each.GetClassName() in _FROM_THE_CORNER]
+    _put_in_cell(renderer)
+    used = _passes_of(renderer.GetPass())
+    if placed.whole not in used:
+        renderer._de_cell_pass = None
+        lost += [placed.whole, placed.scissor]
+    for each in lost:
+        if each not in used:
+            # Nothing else releases it. What it was given to draw is still used, and would be released with it.
+            each.SetDelegatePass(None)
+            each.ReleaseGraphicsResources(renderer.GetRenderWindow())
+
+
+def _passes_of(outer: Any) -> list[Any]:
+    """Return a render pass and the ones inside it, from the outside in.
+
+    Args:
+        outer: The pass, or `None`.
+    """
+    found = []
+    while outer is not None:
+        found.append(outer)
+        outer = outer.GetDelegatePass() if hasattr(outer, "GetDelegatePass") else None
+    return found
+
+
+def _put_in_cell(renderer: Any, _event: str = "") -> None:
+    """Let the picture of a renderer go through passes that know its cell and change nothing else, if it needs them.
+
+    Depth of field needs them in a window of its own as well. It leaves it to others to say which part of the window can
+    be drawn in, and in the first frame of a window nobody has, so that frame was black (#902). It also blurs a little
+    differently with some drivers when it draws in the window itself, and a cell is to look like a window of its own.
+
+    Args:
+        renderer: The renderer that is about to draw.
+    """
+    from vtkmodules.vtkRenderingOpenGL2 import vtkCameraPass, vtkFramebufferPass
+
+    last = renderer.GetPass()
+    placed = getattr(renderer, "_de_cell_pass", None)
+    if last is None or placed is not None and last is placed.whole:
+        return
+    held = _passes_of(last)
+    names = {each.GetClassName() for each in held}
+    shares = tuple(renderer.GetViewport()) != (0.0, 0.0, 1.0, 1.0)
+    if not names & (_FROM_THE_CORNER if shares else {"vtkDepthOfFieldPass"}):
+        return
+    if placed is None:
+        placed = renderer._de_cell_pass = _Place(vtkFramebufferPass(), vtkCameraPass())
+        placed.whole.SetDelegatePass(placed.scissor)
+    placed.held = held
+    placed.scissor.SetDelegatePass(last)
+    renderer.SetPass(placed.whole)
+
+
+def _blend_again(renderer: Any, _event: str) -> None:
+    """Turn blending on again, as a window does before each frame, for the cells, charts and insets still to be drawn.
+
+    Depth of field and eye-dome lighting leave it off, and what is see-through in the cells after them was drawn wrong.
+
+    Args:
+        renderer: The renderer that has just drawn.
+    """
+    placed = getattr(renderer, "_de_cell_pass", None)
+    if placed is not None and renderer.GetPass() is placed.whole:
+        renderer.GetRenderWindow().GetState().vtkglEnable(_GL_BLEND)
+
+
+def _with_each_frame(
+    renderer: Any, name: str, do: Any, event: str = "StartEvent"
+) -> None:
+    """Have something done with each frame of a renderer, once, or no longer.
+
+    Args:
+        renderer: The renderer.
+        name: What it is filed under.
+        do: What to do, called with the renderer and the event, or `None` to stop.
+        event: When: `"StartEvent"` is before the frame is drawn, and `"EndEvent"` after it.
+    """
+    watch = getattr(renderer, name, None)
+    if do is not None and watch is None:
+        setattr(renderer, name, renderer.AddObserver(event, do))
+    elif do is None and watch is not None:
+        renderer.RemoveObserver(watch)
+        setattr(renderer, name, None)
+
+
 def place_lights(scene: Any, globe: bool | None = None) -> None:
-    """Put the scene's lamps on its plotter, in place of the ones put there before.
+    """Put the scene's lamps in its cell of the plotter, in place of the ones put there before.
 
     Args:
         scene: The scene. Its lamps are given in metres and drawn at its vertical exaggeration.
@@ -281,8 +562,9 @@ def place_lights(scene: Any, globe: bool | None = None) -> None:
     plotter = scene.plotter
     if not hasattr(plotter, "add_light"):
         return
-    for lamp in getattr(plotter, "_de_lamps", ()):
-        plotter.renderer.RemoveLight(lamp)
+    cell = cell_of(plotter)
+    for lamp in getattr(cell, "_de_lamps", ()):
+        cell.RemoveLight(lamp)
     height = _lamp_height(scene, globe)
     stretch = np.array([1.0, 1.0, height])
     lamps = []
@@ -296,9 +578,9 @@ def place_lights(scene: Any, globe: bool | None = None) -> None:
             # From 90 degrees on, VTK takes a lamp for a bare bulb rather than a spotlight.
             cone_angle=90.0 if held["cone"] is None else held["cone"],
         )
-        plotter.add_light(lamp)
+        plotter.add_light(lamp, only_active=True)
         lamps.append(lamp)
-    plotter._de_lamps, plotter._de_lamp_height = lamps, height
+    cell._de_lamps, cell._de_lamp_height = lamps, height
 
 
 def _lamp_height(scene: Any, globe: bool | None) -> float:
@@ -320,7 +602,7 @@ def settle_lights(scene: Any, globe: bool) -> None:
         scene: The scene, which may not hold that layer yet.
         globe: Whether that layer makes it a globe.
     """
-    placed = getattr(scene.plotter, "_de_lamp_height", None)
+    placed = getattr(cell_of(scene.plotter), "_de_lamp_height", None)
     if scene._decoration.get("lights") and placed not in (
         None,
         _lamp_height(scene, globe),
@@ -329,18 +611,19 @@ def settle_lights(scene: Any, globe: bool) -> None:
 
 
 def show_inset(scene: Any) -> None:
-    """Put the scene's inset on its plotter, in place of the one put there before.
+    """Put the scene's inset in its cell of the plotter, in place of the one put there before.
 
     Args:
-        scene: The scene whose window the inset is drawn in.
+        scene: The scene whose window, or cell of a window, the inset is drawn in.
     """
     from vtkmodules.vtkRenderingCore import vtkRenderer
 
     plotter = scene.plotter
-    old = getattr(plotter, "_de_inset", None)
+    cell = cell_of(plotter)
+    old = getattr(cell, "_de_inset", None)
     if old is not None:
         plotter.render_window.RemoveRenderer(old)
-        plotter._de_inset = None
+        cell._de_inset = None
     held = scene._decoration.get("inset")
     if held is None or not hasattr(plotter, "render_window"):
         return
@@ -349,7 +632,15 @@ def show_inset(scene: Any) -> None:
     x = _MARGIN + left * (1 - 2 * _MARGIN - width)
     y = _MARGIN + low * (1 - 2 * _MARGIN - height)
     view = vtkRenderer()
-    view.SetViewport(x, y, x + width, y + height)
+    # Its place is a share of the cell, which is the whole window for a scene of its own.
+    west, south, east, north = cell.GetViewport()
+    across, up = east - west, north - south
+    view.SetViewport(
+        west + across * x,
+        south + up * y,
+        west + across * (x + width),
+        south + up * (y + height),
+    )
     view.SetBackground(*shown.background)
     view.SetInteractive(0)
     for part in shown.parts:
@@ -363,11 +654,9 @@ def show_inset(scene: Any) -> None:
     camera.DeepCopy(shown.camera)
     view.ResetCameraClippingRange()
     if held["follow"]:
-        view.AddObserver(
-            "StartEvent", lambda *_event: _turn_with(view, plotter.renderer)
-        )
+        view.AddObserver("StartEvent", lambda *_event: _turn_with(view, cell))
     plotter.render_window.AddRenderer(view)
-    plotter._de_inset = view
+    cell._de_inset = view
 
 
 def _frame(color: Any) -> Any:

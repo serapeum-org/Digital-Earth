@@ -6,13 +6,19 @@ passes toggle on and off (and persist across a decoration redraw), that lighting
 swapped in, and the argument refusals — all headless.
 """
 
+import gc
+
+import geopandas as gpd
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
+from shapely.geometry import LineString, Polygon, box
 
 pv = pytest.importorskip("pyvista")
 
 from digitalearth.base.sources import get_source  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
+from digitalearth.three_d.decoration.look import settle_shadows  # noqa: E402
 
 
 def _relief() -> object:
@@ -96,9 +102,9 @@ class TestShadowsAndAmbientOcclusion:
             scene: The scene under test.
         """
         scene.sun(azimuth=135.0, elevation=30.0).shadows()
-        on = getattr(scene.plotter, "_de_shadows", False)
+        on = getattr(scene.plotter.renderer, "_de_shadows", False)
         scene.shadows(False)
-        off = getattr(scene.plotter, "_de_shadows", False)
+        off = getattr(scene.plotter.renderer, "_de_shadows", False)
         assert (on, off) == (True, False), (on, off)
 
     def test_ambient_occlusion_toggles_on_and_off(self, scene):
@@ -108,9 +114,9 @@ class TestShadowsAndAmbientOcclusion:
             scene: The scene under test.
         """
         scene.ambient_occlusion()
-        on = getattr(scene.plotter, "_de_ssao", False)
+        on = getattr(scene.plotter.renderer, "_de_ssao", False)
         scene.ambient_occlusion(False)
-        off = getattr(scene.plotter, "_de_ssao", False)
+        off = getattr(scene.plotter.renderer, "_de_ssao", False)
         assert (on, off) == (True, False), (on, off)
 
     def test_lighting_renders_headless(self, scene):
@@ -122,6 +128,193 @@ class TestShadowsAndAmbientOcclusion:
         scene.sun(azimuth=135.0, elevation=30.0).shadows().ambient_occlusion()
         frame = scene.screenshot()
         assert bool(frame.any()), "the lit scene rendered blank"
+
+
+def _features(*shapes, **columns):
+    """Return shapes as a layer in metres."""
+    return gpd.GeoDataFrame(columns, geometry=list(shapes), crs=3857)
+
+
+#: What no light falls on, each drawn in red, or in colours without any blue.
+UNLIT = {
+    "box": lambda s: s.bounding_box(color="red", line_width=4),
+    "floor": lambda s: s.floor(color="red", pad=1),
+    "extruded_polygons": lambda s: s.extruded_polygons(
+        _features(box(2, 2, 9, 9), h=[3.0]), height="h", color="red"
+    ),
+    "buildings": lambda s: s.buildings(
+        _features(Polygon([(2, 2, 2), (9, 2, 2), (9, 9, 2), (2, 9, 2)]), v=[1.0]),
+        column="v",
+        cmap="autumn",
+        show_scalar_bar=False,
+    ),
+    "lines": lambda s: s.lines(
+        _features(LineString([(1, 1), (10, 10)])), color="red", line_width=6
+    ),
+    "points": lambda s: s.add_mesh(
+        pv.PolyData(np.random.default_rng(0).random((400, 3)) * 9),
+        color="red",
+        point_size=6,
+    ),
+    "mesh": lambda s: s.add_mesh(
+        pv.Sphere(2, (5, 5, 3)), color="red", lighting=False, name="ball"
+    ),
+    "added to the plotter": lambda s: s.plotter.add_mesh(
+        pv.Sphere(2, (5, 5, 3)), color="red", lighting=False
+    ),
+}
+
+
+def _cube() -> np.ndarray:
+    """Return a cube of numbers with a block of ones in it."""
+    cube = np.zeros((6, 8, 8))
+    cube[2:4, 2:6, 2:6] = 1
+    return cube
+
+
+def _red_chart() -> Figure:
+    """Return a chart that is mostly red."""
+    figure = Figure(figsize=(2, 2))
+    figure.add_subplot().axhspan(0, 1, color="red")
+    return figure
+
+
+#: What is drawn after everything solid, each in front of the slab.
+DRAWN_LATER = {
+    "extruded_polygons": lambda s: s.extruded_polygons(
+        _features(box(2, 2, 9, 9), h=[3.0]), height="h", color="red", opacity=0.6
+    ),
+    "lines": lambda s: s.lines(
+        _features(LineString([(1, 1), (10, 10)])),
+        color="red",
+        line_width=9,
+        opacity=0.5,
+    ),
+    "mesh": lambda s: s.add_mesh(pv.Sphere(4, (5, 5, 3)), color="red", opacity=0.5),
+    "volume": lambda s: s.volume(
+        _cube(), cmap="autumn", show_scalar_bar=False, origin=(2, 2, 0)
+    ),
+    "chart": lambda s: s.chart(_red_chart(), size=(0.4, 0.4), loc=(0.3, 0.2)),
+}
+
+
+def _red(scene) -> int:
+    """Return how many pixels of a scene are red or yellow."""
+    picture = scene.screenshot().astype(int)
+    return int((picture[..., 0] - picture[..., 2] > 60).sum())
+
+
+class TestShadowsLeaveNothingOut:
+    """VTK's shadow pass breaks the shader of what is not lit, which was then not drawn at all (#963)."""
+
+    @pytest.fixture
+    def ground(self):
+        """Yield a white slab under a sun."""
+        with Scene3D(off_screen=True, window_size=(300, 200), crs=3857) as built:
+            built.add_mesh(pv.Box((0, 11, 0, 11, -3, -1)), color="white")
+            built.sun(azimuth=135, elevation=45)
+            yield built
+
+    @pytest.mark.parametrize("shadows_first", [True, False])
+    @pytest.mark.parametrize(
+        "draw",
+        [*UNLIT.values(), *DRAWN_LATER.values()],
+        ids=[*UNLIT, *(f"{name} later" for name in DRAWN_LATER)],
+    )
+    def test_it_looks_as_it_does_without_them(self, ground, draw, shadows_first):
+        """Whichever is asked for first, also after a picture was made."""
+        if shadows_first:
+            ground.shadows().screenshot()
+        draw(ground)
+        with_shadows = _red(ground.shadows())
+        without = _red(ground.shadows(False))
+        assert without > 200, "it is not in the picture either way"
+        assert with_shadows == pytest.approx(without, rel=0.02)
+
+    def test_the_line_of_a_mesh_that_has_faces_too(self, ground):
+        """The faces are lit and the line is not, though they are one actor."""
+        faces, line = pv.Box((4, 7, 4, 7, 0, 1)), pv.Line((0, 0, 4), (11, 11, 4))
+        ground.add_mesh(faces, color="red", line_width=6, name="both")
+        without_line = _red(ground.shadows())
+        ground.add_mesh(faces.merge(line), color="red", line_width=6, name="both")
+        assert _red(ground) > without_line + 150
+
+    def test_the_picture_is_the_old_one_when_they_are_off_again(self, ground):
+        """Nothing about the look of a layer is changed to have it drawn."""
+        UNLIT["mesh"](ground)
+        before = ground.screenshot()
+        ground.shadows().screenshot()
+        assert (ground.shadows(False).screenshot() == before).all()
+
+    @pytest.mark.parametrize("theme", [None, pv.themes.DocumentTheme()])
+    def test_they_can_be_turned_on_again(self, theme):
+        """In the same window, and they fall where they fell. The default theme has a pass of its own."""
+        with Scene3D(off_screen=True, window_size=(300, 200), theme=theme) as scene:
+            scene.add_mesh(pv.Box((0, 11, 0, 11, -3, -1)), color="white")
+            scene.add_mesh(pv.Cube(center=(5, 5, 3)), color="white")
+            scene.sun(azimuth=135, elevation=45)
+            without = scene.screenshot()
+            first = scene.shadows().screenshot()
+            assert (np.abs(first.astype(int) - without) > 20).any(axis=-1).sum() > 100
+            assert (scene.shadows(False).screenshot() == without).all()
+            assert (scene.shadows().screenshot() == first).all()
+
+    @pytest.mark.parametrize(
+        "effect", ["shadows", "ambient_occlusion", "depth_of_field"]
+    )
+    def test_nothing_is_left_behind_when_it_is_off(self, effect):
+        """VTK complains about shadow maps and pictures that nobody released, once the scene is gone."""
+        with pv.VtkErrorCatcher() as caught:
+            with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
+                scene.add_mesh(pv.Cube())
+                getattr(scene, effect)().screenshot()
+                getattr(scene, effect)(False).screenshot()
+            del scene
+            gc.collect()
+        assert caught.error_events == []
+
+    @pytest.mark.parametrize("passes", ["none", "without shadows"])
+    def test_passes_it_does_not_know_are_left_alone(self, passes):
+        """Another version of PyVista may put them together in another way."""
+        plotter = pv.Plotter(off_screen=True, window_size=(150, 100))
+        plotter.add_mesh(pv.Cube(), color="tan")
+        if passes != "none":
+            plotter.enable_shadows()
+            plotter.disable_shadows()
+        before, held = plotter.screenshot(), plotter.renderer.GetPass()
+        settle_shadows(plotter.renderer, True)
+        plotter.render()
+        after, still = plotter.screenshot(), plotter.renderer.GetPass()
+        settle_shadows(plotter.renderer, False)
+        plotter.close()
+        assert still is held
+        assert (after == before).all()
+
+    def test_a_shader_is_changed_once(self, ground):
+        """Changing it for each frame would build it again for each frame. One of the caller's is kept."""
+        UNLIT["mesh"](ground)
+        held = ground.actor_of("ball").GetShaderProperty()
+        held.AddFragmentShaderReplacement("//VTK::Color::Impl", False, "", False)
+        ground.shadows().screenshot()
+        changed = held.GetMTime()
+        ground.screenshot()
+        assert held.GetNumberOfShaderReplacements() == 2
+        assert held.GetMTime() == changed
+
+    def test_nothing_is_seen_to_once_they_are_off(self, ground):
+        """However often they were asked for."""
+        ground.shadows().shadows()
+        assert ground.plotter.renderer._de_unlit_watch is not None
+        ground.shadows(False)
+        assert ground.plotter.renderer._de_unlit_watch is None
+
+    def test_no_shader_fails(self, ground):
+        """VTK only writes that down, and goes on without the actor."""
+        for draw in UNLIT.values():
+            draw(ground)
+        with pv.VtkErrorCatcher() as caught:
+            ground.shadows().screenshot()
+        assert caught.error_events == []
 
 
 class TestLightingIsViewState:

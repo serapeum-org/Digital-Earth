@@ -6,8 +6,6 @@ cover that each builder returns the scene, that its pass toggles on and off, and
 plotter swapped in after they were set — all headless.
 """
 
-from types import SimpleNamespace
-
 import numpy as np
 import pytest
 
@@ -15,7 +13,6 @@ pv = pytest.importorskip("pyvista")
 
 from digitalearth.base.sources import get_source  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
-from digitalearth.three_d.decoration import decoration  # noqa: E402
 
 
 def _relief() -> object:
@@ -58,9 +55,9 @@ class TestTransparency:
             scene: The scene under test.
         """
         scene.transparency()
-        on = getattr(scene.plotter, "_de_depth_peeling", False)
+        on = getattr(scene.plotter.renderer, "_de_depth_peeling", False)
         scene.transparency(False)
-        off = getattr(scene.plotter, "_de_depth_peeling", False)
+        off = getattr(scene.plotter.renderer, "_de_depth_peeling", False)
         assert (on, off) == (True, False), (on, off)
 
 
@@ -82,9 +79,9 @@ class TestDepthOfField:
             scene: The scene under test.
         """
         scene.depth_of_field()
-        on = getattr(scene.plotter, "_de_depth_of_field", False)
+        on = getattr(scene.plotter.renderer, "_de_depth_of_field", False)
         scene.depth_of_field(False)
-        off = getattr(scene.plotter, "_de_depth_of_field", False)
+        off = getattr(scene.plotter.renderer, "_de_depth_of_field", False)
         assert (on, off) == (True, False), (on, off)
 
 
@@ -106,9 +103,9 @@ class TestStereo:
             scene: The scene under test.
         """
         scene.stereo()
-        on = getattr(scene.plotter, "_de_stereo", False)
+        on = getattr(scene.plotter.renderer, "_de_stereo", False)
         scene.stereo(False)
-        off = getattr(scene.plotter, "_de_stereo", False)
+        off = getattr(scene.plotter.renderer, "_de_stereo", False)
         assert (on, off) == (True, False), (on, off)
 
 
@@ -129,8 +126,8 @@ class TestRenderStateIsViewState:
         replacement = pv.Plotter(off_screen=True)
         try:
             scene.plotter = replacement
-            peeling = getattr(replacement, "_de_depth_peeling", False)
-            dof = getattr(replacement, "_de_depth_of_field", False)
+            peeling = getattr(replacement.renderer, "_de_depth_peeling", False)
+            dof = getattr(replacement.renderer, "_de_depth_of_field", False)
             assert (peeling, dof) == (True, True), (peeling, dof)
         finally:
             replacement.close()
@@ -246,22 +243,24 @@ class TestEffectsWithTheDefaultTheme:
         two_balls.stereo().hidden_line_removal()
         assert calls == [], calls
 
-    def test_the_first_frame_is_drawn_once(self, two_balls, monkeypatch):
-        """Not again on each redraw, which would double the work."""
-        drawn = []
-        monkeypatch.setattr(decoration, "_draw_a_frame_first", drawn.append)
-        two_balls.depth_of_field().stereo().stereo(False)
-        assert drawn == [two_balls.plotter], len(drawn)
+    @pytest.mark.parametrize("shadows_first", [True, False])
+    def test_depth_of_field_with_shadows(self, shadows_first):
+        """The first picture is right already. A block that stood in the sun was black in it."""
 
-    @pytest.mark.parametrize("off_screen", [True, False])
-    def test_a_first_frame_does_not_open_a_window(self, off_screen):
-        """Drawing in a window that is on the screen is what opens it."""
-        frames = []
-        window = SimpleNamespace(Render=lambda: frames.append(1))
-        decoration._draw_a_frame_first(
-            SimpleNamespace(off_screen=off_screen, render_window=window)
-        )
-        assert len(frames) == off_screen
+        def picture(*effects):
+            with Scene3D(off_screen=True, window_size=(120, 120)) as scene:
+                scene.add_mesh(pv.Box((-3, 3, -3, 3, -1, 0)), color="white")
+                scene.add_mesh(pv.Cube(center=(-1, -1, 1)), color="tan")
+                scene.sun(azimuth=135, elevation=45)
+                for effect in effects:
+                    getattr(scene, effect)()
+                first = scene.screenshot().astype(int)
+                assert np.abs(first - scene.screenshot()).max() == 0
+            return first
+
+        both = ["shadows", "depth_of_field"]
+        blurred = picture(*(both if shadows_first else reversed(both)))
+        assert 0 < np.abs(blurred - picture("shadows")).mean() < 1
 
     def test_a_window_that_is_not_open_is_left_alone(self):
         """The effects are recorded for a stand-in plotter, which has none of them, and nothing is drawn in it."""

@@ -109,6 +109,21 @@ class TestChart:
         scene.chart(None)
         assert _chart_count(scene) == 0, "chart(None) left the chart embedded"
 
+    @pytest.mark.parametrize("off_between", [True, False])
+    def test_another_one_takes_its_place(self, scene, off_between):
+        """The new one is drawn, and not the old one as well.
+
+        Args:
+            scene: The scene under test.
+            off_between: Whether the first is taken away before.
+        """
+        scene.chart(_figure())
+        if off_between:
+            scene.chart(None)
+        scene.chart(_figure(), size=(0.5, 0.4))
+        sizes = [chart.size for chart in scene.plotter.renderer._charts]
+        assert sizes == [(0.5, 0.4)], sizes
+
 
 def test_save_bundle_refuses_a_chart_and_names_the_decoration(tmp_path):
     """A chart holds a matplotlib figure, so a scene carrying one cannot bundle — and the message says so.

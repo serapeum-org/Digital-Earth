@@ -69,7 +69,13 @@ from digitalearth.three_d.decoration.furniture import (
     DataFurniture,
     set_beside_data,
 )
-from digitalearth.three_d.decoration.look import place_lights, show_inset
+from digitalearth.three_d.decoration.look import (
+    cell_of,
+    keep_effects_in_cell,
+    place_lights,
+    settle_shadows,
+    show_inset,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -618,7 +624,7 @@ def _redraw_actor(plotter: Any, attr: str, make: Any) -> None:
         make: A zero-argument callable that adds the actor and returns it.
     """
     _drop_actor(plotter, attr)
-    setattr(getattr(plotter, "renderer", plotter), attr, make())
+    setattr(cell_of(plotter), attr, make())
 
 
 def _drop_actor(plotter: Any, attr: str) -> None:
@@ -630,7 +636,7 @@ def _drop_actor(plotter: Any, attr: str) -> None:
     """
     if plotter is None:
         return
-    holder = getattr(plotter, "renderer", plotter)
+    holder = cell_of(plotter)
     actor = getattr(holder, attr, None)
     if actor is not None:
         # Already gone is the state we want, so a failed remove is fine.
@@ -666,16 +672,17 @@ def _drop_chart(plotter: Any) -> None:
     """Remove the embedded 2-D chart the scene filed on the plotter, if there is one.
 
     Args:
-        plotter: The plotter the chart was filed on, or ``None`` when the scene has no window yet.
+        plotter: The plotter the chart was drawn on, or `None` when the scene has no window yet.
     """
     if plotter is None:
         return
-    chart = getattr(plotter, "_de_chart", None)
+    cell = cell_of(plotter)
+    chart = getattr(cell, "_de_chart", None)
     if chart is not None:
         # Already gone is the state we want, so a failed remove is fine.
         with suppress(Exception):
             plotter.remove_chart(chart)
-        setattr(plotter, "_de_chart", None)
+        setattr(cell, "_de_chart", None)
 
 
 def _draw_floor(plotter: Any, style: dict[str, Any]) -> None:
@@ -720,17 +727,18 @@ def _draw_origin_axes(plotter: Any, style: dict[str, Any]) -> None:
 def _draw_chart(plotter: Any, spec: dict[str, Any]) -> None:
     """Embed a 2-D matplotlib chart in a corner of the scene (`add_chart` via `ChartMPL`).
 
-    Added at most once per plotter — a :class:`pyvista.ChartMPL` is bound to the plotter it is added to, so a
-    redraw on the same plotter must not add a second; a plotter swapped in (which has no chart filed) gets a
+    Added at most once per cell — a :class:`pyvista.ChartMPL` is bound to the cell it is added to, so a
+    redraw in the same cell must not add a second; a plotter swapped in (which has no chart filed) gets a
     fresh one. :meth:`DecorationMixin.chart` removes the filed chart before recording a new spec, so a changed
     chart re-adds.
 
     Args:
         plotter: The plotter to embed the chart on.
-        spec: The ``{"figure": ..., "size": ..., "loc": ...}`` the chart call recorded — a matplotlib figure
-            (built through cleopatra, the tier's plotting layer) and its placement in the window.
+        spec: The `{"figure": ..., "size": ..., "loc": ...}` the chart call recorded — a matplotlib figure
+            (built through cleopatra, the tier's plotting layer) and its placement in the cell.
     """
-    if getattr(plotter, "_de_chart", None) is not None:
+    cell = cell_of(plotter)
+    if getattr(cell, "_de_chart", None) is not None:
         return
     import pyvista as pv
 
@@ -739,7 +747,10 @@ def _draw_chart(plotter: Any, spec: dict[str, Any]) -> None:
     # Nearly solid, so that it can be read over whatever is behind it.
     chart.background_color = (1.0, 1.0, 1.0, 0.85)
     plotter.add_chart(chart)
-    setattr(plotter, "_de_chart", chart)
+    # PyVista puts it in its place only when it changes its size, which it does not for a figure that was shown before.
+    width, height = cell.GetSize()
+    chart.position = int(spec["loc"][0] * width), int(spec["loc"][1] * height)
+    setattr(cell, "_de_chart", chart)
     # A chart added to an open window waits for the next frame.
     if hasattr(plotter, "render"):
         plotter.render()
@@ -962,19 +973,6 @@ def _leave_multisampling(plotter: Any) -> None:
         plotter.enable_anti_aliasing("fxaa")
         # A label asks for multisampling once, which has to stay off.
         setattr(plotter, "_de_left_ssaa", True)
-
-
-def _draw_a_frame_first(plotter: Any) -> None:
-    """Draw one frame before the depth-of-field pass is turned on.
-
-    The first frame a window draws with that pass is black, unless SSAA is on (#902).
-
-    Args:
-        plotter: The plotter about to be given the pass. A window that is not open yet is left alone, since drawing in
-            it would open it; its second frame is right.
-    """
-    if getattr(plotter, "off_screen", False) and hasattr(plotter, "render_window"):
-        plotter.render_window.Render()
 
 
 def _add_labels(
@@ -1440,12 +1438,12 @@ def draw_graticule(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] 
 
 
 def _apply_sun(plotter: Any, sun: dict[str, Any]) -> None:
-    """Place a single distant directional light along a sun azimuth/elevation on the plotter.
+    """Place a single distant directional light along a sun azimuth/elevation in the active cell of the plotter.
 
     Args:
         plotter: The plotter to light.
-        sun: The ``azimuth``, ``elevation`` (degrees), ``intensity`` and ``color`` :meth:`DecorationMixin.sun`
-            recorded. Azimuth is measured from grid north (``+y``) clockwise; elevation from the horizon.
+        sun: The `azimuth`, `elevation` (degrees), `intensity` and `color` :meth:`DecorationMixin.sun`
+            recorded. Azimuth is measured from grid north (`+y`) clockwise; elevation from the horizon.
     """
     import pyvista as pv
 
@@ -1468,7 +1466,7 @@ def _apply_sun(plotter: Any, sun: dict[str, Any]) -> None:
     distance = diagonal * 2.0
     # A controlled directional sun: drop the default lights so the azimuth/elevation is what lights the scene,
     # then place one distant light along the sun direction (positional=False makes it directional).
-    plotter.remove_all_lights()
+    plotter.remove_all_lights(only_active=True)
     light = pv.Light(
         position=(
             centre[0] + dx * distance,
@@ -1480,33 +1478,40 @@ def _apply_sun(plotter: Any, sun: dict[str, Any]) -> None:
     )
     light.positional = False
     light.intensity = float(sun.get("intensity", 1.0))
-    plotter.add_light(light)
+    plotter.add_light(light, only_active=True)
 
 
 def _toggle_pass(
-    plotter: Any, flag: str, enable_name: str, disable_name: str, on: bool
+    plotter: Any,
+    flag: str,
+    enable_name: str,
+    disable_name: str,
+    on: bool,
+    **options: Any,
 ) -> None:
-    """Turn a render pass (shadows / ambient occlusion) on or off, once per plotter.
+    """Turn a render pass (shadows / ambient occlusion) on or off, once in the active cell of a plotter.
 
     Args:
         plotter: The plotter to toggle the pass on.
-        flag: The attribute the plotter records this pass's state under, so a later decoration redraw on the
-            same plotter does not stack a second copy of the pass.
+        flag: The attribute the cell records this pass's state under, so a later decoration redraw does not stack a
+            second copy of the pass.
         enable_name: The plotter method that turns the pass on.
         disable_name: The plotter method that turns it off.
         on: Whether the pass should be on.
+        **options: Keywords of both methods.
     """
     enable = getattr(plotter, enable_name, None)
     if enable is None:
         return
-    if on and not getattr(plotter, flag, False):
-        enable()
-        setattr(plotter, flag, True)
-    elif not on and getattr(plotter, flag, False):
+    cell = cell_of(plotter)
+    if on and not getattr(cell, flag, False):
+        enable(**options)
+        setattr(cell, flag, True)
+    elif not on and getattr(cell, flag, False):
         disable = getattr(plotter, disable_name, None)
         if disable is not None:
-            disable()
-        setattr(plotter, flag, False)
+            disable(**options)
+        setattr(cell, flag, False)
 
 
 def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
@@ -1523,6 +1528,7 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
         held: The scene's decoration state, which carries `sun` / `shadows` / `ssao` / `depth_peeling` /
             `depth_of_field` / `stereo` when set.
     """
+    cell = cell_of(plotter)
     sun = held.get("sun")
     if sun is not None and hasattr(plotter, "add_light"):
         _apply_sun(plotter, sun)
@@ -1533,15 +1539,16 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
         "disable_shadows",
         bool(held.get("shadows")),
     )
+    watched = hasattr(cell, "AddObserver")
+    if watched:
+        settle_shadows(cell, bool(held.get("shadows")))
     _toggle_pass(
         plotter, "_de_ssao", "enable_ssao", "disable_ssao", bool(held.get("ssao"))
     )
-    if held.get("depth_peeling") and not getattr(plotter, "_de_depth_peeling", False):
+    if held.get("depth_peeling") and not getattr(cell, "_de_depth_peeling", False):
         _leave_multisampling(plotter)
     if held.get("stereo") or held.get("hidden_line"):
         _leave_ssaa(plotter)
-    if held.get("depth_of_field") and not getattr(plotter, "_de_depth_of_field", False):
-        _draw_a_frame_first(plotter)
     _toggle_pass(
         plotter,
         "_de_depth_peeling",
@@ -1556,6 +1563,8 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
         "disable_depth_of_field",
         bool(held.get("depth_of_field")),
     )
+    if watched:
+        keep_effects_in_cell(cell)
     _toggle_pass(
         plotter,
         "_de_stereo",
@@ -1569,45 +1578,47 @@ def _apply_lighting(scene: Any, plotter: Any, held: dict[str, Any]) -> None:
         "enable_hidden_line_removal",
         "disable_hidden_line_removal",
         bool(held.get("hidden_line")),
+        all_renderers=False,
     )
     # lightkit is a one-way restore of PyVista's default five-light studio kit (idempotent: re-applying it does
     # not stack lights). Applied after the sun above so that, with both set, the kit is what shows — there is no
     # "off" that would leave the scene unlit.
     if held.get("lightkit") and hasattr(plotter, "enable_lightkit"):
-        plotter.enable_lightkit()
+        plotter.enable_lightkit(only_active=True)
     _apply_environment(plotter, held.get("environment"))
     # Last, because the sun and the light kit each start by taking every light away.
     if held.get("lights"):
         place_lights(scene)
-    if held.get("inset") and getattr(plotter, "_de_inset", None) is None:
+    if held.get("inset") and getattr(cell, "_de_inset", None) is None:
         show_inset(scene)
 
 
 def _apply_environment(plotter: Any, spec: dict[str, Any] | None) -> None:
-    """Drape the scene's environment map on the plotter, turning image-based lighting on.
+    """Drape the scene's environment map on the active cell of the plotter, turning image-based lighting on.
 
     The environment is drawn view state like the sun: re-applied to whichever plotter the scene is dressed with.
     The texture is read through the tier's own image-I/O path
-    (:func:`~digitalearth.three_d.builders.terrain._as_texture`), not GIS, and built once per ``spec`` — a redraw
-    with the same spec is a no-op, a fresh ``environment()`` call is a new spec and re-applies.
+    (:func:`~digitalearth.three_d.builders.terrain._as_texture`), not GIS, and built once per `spec` — a redraw
+    with the same spec is a no-op, a fresh `environment()` call is a new spec and re-applies.
 
     Args:
         plotter: The plotter to drape on.
-        spec: The ``{"texture": ..., "is_srgb": ...}`` the scene recorded, or ``None`` when no environment is set.
+        spec: The `{"texture": ..., "is_srgb": ...}` the scene recorded, or `None` when no environment is set.
     """
     if spec is None or not hasattr(plotter, "set_environment_texture"):
         return
-    if getattr(plotter, "_de_environment_spec", None) is spec:
+    cell = cell_of(plotter)
+    if getattr(cell, "_de_environment_spec", None) is spec:
         return
     from digitalearth.three_d.builders.terrain import _as_texture
 
     plotter.set_environment_texture(
         _as_texture(spec["texture"]), is_srgb=spec["is_srgb"]
     )
-    setattr(plotter, "_de_environment_spec", spec)
+    setattr(cell, "_de_environment_spec", spec)
     # A map's up is z, where an environment's is y unless it is told. This puts the middle of the image in the north.
-    plotter.renderer.SetEnvironmentUp(0.0, 0.0, 1.0)
-    plotter.renderer.SetEnvironmentRight(0.0, 1.0, 0.0)
+    cell.SetEnvironmentUp(0.0, 0.0, 1.0)
+    cell.SetEnvironmentRight(0.0, 1.0, 0.0)
     _show_sky(plotter, spec)
 
 
@@ -1618,10 +1629,11 @@ def _show_sky(plotter: Any, spec: dict[str, Any] | None) -> None:
         plotter: The plotter to draw on.
         spec: What :meth:`DecorationMixin.environment` recorded, or `None`.
     """
-    old = getattr(plotter, "_de_sky", None)
+    cell = cell_of(plotter)
+    old = getattr(cell, "_de_sky", None)
     if old is not None:
-        plotter.renderer.RemoveActor(old)
-        setattr(plotter, "_de_sky", None)
+        cell.RemoveActor(old)
+        setattr(cell, "_de_sky", None)
     if spec is None or not spec.get("show"):
         return
     from vtkmodules.vtkRenderingOpenGL2 import vtkOpenGLSkybox
@@ -1634,8 +1646,8 @@ def _show_sky(plotter: Any, spec: dict[str, Any] | None) -> None:
     sky.SetTexture(picture)
     sky.SetProjectionToSphere()
     sky.SetPickable(False)
-    plotter.renderer.AddActor(sky)
-    setattr(plotter, "_de_sky", sky)
+    cell.AddActor(sky)
+    setattr(cell, "_de_sky", sky)
 
 
 def _label_anchors(
@@ -2408,7 +2420,10 @@ class DecorationMixin(_MixinBase):
         """Turn cast shadows on or off (VTK's shadow-map pass).
 
         Shadows need a light to cast them, so pair this with :meth:`sun`. Like the sun, it is drawn view state,
-        re-applied on each plotter the scene is dressed with; ``on=False`` turns it off and keeps it off.
+        re-applied on each plotter the scene is dressed with; `on=False` turns it off and keeps it off.
+
+        No shadow falls on what no light falls on, such as plain lines and points and :meth:`extruded_polygons`, or on
+        anything see-through. They look as they do without shadows.
 
         Args:
             on: Whether shadows are drawn.
@@ -2918,7 +2933,9 @@ class DecorationMixin(_MixinBase):
         """Turn stereoscopic rendering on or off (VTK's stereo render).
 
         Stereo renders the scene from two eye positions for anaglyph glasses or a headset. It is drawn view
-        state like :meth:`shadows`, re-applied on each plotter; ``on=False`` turns it off and keeps it off.
+        state like :meth:`shadows`, re-applied on each plotter; `on=False` turns it off and keeps it off.
+
+        It is for the whole window, so in a :func:`~digitalearth.three_d.grid` one scene that asks for it is enough.
 
         Args:
             on: Whether stereo rendering is enabled.
@@ -3143,7 +3160,7 @@ class DecorationMixin(_MixinBase):
                 self._plotter, "remove_environment_texture"
             ):
                 self._plotter.remove_environment_texture()
-                setattr(self._plotter, "_de_environment_spec", None)
+                setattr(cell_of(self._plotter), "_de_environment_spec", None)
                 _show_sky(self._plotter, None)
             return self
         self._decoration["environment"] = {
@@ -3166,13 +3183,14 @@ class DecorationMixin(_MixinBase):
         A matplotlib ``Figure`` — built through **cleopatra**, the tier's plotting layer, or any matplotlib
         figure — pinned in a corner of the render window as a :class:`pyvista.ChartMPL`, for a value
         distribution, a time series or a colour key beside the 3-D data. Figure furniture like :meth:`axes`,
-        re-applied on each plotter the scene is dressed with; ``chart(None)`` removes it.
+        re-applied on each plotter the scene is dressed with; `chart(None)` removes it.
 
         Args:
             figure: A matplotlib `Figure` to embed, or a :class:`~digitalearth.base.profile.Profile` to plot.
                 `None` (the default) removes the chart.
-            size: The chart's size as a fraction of the window, ``(width, height)``.
-            loc: The chart's lower-left corner as a fraction of the window, ``(x, y)``.
+            size: The chart's size as a fraction of the window, `(width, height)`, or of its cell in a
+                :func:`~digitalearth.three_d.grid`.
+            loc: The chart's lower-left corner as a fraction of the same, `(x, y)`.
 
         Returns:
             This scene, so decoration chains.
