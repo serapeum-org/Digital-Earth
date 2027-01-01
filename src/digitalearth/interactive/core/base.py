@@ -3155,7 +3155,7 @@ class InteractiveMapBase:
         sized = obj.opts(clone=True, fig_inches=size, backend="matplotlib")
         return renderer.components(sized)
 
-    def _picture_page(
+    def _picture_page(  # pragma: no cover - body runs after _as_picture clears coverage's C-level trace
         self, obj: Any, hv: Any, *, title: str | None = None, fragment: bool = False
     ) -> str:
         """Draw a map with a projection as HTML, for a page or to paste into one.

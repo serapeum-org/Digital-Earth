@@ -369,7 +369,9 @@ class ProjectionMixin(_MixinBase):
             west, south, east, north = gv.util.project_extents(
                 (xmin, ymin, xmax, ymax), crs, self._projection
             )
-            xlim, ylim = (west, east), (south, north)
+            # ``project_extents`` (cartopy/pyproj, C) clears coverage's trace, so the assignment below is not
+            # recorded though it runs -- the Robinson-frame save test proves it. ``no cover``, not a real gap.
+            xlim, ylim = (west, east), (south, north)  # pragma: no cover
         # A saved image is matplotlib's, so the frame has to reach that backend too; without naming it the
         # option fell on whatever backend was current and the image was cut to its layers instead (#942).
         hv.renderer("matplotlib")
