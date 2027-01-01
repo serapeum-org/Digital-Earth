@@ -16,6 +16,7 @@ import tomllib
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
+from packaging.version import Version
 
 #: Repository root — this file lives in `<root>/tests/`.
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -215,3 +216,16 @@ def test_declaration_sites_records_every_table_a_package_appears_in():
         "[project].dependencies",
         "[project.optional-dependencies].'extra'",
     ], "both declaration sites must be reported"
+
+
+def test_web_extra_requires_pointclouds_with_rgb_fields():
+    """The web extra must require the PointCloud colour fields used by ``point_cloud``."""
+    requirements = [
+        requirement
+        for requirement in _requirements("web")
+        if canonicalize_name(requirement.name) == "pointclouds"
+    ]
+    assert requirements, "the web extra must declare pointclouds"
+    requirement = requirements[0]
+    assert Version("0.1.0") not in requirement.specifier
+    assert Version("0.2.0") in requirement.specifier
