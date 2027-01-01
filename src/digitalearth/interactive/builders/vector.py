@@ -45,6 +45,7 @@ from digitalearth.interactive.builders.sizes import (
     PIXELS,
     GroundRadius,
     SizeBy,
+    refuse_other_shapes,
     size_channel,
     size_options,
     sized_frame,
@@ -897,55 +898,55 @@ class VectorMixin(_MixinBase):
         """Add a point layer, optionally coloured by an attribute column.
 
         Args:
-            features: A pyramids ``FeatureCollection`` of point geometries; reprojected to the
+            features: A pyramids `FeatureCollection` of point geometries; reprojected to the
                 display CRS through pyramids when needed. A path or URL naming one is taken too, and is
                 the only input a figure carrying this layer can be written down with.
             column: The column colouring the points (also shown on hover). The Core spelling, and the one
-                ``polygons`` and ``choropleth`` on this tier already used; ``value_column`` was a second
+                `polygons` and `choropleth` on this tier already used; `value_column` was a second
                 name for one concept (#332) and is gone.
-            opacity: How opaque the layer is, in ``[0, 1]``. The spelling
+            opacity: How opaque the layer is, in `[0, 1]`. The spelling
                 :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use, and the one the
                 web and 3-D tiers take, so the same channel is written the same way on every tier (#332).
-                HoloViews reads it as ``alpha``, which :func:`apply_opacity` is the one place to know.
-                ``None`` (default) hands the engine no opacity at all, which is not ``1.0``: it leaves a
+                HoloViews reads it as `alpha`, which :func:`apply_opacity` is the one place to know.
+                `None` (default) hands the engine no opacity at all, which is not `1.0`: it leaves a
                 colormap's own alpha channel in force.
-            scheme: Optional classification scheme for ``column`` — ``None`` (the default) is a
-                continuous ramp, a named ``cleopatra.styling.styles.classify`` scheme
-                (``"quantiles"``, ``"equal_interval"``, ``"fisher_jenks"``, …) cuts it into ``k``
-                classes, and ``"categorical"`` gives every distinct value its own colour (the same
+            scheme: Optional classification scheme for `column` — `None` (the default) is a
+                continuous ramp, a named `cleopatra.styling.styles.classify` scheme
+                (`"quantiles"`, `"equal_interval"`, `"fisher_jenks"`, …) cuts it into `k`
+                classes, and `"categorical"` gives every distinct value its own colour (the same
                 unordered-attribute colouring :meth:`choropleth` does, so a point layer and a polygon
                 layer key one column the same way). Spelled and computed the same way on every tier that
-                classifies. It styles ``column``, so naming a scheme without one is refused rather
+                classifies. It styles `column`, so naming a scheme without one is refused rather
                 than ignored.
-            k: Number of classes a named ``scheme`` is cut into; ignored when ``scheme`` is ``None`` or
-                ``"categorical"``.
+            k: Number of classes a named `scheme` is cut into; ignored when `scheme` is `None` or
+                `"categorical"`.
             size: Marker size in screen pixels — the one thing a number ever means here, on any tier (#251).
                 :class:`~digitalearth.interactive.SizeBy` sizes each marker by a column, with a key beside the
                 map, and a column name alone is short for it. :class:`~digitalearth.interactive.GroundRadius`
                 draws circles of that radius on the ground instead of markers.
-            cmap: Colormap used when ``column`` is given.
-            rasterize: ``"auto"`` (default) routes through Datashader above
-                ``big_data_threshold`` rows — logged, never silent; ``True``/``False`` force it.
-            big_data_threshold: Row count above which ``"auto"`` switches to Datashader; ``None``
-                (default) uses the map's ``big_data_threshold`` attribute (#250). Counted off ``features``
+            cmap: Colormap used when `column` is given.
+            rasterize: `"auto"` (default) routes through Datashader above
+                `big_data_threshold` rows — logged, never silent; `True`/`False` force it.
+            big_data_threshold: Row count above which `"auto"` switches to Datashader; `None`
+                (default) uses the map's `big_data_threshold` attribute (#250). Counted off `features`
                 as given, so a path is measured as a string rather than as rows — see the note below.
-            name: The caller's own name for the layer, used as its id and its label; ``None``
+            name: The caller's own name for the layer, used as its id and its label; `None`
                 (default) generates one from the kind, and a name already on the map is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
-                hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the
+                `-2`, `-3`, … (#321).
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it
+                hidden — before, the flag fell through `**opts` to HoloViews, which hid the
                 element while the figure went on calling it visible (#327).
             **opts: Extra HoloViews style options applied to the element. Anything written here **wins**
-                over the option a ``scheme`` derived — the same precedence :meth:`choropleth` applies — so
-                ``colorbar=False`` drops the colorbar on a classified point layer just as it does on a
+                over the option a `scheme` derived — the same precedence :meth:`choropleth` applies — so
+                `colorbar=False` drops the colorbar on a classified point layer just as it does on a
                 classified polygon one.
 
         Note:
-            ``rasterize="auto"`` counts the **rows**, whether ``features`` is a loaded collection or a path.
+            `rasterize="auto"` counts the **rows**, whether `features` is a loaded collection or a path.
             A path used to be measured as a string — a layer named by a 25-character path was reported as
             *25* features when the file held 10, so a ten-row layer routed through Datashader on the strength
             of its filename (#316). pyramids now answers the count without reading the geometry
-            (``FeatureCollection.feature_count``, serapeum-org/pyramids#1200, shipped in 0.65.0), so naming a
+            (`FeatureCollection.feature_count`, serapeum-org/pyramids#1200, shipped in 0.65.0), so naming a
             file still costs no open and the two spellings of one input agree. The routing log line names the
             number the decision used, so a surprising one is visible rather than silent.
 
@@ -965,9 +966,10 @@ class VectorMixin(_MixinBase):
             The same map instance, so builder calls chain.
 
         Raises:
-            ValueError: if ``scheme`` is given without a ``column`` to classify, or when the
-                column cannot be classified (unknown scheme, no spread, ``k < 1``, or an explicit
-                colour list shorter than the class count).
+            ValueError: if `scheme` is given without a `column` to classify, or when the
+                column cannot be classified (unknown scheme, no spread, `k < 1`, or an explicit
+                colour list shorter than the class count); or when `size` is a `GroundEllipse` or a `GroundRectangle`,
+                which only the static map draws; or when no point has a positive radius for a `GroundRadius`.
         """
         from digitalearth.interactive.builders.bigdata import (
             _feature_count,
@@ -1017,6 +1019,7 @@ class VectorMixin(_MixinBase):
         # Resolved here rather than at the top of the method, so the aggregating route above — which forwards
         # `**opts` to `rasterize` and never draws a marker — is reached with the keyword untouched.
         ask = Ask()
+        refuse_other_shapes(size)
         if isinstance(size, str):
             size = SizeBy(size)
         common: dict = dict(plan.styling)

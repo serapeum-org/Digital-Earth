@@ -95,3 +95,57 @@ def test_cartogram_classifies_once_per_feature():
     assert tuple(scale.breaks) == pytest.approx(expected), (
         f"cartogram quantiles breaks {tuple(scale.breaks)} should equal the per-feature breaks {expected}"
     )
+
+
+#: A globe that looks at (0, 0): its far side is everything beyond 90 degrees.
+_GLOBE = "+proj=ortho +lat_0=0 +lon_0=0"
+
+
+def _sized_areas(*shapes):
+    """Return areas with a `size` of 1, 2, … each."""
+    import geopandas as gpd
+    from pyramids.feature import FeatureCollection
+
+    sizes = [float(i + 1) for i in range(len(shapes))]
+    return FeatureCollection(
+        gpd.GeoDataFrame({"size": sizes}, geometry=list(shapes), crs=4326)
+    )
+
+
+@pytest.mark.parametrize("column", ["size", None])
+@pytest.mark.parametrize(
+    "west, east", [(170, 180), (85, 95)], ids=["far side", "cut by the edge"]
+)
+def test_cartogram_leaves_out_what_a_globe_hides(west, east, column):
+    """An area without a place on the globe is left out and the rest is drawn, as `choropleth` does."""
+    from shapely.geometry import box
+
+    areas = _sized_areas(box(0, 0, 10, 10), box(west, 0, east, 10))
+    with Map(crs=_GLOBE) as m:
+        m.cartogram(areas, scale="size", column=column)
+        assert len(m.artist().get_paths()) == 1
+
+
+def test_cartogram_scales_the_visible_part_of_an_area():
+    """An area with a part on each side is scaled about the part that shows, and keeps its own value."""
+    from shapely.geometry import MultiPolygon, box
+
+    split = MultiPolygon([box(170, 0, 180, 10), box(0, 0, 10, 10)])
+    areas = _sized_areas(box(20, 0, 30, 10), split)
+    with Map(crs=_GLOBE) as m:
+        m.cartogram(areas, scale="size", column="size", limits=(1.0, 0.2))
+        paths = m.artist().get_paths()
+        assert len(paths) == 2
+        x = paths[1].vertices[:, 0]
+        assert (x.min(), x.max()) == pytest.approx((439_686, 661_196), abs=1)
+        assert m.artist().get_array().tolist() == [1.0, 2.0]
+
+
+def test_cartogram_wholly_on_the_far_side_warns():
+    """Nothing to draw is a warning and an empty map, not an error."""
+    from shapely.geometry import box
+
+    areas = _sized_areas(box(170, 0, 180, 10), box(170, 20, 180, 30))
+    with Map(crs=_GLOBE) as m:
+        m.cartogram(areas, scale="size")
+        assert m.layer_ids == []

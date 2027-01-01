@@ -324,6 +324,8 @@ def _recipes() -> dict[str, dict[str, Any]]:
         },
         "points": {
             "scatter": vector.draw_scatter,
+            # A shape on the ground around each point instead of a marker.
+            "footprint": vector.draw_footprint,
             "grid_points": vector.draw_grid_points,
             # shade=True aggregates the points into a density image instead of drawing markers (PAR-H3).
             "shade": vector.draw_shaded_points,
@@ -333,6 +335,7 @@ def _recipes() -> dict[str, dict[str, Any]]:
         "choropleth": {
             "grid_cells": vector.draw_grid_cells,
             "choropleth": vector.draw_choropleth,
+            "greedy": vector.draw_greedy,
             "voronoi": vector.draw_voronoi,
             "cartogram": vector.draw_cartogram,
             "quadtree": vector.draw_quadtree,

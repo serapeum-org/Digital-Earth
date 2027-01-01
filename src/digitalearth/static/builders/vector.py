@@ -13,7 +13,7 @@ from functools import wraps
 from math import isfinite
 from numbers import Integral
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Self, cast
 
 import numpy as np
 from cleopatra.glyphs.base.glyph import ColorScaling
@@ -35,12 +35,14 @@ from matplotlib.colors import (
 from matplotlib.path import Path as MplPath
 from matplotlib.patheffects import withStroke
 from pyramids.dataset import Dataset
-from shapely import MultiPoint, Polygon, box, voronoi_polygons
+from pyramids.feature import FeatureCollection
+from shapely import MultiPoint, MultiPolygon, Polygon, box, voronoi_polygons
 from shapely.affinity import scale as affine_scale
 
 from digitalearth.base.areafills import AreaFill, blended, palette_record
 from digitalearth.base.arrays import NAN_REDUCERS, component_bands, read_masked_band
 from digitalearth.base.crs import declared_crs, reproject
+from digitalearth.base.ground import FOOTPRINT, GroundRadius, GroundSize, ground_size
 from digitalearth.base.points import PointArrays
 from digitalearth.base.sources import MeshSource, get_source, require_drawable
 from digitalearth.base.spec import (
@@ -386,25 +388,71 @@ def _refuse_colour_norm(color: Any, caller: str, remedy: str) -> None:
         )
 
 
-def _resolve_line_colour(color: Any, column: str | None, opts: dict) -> str | None:
-    """Resolve ``lines``' ``color=`` to a constant line colour, or stash a scaling in ``opts``.
-
-    The three ways ``color=`` is read, lifted out of :meth:`VectorMixin.lines` so the builder stays within
-    its cognitive-complexity budget: a colour *scaling* (``Normalize``/``ColorScaling``) with no ``column`` to
-    scale is refused (#380); a matplotlib colour becomes the constant line colour (hex); anything else — a
-    scaling paired with a ``column``, chiefly — is left in ``opts`` for the glyph to apply.
+def _constant_colour(color: Any, caller: str, shape: str) -> str | None:
+    """Return `color=` as one colour, or `None` when it is a scaling or was not given.
 
     Args:
-        color: The caller's ``color=`` value.
-        column: The ``column`` the lines are coloured by, or ``None`` for a constant colour.
-        opts: The glyph options, mutated in place when ``color`` is a scaling the glyph should apply.
+        color: The caller's `color=` value.
+        caller: The public call, for the message.
+        shape: What the layer draws, for the message: `"line"` or `"point"`.
 
     Returns:
-        The constant line colour as a hex string, or ``None`` when the colour is left to ``opts``/the glyph.
+        The colour as a hex string with its opacity, or `"none"` as it is: in hex that is a black one can see
+        through, and an opacity given beside it would bring the black out.
 
     Raises:
-        ValueError: if ``color`` is a colour *scaling* with no ``column`` to scale (#380), or a string that
-            is not a matplotlib colour — the refusal names ``column=`` as the keyword that takes a column.
+        ValueError: for text that is not a matplotlib colour. A column name is a plausible slip, since `color=` and
+            `column=` sit next to each other, so the refusal says how to colour by a column.
+
+    Examples:
+        - A colour in any of matplotlib's spellings, and a scaling, which is not one:
+            ```python
+            >>> from matplotlib.colors import LogNorm
+            >>> _constant_colour("red", "Map.points()", "point")
+            '#ff0000ff'
+            >>> _constant_colour((0, 0, 1, 0.5), "Map.points()", "point")
+            '#0000ff80'
+            >>> _constant_colour("none", "Map.points()", "point")
+            'none'
+            >>> _constant_colour(LogNorm(1, 10), "Map.points()", "point") is None
+            True
+
+            ```
+    """
+    if not isinstance(color, str) and (color is None or not is_color_like(color)):
+        return None
+    if isinstance(color, str) and color.lower() == "none":
+        return "none"
+    try:
+        return to_hex(color, keep_alpha=True)
+    except (ValueError, TypeError):
+        raise ValueError(
+            f"{caller} needs color= as one matplotlib colour for every {shape}, and "
+            f"{color!r} is not one. To colour the {shape}s by a column's values instead, pass "
+            f"column={color!r}"
+        ) from None
+
+
+def _resolve_line_colour(color: Any, column: str | None, opts: dict) -> str | None:
+    """Resolve `lines`' `color=` to a constant line colour, or stash a scaling in `opts`.
+
+    The three ways `color=` is read, lifted out of :meth:`VectorMixin.lines` so the builder stays within
+    its cognitive-complexity budget: a colour *scaling* (`Normalize`/`ColorScaling`) with no `column` to
+    scale is refused (#380); a matplotlib colour becomes the constant line colour (hex); anything else — a
+    scaling paired with a `column`, chiefly — is left in `opts` for the glyph to apply.
+
+    Args:
+        color: The caller's `color=` value.
+        column: The `column` the lines are coloured by, or `None` for a constant colour.
+        opts: The glyph options, mutated in place when `color` is a scaling the glyph should apply.
+
+    Returns:
+        The constant line colour as a hex string, or `"none"` as it is; `None` when the colour is left to
+        `opts`/the glyph.
+
+    Raises:
+        ValueError: if `color` is a colour *scaling* with no `column` to scale (#380), or a string that
+            is not a matplotlib colour — the refusal names `column=` as the keyword that takes a column.
     """
     if column is None:
         _refuse_colour_norm(
@@ -413,21 +461,10 @@ def _resolve_line_colour(color: Any, column: str | None, opts: dict) -> str | No
             "Pass column= to choose the values to scale, or a matplotlib colour for one "
             "constant line colour.",
         )
-    if isinstance(color, str) or (color is not None and is_color_like(color)):
-        # `color=` and `column=` sit next to each other in the signature, so a column name under `color=` is a
-        # plausible slip — and `to_hex` answered it with matplotlib's "Invalid RGBA argument", which names
-        # neither this method nor either keyword (review L4).
-        try:
-            return to_hex(color, keep_alpha=True)
-        except (ValueError, TypeError):
-            raise ValueError(
-                f"{_LINES_CALLER} needs color= as one matplotlib colour for every line, and "
-                f"{color!r} is not one. To colour the lines by a column's values instead, pass "
-                f"column={color!r}"
-            ) from None
-    if color is not None:
+    constant = _constant_colour(color, _LINES_CALLER, "line")
+    if constant is None and color is not None:
         opts["color"] = color
-    return None
+    return constant
 
 
 def _numeric_column(gdf: Any, column: str, argument: str, caller: str) -> np.ndarray:
@@ -558,6 +595,11 @@ def _categorical_fill(
 def _is_categorical_scheme(scheme: Any) -> bool:
     """Return whether ``scheme`` asks for the categorical fill (case-insensitive ``"categorical"``)."""
     return isinstance(scheme, str) and scheme.lower() == "categorical"
+
+
+def _is_greedy_scheme(scheme: Any) -> bool:
+    """Return whether `scheme` asks for neighbours in different colours (`"greedy"`, in any case)."""
+    return isinstance(scheme, str) and scheme.strip().lower() == "greedy"
 
 
 def _resolve_user_defined(scheme: Any, opts: dict[str, Any]) -> Any:
@@ -873,6 +915,66 @@ def _skips_off_limb(builder: Callable) -> Callable:
     return guarded
 
 
+def _point_colours(
+    fc: Any, src: Any, layer: LayerSpec, opts: dict[str, Any]
+) -> tuple[np.ndarray | None, str | None]:
+    """Return what colours the points of a layer: a value for each, or one colour for all.
+
+    Args:
+        fc: The points, in the display CRS.
+        src: The same points as a source, which knows the number the collection carries.
+        layer: The layer's description.
+        opts: The glyph options, changed in place: one colour under `color` moves to `flat_color`, and its own
+            opacity to `alpha` unless the caller gave one. It is dropped where a column colours the points.
+
+    Returns:
+        The values and the name of the field they are of, or `None` twice where nothing varies.
+
+    Raises:
+        KeyError: when the points have no such column.
+        ValueError: when a ramp is asked for over a column of text, or a scaling over no values.
+    """
+    constant = _constant_colour(opts.get("color"), _POINTS_CALLER, "point")
+    if constant is not None:
+        del opts["color"]  # the glyph reads its `color` as a scaling of the values
+    column = layer.symbology.props.get("column")
+    if column is not None:
+        # The caller named the column to colour by, so it decides the values rather than the collection's
+        # own auto-detected numeric field — the Core `column` keyword (#332).
+        _require_column(fc, column, "column", _POINTS_CALLER)
+        # Not coerced to float: a categorical column is nominal (strings, region codes), and float-coercing
+        # it crashed `draw_scatter` with "could not convert string to float" before cleopatra ever saw it.
+        # Read untyped exactly as `choropleth`/`polygons` do, so a non-numeric category classifies here too;
+        # a numeric column a continuous/graduated scheme needs still arrives as numbers (#332).
+        values: np.ndarray | None = np.asarray(fc[column])
+        color_field: str | None = column
+        # A continuous/graduated ramp needs numbers; only the categorical fill reads the strings. Refuse a
+        # text column by name here rather than let it die inside cleopatra's numeric path (#332).
+        if not _is_categorical_scheme(opts.get("scheme")):
+            _require_numeric_ramp(values, column, _POINTS_CALLER)
+    elif constant is not None:
+        # One colour for every point (#951), so the collection's own numbers are not read. The glyph draws it with
+        # an opacity of its own, so that of a see-through colour goes there.
+        values, color_field, opts["flat_color"] = None, None, constant[:7]
+        if constant[7:] not in ("", "ff"):  # "none" has no opacity
+            opts.setdefault("alpha", int(constant[7:], 16) / 255)
+    else:
+        values = src.z.values if src.z is not None else None
+        color_field = source_field(src)
+        if values is None:
+            # points colours by the features' own numeric value; with none, a color= Normalize has nothing
+            # to scale and was silently dropped (#380). Refuse it by name rather than draw in the default
+            # colour.
+            _refuse_colour_norm(
+                opts.get("color"),
+                _POINTS_CALLER,
+                "points() colours by the features' own numeric values and this collection carries none; "
+                "give them a numeric column to scale, or pass a matplotlib colour for one constant marker "
+                "colour.",
+            )
+    return values, color_field
+
+
 def draw_scatter(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     """Draw the point layer a described scatter asks for, through ``cleopatra.ScatterGlyph``.
 
@@ -892,35 +994,7 @@ def draw_scatter(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     # empty-guard; any geometry (centroid fallback) OK
     fc = scene._vector_input(data, name="points")
     src = get_source(fc)
-    column = layer.symbology.props.get("column")
-    if column is not None:
-        # The caller named the column to colour by, so it decides the values rather than the collection's
-        # own auto-detected numeric field — the Core `column` keyword (#332).
-        _require_column(fc, column, "column", _POINTS_CALLER)
-        # Not coerced to float: a categorical column is nominal (strings, region codes), and float-coercing
-        # it crashed `draw_scatter` with "could not convert string to float" before cleopatra ever saw it.
-        # Read untyped exactly as `choropleth`/`polygons` do, so a non-numeric category classifies here too;
-        # a numeric column a continuous/graduated scheme needs still arrives as numbers (#332).
-        values: np.ndarray | None = np.asarray(fc[column])
-        color_field: str | None = column
-        # A continuous/graduated ramp needs numbers; only the categorical fill reads the strings. Refuse a
-        # text column by name here rather than let it die inside cleopatra's numeric path (#332).
-        if not _is_categorical_scheme(opts.get("scheme")):
-            _require_numeric_ramp(values, column, _POINTS_CALLER)
-    else:
-        values = src.z.values if src.z is not None else None
-        color_field = source_field(src)
-        if values is None:
-            # points colours by the features' own numeric value; with none, a color= Normalize has nothing
-            # to scale and was silently dropped (#380). Refuse it by name rather than draw in the default
-            # colour.
-            _refuse_colour_norm(
-                opts.get("color"),
-                _POINTS_CALLER,
-                "points() colours by the features' own numeric values and this collection carries none; "
-                "give them a numeric column to scale, or pass a matplotlib colour for one constant marker "
-                "colour.",
-            )
+    values, color_field = _point_colours(fc, src, layer, opts)
     size_column = layer.symbology.props.get("size_column")
     if size_column is not None:
         _require_column(fc, size_column, "size_column", _POINTS_CALLER)
@@ -951,6 +1025,87 @@ def draw_scatter(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     # collection with none draws uniform markers and the glyph carries no value array, so no colour
     # encoding is published for it.
     return drawn.colored_by(color_field)
+
+
+#: How see-through a shape on the ground is unless the caller says, so that shapes that overlap can be told apart.
+_FOOTPRINT_ALPHA = 0.5
+
+#: The colour of markers that nothing colours, which shapes on the ground share.
+_PLAIN_POINT_COLOR = "#1f77b4"
+
+
+def _ground_rings(
+    scene: Any, data: Any, size: GroundSize
+) -> tuple[np.ndarray, list[np.ndarray]]:
+    """Return the shape around each point as a line in the display CRS.
+
+    Args:
+        scene: The map being drawn on.
+        data: The points, as given.
+        size: Their size on the ground.
+
+    Returns:
+        The number of the row each shape is of, and its line. A shape the display CRS cannot place whole is left out,
+        and one over the edge of the world stays in one piece.
+    """
+    from digitalearth.static.builders.decoration import (
+        _continuous_ring,
+        _projected_rings,
+    )
+
+    points = FeatureCollection(reproject(data, 4326))
+    (there,) = np.nonzero(~points.geometry.is_empty.to_numpy())
+    if not there.size:
+        return there, []
+    points = FeatureCollection(points.iloc[there])
+    rows, lines = size.outlines(points)
+    lons = points.geometry.x.to_numpy()[rows]
+    if same_crs(scene.crs, 4326):
+        rings = [_continuous_ring(line, lon) for line, lon in zip(lines, lons)]
+    else:
+        lats = points.geometry.y.to_numpy()[rows]
+        rings = _projected_rings(scene, lines, lons, lats)
+    kept = [i for i, ring in enumerate(rings) if np.isfinite(ring).all()]
+    return there[rows[kept]], [rings[i] for i in kept]
+
+
+def draw_footprint(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
+    """Draw points at their size on the ground: a circle, an ellipse or a rectangle around each.
+
+    Args:
+        scene: The map being drawn on.
+        data: The pyramids `FeatureCollection` of points the layer draws.
+        layer: The layer's description, which says how large they are.
+
+    Returns:
+        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the `PolyCollection`.
+
+    Raises:
+        OffLimbError: when the display CRS places none of the points, or none of the shapes whole.
+        KeyError: when the points have no column of the name given for the radius or the colour.
+        ValueError: when the collection is empty or holds anything but points, when the column of the radius holds
+            text, or when no point has a radius.
+    """
+    opts = drawing_style(scene, layer)
+    size = ground_size(layer.symbology.props)
+    fc = scene._vector_input(
+        data, geom_types=("Point",), name="points", geom_label="point"
+    )
+    if isinstance(size, GroundRadius) and isinstance(size.metres, str):
+        _numeric_column(fc, size.metres, "size", _POINTS_CALLER)
+    values, color_field = _point_colours(fc, get_source(fc), layer, opts)
+    opts.setdefault("alpha", _FOOTPRINT_ALPHA)
+    flat = opts.pop("flat_color", _PLAIN_POINT_COLOR)
+    rows, rings = _ground_rings(scene, data, size)
+    if not rings:
+        raise OffLimbError(f"{scene.crs!r} shows none of the points' shapes whole")
+    if values is not None:
+        # Over every point, as `choropleth` does: one the map does not show still counts for the classes.
+        _classify_features(opts, values)
+        drawn = scene._polygon_layer(rings, values[rows], **opts)
+        return drawn.colored_by(color_field)
+    glyph = PolygonGlyph(rings, facecolor=flat, ax=scene.ax, fig=scene.fig, **opts)
+    return scene._render_glyph(glyph, artist="plot")
 
 
 def draw_shaded_points(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
@@ -1058,12 +1213,13 @@ def _plain_style(artist: Any, shape: str, look: dict[str, Any]) -> LayerStyle:
         look: What :func:`_artist_look` read of it.
 
     Returns:
-        The style. Polygons without a fill take the colour of their outline, and are clear.
+        The style. Polygons without a fill take the colour of their outline, and are clear. So is a layer drawn
+        without any colour.
     """
     edges, faces = artist.get_edgecolor(), artist.get_facecolor()
-    if shape == "polygon" and not len(faces):
-        look = {**look, "opacity": 0.0}
     drawn = edges if shape == "line" or not len(faces) else faces
+    if not len(drawn) or (shape == "polygon" and not len(faces)):
+        look = {**look, "opacity": 0.0}
     one = StyleClass(to_hex(drawn[0]) if len(drawn) else "#808080")
     return LayerStyle(shape, (one,), **look)
 
@@ -1749,6 +1905,54 @@ def draw_choropleth(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     )
 
 
+def draw_greedy(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
+    """Fill polygons so that neighbours differ, which is all their colours say.
+
+    pyramids finds the neighbours and gives each area a class. The classes are drawn as categories without their
+    legend, and no colour is published for the layer: a key would explain numbers that mean nothing.
+
+    Args:
+        scene: The map being drawn on.
+        data: The pyramids `FeatureCollection` of polygons the layer draws.
+        layer: The layer's description.
+
+    Returns:
+        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the `PolyCollection`.
+
+    Raises:
+        OffLimbError: when the warp places none of the geometry in the display CRS.
+        ValueError: when the collection is empty or holds non-polygon geometry.
+    """
+    gdf = scene._vector_input(
+        data,
+        geom_types=("Polygon", "MultiPolygon"),
+        name="polygons",
+        geom_label="polygon",
+    )
+    # Coloured as given and not as drawn: on a globe, neighbours can lie on the far side.
+    areas = FeatureCollection(data)
+    shaped = ~areas.geometry.is_empty.to_numpy()
+    classes = np.zeros(len(areas), dtype=int)
+    classes[shaped] = FeatureCollection(areas[shaped]).greedy_colors()
+    parts = _PolygonParts.of(gdf.geometry).placed()
+    opts = {"add_colorbar": False, **drawing_style(scene, layer)}
+    palette = layer.symbology.props.get("palette")
+    if palette is not None:
+        # A scene that does not hold the caller's colormap object still knows its name.
+        opts.setdefault("cmap", palette)
+    drawn = scene._polygon_layer(
+        parts.outlines,
+        classes[parts.owners],
+        holes=parts.holes,
+        **{**opts, "scheme": "categorical"},
+    )
+    # Stated, so that the numbers of the classes are not taken for the edges of a scheme.
+    shown = np.unique(classes[parts.owners]).tolist()
+    colors = [to_hex(drawn.artist.to_rgba(code)) for code in range(len(shown))]
+    # `replace` is typed as "some dataclass"; see `DrawnLayer.colored_by`.
+    return cast("DrawnLayer", replace(drawn, scale=Scale.categorical(shown, colors)))
+
+
 def draw_shapes(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     """Draw the polygon outlines a described shapes layer asks for, without fill.
 
@@ -1819,6 +2023,33 @@ def draw_voronoi(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     return scene._polygon_layer(parts.outlines, values_arr, holes=parts.holes, **opts)
 
 
+def _placed_part(area: Any) -> MultiPolygon:
+    """Return the polygons of an area that have a place on the map.
+
+    Args:
+        area: A polygon or a multipolygon in the display CRS.
+
+    Returns:
+        Those the display CRS places whole. None are left of an area on the far side of a globe, and an empty shape
+        keeps the areas in line with their values.
+
+    Examples:
+        - The part at infinity, which is where a globe puts what it hides, is left out:
+            ```python
+            >>> import numpy as np
+            >>> from shapely.geometry import MultiPolygon, Polygon, box
+            >>> hidden = Polygon([(np.inf, np.inf), (np.inf, 0), (0, np.inf)])
+            >>> [each.bounds for each in _placed_part(MultiPolygon([hidden, box(0, 0, 2, 1)])).geoms]
+            [(0.0, 0.0, 2.0, 1.0)]
+            >>> _placed_part(hidden).is_empty
+            True
+
+            ```
+    """
+    polygons = getattr(area, "geoms", (area,))
+    return MultiPolygon([each for each in polygons if np.isfinite(each.bounds).all()])
+
+
 def draw_cartogram(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     """Scale each polygon about its centroid by the column a described cartogram names, and draw it.
 
@@ -1844,8 +2075,9 @@ def draw_cartogram(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     )
     scale_values = _numeric_column(gdf, props["scale"], "scale", _CARTOGRAM_CALLER)
     factors = scene._scale_factors(scale_values, tuple(props["limits"]))
+    # What a globe hides is at infinity and has no centroid to scale about, so it is left out first.
     scaled = [
-        affine_scale(g, xfact=f, yfact=f, origin="centroid")
+        affine_scale(_placed_part(g), xfact=f, yfact=f, origin="centroid")
         for g, f in zip(gdf.geometry, factors)
     ]
     parts = _PolygonParts.of(scaled).placed()
@@ -2495,30 +2727,36 @@ class VectorMixin(_MixinBase):
         holes: Sequence[Sequence[np.ndarray]] | None = None,
         **opts,
     ) -> DrawnLayer:
-        """Draw polygons as a value-filled (``values`` given) or outline-only ``PolygonGlyph`` layer.
+        """Draw polygons as a value-filled (`values` given) or outline-only `PolygonGlyph` layer.
 
         Consolidates the fill-vs-outline branch shared by :meth:`grid_cells`, :meth:`choropleth`,
         :meth:`polygons`, :meth:`voronoi`, :meth:`cartogram` and :meth:`quadtree`. The Scene owns the
         aggregated colorbar, so the glyph's own colorbar is suppressed by default — except under
-        ``scheme="categorical"``, where the value key is a per-class swatch legend the glyph builds from its
-        own mapping (``PolygonGlyph.category_legend``). The Scene's colorbar cannot stand in for it: a
+        `scheme="categorical"`, where the value key is a per-class swatch legend the glyph builds from its
+        own mapping (`PolygonGlyph.category_legend`). The Scene's colorbar cannot stand in for it: a
         categorical fill feeds the mappable opaque integer class codes, so a colorbar over them would read
-        ``0, 1, 2 …`` instead of the category labels. Passing ``add_colorbar=False`` suppresses that swatch
+        `0, 1, 2 …` instead of the category labels. Passing `add_colorbar=False` suppresses that swatch
         legend — for a caller keying the map some other way, e.g. drawing one shared legend across several
         layers via :meth:`~digitalearth.static.core.scene.Scene.legend`, which derives its rows from the layer's
         own :class:`~digitalearth.base.spec.scale.Scale` — the swatches this glyph drew, read back off it by
         :func:`~digitalearth.static.legends.legend.color_encoding` — rather than being handed colours and labels.
 
         Args:
-            polygons: Polygon rings as ``(N, 2)`` vertex arrays.
-            values: Optional per-polygon scalar values; when ``None`` only the outlines are drawn.
-            holes: The lines of what is cut out of each polygon; ``None`` when none has a hole.
-            **opts: Styling kwargs forwarded to ``PolygonGlyph``.
+            polygons: Polygon rings as `(N, 2)` vertex arrays.
+            values: Optional per-polygon scalar values; when `None` only the outlines are drawn.
+            holes: The lines of what is cut out of each polygon; `None` when none has a hole.
+            **opts: Styling kwargs forwarded to `PolygonGlyph`.
 
         Returns:
             What the render produced, as a :class:`~digitalearth.static.render.renderer.DrawnLayer` — the drawers
             that call this hand it straight back to the renderer, which is what records the layer.
+
+        Raises:
+            OffLimbError: when there are values to colour by and no polygon left to colour, such as when the edge of
+                a globe cuts every area.
         """
+        if values is not None and not len(polygons):
+            raise OffLimbError(f"{self.crs!r} shows none of the areas whole")
         # Any scheme — categorical or graduated — puts a missing value outside every class, so it is the
         # classified layers (not the continuous ramp) that need the neutral "bad" colour.
         classified = opts.get("scheme") is not None
@@ -2556,7 +2794,7 @@ class VectorMixin(_MixinBase):
         scheme: Any | None = None,
         k: int = 5,
         cmap: Any | None = None,
-        size: float | None = None,
+        size: float | GroundSize | None = None,
         opacity: float | None = None,
         size_column: str | None = None,
         shade: bool = False,
@@ -2564,67 +2802,108 @@ class VectorMixin(_MixinBase):
         visible: bool = True,
         **opts: Any,
     ) -> Self:
-        """Plot a pyramids ``FeatureCollection`` of points, coloured and sized by a column (``ScatterGlyph``).
+        """Plot a pyramids `FeatureCollection` of points, coloured and sized by a column (`ScatterGlyph`).
 
         Args:
-            features: A pyramids ``FeatureCollection`` of point geometries, or a path or URL to one;
+            features: A pyramids `FeatureCollection` of point geometries, or a path or URL to one;
                 reprojected to the display CRS. Only a path-backed layer can be written down.
-            column: The column whose values colour the points; ``None`` (default) colours by the
+            column: The column whose values colour the points; `None` (default) colours by the
                 collection's own numeric value where it carries one, and draws one flat colour otherwise.
                 The Core spelling, the same one :meth:`choropleth` and the web/interactive tiers use (#332).
-            scheme: How ``column`` is classified — ``None`` (default) is a continuous ramp, a named scheme
-                (``"quantiles"``, ``"equal_interval"``, ``"fisher_jenks"``, …) cuts it into ``k`` classes,
-                and ``"categorical"`` gives every distinct value its own colour. Reaches ``ScatterGlyph``'s
+            scheme: How `column` is classified — `None` (default) is a continuous ramp, a named scheme
+                (`"quantiles"`, `"equal_interval"`, `"fisher_jenks"`, …) cuts it into `k` classes,
+                and `"categorical"` gives every distinct value its own colour. Reaches `ScatterGlyph`'s
                 classify group, the same path the field and polygon builders use.
-            k: Number of classes a named ``scheme`` is cut into; ignored when ``scheme`` is ``None`` or
-                ``"categorical"``.
-            cmap: The colormap the points are coloured through; ``None`` leaves cleopatra's default.
-            size: The marker's visual size, spelled the same way on every backend (#251); ``None`` leaves
-                cleopatra's default. Reaches ``ScatterGlyph`` as its own ``point_size``.
-            opacity: How opaque the markers are, in ``[0, 1]``. The spelling
+            k: Number of classes a named `scheme` is cut into; ignored when `scheme` is `None` or
+                `"categorical"`.
+            cmap: The colormap the points are coloured through; `None` leaves cleopatra's default.
+            size: The marker's visual size, spelled the same way on every backend (#251); `None` leaves
+                cleopatra's default. Reaches `ScatterGlyph` as its own `point_size`.
+                A size on the ground draws a shape around each point instead of a marker, as large as it is on the
+                map: :class:`~digitalearth.GroundRadius` a circle, :class:`~digitalearth.GroundEllipse` an ellipse and
+                :class:`~digitalearth.GroundRectangle` a rectangle, all in metres. The shapes are coloured as markers
+                are, and half see-through unless `opacity` says otherwise. One that a globe hides or cuts is left out.
+            opacity: How opaque the markers are, in `[0, 1]`. The spelling
                 :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use (#332);
-                ``None`` (default) sets no opacity at all, and matplotlib's own ``alpha`` is what it
+                `None` (default) sets no opacity at all, and matplotlib's own `alpha` is what it
                 arrives as.
             size_column: Optional column name whose values set the per-point marker size. Pair it with
-                ``size_legend=True`` (and optionally ``size_limits`` / ``size_scale``) to draw a size
-                legend. ``None`` (default) uses a single uniform marker size — set that size with
-                ``size`` (which every backend spells the same way).
-            shade: When ``True``, draw a **big-data density image** instead of one marker per point: the
+                `size_legend=True` (and optionally `size_limits` / `size_scale`) to draw a size
+                legend. `None` (default) uses a single uniform marker size — set that size with
+                `size` (which every backend spells the same way).
+            shade: When `True`, draw a **big-data density image** instead of one marker per point: the
                 points are aggregated with datashader into a pixel grid and that grid is colour-mapped like a
                 field, so a million-point layer renders fast, shows its density structure instead of one
-                over-plotted blob, and exports small. It keeps ``cmap``, ``opacity`` and a colorbar, and
-                takes ``scale="log"`` for a logarithmic density. By default it counts points per bin; pass
-                ``agg="mean"`` (or ``sum``/``min``/``max``/``std``/``var``) with a ``column`` to reduce that
-                column instead, and ``shade_width=`` / ``shade_height=`` to size the aggregation canvas
-                (default 800x600). It is refused together with the per-marker channels ``scheme=`` /
-                ``size=`` / ``size_column=``, which a density image has no markers to apply. Defaults to
-                ``False``.
-            name: The caller's own name for the layer, used as its id and its label; ``None``
+                over-plotted blob, and exports small. It keeps `cmap`, `opacity` and a colorbar, and
+                takes `scale="log"` for a logarithmic density. By default it counts points per bin; pass
+                `agg="mean"` (or `sum`/`min`/`max`/`std`/`var`) with a `column` to reduce that
+                column instead, and `shade_width=` / `shade_height=` to size the aggregation canvas
+                (default 800x600). It is refused together with the per-marker channels `scheme=` /
+                `size=` / `size_column=`, which a density image has no markers to apply. Defaults to
+                `False`.
+            name: The caller's own name for the layer, used as its id and its label; `None`
                 (default) generates one from the kind, and a name already on the figure is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
+                `-2`, `-3`, … (#321).
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it
                 hidden, so a switcher reading the figure agrees with the axes (#327).
-            **opts: Further ``ScatterGlyph`` styling kwargs (``size_limits``, ``size_scale``,
-                ``size_legend``, ``size_legend_values``, …).
+            **opts: Further `ScatterGlyph` styling kwargs (`size_limits`, `size_scale`,
+                `size_legend`, `size_legend_values`, …). `color` is one of two things: a matplotlib colour, such
+                as `"red"` or `(1, 0, 0)`, paints every point with it, also when the features carry a number; a
+                `matplotlib.colors.Normalize`, such as `LogNorm`, scales the values the points are coloured by. Given
+                together with `column`, a colour gives way to the column, as it does in `lines()`.
                 :func:`~digitalearth.static.render.compat._fold_marker_size` is the one place that knows
-                cleopatra's constructor calls the marker size ``point_size``.
+                cleopatra's constructor calls the marker size `point_size`.
 
         Returns:
             This map (chainable). The drawn artist is reached with
-            :meth:`~digitalearth.static.core.scene.Scene.artist` — ``map.artist()`` for the layer just
-            drawn, or ``map.artist(layer_id)`` by name — and a layer the display CRS could not place
+            :meth:`~digitalearth.static.core.scene.Scene.artist` — `map.artist()` for the layer just
+            drawn, or `map.artist(layer_id)` by name — and a layer the display CRS could not place
             drew nothing, so it is absent from the figure and refused there. See
             :meth:`~digitalearth.static.builders.raster.RasterMixin.field` for why the return value is the
             map rather than the artist (ST-20).
 
         Raises:
-            KeyError: if ``column`` or ``size_column`` names no feature attribute — the refusal names
-                ``Map.points()`` and lists the columns the features do have (via :func:`_require_column`).
-            ValueError: if ``scheme`` is given with no ``column`` to classify — a scheme classifies a
+            KeyError: if `column`, `size_column` or the column of a `GroundRadius` names no feature attribute — the
+                refusal names `Map.points()` and lists the columns the features do have (via :func:`_require_column`).
+            ValueError: if `scheme` is given with no `column` to classify — a scheme classifies a
                 column, so one with nothing to classify is refused rather than silently dropped (#331); or
-                if ``color`` is a ``matplotlib.colors.Normalize`` or cleopatra ``ColorScaling`` but the
+                if `color` is a `matplotlib.colors.Normalize` or cleopatra `ColorScaling` but the
                 features carry no numeric value for it to scale; a colour *scaling* needs values, so it is
-                refused rather than dropped.
+                refused rather than dropped; or if `color` is text that is no matplotlib colour, such as the name of
+                a column; or if `size` is a size on the ground and `size_column` is given as well, `features` holds
+                anything but points, the column of a `GroundRadius` holds text, or no point has a positive radius.
+
+        Examples:
+            - Draw places in one colour, whatever numbers they carry:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from matplotlib.colors import to_hex
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.static import Map
+                >>> places = FeatureCollection.read_file("tests/data/points.geojson")
+                >>> with Map(crs=places.epsg) as m:
+                ...     _ = m.points(places, color="red")
+                ...     {to_hex(each) for each in m.artist().get_facecolor()}
+                {'#ff0000'}
+
+                ```
+            - Draw a circle of 500 km around a place next to the 180th meridian. It is 1000 km wide, in one piece:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> import geopandas as gpd
+                >>> from pyramids.feature import FeatureCollection
+                >>> from shapely.geometry import Point
+                >>> from digitalearth import GroundRadius
+                >>> from digitalearth.static import Map
+                >>> sites = FeatureCollection(gpd.GeoDataFrame(geometry=[Point(179.9, 0)], crs=4326))
+                >>> with Map(crs=3857) as m:
+                ...     x = m.points(sites, size=GroundRadius(500_000)).artist().get_paths()[0].vertices[:, 0]
+                ...     round(float(x.max() - x.min()) / 1000)
+                1000
+
+                ```
 
         """
         if shade:
@@ -2660,25 +2939,32 @@ class VectorMixin(_MixinBase):
             # The classify group ScatterGlyph reads: scheme cuts the values into k classes, the same path
             # the field and polygon builders take.
             opts["scheme"], opts["k"] = scheme, k
-        if size is not None:
+        if size is not None and not isinstance(size, GroundSize):
             opts["size"] = size
         if opacity is not None:
             # Named `opacity` here and `alpha` where it reaches matplotlib, as on choropleth.
             opts["alpha"] = opacity
+        constant = _constant_colour(opts.get("color"), _POINTS_CALLER, "point")
+        if constant is not None:
+            opts["color"] = constant  # as text, which a stored figure keeps
         _travel_safe_size_opts(opts)
+        symbology = Symbology(
+            props={"via": "scatter", "column": column, "size_column": size_column}
+        )
+        if isinstance(size, GroundSize):
+            if size_column is not None:
+                raise ValueError(
+                    f"{_POINTS_CALLER}: size= is a size on the ground and size_column= sizes markers; "
+                    "give one of them"
+                )
+            symbology = size.described(symbology)
         self._draw(
             LayerRecord(
                 "points",
                 source=features,
                 name=name,
                 visible=visible,
-                symbology=Symbology(
-                    props={
-                        "via": "scatter",
-                        "column": column,
-                        "size_column": size_column,
-                    }
-                ),
+                symbology=symbology,
                 opts=opts,
             )
         )
@@ -2696,7 +2982,8 @@ class VectorMixin(_MixinBase):
         Raises:
             KeyError: when no layer has that id.
             ValueError: when the layer is not one of points, lines or polygons, or its colours follow a column without
-                steps.
+                steps, or the neighbours of each area, or its points have a size on the ground, which a style file
+                cannot say.
 
         See Also:
             save_style: writes it to a file.
@@ -2716,6 +3003,16 @@ class VectorMixin(_MixinBase):
             raise ValueError(
                 f"layer {chosen!r} ({layer.kind}) is not drawn as points, lines or polygons, which is what a style "
                 "file describes"
+            )
+        if layer.symbology.props.get("via") == FOOTPRINT:
+            raise ValueError(
+                f"layer {chosen!r} draws its points at their size on the ground, and a style file measures a "
+                "marker in pixels"
+            )
+        if layer.symbology.props.get("via") == "greedy":
+            raise ValueError(
+                f"layer {chosen!r} colours its areas by their neighbours, and a style file describes colours by "
+                "the values of a column"
             )
         look = {**_artist_look(artist, shape), "name": layer.label or chosen}
         encoding = layer.symbology.encoding("color")
@@ -3877,55 +4174,82 @@ class VectorMixin(_MixinBase):
         visible: bool = True,
         **opts: Any,
     ) -> Self:
-        """Draw polygons — outlines, or a fill coloured by ``column`` (pyramids ``FeatureCollection``).
+        """Draw polygons — outlines, or a fill coloured by `column` (pyramids `FeatureCollection`).
 
-        Without ``column`` this draws outlines with no fill (``PolygonGlyph`` outline mode); with one it
+        Without `column` this draws outlines with no fill (`PolygonGlyph` outline mode); with one it
         fills them coloured by that attribute, the same render :meth:`choropleth` draws — the Core declares
-        ``polygons`` with the full colour vocabulary, so the two are one builder here as on the other tiers
+        `polygons` with the full colour vocabulary, so the two are one builder here as on the other tiers
         (#332).
 
         Args:
-            features: A pyramids ``FeatureCollection`` of polygons, or a path or URL to one
+            features: A pyramids `FeatureCollection` of polygons, or a path or URL to one
                 (reprojected to the display CRS). Only a path-backed layer can be written down.
-            column: The column whose values fill the polygons; ``None`` (default) draws unfilled outlines.
+            column: The column whose values fill the polygons; `None` (default) draws unfilled outlines.
                 The Core spelling, the same one :meth:`choropleth` and the web/interactive tiers use.
-            scheme: How ``column`` is classified — ``None`` (default) is a continuous ramp, a named scheme
-                (``"quantiles"``, ``"equal_interval"``, …) cuts it into ``k`` classes, and ``"categorical"``
-                gives every distinct value its own colour. Ignored when ``column`` is ``None``.
-            k: Number of classes a named ``scheme`` is cut into; ignored when ``scheme`` is ``None`` or
-                ``"categorical"``.
-            cmap: The colormap the fill is drawn with; ``None`` leaves cleopatra's default.
-            opacity: How opaque the layer is, in ``[0, 1]``. The spelling
+            scheme: How `column` is classified — `None` (default) is a continuous ramp, a named scheme
+                (`"quantiles"`, `"equal_interval"`, …) cuts it into `k` classes, and `"categorical"`
+                gives every distinct value its own colour. `"greedy"` needs no `column`: it fills the areas so that
+                no two neighbours have the same colour. The colours mean nothing else, so they have no legend.
+                Neighbours are areas that touch; two that overlap, even by a sliver, do not count, and can get the
+                same colour.
+            k: Number of classes a named `scheme` is cut into; ignored when `scheme` is `None`,
+                `"categorical"` or `"greedy"`.
+            cmap: The colormap the fill is drawn with; `None` leaves cleopatra's default.
+            opacity: How opaque the layer is, in `[0, 1]`. The spelling
                 :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use (#332);
-                ``None`` (default) sets no opacity at all, and matplotlib's own ``alpha`` is what it
+                `None` (default) sets no opacity at all, and matplotlib's own `alpha` is what it
                 arrives as.
-            name: The caller's own name for the layer, used as its id and its label; ``None``
+            name: The caller's own name for the layer, used as its id and its label; `None`
                 (default) generates one from the kind, and a name already on the figure is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
+                `-2`, `-3`, … (#321).
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it
                 hidden, so a switcher reading the figure agrees with the axes (#327).
-            **opts: Styling kwargs, filtered to ``PolygonGlyph``'s accepted options.
+            **opts: Styling kwargs, filtered to `PolygonGlyph`'s accepted options.
 
         Returns:
             This map (chainable). The drawn artist is reached with
-            :meth:`~digitalearth.static.core.scene.Scene.artist` — ``map.artist()`` for the layer just
-            drawn, or ``map.artist(layer_id)`` by name — and a layer the display CRS could not place
+            :meth:`~digitalearth.static.core.scene.Scene.artist` — `map.artist()` for the layer just
+            drawn, or `map.artist(layer_id)` by name — and a layer the display CRS could not place
             drew nothing, so it is absent from the figure and refused there. See
             :meth:`~digitalearth.static.builders.raster.RasterMixin.field` for why the return value is the
             map rather than the artist (ST-20).
 
         Raises:
-            ValueError: if ``scheme`` is given with no ``column`` to classify — a scheme classifies a
+            ValueError: if `scheme` is given with no `column` to classify — a scheme classifies a
                 column, so one with nothing to classify is refused rather than silently ignored (#331); or
-                if ``color`` is a ``matplotlib.colors.Normalize`` or cleopatra ``ColorScaling`` while
-                ``column`` is ``None`` — an outline layer draws a uniform fill with no values to scale, so a
-                colour *scaling* is refused; pass ``column=`` to colour polygons by a column.
-            KeyError: if ``column`` names no feature attribute — the refusal names ``choropleth()`` and
-                lists the columns the features do have (via :func:`_require_column`). A filled ``polygons``
-                layer draws through the ``choropleth`` recipe, so a non-numeric ``column`` on a continuous or
-                graduated ramp raises ``ValueError`` from the same recipe, also naming ``choropleth()``.
+                if `scheme="greedy"` is given with a `column`, which it does not read; or
+                if `color` is a `matplotlib.colors.Normalize` or cleopatra `ColorScaling` while
+                `column` is `None` — an outline layer draws a uniform fill with no values to scale, so a
+                colour *scaling* is refused; pass `column=` to colour polygons by a column.
+            KeyError: if `column` names no feature attribute — the refusal names `choropleth()` and
+                lists the columns the features do have (via :func:`_require_column`). A filled `polygons`
+                layer draws through the `choropleth` recipe, so a non-numeric `column` on a continuous or
+                graduated ramp raises `ValueError` from the same recipe, also naming `choropleth()`.
+
+        Examples:
+            - Colour nine cells so that no two that touch look the same:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> import geopandas as gpd
+                >>> from pyramids.feature import FeatureCollection
+                >>> from shapely.geometry import box
+                >>> from digitalearth.static import Map
+                >>> cells = [box(i, j, i + 1, j + 1) for j in range(3) for i in range(3)]
+                >>> areas = FeatureCollection(gpd.GeoDataFrame(geometry=cells, crs=4326))
+                >>> with Map(crs=4326) as m:
+                ...     _ = m.polygons(areas, scheme="greedy")
+                ...     m.artist().get_array().astype(int).tolist()
+                [0, 1, 0, 2, 3, 2, 0, 1, 0]
+
+                ```
         """
-        if scheme is not None and not column:
+        greedy = _is_greedy_scheme(scheme)
+        if greedy and column is not None:
+            raise ValueError(
+                f"{_POLYGONS_CALLER}: scheme='greedy' colours areas by their neighbours, so it takes no column="
+            )
+        if scheme is not None and not column and not greedy:
             # A scheme classifies a column, so one with no column to classify is a dropped styling request:
             # an outline-only `polygons` layer silently ignored it. Refuse it by name, as `points` and the
             # interactive tier do (#331, #332), rather than drawing plain outlines and saying nothing.
@@ -3937,7 +4261,7 @@ class VectorMixin(_MixinBase):
             opts["cmap"] = cmap
         if opacity is not None:
             opts["alpha"] = opacity
-        if column is None:
+        if column is None and not greedy:
             _refuse_colour_norm(
                 opts.get("color"),
                 _POLYGONS_CALLER,
@@ -3957,19 +4281,22 @@ class VectorMixin(_MixinBase):
                 )
             )
             return self
-        # A filled polygon layer is a choropleth: it records the same kind and is drawn by the same recipe.
+        # A filled polygon layer is a choropleth: it records the same kind and is drawn by the same recipe, or by
+        # its own where the colours come from the neighbours.
+        recipe = (
+            {"via": "greedy"}
+            if greedy
+            else {"via": "choropleth", "column": column, "scheme": scheme, "k": k}
+        )
         self._draw(
             LayerRecord(
-                _polygon_kind(column),
+                _polygon_kind(scheme if greedy else column),
                 source=features,
                 name=name,
                 visible=visible,
                 symbology=Symbology(
                     props={
-                        "via": "choropleth",
-                        "column": column,
-                        "scheme": scheme,
-                        "k": k,
+                        **recipe,
                         # A name travels among the keywords; a colormap object is held beside the layer.
                         **({} if isinstance(cmap, str) else palette_record(cmap)),
                     }
