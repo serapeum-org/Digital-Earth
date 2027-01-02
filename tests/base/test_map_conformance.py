@@ -411,6 +411,10 @@ ALL_TIERS: tuple[str, ...] = _shipped_tiers()
 ASKED_NAME = "wells"
 SUFFIXED_NAME = "wells-2"
 
+#: How many of :func:`_points`' features the replay probe draws after a figure is replayed. Fewer than the
+#: figure's own layer holds, so which data a layer opens can be told from how many rows it has.
+REPLAYED_ROWS = 2
+
 #: A tier name the package does not ship, for the checks that are about what the tables say rather than about
 #: a tier. Written once because two classes want it: the one that proves a subclass may bring a probe of its
 #: own, and the one that proves an excuse is granted by a table rather than by default.
@@ -1035,6 +1039,54 @@ class MapConformanceBase:
         assert drawn.figure_spec.layers.ids == (ASKED_NAME, SUFFIXED_NAME), (
             f"the {self.backend} tier drew {ASKED_NAME!r} twice and described "
             f"{drawn.figure_spec.layers.ids}"
+        )
+
+    def test_an_unnamed_layer_on_a_replayed_map_is_numbered_past_the_one_it_holds(
+        self, drawn
+    ):
+        """A map drawn from another map's figure gives its next unnamed layer of that kind the next number.
+
+        Args:
+            drawn: The map under test — the one whose figure is replayed, kept open so its data stays readable.
+
+        Test scenario:
+            A replayed map holds a layer no builder on it minted: the figure installs it whole, under the id
+            it already carries. Each 2-D tier kept its own record of the ids it had issued, which knew
+            nothing of that layer, so the next unnamed `points()` was handed the same id a second time. The
+            layer tree refused the duplicate, and on two tiers the rollback of the refused add then removed
+            the layer the figure had brought.
+
+            The stem is read off the replayed id rather than written down, because the tiers generate
+            different ones (`points` on two, `circle` on the web one) and that difference is not what this
+            holds them to. What it holds them to is the rule: the new layer is `<stem>-2`, the replayed one is
+            still there, and each of the two opens its own data — four points for the layer the figure
+            brought, two for the one drawn after.
+        """
+        drawn.points(_points())
+        (brought,) = drawn.figure_spec.layers.ids
+        stem, _, number = brought.rpartition("-")
+        assert number == "1", (
+            f"the {self.backend} tier numbered its first unnamed point layer {brought!r}"
+        )
+        second = f"{stem}-2"
+        replayed = to_backend(drawn.figure_spec, backend=self.backend)
+        try:
+            replayed.points(_points().iloc[:REPLAYED_ROWS])
+            figure = replayed.figure_spec
+            ids = tuple(figure.layers.ids)
+            rows = {
+                layer.id: len(figure.sources[layer.source_id or ""].open())
+                for layer in figure.layers
+            }
+        finally:
+            _closed(replayed)
+        assert ids == (brought, second), (
+            f"the {self.backend} tier replayed {brought!r}, drew one more unnamed point layer and "
+            f"described {ids}"
+        )
+        assert rows == {brought: len(_points()), second: REPLAYED_ROWS}, (
+            f"the {self.backend} tier's two point layers open {rows} rows; the replayed one holds "
+            f"{len(_points())} and the one drawn after it {REPLAYED_ROWS}"
         )
 
     def test_a_reference_layer_is_described_beneath_the_data_it_references(self, drawn):
