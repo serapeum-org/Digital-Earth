@@ -28,9 +28,7 @@ from digitalearth.base.engines import supports
 from digitalearth.base.levels import levels_every
 from digitalearth.base.raster_classes import (
     BandClasses,
-    asks_categorical,
     classes_of,
-    classify_band,
     recorded_scheme,
 )
 from digitalearth.base.sources import band_field_name
@@ -251,15 +249,14 @@ def _band_classes(
             sampled from otherwise — or ``None``.
         clip: The caller's ``limits`` as the ``(vmin, vmax)`` window a graduated scheme is pinned to (#378), so
             the classes span the window and outliers land in an end class; ``None`` cuts them over the whole
-            band. Ignored by :func:`~digitalearth.base.raster_classes.classify_band` for a categorical scheme
-            or explicit edges, which have no range to pin.
+            band. Ignored for a categorical scheme or explicit edges, which have no range to pin.
 
     Returns:
         The band's classes.
 
     Raises:
-        ValueError: as :func:`~digitalearth.base.raster_classes.classify_band` refuses — an unknown scheme,
-            ``k`` below one, or, under ``"categorical"``, a band that is not nominal.
+        ValueError: as :meth:`BandClasses.planned <digitalearth.base.raster_classes.BandClasses.planned>` refuses —
+            an unknown scheme, ``k`` below one, or, under ``"categorical"``, a band that is not nominal.
 
     Examples:
         - Graduated classes are coloured from the colormap this tier resolves for the band:
@@ -293,12 +290,15 @@ def _band_classes(
         # is not.
         data = DataRef.of(data).open()
     src = interactive_map._to_display_source(data, band=band)
-    # Codes take the categorical palette when no `cmap` is given; graduated classes the colormap the drawer
-    # will resolve for this variable, so the colours a key derives agree with the ones painted.
-    palette = (
-        cmap if asks_categorical(scheme) else interactive_map._auto_cmap(src, cmap)
+    return BandClasses.planned(
+        src.z.values,
+        scheme=scheme,
+        k=k,
+        cmap=cmap,
+        # The colormap the drawer will resolve for this variable, so the colours of a key are the ones painted.
+        resolved_cmap=interactive_map._auto_cmap(src, cmap),
+        limits=clip,
     )
-    return classify_band(src.z.values, scheme, k, palette, clip=clip)
 
 
 def draw_image(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
