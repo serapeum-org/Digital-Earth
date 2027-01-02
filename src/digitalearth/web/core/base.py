@@ -804,6 +804,55 @@ def _resolve_style(style: Any) -> Any:
 PANEL_ID: str = "main"
 
 
+#: The properties a builder records a layer's colours under, besides its paint and its deck.gl contours.
+_COLOUR_PROPS = ("cmap", "palette", "cluster_color", "fill", "charts")
+
+
+def _coloured_by(layer: LayerSpec) -> tuple:
+    """Return what the colour key of a layer is built from, to tell whether a key still explains it.
+
+    Args:
+        layer: The layer's description.
+
+    Returns:
+        The field and the scale its colour follows, and the colours it is drawn in. Two descriptions that give the
+        same answer are explained by one key, whatever else differs between them, such as the opacity.
+
+    Examples:
+        - The opacity does not change what a key says, and the colormap does:
+            ```python
+            >>> import geopandas as gpd
+            >>> from shapely.geometry import Point
+            >>> from digitalearth.web import WebMap
+            >>> from digitalearth.web.core.base import _coloured_by
+            >>> wells = gpd.GeoDataFrame({"depth": [1.0, 2.0]}, geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+            >>> m = WebMap().points(wells, name="wells", column="depth")
+            >>> faint = WebMap().points(wells, name="wells", column="depth", opacity=0.2)
+            >>> _coloured_by(m.get_layer("wells")) == _coloured_by(faint.get_layer("wells"))
+            True
+            >>> other = WebMap().points(wells, name="wells", column="depth", cmap="magma")
+            >>> _coloured_by(m.get_layer("wells")) == _coloured_by(other.get_layer("wells"))
+            False
+
+            ```
+    """
+    from digitalearth.web.render.renderer import PAINT_CHANNELS
+
+    color = layer.symbology.encoding("color")
+    props = layer.symbology.props
+    paint = props.get("paint") or {}
+    return (
+        None if color is None else (color.field, color.scale),
+        tuple(props.get(name) for name in _COLOUR_PROPS),
+        (props.get("deck") or {}).get("contours"),
+        {
+            key: value
+            for key, value in paint.items()
+            if PAINT_CHANNELS.get(key) == "color"
+        },
+    )
+
+
 def _takes_back_its_notes(method: Callable[..., Any]) -> Callable[..., Any]:
     """Wrap a public method of a map, so that a call that raises takes back what it noted for a layer.
 
@@ -2059,9 +2108,10 @@ class WebMapBase:
         back here because :meth:`~digitalearth.web.render.renderer.Renderer.apply` puts its record and the queue back
         before it re-raises.
 
-        A figure that holds fewer layers than the map takes the others away, and the extent the map frames on is
-        rebuilt from the layers that are left (see :meth:`_layers_extent`). The sources are cut back to the ones
-        those layers read (see :meth:`_sources_of`).
+        A figure that holds fewer layers than the map takes the others away, with what the map keeps for them by
+        their ids, and the extent the map frames on is rebuilt from the layers that are left (see :meth:`_let_go_of`).
+        The sources are cut back to the ones those layers read (see :meth:`_sources_of`). A layer that is coloured
+        otherwise loses the key it had, which explained the old colours.
 
         Args:
             figure: The figure the map should draw. Its panel is ignored — :meth:`_figure_with` derives one
@@ -2103,14 +2153,23 @@ class WebMapBase:
         """
         candidate = self._figure_with(figure.layers)
         drawn = self.figure_spec if before is None else before
-        self._renderer.apply(drawn, candidate, must_draw=must_draw)
+        keys = dict(self._legends)
+        for layer in candidate.layers:
+            # Before the layers are drawn, because a raster's drawer files a key only for a layer that has none.
+            if (
+                layer.id in keys
+                and layer.id in drawn.layers
+                and _coloured_by(layer) != _coloured_by(drawn.layers.get(layer.id))
+            ):
+                del self._legends[layer.id]
+        try:
+            self._renderer.apply(drawn, candidate, must_draw=must_draw)
+        except BaseException:
+            self._legends = keys
+            raise
         dropped = set(self._layer_tree.ids) - set(candidate.layers.ids)
         self._layer_tree = candidate.layers
-        if dropped:
-            # A figure drawn over the map took layers away, and the extent follows the ones that are left.
-            for layer_id in dropped:
-                self._layer_extents.pop(layer_id, None)
-            self._data_bounds = self._layers_extent()
+        self._let_go_of(dropped)
         # The reference goes out of this map's figure and the object stays registered: a `figure_spec`
         # captured before the change still names it, and `close()` is where a map lets its data go — which is
         # what :meth:`remove_layer` already does for the same reason (review M6).
@@ -2123,6 +2182,59 @@ class WebMapBase:
 
         refresh_keys(self)
 
+    def _let_go_of(self, gone: set[str]) -> None:
+        """Let go of what the map keeps by the ids of layers that have left the tree.
+
+        The map keeps some things beside the layers: the classes a colour key is drawn from, a layer's extent, its
+        popup, its step in a time slider, and which layer `popup()` binds to when none is named. Called by the two
+        paths that take a layer off the map, :meth:`remove_layer` and :meth:`_change`, once the tree holds the layers
+        that are left.
+
+        Args:
+            gone: The ids of the layers that left. May be empty: a layer that is drawn again in other colours has a
+                new key, and the most recent classification is then looked for again.
+
+        Examples:
+            - The layer that `popup()` binds to moves to one that is on the map:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame({"depth": [1.0, 2.0]}, geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+                >>> m = WebMap().points(wells, name="wells").points(wells, name="deep", column="depth")
+                >>> m._last_layer_id, m.last_legend["column"]
+                ('deep', 'depth')
+                >>> _ = m.draw_figure(WebMap().points(wells, name="wells").figure_spec)
+                >>> m._last_layer_id, m.last_legend
+                ('wells', None)
+
+                ```
+        """
+        from digitalearth.web.render.renderer import derived_ids
+
+        for layer_id in gone:
+            self._layer_extents.pop(layer_id, None)
+            self._legends.pop(layer_id, None)
+            self._forget_temporal_step(layer_id)
+        if gone:
+            self._data_bounds = self._layers_extent()
+        self._find_latest_key()
+        # A popup may be bound to a layer that a drawer added under an id of its own, as a cluster's loose points are.
+        drawn = {
+            drawn_id
+            for layer in self._layer_tree
+            for drawn_id in (layer.id, *derived_ids(layer.kind, layer.id))
+        }
+        self._queued = [
+            entry
+            for entry in self._queued
+            if getattr(entry, "_digitalearth_binding", None) is None
+            or entry._digitalearth_binding[0] in drawn
+        ]
+        if self._last_layer_id is not None and self._last_layer_id not in drawn:
+            remaining = self.layer_ids
+            self._last_layer_id = remaining[-1] if remaining else None
+
     def draw_figure(self, figure: FigureSpec) -> Self:
         """Draw a figure into this map, bringing it from whatever it showed before.
 
@@ -2134,8 +2246,10 @@ class WebMapBase:
         installed first or :meth:`~digitalearth.web.render.renderer.Renderer.apply` would have nothing to open.
 
         A map that already draws layers is brought to the figure: a layer the figure does not hold goes, and one
-        both hold under the same id is drawn again from the figure's data. A figure that cannot be drawn leaves
-        the map as it was, with the layers, sources, title and controls it described before the call.
+        both hold under the same id is drawn again from the figure's data. What the map kept for a layer that goes
+        — its popup, its colour key, its step in a time slider — goes with it, as with :meth:`remove_layer`, and a
+        layer drawn in other colours loses the key of the old ones. A figure that cannot be drawn leaves the map as
+        it was, with the layers, sources, title and controls it described before the call.
 
         Args:
             figure: The figure to draw. Its panel's :class:`~digitalearth.base.spec.Viewport` set the display
@@ -2434,6 +2548,7 @@ class WebMapBase:
             :class:`~digitalearth.base.spec.encoding.Guide` comes off the replacement with it. A key asked
             for by name is then refused with the same message an unclassified layer gets, rather than with
             the lower-level "nothing drives the 'color' channel" the stale entry used to let a caller reach.
+            A replacement in other colours loses the old key as well; a raster is given one for the new colours.
 
             Both halves matter because a **constant** ``Encoding`` may carry a guide. Left there, the layer
             went on saying its colour was explained by a key nothing can draw — the panel is derived from
@@ -2932,16 +3047,24 @@ class WebMapBase:
             fresh classification behind it, and without the marker whatever `last_legend` happened to hold
             would be filed under it (pinned by `tests/web/test_web_seam.py`).
         """
-        dropped = self._legends.pop(layer_id, None)
-        if dropped is None or dropped is not self.last_legend:
+        self._legends.pop(layer_id, None)
+        self._find_latest_key()
+
+    def _find_latest_key(self) -> None:
+        """Describe a classification that is on the map as the most recent one, when the one described is not.
+
+        The most recent surviving classification takes its place, or none. Left alone, `last_legend` went on
+        describing a layer that was gone, or the colours a layer was drawn in before (review M5). A map that
+        describes none is left so: a figure drawn into an empty map files keys for its rasters, and classifies
+        nothing.
+        """
+        if self.last_legend is None:
             return
-        # The keyed path forgets it; the default path read `last_legend`, which was cleared only when the
-        # map went empty — so `legend()` kept drawing the key of a layer that was gone (review M5). The most
-        # recent surviving classification takes its place, or none.
         surviving = [
             self._legends[held] for held in self.layer_ids if held in self._legends
         ]
-        self._describe_latest(surviving[-1] if surviving else None)
+        if not any(key is self.last_legend for key in surviving):
+            self._describe_latest(surviving[-1] if surviving else None)
 
     def _describe_latest(self, key: dict | None) -> None:
         """Make a filed classification the one :attr:`last_legend` and :attr:`last_breaks` describe.
@@ -3587,7 +3710,6 @@ class WebMapBase:
         # finished with every figure it produced. A source another layer still reads stays: a figure may
         # file one source for two layers, or under a key that is no layer's id.
         self._sources = self._sources_of(self._layer_tree)
-        self._forget_legend(layer_id)
         self._forget_slider_frame(layer_id)
 
         def _is_layer(layer: Any) -> bool:
@@ -3630,16 +3752,7 @@ class WebMapBase:
         # The extent the map frames on is the union of the layers that are left. Kept as a running union that
         # only grew, it went on spanning a removed layer until the last layer went, so the map still opened
         # on a place it no longer drew.
-        self._layer_extents.pop(layer_id, None)
-        self._data_bounds = self._layers_extent()
-        remaining = self.layer_ids
-        if self._last_layer_id == layer_id:
-            self._last_layer_id = remaining[-1] if remaining else None
-        self._forget_temporal_step(layer_id)
-        if not remaining:
-            # Nothing is drawn any more, so the classification a legend would describe is gone with it.
-            self.last_breaks = None
-            self.last_legend = None
+        self._let_go_of({layer_id})
         # The guide went with the layer's description, so the key is rebuilt from what is left. This is the
         # one layer-management method that does not go through `_change` — the tree is written above, in a
         # sequence that also frees ids and unqueues closures — so it asks for the rebuild itself.
@@ -3869,7 +3982,13 @@ class WebMapBase:
             None
             if isinstance(layer, (str, bytes, int, float, bool, tuple, frozenset))
             else next(
-                (held for held, obj in self._custom.items() if obj is layer), None
+                (
+                    held
+                    for held, obj in self._custom.items()
+                    # An object whose layer a figure took away is still held, for a figure that names it.
+                    if obj is layer and held in self._layer_tree
+                ),
+                None,
             )
         )
         if already is not None:
