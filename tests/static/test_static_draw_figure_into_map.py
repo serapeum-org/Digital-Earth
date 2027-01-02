@@ -565,6 +565,22 @@ class TestARefusedFigureLeavesWhatTheMapHolds:
             assert m.artist("note") is mine
             assert list(m.ax.texts) == [mine]
 
+    def test_the_density_drawn_back_is_clipped_as_it_was(self):
+        """What a drawer reads from the map and not from the layer goes back before the redraw too.
+
+        Test scenario:
+            The boundary of `kde(clip=)` is held beside the layer. The figure's own `density` was drawn
+            unclipped before the refusal.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.kde(_wells(), name="density").field(_raster(), name="top")
+            m.kde(_wells(), name="density", clip=box(0.0, 0.0, 1.0, 1.0))
+            refused = _refused(theirs.figure_spec)
+            with pytest.raises(KeyError, match="does not draw 'terrain' layers"):
+                m.draw_figure(refused)
+            assert m.artist("density").get_clip_path() is not None
+            assert sorted(m._layer_keys) == ["density"]
+
     def test_a_refusal_before_the_draw_puts_everything_back(self, monkeypatch):
         """The tables go back whatever stopped the change, not only a draw that was refused.
 
