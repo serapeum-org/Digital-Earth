@@ -1,0 +1,21 @@
+{
+    "name": "digitalearth",
+    "displayName": "digitalearth",
+    "version": "0.21.3",
+    "description": "Make static, interactive, web and 3D maps of raster and vector data by describing the map.",
+    "author": {
+        "name": "Mostafa Farrag",
+        "url": "https://github.com/serapeum-org"
+    },
+    "homepage": "https://serapeum-org.github.io/Digital-Earth/",
+    "repository": "https://github.com/serapeum-org/Digital-Earth",
+    "license": "GPL-3.0-only",
+    "keywords": [
+        "maps",
+        "cartography",
+        "visualization",
+        "geotiff",
+        "geojson",
+        "3d"
+    ]
+}
