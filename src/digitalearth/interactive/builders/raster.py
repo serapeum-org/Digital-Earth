@@ -18,6 +18,7 @@ feature-parity matrix.
 """
 
 import os
+import uuid
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Self
 
@@ -1555,9 +1556,13 @@ class RasterMixin(_MixinBase):
                 The view of that window.
             """
             if "view" not in held:
+                # Registered inside the map's namespace, under a key of its own: `close()` forgets the
+                # namespace, and a key outside it was held for the life of the process.
                 held["view"] = SourceView.of(
                     ds,
-                    ref=DataRef.to_object(ds),
+                    ref=DataRef.to_object(
+                        ds, name=f"{self._objects_ns}:window-{uuid.uuid4().hex}"
+                    ),
                     selection=Selection.of(band),
                     request=request,
                 )

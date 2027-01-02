@@ -41,6 +41,7 @@ from digitalearth.base.display import (
     to_display_source,
 )
 from digitalearth.base.registry import (
+    OBJECT_SCHEME,
     forget_namespace,
     forget_object,
     kind_info,
@@ -2008,10 +2009,17 @@ class InteractiveMapBase:
 
         What :meth:`add_layer` calls for a layer its drawer declined or refused. Taking the entry out of the tree is
         not enough on its own: the source sits in the process-global object table, which holds a strong
-        reference for the life of the process, and `figure_spec.sources` is filtered to the tree's ids, so
+        reference for the life of the process, and `figure_spec.sources` is filtered to the tree's layers, so
         nothing a caller reads would show it was still there. The id goes back to the pool too, so a caller
         who names a layer, watches it decline, and names it again gets the name they asked for; and a
         credential held for a layer nothing draws is a secret held for nothing.
+
+        Only an object this map registered is taken out of that table. :meth:`_index_layer` registers an
+        in-memory object under the map's namespace and the layer's id, and that registration is the only
+        one this may undo. The reference a source holds is not always that one: a caller may hand a builder
+        a `DataRef` they registered themselves, and a figure drawn in from another map brings that map's
+        references with it. Forgetting whatever the reference named unregistered those too, under a caller
+        who was still drawing the object elsewhere and under a map that was still showing it.
 
         The pointer :meth:`_note_last_layer` keeps goes too, when it named this layer. It is resolved by
         looking the id up in the tree, so leaving it behind made the next :meth:`colorbar` or
@@ -2027,7 +2035,8 @@ class InteractiveMapBase:
             self._layer_tree = self._layer_tree.remove(layer_id)
         self._issued_ids.discard(layer_id)
         ref = self._sources.pop(layer_id, None)
-        if ref is not None:
+        own = f"{OBJECT_SCHEME}:{self._objects_ns}:{layer_id}"
+        if ref is not None and ref.uri == own:
             forget_object(ref.uri)
         self._layer_keys.pop(layer_id, None)
         self._layer_held.pop(layer_id, None)
