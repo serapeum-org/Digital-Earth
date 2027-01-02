@@ -237,9 +237,9 @@ class SelectionMixin(_MixinBase):
     def selectable(self, layer: str, columns: list[str] | None = None) -> Self:
         """Let the viewer select features of a layer, to summarise and to download.
 
-        The layer gets a box and a lasso tool beside its own, and :attr:`selection_panel` shows how many features are
-        selected and what their numbers come to. Call this when the layer is complete: changing it later draws it
-        again, and the panel then listens to the old one.
+        The layer gets a box and a lasso tool beside its own, whether those are names or Bokeh objects, and
+        :attr:`selection_panel` shows how many features are selected and what their numbers come to. Call this when
+        the layer is complete: changing it later draws it again, and the panel then listens to the old one.
 
         Args:
             layer: The layer's id.

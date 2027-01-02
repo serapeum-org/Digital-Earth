@@ -578,6 +578,23 @@ def _described_as(props: Mapping[str, Any], name: str) -> tuple[Any, ...]:
     Returns:
         The value recorded beside the style, the one in the style (:data:`STYLE_KEY`) and the one among the
         caller's own keywords (:data:`OPTS_KEY`), each :data:`_NOT_DESCRIBED` where there is none.
+
+    Examples:
+        - A colormap described in two places:
+            ```python
+            >>> from digitalearth.interactive.core.base import _described_as
+            >>> props = {"cmap": None, "common": {"cmap": "magma"}, "opts": {}}
+            >>> _described_as(props, "cmap")[:2]
+            (None, 'magma')
+
+            ```
+        - Not described is not the same as described as `None`:
+            ```python
+            >>> from digitalearth.interactive.core.base import _described_as
+            >>> _described_as({"cmap": None}, "cmap") == _described_as({}, "cmap")
+            False
+
+            ```
     """
     places = (props, props.get(STYLE_KEY) or {}, props.get(OPTS_KEY) or {})
     return tuple(place.get(name, _NOT_DESCRIBED) for place in places)
@@ -632,6 +649,26 @@ class HeldValues:
         Returns:
             The values whose property `props` describes as it was described when they were held, nested as
             they were filed.
+
+        Examples:
+            - Tuples are held, and described as lists. The same list leaves the tuple standing, and another
+              one does not:
+                ```python
+                >>> from digitalearth.interactive.core.base import HeldValues
+                >>> held = HeldValues({"opts": {"clim": (0, 5)}}, {"opts": {"clim": [0, 5]}})
+                >>> held.under({"opts": {"clim": [0, 5]}, "alpha": 0.5})
+                {'opts': {'clim': (0, 5)}}
+                >>> held.under({"opts": {"clim": [0, 9]}})
+                {'opts': {}}
+
+                ```
+            - A description without the property does not leave its value standing either:
+                ```python
+                >>> from digitalearth.interactive.core.base import HeldValues
+                >>> HeldValues({"cmap": "<my ramp>"}, {"cmap": None}).under({"alpha": 0.5})
+                {}
+
+                ```
         """
         standing: dict[str, Any] = {}
         for key, value in self.values.items():
@@ -646,12 +683,39 @@ class HeldValues:
         return standing
 
     def _still_described(self, name: str, props: Mapping[str, Any]) -> bool:
-        """Whether a description says of one property what it said when the values were held."""
+        """Whether a description says of one property what it said when the values were held.
+
+        Args:
+            name: The property.
+            props: The properties the layer is described with now.
+
+        Returns:
+            `True` when it is described alike in every place (:func:`_described_as`).
+        """
         return _described_as(props, name) == _described_as(self.described, name)
 
 
 def _drawn_without_data(layer: LayerSpec) -> dict[str, Any]:
-    """Return what a layer that reads no data says it draws: its properties without the two style buckets."""
+    """Return what a layer that reads no data says it draws.
+
+    Args:
+        layer: The layer's description.
+
+    Returns:
+        Its properties without the two that say how it is drawn, :data:`STYLE_KEY` and :data:`OPTS_KEY`.
+
+    Examples:
+        - Of a label, the text and its place, and not its colour:
+            ```python
+            >>> from digitalearth.interactive import InteractiveMap
+            >>> from digitalearth.interactive.core.base import _drawn_without_data
+            >>> m = InteractiveMap(crs=4326).text(4.9, 52.4, "Delft", name="city", text_color="red")
+            >>> drawn = _drawn_without_data(m.get_layer("city"))
+            >>> drawn["s"], drawn["lon"], drawn["lat"], "opts" in drawn
+            ('Delft', 4.9, 52.4, False)
+
+            ```
+    """
     props = layer.symbology.props
     return {
         key: value for key, value in props.items() if key not in (STYLE_KEY, OPTS_KEY)
@@ -689,6 +753,30 @@ def held_props(interactive_map: Any, layer: Any) -> dict[str, Any]:
         a held style value joins the ones the builder described rather than replacing the whole dict they
         sit in. Nesting deeper than one level is not merged — the inner mapping is taken from the held side
         whole.
+
+    Examples:
+        - A hook is held, and joins the colour the figure describes:
+            ```python
+            >>> from digitalearth.interactive import InteractiveMap
+            >>> from digitalearth.interactive.core.base import held_props
+            >>> m = InteractiveMap(crs=4326)
+            >>> m = m.text(4.9, 52.4, "Delft", name="city", text_color="red", hooks=[print])
+            >>> layer = m.get_layer("city")
+            >>> dict(layer.symbology.props["opts"])
+            {'text_color': 'red'}
+            >>> held_props(m, layer)["opts"]
+            {'text_color': 'red', 'hooks': [<built-in function print>]}
+
+            ```
+        - On another map nothing is held, so the description is all there is:
+            ```python
+            >>> from digitalearth.interactive import InteractiveMap
+            >>> from digitalearth.interactive.core.base import held_props
+            >>> m = InteractiveMap(crs=4326).text(4.9, 52.4, "Delft", name="city", hooks=[print])
+            >>> held_props(InteractiveMap(crs=4326), m.get_layer("city"))["opts"]
+            {}
+
+            ```
     """
     props = thawed_value(dict(layer.symbology.props))
     held = interactive_map._held_for(layer.id, layer.symbology.props)
@@ -1621,6 +1709,23 @@ class InteractiveMapBase:
         Returns:
             The breaks, while the layer a builder has just classified is not on the map yet, and after the
             layer they belong to has gone. `None` when a layer on the map has them, or there are none.
+
+        Examples:
+            - The breaks of a classified layer belong to it once it is on the map, and equal ones do not:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap()
+                >>> m.last_breaks = [0.0, 5.0, 9.0]  # as a builder does before it adds its layer
+                >>> m._unfiled_breaks()
+                [0.0, 5.0, 9.0]
+                >>> m = m.add_layer("classified", name="c")
+                >>> m._unfiled_breaks() is None
+                True
+                >>> m.last_breaks = [0.0, 5.0, 9.0]
+                >>> m._unfiled_breaks()
+                [0.0, 5.0, 9.0]
+
+                ```
         """
         for filed in self._layer_breaks.values():
             if filed is self.last_breaks:
@@ -1685,6 +1790,23 @@ class InteractiveMapBase:
                 ['wells']
                 >>> sorted(m.figure_spec.sources), len(m.layers)
                 (['wells'], 1)
+
+                ```
+            - The map's own label, edited in its figure, keeps the hook its builder was given. A label of
+              another map has the same generated id and does not get it:
+                ```python
+                >>> from dataclasses import replace
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap(crs=4326).text(4.9, 52.4, "Delft", hooks=[print])
+                >>> figure, label = m.figure_spec, m.get_layer("text-1")
+                >>> props = {**label.symbology.props, "opts": {"text_color": "red"}}
+                >>> label = replace(label, symbology=replace(label.symbology, props=props))
+                >>> _ = m.draw_figure(replace(figure, layers=figure.layers.replace(label)))
+                >>> m._held_for("text-1")
+                {'opts': {'hooks': [<built-in function print>]}}
+                >>> other = InteractiveMap(crs=4326).text(4.5, 52.2, "Leiden")
+                >>> m.draw_figure(other.figure_spec)._held_for("text-1")
+                {}
 
                 ```
             - A figure holding a caller's own object cannot be drawn from its description. It is refused,
@@ -1793,6 +1915,27 @@ class InteractiveMapBase:
                 >>> m._keeps(label("Delft"), label("Delft", text_color="red"), "text-1")
                 True
                 >>> m._keeps(label("Delft"), label("Leiden"), "text-1")
+                False
+
+                ```
+            - Two maps number their layers alike, and each registers its own data:
+                ```python
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> well = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {},
+                ... }
+                >>> wells = FeatureCollection.from_features([well], crs=4326)
+                >>> mine = InteractiveMap(crs=4326).points(wells)
+                >>> theirs = InteractiveMap(crs=4326).points(wells)
+                >>> mine.layer_ids == theirs.layer_ids
+                True
+                >>> shown = mine.figure_spec
+                >>> mine._keeps(shown, shown, "points-1")
+                True
+                >>> mine._keeps(shown, theirs.figure_spec, "points-1")
                 False
 
                 ```
@@ -2145,6 +2288,30 @@ class InteractiveMapBase:
                 'Observations'
 
                 ```
+            - A dash pattern is a tuple, which is held beside the layer. The replacement names another one,
+              and the line is drawn with that:
+                ```python
+                >>> from dataclasses import replace
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> road = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "LineString", "coordinates": [[4.9, 52.4], [5.1, 52.1]]},
+                ...     "properties": {},
+                ... }
+                >>> roads = FeatureCollection.from_features([road], crs=4326)
+                >>> m = InteractiveMap(crs=4326).lines(roads, name="road", line_dash=(4, 2, 1))
+                >>> m.style_of(0)["common"]["line_dash"]
+                (4, 2, 1)
+                >>> layer = m.get_layer("road")
+                >>> props = {**layer.symbology.props, "opts": {"line_dash": "dotted"}}
+                >>> new = replace(layer, symbology=replace(layer.symbology, props=props))
+                >>> m.replace_layer(new).style_of(0)["common"]["line_dash"]
+                'dotted'
+                >>> m.replace_layer(layer).style_of(0)["common"]["line_dash"]
+                (4, 2, 1)
+
+                ```
         """
         # By type before by id: `getattr(layer, "id", None)` made the id lookup fail first, so a caller who
         # passed the id where the description belongs was answered "no layer None on this map" — an id they
@@ -2182,6 +2349,22 @@ class InteractiveMapBase:
 
         Returns:
             This map (chainable). When the replacement is refused, what the map held is put back.
+
+        Raises:
+            CapabilityError: as :meth:`replace_layer` raises it.
+            KeyError: as :meth:`replace_layer` raises it.
+            ValueError: as :meth:`replace_layer` raises it, and for a keyword the engine refuses.
+
+        Examples:
+            - One hook becomes two, which no figure can say:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap(crs=4326).text(4.9, 52.4, "Delft", name="city", hooks=[print])
+                >>> _ = m._replace_holding(m.get_layer("city"), hooks=[print, repr])
+                >>> m._held_for("city")
+                {'opts': {'hooks': [<built-in function print>, <built-in function repr>]}}
+
+                ```
         """
         before = self._layer_held
         held = self._held_for(layer.id)
@@ -2509,6 +2692,8 @@ class InteractiveMapBase:
         :meth:`legend` answer `ValueError: tuple.index(x): x not in tuple` where those methods document a
         refusal naming themselves (review N8). It moves to the layer still drawn last rather than being
         cleared, because a map with layers left has a layer to toggle; only a map left with none refuses.
+        The class edges its builder put in :attr:`last_breaks` go in the same way
+        (:meth:`_follow_what_is_left`).
 
         Args:
             layer_id: The layer to forget. A layer the tree no longer holds is ignored, so a caller can
@@ -2590,6 +2775,25 @@ class InteractiveMapBase:
             Those of the values its builder handed over that the description leaves standing
             (:meth:`HeldValues.under`), or an empty dict — which is what a figure read from disk, or drawn
             on another map, gives every layer.
+
+        Examples:
+            - What a label holds, as the map describes it and under a description with other hooks:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap(crs=4326).text(4.9, 52.4, "Delft", name="city", hooks=[print])
+                >>> m._held_for("city")
+                {'opts': {'hooks': [<built-in function print>]}}
+                >>> m._held_for("city", {"opts": {"hooks": []}})
+                {'opts': {}}
+
+                ```
+            - A layer whose description says everything holds nothing:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> InteractiveMap().add_layer("mine", name="obs")._held_for("obs")
+                {}
+
+                ```
         """
         held = self._layer_held.get(layer_id)
         if held is None:
@@ -2606,7 +2810,24 @@ class InteractiveMapBase:
 
         Returns:
             The key its builder was given, or `None` when there was none, and when the description names
-            another provider by now: a key for one service is not sent to another.
+            another provider by now: a key for one service is not sent to another. That includes another
+            style of the same service, which has to be added with its key.
+
+        Examples:
+            - The key is used for the provider it was given for:
+                ```python
+                >>> from dataclasses import replace
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().basemap("HERE.exploreDay", name="tiles", api_key="my-key")
+                >>> layer = m.get_layer("tiles")
+                >>> m._key_for(layer)
+                'my-key'
+                >>> props = {**layer.symbology.props, "provider": "MapTiler.Streets"}
+                >>> other = replace(layer, symbology=replace(layer.symbology, props=props))
+                >>> m._key_for(other) is None
+                True
+
+                ```
         """
         held = self._layer_held.get(layer.id)
         if held is not None and "provider" not in held.under(layer.symbology.props):
