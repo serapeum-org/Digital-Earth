@@ -47,22 +47,6 @@ _BASEMAP_RGB_GROUP = "DigitalEarthBasemap"
 DEFAULT_GRATICULE_STEP: float = 30.0
 
 
-def _padded(box: Bounds, fraction: float) -> Bounds:
-    """Return `box` grown by `fraction` of its own span, or `box` itself for no padding.
-
-    Args:
-        box: The rectangle to grow.
-        fraction: How much to grow it by, as a proportion of its width and height.
-
-    Returns:
-        The padded rectangle.
-
-    Raises:
-        ValueError: from :meth:`~digitalearth.base.spec.bounds.Bounds.padded`, for a fraction below ``-0.5``.
-    """
-    return box if not fraction else box.padded(fraction)
-
-
 def _element_extent(element: Any) -> tuple[float, float, float, float] | None:
     """Return the region one HoloViews element covers, as ``(xmin, ymin, xmax, ymax)``.
 
@@ -272,16 +256,14 @@ class ProjectionMixin(_MixinBase):
         if bounds is None:
             return self._fitted_box(padding)
         if isinstance(bounds, Bounds):
-            # to_crs is a no-op when the CRSs already match. Without it a rectangle that carries its CRS
-            # would be trusted to be in the display one, which is the mistake Bounds exists to stop.
-            return _padded(bounds.to_crs(self.crs), padding)
+            return Bounds.framing(bounds, self.crs, padding=padding)
+        # Counted here rather than by `Bounds`, so the refusal names the call and the order it reads.
         values = [float(value) for value in bounds]
         if len(values) != 4:
             raise ValueError(
                 f"set_bounds(bounds=...) takes (west, south, east, north); got {len(values)} values"
             )
-        west, south, east, north = values
-        return _padded(Bounds(west, south, east, north, self.crs), padding)
+        return Bounds.framing(values, self.crs, padding=padding)
 
     def _fitted_box(self, padding: float) -> Bounds:
         """Return the region the panel's own data layers cover, padded.
