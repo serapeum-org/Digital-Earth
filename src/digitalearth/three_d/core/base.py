@@ -2290,20 +2290,20 @@ class Scene3DBase:
 
         Args:
             bounds: A :class:`~digitalearth.base.spec.bounds.Bounds` in any CRS — reprojected into the scene's
-                display CRS — or a bare ``(west, south, east, north)`` sequence taken to be in the display CRS
-                already (bbox order, as the interactive and web tiers' ``set_bounds`` take it). ``None`` (the
+                display CRS — or a bare `(west, south, east, north)` sequence taken to be in the display CRS
+                already (bbox order, as the interactive and web tiers' `set_bounds` take it). `None` (the
                 default) fits the camera to the data.
-            padding: Breathing room around a named box, as a fraction of its own span — ``0.05`` leaves a 5%
+            padding: Breathing room around a named box, as a fraction of its own span — `0.05` leaves a 5%
                 margin on every side. Units are this tier's: a scene is framed in data coordinates, so a
                 proportion of the span is the padding that means something. A negative fraction shrinks the
-                box, down to `-0.5`, where its sides meet at the centre. Applies when ``bounds`` is a box;
-                the ``None`` fit-to-data path uses PyVista's own framing.
+                box, down to `-0.5`, where its sides meet at the centre. Applies when `bounds` is a box;
+                the `None` fit-to-data path uses PyVista's own framing.
 
         Returns:
             This scene, so it chains with the builders.
 
         Raises:
-            ValueError: when ``bounds`` is a sequence that does not hold exactly four numbers, or when
+            ValueError: when `bounds` is a sequence that does not hold exactly four numbers, or when
                 `padding` around a box is not a finite number or is below `-0.5`, which would turn the box
                 inside out. The message names `padding`.
 

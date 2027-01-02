@@ -97,7 +97,7 @@ def ref(obj: Any, *, name: str = "") -> dict[str, str]:
             is cleared.
 
     Returns:
-        ``{"$ref": "object:<id>"}``, a JSON value a figure can store. The object stays in this process; a
+        `{"$ref": "object:<id>"}`, a JSON value a figure can store. The object stays in this process; a
         figure written to disk carries the reference, and reading it back in another process finds nothing,
         exactly as a custom layer's object does (:mod:`digitalearth.base.custom`).
 
