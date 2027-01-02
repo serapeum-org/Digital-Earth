@@ -719,6 +719,15 @@ def _view_after(*steps):
         return [*camera.position, *camera.focal_point]
 
 
+def _turn_by_hand(scene):
+    """Turn the isometric view of a scene that has a picture, as its window does, and return VTK's camera."""
+    scene.screenshot()
+    scene.plotter.view_isometric()
+    live = scene.plotter.renderer.GetActiveCamera()
+    live.Azimuth(40)
+    return live
+
+
 class TestReadingTheCameraLeavesItAlone:
     """PyVista aims a camera when it is read, and marks it as set, so the first picture did not frame the scene."""
 
@@ -757,13 +766,18 @@ class TestReadingTheCameraLeavesItAlone:
         """However often it is read. PyVista does not mark its isometric view, or one turned from it, as set."""
         with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
             _block(scene)
-            scene.screenshot()
-            scene.plotter.view_isometric()
-            live = scene.plotter.renderer.GetActiveCamera()
-            live.Azimuth(40)
-            turned = live.GetPosition()
+            turned = _turn_by_hand(scene).GetPosition()
             assert scene.camera.position == pytest.approx(turned)
             assert scene.camera.position == pytest.approx(turned)
+        assert scene.camera.position == pytest.approx(turned), "once it is closed"
+
+    def test_a_scene_closed_without_a_picture_has_one(self):
+        """It is where that picture would have looked from, and is in the figure too."""
+        with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
+            _block(scene)
+        expected = pytest.approx(_view_after(_block)[:3])
+        assert scene.camera.position == expected
+        assert scene.figure_spec.panels[0].view.position == expected
 
 
 def _hut(scene):

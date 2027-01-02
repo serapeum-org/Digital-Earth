@@ -249,7 +249,8 @@ def camera_of(plotter: Any) -> Any:
     """
     if getattr(plotter, "camera_set", True):
         return plotter.camera
-    if not plotter.render_window.GetNeverRendered():
+    # Asked of PyVista and not of the window, which is gone once the plotter is closed.
+    if not getattr(plotter, "_first_time", True):
         return plotter.renderer.camera
     camera = plotter.camera
     plotter.camera_set = False
