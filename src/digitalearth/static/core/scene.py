@@ -1553,6 +1553,13 @@ class Scene(WatermarkMixin):
         colormap and its class breaks into the artist it built, so the renderer draws the layer again from
         the new description rather than setting a property on what is there.
 
+        **An engine keyword the new description changes is drawn as the description says.** The builder
+        that drew the layer left the caller's keywords held on this scene, and a held keyword is laid over
+        the described one when the layer is drawn (:func:`drawing_style`). So the scene lets go of each
+        keyword whose described value the replacement changes, adds or takes out (:meth:`_restyled_opts`),
+        and keeps holding the rest, the caller's own objects included. A replacement that is refused puts
+        them back.
+
         Args:
             layer: The new description. Its id names the layer it replaces.
 
@@ -1562,11 +1569,11 @@ class Scene(WatermarkMixin):
         Raises:
             CapabilityError: if the replacement names a kind this tier does not draw, naming the kind and the
                 backend that has no drawer for it. Raised off the declaration, before a description is built
-                or the axes is touched. It subclasses ``ValueError``, so a caller catching that catches this.
+                or the axes is touched. It subclasses `ValueError`, so a caller catching that catches this.
             KeyError: if no layer has that id, naming the ids that do.
             ValueError: if `layer` is not a `LayerSpec`, or if it draws from data and names no `source_id`:
                 the drawers read the source out of the figure, and a missing one reaches the drawer as
-                ``None`` and fails somewhere it cannot explain.
+                `None` and fails somewhere it cannot explain.
 
         Examples:
             - A label re-described keeps its id and its place:
@@ -1581,6 +1588,22 @@ class Scene(WatermarkMixin):
                 >>> _ = m.replace_layer(replace(held, label="Capital"))
                 >>> m.get_layer("ams").label
                 'Capital'
+                >>> m.close()
+
+                ```
+            - A keyword changed in the description is the one the layer is drawn with afterwards:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from dataclasses import replace
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams", color="blue")
+                >>> held = m.get_layer("ams")
+                >>> props = {**held.symbology.props, "opts": {"color": "red"}}
+                >>> _ = m.replace_layer(replace(held, symbology=replace(held.symbology, props=props)))
+                >>> m.artist("ams").get_color()
+                'red'
                 >>> m.close()
 
                 ```
@@ -1605,8 +1628,46 @@ class Scene(WatermarkMixin):
                 f"layer {layer.id!r} is a {layer.kind!r} layer, which draws from data, so its replacement "
                 f"needs a source_id; got None"
             )
-        self._change(self._figure_with(self._layer_tree.replace(layer)))
+        candidate = self._figure_with(self._layer_tree.replace(layer))
+        # The held keywords the description has changed are let go before the layer is drawn again, so the
+        # drawer is handed the new values. Unchanged ones stay held, as the objects the caller passed.
+        held = self._layer_opts.get(layer.id)
+        restyled = self._restyled_opts(self._layer_tree.get(layer.id), layer)
+        if held and not restyled.isdisjoint(held):
+            self._layer_opts[layer.id] = {
+                key: value for key, value in held.items() if key not in restyled
+            }
+        try:
+            self._change(candidate)
+        except BaseException:
+            # The renderer has drawn the old description back, so the keywords it was drawn with go back
+            # beside it: a refused replacement leaves what the scene holds as it found it.
+            if held is not None:
+                self._layer_opts[layer.id] = held
+            raise
         return self
+
+    @staticmethod
+    def _restyled_opts(was: LayerSpec, now: LayerSpec) -> set[str]:
+        """Return the described engine keywords that differ between two descriptions of one layer.
+
+        Args:
+            was: The description the layer is drawn from now.
+            now: The description replacing it.
+
+        Returns:
+            The names of the keywords under :data:`DRAWING_OPTS_KEY` whose value is not the same in both:
+            changed, present in only the new one, or present in only the old one. Empty when the two
+            describe the same keywords, which is every replacement that re-labels, re-points or restyles
+            through some other property.
+        """
+        before = dict(was.symbology.props.get(DRAWING_OPTS_KEY) or {})
+        after = dict(now.symbology.props.get(DRAWING_OPTS_KEY) or {})
+        return {
+            key
+            for key in before.keys() | after.keys()
+            if key not in before or key not in after or before[key] != after[key]
+        }
 
     def _require_layer(self, layer_id: Any) -> None:
         """Refuse an id this scene does not draw, naming the ids it does.

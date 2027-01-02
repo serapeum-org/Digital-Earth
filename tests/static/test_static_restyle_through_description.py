@@ -1,0 +1,225 @@
+"""Restyling a layer by replacing its description.
+
+A builder's engine keywords live in two places. The plain ones are written into the layer's description, and
+all of them are held on the map as the very objects the caller passed; a drawer is handed the description's
+overlaid with the held ones, so on the map that built a layer the held copy wins. That is what keeps a
+caller's own objects intact, and it is also what made `Map.replace_layer` unable to restyle: the new
+description said `color: red`, the map still held `color: blue`, and blue won.
+
+The first class pins what the held copy is for. The second is the replacement whose keywords differ.
+"""
+
+from dataclasses import replace
+
+import matplotlib
+import pytest
+
+matplotlib.use("Agg")
+
+import geopandas as gpd
+from matplotlib.colors import Normalize
+from pyramids.feature import FeatureCollection
+from shapely.geometry import Polygon
+
+from digitalearth.base.spec import LayerSpec
+from digitalearth.static import Map
+from digitalearth.static.core.scene import drawing_style
+
+#: Passed in place of a value to take a keyword out of a description.
+REMOVED = object()
+
+
+def _restyled(layer: LayerSpec, **changes) -> LayerSpec:
+    """Return a layer's description with some of its described engine keywords changed.
+
+    Args:
+        layer: The description to start from.
+        **changes: The keywords to set, by name. :data:`REMOVED` takes the keyword out.
+
+    Returns:
+        A new `LayerSpec` with the same id, whose `opts` property carries the changes.
+    """
+    props = dict(layer.symbology.props)
+    opts = {**dict(props.get("opts") or {}), **changes}
+    props["opts"] = {key: value for key, value in opts.items() if value is not REMOVED}
+    return replace(layer, symbology=replace(layer.symbology, props=props))
+
+
+def _squares() -> FeatureCollection:
+    """Return two square polygons with a numeric column.
+
+    Returns:
+        A pyramids `FeatureCollection` in EPSG:4326.
+    """
+    return FeatureCollection(
+        gpd.GeoDataFrame(
+            {"q": [1.0, 5.0]},
+            geometry=[
+                Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
+                Polygon([(2, 2), (3, 2), (3, 3), (2, 3)]),
+            ],
+            crs=4326,
+        )
+    )
+
+
+@pytest.fixture
+def labelled():
+    """Yield a map holding one blue label, `ams`, at font size 14.
+
+    Yields:
+        The `Map`, closed on the way out.
+    """
+    m = Map(crs=4326).text(
+        4.9, 52.4, "Amsterdam", name="ams", color="blue", fontsize=14
+    )
+    yield m
+    m.close()
+
+
+class TestTheHeldCopyStillWins:
+    """On the map that built a layer, a keyword the description did not change is the caller's object."""
+
+    def test_a_builder_call_is_drawn_with_the_objects_passed(self, dataset):
+        """The keywords a drawer is handed for an untouched layer, plain and not.
+
+        Args:
+            dataset: The raster drawn.
+
+        Test scenario:
+            A `Normalize` cannot be described, a number can; the drawer is handed both, and the object is
+            the caller's own. This is what the restyle fix must not disturb.
+        """
+        norm = Normalize(0.0, 10.0)
+        with Map(crs=dataset.epsg) as m:
+            m.field(dataset, name="f", alpha=0.5, norm=norm)
+            style = drawing_style(m, m.get_layer("f"))
+            assert style["norm"] is norm
+            assert style["alpha"] == pytest.approx(0.5)
+
+    def test_a_replacement_that_changes_no_keyword_leaves_them_held(self, labelled):
+        """Relabelling a layer does not move a single keyword out of the map's hands.
+
+        Args:
+            labelled: A map holding one blue label.
+
+        Test scenario:
+            The held table is compared by identity across the replacement: the same dict, holding the
+            same values.
+        """
+        held = labelled._layer_opts["ams"]
+        labelled.replace_layer(replace(labelled.get_layer("ams"), label="Capital"))
+        assert labelled._layer_opts["ams"] is held
+        assert held == {"color": "blue", "fontsize": 14}
+
+    def test_an_object_the_description_cannot_carry_survives_a_restyle(self, dataset):
+        """Restyling one keyword leaves the others, described or not, as they were held.
+
+        Args:
+            dataset: The raster drawn.
+
+        Test scenario:
+            The replacement changes `alpha` only. The `Normalize` was never in the description, so no
+            description can be said to have changed it, and the drawer must still be handed the caller's.
+        """
+        norm = Normalize(0.0, 10.0)
+        with Map(crs=dataset.epsg) as m:
+            m.field(dataset, name="f", alpha=0.5, norm=norm)
+            m.replace_layer(_restyled(m.get_layer("f"), alpha=0.9))
+            assert drawing_style(m, m.get_layer("f"))["norm"] is norm
+
+
+class TestAReplacementThatChangesAKeyword:
+    """A keyword the new description changes is drawn as the new description says."""
+
+    def test_a_changed_colour_is_drawn(self, labelled):
+        """The label turns red on the axes, not only in the description.
+
+        Args:
+            labelled: A map holding one blue label.
+
+        Test scenario:
+            The description read `color: red` afterwards and the artist was still blue: the layer had
+            been drawn again, from the keywords the map held.
+        """
+        labelled.replace_layer(_restyled(labelled.get_layer("ams"), color="red"))
+        assert labelled.artist("ams").get_color() == "red"
+        assert drawing_style(labelled, labelled.get_layer("ams"))["color"] == "red"
+
+    def test_the_keywords_it_left_alone_are_still_drawn(self, labelled):
+        """Changing the colour does not reset the font size.
+
+        Args:
+            labelled: A map holding one blue label.
+        """
+        labelled.replace_layer(_restyled(labelled.get_layer("ams"), color="red"))
+        assert labelled.artist("ams").get_fontsize() == pytest.approx(14.0)
+
+    def test_a_changed_opacity_reaches_a_fill(self):
+        """The same on a layer drawn by a glyph: a choropleth's `alpha`.
+
+        Test scenario:
+            A second kind, so the fix is seen to be in what every drawer is handed and not in one
+            drawer.
+        """
+        with Map(crs=4326) as m:
+            m.choropleth(
+                _squares(), column="q", name="c", scheme="quantiles", k=2, alpha=0.7
+            )
+            m.replace_layer(_restyled(m.get_layer("c"), alpha=0.2))
+            assert m.artist("c").get_alpha() == pytest.approx(0.2)
+
+    def test_a_keyword_taken_out_of_the_description_is_no_longer_drawn(self, labelled):
+        """Removing `color` from the description gives the label back to the engine's default.
+
+        Args:
+            labelled: A map holding one blue label.
+
+        Test scenario:
+            A description that stops naming a keyword has changed it as surely as one that names another
+            value. The held blue used to be laid back over the gap.
+        """
+        labelled.replace_layer(_restyled(labelled.get_layer("ams"), color=REMOVED))
+        assert "color" not in drawing_style(labelled, labelled.get_layer("ams"))
+        assert labelled.artist("ams").get_color() != "blue"
+
+    def test_a_second_restyle_follows_the_first(self, labelled):
+        """Each replacement is drawn, not only the first one.
+
+        Args:
+            labelled: A map holding one blue label.
+        """
+        labelled.replace_layer(_restyled(labelled.get_layer("ams"), color="red"))
+        labelled.replace_layer(_restyled(labelled.get_layer("ams"), color="green"))
+        assert labelled.artist("ams").get_color() == "green"
+
+    def test_the_first_description_can_be_put_back(self, labelled):
+        """Replacing with the original description draws the original colour again.
+
+        Args:
+            labelled: A map holding one blue label.
+        """
+        original = labelled.get_layer("ams")
+        labelled.replace_layer(_restyled(original, color="red"))
+        labelled.replace_layer(original)
+        assert labelled.artist("ams").get_color() == "blue"
+
+    def test_a_refused_restyle_leaves_the_layer_as_it_was(self, labelled):
+        """A replacement the engine refuses changes neither the picture nor what the map holds.
+
+        Args:
+            labelled: A map holding one blue label.
+
+        Test scenario:
+            The new colour is one matplotlib does not know. The refusal has to come from the draw, which
+            means the new description was used; and afterwards the label is blue, described blue, and
+            the map holds the keywords it held.
+        """
+        held = labelled._layer_opts["ams"]
+        described = labelled.get_layer("ams")
+        with pytest.raises(ValueError, match="not-a-colour"):
+            labelled.replace_layer(_restyled(described, color="not-a-colour"))
+        assert labelled.artist("ams").get_color() == "blue"
+        assert labelled.get_layer("ams") == described
+        assert labelled._layer_opts["ams"] is held
+        assert held == {"color": "blue", "fontsize": 14}
