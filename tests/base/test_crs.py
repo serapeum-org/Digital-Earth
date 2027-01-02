@@ -19,9 +19,11 @@ from digitalearth.base.crs import (
     declared_crs,
     is_geographic,
     reproject,
+    skips_off_limb,
     source_epsg,
     warp_tile_image_to_crs,
 )
+from digitalearth.base.custom import MissingObject
 
 #: An orthographic projection centred on the Gulf of Guinea — everything past a quarter turn from (0, 0) is
 #: behind its limb, which is what makes "visible" and "hidden" fixtures a matter of longitude alone.
@@ -310,6 +312,110 @@ class TestReprojectOffLimb:
         )
         with pytest.raises(OffLimbError, match="too few sample points"):
             reproject(raster, "+proj=ortho +lat_0=15 +lon_0=-175")
+
+
+class _Scene:
+    """A scene with the one hook the decorator calls, and builders that end in each way one can."""
+
+    def __init__(self, strict=False):
+        """Start with nothing skipped.
+
+        Args:
+            strict: Whether the hook raises the error it is given.
+        """
+        self.strict = strict
+        self.skipped = []
+
+    def _skip_off_limb(self, layer, error):
+        """Record the skip, or refuse it.
+
+        Args:
+            layer: The builder's name.
+            error: What it raised.
+
+        Returns:
+            Nothing a caller should see.
+
+        Raises:
+            OffLimbError: the error itself, when the scene is strict.
+        """
+        if self.strict:
+            raise error
+        self.skipped.append((layer, error))
+        return "the hook's own answer"
+
+    @skips_off_limb
+    def points(self, data, *, name=None):
+        """Draw points.
+
+        Args:
+            data: An exception to raise, or what to return.
+            name: Returned beside `data`.
+
+        Returns:
+            Both arguments.
+        """
+        if isinstance(data, Exception):
+            raise data
+        return data, name
+
+
+class TestSkipsOffLimb:
+    """`skips_off_limb` — a layer with nothing to draw is the scene's to answer."""
+
+    def test_a_builder_that_draws_is_left_alone(self):
+        """Its arguments go in and its answer comes out."""
+        answer = _Scene().points("wells", name="w")
+        assert answer == ("wells", "w"), answer
+
+    def test_an_off_limb_layer_reaches_the_hook_by_name(self):
+        """The hook is told which method the caller used and what went wrong."""
+        scene = _Scene()
+        error = OffLimbError("behind the limb")
+        scene.points(error)
+        assert scene.skipped == [("points", error)], scene.skipped
+
+    def test_a_skip_answers_with_the_scene(self):
+        """What the hook returns is not what the caller gets, so a chain goes on."""
+        scene = _Scene()
+        answer = scene.points(OffLimbError("behind the limb"))
+        assert answer is scene, repr(answer)
+
+    def test_a_missing_object_is_skipped_too(self):
+        """It derives from `OffLimbError`: either way the layer has nothing to draw."""
+        scene = _Scene()
+        error = MissingObject("the object of layer 'wells' is not in this process")
+        scene.points(error)
+        assert scene.skipped == [("points", error)], scene.skipped
+
+    def test_a_hook_that_raises_is_heard(self):
+        """Which is how a scene built with `strict=True` refuses the layer."""
+        error = OffLimbError("behind the limb")
+        scene = _Scene(strict=True)
+        with pytest.raises(OffLimbError) as refusal:
+            scene.points(error)
+        assert refusal.value is error, repr(refusal.value)
+
+    @pytest.mark.parametrize("error", [ValueError("a bad keyword"), KeyError("column")])
+    def test_any_other_error_is_the_callers(self, error):
+        """A mistake in the call is never skipped.
+
+        Args:
+            error: What the builder raises.
+        """
+        scene = _Scene()
+        with pytest.raises(type(error)):
+            scene.points(error)
+        assert scene.skipped == [], scene.skipped
+
+    def test_the_builder_keeps_its_name_and_docstring(self):
+        """The docs and a traceback show the builder, not the wrapper."""
+        named = (_Scene.points.__name__, _Scene.points.__doc__.splitlines()[0])
+        assert named == ("points", "Draw points."), named
+
+    def test_the_guard_can_be_found_on_a_builder(self):
+        """A test that asks which builders carry it looks for `__wrapped__`."""
+        assert hasattr(_Scene.points, "__wrapped__"), "set by `functools.wraps`"
 
 
 class TestAuthorityCode:
