@@ -21,6 +21,7 @@ Two decisions this module settles:
 
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from dataclasses import replace as with_fields
 from numbers import Integral
@@ -427,6 +428,58 @@ class LayerSpec:
         """
         return self.label if self.label is not None else self.id
 
+    @property
+    def coloured_by_a_field(self) -> bool:
+        """Whether the data varies the colour of this layer.
+
+        Returns:
+            `True` when a field drives the `color` channel. `False` when one constant colour does, and when nothing
+            does: such a layer has no values a colour key could explain.
+
+        Examples:
+            - A colour that follows a column, and one flat colour:
+                ```python
+                >>> from digitalearth.base.spec import Encoding, LayerSpec, Symbology
+                >>> ramp = Symbology(encodings={"color": Encoding.by_field("color", "pop")})
+                >>> LayerSpec("states", "polygons", symbology=ramp).coloured_by_a_field
+                True
+                >>> LayerSpec("roads", "lines", symbology=Symbology.of(color="#f00")).coloured_by_a_field
+                False
+
+                ```
+            - A field that drives another channel does not colour the layer:
+                ```python
+                >>> from digitalearth.base.spec import Encoding, LayerSpec, Symbology
+                >>> sized = Symbology(encodings={"size": Encoding.by_field("size", "pop")})
+                >>> LayerSpec("towns", "points", symbology=sized).coloured_by_a_field
+                False
+
+                ```
+        """
+        encoding = self.symbology.encoding("color")
+        return encoding is not None and not encoding.is_constant
+
+    @property
+    def drawn_band(self) -> str:
+        """The band of the draw order this layer is in.
+
+        Returns:
+            The layer's own `band` when it has one, else the band its kind declares. It is one of
+            :data:`~digitalearth.base.registry.KIND_BANDS`.
+
+        Examples:
+            - A raster is data, and can be drawn as the ground under it:
+                ```python
+                >>> from digitalearth.base.spec import LayerSpec
+                >>> LayerSpec("dem", "raster").drawn_band
+                'data'
+                >>> LayerSpec("relief", "raster", band="underlay").drawn_band
+                'underlay'
+
+                ```
+        """
+        return band_of(self.kind) if self.band is None else self.band
+
     def to_dict(self) -> dict[str, Any]:
         """Return the plain-dict form a figure stores.
 
@@ -625,18 +678,6 @@ def _check_layer(method: str, layer: Any) -> None:
         )
 
 
-def _layer_band(layer: LayerSpec) -> str:
-    """Return the band a layer is drawn in.
-
-    Args:
-        layer: The layer.
-
-    Returns:
-        The layer's own `band` when it has one, else the band its kind declares.
-    """
-    return band_of(layer.kind) if layer.band is None else layer.band
-
-
 def _band_bounds(layers: Sequence[LayerSpec], band: str) -> tuple[int, int]:
     """Return the lowest and highest positions a layer of one band may take.
 
@@ -657,7 +698,7 @@ def _band_bounds(layers: Sequence[LayerSpec], band: str) -> tuple[int, int]:
     low = 0
     high = len(layers)
     for position, held in enumerate(layers):
-        held_rank = KIND_BANDS.index(_layer_band(held))
+        held_rank = KIND_BANDS.index(held.drawn_band)
         if held_rank < rank:
             low = position + 1
         elif held_rank > rank and position < high:
@@ -954,6 +995,58 @@ class LayerTree:
         layer = self.get(layer_id)
         return layer.visible and layer.group not in self.hidden_groups
 
+    def free_id(
+        self, stem: str, name: Any = None, *, reserved: AbstractSet[str] | None = None
+    ) -> str:
+        """Return the id a new layer of this tree gets.
+
+        Args:
+            stem: What the id of a layer without a name starts with, usually the layer's kind. It is used as given:
+                a kind with an engine namespace (`"custom:pyvista"`) is cut by the caller.
+            name: The name the caller gave the layer, or `None`. Whitespace around it is removed, and a blank name
+                is no name.
+            reserved: Ids that are taken although no layer of this tree has them, such as the ids a renderer
+                derives from a layer's own.
+
+        Returns:
+            `name` when it is free, else the first of `"<name>-2"`, `"<name>-3"`, and so on that is. Without a name,
+            `"<stem>-<n>"` with the lowest `n` from 1 that is free, so a number is used again once its layer is
+            removed. Nothing is kept: the id is taken when a layer with it is added.
+
+        Raises:
+            TypeError: if `name` is neither a string nor `None`.
+            RuntimeError: from :func:`free_layer_id`, when a name has no free suffix up to :data:`SUFFIX_LIMIT`.
+
+        Examples:
+            - A layer without a name is numbered from its stem; a name is used as it is, or suffixed:
+                ```python
+                >>> from digitalearth.base.spec import LayerSpec, LayerTree
+                >>> tree = LayerTree().add(LayerSpec("points-1", "points")).add(LayerSpec("roads", "lines"))
+                >>> tree.free_id("points"), tree.free_id("lines", "rivers"), tree.free_id("lines", "roads")
+                ('points-2', 'rivers', 'roads-2')
+
+                ```
+            - An id the caller holds back counts as taken:
+                ```python
+                >>> from digitalearth.base.spec import LayerTree
+                >>> LayerTree().free_id("text", "grid", reserved={"grid", "grid-label"})
+                'grid-2'
+
+                ```
+
+        See Also:
+            free_layer_id: The rule for a name, over any test of what is taken.
+        """
+        taken = {*self.ids, *(reserved or ())}
+        asked = layer_name(name)
+        if asked is not None:
+            return free_layer_id(asked, taken.__contains__)
+        # `taken` is finite, so a free number is always found.
+        number = 1
+        while f"{stem}-{number}" in taken:
+            number += 1
+        return f"{stem}-{number}"
+
     # ------------------------------------------------------------------ changes (each returns a new tree)
 
     def add(self, layer: LayerSpec, *, index: int | None = None) -> "LayerTree":
@@ -1007,7 +1100,7 @@ class LayerTree:
                 f"a layer with id {layer.id!r} is already in the tree; layer ids must be unique"
             )
         layers = list(self.layers)
-        band = _layer_band(layer)
+        band = layer.drawn_band
         low, high = _band_bounds(layers, band)
         if index is None:
             layers.insert(high, layer)
@@ -1133,7 +1226,7 @@ class LayerTree:
             )
         position = index % count
         others = [candidate for candidate in self.layers if candidate.id != layer_id]
-        band = _layer_band(layer)
+        band = layer.drawn_band
         low, high = _band_bounds(others, band)
         if not low <= position <= high:
             raise IndexError(
@@ -1198,7 +1291,7 @@ class LayerTree:
         """
         _check_layer("replace", layer)
         held = self.get(layer.id)
-        if _layer_band(layer) != _layer_band(held):
+        if layer.drawn_band != held.drawn_band:
             # `add` inserts into the layer's band and `move` refuses a position outside it; a replacement
             # that changes the band and keeps the position walked straight through both, leaving an overlay
             # drawn beneath the data with `diff` reporting nothing (review M1). Re-band by removing and

@@ -222,7 +222,7 @@ class TestTheDeclaration:
         )
 
     def test_the_declaration_reads_as_data(self):
-        """It is a table, not code: nothing but the shared type is imported to build it.
+        """It is a table, not code: only the shared type and the table of kinds are imported to build it.
 
         Test scenario:
             The other tiers pin this by importing their `capabilities` in a subprocess and checking the
@@ -238,7 +238,10 @@ class TestTheDeclaration:
             for node in ast.walk(tree)
             if isinstance(node, ast.ImportFrom) and node.module
         ]
-        assert imported == ["digitalearth.base.capabilities"], imported
+        assert imported == [
+            "digitalearth.base.capabilities",
+            "digitalearth.static.render.kinds",
+        ], imported
 
 
 class TestTheDispatcherReadsIt:

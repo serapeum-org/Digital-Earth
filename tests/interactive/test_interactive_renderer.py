@@ -17,8 +17,8 @@ import pytest
 from digitalearth.base.registry import band_of
 from digitalearth.base.spec import LayerSpec, Symbology
 from digitalearth.interactive import InteractiveMap
+from digitalearth.interactive.render.kinds import TABLE
 from digitalearth.interactive.render.renderer import (
-    DRAWN_KINDS,
     Renderer,
     _is_shown,
     _visibility_keywords,
@@ -160,37 +160,28 @@ class TestAKindThisTierDoesNotDraw:
         assert "points" in message, message
         assert "raster" in message, message
 
-    def test_a_kind_with_no_drawer_is_caught_in_this_module(self, monkeypatch):
-        """Drift one way: a name on the list nothing draws.
+    @pytest.mark.parametrize(
+        ("kind", "recipe"),
+        [(kind, recipe) for kind, rows in TABLE.recipes.items() for recipe in rows],
+    )
+    def test_every_recipe_runs_the_function_its_row_names(
+        self, monkeypatch, kind, recipe
+    ):
+        """A misspelled row passes every check of the table, which never imports what it names.
 
         Args:
-            monkeypatch: Used to add a kind the table has no entry for.
+            monkeypatch: Used to stand a recorder in for the function, which must exist to be replaced.
+            kind: The layer's kind.
+            recipe: What the layer records under `via`.
 
         Test scenario:
-            Such a kind would raise a bare `KeyError` on a dict lookup, where the message that names the
-            tier and its kinds belongs.
+            The recorder answers although other tests have drawn with the real function, so the tier does not keep
+            what a row loaded the last time.
         """
-        from digitalearth.interactive.render import renderer
-
-        monkeypatch.setattr(renderer, "DRAWN_KINDS", DRAWN_KINDS + ("nonesuch",))
-        with pytest.raises(KeyError, match="drawer table and DRAWN_KINDS disagree"):
-            renderer.drawer_for("points")
-
-    def test_a_drawer_for_an_undeclared_kind_is_caught_too(self, monkeypatch):
-        """Drift the other way: a drawer the tier does not admit to having.
-
-        Args:
-            monkeypatch: Used to drop a kind the table still draws.
-
-        Test scenario:
-            A kind in the table but not in `DRAWN_KINDS` is refused with a message that is simply false —
-            the tier says it cannot draw something it has a drawer for.
-        """
-        from digitalearth.interactive.render import renderer
-
-        monkeypatch.setattr(renderer, "DRAWN_KINDS", ("points",))
-        with pytest.raises(KeyError, match="drawer table and DRAWN_KINDS disagree"):
-            renderer.drawer_for("points")
+        target = TABLE.recipes[kind][recipe].replace(":", ".")
+        monkeypatch.setattr(target, lambda own, data, layer: (own, data, layer.id))
+        layer = LayerSpec("x", kind, symbology=Symbology(props={"via": recipe}))
+        assert drawer_for(kind)("map", "data", layer) == ("map", "data", "x")
 
 
 class TestARecipeThisKindDoesNotHave:
@@ -348,18 +339,6 @@ class TestReconcilingTwoFigures:
         drawn_map._renderer.apply(figure, added)
         assert "grid" in drawn_map._renderer.drawn, sorted(drawn_map._renderer.drawn)
 
-    def test_a_layer_only_one_figure_holds_is_treated_as_a_redraw(self, drawn_map):
-        """`restyled` names only ids both figures hold, so this is about a direct call.
-
-        Args:
-            drawn_map: A map with one drawn layer.
-        """
-        figure = drawn_map.figure_spec
-        added = with_fields(
-            figure, layers=figure.layers.add(LayerSpec("later", "points"))
-        )
-        assert Renderer._reaches_holoviews(figure, added, "later") is True
-
     def test_a_hidden_layer_is_hidden_on_the_element(self, drawn_map):
         """The fifth arm: a figure that switches a layer off has to reach HoloViews' options.
 
@@ -432,17 +411,16 @@ class TestARefusalLeavesTheRecordAsItWas:
         Test scenario:
             `apply` is `_reconcile` wrapped in a rollback. Calling the inner method is the same run with
             the rollback removed, which is how the check above is shown to have teeth: this asserts the
-            half-drawn state exists, so restoring the wrapper is what makes it go away. The difference and
-            the draw list are read the way `apply` reads them, so this is that call with one wrapper off
-            rather than a different call.
+            half-drawn state exists, so restoring the wrapper is what makes it go away. The steps are read
+            the way `apply` reads them, so this is that call with one wrapper off rather than a different
+            call.
         """
         figure = drawn_map.figure_spec
         refused = _refused_figure(drawn_map)
         renderer = drawn_map._renderer
-        change = figure.diff(refused)
-        asked = renderer._would_draw(figure, refused, change)
+        steps = figure.diff(refused).steps(clear_added=True)
         with pytest.raises(KeyError):
-            renderer._reconcile(refused, change, asked)
+            renderer._reconcile(refused, steps)
         assert "second" in renderer.drawn, sorted(renderer.drawn)
 
 

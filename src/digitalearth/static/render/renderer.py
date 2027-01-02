@@ -1,6 +1,6 @@
 """Draw a :class:`~digitalearth.base.spec.FigureSpec` onto one matplotlib axes (#303, the static seam).
 
-The first half of #303 gave this tier a description: every builder ends at ``Scene._describe_layer``, so a
+The first half of #303 gave this tier a description: every builder ends at `Scene._describe_layer`, so a
 figure can finally say what it draws. It still *drew* the old way — the builder computed the geometry, built
 the cleopatra glyph and registered the artist, and the description was written beside it. Two code paths for
 one layer is exactly the drift the other three tiers removed: a layer could be described one way and drawn
@@ -8,19 +8,19 @@ another, and nothing held them together.
 
 This is the other half. A builder now records what it wants drawn and **this** module draws it, so the layer
 is built once, from the description. What follows from that is the same everywhere: a figure round-trips
-through ``to_dict``/``from_dict`` and renders the same picture, and a change to one layer is a change to one
+through `to_dict`/`from_dict` and renders the same picture, and a change to one layer is a change to one
 layer rather than a rebuild of the scene around it.
 
-**Two things the description deliberately leaves out**, so "round-trips" is read for what it is. ``to_dict``
-refuses an ``object:`` source, so only a figure whose builders were given paths or URLs can be written down;
+**Two things the description deliberately leaves out**, so "round-trips" is read for what it is. `to_dict`
+refuses an `object:` source, so only a figure whose builders were given paths or URLs can be written down;
 one built from data already in memory is handed to a renderer directly instead. And of the caller's own
 engine keywords only the half a figure carries is described — a string, a boolean, a finite number or
-``None``, and a ``list`` or ``dict`` built out of those, which is what
+`None`, and a `list` or `dict` built out of those, which is what
 :func:`~digitalearth.base.spec._serial.travels_in_a_figure` accepts. A tuple (which JSON reads back as a
 list), an array or an engine object stays on the scene beside the layer (:func:`drawing_opts`) and nowhere
 else, so a figure read back elsewhere draws *those* with the engine's defaults in their place. Measured:
-``described_opts`` describes ``levels=[0.0, 0.5, 1.0]`` and ``ticks={'a': 1}`` and holds
-``figsize=(8, 6)``.
+`described_opts` describes `levels=[0.0, 0.5, 1.0]` and `ticks={'a': 1}` and holds
+`figsize=(8, 6)`.
 
 **This tier mutates, like the 3-D one.** matplotlib hands out live artists on a live axes, so
 :meth:`Renderer.apply` reconciles against them: a removed layer's artists come off the axes, a rebuilt one is
@@ -33,35 +33,21 @@ re-overlays the element the map already holds for a layer it did not touch, beca
 HoloViews' option store against the object it was called on.
 
 **:meth:`Renderer.apply` has a caller.** It reaches the axes and this module's record of what is on it,
-and it reached nothing else for a time: no code in ``src/`` called it, so a map's description was written by
+and it reached nothing else for a time: no code in `src/` called it, so a map's description was written by
 its builders and never by a reconcile. :meth:`~digitalearth.static.core.scene.Scene._change` is that caller now —
-the path ``add_layer``, ``get_layer``, ``remove_layer``, ``set_visible``, ``move_layer`` and
-``replace_layer`` take — and it installs the scene's layer tree and its sources once this has returned, so a
-figure this refuses is never one the map describes. ``apply`` itself still writes only the artists, this
+the path `add_layer`, `get_layer`, `remove_layer`, `set_visible`, `move_layer` and
+`replace_layer` take — and it installs the scene's layer tree and its sources once this has returned, so a
+figure this refuses is never one the map describes. `apply` itself still writes only the artists, this
 record and the scene's colorbar registry (a drawer registers its mappable there, and a rollback has to put
-that back): read it as "the picture", and the description as what ``_change`` moves with it.
+that back): read it as "the picture", and the description as what `_change` moves with it.
 
-**Draw order reaches the picture.** ``FigureDiff`` reports ``order`` and no renderer acted on it, so a
+**Draw order reaches the picture.** `FigureDiff` reports `order` and no renderer acted on it, so a
 reorder changed every tier's description and none of their figures. :meth:`Renderer._repaint` is this tier's
 half: matplotlib paints the artists of one z-order in the order they were added, so re-arranging that list
 re-arranges the picture.
 
-**The drawer table is keyed by kind and then by recipe.** The kind vocabulary is shared with every other
-tier and names *what* a layer is, so it cannot say which builder made it — each builder records that under
-`via`, and that is the second key (the shape :mod:`digitalearth.interactive.render.renderer` settled on). Seven
-kinds are drawn more than one way, and these are all of them (measured off `_recipes()`):
-
-* `choropleth` — `cartogram`, `choropleth`, `grid_cells`, `hexbin`, `quadtree`, `voronoi`
-* `unstructured` — `tricontour`, `tricontourf`, `tripcolor`
-* `polygons` — `cartogram`, `shapes`, `voronoi`
-* `points` — `grid_points`, `scatter`
-* `rgb` — `hsv_composite`, `rgb_composite`
-* `text` — `annotate`, `text`
-* `vectors` — `barbs`, `quiver`
-
-Every other kind has exactly one recipe, `raster` included: a field render is `raster` drawn `via="imshow"`,
-and `Map.block` is not a second recipe for it but the separate `mesh` kind drawn `via="pcolormesh"` (the two
-share a word only in `Map.animate`'s own `kind=` vocabulary, which is a list of render *methods*).
+**What draws a layer is a table of names**, :data:`~digitalearth.static.render.kinds.TABLE`, keyed by kind and then by
+the recipe the layer's builder recorded under `via`. :func:`drawer_for` looks the name up and loads the function.
 """
 
 import logging
@@ -69,15 +55,16 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from dataclasses import replace as with_fields
+from importlib import import_module
 from typing import Any, Optional, cast
 
 from matplotlib.artist import Artist
 
 from digitalearth.base.custom import MissingObject, held_object
-from digitalearth.base.registry import band_of
 from digitalearth.base.spec import FigureSpec, LayerSpec, Scale, retarget_recipes
 from digitalearth.static.capabilities import CAPABILITIES
 from digitalearth.static.legends.legend import paint_guide, plan_guide
+from digitalearth.static.render.kinds import TABLE
 
 __all__ = [
     "DRAWN_KINDS",
@@ -253,138 +240,9 @@ class DrawnLayer:
         return cast("DrawnLayer", with_fields(self, color_field=color_field))
 
 
-#: The layer kinds this tier draws **from its description**. Names only, so what is drawable can be asked —
-#: by a caller, and by the tier's own capability test — without importing every builder module behind them.
-#: :func:`drawer_for` resolves them to functions and is checked against this tuple, which is what keeps the
-#: two from drifting: a kind with a drawer and no declaration is a refusal message that lies, and a kind
-#: declared with no drawer is a bare `KeyError` where a message belongs.
-#:
-#: It is the whole of :data:`~digitalearth.static.capabilities.CAPABILITIES`'s ``kinds``: every builder this
-#: tier has draws from its description, so there is no half-converted set to keep track of.
-DRAWN_KINDS: tuple[str, ...] = (
-    "raster",
-    "mesh",
-    "contours",
-    "filled_contours",
-    "rgb",
-    "points",
-    "choropleth",
-    "polygons",
-    "vectors",
-    "streamlines",
-    "unstructured",
-    "heatmap",
-    "lines",
-    "flow",
-    "text",
-    "labels",
-    "graticule",
-    "basemap",
-    "coastlines",
-    "borders",
-    "land",
-    "ocean",
-    "lakes",
-    "rivers",
-    "states",
-    "urban_areas",
-    "cities",
-    "nightshade",
-    "tissot",
-    # The caller's own artist. Declared and drawn like any other kind, as each other tier declares
-    # its engine's custom layers — what it cannot do is be *rebuilt*, which is why the object is held.
-    "custom:matplotlib",
-)
-
-
-def _recipes() -> dict[str, dict[str, Any]]:
-    """Return the drawers of this tier, by kind and then by the recipe each layer was built with.
-
-    A kind is drawn more than one way here — a ``choropleth`` is a feature collection, a Voronoi
-    tessellation, a cartogram, a quadtree or a raster's own cells — and the kind cannot say which, because
-    the kind vocabulary is shared with every other tier and names *what* a layer is. So each builder records
-    *how* it drew its layer under ``via``, and that is the second key.
-
-    Returns:
-        Kind -> recipe -> ``draw(scene, data, layer) -> DrawnLayer | None``.
-    """
-    # Imported here rather than at module level: every builder module imports the scene, and the scene
-    # builds a renderer, so a module-level import would close a cycle — and a scene that draws nothing
-    # should not pay for loading all of them.
-    from digitalearth.static.builders import decoration, projection, raster, vector
-
-    return {
-        "raster": {"imshow": raster.draw_field},
-        "mesh": {"pcolormesh": raster.draw_field},
-        "contours": {"contour": raster.draw_field},
-        "filled_contours": {"contourf": raster.draw_field},
-        "rgb": {
-            "rgb_composite": raster.draw_rgb_composite,
-            "hsv_composite": raster.draw_hsv_composite,
-        },
-        "points": {
-            "scatter": vector.draw_scatter,
-            # A shape on the ground around each point instead of a marker.
-            "footprint": vector.draw_footprint,
-            "grid_points": vector.draw_grid_points,
-            # shade=True aggregates the points into a density image instead of drawing markers (PAR-H3).
-            "shade": vector.draw_shaded_points,
-        },
-        # One kind, five builders: what makes a polygon layer a choropleth is that its polygons carry
-        # values, not where the polygons came from.
-        "choropleth": {
-            "grid_cells": vector.draw_grid_cells,
-            "choropleth": vector.draw_choropleth,
-            "greedy": vector.draw_greedy,
-            "voronoi": vector.draw_voronoi,
-            "cartogram": vector.draw_cartogram,
-            "quadtree": vector.draw_quadtree,
-            "hexbin": vector.draw_hexbin,
-        },
-        # The same three builders again, drawn without values: an outline-only layer is `polygons`.
-        "polygons": {
-            "shapes": vector.draw_shapes,
-            "voronoi": vector.draw_voronoi,
-            "cartogram": vector.draw_cartogram,
-        },
-        # Arrows and wind barbs are one u/v field drawn with two glyphs; a streamplot integrates that field
-        # into flow lines, which is a layer of its own.
-        "vectors": {
-            "quiver": vector.draw_uv_field,
-            "barbs": vector.draw_uv_field,
-        },
-        "streamlines": {"streamplot": vector.draw_uv_field},
-        "unstructured": {
-            "tricontour": vector.draw_tri,
-            "tricontourf": vector.draw_tri,
-            "tripcolor": vector.draw_tri,
-        },
-        "heatmap": {"kde": vector.draw_kde},
-        "lines": {"lines": vector.draw_lines},
-        "flow": {"sankey": vector.draw_sankey},
-        "text": {
-            "text": decoration.draw_text,
-            "annotate": decoration.draw_annotate,
-        },
-        # One string at one coordinate is `text`; one string per feature, read from a column, is its own kind
-        # — and its own drawer, in the vector module, because the coordinates come from the geometry.
-        "labels": {"labels": vector.draw_labels},
-        "graticule": {"graticule": projection.draw_graticule},
-        # The recipe is cleopatra's own dataset name, which is the singular `coastline` for the plural kind.
-        "coastlines": {"coastline": decoration.draw_natural_earth},
-        "borders": {"borders": decoration.draw_natural_earth},
-        "land": {"land": decoration.draw_natural_earth},
-        "ocean": {"ocean": decoration.draw_natural_earth},
-        "lakes": {"lakes": decoration.draw_natural_earth},
-        "rivers": {"rivers": decoration.draw_natural_earth},
-        "states": {"states": decoration.draw_natural_earth},
-        "urban_areas": {"urban_areas": decoration.draw_natural_earth},
-        "cities": {"populated_places": decoration.draw_natural_earth},
-        "basemap": {"basemap": decoration.draw_basemap},
-        "nightshade": {"nightshade": decoration.draw_nightshade},
-        "tissot": {"tissot": decoration.draw_tissot},
-        "custom:matplotlib": {"custom": draw_custom},
-    }
+#: The layer kinds this tier draws from their description, in the order of
+#: :data:`~digitalearth.static.render.kinds.TABLE`: every kind it declares.
+DRAWN_KINDS: tuple[str, ...] = TABLE.kinds
 
 
 def draw_custom(scene: Any, _data: Any, layer: LayerSpec) -> Optional["DrawnLayer"]:
@@ -438,62 +296,25 @@ def draw_custom(scene: Any, _data: Any, layer: LayerSpec) -> Optional["DrawnLaye
     )
 
 
-def _dispatch(kind: str, recipes: dict[str, Any]) -> Any:
-    """Return the drawer for one kind, which picks between the recipes that kind is drawn by.
-
-    Args:
-        kind: The kind being drawn, used only to name it in a refusal.
-        recipes: Recipe name -> drawer.
-
-    Returns:
-        A callable ``draw(scene, data, layer)`` that reads the layer's recorded ``via`` and calls the drawer
-        for it.
-    """
-
-    def draw(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
-        """Draw the layer with the drawer its recipe names.
-
-        Args:
-            scene: The scene being drawn on.
-            data: The layer's opened source, or ``None``.
-            layer: The layer's description.
-
-        Returns:
-            What the drawer produced, or ``None`` for a layer it declined to draw.
-
-        Raises:
-            KeyError: when the layer records no recipe this tier knows — a description built by hand, or
-                loaded from a figure written before this tier recorded how it drew its layers.
-        """
-        via = layer.symbology.props.get("via")
-        if via not in recipes:
-            raise KeyError(
-                f"a {kind!r} layer records {via!r} as how it was drawn; this tier draws one of "
-                f"{sorted(recipes)}"
-            )
-        drawn: DrawnLayer | None = recipes[via](scene, data, layer)
-        return drawn
-
-    return draw
-
-
 def drawer_for(kind: str) -> Any:
     """Return the function that draws one kind of layer in this tier.
+
+    A kind may be drawn in several ways, and the layer says which under `via`. So what comes back reads that first, and
+    loads the drawer for it. It is loaded each time a layer is drawn, and no builder module is imported before.
 
     Args:
         kind: A registered layer kind.
 
     Returns:
-        A callable ``draw(scene, data, layer) -> DrawnLayer | None``, where `data` is the layer's opened
-        source (or ``None`` for a layer drawn from no source, such as a graticule) and `layer` is its
-        `LayerSpec`.
+        A callable `draw(scene, data, layer) -> DrawnLayer | None`, where `data` is the layer's opened source (or
+        `None` for a layer drawn from no source, such as a graticule) and `layer` is its `LayerSpec`. It raises a
+        `KeyError` for a layer whose `via` is not a recipe of its kind: a description built by hand, or one that
+        another tier recorded and :func:`retarget_via` has not translated.
 
     Raises:
-        KeyError: when this tier does not draw `kind`. The message names the kinds it does draw, and — for
-            a kind this tier decided against rather than never had — appends the reason the declaration
-            gives (:meth:`~digitalearth.base.capabilities.Capabilities.reason`), which is the refusal every
-            tier's ``drawer_for`` makes (#294). Also when the drawer table and :data:`DRAWN_KINDS`
-            disagree, which is a defect in this module rather than in the caller.
+        KeyError: when this tier does not draw `kind`. The message names the kinds it does draw, and — for a kind this
+            tier decided against rather than never had — the reason the declaration gives
+            (:meth:`~digitalearth.base.capabilities.Capabilities.reason`).
 
     Examples:
         - Every kind the tier declares has a drawer:
@@ -513,69 +334,92 @@ def drawer_for(kind: str) -> Any:
             KeyError: "the static tier does not draw 'terrain' layers; it draws [...]"
 
             ```
+        - A recipe the kind does not have is refused when the layer is drawn:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.static.render.renderer import drawer_for
+            >>> layer = LayerSpec("dem", "raster", symbology=Symbology(props={"via": "smoke"}))
+            >>> drawer_for("raster")(None, None, layer)
+            Traceback (most recent call last):
+                ...
+            KeyError: "a 'raster' layer records 'smoke' as how it was drawn; this tier draws one of ['imshow']"
+
+            ```
     """
-    # Before the imports: the point of naming the kinds separately is that what is drawable can be asked
-    # without loading every builder behind them.
-    if kind not in DRAWN_KINDS:
-        # The reason is the tier's own, read from the declaration rather than written again here: a kind
-        # this tier decided against says why in `absent`, and a caller who reaches the refusal needs that
-        # sentence more than the list of kinds (#294). The other three tiers refuse the same way.
-        reason = CAPABILITIES.reason(kind)
-        raise KeyError(
-            f"the static tier does not draw {kind!r} layers"
-            + (f" — {reason}" if reason else "")
-            + f"; it draws {sorted(DRAWN_KINDS)}"
-        )
-    recipes = _recipes()
-    if set(recipes) != set(DRAWN_KINDS):
-        raise KeyError(
-            f"the static tier's drawer table and DRAWN_KINDS disagree: "
-            f"{sorted(set(recipes).symmetric_difference(DRAWN_KINDS))}"
-        )
-    return _dispatch(kind, recipes[kind])
+    TABLE.require(kind, reason=CAPABILITIES.reason)
 
+    def draw(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
+        """Draw the layer with the drawer its recipe names.
 
-#: The plain recipe of each kind this tier draws more than one way — the one a bare
-#: ``field``/``points``/``choropleth`` records. Used only to retarget a ``via`` this tier does not know, when
-#: a figure another tier described is drawn here (:func:`retarget_via`): a kind drawn one way needs no entry
-#: (its sole recipe is unambiguous), and a kind whose plain recipe is a genuine judgement (none here) is left
-#: out so its foreign ``via`` is refused rather than guessed. Held against :func:`_recipes` by a test.
-_CANONICAL_VIA: dict[str, str] = {
-    "rgb": "rgb_composite",
-    "points": "scatter",
-    "choropleth": "choropleth",
-    "polygons": "shapes",
-    "vectors": "quiver",
-    "unstructured": "tricontour",
-    "text": "text",
-}
+        Args:
+            scene: The scene being drawn on.
+            data: The layer's opened source, or `None`.
+            layer: The layer's description.
+
+        Returns:
+            What the drawer produced, or `None` for a layer it declined to draw.
+
+        Raises:
+            KeyError: when the layer records no recipe the kind has.
+        """
+        path = TABLE.drawer(kind, layer.symbology.props.get("via"))
+        module, _, function = path.partition(":")
+        drawn: DrawnLayer | None = getattr(import_module(module), function)(
+            scene, data, layer
+        )
+        return drawn
+
+    return draw
 
 
 def retarget_via(figure: FigureSpec) -> FigureSpec:
-    """Rewrite each layer's recorded ``via`` to this tier's recipe for the same kind.
+    """Rewrite each layer's recorded `via` to this tier's recipe for the same kind.
 
-    A ``via`` names *how* a layer was drawn, and the name is the drawing tier's own: a ``choropleth`` this tier
-    records as ``"choropleth"`` the interactive tier records as ``"geometry"``. This translates a foreign
-    ``via`` (or none) to the recipe this tier draws the kind with, so the dispatch step
-    (:func:`_dispatch`) finds a recipe instead of refusing an unknown one.
+    A `via` names *how* a layer was drawn, and the name is the drawing tier's own: a `choropleth` this tier
+    records as `"choropleth"` the interactive tier records as `"geometry"`. This translates a foreign
+    `via` (or none) to the recipe this tier draws the kind with, so the function :func:`drawer_for` returns
+    finds a recipe instead of refusing an unknown one.
 
-    This is the shared cross-tier mechanism. For a same-tier figure every ``via`` is already known, so this
+    This is the shared cross-tier mechanism. For a same-tier figure every `via` is already known, so this
     returns the figure unchanged; a figure another tier described has its foreign recipe retargeted here, and
-    the field drawer fills the style a portable figure does not carry (``cmap``/``default_cmap``/``levels``)
+    the field drawer fills the style a portable figure does not carry (`cmap`/`default_cmap`/`levels`)
     from the variable's own style or the tier default — so a figure the web or interactive tier described
     draws here too (the cross-tier contract :func:`digitalearth.api.to_backend` states, across the three 2-D
     tiers).
 
-    A kind with one recipe retargets to it unambiguously; a kind drawn several ways uses :data:`_CANONICAL_VIA`,
-    and one absent from that table keeps its foreign ``via`` and is refused rather than drawn as a guess.
+    A kind with one recipe retargets to it unambiguously; a kind drawn several ways uses the canonical recipe
+    :data:`~digitalearth.static.render.kinds.TABLE` names, and one with none there keeps its foreign `via` and is
+    refused rather than drawn as a guess.
 
     Args:
         figure: The figure to draw, as another tier (or this one) described it.
 
     Returns:
         The figure with foreign recipes retargeted; the same object when nothing needed changing.
+
+    Examples:
+        - A recipe of another tier becomes this tier's plain one for the kind:
+            ```python
+            >>> from digitalearth.base.spec import FigureSpec, LayerSpec, LayerTree, PanelSpec, Symbology
+            >>> from digitalearth.static.render.renderer import retarget_via
+            >>> wells = LayerSpec("wells", "points", symbology=Symbology(props={"via": "geometry"}))
+            >>> figure = FigureSpec(panels=(PanelSpec("main", layers=("wells",)),), layers=LayerTree((wells,)))
+            >>> retarget_via(figure).layers.get("wells").symbology.props["via"]
+            'scatter'
+
+            ```
+        - A recipe this tier has is kept, and the figure comes back as it is:
+            ```python
+            >>> from digitalearth.base.spec import FigureSpec, LayerSpec, LayerTree, PanelSpec, Symbology
+            >>> from digitalearth.static.render.renderer import retarget_via
+            >>> wells = LayerSpec("wells", "points", symbology=Symbology(props={"via": "grid_points"}))
+            >>> figure = FigureSpec(panels=(PanelSpec("main", layers=("wells",)),), layers=LayerTree((wells,)))
+            >>> retarget_via(figure) is figure
+            True
+
+            ```
     """
-    return retarget_recipes(figure, _recipes(), _CANONICAL_VIA)
+    return retarget_recipes(figure, TABLE.recipes, TABLE.canonical)
 
 
 def _set_visible(artist: Any, visible: bool) -> None:
@@ -777,7 +621,8 @@ def _band_of_layer(layers: Any, layer_id: str) -> str:
     layer = layers.get(layer_id)
     if layer is None:
         return ""
-    return layer.band or band_of(layer.kind)
+    band: str = layer.drawn_band
+    return band
 
 
 def _rank_zorders(bands: list[list[list[Any]]]) -> None:
@@ -1275,9 +1120,7 @@ class Renderer:
             The opened source — a pyramids ``Dataset``, a ``FeatureCollection``, the ``(u, v)`` pair a
             vector field is drawn from — or ``None`` for a layer drawn from nothing, such as a graticule.
         """
-        if layer.source_id is None:
-            return None
-        return figure.sources[layer.source_id].open()
+        return figure.open_source(layer.id)
 
     def apply(
         self,
@@ -1416,28 +1259,18 @@ class Renderer:
             ValueError: when a layer's description does not carry what its drawer needs.
         """
         change = before.diff(after)
-        for layer_id in change.removed:
-            self.remove(layer_id)
-        # A rebuilt layer is one whose *data* changed — its kind, source, slice, or the reference behind its
-        # source id — and every one of those means new artists. Only a restyle is worth asking about,
-        # because `diff` groups a change of `label` with a change of colormap and one of those never reaches
-        # matplotlib.
         # A cleopatra glyph bakes its colormap and its class breaks into the artist it built, so a restyle is
         # the layer drawn again from its description rather than a property set on it.
-        drawn = {*change.rebuilt, *change.added}
-        for layer_id in change.restyled:
-            if self._reaches_matplotlib(before, after, layer_id):
-                drawn.add(layer_id)
+        #
         # In the figure's order, whatever brought each layer here, because the view depends on it: a raster
         # frames the axes on itself, and a coastline holds still whatever view it finds.
-        for layer_id in after.layers.ids:
-            if layer_id in drawn:
+        for verb, layer_id in change.steps(order=after.layers.ids, clear_added=True):
+            if verb == "remove":
                 self.remove(layer_id)
+            elif verb == "draw":
                 self.draw_layer(after, layer_id)
-        for layer_id in change.shown:
-            self.set_visible(layer_id, True)
-        for layer_id in change.hidden:
-            self.set_visible(layer_id, False)
+            else:
+                self.set_visible(layer_id, verb == "show")
         if change.order is not None:
             # Last, so the layers a redraw or an add has just appended are in the arrangement too.
             self._repaint(change.order, after.layers, before.layers.ids)
@@ -1621,41 +1454,6 @@ class Renderer:
             labels.append(label)
         self._scene.layers = pairs
         self._scene._layer_labels = labels
-
-    @staticmethod
-    def _reaches_matplotlib(
-        before: FigureSpec, after: FigureSpec, layer_id: str
-    ) -> bool:
-        """Whether a restyle changes anything matplotlib draws.
-
-        ``diff`` groups a change to ``label`` — what a legend calls the layer — with a change to its
-        colormap, because both are "the description changed". Only one of them reaches the engine, and
-        answering both with a redraw meant renaming a layer re-opened its source, re-ran the reprojection
-        and built the whole glyph again.
-
-        Args:
-            before: The figure drawn now.
-            after: The figure to draw.
-            layer_id: The layer whose restyle is in question.
-
-        Returns:
-            ``True`` when the layer's symbology, filter or group differs — the parts a drawer reads — and
-            for a layer either figure does not hold, which is a question about the layer rather than about
-            its style. ``False`` for a change to ``label`` alone.
-        """
-        try:
-            was = before.layers.get(layer_id)
-            now = after.layers.get(layer_id)
-        except KeyError:
-            # `restyled` only ever names ids both figures hold, so neither lookup raises on the path that
-            # calls this. Guarding both rather than the first is what makes that true of a direct call too,
-            # and the answer for a layer that is not in both is to draw it.
-            return True
-        return (was.symbology, was.filter, was.group) != (
-            now.symbology,
-            now.filter,
-            now.group,
-        )
 
     def remove(self, layer_id: str) -> None:
         """Take a layer off the axes and forget what was drawn for it.
@@ -1984,7 +1782,7 @@ class Renderer:
 
         Returns:
             The layer's own band when it declares one — what a backdrop raster and a caller's own artist
-            need, since ``custom:matplotlib`` names the engine and says nothing about what it draws — else
+            need, since `custom:matplotlib` names the engine and says nothing about what it draws — else
             its kind's band.
         """
-        return layer.band or band_of(layer.kind)
+        return layer.drawn_band

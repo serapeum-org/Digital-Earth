@@ -47,10 +47,9 @@ from digitalearth.base.arrays import missing_value
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.raster_classes import (
     BandClasses,
-    asks_categorical,
     class_index,
     classes_of,
-    classify_band,
+    recorded_scheme,
 )
 from digitalearth.base.sources import band_field_name
 from digitalearth.base.spec import (
@@ -2261,14 +2260,18 @@ class RasterMixin(_MixinBase):
         domain = _colour_domain(source.z.values, vmin=vmin, vmax=vmax)
         classes: BandClasses | None = None
         if scheme is not None:
-            # Codes take the categorical palette unless the caller names one; graduated classes the colormap
-            # the band resolved, the one a ramp would have used.
-            palette = cmap if asks_categorical(scheme) else cmap_name
             # `vmin`/`vmax` (the resolved `limits=`) pin a graduated scheme's classes to span that window, so
-            # the colorbar reads the requested limits and outliers land in an end class (#378); `classify_band`
+            # the colorbar reads the requested limits and outliers land in an end class (#378); `BandClasses`
             # leaves the pair off for a categorical scheme or explicit edges, which have no range to pin.
             clip = (vmin, vmax) if vmin is not None or vmax is not None else None
-            classes = classify_band(source.z.values, scheme, k, palette, clip=clip)
+            classes = BandClasses.planned(
+                source.z.values,
+                scheme=scheme,
+                k=k,
+                cmap=cmap,
+                resolved_cmap=cmap_name,
+                limits=clip,
+            )
         layer_id = self._layer_id("raster", name)
         # The colour map is resolved here because `_auto_cmap` reads the band's own metadata, which is the
         # caller's request as much as `cmap=` is. The image — orientation included — is encoded by
@@ -2295,11 +2298,7 @@ class RasterMixin(_MixinBase):
                     "vmax": vmax,
                     "opacity": float(opacity),
                     "band": band,
-                    "scheme": (
-                        scheme
-                        if scheme is None or isinstance(scheme, str)
-                        else list(scheme)
-                    ),
+                    "scheme": recorded_scheme(scheme),
                     "k": k,
                     **ask.record,
                     **_class_names(classes),

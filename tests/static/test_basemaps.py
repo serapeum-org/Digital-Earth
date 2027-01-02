@@ -1291,3 +1291,182 @@ class TestACredentialWithNothingToAuthenticate:
         m.ax.set_xlim(TROPICAL[0], TROPICAL[2])
         m.ax.set_ylim(TROPICAL[1], TROPICAL[3])
         m.basemap("Planet.NICFI", preset={"date": "2024-01"}, api_key=FAKE_KEY)
+
+
+#: The month a keyed preset is asked for, and where its tiles and CARTO's are.
+MONTH = {"date": "2024-01"}
+NICFI_TILES = (
+    "https://tiles.planet.com/basemaps/v1/planet-tiles/planet_medres_normalized_analytic_2024-01_mosaic"
+    "/gmap/{z}/{x}/{y}.png?api_key="
+)
+CARTO_TILES = "https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png?key="
+
+
+class TestWhatAProviderAKeyAndAPresetComeTo:
+    """The source the tile engine is handed, or the refusal, for each way to ask for a basemap."""
+
+    @pytest.fixture
+    def asked(self, monkeypatch):
+        """Keep the sources the tile engine is asked for, with no request made and no key in the environment.
+
+        Args:
+            monkeypatch: pytest's patcher.
+
+        Returns:
+            The list the sources are added to.
+        """
+        pytest.importorskip("matplotlib")
+        from digitalearth.static.builders import decoration as static_decoration
+
+        sources = []
+        monkeypatch.setattr(
+            static_decoration,
+            "add_tiles",
+            lambda ax, source=None, crs=None, **kw: sources.append(source),
+        )
+        for variable in ("CARTO_API_KEY", "PLANET_API_KEY"):
+            monkeypatch.delenv(variable, raising=False)
+        return sources
+
+    @pytest.mark.parametrize(
+        ("provider", "api_key", "preset", "environment", "expected"),
+        [
+            (None, None, None, {}, "Esri.WorldGrayCanvas"),
+            ("OSM", None, None, {}, "OpenStreetMap.Mapnik"),
+            ("OSM", None, {}, {"CARTO_API_KEY": "held"}, "OpenStreetMap.Mapnik"),
+            ("CartoLight", None, None, {}, "CartoDB.Positron"),
+            ("CartoLight", None, None, {"PLANET_API_KEY": "held"}, "CartoDB.Positron"),
+            ("CartoLight", None, None, {"CARTO_API_KEY": "held"}, f"{CARTO_TILES}held"),
+            ("CartoLight", "abc", None, {}, f"{CARTO_TILES}abc"),
+            ("CartoLight", "abc", None, {"CARTO_API_KEY": "held"}, f"{CARTO_TILES}abc"),
+            ("Planet.NICFI", "abc", MONTH, {}, f"{NICFI_TILES}abc"),
+            ("planet.nicfi", "abc", MONTH, {}, f"{NICFI_TILES}abc"),
+            (
+                "Planet.NICFI",
+                None,
+                MONTH,
+                {"PLANET_API_KEY": "held"},
+                f"{NICFI_TILES}held",
+            ),
+        ],
+    )
+    def test_the_source_the_tiles_come_from(
+        self, asked, monkeypatch, provider, api_key, preset, environment, expected
+    ):
+        """A keyed source carries its key in the address, and any other is the engine's own name for it.
+
+        Args:
+            asked: The sources the tile engine was handed.
+            monkeypatch: pytest's patcher.
+            provider: The basemap.
+            api_key: The caller's key.
+            preset: The caller's preset keywords.
+            environment: The variables that hold a key.
+            expected: The address, or the engine's name.
+        """
+        from digitalearth import Map
+
+        for variable, key in environment.items():
+            monkeypatch.setenv(variable, key)
+        with Map(domain=TROPICAL) as m:
+            m.basemap(provider, api_key=api_key, preset=preset)
+        assert [getattr(source, "url", source) for source in asked] == [expected]
+
+    @pytest.mark.parametrize(
+        ("provider", "api_key", "preset", "error", "said"),
+        [
+            (None, "abc", None, ValueError, "basemap(None) takes no api_key;"),
+            ("OSM", "abc", None, ValueError, "basemap('OSM') takes no api_key;"),
+            ("OSM", "", None, ValueError, "basemap('OSM') takes no api_key;"),
+            (
+                "OSM",
+                "abc",
+                MONTH,
+                ValueError,
+                "basemap('OSM') takes no preset keywords; ['date'] apply only",
+            ),
+            (
+                "CartoLight",
+                "abc",
+                MONTH,
+                ValueError,
+                "basemap('CartoLight') takes no preset keywords; ['date'] apply only",
+            ),
+            (
+                "Planet.NICFI",
+                None,
+                MONTH,
+                ValueError,
+                "Planet.NICFI.analytic.2024-01 needs a credential:",
+            ),
+            (
+                "Planet.NICFI",
+                "abc",
+                None,
+                TypeError,
+                "Planet.NICFI: missing a required argument: 'date'.",
+            ),
+        ],
+    )
+    def test_a_request_the_provider_has_no_use_for_is_refused(
+        self, asked, provider, api_key, preset, error, said
+    ):
+        """The refusal names the provider and what it does not take, and no tile is asked for.
+
+        Args:
+            asked: The sources the tile engine was handed.
+            provider: The basemap.
+            api_key: The caller's key.
+            preset: The caller's preset keywords.
+            error: The type of the refusal.
+            said: How it begins.
+        """
+        from digitalearth import Map
+
+        with Map(domain=TROPICAL) as m:
+            with pytest.raises(error) as refused:
+                m.basemap(provider, api_key=api_key, preset=preset)
+            assert str(refused.value).startswith(said), str(refused.value)
+            assert m.layer_ids == []
+        assert asked == []
+
+    def test_a_layer_without_a_preset_is_drawn(self, asked):
+        """A description written by hand for an open basemap does not have to name a preset.
+
+        Args:
+            asked: The sources the tile engine was handed.
+        """
+        from digitalearth import Map
+        from digitalearth.base.spec import LayerSpec, Symbology
+        from digitalearth.static.render.renderer import drawer_for
+
+        props = {"via": "basemap", "source": "OSM"}
+        layer = LayerSpec("tiles", "basemap", symbology=Symbology(props=props))
+        with Map(domain=TROPICAL) as m:
+            drawer_for("basemap")(m, None, layer)
+        assert asked == ["OpenStreetMap.Mapnik"]
+
+    @pytest.mark.parametrize(
+        ("provider", "warned"), [("CartoLight", 1), ("OSM", 0)], ids=["carto", "open"]
+    )
+    def test_a_carto_basemap_without_a_key_is_warned_of(self, asked, provider, warned):
+        """The service calls its watermark a success, so nothing else would tell.
+
+        Args:
+            asked: The sources the tile engine was handed, with no key in the environment.
+            provider: The basemap.
+            warned: How many warnings the call gives.
+        """
+        from loguru import logger
+
+        from digitalearth import Map
+
+        said = []
+        sink = logger.add(said.append, level="WARNING", format="{message}")
+        try:
+            with Map(domain=TROPICAL) as m:
+                m.basemap(provider)
+        finally:
+            logger.remove(sink)
+        assert len(said) == warned, said
+        assert all("Map.basemap(): CARTO serves" in str(line) for line in said), said

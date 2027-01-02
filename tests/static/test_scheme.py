@@ -231,6 +231,22 @@ def test_categorical_scheme_spelling_is_case_insensitive(zoned, spelling):
     ]
 
 
+def test_the_spelling_of_the_scheme_is_free_for_points_of_a_text_column(zoned):
+    """A text column is refused under a ramp, and a case variant of `"categorical"` is not a ramp.
+
+    Args:
+        zoned: Polygons with a text column, drawn here as one point each.
+    """
+    centres = zoned.copy()
+    centres["geometry"] = zoned.geometry.centroid
+    drawn = [
+        Map(crs=zoned.epsg).points(centres, column="zone", scheme=spelling).artist()
+        for spelling in ("categorical", "CATEGORICAL")
+    ]
+    colours = [rendered_colors(artist, len(centres)) for artist in drawn]
+    assert colours[0] == colours[1]
+
+
 def test_categorical_cmap_coolwarm_r_is_a_known_upstream_divergence(zoned):
     """``cmap="coolwarm_r"`` is cleopatra's own sentinel, so the static tier swaps it where web honours it.
 

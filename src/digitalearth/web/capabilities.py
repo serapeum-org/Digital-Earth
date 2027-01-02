@@ -19,86 +19,22 @@ so it cannot say "yes, but only 4326"; :meth:`~digitalearth.web.core.base.WebMap
 it instead, and is named here so the two are read together.
 """
 
-from digitalearth.base.capabilities import Capabilities
+from digitalearth.base.capabilities import SCHEMES, Capabilities
+from digitalearth.web.render.kinds import TABLE
 
 __all__ = ["CAPABILITIES"]
 
-#: The web tier's declaration. The kinds are the builders `WebMap` composes, plus `custom:maplibre` for a layer
-#: a caller builds and hands to `add_layer` (#293). The furniture is the tier's controls and its time slider,
-#: declared under the names #292 registers them with.
+#: The web tier's declaration. The kinds are those of :data:`~digitalearth.web.render.kinds.TABLE`: the builders
+#: `WebMap` composes, plus `custom:maplibre` for a layer a caller builds and hands to `add_layer` (#293). The
+#: furniture is the tier's controls and its time slider, declared under the names #292 registers them with.
 CAPABILITIES = Capabilities(
     backend="web",
-    kinds=frozenset(
-        {
-            "raster",
-            "rgb",
-            "hillshade",
-            "image_overlay",
-            "video_overlay",
-            "contours",
-            "filled_contours",
-            "points",
-            "lines",
-            "polygons",
-            "choropleth",
-            "bivariate_choropleth",
-            "feature_charts",
-            "labels",
-            "vector_tiles",
-            "heatmap",
-            "clusters",
-            "deck_scatter",
-            "deck_polygons",
-            "deck_arc",
-            "deck_hexbin",
-            "deck_grid",
-            "deck_contours",
-            "deck_cells",
-            "deck_columns",
-            "deck_trips",
-            "streamlines",
-            "point_cloud",
-            "gaussian_splats",
-            "extrusion",
-            # Semantic 3-D city-model surfaces (Polygon Z, from pyramids-citymodels) as a deck.gl
-            # SimpleMeshLayer — the browser sibling of the 3-D tier's `buildings`, coloured by `surface_type`
-            # (CM-6). Distinct from `extrusion` (a flat footprint raised) and `model` (a textured glTF URL).
-            "buildings",
-            "terrain",
-            "model",
-            # A UGRID mesh's triangulated faces, drawn as a deck.gl polygon overlay — the web sibling of the
-            # static tripcolor and interactive trimesh renders (#547).
-            "mesh",
-            "text",
-            "graticule",
-            "nightshade",
-            "basemap",
-            "custom:maplibre",
-        }
-    ),
+    kinds=TABLE.declared,
     channels=frozenset(
         {"color", "opacity", "size", "width", "height", "text", "tooltip"}
     ),
     data_driven=frozenset({"color", "height", "size", "text", "width"}),
-    schemes=frozenset(
-        {
-            "categorical",
-            "quantiles",
-            "equal_interval",
-            "natural_breaks",
-            "fisher_jenks",
-            "percentiles",
-            "std_mean",
-            # Added in cleopatra 0.47.0; cut by the shared classifier, declared on every tier (C4).
-            "boxplot",
-            "headtail_breaks",
-            "maximum_breaks",
-            "pretty_breaks",
-            "jenks_caspall",
-            "jenks_caspall_forced",
-            "maxp",
-        }
-    ),
+    schemes=SCHEMES,
     features=frozenset(
         {
             "display_crs",

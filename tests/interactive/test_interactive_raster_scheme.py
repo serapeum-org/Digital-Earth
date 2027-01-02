@@ -17,18 +17,20 @@ from digitalearth.base.symbology import (  # noqa: E402
     sample_cmap,
 )
 from digitalearth.interactive import InteractiveMap  # noqa: E402
+from digitalearth.interactive.builders.raster import _band_classes  # noqa: E402
 
 CODES = np.array([[1.0, 2.0, 5.0], [5.0, 1.0, 2.0]])
 
 
-def _band(values: np.ndarray):
-    """Wrap ``values`` as a lon/lat source."""
+def _band(values: np.ndarray, variable: str = ""):
+    """Wrap `values` as a lon/lat source, of the named variable when one is given."""
     rows, columns = values.shape
     return get_source(
         values,
         x=np.linspace(10.0, 10.0 + 0.1 * (columns - 1), columns),
         y=np.linspace(50.0, 50.0 - 0.1 * (rows - 1), rows),
         crs=4326,
+        metadata={"variable": variable} if variable else None,
     )
 
 
@@ -86,6 +88,35 @@ class TestClassifiedInteractiveField:
         assert (recorded["scheme"], recorded["k"]) == ("quantiles", 4), (
             f"recorded {recorded['scheme']}"
         )
+
+    def test_graduated_classes_without_a_cmap_take_the_variable_s_own(self):
+        """A recognised variable keeps its colormap when it is cut into classes, in the picture and in its classes.
+
+        Test scenario:
+            `t2m` is drawn in `coolwarm`, so three classes of it are three samples of `coolwarm`.
+        """
+        band = _band(np.arange(12.0).reshape(3, 4), variable="t2m")
+        m = InteractiveMap(crs=4326).field(band, scheme="equal_interval", k=3)
+        drawn = list(_options(m.layers[0], "style")["cmap"])
+        assert drawn == sample_cmap("coolwarm", 3), drawn
+        classes = _band_classes(m, band, 1, "equal_interval", 3, None)
+        assert list(classes.colors) == drawn, classes.colors
+
+    def test_codes_of_a_known_variable_still_take_the_categorical_palette(self):
+        """A ramp would put an order between codes that have none, whatever the variable is drawn in."""
+        m = InteractiveMap(crs=4326).field(
+            _band(CODES, variable="t2m"), scheme="categorical"
+        )
+        palette = categorical_colors([1, 2, 5], resolve_categorical_cmap(None))[1]
+        drawn = list(_options(m.layers[0], "style")["cmap"])
+        assert drawn == list(palette), drawn
+
+    def test_edges_are_recorded_as_a_list_whatever_held_them(self):
+        """A figure is written as JSON, which has no range."""
+        band = _band(np.arange(12.0).reshape(3, 4))
+        m = InteractiveMap(crs=4326).field(band, scheme=range(0, 13, 4), name="ramp")
+        written = m.get_layer("ramp").symbology.to_dict()["props"]["scheme"]
+        assert written == [0, 4, 8, 12], written
 
     def test_without_a_scheme_the_ramp_is_continuous(self):
         """No ``scheme`` leaves the image a continuous ramp with no colour levels.

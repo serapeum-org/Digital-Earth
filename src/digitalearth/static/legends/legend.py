@@ -46,6 +46,7 @@ from digitalearth.base.spec import (
     LegendSpec,
     Scale,
 )
+from digitalearth.base.spec.style import GUIDE_KIND_KEY, GUIDE_KINDS
 
 __all__ = [
     "COUNT_FIELD",
@@ -64,16 +65,6 @@ __all__ = [
     "plan_guide",
     "source_field",
 ]
-
-#: The property the kind of key a layer's guide asks for is recorded under — one of :data:`GUIDE_KINDS`.
-#:
-#: In ``props`` rather than on the `Guide`, because the *guide* is the shared vocabulary and this is the one
-#: tier that has a choice to record: a MapLibre panel, a Bokeh toggle and a PyVista scalar bar are each one
-#: piece of furniture, while matplotlib has both a colorbar and a legend and they are not interchangeable.
-GUIDE_KIND_KEY: str = "guide_kind"
-
-#: The two kinds of colour key this tier draws: a colorbar strip, or a list of labelled swatches.
-GUIDE_KINDS: tuple[str, ...] = ("colorbar", "legend")
 
 logger = logging.getLogger(__name__)
 
@@ -369,35 +360,42 @@ def guide_kind(layer: LayerSpec) -> str:
     ===============  ==========================  =============================================
 
     The classified row is the one that reads as a divergence and is not. matplotlib paints a classified
-    fill through a ``BoundaryNorm``, so the strip is **banded** and its ticks are exactly the edges the
-    scale published — measured on a three-class quantile cut over 0–5: ``bar.get_ticks()`` is
-    ``[0.0, 1.667, 3.333, 5.0]``, the same numbers the web tier's keyed list of ranges shows. It is the
+    fill through a `BoundaryNorm`, so the strip is **banded** and its ticks are exactly the edges the
+    scale published — measured on a three-class quantile cut over 0–5: `bar.get_ticks()` is
+    `[0.0, 1.667, 3.333, 5.0]`, the same numbers the web tier's keyed list of ranges shows. It is the
     class list, drawn as a strip. A tier that paints classes by **index** cannot say that — PyVista's
-    scalar bar would read ``0, 1, 2`` over the indices ``classified_scalars`` assigns — which is why the
+    scalar bar would read `0, 1, 2` over the indices `classified_scalars` assigns — which is why the
     3-D tier answers with the list, and the web tier builds its one panel from the classification it
     recorded. Pinned by
-    ``tests/static/test_static_guides.py::TestAGraduatedFillIsKeyedByItsClasses``, on the edges rather than
+    `tests/static/test_static_guides.py::TestAGraduatedFillIsKeyedByItsClasses`, on the edges rather than
     on the word "colorbar", since the word alone is satisfied by a ramp over the same limits.
 
     A **categorical** scale is the one case where no tier can use a bar: matplotlib's would read the class
-    codes cleopatra assigned and Bokeh draws no ``ColorBar`` from a ``CategoricalColorMapper`` at all
+    codes cleopatra assigned and Bokeh draws no `ColorBar` from a `CategoricalColorMapper` at all
     (:func:`~digitalearth.interactive.render.style_fold.guide_kind`).
 
     Args:
         layer: The layer's description.
 
     Returns:
-        The recorded kind, or — for a guide that arrived without one, which is a figure built where the
-        distinction does not exist — ``"legend"`` for a categorical scale and ``"colorbar"`` for every
-        other, which is the rule this tier already applied through ``add_colorbar=categorical`` in
-        :meth:`~digitalearth.static.builders.vector.VectorMixin._polygon_layer`.
+        What :meth:`Symbology.guide_kind <digitalearth.base.spec.style.Symbology.guide_kind>` answers: the
+        recorded kind, or — for a guide that arrived without one, which is a figure built where the
+        distinction does not exist — `"legend"` for a categorical scale and `"colorbar"` for every other.
+
+    Examples:
+        - Names are keyed by swatches, and a range by a bar:
+            ```python
+            >>> from digitalearth.base.spec import Encoding, LayerSpec, Scale, Symbology
+            >>> from digitalearth.static.legends.legend import guide_kind
+            >>> names = Scale.categorical(["clay", "sand"], ["#a0522d", "#f4a460"])
+            >>> soil = Symbology(encodings={"color": Encoding.by_field("color", "soil", scale=names)})
+            >>> depth = Symbology(encodings={"color": Encoding.by_field("color", "depth")})
+            >>> [guide_kind(LayerSpec("zones", "choropleth", symbology=style)) for style in (soil, depth)]
+            ['legend', 'colorbar']
+
+            ```
     """
-    recorded = layer.symbology.props.get(GUIDE_KIND_KEY)
-    if recorded in GUIDE_KINDS:
-        return str(recorded)
-    encoding = layer.symbology.encoding("color")
-    scale = None if encoding is None else encoding.scale
-    return "legend" if scale is not None and scale.is_categorical else "colorbar"
+    return layer.symbology.guide_kind()
 
 
 def _legend_spec(scale: Scale, artist: Any, title: str | None) -> LegendSpec:

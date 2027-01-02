@@ -555,6 +555,9 @@ class TestClassifiedExtrusionAnswersForItsOwnKeywords:
         message = str(excinfo.value)
         assert "one colour per class" in message, message
         assert f"{len(colours)} colours for 5 classes" in message, message
+        assert message.startswith(
+            "cannot classify values (scheme='quantiles', k=5): "
+        ), message
 
     def test_a_colour_list_of_exactly_k_is_honoured(self):
         """The guard must not disturb the deliberate case it protects."""

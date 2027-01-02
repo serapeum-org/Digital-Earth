@@ -25,9 +25,10 @@ to keep importing this module cheap — not to make `base/` pyramids-free, which
 import os
 import re
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import urlparse
 from urllib.request import url2pathname
@@ -36,6 +37,7 @@ __all__ = [
     "KIND_BANDS",
     "KIND_PATTERN",
     "KIND_TAKES",
+    "DrawerTable",
     "KindInfo",
     "band_of",
     "is_kind_name",
@@ -670,6 +672,278 @@ class KindInfo:
             )
         if not isinstance(self.doc, str) or not self.doc.strip():
             raise ValueError(f"layer kind {self.name!r} needs a description")
+
+
+@dataclass(frozen=True)
+class DrawerTable:
+    """What one tier draws, in names only: each layer kind, and the function that draws it.
+
+    The three questions a tier is asked have one answer here: which kinds it draws (:attr:`kinds`), which it declares
+    (:attr:`declared`), and what draws a layer (:meth:`drawer`). A function is held as `"module:function"` and never
+    imported, so a tier's `capabilities.py` can read its table without loading a builder. The tier loads the function
+    itself, each time it draws.
+
+    **A tier dispatches in one of two ways.** With `by_recipe`, a kind may be drawn in several ways, each builder
+    records which under `via`, and a layer whose `via` the kind does not have is refused, even where the kind has one
+    recipe. Without it a kind has one drawer and `via` is not read: :meth:`by_kind` builds such a table.
+
+    Attributes:
+        tier: What the tier is called in a refusal, such as `"static"` or `"3-D"`. It is not always the name
+            `quickmap(backend=...)` takes.
+        recipes: Kind to recipe to drawer. The order of the kinds is kept.
+        canonical: For a kind with several recipes, the one a layer from another tier is drawn with. A kind left out
+            has none that is plain, and such a layer is then refused rather than guessed at.
+        kept: The kinds the tier declares and does not draw from a description, each with the reason.
+        by_recipe: Whether a layer's `via` chooses its drawer.
+
+    Raises:
+        ValueError: for a tier with no name; a kind with no drawer, or with several where `by_recipe` is false; a
+            drawer that is not spelled `"module:function"`; a `canonical` recipe its kind does not have; a kind that
+            is both drawn and kept; or a kept kind with no reason.
+
+    Examples:
+        - A tier that draws a kind in two ways:
+            ```python
+            >>> from digitalearth.base.registry import DrawerTable
+            >>> table = DrawerTable(
+            ...     "flat",
+            ...     recipes={
+            ...         "raster": {"image": "flat.raster:draw_image"},
+            ...         "points": {"marker": "flat.points:draw", "density": "flat.points:draw_density"},
+            ...     },
+            ...     canonical={"points": "marker"},
+            ...     kept={"custom:flat": "the caller's own object"},
+            ... )
+            >>> table.kinds, sorted(table.declared)
+            (('raster', 'points'), ['custom:flat', 'points', 'raster'])
+            >>> table.drawer("points", "density")
+            'flat.points:draw_density'
+
+            ```
+        - A recipe the kind does not have is refused with the ones it has:
+            ```python
+            >>> from digitalearth.base.registry import DrawerTable
+            >>> table = DrawerTable("flat", recipes={"raster": {"image": "flat.raster:draw_image"}})
+            >>> table.drawer("raster", "smoke")
+            Traceback (most recent call last):
+                ...
+            KeyError: "a 'raster' layer records 'smoke' as how it was drawn; this tier draws one of ['image']"
+
+            ```
+    """
+
+    tier: str
+    recipes: Mapping[str, Mapping[str, str]]
+    canonical: Mapping[str, str] = field(default_factory=dict)
+    kept: Mapping[str, str] = field(default_factory=dict)
+    by_recipe: bool = True
+
+    def __post_init__(self) -> None:
+        """Check that the parts agree with each other, then freeze them.
+
+        Raises:
+            ValueError: as described on the class.
+        """
+        if not isinstance(self.tier, str) or not self.tier:
+            raise ValueError(
+                f"DrawerTable tier must be a non-empty name; got {self.tier!r}"
+            )
+        owner = f"DrawerTable({self.tier!r})"
+        for kind, rows in self.recipes.items():
+            self._check_rows(owner, kind, rows)
+        for kind, recipe in self.canonical.items():
+            if recipe not in self.recipes.get(kind, {}):
+                raise ValueError(
+                    f"{owner} canonical recipe {recipe!r} is not one {kind!r} is drawn with: "
+                    f"{sorted(self.recipes.get(kind, {}))}"
+                )
+        both = sorted(set(self.kept).intersection(self.recipes))
+        if both:
+            raise ValueError(
+                f"{owner} lists {both} as drawn and as kept; a kind is one or the other"
+            )
+        for kind, reason in self.kept.items():
+            if not isinstance(reason, str) or not reason.strip():
+                raise ValueError(
+                    f"{owner} kept[{kind!r}] needs the reason it is not drawn"
+                )
+        frozen = {
+            kind: MappingProxyType(dict(rows)) for kind, rows in self.recipes.items()
+        }
+        object.__setattr__(self, "recipes", MappingProxyType(frozen))
+        object.__setattr__(self, "canonical", MappingProxyType(dict(self.canonical)))
+        object.__setattr__(self, "kept", MappingProxyType(dict(self.kept)))
+
+    def _check_rows(self, owner: str, kind: str, rows: Mapping[str, str]) -> None:
+        """Refuse a kind that has no drawer, too many, or one that is not spelled as a name.
+
+        Args:
+            owner: The table, for the message.
+            kind: The kind.
+            rows: Its recipe-to-drawer mapping.
+
+        Raises:
+            ValueError: naming the kind and what is wrong with it.
+        """
+        if not rows:
+            raise ValueError(f"{owner} gives {kind!r} no drawer")
+        if len(rows) > 1 and not self.by_recipe:
+            raise ValueError(
+                f"{owner} gives {kind!r} {len(rows)} drawers, and has no recipe to choose one by"
+            )
+        for recipe, drawer in rows.items():
+            module, _, function = str(drawer).partition(":")
+            if not isinstance(drawer, str) or not module or not function:
+                raise ValueError(
+                    f"{owner} drawer of {kind!r} under {recipe!r} must be spelled 'module:function'; "
+                    f"got {drawer!r}"
+                )
+
+    @classmethod
+    def by_kind(
+        cls,
+        tier: str,
+        drawers: Mapping[str, str],
+        *,
+        kept: Mapping[str, str] | None = None,
+    ) -> "DrawerTable":
+        """Build the table of a tier that draws each kind one way, whatever a layer's `via` says.
+
+        Args:
+            tier: What the tier is called in a refusal.
+            drawers: Kind to drawer, as `"module:function"`.
+            kept: The kinds the tier declares and does not draw, each with the reason.
+
+        Returns:
+            The table. Each drawer is filed under the recipe name `""`.
+
+        Raises:
+            ValueError: as the class does, for a tier with no name, a drawer that is not spelled `"module:function"`,
+                a kind that is both drawn and kept, or a kept kind with no reason.
+
+        Examples:
+            - The recipe another tier recorded makes no difference:
+                ```python
+                >>> from digitalearth.base.registry import DrawerTable
+                >>> table = DrawerTable.by_kind("flat", {"raster": "flat.raster:draw"})
+                >>> table.drawer("raster"), table.drawer("raster", "imshow")
+                ('flat.raster:draw', 'flat.raster:draw')
+
+                ```
+        """
+        rows = {kind: {"": drawer} for kind, drawer in drawers.items()}
+        return cls(tier, rows, kept=kept or {}, by_recipe=False)
+
+    @property
+    def kinds(self) -> tuple[str, ...]:
+        """The kinds the tier draws from a description, in the table's order.
+
+        Returns:
+            The kinds that have a drawer, and none of the kept ones.
+
+        Examples:
+            - A kept kind is not one of them:
+                ```python
+                >>> from digitalearth.base.registry import DrawerTable
+                >>> drawers = {"raster": "flat.raster:draw", "points": "flat.points:draw"}
+                >>> DrawerTable.by_kind("flat", drawers, kept={"custom:flat": "the caller's"}).kinds
+                ('raster', 'points')
+
+                ```
+        """
+        return tuple(self.recipes)
+
+    @property
+    def declared(self) -> frozenset[str]:
+        """The kinds a tier's :class:`~digitalearth.base.capabilities.Capabilities` lists: drawn, and kept.
+
+        Returns:
+            :attr:`kinds` and the kinds of :attr:`kept`, in no order.
+
+        Examples:
+            - A kind held for the caller is supported although nothing draws it:
+                ```python
+                >>> from digitalearth.base.registry import DrawerTable
+                >>> drawers = {"raster": "flat.raster:draw"}
+                >>> table = DrawerTable.by_kind("flat", drawers, kept={"custom:flat": "the caller's"})
+                >>> sorted(table.declared)
+                ['custom:flat', 'raster']
+
+                ```
+        """
+        return frozenset(self.recipes) | frozenset(self.kept)
+
+    def require(
+        self, kind: str, *, reason: Callable[[str], str | None] | None = None
+    ) -> None:
+        """Refuse a kind the tier does not draw, naming the kinds it does.
+
+        A kept kind is refused too, as there is no drawer for it. Its entry in :attr:`kept` is not quoted.
+
+        Args:
+            kind: The kind of the layer to draw.
+            reason: What gives the tier's own reason for a kind it decided against, as `Capabilities.reason` does.
+
+        Raises:
+            KeyError: when the tier does not draw `kind`, with the reason when there is one.
+
+        Examples:
+            - A kind the tier draws passes silently, and another is refused with the tier's reason:
+                ```python
+                >>> from digitalearth.base.registry import DrawerTable
+                >>> table = DrawerTable.by_kind("flat", {"raster": "flat.raster:draw"})
+                >>> table.require("raster")
+                >>> table.require("volume", reason={"volume": "it has no depth"}.get)
+                Traceback (most recent call last):
+                    ...
+                KeyError: "the flat tier does not draw 'volume' layers — it has no depth; it draws ['raster']"
+
+                ```
+        """
+        if kind in self.recipes:
+            return
+        why = None if reason is None else reason(kind)
+        raise KeyError(
+            f"the {self.tier} tier does not draw {kind!r} layers"
+            + (f" — {why}" if why else "")
+            + f"; it draws {sorted(self.recipes)}"
+        )
+
+    def drawer(self, kind: str, via: Any = None) -> str:
+        """Return the name of the function that draws a layer.
+
+        Args:
+            kind: The layer's kind.
+            via: The recipe the layer records, `layer.symbology.props.get("via")`. A table that is not `by_recipe`
+                does not read it.
+
+        Returns:
+            The function, as `"module:function"`.
+
+        Raises:
+            KeyError: when the tier does not draw `kind` (as :meth:`require` says it, without a reason), or when the
+                kind has no recipe `via`. A layer that records no recipe is refused too, unless the table is one
+                that does not read it.
+
+        Examples:
+            - The recipe chooses between the drawers of a kind:
+                ```python
+                >>> from digitalearth.base.registry import DrawerTable
+                >>> rows = {"text": {"text": "flat.words:draw", "annotate": "flat.words:draw_arrow"}}
+                >>> DrawerTable("flat", recipes=rows).drawer("text", "annotate")
+                'flat.words:draw_arrow'
+
+                ```
+        """
+        self.require(kind)
+        rows = self.recipes[kind]
+        if not self.by_recipe:
+            return next(iter(rows.values()))
+        if via not in rows:
+            raise KeyError(
+                f"a {kind!r} layer records {via!r} as how it was drawn; this tier draws one of {sorted(rows)}"
+            )
+        return rows[via]
 
 
 def register_kind(info: KindInfo) -> None:

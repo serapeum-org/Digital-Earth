@@ -706,21 +706,57 @@ class TestTheRemainingArms:
             scene: The scene under test.
 
         Test scenario:
-            `_reaches_pyvista` judges a restyle by what changed; for an id the old figure never had, the
-            answer has to be "draw it" rather than a `KeyError` from the lookup.
+            A restyle is judged by what changed. For an id the old figure never had, the answer has to be "draw
+            it" rather than a `KeyError` from the lookup.
         """
         from dataclasses import replace as with_fields
-
-        from digitalearth.three_d.render.renderer import Renderer3D
 
         scene.terrain(get_source(_dem()))
         before = scene.figure_spec
         after = with_fields(
             before, layers=before.layers.add(LayerSpec("later", "point_cloud"))
         )
-        assert Renderer3D._reaches_pyvista(before, after, "later") is True, (
-            "a layer the previous figure did not hold is drawn, not compared"
+        steps = before.diff(after).steps(guides_rebuild=False)
+        assert steps == (("draw", "later"),), steps
+
+    @pytest.mark.parametrize(
+        ("change", "reaches"),
+        [
+            ({"label": "Relief"}, False),
+            ({"guide": "Height"}, False),
+            ({"label": "Relief", "guide": "Height"}, False),
+            ({"cmap": "magma"}, True),
+            ({"guide": "Height", "cmap": "magma"}, True),
+        ],
+    )
+    def test_a_restyle_reaches_the_engine_when_the_mesh_changes(
+        self, scene, change, reaches
+    ):
+        """A label and a colour key are no part of the mesh, and a colormap is.
+
+        Args:
+            scene: The scene under test.
+            change: What the layer's new description changes.
+            reaches: Whether PyVista has to draw the layer again.
+        """
+        from dataclasses import replace as with_fields
+
+        from digitalearth.base.spec import Guide
+
+        scene.terrain(get_source(_dem()), cmap="viridis")
+        before = scene.figure_spec
+        layer = before.layers.get("terrain-1")
+        look = layer.symbology
+        if "cmap" in change:
+            look = look.with_props(cmap=change["cmap"])
+        if "guide" in change:
+            look = look.with_guide(Guide(title=change["guide"]))
+        restyled = with_fields(
+            layer, symbology=look, label=change.get("label", layer.label)
         )
+        after = with_fields(before, layers=before.layers.replace(restyled))
+        steps = before.diff(after).steps(guides_rebuild=False)
+        assert (("draw", "terrain-1") in steps) is reaches, f"{change} gave {steps}"
 
     def test_an_object_pyvista_refuses_is_not_kept(self, scene):
         """The scene holds a custom object for its layer; a failed draw records no layer.

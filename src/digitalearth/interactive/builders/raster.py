@@ -28,9 +28,8 @@ from digitalearth.base.engines import supports
 from digitalearth.base.levels import levels_every
 from digitalearth.base.raster_classes import (
     BandClasses,
-    asks_categorical,
     classes_of,
-    classify_band,
+    recorded_scheme,
 )
 from digitalearth.base.sources import band_field_name
 from digitalearth.base.sources.view import SourceView
@@ -244,21 +243,20 @@ def _band_classes(
         interactive_map: The map the layer is added to.
         data: The raster, or a path or URL naming one.
         band: The 1-based band.
-        scheme: ``"categorical"``, a named graduated scheme, or explicit edges.
+        scheme: `"categorical"`, a named graduated scheme, or explicit edges.
         k: Classes for a named graduated scheme.
         cmap: The caller's colormap — a categorical palette for codes, the colormap graduated classes are
-            sampled from otherwise — or ``None``.
-        clip: The caller's ``limits`` as the ``(vmin, vmax)`` window a graduated scheme is pinned to (#378), so
-            the classes span the window and outliers land in an end class; ``None`` cuts them over the whole
-            band. Ignored by :func:`~digitalearth.base.raster_classes.classify_band` for a categorical scheme
-            or explicit edges, which have no range to pin.
+            sampled from otherwise — or `None`.
+        clip: The caller's `limits` as the `(vmin, vmax)` window a graduated scheme is pinned to (#378), so
+            the classes span the window and outliers land in an end class; `None` cuts them over the whole
+            band. Ignored for a categorical scheme or explicit edges, which have no range to pin.
 
     Returns:
         The band's classes.
 
     Raises:
-        ValueError: as :func:`~digitalearth.base.raster_classes.classify_band` refuses — an unknown scheme,
-            ``k`` below one, or, under ``"categorical"``, a band that is not nominal.
+        ValueError: as :meth:`BandClasses.planned <digitalearth.base.raster_classes.BandClasses.planned>` refuses —
+            an unknown scheme, `k` below one, or, under `"categorical"`, a band that is not nominal.
 
     Examples:
         - Graduated classes are coloured from the colormap this tier resolves for the band:
@@ -273,7 +271,7 @@ def _band_classes(
             ((0.0, 3.0, 6.0, 9.0), ('#440154', '#21918c', '#fde725'))
 
             ```
-        - Codes with no ``cmap`` take the shared categorical palette:
+        - Codes with no `cmap` take the shared categorical palette:
             ```python
             >>> import numpy as np
             >>> from digitalearth.base.sources import get_source
@@ -292,12 +290,15 @@ def _band_classes(
         # is not.
         data = DataRef.of(data).open()
     src = interactive_map._to_display_source(data, band=band)
-    # Codes take the categorical palette when no `cmap` is given; graduated classes the colormap the drawer
-    # will resolve for this variable, so the colours a key derives agree with the ones painted.
-    palette = (
-        cmap if asks_categorical(scheme) else interactive_map._auto_cmap(src, cmap)
+    return BandClasses.planned(
+        src.z.values,
+        scheme=scheme,
+        k=k,
+        cmap=cmap,
+        # The colormap the drawer will resolve for this variable, so the colours of a key are the ones painted.
+        resolved_cmap=interactive_map._auto_cmap(src, cmap),
+        limits=clip,
     )
-    return classify_band(src.z.values, scheme, k, palette, clip=clip)
 
 
 def draw_image(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
@@ -912,9 +913,7 @@ class RasterMixin(_MixinBase):
                     "band": band,
                     "cmap": describe(held, "cmap", cmap, cmap_name(cmap)),
                     "clim": describe(held, "clim", _travelling_pair(limits)),
-                    "scheme": scheme
-                    if scheme is None or isinstance(scheme, str)
-                    else list(scheme),
+                    "scheme": recorded_scheme(scheme),
                     "k": k,
                     "alpha": ask("alpha", opacity, FIELD_ALPHA),
                     "colorbar": colorbar,

@@ -31,8 +31,7 @@ from loguru import logger
 # tier and the web tier, so neither spells "CartoLight" for itself.
 from digitalearth.base.basemaps import (
     DEFAULT_BASEMAP_PROVIDER,
-    carto_source,
-    get_keyed_basemap,
+    KeyedTileSource,
     is_keyed_basemap,
     warn_of_a_missing_carto_key,
 )
@@ -1078,9 +1077,10 @@ class DecorationMixin(_MixinBase):
             ImportError: when a keyed provider needs an ``api_key`` that was not supplied.
         """
         gv, _ = _require_holoviz()
-        keyed = None if preset else carto_source(provider, api_key)
-        if is_keyed_basemap(provider):
-            keyed = get_keyed_basemap(str(provider), **preset)
+        keyed = None
+        if not preset or is_keyed_basemap(provider):
+            # `resolve` ignores a preset given to a CARTO raster, which the refusal below has to see.
+            keyed = KeyedTileSource.resolve(provider, api_key=api_key, preset=preset)
         if keyed is not None:
             # A keyed source resolves to a URL with the credential already substituted; GeoViews wants the
             # tile placeholders upper-cased.

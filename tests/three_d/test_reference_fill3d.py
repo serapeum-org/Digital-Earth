@@ -119,14 +119,12 @@ def test_the_fill_bands_underlay_below_the_lines_in_the_layer_tree():
         front is decided by ``z``/opacity, not by band (coplanar ``z=0`` layers are separated by opacity).
         This pins the band value and its tree order so it cannot regress to ``overlay``.
     """
-    from digitalearth.base.spec.layer import _layer_band
-
     scene = Scene3D(off_screen=True)
     scene.ocean()
     scene.coastlines()
     figure = scene.figure_spec
-    assert _layer_band(figure.layers.get("ocean")) == "underlay"
-    assert _layer_band(figure.layers.get("coastlines")) == "overlay"
+    assert figure.layers.get("ocean").drawn_band == "underlay"
+    assert figure.layers.get("coastlines").drawn_band == "overlay"
     ids = scene.layer_ids
     assert ids.index("ocean") < ids.index("coastlines"), (
         f"the underlay fill must be ordered before the overlay line in the tree: {ids}"
@@ -140,6 +138,28 @@ def test_an_unknown_resolution_is_refused():
     with pytest.raises(ValueError, match="resolution="):
         scene.ocean(resolution="1m")
     scene.close()
+
+
+@pytest.mark.parametrize(
+    "builder", ["coastlines", "borders", "rivers", "land", "ocean", "lakes"]
+)
+def test_an_unknown_resolution_is_refused_by_the_builder_that_was_called(builder):
+    """Each reference builder names itself and the three resolutions, and leaves no layer.
+
+    Args:
+        builder: The builder the caller used.
+    """
+    scene = Scene3D(off_screen=True)
+    draw = getattr(scene, builder)
+    with pytest.raises(ValueError) as refused:
+        draw("5m")
+    left = scene.layer_ids
+    scene.close()
+    assert str(refused.value) == (
+        f"{builder}() resolution='5m' must be one of ['10m', '110m', '50m'] — the resolutions Natural Earth "
+        "publishes"
+    )
+    assert left == [], left
 
 
 def test_a_fill_over_a_projected_scene_warns_about_the_crs(caplog):

@@ -10,7 +10,8 @@ from dataclasses import replace as with_fields
 
 import pytest
 
-from digitalearth.base.spec import LayerSpec, Symbology
+from digitalearth.base.spec import Guide, LayerSpec, Symbology
+from digitalearth.web.render.kinds import TABLE
 from digitalearth.web.render.renderer import (
     DECK_ROUTE,
     DRAWN_KINDS,
@@ -98,21 +99,18 @@ class TestAKindThisTierDoesNotDraw:
         with pytest.raises(KeyError, match="does not draw 'volume'"):
             drawer_for("volume")
 
-    def test_the_drawer_table_is_held_against_the_declared_kinds(self, monkeypatch):
-        """Drift either way is a defect in this module, not in the caller.
+    def test_every_kind_in_the_table_loads_the_function_it_names(self):
+        """A row names a function as text, so nothing but loading it finds a misspelled one."""
+        loaded = {kind: drawer_for(kind) for kind in TABLE.kinds}
+        named = {
+            kind: f"{drawer.__module__}:{drawer.__name__}"
+            for kind, drawer in loaded.items()
+        }
+        assert named == {kind: TABLE.drawer(kind) for kind in TABLE.kinds}
 
-        Args:
-            monkeypatch: Used to make the two lists disagree.
-
-        Test scenario:
-            A kind in the table and not in `DRAWN_KINDS` would be refused with a message that is false; one
-            in `DRAWN_KINDS` with no drawer would raise a bare `KeyError` where the message belongs.
-        """
-        from digitalearth.web.render import renderer
-
-        monkeypatch.setattr(renderer, "DRAWN_KINDS", ("points", "nonesuch"))
-        with pytest.raises(KeyError, match="drawer table and DRAWN_KINDS disagree"):
-            renderer.drawer_for("points")
+    def test_a_recipe_from_another_tier_makes_no_difference(self):
+        """A kind has one drawer here, whatever `via` a layer records."""
+        assert TABLE.drawer("raster", "pcolormesh") == TABLE.drawer("raster")
 
 
 class TestReconcilingTwoFigures:
@@ -190,6 +188,48 @@ class TestReconcilingTwoFigures:
         drawn = drawn_map._renderer.drawn["obs"].layer
         assert drawn is not was, "a restyle must redraw"
         assert drawn.paint["circle-radius"] == 11.0, drawn.paint
+
+    def test_a_colour_key_alone_draws_its_layer_again(self, points_gdf):
+        """The key is part of what the layer records, and a layer whose record changed is drawn from it.
+
+        Args:
+            points_gdf: The features to draw.
+        """
+        from digitalearth.web import WebMap
+
+        keyed = WebMap().points(points_gdf, column="value", name="obs")
+        figure = keyed.figure_spec
+        was = keyed._renderer.drawn["obs"]
+        layer = figure.layers.get("obs")
+        titled = with_fields(
+            layer, symbology=layer.symbology.with_guide(Guide(title="Depth"))
+        )
+        after = with_fields(figure, layers=figure.layers.replace(titled))
+        keyed._renderer.apply(figure, after)
+        assert keyed._renderer.drawn["obs"] is not was
+
+    @pytest.mark.parametrize(
+        "change, reaches",
+        [
+            ({"label": "Wells"}, False),
+            ({"filter": "value > 1"}, True),
+            ({"group": "Observations"}, True),
+            ({"label": "Wells", "group": "Observations"}, True),
+        ],
+    )
+    def test_which_restyles_reach_maplibre(self, drawn_map, change, reaches):
+        """What a switcher calls a layer is the one thing MapLibre does not draw.
+
+        Args:
+            drawn_map: A map with one drawn layer.
+            change: The fields of the layer that change.
+            reaches: Whether the layer has to be drawn again.
+        """
+        figure = drawn_map.figure_spec
+        layer = with_fields(figure.layers.get("obs"), **change)
+        after = with_fields(figure, layers=figure.layers.replace(layer))
+        steps = figure.diff(after).steps()
+        assert (("draw", "obs") in steps) is reaches, steps
 
     def test_hiding_and_showing_a_layer_moves_its_visibility(self, drawn_map):
         """A layer switcher toggles what is already drawn rather than rebuilding it.
@@ -538,18 +578,6 @@ class TestTheDrawnLayersCarryLists:
 
 class TestWhatTheRendererReports:
     """The record is read by `WebMap.layers` and by the widget builder."""
-
-    def test_a_layer_not_in_both_figures_is_treated_as_a_redraw(self, drawn_map):
-        """`restyled` only names ids both hold, so this is about a direct call.
-
-        Args:
-            drawn_map: A map with one drawn layer.
-        """
-        figure = drawn_map.figure_spec
-        added = with_fields(
-            figure, layers=figure.layers.add(LayerSpec("later", "points"))
-        )
-        assert Renderer._reaches_maplibre(figure, added, "later") is True
 
     def test_the_compatibility_view_skips_a_layer_whose_drawing_is_gone(
         self, drawn_map

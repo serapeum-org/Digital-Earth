@@ -15,8 +15,9 @@ layers it shows. Two decisions:
   reader that meets a version it does not know refuses by name instead of guessing.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from types import EllipsisType
 from typing import Any
 
 from digitalearth.base.registry import OBJECT_SCHEME
@@ -442,6 +443,10 @@ class FigureDiff:
         panels: Ids of panels whose view, layer list or title changed, or that exist on one side only — the new
             figure's panels first, in its order, then panels only the old figure had.
         figure: Whether the figure's own `size` or `title` changed.
+        relabelled: Those of `restyled` whose symbology, filter and group are the same. Only the label differs, which
+            is nothing a map draws.
+        reguided: Those of `restyled` whose symbology differs only in its guides, with the same filter and group. What
+            the layer draws is the same, and its colour key is not. The label may differ too.
 
     Examples:
         - Nothing changed between two figures built alike:
@@ -467,6 +472,21 @@ class FigureDiff:
             (('b',), ('p',), None)
 
             ```
+        - A new label and a new colour key are restyles that leave what the layer draws alone:
+            ```python
+            >>> from dataclasses import replace
+            >>> from digitalearth.base.spec import Encoding, FigureSpec, Guide, LayerSpec, LayerTree, PanelSpec
+            >>> from digitalearth.base.spec import Symbology
+            >>> ramp = Symbology(encodings={"color": Encoding.by_field("color", "pop")})
+            >>> a, b = (LayerSpec(name, "points", symbology=ramp) for name in "ab")
+            >>> before = FigureSpec(panels=(PanelSpec("p"),), layers=LayerTree((a, b)))
+            >>> keyed = replace(b, symbology=ramp.with_guide(Guide(title="People")))
+            >>> after = FigureSpec(panels=(PanelSpec("p"),), layers=LayerTree((replace(a, label="Towns"), keyed)))
+            >>> diff = before.diff(after)
+            >>> diff.restyled, diff.relabelled, diff.reguided
+            (('a', 'b'), ('a',), ('b',))
+
+            ```
     """
 
     added: tuple[str, ...] = ()
@@ -479,6 +499,8 @@ class FigureDiff:
     sources: tuple[str, ...] = ()
     panels: tuple[str, ...] = ()
     figure: bool = False
+    relabelled: tuple[str, ...] = ()
+    reguided: tuple[str, ...] = ()
 
     def __bool__(self) -> bool:
         """Whether anything changed.
@@ -496,6 +518,87 @@ class FigureDiff:
                 ```
         """
         return self != FigureDiff()
+
+    def steps(
+        self,
+        *,
+        guides_rebuild: bool = True,
+        order: Sequence[str] | None = None,
+        clear_added: bool = False,
+    ) -> tuple[tuple[str, str], ...]:
+        """Return what a renderer does to its layers, one step after another.
+
+        The renderers differ in three things, and there is an argument for each. With none of them given the steps
+        are those of a renderer that draws the layers of one sort of change after those of another.
+
+        Args:
+            guides_rebuild: Whether a layer is drawn again when only its guides changed. `False` for a renderer that
+                draws its colour keys apart from the layers.
+            order: The new figure's draw order, its `layers.ids`, for a renderer that draws every layer in that order.
+                `None` draws the rebuilt layers, then the restyled ones, then the added ones, each sort in draw order.
+            clear_added: Whether an added layer is removed before it is drawn, for a renderer that may hold something
+                under its id already.
+
+        Returns:
+            `(verb, layer id)` pairs: `"remove"` for each layer that is gone; `"remove"` and then `"draw"` for each
+            layer to draw again, and `"draw"` for each added one; then `"show"` and `"hide"`. A layer with only
+            another label takes no step. Where the layers lie over each other is no step either: `order` of the diff
+            says whether that changed.
+
+        Raises:
+            ValueError: if `order` does not hold a layer that has to be drawn.
+
+        Examples:
+            - A layer that moved to other data is drawn again, before the one that is new:
+                ```python
+                >>> from digitalearth.base.spec import FigureDiff
+                >>> diff = FigureDiff(added=("dem",), removed=("old",), rebuilt=("roads",), hidden=("roads",))
+                >>> for step in diff.steps():
+                ...     print(*step)
+                remove old
+                remove roads
+                draw roads
+                draw dem
+                hide roads
+
+                ```
+            - In the order of the figure the new one comes first:
+                ```python
+                >>> from digitalearth.base.spec import FigureDiff
+                >>> diff = FigureDiff(added=("dem",), rebuilt=("roads",))
+                >>> diff.steps(order=("dem", "roads"), clear_added=True)
+                (('remove', 'dem'), ('draw', 'dem'), ('remove', 'roads'), ('draw', 'roads'))
+
+                ```
+            - A colour key that changed is no reason to draw the layer for a renderer that draws keys apart:
+                ```python
+                >>> from digitalearth.base.spec import FigureDiff
+                >>> diff = FigureDiff(restyled=("dem",), reguided=("dem",))
+                >>> diff.steps(), diff.steps(guides_rebuild=False)
+                ((('remove', 'dem'), ('draw', 'dem')), ())
+
+                ```
+        """
+        alike = {*self.relabelled, *(() if guides_rebuild else self.reguided)}
+        again = (*self.rebuilt, *(each for each in self.restyled if each not in alike))
+        drawn = (*again, *self.added)
+        if order is not None:
+            missing = sorted(set(drawn) - set(order))
+            if missing:
+                raise ValueError(
+                    f"FigureDiff.steps order does not hold {missing}, which have to be drawn; got {list(order)}"
+                )
+            to_draw = set(drawn)
+            drawn = tuple(layer_id for layer_id in order if layer_id in to_draw)
+        cleared = {*again, *(self.added if clear_added else ())}
+        steps = [("remove", layer_id) for layer_id in self.removed]
+        for layer_id in drawn:
+            if layer_id in cleared:
+                steps.append(("remove", layer_id))
+            steps.append(("draw", layer_id))
+        steps += [("show", layer_id) for layer_id in self.shown]
+        steps += [("hide", layer_id) for layer_id in self.hidden]
+        return tuple(steps)
 
 
 @dataclass(frozen=True, eq=True)
@@ -844,6 +947,271 @@ class FigureSpec:
         shown = set(self.panel(panel_id).layers)
         return tuple(layer for layer in self.layers if layer.id in shown)
 
+    def open_source(self, layer_id: str) -> Any:
+        """Open the data a layer draws.
+
+        Args:
+            layer_id: The layer.
+
+        Returns:
+            What the layer's source opens to: a raster, a table, or the object a reference points at. `None` for a
+            layer that names no source, such as a graticule. A source the layer only takes its elevation from is
+            not opened.
+
+        Raises:
+            KeyError: if no layer has that id, listing the ids that exist.
+            Exception: whatever opening the source raises, such as a `KeyError` for a reference to an object that is
+                no longer registered.
+
+        Examples:
+            - The data of a layer, and a layer that draws from none:
+                ```python
+                >>> from digitalearth.base.spec import DataRef, FigureSpec, LayerSpec, LayerTree, PanelSpec
+                >>> table = {"depth": [3.0, 7.5]}
+                >>> layers = LayerTree((LayerSpec("wells", "points", source_id="t"), LayerSpec("grid", "graticule")))
+                >>> sources = {"t": DataRef.to_object(table, name="open-source-example")}
+                >>> figure = FigureSpec(panels=(PanelSpec("map"),), layers=layers, sources=sources)
+                >>> figure.open_source("wells") is table, figure.open_source("grid")
+                (True, None)
+
+                ```
+        """
+        source_id = self.layers.get(layer_id).source_id
+        return None if source_id is None else self.sources[source_id].open()
+
+    # ------------------------------------------------------------------ edits (each returns a new figure)
+
+    def _one_panel(self, edit: str) -> PanelSpec:
+        """Return the panel of a figure that has one, which is the one an edit means.
+
+        Args:
+            edit: The method asking, for the message.
+
+        Returns:
+            The panel.
+
+        Raises:
+            ValueError: if the figure has several panels, naming them.
+        """
+        if len(self.panels) > 1:
+            raise ValueError(
+                f"FigureSpec.{edit} needs a figure with one panel; this one has "
+                f"{[panel.id for panel in self.panels]}"
+            )
+        return self.panels[0]
+
+    def _with_layers(
+        self, edit: str, layers: LayerTree, sources: Mapping[str, DataRef]
+    ) -> "FigureSpec":
+        """Return this figure with other layers, its panel showing them and its sources cut back to theirs.
+
+        Args:
+            edit: The method asking, for a message.
+            layers: The new layers.
+            sources: What the sources are taken from.
+
+        Returns:
+            The new figure.
+
+        Raises:
+            ValueError: if the figure has several panels, or a layer reads a source that is not in `sources`.
+        """
+        panel = replace(self._one_panel(edit), layers=layers.ids)
+        wanted: set[str | None] = set(layers.ids)
+        for layer in layers:
+            wanted.add(layer.source_id)
+            if layer.z_layer is None:
+                wanted.add(layer.z_source)
+        kept = {key: ref for key, ref in sources.items() if key in wanted}
+        return replace(self, panels=(panel,), layers=layers, sources=kept)
+
+    def with_layers(
+        self, layers: LayerTree, *, sources: Mapping[str, DataRef] | None = None
+    ) -> "FigureSpec":
+        """Return this figure with other layers, and with its panel and its sources in step.
+
+        Args:
+            layers: The new layers. The panel shows all of them, in this order.
+            sources: What the sources are taken from. `None` means the sources this figure has.
+
+        Returns:
+            The new figure. It keeps a source while one of `layers` reads it, as its data or as its elevation, and a
+            source filed under the id of one of `layers`. The view, the titles, the furniture and the size stay.
+
+        Raises:
+            ValueError: if `layers` is not a `LayerTree`, the figure has several panels, or a layer reads a source that
+                is not there.
+
+        Examples:
+            - The source of a layer goes with its last reader:
+                ```python
+                >>> from digitalearth.base.spec import DataRef, FigureSpec, LayerSpec, LayerTree, PanelSpec
+                >>> dem = LayerSpec("dem", "raster", source_id="srtm")
+                >>> figure = FigureSpec(
+                ...     panels=(PanelSpec("map", layers=("dem",)),),
+                ...     layers=LayerTree((dem,)),
+                ...     sources={"srtm": DataRef("dem.tif")},
+                ... )
+                >>> lines = figure.with_layers(LayerTree((LayerSpec("lines", "contour", source_id="srtm"),)))
+                >>> lines.panels[0].layers, sorted(lines.sources)
+                (('lines',), ['srtm'])
+                >>> sorted(lines.with_layers(LayerTree()).sources)
+                []
+
+                ```
+        """
+        if not isinstance(layers, LayerTree):
+            raise ValueError(
+                f"FigureSpec.with_layers needs a LayerTree; got {type(layers).__name__}"
+            )
+        return self._with_layers(
+            "with_layers", layers, self.sources if sources is None else sources
+        )
+
+    def with_layer(
+        self, layer: LayerSpec, source: DataRef | None = None
+    ) -> "FigureSpec":
+        """Return this figure with one layer more, and its data when it brings some.
+
+        Args:
+            layer: The layer. It goes on top of its band, as :meth:`LayerTree.add
+                <digitalearth.base.spec.layer.LayerTree.add>` puts it, and on the panel.
+            source: The data the layer draws, filed under the layer's `source_id`. `None` for a layer that draws from
+                no source, or from one this figure has.
+
+        Returns:
+            The new figure.
+
+        Raises:
+            ValueError: if `layer` is not a `LayerSpec`, or its id is taken; if `source` is given for a layer without a
+                `source_id`, or under a key that is other data of this figure; if the layer reads a source, or takes
+                its elevation from a layer, that is not there; or if the figure has several panels.
+
+        Examples:
+            - A layer and its data are added together, and removed together:
+                ```python
+                >>> from digitalearth.base.spec import DataRef, FigureSpec, LayerSpec, PanelSpec
+                >>> empty = FigureSpec(panels=(PanelSpec("map"),))
+                >>> figure = empty.with_layer(LayerSpec("dem", "raster", source_id="dem"), DataRef("dem.tif"))
+                >>> figure.panels[0].layers, figure.sources["dem"].uri
+                (('dem',), 'dem.tif')
+                >>> figure.without_layer("dem") == empty
+                True
+
+                ```
+        """
+        layers = self.layers.add(layer)
+        sources = dict(self.sources)
+        if source is not None:
+            key = layer.source_id
+            if key is None:
+                raise ValueError(
+                    f"layer {layer.id!r} names no source_id, so there is no key to file its data under"
+                )
+            if sources.get(key, source) != source:
+                raise ValueError(
+                    f"source {key!r} is already in the figure and is other data; give layer {layer.id!r} a "
+                    "source_id of its own"
+                )
+            sources[key] = source
+        return self._with_layers("with_layer", layers, sources)
+
+    def without_layer(self, layer_id: str) -> "FigureSpec":
+        """Return this figure without one layer, and without the sources only that layer reads.
+
+        Args:
+            layer_id: The layer to remove.
+
+        Returns:
+            The new figure. What it keeps of the sources is as :meth:`with_layers` says.
+
+        Raises:
+            KeyError: if no layer has that id.
+            ValueError: if another layer takes its elevation from this one, or the figure has several panels.
+
+        Examples:
+            - A source two layers read stays until both are gone:
+                ```python
+                >>> from digitalearth.base.spec import DataRef, FigureSpec, LayerSpec, PanelSpec
+                >>> wells = DataRef("wells.geojson")
+                >>> figure = FigureSpec(panels=(PanelSpec("map"),))
+                >>> figure = figure.with_layer(LayerSpec("dots", "points", source_id="wells"), wells)
+                >>> figure = figure.with_layer(LayerSpec("heat", "kde", source_id="wells"))
+                >>> sorted(figure.without_layer("dots").sources)
+                ['wells']
+                >>> sorted(figure.without_layer("dots").without_layer("heat").sources)
+                []
+
+                ```
+        """
+        return self._with_layers(
+            "without_layer", self.layers.remove(layer_id), self.sources
+        )
+
+    def with_view(self, view: Viewport | Camera) -> "FigureSpec":
+        """Return this figure with its panel seen in another way.
+
+        Args:
+            view: A `Viewport` for a flat map, or a `Camera` for a 3-D scene.
+
+        Returns:
+            The new figure.
+
+        Raises:
+            ValueError: if `view` is neither, the figure has several panels, or `view` is a `Camera` and the panel
+                shows a draped layer without the layer under it.
+
+        Examples:
+            - The same layers in another CRS:
+                ```python
+                >>> from digitalearth.base.spec import FigureSpec, PanelSpec, Viewport
+                >>> FigureSpec(panels=(PanelSpec("map"),)).with_view(Viewport(4326)).panels[0].view.crs
+                4326
+
+                ```
+        """
+        return replace(self, panels=(replace(self._one_panel("with_view"), view=view),))
+
+    def with_panel(
+        self,
+        *,
+        title: str | None | EllipsisType = ...,
+        furniture: Sequence[Furniture] | EllipsisType = ...,
+    ) -> "FigureSpec":
+        """Return this figure with another title or other furniture on its panel.
+
+        Args:
+            title: The panel's title; `None` takes it off. This is not the title of the figure.
+            furniture: Everything fixed to the panel's frame, in place of what is there. An empty list takes it all
+                off.
+
+        Returns:
+            The new figure. What is not named stays as it is.
+
+        Raises:
+            ValueError: for a title or furniture :class:`PanelSpec` refuses, or if the figure has several panels.
+            TypeError: if `furniture` is not a sequence, such as `None`.
+
+        Examples:
+            - The title and the furniture are set apart from each other:
+                ```python
+                >>> from digitalearth.base.spec import FigureSpec, Furniture, PanelSpec
+                >>> figure = FigureSpec(panels=(PanelSpec("map", title="Relief"),))
+                >>> panel = figure.with_panel(furniture=[Furniture("scale_bar")]).panels[0]
+                >>> panel.title, [item.kind for item in panel.furniture]
+                ('Relief', ['scale_bar'])
+                >>> figure.with_panel(title=None).panels[0].title is None
+                True
+
+                ```
+        """
+        panel = self._one_panel("with_panel")
+        if title is not ...:
+            panel = replace(panel, title=title)
+        if furniture is not ...:
+            panel = replace(panel, furniture=tuple(furniture))
+        return replace(self, panels=(panel,))
+
     def diff(self, other: "FigureSpec") -> FigureDiff:
         """Return what turns this figure into `other`, sorted into the updates a renderer makes.
 
@@ -906,6 +1274,9 @@ class FigureSpec:
         rebuilt, restyled, shown, hidden = _kept_layer_changes(
             self.layers, other.layers, kept, set(changed_sources)
         )
+        relabelled, reguided = _restyles_that_draw_the_same(
+            self.layers, other.layers, restyled
+        )
         kept_set = set(kept)
         survivors_before = tuple(
             layer_id for layer_id in old_ids if layer_id in kept_set
@@ -921,6 +1292,8 @@ class FigureSpec:
             sources=changed_sources,
             panels=self._changed_panels(other),
             figure=(self.size, self.title) != (other.size, other.title),
+            relabelled=relabelled,
+            reguided=reguided,
         )
 
     def _changed_panels(self, other: "FigureSpec") -> tuple[str, ...]:
@@ -1122,6 +1495,56 @@ def _kept_layer_changes(
         if was != now:
             (shown if now else hidden).append(layer_id)
     return tuple(rebuilt), tuple(restyled), tuple(shown), tuple(hidden)
+
+
+def _restyles_that_draw_the_same(
+    old_tree: LayerTree, new_tree: LayerTree, restyled: tuple[str, ...]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Find the restyled layers whose drawing is the same on both sides.
+
+    Args:
+        old_tree: The old figure's layers.
+        new_tree: The new figure's layers.
+        restyled: Ids of the layers whose look or label changed.
+
+    Returns:
+        `(relabelled, reguided)`, as :class:`FigureDiff` describes them, each in the order of `restyled`.
+    """
+    old_layers = {layer.id: layer for layer in old_tree}
+    new_layers = {layer.id: layer for layer in new_tree}
+    relabelled: list[str] = []
+    reguided: list[str] = []
+    for layer_id in restyled:
+        old, new = old_layers[layer_id], new_layers[layer_id]
+        if (old.symbology, old.filter, old.group) == (
+            new.symbology,
+            new.filter,
+            new.group,
+        ):
+            relabelled.append(layer_id)
+        elif (_unguided(old), old.filter, old.group) == (
+            _unguided(new),
+            new.filter,
+            new.group,
+        ):
+            reguided.append(layer_id)
+    return tuple(relabelled), tuple(reguided)
+
+
+def _unguided(layer: LayerSpec) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return the look of a layer without the guides that explain it.
+
+    Args:
+        layer: The layer.
+
+    Returns:
+        Its encodings, none of them with a guide, and its style properties.
+    """
+    encodings = {
+        channel: replace(encoding, guide=None)
+        for channel, encoding in layer.symbology.encodings.items()
+    }
+    return encodings, dict(layer.symbology.props)
 
 
 def _draws_other_data(

@@ -492,21 +492,23 @@ class TestWhatTheBuilderRefuses:
             canvas.labels(places, column)
         canvas.close()
 
+    @pytest.mark.parametrize("argument", ["text_size", "halo_width"])
     @pytest.mark.parametrize(
         "value", [float("nan"), float("inf"), "big"], ids=["nan", "inf", "string"]
     )
     def test_a_text_size_a_figure_could_not_carry_is_refused_at_the_call(
-        self, places, value
+        self, places, value, argument
     ):
         """JSON has no spelling for NaN, so the whole figure would refuse to be written later.
 
         Args:
             places: The features the refused call would have labelled.
-            value: A text size that is not a finite number.
+            value: A text size or a halo width that is not a finite number.
+            argument: Which of the two the caller gave.
         """
         canvas = Map(crs=places.epsg)
-        with pytest.raises(ValueError, match="text_size= as a finite number"):
-            canvas.labels(places, "fid", text_size=value)
+        with pytest.raises(ValueError, match=f"{argument}= as a finite number"):
+            canvas.labels(places, "fid", **{argument: value})
         canvas.close()
 
     def test_a_non_vector_input_is_refused_by_name(self):

@@ -14,6 +14,7 @@ import pytest
 
 pv = pytest.importorskip("pyvista")
 
+from digitalearth.base.crs import warp_tile_image_to_crs  # noqa: E402
 from digitalearth.base.registry import band_of  # noqa: E402
 from digitalearth.base.sources import get_source  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
@@ -316,10 +317,75 @@ class TestBasemap:
         finally:
             scene.close()
 
-    def test_a_mercator_scene_leaves_the_tiles_in_their_3857_extent(self, stub_tiles):
-        """The crs=3857 path is unchanged: no warp, the plane stays at the fetched 3857 extent (#610)."""
+    def test_a_narrow_image_is_drawn_the_right_way_round(self, monkeypatch):
+        """An image a few pixels wide after the warp keeps its rows, its columns and its colours.
+
+        Args:
+            monkeypatch: Replaces the tile fetch.
+
+        Test scenario:
+            The image is 4 pixels wide, which is also how many bands it has, and its left half is red. Read along
+            the wrong axis, the red would not be on the left.
+        """
+        image = np.zeros((4, 4, 4), dtype="uint8")
+        image[..., 3] = 255
+        image[:, :2, 0] = 255
+        extent = (3534393.0, 3473000.0, 3545525.0, 3485800.0)
+        monkeypatch.setattr(
+            deco, "fetch_basemap_image", lambda bbox, provider, zoom: (image, extent)
+        )
+        scene = Scene3D(off_screen=True, crs=4326)
+        try:
+            actor = scene.basemap(bbox=(31.75, 29.75, 31.85, 29.85))
+            drawn = np.asarray(actor.texture.to_array())
+        finally:
+            scene.close()
+        assert drawn.shape[1:] == (4, 4), drawn.shape
+        assert (drawn[:, 0, 0] == 255).all(), drawn[..., 0]
+        assert (drawn[:, -1, 0] == 0).all(), drawn[..., 0]
+
+    def test_a_projected_scene_draws_the_warped_image_at_the_warped_extent(
+        self, monkeypatch
+    ):
+        """Over a projected CRS the plane carries the warped pixels, at the extent the warp returned.
+
+        Args:
+            monkeypatch: Replaces the tile fetch.
+
+        Test scenario:
+            The north half of the image is redder than the south half, and UTM 35N turns the box. So the warped
+            image has another shape than the fetched one, transparent corners, and a north that is not its south.
+        """
+        image = np.full((32, 32, 4), 200, dtype="uint8")
+        image[:16, :, 0] = 255
+        extent = (3617883.0, 3489667.0, 3729203.0, 3567000.0)
+        monkeypatch.setattr(
+            deco, "fetch_basemap_image", lambda bbox, provider, zoom: (image, extent)
+        )
+        warped, box = warp_tile_image_to_crs(image, extent, 32635)
+        west, south, east, north = box
+        scene = Scene3D(off_screen=True, crs=32635)
+        try:
+            actor = scene.basemap(bbox=(32.5, 29.9, 33.5, 30.5))
+            drawn = np.asarray(actor.texture.to_array())
+            bounds = scene.plotter.bounds[:4]
+        finally:
+            scene.close()
+        assert np.array_equal(drawn, warped), (drawn.shape, warped.shape)
+        assert bounds == pytest.approx((west, east, south, north)), (bounds, box)
+
+    @pytest.mark.parametrize("crs", [3857, None])
+    def test_a_mercator_scene_leaves_the_tiles_in_their_3857_extent(
+        self, stub_tiles, crs
+    ):
+        """In EPSG:3857, or with no CRS to warp into, the plane stays at the fetched 3857 extent (#610).
+
+        Args:
+            stub_tiles: The extent of the synthetic tiles.
+            crs: The scene's display CRS.
+        """
         west, south, east, north = stub_tiles
-        scene = Scene3D(off_screen=True, crs=3857)
+        scene = Scene3D(off_screen=True, crs=crs)
         try:
             scene.basemap(bbox=(-10.0, 35.0, 30.0, 60.0), zoom=3)
             xmin, xmax, ymin, ymax = scene.plotter.bounds[:4]
@@ -329,119 +395,6 @@ class TestBasemap:
             assert ymax == pytest.approx(north), (ymax, north)
         finally:
             scene.close()
-
-
-class TestWarpBasemapToDisplay:
-    """`_warp_basemap_to_display` warps a 3857 tile image into the scene's display CRS through pyramids (#610)."""
-
-    @staticmethod
-    def _extent_3857(
-        lon_w: float, lat_s: float, lon_e: float, lat_n: float
-    ) -> tuple[float, float, float, float]:
-        """Return a `(west, south, east, north)` EPSG:3857 extent for a lon/lat box.
-
-        Args:
-            lon_w: Western longitude of the box, degrees.
-            lat_s: Southern latitude, degrees.
-            lon_e: Eastern longitude, degrees.
-            lat_n: Northern latitude, degrees.
-
-        Returns:
-            The box reprojected to EPSG:3857 metres, ordered west, south, east, north.
-        """
-        from pyramids.base.crs import reproject_coordinates
-
-        xs, ys = reproject_coordinates(
-            [lon_w, lon_e], [lat_s, lat_n], from_crs=4326, to_crs=3857
-        )
-        return (min(xs), min(ys), max(xs), max(ys))
-
-    def test_a_three_channel_image_gains_an_opaque_alpha_band(self):
-        """An RGB `(H, W, 3)` image warps to a 4-band RGBA result whose covered alpha is fully opaque.
-
-        Test scenario:
-            A 3-channel tile image over a 4326 (axis-aligned) target is fully covered after the warp, so
-            the alpha band the function adds before warping comes back at 255 everywhere.
-        """
-        extent = self._extent_3857(31.75, 29.75, 31.85, 29.85)
-        rgb = np.full((12, 16, 3), 200, dtype="uint8")
-        out, _ = deco._warp_basemap_to_display(rgb, extent, 4326)
-        assert out.shape[0] == 4, f"expected 4 bands, got shape {out.shape}"
-        assert int(out[3].max()) == 255, (
-            f"added alpha should be opaque, got max {out[3].max()}"
-        )
-
-    def test_a_badly_shaped_image_is_refused(self):
-        """A 2-D image (no colour axis) is refused with the `(H, W, 3|4)` message, not a raw warp error.
-
-        Test scenario:
-            An array that is not `(H, W, 3|4)` cannot be a tile image, so the function raises `ValueError`
-            before touching pyramids.
-        """
-        extent = self._extent_3857(31.75, 29.75, 31.85, 29.85)
-        flat = np.zeros((4, 4), dtype="uint8")
-        with pytest.raises(ValueError, match=r"\(H, W, 3\|4\)"):
-            deco._warp_basemap_to_display(flat, extent, 4326)
-
-    def test_a_projected_target_returns_an_extent_in_that_crs(self):
-        """Warping into UTM 36N (EPSG:32636) returns a well-ordered extent in metres, not degrees.
-
-        Test scenario:
-            A box near 33°E/30°N warped to EPSG:32636 comes back as four RGBA bands and an extent whose
-            easting/northing are UTM metres (far outside the degree range), ordered west<east, south<north.
-        """
-        extent = self._extent_3857(32.9, 29.9, 33.1, 30.1)
-        rgba = np.full((20, 20, 4), 128, dtype="uint8")
-        out, (west, south, east, north) = deco._warp_basemap_to_display(
-            rgba, extent, 32636
-        )
-        assert out.shape[0] == 4, f"expected 4 bands, got shape {out.shape}"
-        assert west < east, (west, east)
-        assert south < north, (south, north)
-        assert east > 180.0, f"UTM easting metres expected, got {east}"
-        assert north > 180.0, f"UTM northing metres expected, got {north}"
-
-    def test_a_rotated_reprojection_leaves_transparent_corners(self):
-        """A non-axis-aligned warp fills the resampled-out corners with alpha 0, not black (#610).
-
-        Test scenario:
-            A fully-opaque tile over 33°E warped into UTM 35N (central meridian 27°E) rotates, so the
-            destination bounding box has corners outside the source footprint. The opaque-alpha +
-            `no_data_value=0` path makes those corners transparent (alpha 0) while the covered interior stays
-            opaque — an axis-aligned warp (the 4326 / on-meridian cases) never exercises this.
-        """
-        extent = self._extent_3857(32.5, 29.9, 33.5, 30.5)
-        rgba = np.full((32, 32, 4), 200, dtype="uint8")
-        out, _ = deco._warp_basemap_to_display(rgba, extent, 32635)
-        alpha = out[3]
-        assert int(alpha.min()) == 0, (
-            f"rotated corners should be transparent, got min {alpha.min()}"
-        )
-        assert int(alpha.max()) == 200, (
-            f"covered interior should stay opaque, got max {alpha.max()}"
-        )
-
-    def test_the_warp_uses_the_current_pyramids_accessors(self):
-        """The helper must not reintroduce pyramids' deprecated flat API (#587).
-
-        Test scenario:
-            The repo migrated off `ds.to_crs` / `ds.bbox` to `ds.spatial.to_crs` / `ds.total_bounds` in #587;
-            the warp must emit no DeprecationWarning naming those flat accessors.
-        """
-        import warnings
-
-        extent = self._extent_3857(31.75, 29.75, 31.85, 29.85)
-        rgba = np.full((8, 8, 4), 128, dtype="uint8")
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            deco._warp_basemap_to_display(rgba, extent, 4326)
-        offenders = [
-            str(w.message)
-            for w in caught
-            if issubclass(w.category, DeprecationWarning)
-            and ("to_crs" in str(w.message) or "bbox" in str(w.message))
-        ]
-        assert not offenders, f"deprecated pyramids accessors used: {offenders}"
 
 
 class TestFetchBasemapImage:

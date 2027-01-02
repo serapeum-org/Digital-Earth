@@ -7,6 +7,7 @@ from the shared ``categorical_colors``/``sample_cmap``. Cross-tier agreement is 
 
 import base64
 import io
+import json
 
 import numpy as np
 import pytest
@@ -24,14 +25,15 @@ from digitalearth.web import TileRoute, WebMap  # noqa: E402
 CODES = np.array([[1.0, 2.0, 5.0], [5.0, 1.0, 2.0]])
 
 
-def _band(values: np.ndarray):
-    """Wrap ``values`` as a lon/lat source the web tier draws without warping."""
+def _band(values: np.ndarray, variable: str | None = None):
+    """Wrap `values` as a lon/lat source the web tier draws without warping, named `variable` if given."""
     rows, columns = values.shape
     return get_source(
         values,
         x=np.linspace(10.0, 10.0 + 0.1 * (columns - 1), columns),
         y=np.linspace(50.0, 50.0 - 0.1 * (rows - 1), rows),
         crs=4326,
+        metadata=None if variable is None else {"variable": variable},
     )
 
 
@@ -96,6 +98,52 @@ class TestClassifiedWebField:
         assert list(scale.breaks) == pytest.approx(expected_edges), (
             f"recorded breaks {scale.breaks}"
         )
+
+    def test_the_colormap_of_the_variable_colours_classes_and_not_codes(self):
+        """Classes are cut out of the ramp the band would have had; codes have no place on a ramp.
+
+        Test scenario:
+            A temperature band, whose own colormap is `coolwarm`, drawn once in classes and once as codes.
+        """
+        band = _band(CODES, variable="t2m")
+        web_map = WebMap().field(band, scheme="equal_interval", k=3, name="classes")
+        web_map.field(band, scheme="categorical", name="codes")
+        drawn = {name: web_map._legends[name]["colors"] for name in web_map.layer_ids}
+        assert drawn == {
+            "classes": sample_cmap("coolwarm", 3),
+            "codes": list(
+                categorical_colors([1, 2, 5], resolve_categorical_cmap(None))[1]
+            ),
+        }
+
+    def test_two_limits_left_out_are_no_window(self):
+        """A band of one value is refused for having no spread, not for a window nobody asked for."""
+        constant = _band(np.full((2, 3), 7.0))
+        web_map = WebMap()
+        with pytest.raises(ValueError) as refused:
+            web_map.field(constant, scheme="equal_interval", k=3)
+        assert "no spread" in str(refused.value)
+        assert "window" not in str(refused.value)
+
+    @pytest.mark.parametrize(
+        "scheme, recorded",
+        [
+            ("Equal_Interval", "Equal_Interval"),
+            ((0, 2, 5), [0, 2, 5]),
+            (range(0, 7, 2), [0, 2, 4, 6]),
+            (None, None),
+        ],
+    )
+    def test_the_scheme_is_written_down_as_it_was_asked_for(self, scheme, recorded):
+        """A name keeps its case, and edges are a list whatever held them, so the figure can be stored.
+
+        Args:
+            scheme: The caller's scheme.
+            recorded: What the stored layer holds.
+        """
+        web_map = WebMap().field(_band(CODES), scheme=scheme, name="cover")
+        stored = json.loads(json.dumps(web_map.get_layer("cover").to_dict()))
+        assert stored["symbology"]["props"]["scheme"] == recorded
 
     def test_nodata_stays_transparent(self):
         """A NaN cell is left clear, not painted a class colour.

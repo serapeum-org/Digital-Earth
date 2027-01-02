@@ -25,72 +25,21 @@ name, not by the value of another parameter, so it cannot say "yes, when `crs=38
 call sites that need it, and is named here so the two are read together.
 """
 
-from digitalearth.base.capabilities import Capabilities
+from digitalearth.base.capabilities import SCHEMES, Capabilities
+from digitalearth.interactive.render.kinds import TABLE
 
 __all__ = ["CAPABILITIES"]
 
-#: The interactive tier's declaration. The kinds are the builders `InteractiveMap` composes — HoloViews and
-#: GeoViews elements — plus `custom:holoviews` for an element a caller builds and hands to `add_layer`
-#: (#293). The schemes are the shared classifier's, so one `scheme`/`k` pair paints the same classes here as on
-#: every other tier (contract C4).
+#: The interactive tier's declaration. The kinds are those of :data:`~digitalearth.interactive.render.kinds.TABLE`:
+#: the builders `InteractiveMap` composes — HoloViews and GeoViews elements — plus `custom:holoviews` for an element
+#: a caller builds and hands to `add_layer` (#293). The schemes are the shared classifier's, so one `scheme`/`k` pair
+#: paints the same classes here as on every other tier (contract C4).
 CAPABILITIES = Capabilities(
     backend="interactive",
-    kinds=frozenset(
-        {
-            "raster",
-            "mesh",
-            "rgb",
-            "contours",
-            "filled_contours",
-            "vectors",
-            "streamlines",
-            "points",
-            "lines",
-            "polygons",
-            "segments",
-            "rectangles",
-            "choropleth",
-            "labels",
-            "heatmap",
-            "flow",
-            "unstructured",
-            "text",
-            "graticule",
-            "basemap",
-            "coastlines",
-            "borders",
-            "states",
-            "reference",
-            "nightshade",
-            "tissot",
-            "land",
-            "ocean",
-            "lakes",
-            "rivers",
-            "custom:holoviews",
-        }
-    ),
+    kinds=TABLE.declared,
     channels=frozenset({"color", "opacity", "size", "width", "rotation", "tooltip"}),
     data_driven=frozenset({"color", "size"}),
-    schemes=frozenset(
-        {
-            "categorical",
-            "quantiles",
-            "equal_interval",
-            "natural_breaks",
-            "fisher_jenks",
-            "percentiles",
-            "std_mean",
-            # Added in cleopatra 0.47.0; cut by the shared classifier, declared on every tier (C4).
-            "boxplot",
-            "headtail_breaks",
-            "maximum_breaks",
-            "pretty_breaks",
-            "jenks_caspall",
-            "jenks_caspall_forced",
-            "maxp",
-        }
-    ),
+    schemes=SCHEMES,
     features=frozenset(
         {
             "display_crs",

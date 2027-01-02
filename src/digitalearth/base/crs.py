@@ -12,6 +12,8 @@ same thing whichever kind of layer a backend was drawing.
 """
 
 import re
+from collections.abc import Callable
+from functools import wraps
 from typing import Any
 
 import numpy as np
@@ -25,6 +27,7 @@ __all__ = [
     "declared_crs",
     "is_geographic",
     "reproject",
+    "skips_off_limb",
     "source_epsg",
     "warp_tile_image_to_crs",
 ]
@@ -354,6 +357,62 @@ class OffLimbError(RuntimeError):
     """
 
 
+def skips_off_limb(builder: Callable) -> Callable:
+    """Wrap a layer builder, so data the display CRS cannot place skips the layer instead of raising.
+
+    The scene decides what a skip is: the wrapper answers an :class:`OffLimbError` by calling the scene's own
+    `_skip_off_limb(layer, error)` with the builder's name and the error. That hook warns, or logs, or raises under
+    `strict=True`. The wrapper is on the builder rather than on the reprojection so that the hook is given the name
+    of the method the caller used. Any other exception goes through.
+
+    Args:
+        builder: A method that returns its scene and may raise :class:`OffLimbError`, from :func:`reproject` or for
+            a custom layer's missing object (:class:`~digitalearth.base.custom.MissingObject`).
+
+    Returns:
+        The method, under its own name and docstring. It returns what the builder returns, and the scene itself when
+        the layer was skipped, so a chain of calls goes on.
+
+    Examples:
+        - A skipped layer is reported by name, and the call still gives the scene back:
+            ```python
+            >>> from digitalearth.base.crs import OffLimbError, skips_off_limb
+            >>> class Scene:
+            ...     def _skip_off_limb(self, layer, error):
+            ...         print(f"{layer}: {error}")
+            ...
+            ...     @skips_off_limb
+            ...     def points(self):
+            ...         raise OffLimbError("none of the data is on this side of the globe")
+            >>> scene = Scene()
+            >>> scene.points() is scene
+            points: none of the data is on this side of the globe
+            True
+
+            ```
+    """
+
+    @wraps(builder)
+    def guarded(self: Any, *args: Any, **kwargs: Any) -> Any:
+        """Run the builder, and hand an off-limb layer to the scene's hook.
+
+        Args:
+            self: The scene the builder is bound to.
+            *args: The builder's positional arguments.
+            **kwargs: The builder's keyword arguments.
+
+        Returns:
+            What the builder returns, or the scene when the layer was skipped.
+        """
+        try:
+            return builder(self, *args, **kwargs)
+        except OffLimbError as error:
+            self._skip_off_limb(builder.__name__, error)
+            return self
+
+    return guarded
+
+
 def _placed_nowhere(data: Any) -> bool:
     """Whether ``data``'s extent has no finite coordinate in it at all.
 
@@ -486,8 +545,7 @@ def warp_tile_image_to_crs(
     pyramids raster at its 3857 extent and reprojected with `Dataset.spatial.to_crs` (a GDAL warp) — the GIS
     step kept in pyramids, as every CRS operation here is. An opaque alpha band is added before the warp so
     the resampled-out corners of a rotated reprojection come back transparent (the destination is initialised
-    to the `0` no-data value) rather than black. Both the interactive tier (#944) and the 3-D tier (#610) warp
-    their tiles this way; the 3-D tier keeps its own band-first variant for PyVista textures.
+    to the `0` no-data value) rather than black. The image comes back band-last, as it was given.
 
     Args:
         image: The stitched tile image, `(H, W, 3)` or `(H, W, 4)` RGB(A), band-last, with row `0` at the

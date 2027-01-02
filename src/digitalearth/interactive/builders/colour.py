@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from digitalearth.base.raster_classes import check_color_count, is_categorical
 from digitalearth.base.spec import DataRef, Encoding, Scale, Symbology
 from digitalearth.base.symbology import sample_cmap
 from digitalearth.interactive.render.style_fold import limits_scale
@@ -259,15 +260,7 @@ def _graduated_style(gdf: Any, column: str, *, scheme: Any, k: int, cmap: str) -
         raise ValueError(f"cannot classify column {column!r}: {err}") from err
     n_classes = len(edges) - 1
     colours = sample_cmap(cmap, n_classes)
-    if len(colours) != n_classes:
-        # A colormap *name* is sampled to fit; an explicit sequence is taken as given, so a short one
-        # leaves classes sharing the last colour and a long one leaves colours unused — either way the
-        # picture no longer shows the classification it claims (review M5).
-        raise ValueError(
-            f"cannot classify column {column!r}: cmap has "
-            f"{len(colours)} colours for {n_classes} classes; pass one colour per class, or a "
-            "colormap name to sample"
-        )
+    check_color_count(colours, n_classes, prefix=f"cannot classify column {column!r}")
     return {
         "color": column,
         "cmap": colours,
@@ -327,7 +320,7 @@ class ColourRequest:
     @property
     def is_categorical(self) -> bool:
         """Whether each value has a colour of its own."""
-        return isinstance(self.scheme, str) and self.scheme.lower() == "categorical"
+        return is_categorical(self.scheme)
 
     def plan(self, features: Any) -> ColourPlan:
         """Work out the colours.

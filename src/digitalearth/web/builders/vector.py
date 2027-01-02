@@ -28,6 +28,7 @@ from digitalearth.base.areafills import (
 )
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.ground import FOOTPRINT, GroundRadius, ground_size
+from digitalearth.base.raster_classes import is_categorical
 from digitalearth.base.spec import (
     DEFAULT_BAND,
     DEFAULT_RAMP_STOPS,
@@ -862,7 +863,7 @@ class VectorMixin(_MixinBase):
                 the column (unknown scheme, no spread, …), naming the scheme and ``k``; or from the
                 categorical helper (no non-null values).
         """
-        if isinstance(scheme, str) and scheme.lower() == "categorical":
+        if is_categorical(scheme):
             return self._categorical_color_expr(values, column, cmap)
         if scheme is not None:
             return self._graduated_color_expr(values, column, scheme, k, cmap)

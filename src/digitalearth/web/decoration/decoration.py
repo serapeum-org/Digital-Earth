@@ -29,13 +29,12 @@ from digitalearth.base.basemaps import (
     CARTO_STYLES,
     DEFAULT_BASEMAP_PROVIDER,
     KEYED_BASEMAP_NAMES,
-    carto_source,
-    get_keyed_basemap,
-    is_carto_basemap,
-    is_keyed_basemap,
+    KeyedTileSource,
+    check_basemap_request,
     warn_of_a_missing_carto_key,
 )
 from digitalearth.base.controls import check_control_position, resolved_controls
+from digitalearth.base.natural_earth import check_resolution
 from digitalearth.base.spec import Guide, LayerSpec, Symbology
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.base.textlayers import text_place
@@ -272,15 +271,29 @@ def keyable_layer_ids(web_map: Any) -> list[str]:
 
     Returns:
         The qualifying ids in draw order, bottom first, so the caller reads the topmost off the end.
+
+    Examples:
+        - Points coloured by a column can have a key, and points in one flat colour cannot:
+            ```python
+            >>> import geopandas as gpd
+            >>> from shapely.geometry import Point
+            >>> from digitalearth.web import WebMap
+            >>> from digitalearth.web.decoration.decoration import keyable_layer_ids
+            >>> wells = gpd.GeoDataFrame({"depth": [3.0, 7.5]}, geometry=[Point(4.9, 52.4), Point(5.1, 52.1)], crs=4326)
+            >>> m = WebMap().points(wells, name="flat").points(wells, column="depth", name="by-depth")
+            >>> m.layer_ids, keyable_layer_ids(m)
+            (['flat', 'by-depth'], ['by-depth'])
+
+            ```
+
+    See Also:
+        digitalearth.base.spec.LayerSpec.coloured_by_a_field: the first of the two conditions.
     """
-    keyed: list[str] = []
-    for layer_id in web_map.layer_ids:
-        encoding = web_map._layer_tree.get(layer_id).symbology.encoding("color")
-        if encoding is None or encoding.is_constant:
-            continue
-        if layer_id in web_map._legends:
-            keyed.append(layer_id)
-    return keyed
+    return [
+        layer.id
+        for layer in web_map._layer_tree
+        if layer.coloured_by_a_field and layer.id in web_map._legends
+    ]
 
 
 def guided_layer_ids(web_map: Any) -> list[str]:
@@ -413,10 +426,6 @@ def refresh_legend_panel(web_map: Any) -> None:
         or layer.symbology.props.get(CLASS_NAMES),
     )
 
-
-#: The Natural-Earth resolutions `cleopatra.basemap.reference` publishes, for `coastlines`/`borders` to refuse
-#: anything else by name rather than letting the read fail deeper down.
-_NATURAL_EARTH_RESOLUTIONS = frozenset({"110m", "50m", "10m"})
 
 #: Degrees between graticule lines when a caller names neither step — the interactive tier's own default, so
 #: one `graticule()` call draws the same grid on both (#263).
@@ -1195,7 +1204,8 @@ class DecorationMixin(_MixinBase):
             ValueError: when ``provider`` is neither a known basemap name nor a keyed preset, when a
                 ``preset`` or an ``api_key`` is passed to a provider that takes neither, or when a keyed
                 preset's credential is unavailable.
-            TypeError: for any other keyword, which Python reports as the unexpected argument it is.
+            TypeError: when a keyed preset's own keyword is missing or misspelled, and for any other keyword,
+                which Python reports as the unexpected argument it is.
 
         Examples:
             - A keyed preset resolves its own tile URL and attribution:
@@ -1208,14 +1218,10 @@ class DecorationMixin(_MixinBase):
         See Also:
             digitalearth.base.basemaps: the keyed-preset definitions this resolves.
         """
-        keyed = carto_source(provider, api_key)
-        if is_keyed_basemap(provider):
-            keyed = get_keyed_basemap(provider, **(preset or {}))
-        elif preset:
-            raise ValueError(
-                f"basemap({provider!r}) takes no preset keywords; {sorted(preset)} apply only to a keyed "
-                f"preset such as 'Planet.NICFI'"
-            )
+        keyed = KeyedTileSource.resolve(provider, api_key=api_key, preset=preset)
+        check_basemap_request(
+            provider, api_key=api_key, preset=preset, caller="basemap"
+        )
         if keyed is not None:
             return self.tiles(
                 keyed.tile_url(api_key),
@@ -1224,12 +1230,6 @@ class DecorationMixin(_MixinBase):
                 max_zoom=keyed.max_zoom,
                 bounds=keyed.bounds,
                 name=name,
-            )
-        if api_key is not None and not is_carto_basemap(provider):
-            # Dropping it silently would leave a caller believing they had authenticated.
-            raise ValueError(
-                f"basemap({provider!r}) takes no api_key; it is a token-free source. Credentials apply "
-                f"only to a keyed preset such as 'Planet.NICFI' and to CARTO's basemaps"
             )
         key = provider.replace(" ", "").lower()
         if key not in _BASEMAP_PROVIDERS:
@@ -2130,11 +2130,7 @@ class DecorationMixin(_MixinBase):
             ValueError: for an unknown resolution, or a non-finite width/opacity.
         """
         call = f"WebMap.{prefix}()"
-        if resolution not in _NATURAL_EARTH_RESOLUTIONS:
-            raise ValueError(
-                f"{call} resolution={resolution!r} must be one of "
-                f"{sorted(_NATURAL_EARTH_RESOLUTIONS)} — the resolutions Natural Earth publishes"
-            )
+        check_resolution(resolution, call)
         width = as_finite(width, "width", call)
         opacity = as_finite(opacity, "opacity", call)
         layer_cls, layer_types = _require_layer_api()
@@ -2365,11 +2361,7 @@ class DecorationMixin(_MixinBase):
             ValueError: for an unknown resolution, or a non-finite opacity.
         """
         call = f"WebMap.{prefix}()"
-        if resolution not in _NATURAL_EARTH_RESOLUTIONS:
-            raise ValueError(
-                f"{call} resolution={resolution!r} must be one of "
-                f"{sorted(_NATURAL_EARTH_RESOLUTIONS)} — the resolutions Natural Earth publishes"
-            )
+        check_resolution(resolution, call)
         opacity = as_finite(opacity, "opacity", call)
         layer_cls, layer_types = _require_layer_api()
         from cleopatra.basemap.reference import natural_earth_polygons

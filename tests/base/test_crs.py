@@ -19,9 +19,11 @@ from digitalearth.base.crs import (
     declared_crs,
     is_geographic,
     reproject,
+    skips_off_limb,
     source_epsg,
     warp_tile_image_to_crs,
 )
+from digitalearth.base.custom import MissingObject
 
 #: An orthographic projection centred on the Gulf of Guinea — everything past a quarter turn from (0, 0) is
 #: behind its limb, which is what makes "visible" and "hidden" fixtures a matter of longitude alone.
@@ -312,6 +314,119 @@ class TestReprojectOffLimb:
             reproject(raster, "+proj=ortho +lat_0=15 +lon_0=-175")
 
 
+class _Scene:
+    """A scene with the one hook the decorator calls, and builders that end in each way one can."""
+
+    def __init__(self, strict=False):
+        """Start with nothing skipped.
+
+        Args:
+            strict: Whether the hook raises the error it is given.
+        """
+        self.strict = strict
+        self.skipped = []
+
+    def _skip_off_limb(self, layer, error):
+        """Record the skip, or refuse it.
+
+        Args:
+            layer: The builder's name.
+            error: What it raised.
+
+        Returns:
+            Nothing a caller should see.
+
+        Raises:
+            OffLimbError: the error itself, when the scene is strict.
+        """
+        if self.strict:
+            raise error
+        self.skipped.append((layer, error))
+        return "the hook's own answer"
+
+    @skips_off_limb
+    def points(self, data, *, name=None):
+        """Draw points.
+
+        Args:
+            data: An exception to raise, or what to return.
+            name: Returned beside `data`.
+
+        Returns:
+            Both arguments.
+        """
+        if isinstance(data, Exception):
+            raise data
+        return data, name
+
+
+class TestSkipsOffLimb:
+    """`skips_off_limb` — a layer with nothing to draw is the scene's to answer."""
+
+    def test_a_builder_that_draws_is_left_alone(self):
+        """Its arguments go in and its answer comes out."""
+        answer = _Scene().points("wells", name="w")
+        assert answer == ("wells", "w"), answer
+
+    def test_an_off_limb_layer_reaches_the_hook_by_name(self):
+        """The hook is told which method the caller used and what went wrong."""
+        scene = _Scene()
+        error = OffLimbError("behind the limb")
+        scene.points(error)
+        assert scene.skipped == [("points", error)], scene.skipped
+
+    def test_a_skip_answers_with_the_scene(self):
+        """What the hook returns is not what the caller gets, so a chain goes on."""
+        scene = _Scene()
+        answer = scene.points(OffLimbError("behind the limb"))
+        assert answer is scene, repr(answer)
+
+    def test_a_missing_object_is_skipped_too(self):
+        """It derives from `OffLimbError`: either way the layer has nothing to draw."""
+        scene = _Scene()
+        error = MissingObject("the object of layer 'wells' is not in this process")
+        scene.points(error)
+        assert scene.skipped == [("points", error)], scene.skipped
+
+    def test_a_hook_that_raises_is_heard(self):
+        """Which is how a scene built with `strict=True` refuses the layer."""
+        error = OffLimbError("behind the limb")
+        scene = _Scene(strict=True)
+        with pytest.raises(OffLimbError) as refusal:
+            scene.points(error)
+        assert refusal.value is error, repr(refusal.value)
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            ValueError("a bad keyword"),
+            KeyError("column"),
+            RuntimeError("the engine failed"),
+        ],
+        ids=lambda error: type(error).__name__,
+    )
+    def test_any_other_error_is_the_callers(self, error):
+        """A mistake in the call is never skipped, and neither is a failure of the engine.
+
+        Args:
+            error: What the builder raises. `OffLimbError` is a `RuntimeError`, and a plain one is not a layer
+                with nothing to draw.
+        """
+        scene = _Scene()
+        with pytest.raises(type(error)):
+            scene.points(error)
+        assert scene.skipped == [], scene.skipped
+
+    def test_the_builder_keeps_its_name_and_docstring(self):
+        """The docs and a traceback show the builder, not the wrapper."""
+        named = (_Scene.points.__name__, _Scene.points.__doc__.splitlines()[0])
+        assert named == ("points", "Draw points."), named
+
+    def test_the_guard_can_be_found_on_a_builder(self):
+        """A test that asks which builders carry it looks for `__wrapped__`."""
+        assert hasattr(_Scene.points, "__wrapped__"), "set by `functools.wraps`"
+
+
 class TestAuthorityCode:
     """Tests for authority_code — the EPSG code read out of a definition, by pyramids."""
 
@@ -345,16 +460,17 @@ class TestAuthorityCode:
 
 
 class TestWarpTileImageToCrs:
-    """``warp_tile_image_to_crs`` reprojects a Web-Mercator tile image into a display CRS through pyramids."""
+    """`warp_tile_image_to_crs` reprojects a Web-Mercator tile image into a display CRS through pyramids."""
 
     def test_rgb_image_gains_an_opaque_alpha_band(self):
         """A 3-band RGB tile comes back 4-band RGBA with a fully opaque alpha where it was painted.
 
         Test scenario:
-            An ``(H, W, 3)`` image has no alpha; the warp adds an opaque one before reprojecting so the
-            resampled-out corners (filled with the ``0`` no-data value) read transparent, not black.
+            An `(H, W, 3)` image has no alpha; the warp adds an opaque one before reprojecting so the
+            resampled-out corners (filled with the `0` no-data value) read transparent, not black. The image
+            is wider than it is high, so the alpha band has to be cut to its rows and columns in that order.
         """
-        image = np.full((8, 8, 3), 200, dtype="uint8")
+        image = np.full((12, 16, 3), 200, dtype="uint8")
         warped, _ = warp_tile_image_to_crs(image, (0.0, 0.0, 1113.0, 1113.0), 4326)
         assert warped.shape[2] == 4, (
             f"a warped tile must be RGBA, got shape {warped.shape}"
@@ -429,3 +545,83 @@ class TestWarpTileImageToCrs:
         assert str(bad.shape) in str(exc.value), (
             f"the error must name the offending shape {bad.shape}, got: {exc.value}"
         )
+
+    @staticmethod
+    def _extent_3857(
+        lon_w: float, lat_s: float, lon_e: float, lat_n: float
+    ) -> tuple[float, float, float, float]:
+        """Return a `(west, south, east, north)` EPSG:3857 extent for a lon/lat box.
+
+        Args:
+            lon_w: Western longitude of the box, degrees.
+            lat_s: Southern latitude, degrees.
+            lon_e: Eastern longitude, degrees.
+            lat_n: Northern latitude, degrees.
+
+        Returns:
+            The box reprojected to EPSG:3857 metres, ordered west, south, east, north.
+        """
+        from pyramids.base.crs import reproject_coordinates
+
+        xs, ys = reproject_coordinates(
+            [lon_w, lon_e], [lat_s, lat_n], from_crs=4326, to_crs=3857
+        )
+        return (min(xs), min(ys), max(xs), max(ys))
+
+    def test_a_projected_target_returns_an_extent_in_that_crs(self):
+        """Warping into UTM 36N (EPSG:32636) returns a well-ordered extent in metres, not degrees.
+
+        Test scenario:
+            A box near 33°E/30°N warped to EPSG:32636 comes back as four RGBA bands and an extent whose
+            easting/northing are UTM metres (far outside the degree range), ordered west<east, south<north.
+        """
+        extent = self._extent_3857(32.9, 29.9, 33.1, 30.1)
+        rgba = np.full((20, 20, 4), 128, dtype="uint8")
+        out, (west, south, east, north) = warp_tile_image_to_crs(rgba, extent, 32636)
+        assert out.shape[2] == 4, f"expected 4 bands, got shape {out.shape}"
+        assert west < east, (west, east)
+        assert south < north, (south, north)
+        assert east > 180.0, f"UTM easting metres expected, got {east}"
+        assert north > 180.0, f"UTM northing metres expected, got {north}"
+
+    def test_a_rotated_reprojection_leaves_transparent_corners(self):
+        """A non-axis-aligned warp fills the resampled-out corners with alpha 0, not black (#610).
+
+        Test scenario:
+            A fully-opaque tile over 33°E warped into UTM 35N (central meridian 27°E) rotates, so the
+            destination bounding box has corners outside the source footprint. The opaque-alpha +
+            `no_data_value=0` path makes those corners transparent (alpha 0) while the covered interior stays
+            opaque — an axis-aligned warp (the 4326 / on-meridian cases) never exercises this.
+        """
+        extent = self._extent_3857(32.5, 29.9, 33.5, 30.5)
+        rgba = np.full((32, 32, 4), 200, dtype="uint8")
+        out, _ = warp_tile_image_to_crs(rgba, extent, 32635)
+        alpha = out[..., 3]
+        assert int(alpha.min()) == 0, (
+            f"rotated corners should be transparent, got min {alpha.min()}"
+        )
+        assert int(alpha.max()) == 200, (
+            f"covered interior should stay opaque, got max {alpha.max()}"
+        )
+
+    def test_the_warp_uses_the_current_pyramids_accessors(self):
+        """The helper must not reintroduce pyramids' deprecated flat API (#587).
+
+        Test scenario:
+            The repo migrated off `ds.to_crs` / `ds.bbox` to `ds.spatial.to_crs` / `ds.total_bounds` in #587;
+            the warp must emit no DeprecationWarning naming those flat accessors.
+        """
+        import warnings
+
+        extent = self._extent_3857(31.75, 29.75, 31.85, 29.85)
+        rgba = np.full((8, 8, 4), 128, dtype="uint8")
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            warp_tile_image_to_crs(rgba, extent, 4326)
+        offenders = [
+            str(w.message)
+            for w in caught
+            if issubclass(w.category, DeprecationWarning)
+            and ("to_crs" in str(w.message) or "bbox" in str(w.message))
+        ]
+        assert not offenders, f"deprecated pyramids accessors used: {offenders}"

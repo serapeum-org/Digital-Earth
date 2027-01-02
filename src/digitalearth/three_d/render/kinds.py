@@ -14,7 +14,9 @@ from importlib import import_module
 from types import MappingProxyType
 from typing import Any
 
-__all__ = ["KINDS", "Ground", "LayerKind3D"]
+from digitalearth.base.registry import DrawerTable
+
+__all__ = ["KINDS", "TABLE", "Ground", "LayerKind3D"]
 
 
 class Ground(Enum):
@@ -452,4 +454,9 @@ _DECLARED: tuple[LayerKind3D, ...] = (
 #: Every kind the tier draws, by name.
 KINDS: Mapping[str, LayerKind3D] = MappingProxyType(
     {kind.name: kind for kind in _DECLARED}
+)
+
+#: The same kinds in the form the tiers share: the names that are drawn and declared, and the refusal of any other.
+TABLE: DrawerTable = DrawerTable.by_kind(
+    "3-D", {kind.name: kind.drawer for kind in _DECLARED}
 )

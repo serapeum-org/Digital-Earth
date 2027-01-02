@@ -850,6 +850,32 @@ class TestTheKeyIsRecordedOnTheLayerItDescribes:
         )
 
 
+class TestWhichLayersAKeyCouldDescribe:
+    """A key needs a column that colours the layer, and the classification that layer was drawn with."""
+
+    def test_a_layer_needs_both(self):
+        """A column alone is not enough, and neither is a classification left beside a flat colour.
+
+        Test scenario:
+            Four layers, with and without a column and with and without a filed classification. Only the one
+            with both has anything a key could show.
+        """
+        from digitalearth.web import WebMap
+        from digitalearth.web.decoration.decoration import keyable_layer_ids
+
+        web_map = WebMap()
+        for name, column in (
+            ("both", "pop"),
+            ("unfiled", "pop"),
+            ("flat", None),
+            ("stale", None),
+        ):
+            web_map.polygons(_layer("pop", [1, 100]), column=column, name=name)
+        del web_map._legends["unfiled"]
+        web_map._legends["stale"] = web_map._legends["both"]
+        assert keyable_layer_ids(web_map) == ["both"]
+
+
 class TestTheKeyFollowsItsLayer:
     """The deliverable: the panel is derived from the live layers' guides, so it cannot describe a ghost."""
 

@@ -17,7 +17,13 @@ import pytest
 
 from digitalearth.api import quickmap
 from digitalearth.base import basemaps
-from digitalearth.base.basemaps import KeyedTileSource
+from digitalearth.base.basemaps import (
+    CARTO_KEY_VARIABLE,
+    KeyedTileSource,
+    carto_source,
+    check_basemap_request,
+    get_keyed_basemap,
+)
 
 #: A preset with no required keywords, so a test can reach the credential check without a ``preset`` dict.
 #: (``Planet.NICFI`` needs a ``date``, so naming it alone raises about the keyword, not the key.)
@@ -105,6 +111,140 @@ class TestKeyedBasemapRequest:
         )
         quickmap(raster, crs=4326, basemap=True, colorbar=False)
         assert seen == [None], f"basemap=True should pass no source, got {seen!r}"
+
+
+class TestResolvingAKeyedSource:
+    """`KeyedTileSource.resolve` — the keyed source a provider names, or `None`."""
+
+    @pytest.fixture(autouse=True)
+    def no_carto_key(self, monkeypatch):
+        """Start without a CARTO key, whatever the machine has.
+
+        Args:
+            monkeypatch: pytest's fixture.
+        """
+        monkeypatch.delenv(CARTO_KEY_VARIABLE, raising=False)
+
+    @pytest.mark.parametrize("name", ["Planet.NICFI", "planet.nicfi"])
+    def test_a_preset_is_resolved_with_its_keywords(self, name):
+        """The preset's own keywords choose the mosaic.
+
+        Args:
+            name: The preset, in either case.
+        """
+        asked = {"date": "2024-01", "flavour": "visual"}
+        source = KeyedTileSource.resolve(name, preset=asked)
+        assert source == get_keyed_basemap("Planet.NICFI", **asked), source
+
+    def test_a_preset_that_needs_a_keyword_says_so(self):
+        """`preset=None` is no keywords, and NICFI cannot do without a date."""
+        with pytest.raises(TypeError, match="Planet.NICFI: .*date"):
+            KeyedTileSource.resolve("Planet.NICFI")
+
+    def test_a_carto_raster_is_keyed_with_a_key(self):
+        """The key given with the call is enough."""
+        source = KeyedTileSource.resolve("CartoDark", api_key="abc")
+        assert source == carto_source("CartoDark", "abc"), source
+
+    def test_a_carto_raster_is_keyed_by_the_environment(self, monkeypatch):
+        """A caller who passes no key may hold one in the environment.
+
+        Args:
+            monkeypatch: pytest's fixture.
+        """
+        monkeypatch.setenv(CARTO_KEY_VARIABLE, "held")
+        source = KeyedTileSource.resolve("CartoDark")
+        assert source.tile_url().endswith("?key=held"), source
+
+    @pytest.mark.parametrize(
+        "provider, api_key",
+        [
+            ("CartoDark", None),
+            ("OSM", "abc"),
+            ("https://tiles.example/{z}/{x}/{y}.png", None),
+            (None, None),
+            (object(), "abc"),
+        ],
+        ids=["carto-without-a-key", "open", "address", "none", "engine-object"],
+    )
+    def test_any_other_provider_has_no_keyed_source(self, provider, api_key):
+        """The tier draws it as it does every basemap that needs no key.
+
+        Args:
+            provider: What the caller named.
+            api_key: The caller's key.
+        """
+        source = KeyedTileSource.resolve(provider, api_key=api_key)
+        assert source is None, source
+
+    def test_a_credential_is_not_needed_to_resolve(self, keyed_preset):
+        """The address asks for it, so a tier can describe a basemap its key is missing for.
+
+        Args:
+            keyed_preset: A preset whose environment variable is unset.
+        """
+        assert KeyedTileSource.resolve(keyed_preset) == _test_preset(), keyed_preset
+
+
+class TestRefusingWhatABasemapHasNoUseFor:
+    """`check_basemap_request` — a preset or a key that nothing would read is refused."""
+
+    @pytest.mark.parametrize(
+        "provider, api_key, preset",
+        [
+            ("Planet.NICFI", "abc", {"date": "2024-01"}),
+            ("Planet.NICFI", None, {"no-such-keyword": 1}),
+            ("CartoLight", "abc", None),
+            ("OSM", None, None),
+            ("OSM", None, {}),
+            (None, None, None),
+        ],
+    )
+    def test_what_the_provider_can_use_passes(self, provider, api_key, preset):
+        """A keyed preset's keywords are for the preset itself to check.
+
+        Args:
+            provider: What the caller named.
+            api_key: The caller's key.
+            preset: The caller's preset keywords.
+        """
+        refusal = check_basemap_request(
+            provider, api_key=api_key, preset=preset, caller="basemap"
+        )
+        assert refusal is None, f"{provider!r} takes what it was given"
+
+    @pytest.mark.parametrize("provider", ["OSM", "CartoLight"])
+    def test_a_preset_for_an_ordinary_basemap_is_refused(self, provider):
+        """The message lists the keywords, sorted, and says what does take them.
+
+        Args:
+            provider: A basemap that is not a keyed preset.
+        """
+        with pytest.raises(ValueError) as refusal:
+            check_basemap_request(
+                provider,
+                api_key="abc",
+                preset={"flavour": "visual", "date": "2024-01"},
+                caller="basemap",
+            )
+        assert str(refusal.value) == (
+            f"basemap({provider!r}) takes no preset keywords; ['date', 'flavour'] apply only to a keyed "
+            "preset such as 'Planet.NICFI'"
+        ), str(refusal.value)
+
+    @pytest.mark.parametrize("api_key", ["abc", ""])
+    def test_a_key_for_an_open_basemap_is_refused(self, api_key):
+        """Drawing it all the same would leave the caller believing they had authenticated.
+
+        Args:
+            api_key: The caller's key; an empty one was still passed.
+        """
+        with pytest.raises(ValueError) as refusal:
+            check_basemap_request("OSM", api_key=api_key, preset=None, caller="tiles")
+        assert str(refusal.value) == (
+            "tiles('OSM') takes no api_key; it is a token-free source. Credentials apply only to a keyed "
+            "preset such as 'Planet.NICFI' and to CARTO's basemaps"
+        ), str(refusal.value)
 
 
 class TestBestEffortDecoration:

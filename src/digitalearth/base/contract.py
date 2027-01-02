@@ -187,8 +187,8 @@ ROADMAP_ORDERS: Mapping[str, str] = MappingProxyType({})
 # rather than keeping it beside the new one.
 
 #: The Core vocabulary: what every tier answers to, where it can draw the thing at all. A tier that cannot —
-#: a 3-D scene has no extent to frame — declares that in its `Capabilities` (#294) rather than growing a method
-#: that raises.
+#: a 3-D scene has no flat raster field, since a raster becomes a surface, a volume or a globe there — declares
+#: that in its `Capabilities` (#294) rather than growing a method that raises.
 CORE: tuple[Method, ...] = (
     Method(
         "field",

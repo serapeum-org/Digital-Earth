@@ -26,6 +26,7 @@ from digitalearth.base.bigdata import refuse_complex_polygons
 from digitalearth.base.crs import reproject
 from digitalearth.base.geodesic import along_great_circle
 from digitalearth.base.guards import reject_raster, require_vector
+from digitalearth.base.raster_classes import is_categorical
 from digitalearth.base.spec import (
     DEFAULT_BAND,
     Encoding,
@@ -1682,7 +1683,7 @@ class VectorMixin(_MixinBase):
                 UserWarning,
                 stacklevel=4,
             )
-        if isinstance(scheme, str) and scheme.lower() == "categorical":
+        if is_categorical(scheme):
             return self._categorical_polygons(
                 features,
                 column,
@@ -2049,7 +2050,7 @@ class VectorMixin(_MixinBase):
                 f"choropleth column {column!r} not found in the feature attributes"
             )
         apply_opacity(opacity, opts)
-        if isinstance(scheme, str) and scheme.lower() == "categorical":
+        if is_categorical(scheme):
             return self._categorical_polygons(
                 features, column, cmap=cmap, name=name, visible=visible, **opts
             )

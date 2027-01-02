@@ -50,8 +50,9 @@ from typing import TYPE_CHECKING, Any, Self
 import numpy as np
 
 from digitalearth.base.basemaps import carto_source, warn_of_a_missing_carto_key
-from digitalearth.base.crs import is_geographic
+from digitalearth.base.crs import is_geographic, warp_tile_image_to_crs
 from digitalearth.base.guards import above_zero
+from digitalearth.base.natural_earth import check_resolution
 from digitalearth.base.profile import Profile
 from digitalearth.base.spec import LayerSpec
 from digitalearth.base.spec._serial import crs_to_json
@@ -85,10 +86,6 @@ from digitalearth.three_d.decoration.look import (
 )
 
 logger = logging.getLogger(__name__)
-
-#: The Natural-Earth resolutions :mod:`cleopatra.basemap.reference` publishes — the spelling the static and
-#: web tiers' coastlines/borders use too, so one resolution means one dataset on every tier.
-_NATURAL_EARTH_RESOLUTIONS: frozenset[str] = frozenset({"110m", "50m", "10m"})
 
 __all__ = [
     "DecorationMixin",
@@ -513,56 +510,6 @@ def fetch_basemap_image(
     return np.asarray(image), (float(west), float(south), float(east), float(north))
 
 
-def _warp_basemap_to_display(
-    image: np.ndarray,
-    extent_3857: tuple[float, float, float, float],
-    display_crs: Any,
-) -> tuple[np.ndarray, tuple[float, float, float, float]]:
-    """Warp a stitched EPSG:3857 tile image into the scene's display CRS through pyramids (#610).
-
-    The tiles come back from :func:`fetch_basemap_image` in Web Mercator; a scene in any other CRS (the common
-    lon/lat raster is EPSG:4326) needs them resampled into *its* grid so the plane lands on the data rather
-    than millions of metres away. The image is wrapped as a pyramids raster at its 3857 extent and reprojected
-    with ``ds.spatial.to_crs`` (a GDAL warp) — the GIS step kept upstream, as every CRS
-    operation on this tier is. An opaque alpha band is added before the warp so the resampled-out corners of a
-    non-axis-aligned reprojection come back transparent (the destination is initialised to the `0` no-data
-    value) instead of black.
-
-    Args:
-        image: The stitched tile image, `(H, W, 3)` or `(H, W, 4)` RGB(A) band-last, as `fetch_basemap_image`
-            returns it.
-        extent_3857: The image's `(west, south, east, north)` extent in EPSG:3857 metres.
-        display_crs: The scene's display CRS, in any form pyramids accepts (EPSG int, authority string, WKT,
-            PROJ4, pyproj CRS).
-
-    Returns:
-        The warped image band-first as `(4, H', W')` uint8 RGBA, and its `(west, south, east, north)` extent
-        in `display_crs`.
-    """
-    from pyramids.base.georeference import GeoReference
-    from pyramids.dataset import Dataset
-
-    west, south, east, north = (float(v) for v in extent_3857)
-    arr = np.asarray(image)
-    if arr.ndim != 3 or arr.shape[2] not in (3, 4):
-        raise ValueError(
-            f"basemap image must be (H, W, 3|4) RGB(A); got shape {arr.shape}"
-        )
-    if arr.shape[2] == 3:
-        alpha = np.full(arr.shape[:2] + (1,), 255, dtype=arr.dtype)
-        arr = np.concatenate([arr, alpha], axis=2)
-    rows, cols = arr.shape[:2]
-    bands = np.ascontiguousarray(np.transpose(arr, (2, 0, 1)))  # (4, H, W) band-first
-    geo = (west, (east - west) / cols, 0.0, north, 0.0, -(north - south) / rows)
-    source = Dataset.from_array(
-        bands, geo_ref=GeoReference(geo=geo, epsg=3857), no_data_value=0
-    )
-    warped = source.spatial.to_crs(display_crs, method="bilinear")
-    out = np.asarray(warped.io.read_array()).astype("uint8")
-    west_d, south_d, east_d, north_d = (float(v) for v in warped.total_bounds)
-    return out, (west_d, south_d, east_d, north_d)
-
-
 def draw_basemap(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
     """Drape web-map tiles under the scene as a textured plane (the `basemap` kind).
 
@@ -570,11 +517,11 @@ def draw_basemap(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | 
     is draped onto a flat `StructuredGrid` at the layer's `z` using the same texture path `terrain(texture=)`
     uses (`_as_texture`/`_drape_uv`), so tiles sit under the data as ground cover (contract band `underlay`).
 
-    The tiles are EPSG:3857. Over a scene whose display CRS is also 3857 they are draped at their own fetched
-    extent, unchanged. Over any other CRS they are warped into the scene's CRS through pyramids
-    (:func:`_warp_basemap_to_display`) so the plane lands on the data — the reprojection #610 added, replacing
-    the old skip-and-warn. The warped raster is north-up in the destination CRS, so the flat plane is placed at
-    its reprojected extent with the same orthographic UV draping as the 3857 case.
+    The tiles are EPSG:3857. Over a scene whose display CRS is also 3857, or that has no display CRS, they are
+    draped at their own fetched extent, unchanged. Over any other CRS they are warped into it through pyramids
+    (:func:`~digitalearth.base.crs.warp_tile_image_to_crs`) so the plane lands on the data. The warped raster is
+    north-up in the destination CRS, so the flat plane is placed at its reprojected extent with the same
+    orthographic UV draping as the 3857 case.
 
     Args:
         scene: The scene being drawn into.
@@ -606,7 +553,7 @@ def draw_basemap(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | 
     # Tiles are EPSG:3857; over any other display CRS warp them into it so the plane lands on the data (#610),
     # rather than drawing them in their own metres and warning as the reference layers still do (#205).
     if scene.display_crs is not None and not same_crs(scene.display_crs, 3857):
-        image, extent = _warp_basemap_to_display(image, extent, scene.display_crs)
+        image, extent = warp_tile_image_to_crs(image, extent, scene.display_crs)
     west, south, east, north = extent
     xx, yy = np.meshgrid(
         np.array([west, east], dtype="float64"),
@@ -3880,11 +3827,7 @@ class DecorationMixin(_MixinBase):
         Raises:
             ValueError: for an unknown resolution.
         """
-        if resolution not in _NATURAL_EARTH_RESOLUTIONS:
-            raise ValueError(
-                f"{prefix}() resolution={resolution!r} must be one of "
-                f"{sorted(_NATURAL_EARTH_RESOLUTIONS)} — the resolutions Natural Earth publishes"
-            )
+        check_resolution(resolution, f"{prefix}()")
         return self._add_described_layer(
             kind="reference_lines",
             data=None,
@@ -4050,11 +3993,7 @@ class DecorationMixin(_MixinBase):
         Raises:
             ValueError: for an unknown resolution, or a non-finite opacity.
         """
-        if resolution not in _NATURAL_EARTH_RESOLUTIONS:
-            raise ValueError(
-                f"{prefix}() resolution={resolution!r} must be one of "
-                f"{sorted(_NATURAL_EARTH_RESOLUTIONS)} — the resolutions Natural Earth publishes"
-            )
+        check_resolution(resolution, f"{prefix}()")
         # Refuse a non-finite opacity at the call, as the web tier's `as_finite` does: a figure holding NaN
         # or infinity could not be written down, and the symptom would otherwise surface far from the cause.
         if not math.isfinite(opacity):

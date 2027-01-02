@@ -21,9 +21,18 @@ from pyramids.feature import FeatureCollection
 
 from digitalearth.base.custom import MissingObject
 from digitalearth.base.registry import _OBJECTS, band_of
-from digitalearth.base.spec import LayerSpec, Symbology
+from digitalearth.base.spec import (
+    Encoding,
+    FigureSpec,
+    Guide,
+    LayerSpec,
+    LayerTree,
+    PanelSpec,
+    Symbology,
+)
 from digitalearth.static import Map, Scene
 from digitalearth.static.capabilities import CAPABILITIES
+from digitalearth.static.render.kinds import TABLE
 from digitalearth.static.render.renderer import (
     DRAWN_KINDS,
     DrawnLayer,
@@ -213,37 +222,28 @@ class TestAKindThisTierDoesNotDraw:
         assert "points" in message, message
         assert "raster" in message, message
 
-    def test_a_kind_with_no_drawer_is_caught_in_this_module(self, monkeypatch):
-        """Drift one way: a name on the list nothing draws.
+    @pytest.mark.parametrize(
+        ("kind", "recipe"),
+        [(kind, recipe) for kind, rows in TABLE.recipes.items() for recipe in rows],
+    )
+    def test_every_recipe_runs_the_function_its_row_names(
+        self, monkeypatch, kind, recipe
+    ):
+        """A misspelled row passes every check of the table, which never imports what it names.
 
         Args:
-            monkeypatch: Used to add a kind the table has no entry for.
+            monkeypatch: Used to stand a recorder in for the function, which must exist to be replaced.
+            kind: The layer's kind.
+            recipe: What the layer records under `via`.
 
         Test scenario:
-            Such a kind would raise a bare `KeyError` on a dict lookup, where the message that names the
-            tier and its kinds belongs.
+            The recorder answers although other tests have drawn with the real function, so the tier does not keep
+            what a row loaded the last time.
         """
-        from digitalearth.static.render import renderer
-
-        monkeypatch.setattr(renderer, "DRAWN_KINDS", DRAWN_KINDS + ("nonesuch",))
-        with pytest.raises(KeyError, match="drawer table and DRAWN_KINDS disagree"):
-            renderer.drawer_for("raster")
-
-    def test_a_drawer_for_an_undeclared_kind_is_caught_too(self, monkeypatch):
-        """Drift the other way: a drawer the tier does not admit to having.
-
-        Args:
-            monkeypatch: Used to drop every kind but one while the table still draws them all.
-
-        Test scenario:
-            A kind in the table but not in `DRAWN_KINDS` is refused with a message that is simply false —
-            the tier says it cannot draw something it has a drawer for.
-        """
-        from digitalearth.static.render import renderer
-
-        monkeypatch.setattr(renderer, "DRAWN_KINDS", ("raster",))
-        with pytest.raises(KeyError, match="drawer table and DRAWN_KINDS disagree"):
-            renderer.drawer_for("raster")
+        target = TABLE.recipes[kind][recipe].replace(":", ".")
+        monkeypatch.setattr(target, lambda scene, data, layer: (scene, data, layer.id))
+        layer = LayerSpec("x", kind, symbology=Symbology(props={"via": recipe}))
+        assert drawer_for(kind)("scene", "data", layer) == ("scene", "data", "x")
 
 
 class TestARecipeThisKindDoesNotHave:
@@ -351,6 +351,72 @@ class TestTheOptionsADrawerReads:
 
 class TestReconcilingTwoFigures:
     """``apply`` is how a map moves from one description to another."""
+
+    def test_the_steps_run_in_the_order_of_the_new_figure(self):
+        """Whatever brought a layer here, it is drawn in its place, and the id it takes is cleared first.
+
+        Test scenario:
+            The new figure puts an added layer under two that were there: one with other data and one whose colour
+            key changed. Drawn sort by sort, the added one would come last, and a coastline over a new raster
+            would meet a view the raster has not framed. A third layer only gets another label and takes no step.
+        """
+        steps = []
+
+        class Recorder(Renderer):
+            """A renderer that notes what it is asked to do."""
+
+            def remove(self, layer_id):
+                """Note a removal."""
+                steps.append(("remove", layer_id))
+
+            def draw_layer(self, figure, layer_id):
+                """Note a draw."""
+                steps.append(("draw", layer_id))
+
+            def set_visible(self, layer_id, visible):
+                """Note a switch."""
+                steps.append(("show" if visible else "hide", layer_id))
+
+        ramp = Encoding.by_field("color", "v")
+        keyed = Symbology(
+            encodings={"color": with_fields(ramp, guide=Guide(title="V"))}
+        )
+        moved = LayerSpec("moved", "text")
+        key = LayerSpec("key", "text", symbology=Symbology(encodings={"color": ramp}))
+        named = LayerSpec("named", "text")
+        off = LayerSpec("off", "text", visible=False)
+        on = LayerSpec("on", "text")
+        before = (LayerSpec("gone", "text"), moved, key, named, off, on)
+        after = (
+            LayerSpec("new", "text"),
+            with_fields(moved, kind="graticule"),
+            with_fields(key, symbology=keyed),
+            with_fields(named, label="Other"),
+            with_fields(off, visible=True),
+            with_fields(on, visible=False),
+        )
+        Recorder(object())._reconcile(
+            *(
+                FigureSpec(
+                    panels=(
+                        PanelSpec("main", layers=tuple(each.id for each in layers)),
+                    ),
+                    layers=LayerTree(layers),
+                )
+                for layers in (before, after)
+            )
+        )
+        assert steps == [
+            ("remove", "gone"),
+            ("remove", "new"),
+            ("draw", "new"),
+            ("remove", "moved"),
+            ("draw", "moved"),
+            ("remove", "key"),
+            ("draw", "key"),
+            ("show", "off"),
+            ("hide", "on"),
+        ]
 
     def test_a_removed_layer_is_no_longer_drawn(self, drawn_map):
         """What the figure drops, the renderer drops — off the axes as well as out of its record.
@@ -491,18 +557,6 @@ class TestReconcilingTwoFigures:
         drawn_map._renderer.apply(figure, hidden)
         drawn_map._renderer.apply(hidden, figure)
         assert drawn_map.ax.images[-1].get_visible() is True
-
-    def test_a_layer_only_one_figure_holds_is_treated_as_a_redraw(self, drawn_map):
-        """``restyled`` names only ids both figures hold, so this is about a direct call.
-
-        Args:
-            drawn_map: A map with one drawn layer.
-        """
-        figure = drawn_map.figure_spec
-        added = with_fields(
-            figure, layers=figure.layers.add(LayerSpec("later", "points"))
-        )
-        assert Renderer._reaches_matplotlib(figure, added, "later") is True
 
 
 class TestARefusalLeavesTheAxesAsItFoundThem:

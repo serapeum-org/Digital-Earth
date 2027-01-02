@@ -47,7 +47,7 @@ from digitalearth.base.display import (
     to_display_source,
 )
 from digitalearth.base.engines import supports
-from digitalearth.base.guards import reject_raster, require_vector
+from digitalearth.base.guards import as_finite, reject_raster, require_vector
 from digitalearth.base.registry import (
     KIND_BANDS,
     band_of,
@@ -683,42 +683,6 @@ def _layer_is_visible(layer: Any) -> bool:
     if not isinstance(layout, dict):
         return True
     return layout.get("visibility") != "none"
-
-
-def as_finite(value: Any, argument: str, caller: str) -> float:
-    """Return a builder's numeric keyword as a plain float, refusing one a figure cannot be written with.
-
-    JSON has no spelling for NaN or infinity, so a description holding one cannot be written at all:
-    `to_dict` refuses the whole figure. Left to be caught there, the refusal named a MapLibre paint key
-    (`Symbology.props['paint']['circle-radius']`) long after the call, for an argument the caller wrote as
-    `size=`. `rgb_composite(limits=)` was normalised for exactly this reason; every other numeric keyword
-    this tier records was not (review L1). Refusing at the call names what the caller wrote.
-
-    Args:
-        value: The keyword's value, as given.
-        argument: The keyword's name, as the caller spells it.
-        caller: The builder's name, for the message.
-
-    Returns:
-        The value as a `float`.
-
-    Raises:
-        ValueError: when `value` is NaN or infinite, or is not a number at all — the conversion's own
-            failure is re-raised in the builder's words, since an argument named in the signature should
-            not surface as a bare `float()` error several frames down.
-    """
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        raise ValueError(
-            f"{caller} needs {argument}= as a finite number; got {value!r}"
-        ) from None
-    if not math.isfinite(number):
-        raise ValueError(
-            f"{caller} needs {argument}= as a finite number; got {value!r}. A figure holding it could not "
-            f"be written down: JSON has no spelling for NaN or infinity"
-        )
-    return number
 
 
 #: The kinds drawn from the cells of a raster, which a table cannot stand in for.
@@ -2945,8 +2909,7 @@ class WebMapBase:
         # Taken off *before* the replacement lands, because it is part of the description being landed;
         # `with_guide(None)` is a no-op on a channel nothing drives, so this never refuses. The
         # classification is dropped after, because `_change` can still refuse the replacement.
-        flat = layer.symbology.encoding("color")
-        unkeyable = flat is None or flat.is_constant
+        unkeyable = not layer.coloured_by_a_field
         if unkeyable:
             layer = replace_fields(layer, symbology=layer.symbology.with_guide(None))
         self._change(self._figure_with(self._layer_tree.replace(layer)))

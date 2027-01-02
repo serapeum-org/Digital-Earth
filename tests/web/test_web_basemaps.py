@@ -252,3 +252,130 @@ class TestACartoBasemap:
         web_map = WebMap()
         with pytest.raises(ValueError, match="no preset keywords"):
             web_map.basemap("CartoLight", api_key="abc", preset={"date": "2024-01"})
+
+
+class TestWhatIsAskedOfABasemap:
+    """One table of provider, key, preset and environment: the address asked for, or the refusal."""
+
+    MONTH = {"date": "2024-01"}
+    NICFI = (
+        "https://tiles.planet.com/basemaps/v1/planet-tiles/planet_medres_normalized_analytic_2024-01_mosaic"
+        "/gmap/{z}/{x}/{y}.png?api_key="
+    )
+    CARTO = "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
+    OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    NO_PRESET = "takes no preset keywords; ['date'] apply only to a keyed preset such as 'Planet.NICFI'"
+    NO_KEY = (
+        "takes no api_key; it is a token-free source. Credentials apply only to a keyed preset such as "
+        "'Planet.NICFI' and to CARTO's basemaps"
+    )
+
+    @staticmethod
+    def _set_keys(monkeypatch, held):
+        """Give the environment both keys, or neither.
+
+        Args:
+            monkeypatch: pytest's environment patcher.
+            held: Whether the environment holds the keys.
+        """
+        for name, value in (
+            ("PLANET_API_KEY", "env-planet"),
+            ("CARTO_API_KEY", "env-carto"),
+        ):
+            if held:
+                monkeypatch.setenv(name, value)
+            else:
+                monkeypatch.delenv(name, raising=False)
+
+    @pytest.mark.parametrize(
+        "provider, api_key, preset, held, address",
+        [
+            ("Planet.NICFI", "given", MONTH, False, NICFI + "given"),
+            ("Planet.NICFI", "given", MONTH, True, NICFI + "given"),
+            ("Planet.NICFI", None, MONTH, True, NICFI + "env-planet"),
+            ("Planet.NICFI", "", MONTH, True, NICFI + "env-planet"),
+            ("CartoDark", None, None, False, CARTO),
+            ("CartoDark", "", None, False, CARTO),
+            ("CartoDark", "given", None, False, CARTO + "?key=given"),
+            ("CartoDark", "given", None, True, CARTO + "?key=given"),
+            ("CartoDark", None, {}, True, CARTO + "?key=env-carto"),
+            ("OSM", None, None, True, OSM),
+            ("OSM", None, {}, False, OSM),
+        ],
+    )
+    def test_the_address(self, monkeypatch, provider, api_key, preset, held, address):
+        """A key given wins over the environment's, and an open basemap carries neither.
+
+        Args:
+            monkeypatch: pytest's environment patcher.
+            provider: The basemap asked for.
+            api_key: The key given with the call.
+            preset: The preset keywords given with the call.
+            held: Whether the environment holds both keys.
+            address: The tile address the source must ask for.
+        """
+        from digitalearth.web import WebMap
+
+        self._set_keys(monkeypatch, held)
+        web_map = WebMap().basemap(provider, api_key=api_key, preset=preset)
+        assert _first_raster_source(web_map)["tiles"] == [address]
+
+    @pytest.mark.parametrize(
+        "provider, api_key, preset, error, message",
+        [
+            ("OSM", None, MONTH, ValueError, f"basemap('OSM') {NO_PRESET}"),
+            ("OSM", "given", MONTH, ValueError, f"basemap('OSM') {NO_PRESET}"),
+            (
+                "CartoDark",
+                "given",
+                MONTH,
+                ValueError,
+                f"basemap('CartoDark') {NO_PRESET}",
+            ),
+            ("OSM", "given", None, ValueError, f"basemap('OSM') {NO_KEY}"),
+            ("OSM", "", None, ValueError, f"basemap('OSM') {NO_KEY}"),
+            ("Nope", "given", None, ValueError, f"basemap('Nope') {NO_KEY}"),
+            (
+                "Nope",
+                None,
+                None,
+                ValueError,
+                "unknown basemap provider 'Nope'; choose one of ['CartoDark', 'CartoLight', 'CartoVoyager', "
+                "'Esri.WorldGrayCanvas', 'OSM'], a keyed preset (Planet.NICFI), or pass a tile URL to tiles()",
+            ),
+            (
+                "Planet.NICFI",
+                None,
+                MONTH,
+                ValueError,
+                "Planet.NICFI.analytic.2024-01 needs a credential: set the PLANET_API_KEY environment variable, "
+                "or pass api_key=... . The key is never read from anywhere else and never hard-coded.",
+            ),
+            (
+                "Planet.NICFI",
+                "given",
+                None,
+                TypeError,
+                "Planet.NICFI: missing a required argument: 'date'. Its keywords are ['date', 'flavour', 'mosaic'].",
+            ),
+        ],
+    )
+    def test_the_refusal(self, monkeypatch, provider, api_key, preset, error, message):
+        """A stray preset is refused before a stray key, and both before an unknown name.
+
+        Args:
+            monkeypatch: pytest's environment patcher.
+            provider: The basemap asked for.
+            api_key: The key given with the call.
+            preset: The preset keywords given with the call.
+            error: The type raised.
+            message: Its whole text.
+        """
+        from digitalearth.web import WebMap
+
+        self._set_keys(monkeypatch, False)
+        web_map = WebMap()
+        with pytest.raises(error) as refused:
+            web_map.basemap(provider, api_key=api_key, preset=preset)
+        assert str(refused.value) == message
+        assert web_map.layer_ids == []

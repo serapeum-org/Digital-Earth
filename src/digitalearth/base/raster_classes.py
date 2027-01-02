@@ -21,7 +21,7 @@ and web tiers can all build on it.
 """
 
 import numbers
-from collections.abc import Sequence
+from collections.abc import Sequence, Sized
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,11 +40,14 @@ __all__ = [
     "DEFAULT_CLASS_CMAP",
     "BandClasses",
     "asks_categorical",
+    "check_color_count",
     "class_index",
     "classes_of",
     "classify_band",
     "code_edges",
     "codes_of",
+    "is_categorical",
+    "recorded_scheme",
     "raster_categories",
 ]
 
@@ -123,17 +126,117 @@ class BandClasses:
         """
         return self.scale.is_categorical
 
+    @classmethod
+    def planned(
+        cls,
+        values: Any,
+        *,
+        scheme: Any,
+        k: Any,
+        cmap: Any,
+        resolved_cmap: Any = None,
+        limits: tuple[float | None, float | None] | None = None,
+        categories: Any = None,
+    ) -> "BandClasses":
+        """Classify a band for a builder, which knows both the colormap asked for and the one its tier resolved.
 
-def asks_categorical(scheme: Any) -> bool:
-    """Whether a ``scheme`` asks for one class per code: ``"categorical"``, or the name of a land-cover map.
+        It is :func:`classify_band`, with the choice of palette made: class codes are coloured from `cmap` alone, so
+        that `None` takes the categorical palette, or a land-cover map's own colours, rather than a ramp. Graduated
+        classes are coloured from `resolved_cmap`, the one a continuous drawing of the band would use.
+
+        Args:
+            values: The band's cell values; `NaN` and masked cells are nodata.
+            scheme: `"categorical"`, the name of a land-cover map, a named graduated scheme, or the class edges. Not
+                `None`: a band with no scheme has no classes.
+            k: How many classes a named graduated scheme cuts; `None` takes the default.
+            cmap: The colormap the caller asked for, or `None`.
+            resolved_cmap: The colormap the tier resolved for the band. Only graduated classes read it, and `None`
+                gives them :data:`DEFAULT_CLASS_CMAP`.
+            limits: The `(vmin, vmax)` window a named graduated scheme is pinned to, either end of which may be
+                `None`; or `None` for no window. The pair is passed on as it is given, so `(None, None)` is a window
+                open at both ends. It cuts the classes no window cuts, except in a band of one value, which
+                `"equal_interval"` classifies with it and refuses without it.
+            categories: The codes to give a class to, instead of the ones in this band. Only class codes read them.
+
+        Returns:
+            The band's classes.
+
+        Raises:
+            ValueError: as :func:`classify_band` does.
+
+        Examples:
+            - Codes ignore the resolved ramp; graduated classes are sampled from it:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.raster_classes import BandClasses
+                >>> band = np.array([1.0, 2.0, 4.0])
+                >>> asked = {"k": 2, "cmap": None, "resolved_cmap": "viridis"}
+                >>> BandClasses.planned(band, scheme="categorical", **asked).colors
+                ('#1f77b4', '#ff7f0e', '#2ca02c')
+                >>> BandClasses.planned(band, scheme="equal_interval", **asked).colors
+                ('#440154', '#fde725')
+
+                ```
+            - The limits pin a named graduated scheme, and leave explicit edges alone:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.raster_classes import BandClasses
+                >>> band = np.arange(10.0)
+                >>> asked = {"k": 2, "cmap": "viridis", "resolved_cmap": "viridis", "limits": (0, 20)}
+                >>> BandClasses.planned(band, scheme="equal_interval", **asked).edges
+                (0.0, 10.0, 20.0)
+                >>> BandClasses.planned(band, scheme=[0, 5, 9], **asked).edges
+                (0.0, 5.0, 9.0)
+
+                ```
+        """
+        palette = cmap if asks_categorical(scheme) else resolved_cmap
+        return classify_band(
+            values, scheme, k, palette, categories=categories, clip=limits
+        )
+
+
+def is_categorical(scheme: Any) -> bool:
+    """Whether a `scheme` is `"categorical"`: one colour for each distinct value of a column.
+
+    Only the word itself is, in any case. The name of a land-cover map is not: a raster accepts one too, and asks
+    :func:`asks_categorical` instead.
 
     Args:
-        scheme: The caller's ``scheme`` — a name, a list of edges, or ``None``.
+        scheme: The caller's `scheme`: a name, a list of edges, or `None`.
 
     Returns:
-        ``True`` for ``"categorical"`` and for every name in
-        :func:`~digitalearth.base.landcover.land_cover_names`, in any case; ``False`` for every other scheme, an edge
-        list and ``None``.
+        `True` for `"categorical"` in any case; `False` for every other name, an edge list and `None`.
+
+    Examples:
+        - The spelling is case-insensitive, and nothing but the word is categorical:
+            ```python
+            >>> from digitalearth.base.raster_classes import is_categorical
+            >>> [is_categorical(scheme) for scheme in ("Categorical", "quantiles", [0, 1], None)]
+            [True, False, False, False]
+
+            ```
+        - A land-cover map's name gives a raster one class per code, and is not the categorical scheme:
+            ```python
+            >>> from digitalearth.base.raster_classes import asks_categorical, is_categorical
+            >>> is_categorical("corine"), asks_categorical("corine")
+            (False, True)
+
+            ```
+    """
+    return isinstance(scheme, str) and scheme.lower() == "categorical"
+
+
+def asks_categorical(scheme: Any) -> bool:
+    """Whether a raster's `scheme` asks for one class per code: `"categorical"`, or the name of a land-cover map.
+
+    Args:
+        scheme: The caller's `scheme` — a name, a list of edges, or `None`.
+
+    Returns:
+        `True` for `"categorical"` and for every name in
+        :func:`~digitalearth.base.landcover.land_cover_names`, in any case; `False` for every other scheme, an edge
+        list and `None`.
 
     Examples:
         - The spelling is case-insensitive, and an edge list is never categorical:
@@ -144,9 +247,32 @@ def asks_categorical(scheme: Any) -> bool:
 
             ```
     """
-    return isinstance(scheme, str) and (
-        scheme.lower() == "categorical" or land_cover(scheme) is not None
-    )
+    return is_categorical(scheme) or land_cover(scheme) is not None
+
+
+def recorded_scheme(scheme: Any) -> str | list[Any] | None:
+    """Return a caller's `scheme` in the spelling a figure writes down.
+
+    Args:
+        scheme: The caller's `scheme`: a name, an iterable of class edges, or `None`.
+
+    Returns:
+        A name as it was given, its case included, and `None` as `None`; anything else as a new list. The edges are
+        not sorted, and each keeps its own type.
+
+    Raises:
+        TypeError: when `scheme` is none of the three.
+
+    Examples:
+        - A name stays a name, and edges become a list whatever held them:
+            ```python
+            >>> from digitalearth.base.raster_classes import recorded_scheme
+            >>> recorded_scheme("Quantiles"), recorded_scheme((0, 10, 25)), recorded_scheme(None)
+            ('Quantiles', [0, 10, 25], None)
+
+            ```
+    """
+    return scheme if scheme is None or isinstance(scheme, str) else list(scheme)
 
 
 def raster_categories(values: Any, *, most: int = MAX_RASTER_CATEGORIES) -> list[int]:
@@ -522,6 +648,45 @@ def classes_of(scale: Scale | None, cmap: Any) -> BandClasses | None:
         )
         return BandClasses(scale, edges, tuple(colors))
     return None
+
+
+def check_color_count(colors: Sized, classes: int, *, prefix: str) -> None:
+    """Refuse a list of colours that does not hold exactly one for each class.
+
+    :func:`~digitalearth.base.symbology.sample_cmap` samples a colormap's name to fit, and returns a list as it is,
+    whatever its length. A list that is too short would leave several classes in one colour.
+
+    Args:
+        colors: The colours the classes are painted with, in class order.
+        classes: How many classes there are.
+        prefix: What the message opens with, before the colon: what could not be classified, in the caller's words.
+
+    Raises:
+        ValueError: when the two counts differ.
+
+    Examples:
+        - One colour per class passes, and the check returns nothing:
+            ```python
+            >>> from digitalearth.base.raster_classes import check_color_count
+            >>> check_color_count(["#ff0000", "#00ff00"], 2, prefix="cannot classify column 'pop'")
+
+            ```
+        - Two colours for three classes are refused, in the caller's words:
+            ```python
+            >>> from digitalearth.base.raster_classes import check_color_count
+            >>> try:
+            ...     check_color_count(["#ff0000", "#00ff00"], 3, prefix="cannot classify column 'pop'")
+            ... except ValueError as error:
+            ...     print(str(error).split(";")[0])
+            cannot classify column 'pop': cmap has 2 colours for 3 classes
+
+            ```
+    """
+    if len(colors) != classes:
+        raise ValueError(
+            f"{prefix}: cmap has {len(colors)} colours for {classes} classes; pass one colour per class, or a "
+            "colormap name to sample"
+        )
 
 
 def class_index(values: Any, edges: Sequence[float]) -> np.ndarray:

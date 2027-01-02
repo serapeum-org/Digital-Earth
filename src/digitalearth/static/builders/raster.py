@@ -40,7 +40,6 @@ from digitalearth.base.raster_classes import (
     BandClasses,
     asks_categorical,
     classes_of,
-    classify_band,
 )
 from digitalearth.base.sources import Source, get_stack, require_drawable
 from digitalearth.base.spec import (
@@ -1051,38 +1050,38 @@ def _classified(
 
     The classes come from :mod:`digitalearth.base.raster_classes`, the one classifier the three 2-D tiers
     share, so a band classed here is classed — and coloured — exactly as the interactive and web tiers class
-    it. cleopatra is then handed what its ``ArrayGlyph`` already supports: explicit class edges, and a
+    it. cleopatra is then handed what its `ArrayGlyph` already supports: explicit class edges, and a
     colormap that puts each class's colour on the slot its edges land on (:func:`_class_lookup`). That second
     half is what makes a class colour the *shared* one: left to cleopatra, a graduated scheme took its colours
-    from a 256-slot spread of the colormap, which for a short qualitative map such as ``Set2`` painted every
-    class after the first in the map's last colour. ``opts`` is rewritten in place.
+    from a 256-slot spread of the colormap, which for a short qualitative map such as `Set2` painted every
+    class after the first in the map's last colour. `opts` is rewritten in place.
 
     A categorical band is one cleopatra refuses outright — to it a raster value is a magnitude — so drawing it
     as explicit edges, one code per class, is the only way it is drawn at all.
 
     Args:
-        opts: The drawing options; read for ``scheme``, ``k`` and the resolved ``cmap``, and given the edges
+        opts: The drawing options; read for `scheme`, `k` and the resolved `cmap`, and given the edges
             and the class colormap in their place.
         values: The band's cell values.
-        requested: The caller's ``cmap``, or ``None`` — for codes, ``None`` takes the shared default
+        requested: The caller's `cmap`, or `None` — for codes, `None` takes the shared default
             categorical palette rather than the variable's continuous colormap.
-        described: The colour scale the layer's description already carries, if any. With no ``scheme`` a
+        described: The colour scale the layer's description already carries, if any. With no `scheme` a
             categorical or classified one is drawn as recorded: a figure another tier described records its
-            classes there, not in ``scheme``. With ``scheme="categorical"`` and no ``cmap`` its colours are
+            classes there, not in `scheme`. With `scheme="categorical"` and no `cmap` its colours are
             reused when its categories are exactly this band's codes — a replay of a stored figure has lost a
-            caller's unregistered ``Colormap`` (only a name can be written down), but the encoding still holds
+            caller's unregistered `Colormap` (only a name can be written down), but the encoding still holds
             the colours that were drawn.
 
     Returns:
-        The :class:`~digitalearth.base.raster_classes.BandClasses`, or ``None`` when the band is drawn along a
-        continuous ramp and ``opts`` is left alone.
+        The :class:`~digitalearth.base.raster_classes.BandClasses`, or `None` when the band is drawn along a
+        continuous ramp and `opts` is left alone.
 
     Raises:
-        ValueError: from :func:`~digitalearth.base.raster_classes.classify_band` — a band that is not nominal
-            under ``"categorical"``, or an unknown scheme or ``k`` below one.
+        ValueError: from :meth:`BandClasses.planned <digitalearth.base.raster_classes.BandClasses.planned>` — a
+            band that is not nominal under `"categorical"`, or an unknown scheme or `k` below one.
 
     Examples:
-        - A graduated scheme is swapped for its edges and a class colormap, and ``k`` is consumed:
+        - A graduated scheme is swapped for its edges and a class colormap, and `k` is consumed:
             ```python
             >>> import numpy as np
             >>> from digitalearth.static.builders.raster import _classified
@@ -1094,7 +1093,7 @@ def _classified(
             ('#440154', '#21918c', '#fde725')
 
             ```
-        - Codes take the categorical palette when no ``cmap`` was asked for, not the resolved ramp:
+        - Codes take the categorical palette when no `cmap` was asked for, not the resolved ramp:
             ```python
             >>> import numpy as np
             >>> from digitalearth.static.builders.raster import _classified
@@ -1104,7 +1103,7 @@ def _classified(
             ([0.5, 1.5, 2.5], ('#1f77b4', '#ff7f0e'))
 
             ```
-        - With no ``scheme`` and nothing recorded the band stays a ramp, and ``opts`` is untouched:
+        - With no `scheme` and nothing recorded the band stays a ramp, and `opts` is untouched:
             ```python
             >>> import numpy as np
             >>> from digitalearth.static.builders.raster import _classified
@@ -1129,10 +1128,19 @@ def _classified(
     classes: BandClasses | None
     if scheme is None:
         classes = classes_of(described, opts.get("cmap"))
-    elif asks_categorical(scheme):
-        classes = classify_band(values, scheme, None, requested, categories=categories)
+    else:
+        classes = BandClasses.planned(
+            values,
+            scheme=scheme,
+            k=opts.get("k"),
+            cmap=requested,
+            resolved_cmap=opts.get("cmap"),
+            limits=clip,
+            categories=categories,
+        )
         reusable = (
-            requested is None
+            asks_categorical(scheme)
+            and requested is None
             and described is not None
             and described.is_categorical
             and list(described.categories) == list(classes.scale.categories)
@@ -1140,10 +1148,6 @@ def _classified(
         if reusable:
             # `classes_of` reads the colours off the recorded scale — the ones the figure was drawn in.
             classes = classes_of(described, None)
-    else:
-        classes = classify_band(
-            values, scheme, opts.get("k"), opts.get("cmap"), clip=clip
-        )
     if classes is None:
         return None
     edges = list(classes.edges)

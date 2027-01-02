@@ -14,14 +14,14 @@ a layer can be removed, hidden or re-described without rebuilding the scene arou
 and applies :meth:`~digitalearth.base.spec.FigureSpec.diff` (#289): added layers are drawn, removed ones taken
 off the plotter, rebuilt ones drawn again, and shown/hidden ones toggled on their actor. A restyle is drawn
 again **only when it reaches the engine** — VTK has no cheap restyle, so a colour change is a rebuild of that
-one layer, while a change of `label` alone is not (see :meth:`Renderer3D._reaches_pyvista`). Draw order is
-recorded but not applied: VTK composites by depth, not by the order actors were added.
+one layer, while a change of `label` or of a colour key alone is not
+(see :meth:`~digitalearth.base.spec.figure.FigureDiff.steps`). Draw order is recorded but not applied: VTK
+composites by depth, not by the order actors were added.
 """
 
 import logging
 from collections.abc import Iterator, Mapping
 from contextlib import suppress
-from dataclasses import replace as with_fields
 from typing import Any
 
 import numpy as np
@@ -38,7 +38,7 @@ from digitalearth.three_d.core.placement import (
     vertical_unit_scale,
 )
 from digitalearth.three_d.core.spread import settle_spread
-from digitalearth.three_d.render.kinds import KINDS, Ground
+from digitalearth.three_d.render.kinds import KINDS, TABLE, Ground
 
 __all__ = ["Renderer3D", "drawer_for"]
 
@@ -49,7 +49,7 @@ _GLOBE = object()
 
 
 #: The layer kinds this tier draws.
-DRAWN_KINDS: tuple[str, ...] = (*KINDS,)
+DRAWN_KINDS: tuple[str, ...] = TABLE.kinds
 
 
 def drawer_for(kind: str) -> Any:
@@ -87,17 +87,7 @@ def drawer_for(kind: str) -> Any:
 
             ```
     """
-    if kind not in KINDS:
-        # The reason is the tier's own, read from the declaration rather than written again here (#294).
-        # This tier declares no layer kind absent today — its `absent` names features, not kinds — so the
-        # clause is usually empty; the rule is the same on all four tiers, and a kind it later decides
-        # against explains itself for free.
-        reason = CAPABILITIES.reason(kind)
-        raise KeyError(
-            f"the 3-D tier does not draw {kind!r} layers"
-            + (f" — {reason}" if reason else "")
-            + f"; it draws {sorted(DRAWN_KINDS)}"
-        )
+    TABLE.require(kind, reason=CAPABILITIES.reason)
     return KINDS[kind].load()
 
 
@@ -362,9 +352,11 @@ class Renderer3D:
 
         Args:
             layer_id: The layer.
+
+        Raises:
+            KeyError: if the scene has no layer with that id.
         """
-        figure = self.scene.figure_spec
-        return self._source_object(figure, figure.layers.get(layer_id))
+        return self.scene.figure_spec.open_source(layer_id)
 
     def accompany(self, layer: LayerSpec, actor: Any) -> None:
         """Record a second actor drawn for a layer, so it is hidden and removed with it.
@@ -580,15 +572,13 @@ class Renderer3D:
         """Return the object a layer draws, or `None` when it draws from no source.
 
         Args:
-            figure: The figure holding the sources.
+            figure: The figure holding the layer and the sources.
             layer: The layer being drawn.
 
         Returns:
             The opened source object — a pyramids dataset, a `Source`, an array — or `None`.
         """
-        if layer.source_id is None:
-            return None
-        return figure.sources[layer.source_id].open()
+        return figure.open_source(layer.id)
 
     def apply(self, before: FigureSpec, after: FigureSpec) -> None:
         """Bring the plotter from the figure it was drawn from to another one.
@@ -606,30 +596,16 @@ class Renderer3D:
             they were added in does not decide what is in front. The figure still records it, because the
             2-D tiers draw in that order and one description serves all four.
         """
-        change = before.diff(after)
-        for layer_id in change.removed:
-            self.remove(layer_id)
-        # A rebuilt layer is one whose *data* changed — its kind, source, slice, or the reference behind its
-        # source id — and every one of those means a new mesh. Only a restyle is worth asking about, because
-        # `diff` groups a change of `label` with a change of colormap and one of those never reaches VTK.
-        # The guard ran over both, so a layer that pointed at new data kept its old mesh while `figure_spec`
-        # advertised the new one (review H1).
-        for layer_id in change.rebuilt:
-            self.remove(layer_id)
-            self.draw_layer(after, layer_id)
-        for layer_id in change.restyled:
-            if not self._reaches_pyvista(before, after, layer_id):
-                continue
-            # VTK has no cheap restyle: a colormap or a class break is baked into the mesh's scalars and the
-            # actor's mapper, so the layer is drawn again from its description.
-            self.remove(layer_id)
-            self.draw_layer(after, layer_id)
-        for layer_id in change.added:
-            self.draw_layer(after, layer_id)
-        for layer_id in change.shown:
-            self.set_visible(layer_id, True)
-        for layer_id in change.hidden:
-            self.set_visible(layer_id, False)
+        # VTK has no cheap restyle: a colormap or a class break is baked into the mesh's scalars and the actor's
+        # mapper, so a restyled layer is removed and drawn again. A colour key is drawn beside the layers, below, so
+        # a change to one is no reason to.
+        for verb, layer_id in before.diff(after).steps(guides_rebuild=False):
+            if verb == "remove":
+                self.remove(layer_id)
+            elif verb == "draw":
+                self.draw_layer(after, layer_id)
+            else:
+                self.set_visible(layer_id, verb == "show")
         self._settle_ground(after)
         settle_spread(self.scene, self)
         # Last, and for every change rather than only a restyle: a colour key follows its layer, so a layer
@@ -640,45 +616,6 @@ class Renderer3D:
         from digitalearth.three_d.legends.legend import redraw_guides
 
         redraw_guides(self.scene, after)
-
-    @staticmethod
-    def _reaches_pyvista(before: FigureSpec, after: FigureSpec, layer_id: str) -> bool:
-        """Whether a restyle changes anything PyVista draws.
-
-        `diff` groups a change to `label` — what a layer switcher calls the layer — with a change to its
-        colormap, because both are "the description changed". Only one of them reaches the engine, and
-        answering both with a rebuild meant renaming a layer re-opened its source, re-ran the reprojection
-        and built the whole mesh again (review M8).
-
-        **A guide is in the same position as a label** (order 24): asking for a colour key, titling it or
-        switching it off changes the layer's `Symbology`, and none of it changes the mesh or the mapper — the
-        key is drawn beside them by :func:`~digitalearth.three_d.legends.legend.redraw_guides`. Compared whole, a
-        `colorbar(label=...)` on a 1000x1000 DEM re-opened the raster, re-ran the reprojection and rebuilt the
-        surface to add a text label to the window.
-
-        Args:
-            before: The figure the plotter shows.
-            after: The figure it should show.
-            layer_id: The layer whose restyle is being judged.
-
-        Returns:
-            `True` when the layer's symbology apart from its guides, or its filter or group, differs — the
-            parts a drawer reads — and for a layer either figure does not hold, which is a question about the
-            layer rather than about its style. `False` for a change to `label` or to a guide alone.
-        """
-        try:
-            was = before.layers.get(layer_id)
-            now = after.layers.get(layer_id)
-        except KeyError:
-            # `restyled` only ever names ids both figures hold, so neither lookup raises on the path that
-            # calls this. Guarding both rather than the first is what makes that true of a direct call too
-            # (review L13) — and the answer for a layer that is not in both is to draw it.
-            return True
-        return (_mesh_style(was), was.filter, was.group) != (
-            _mesh_style(now),
-            now.filter,
-            now.group,
-        )
 
     def remove(self, layer_id: str) -> None:
         """Take a layer off the plotter and forget what was drawn for it.
@@ -815,27 +752,6 @@ def _refuse_mixed_ground(figure: FigureSpec, layer: LayerSpec) -> None:
                 f"a {layer.kind!r} layer makes the scene a globe, and {flat} can only be drawn on a flat map; draw the "
                 "globe in its own Scene3D"
             )
-
-
-def _mesh_style(layer: LayerSpec) -> tuple[Any, Any]:
-    """Return the part of a layer's symbology a drawer reads, with its guides taken out.
-
-    Args:
-        layer: The layer whose style is being compared.
-
-    Returns:
-        A `(encodings-without-guides, props)` pair. A guide explains an encoding to the reader; it is not part
-        of what the mesh or the mapper is built from, so two descriptions that differ only in their guides
-        describe the same picture plus a different label beside it.
-    """
-    symbology = layer.symbology
-    bare = {
-        channel: with_fields(encoding, guide=None)
-        for channel, encoding in symbology.encodings.items()
-    }
-    # Plain dicts, compared by content: nothing here is hashed, and sorting the items would have to compare
-    # property values of whatever types a tier's keywords carry.
-    return bare, dict(symbology.props)
 
 
 def _set_visible(actor: Any, visible: bool) -> None:

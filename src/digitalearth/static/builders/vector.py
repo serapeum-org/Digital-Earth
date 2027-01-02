@@ -7,10 +7,8 @@ vector field (quiver/barbs/streamplot/quiverkey) — all wired onto the matching
 
 import logging
 import os
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from functools import wraps
-from math import isfinite
 from numbers import Integral
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self, cast
@@ -41,10 +39,12 @@ from shapely.affinity import scale as affine_scale
 
 from digitalearth.base.areafills import AreaFill, blended, palette_record
 from digitalearth.base.arrays import NAN_REDUCERS, component_bands, read_masked_band
-from digitalearth.base.crs import declared_crs, reproject
+from digitalearth.base.crs import declared_crs, reproject, skips_off_limb
 from digitalearth.base.geodesic import along_great_circle
 from digitalearth.base.ground import FOOTPRINT, GroundRadius, GroundSize, ground_size
+from digitalearth.base.guards import as_finite
 from digitalearth.base.points import PointArrays
+from digitalearth.base.raster_classes import is_categorical
 from digitalearth.base.sources import MeshSource, get_source, require_drawable
 from digitalearth.base.spec import (
     DEFAULT_BAND,
@@ -179,57 +179,17 @@ def _label_offset(offset: Any) -> list[float] | None:
             f"{_LABELS_CALLER} needs offset= as two numbers in ems, (x, y); got {len(pair)} of them "
             f"({offset!r})"
         )
-    return [_as_finite(value, "offset", _LABELS_CALLER) for value in pair]
-
-
-def _as_finite(value: Any, argument: str, caller: str) -> float:
-    """Return a builder's numeric keyword as a plain float, refusing one a figure could not be written with.
-
-    A label records its text size and halo width in the layer's description, and a description holding NaN or
-    infinity cannot be written at all — ``FigureSpec.to_dict`` refuses the whole figure. Left to be caught
-    there, the refusal names a property path long after the call, for an argument the caller wrote as
-    ``text_size=``.
-
-    Args:
-        value: The keyword's value, as given.
-        argument: The keyword's name, as the caller spells it.
-        caller: The public call, for the message.
-
-    Returns:
-        The value as a `float`.
-
-    Raises:
-        ValueError: when `value` is NaN, infinite, or not a number at all — the conversion's own failure
-            re-raised in the builder's words, since an argument named in the signature should not surface as a
-            bare ``float()`` error several frames down.
-
-    Note:
-        ``digitalearth.web.core.base.as_finite`` is the same helper for the same reason. The two are not shared
-        because ``base/`` has no such home yet and a tier may not import another tier; giving them one is the
-        obvious follow-up, and until then this docstring is the pointer between them.
-    """
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        raise ValueError(
-            f"{caller} needs {argument}= as a finite number; got {value!r}"
-        ) from None
-    if not isfinite(number):
-        raise ValueError(
-            f"{caller} needs {argument}= as a finite number; got {value!r}. A figure holding it could not be "
-            "written down: JSON has no spelling for NaN or infinity"
-        )
-    return number
+    return [as_finite(value, "offset", _LABELS_CALLER) for value in pair]
 
 
 def _as_count(value: Any, argument: str, caller: str, *, minimum: int = 1) -> int:
     """Return a builder's whole-number keyword as a plain int, refusing one the engine would fail on.
 
-    The counterpart of :func:`_as_finite` for an argument that counts things rather than measures them — a
-    lattice's cells across, a floor on the points in a cell. Left unchecked these reach matplotlib's
-    ``hexbin`` and come back as arithmetic: ``gridsize=0`` as ``ZeroDivisionError: float division by
-    zero``, ``gridsize=None`` as ``unsupported operand type(s) for /: 'NoneType' and 'float'``,
-    ``gridsize=-5`` as ``could not broadcast input array from shape (0,) into shape (4,)`` — none of which
+    The counterpart of :func:`~digitalearth.base.guards.as_finite` for an argument that counts things rather
+    than measures them — a lattice's cells across, a floor on the points in a cell. Left unchecked these reach
+    matplotlib's `hexbin` and come back as arithmetic: `gridsize=0` as `ZeroDivisionError: float division by
+    zero`, `gridsize=None` as `unsupported operand type(s) for /: 'NoneType' and 'float'`,
+    `gridsize=-5` as `could not broadcast input array from shape (0,) into shape (4,)` — none of which
     names the method or the argument the caller actually wrote.
 
     Args:
@@ -242,8 +202,8 @@ def _as_count(value: Any, argument: str, caller: str, *, minimum: int = 1) -> in
         The value as an `int`.
 
     Raises:
-        ValueError: when `value` is not a whole number, or is below `minimum`. ``bool`` is excluded
-            although it is an `Integral`: ``gridsize=True`` is a mistake, not a lattice one cell across.
+        ValueError: when `value` is not a whole number, or is below `minimum`. `bool` is excluded
+            although it is an `Integral`: `gridsize=True` is a mistake, not a lattice one cell across.
     """
     if (
         not isinstance(value, Integral)
@@ -578,9 +538,7 @@ def _categorical_fill(
         ``(values, categorical)`` — ``values`` with its nulls normalized when categorical, unchanged
         otherwise; ``categorical`` whether the request was for a categorical fill.
     """
-    scheme = opts.get("scheme")
-    categorical = isinstance(scheme, str) and scheme.lower() == "categorical"
-    if not categorical:
+    if not is_categorical(opts.get("scheme")):
         return values, False
     opts["scheme"] = "categorical"
     cmap = opts.get("cmap")
@@ -591,11 +549,6 @@ def _categorical_fill(
     else:
         opts["cmap"] = resolve_categorical_cmap(cmap)
     return (None if values is None else nulls_to_none(values)), True
-
-
-def _is_categorical_scheme(scheme: Any) -> bool:
-    """Return whether ``scheme`` asks for the categorical fill (case-insensitive ``"categorical"``)."""
-    return isinstance(scheme, str) and scheme.lower() == "categorical"
 
 
 def _is_greedy_scheme(scheme: Any) -> bool:
@@ -863,59 +816,6 @@ def _shaded_points_record(
     )
 
 
-def _skips_off_limb(builder: Callable) -> Callable:
-    """Wrap a vector builder so data the display CRS cannot place skips the layer instead of raising (#257).
-
-    The builder itself no longer reprojects: it records the layer, and the drawer that replays the record
-    does the warp (in :meth:`VectorMixin._vector_input`) and the drawing. So the `OffLimbError` comes up
-    out of the drawer, through :meth:`~digitalearth.static.core.scene.Scene._draw` — which has already dropped
-    the layer from the description — and is answered here, one wrapper for the whole call. The raster
-    builders answer the same error inline (``except OffLimbError: self._skipped_off_limb(kind)``), because
-    each of them reaches its drawer at its own point in its own body.
-
-    Args:
-        builder: A vector layer method whose drawer reprojects through
-            :func:`~digitalearth.base.crs.reproject`.
-
-    Returns:
-        The same method, with an off-limb reprojection turned into a skipped layer — or, under
-        ``strict=True``, into an :class:`~digitalearth.base.crs.OffLimbError` naming the layer.
-
-        **A skip hands back the map**, as the builder itself now does (ST-20): every method this wraps
-        returns ``Self``, so answering a skip with ``None`` would have made a chain break on exactly the
-        data that is hardest to notice — a layer the display CRS could not place. A skipped layer is read
-        off the figure instead, by its absence from `Map.layer_ids` — measured, a skipped `field` leaves
-        `layer_ids` empty and `Map.artist("far")` then raises
-        `KeyError: "no layer 'far' on this figure; its layers are []"`. That is the public reading; the
-        renderer's own `drawn` mapping says the same thing but is reached through the private
-        `_renderer`, so it is not the handle to document.
-    """
-
-    @wraps(builder)
-    def guarded(self: Any, *args: Any, **kwargs: Any) -> Any:
-        """Run the builder, answering an off-limb reprojection with a skipped layer.
-
-        Args:
-            self: The composed ``Map`` the builder is bound to.
-            *args: The builder's positional arguments.
-            **kwargs: The builder's keyword arguments.
-
-        Returns:
-            Whatever the builder returns — the map, for every builder this wraps — and the map as well
-            when the layer was skipped, so a chain survives an off-limb layer.
-
-        Raises:
-            OffLimbError: when the map was built with ``strict=True``.
-        """
-        try:
-            return builder(self, *args, **kwargs)
-        except OffLimbError:
-            self._skipped_off_limb(builder.__name__)
-            return self
-
-    return guarded
-
-
 def _point_colours(
     fc: Any, src: Any, layer: LayerSpec, opts: dict[str, Any]
 ) -> tuple[np.ndarray | None, str | None]:
@@ -951,7 +851,7 @@ def _point_colours(
         color_field: str | None = column
         # A continuous/graduated ramp needs numbers; only the categorical fill reads the strings. Refuse a
         # text column by name here rather than let it die inside cleopatra's numeric path (#332).
-        if not _is_categorical_scheme(opts.get("scheme")):
+        if not is_categorical(opts.get("scheme")):
             _require_numeric_ramp(values, column, _POINTS_CALLER)
     elif constant is not None:
         # One colour for every point (#951), so the collection's own numbers are not read. The glyph draws it with
@@ -1377,30 +1277,31 @@ def draw_labels(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
     """Draw one text label per feature, from the column a described layer names.
 
     The third member of this tier's text family: :func:`~digitalearth.static.builders.decoration.draw_text` places
-    one string at one coordinate and ``draw_annotate`` points at one, while this reads a string per feature out
-    of an attribute. It draws through ``Axes.annotate`` rather than ``Axes.text`` because the offset is a
-    text-relative one, which only ``annotate``'s ``"offset points"`` expresses.
+    one string at one coordinate and `draw_annotate` points at one, while this reads a string per feature out
+    of an attribute. It draws through `Axes.annotate` rather than `Axes.text` because the offset is a
+    text-relative one, which only `annotate`'s `"offset points"` expresses.
 
     Unlike those two, the layer's **name is not read as a font family**. They keep that reading because the
-    artist constructor they call takes ``name=`` as an alias of the family, so a builder had to decide whether
+    artist constructor they call takes `name=` as an alias of the family, so a builder had to decide whether
     a layer's name shadowed the font; nothing here passes a name to an artist, so there is nothing to
-    reconcile and the font is chosen with ``fontname=``/``fontfamily=`` like any other style.
+    reconcile and the font is chosen with `fontname=`/`fontfamily=` like any other style.
 
     Args:
         scene: The map being drawn on.
-        data: The pyramids ``FeatureCollection`` the layer draws.
+        data: The pyramids `FeatureCollection` the layer draws.
         layer: The layer's description.
 
     Returns:
-        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the ``Annotation`` of every label drawn —
-        one layer however many there are, as a limb-split coastline is one layer — or ``None`` when no label
+        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the `Annotation` of every label drawn —
+        one layer however many there are, as a limb-split coastline is one layer — or `None` when no label
         survived: every feature on the far side of a globe, or every value in the column missing. That is a
         layer that was not drawn rather than an empty one, which is what :meth:`Scene._draw` drops again.
 
     Raises:
         KeyError: when the features carry no such column (see :func:`_label_text`).
         OffLimbError: when the warp places none of the geometry in the display CRS. The builder is wrapped
-            with :func:`_skips_off_limb`, so a caller sees a skipped layer — or, under ``strict``, the error.
+            with :func:`~digitalearth.base.crs.skips_off_limb`, so a caller sees a skipped layer — or, under
+            `strict`, the error.
         ValueError: when the features declare no CRS and the call named none, or named a different one (see
             :func:`_labelled_features`); when the collection is empty; or when the description names no column.
     """
@@ -1893,7 +1794,7 @@ def draw_choropleth(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     values = gdf[props["column"]].to_numpy()
     # A continuous/graduated ramp needs numbers; only the categorical fill reads the strings. Refuse a text
     # column by name, the same way `points` does, rather than crash in cleopatra's numeric path (#332).
-    if not _is_categorical_scheme(props["scheme"]):
+    if not is_categorical(props["scheme"]):
         _require_numeric_ramp(values, props["column"], _CHOROPLETH_CALLER)
     scheme = props["scheme"]
     if scheme is not None:  # None means a continuous ramp: classify nothing
@@ -2771,21 +2672,21 @@ class VectorMixin(_MixinBase):
         name: str = "layer",
         geom_label: str | None = None,
     ) -> Any:
-        """Reproject a ``FeatureCollection`` to the display CRS, reject empty, and validate its geometry type.
+        """Reproject a `FeatureCollection` to the display CRS, reject empty, and validate its geometry type.
 
         Consolidates the preamble shared by the validating vector **drawers** — the builders record their
-        layer and this runs when it is drawn. Reprojects ``features`` to :attr:`crs`, raises on an empty
-        collection, and — when ``geom_types`` is given — requires every geometry to be one of those types.
+        layer and this runs when it is drawn. Reprojects `features` to :attr:`crs`, raises on an empty
+        collection, and — when `geom_types` is given — requires every geometry to be one of those types.
 
         Reprojection goes through the shared :func:`~digitalearth.base.crs.reproject` helper rather than
-        calling ``to_crs`` directly: a vector warp does not raise when it places nothing, it hands back
-        ``inf`` coordinates, and only that helper reads the result and reports it. Calling ``to_crs`` here
+        calling `to_crs` directly: a vector warp does not raise when it places nothing, it hands back
+        `inf` coordinates, and only that helper reads the result and reports it. Calling `to_crs` here
         is what kept the off-limb contract off this tier — the one tier with a clipped globe to be behind,
         and so the one where a layer really can land nowhere.
 
         Args:
-            features: A pyramids ``FeatureCollection`` (reprojected to the display CRS).
-            geom_types: Allowed shapely ``geom_type`` names (e.g. ``("Point",)``); ``None`` skips the check.
+            features: A pyramids `FeatureCollection` (reprojected to the display CRS).
+            geom_types: Allowed shapely `geom_type` names (e.g. `("Point",)`); `None` skips the check.
             name: The calling method's name, used in error messages.
             geom_label: Human label for the allowed geometry in the error (defaults to the joined types).
 
@@ -2795,14 +2696,14 @@ class VectorMixin(_MixinBase):
         Raises:
             OffLimbError: when the warp places none of the geometry in the display CRS. It travels out
                 through the drawer and `Scene._draw`, which drops the layer from the description; the
-                public builder is wrapped with :func:`_skips_off_limb`, so the caller sees a skipped layer
-                (or, under ``strict``, the error).
+                public builder is wrapped with :func:`~digitalearth.base.crs.skips_off_limb`, so the caller sees
+                a skipped layer (or, under `strict`, the error).
             TypeError: when `features` is not a vector layer — refused by name here rather than leaking
-                ``AttributeError: ... has no attribute 'to_crs'`` out of the warp below, which is the same
-                defect ``Map.field`` had for a raster (#343). This runs in the drawer rather than in the
+                `AttributeError: ... has no attribute 'to_crs'` out of the warp below, which is the same
+                defect `Map.field` had for a raster (#343). This runs in the drawer rather than in the
                 builder, which is where every vector kind meets, so `name` is what makes the message name
                 the public call the caller wrote.
-            ValueError: if the collection is empty, or a geometry is not one of ``geom_types``.
+            ValueError: if the collection is empty, or a geometry is not one of `geom_types`.
         """
         require_drawable(features, caller=f"Map.{name}()", accepts=("vector",))
         gdf = reproject(features, self.crs)
@@ -2884,7 +2785,7 @@ class VectorMixin(_MixinBase):
             _cut_holes(drawn.artist, polygons, holes)
         return drawn
 
-    @_skips_off_limb
+    @skips_off_limb
     def points(
         self,
         features: Any,
@@ -3175,7 +3076,7 @@ class VectorMixin(_MixinBase):
         """
         return self.layer_style(layer_id).write(path)
 
-    @_skips_off_limb
+    @skips_off_limb
     def labels(
         self,
         features: Any,
@@ -3300,8 +3201,8 @@ class VectorMixin(_MixinBase):
                 f"{_LABELS_CALLER} needs column= as the name of an attribute to read the text from; "
                 f"got {column!r}"
             )
-        text_size = _as_finite(text_size, "text_size", _LABELS_CALLER)
-        halo_width = _as_finite(halo_width, "halo_width", _LABELS_CALLER)
+        text_size = as_finite(text_size, "text_size", _LABELS_CALLER)
+        halo_width = as_finite(halo_width, "halo_width", _LABELS_CALLER)
         if halo_width < 0:
             raise ValueError(
                 f"{_LABELS_CALLER} needs halo_width= as a width, so zero or more; got {halo_width!r}"
@@ -4123,7 +4024,7 @@ class VectorMixin(_MixinBase):
         kept = [polygons[i] for i in keep]
         return kept, None if values is None else np.asarray(values)[keep]
 
-    @_skips_off_limb
+    @skips_off_limb
     def choropleth(
         self,
         features: Any,
@@ -4259,7 +4160,7 @@ class VectorMixin(_MixinBase):
         )
         return self
 
-    @_skips_off_limb
+    @skips_off_limb
     def polygons(
         self,
         features: Any,
@@ -4448,7 +4349,7 @@ class VectorMixin(_MixinBase):
         points, (filtered,) = PointArrays.of(geom.x, geom.y).finite(values)
         return points.x, points.y, filtered
 
-    @_skips_off_limb
+    @skips_off_limb
     def voronoi(
         self,
         features: Any,
@@ -4548,7 +4449,7 @@ class VectorMixin(_MixinBase):
             return lo + (values - vmin) * (hi - lo) / (vmax - vmin)
         return np.full(values.shape, (lo + hi) / 2.0)
 
-    @_skips_off_limb
+    @skips_off_limb
     def cartogram(
         self,
         features: Any,
@@ -4688,7 +4589,7 @@ class VectorMixin(_MixinBase):
                 stack.append((qx0, qy0, qx1, qy1, qidx, depth + 1))
         return out
 
-    @_skips_off_limb
+    @skips_off_limb
     def quadtree(
         self,
         features: Any,
@@ -4811,7 +4712,7 @@ class VectorMixin(_MixinBase):
             )
         )
 
-    @_skips_off_limb
+    @skips_off_limb
     def hexbin(
         self,
         features: Any,
@@ -4995,7 +4896,7 @@ class VectorMixin(_MixinBase):
         )
         return self
 
-    @_skips_off_limb
+    @skips_off_limb
     def kde(
         self,
         features: Any,
@@ -5064,7 +4965,7 @@ class VectorMixin(_MixinBase):
         )
         return self
 
-    @_skips_off_limb
+    @skips_off_limb
     def lines(
         self,
         features: Any,
@@ -5235,7 +5136,7 @@ class VectorMixin(_MixinBase):
         if width is not None and not isinstance(width, str):
             # A scalar width reached the collection exactly as written, negatives included
             # (`get_linewidths() == [-2.0]`), and zero drew lines of no width at all (review L4).
-            if _as_finite(width, "width", _LINES_CALLER) <= 0.0:
+            if as_finite(width, "width", _LINES_CALLER) <= 0.0:
                 raise ValueError(
                     f"{_LINES_CALLER} needs width= as a positive number of points, or the name of a "
                     f"column to scale the widths by; got {width!r}"
@@ -5266,7 +5167,7 @@ class VectorMixin(_MixinBase):
         )
         return self
 
-    @_skips_off_limb
+    @skips_off_limb
     def sankey(
         self,
         features: Any,

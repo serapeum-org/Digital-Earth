@@ -166,6 +166,12 @@ class TestFilledPolygons:
         figure = _figure(_polygons(field=None))
         assert filled_polygons(figure) is figure
 
+    def test_a_polygon_layer_in_one_constant_colour_is_left_alone(self):
+        """It has a colour channel and no column, so there is nothing a choropleth could be coloured by."""
+        flat = Symbology.of(color="#ff0000")
+        figure = _figure(LayerSpec("areas", "polygons", symbology=flat))
+        assert filled_polygons(figure) is figure, figure.layers
+
     def test_the_own_sentinel_suppresses_the_rewrite(self):
         """A tier's own coloured polygons carry the sentinel property, so they are drawn by its own recipe."""
         figure = _figure(_polygons(props={"common": {}}))

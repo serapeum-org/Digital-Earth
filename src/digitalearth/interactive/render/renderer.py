@@ -42,16 +42,15 @@ import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import replace as with_fields
-from types import MappingProxyType
+from importlib import import_module
 from typing import Any, cast
 
 from digitalearth.base.areafills import refuse_worked_out
 from digitalearth.base.capabilities import CapabilityError
-from digitalearth.base.custom import custom_kind
-from digitalearth.base.registry import band_of
 from digitalearth.base.rowfilter import filter_from_expression
-from digitalearth.base.spec import FigureDiff, FigureSpec, LayerSpec, retarget_recipes
+from digitalearth.base.spec import FigureSpec, LayerSpec, retarget_recipes
 from digitalearth.interactive.capabilities import CAPABILITIES
+from digitalearth.interactive.render.kinds import TABLE
 
 
 @dataclass(frozen=True)
@@ -125,46 +124,9 @@ class DrawnLayer:
         return cast("DrawnLayer", with_fields(self, element=element))
 
 
-#: The layer kinds this tier draws **from its description**. Names only, so what is drawable can be asked
-#: without importing every builder module behind them; `drawer_for` resolves them and is checked against
-#: this tuple, which keeps the two from drifting.
-#:
-#: Every kind this tier declares in :data:`~digitalearth.interactive.capabilities.CAPABILITIES` is here, so
-#: a kind is built by its drawer and never by its builder. The one kind outside it is `custom:holoviews` —
-#: an element a caller built and handed to `add_layer`, which has no description to rebuild it from and
-#: so is drawn by being kept.
-DRAWN_KINDS: tuple[str, ...] = (
-    "graticule",
-    "text",
-    "coastlines",
-    "points",
-    "lines",
-    "polygons",
-    "segments",
-    "rectangles",
-    "choropleth",
-    "raster",
-    "rgb",
-    "mesh",
-    "contours",
-    "filled_contours",
-    "heatmap",
-    "flow",
-    "vectors",
-    "streamlines",
-    "unstructured",
-    "basemap",
-    "labels",
-    "land",
-    "ocean",
-    "borders",
-    "states",
-    "rivers",
-    "lakes",
-    "reference",
-    "nightshade",
-    "tissot",
-)
+#: The layer kinds this tier draws from their description, in the order of
+#: :data:`~digitalearth.interactive.render.kinds.TABLE`. Every kind it declares is here but those of :data:`KEPT_KINDS`.
+DRAWN_KINDS: tuple[str, ...] = TABLE.kinds
 
 
 #: The kinds this tier **declares and keeps** rather than draws, each with the reason — the other half of
@@ -173,14 +135,7 @@ DRAWN_KINDS: tuple[str, ...] = (
 #: `add_layer` accepts one, and what it cannot do is build a second element from a description that never
 #: described the first. So a change that would need one built is refused against this table, before a drawer
 #: is asked (review H7); `CAPABILITIES.absent` stays for the kinds the tier does not support at all.
-KEPT_KINDS: Mapping[str, str] = MappingProxyType(
-    {
-        custom_kind("holoviews"): (
-            "a caller's own element, drawn by being kept: add_layer() holds no description to rebuild it "
-            "from"
-        ),
-    }
-)
+KEPT_KINDS: Mapping[str, str] = TABLE.kept
 
 
 #: The Bokeh style keywords that mean "do not draw this". Nearly every element spells it `visible`; a
@@ -344,82 +299,6 @@ def _is_shown(element: Any) -> bool:
     return all(bool(applied.get(keyword, True)) for keyword in keywords)
 
 
-def _recipes() -> dict[str, dict[str, Any]]:
-    """Return the drawers of this tier, by kind and then by the recipe each was built with.
-
-    A kind is drawn more than one way here — `points` is a frame of geometry or a datashaded aggregate,
-    `lines` a path or a trajectory — and the kind cannot say which, because the kind vocabulary is shared
-    with every other tier and names *what* a layer is. So each builder records *how* it built its layer
-    under `via`, and that is the second key.
-
-    Returns:
-        Kind -> recipe -> ``draw(interactive_map, data, layer) -> DrawnLayer | None``.
-    """
-    # Imported here rather than at module level: every builder module imports the map, so a
-    # module-level import would close a cycle.
-    from digitalearth.interactive.builders import (
-        bigdata,
-        mesh,
-        raster,
-        sizes,
-        tracks,
-        vector,
-    )
-    from digitalearth.interactive.decoration import decoration
-    from digitalearth.interactive.temporal import temporal
-    from digitalearth.interactive.view import projection
-
-    return {
-        "graticule": {"graticule": projection.draw_graticule},
-        "text": {"text": decoration.draw_text},
-        "coastlines": {"coastlines": decoration.draw_coastlines},
-        "basemap": {"tiles": decoration.draw_tiles},
-        "labels": {"labels": decoration.draw_labels},
-        "land": {"natural_earth": decoration.draw_natural_earth},
-        "ocean": {"natural_earth": decoration.draw_natural_earth},
-        "borders": {"natural_earth": decoration.draw_natural_earth},
-        "states": {"natural_earth": decoration.draw_natural_earth},
-        "rivers": {"natural_earth": decoration.draw_natural_earth},
-        "lakes": {"natural_earth": decoration.draw_natural_earth},
-        "reference": {"reference": decoration.draw_reference},
-        "nightshade": {"solar": decoration.draw_nightshade},
-        "tissot": {"solar": decoration.draw_tissot},
-        "points": {
-            "geometry": vector.draw_vector,
-            "footprint": sizes.draw_footprint,
-            "datashade": bigdata.draw_datashade,
-        },
-        "lines": {
-            "geometry": vector.draw_vector,
-            "trajectory": bigdata.draw_trajectory,
-            "tracks": tracks.draw_tracks,
-        },
-        "polygons": {"geometry": vector.draw_vector},
-        "segments": {"coords": vector.draw_box_coords},
-        "rectangles": {"coords": vector.draw_box_coords},
-        "choropleth": {"geometry": vector.draw_vector},
-        "raster": {
-            "image": raster.draw_image,
-            "large_image": raster.draw_large_image,
-            "rasterize": bigdata.draw_rasterize,
-            "timecube": temporal.draw_timecube,
-            "class_stack": raster.draw_class_raster,
-        },
-        "rgb": {"rgb": raster.draw_rgb},
-        "mesh": {"quadmesh": raster.draw_quadmesh},
-        "contours": {"contours": raster.draw_contours},
-        # Two ways to draw one density, told apart by the recipe rather than by two invented kinds.
-        "heatmap": {"hexbin": vector.draw_hexbin, "kde": vector.draw_kde},
-        "flow": {"graph": vector.draw_graph},
-        # Arrows and wind barbs are one u/v field drawn with two glyphs, which is what the registry's
-        # `vectors` entry already says ("static quiver/barbs, interactive vectorfield/barbs").
-        "vectors": {"vectorfield": vector.draw_uv_field, "barbs": vector.draw_uv_field},
-        "streamlines": {"streamlines": vector.draw_uv_field},
-        "unstructured": {"trimesh": mesh.draw_trimesh},
-        "filled_contours": {"contours": raster.draw_contours},
-    }
-
-
 #: The recipes that build their element from numbers in the map's CRS. What they build depends on the projection, so
 #: they are drawn again when it changes; every other one hands the engine an element that always names its CRS.
 PLACED_RECIPES: frozenset[str] = frozenset(
@@ -449,45 +328,6 @@ PLACED_RECIPES: frozenset[str] = frozenset(
         "vectorfield",
     }
 )
-
-
-def _dispatch(kind: str, recipes: dict[str, Any]) -> Any:
-    """Return the drawer for one kind, which picks between the recipes that kind is drawn by.
-
-    Args:
-        kind: The kind being drawn, used only to name it in a refusal.
-        recipes: Recipe name -> drawer.
-
-    Returns:
-        A callable ``draw(interactive_map, data, layer)`` that reads the layer's recorded `via` and calls
-        the drawer for it.
-    """
-
-    def draw(interactive_map: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
-        """Draw the layer with the drawer its recipe names.
-
-        Args:
-            interactive_map: The map being drawn.
-            data: The layer's opened source, or `None`.
-            layer: The layer's description.
-
-        Returns:
-            What the drawer produced.
-
-        Raises:
-            KeyError: when the layer records no recipe this tier knows — a builder that was routed to a
-                kind without recording how it draws it.
-        """
-        via = layer.symbology.props.get("via")
-        if via not in recipes:
-            raise KeyError(
-                f"a {kind!r} layer records {via!r} as how it was drawn; this tier draws one of "
-                f"{sorted(recipes)}"
-            )
-        drawn: DrawnLayer | None = recipes[via](interactive_map, data, layer)
-        return drawn
-
-    return draw
 
 
 class NothingToDraw(ValueError):
@@ -568,17 +408,21 @@ def _filtered(layer: LayerSpec, data: Any) -> Any:
 def drawer_for(kind: str) -> Any:
     """Return the function that draws one kind of layer in this tier.
 
+    A kind may be drawn in several ways, and the layer says which under `via`. So what comes back reads that first, and
+    loads the drawer for it. It is loaded each time a layer is drawn.
+
     Args:
         kind: A registered layer kind.
 
     Returns:
-        A callable ``draw(interactive_map, data, layer) -> DrawnLayer | None``, where `data` is the layer's
-        opened source (or `None` for a layer drawn from no source) and `layer` is its `LayerSpec`.
+        A callable `draw(interactive_map, data, layer) -> DrawnLayer | None`, where `data` is the layer's opened source
+        (or `None` for a layer drawn from no source) and `layer` is its `LayerSpec`. It raises a `KeyError` for a layer
+        whose `via` is not a recipe of its kind: a builder that did not record how it draws, or a description another
+        tier recorded and :func:`retarget_via` has not translated.
 
     Raises:
-        KeyError: when this tier does not draw `kind`, naming the kinds it does and, when the tier declared
-            one, the reason it does not draw this one; or when the drawer table and `DRAWN_KINDS` disagree,
-            which is a defect in this module rather than in the caller.
+        KeyError: when this tier does not draw `kind`, naming the kinds it does and, when the tier declared one, the
+            reason it does not draw this one.
 
     Examples:
         - A kind this tier has no drawer for is refused with the kinds it does draw:
@@ -590,8 +434,7 @@ def drawer_for(kind: str) -> Any:
             KeyError: "the interactive tier does not draw 'model' layers; it draws [...]"
 
             ```
-        - A kind it does draw comes back as a dispatcher, which reads the layer's own recipe — the `via` a
-          builder recorded — because one kind is drawn more than one way here:
+        - A recipe the kind does not have is refused when the layer is drawn:
             ```python
             >>> from digitalearth.base.spec import LayerSpec, Symbology
             >>> from digitalearth.interactive.render.renderer import drawer_for
@@ -603,52 +446,46 @@ def drawer_for(kind: str) -> Any:
 
             ```
     """
-    if kind not in DRAWN_KINDS:
-        # The reason is the tier's own, read from the declaration rather than written again here (#294).
-        # This tier declares no layer kind absent today, so the clause is usually empty — but the rule is
-        # the same on all four tiers, and a kind it later decides against explains itself for free.
-        reason = CAPABILITIES.reason(kind)
-        raise KeyError(
-            f"the interactive tier does not draw {kind!r} layers"
-            + (f" — {reason}" if reason else "")
-            + f"; it draws {sorted(DRAWN_KINDS)}"
-        )
-    recipes = _recipes()
-    if set(recipes) != set(DRAWN_KINDS):
-        raise KeyError(
-            f"the interactive tier's drawer table and DRAWN_KINDS disagree: "
-            f"{sorted(set(recipes).symmetric_difference(DRAWN_KINDS))}"
-        )
-    return _dispatch(kind, recipes[kind])
+    TABLE.require(kind, reason=CAPABILITIES.reason)
 
+    def draw(interactive_map: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
+        """Draw the layer with the drawer its recipe names.
 
-#: The plain recipe of each kind this tier draws more than one way — the one a bare
-#: ``field``/``points``/``choropleth`` records. Used only to retarget a ``via`` this tier does not know, when
-#: a figure another tier described is drawn here (:func:`retarget_via`): a kind drawn one way needs no entry,
-#: and a kind whose plain recipe is a genuine judgement — ``heatmap`` (hexbin vs kde) — is left out, so its
-#: foreign ``via`` is refused rather than guessed wrong. Held against :func:`_recipes` by a test.
-_CANONICAL_VIA: dict[str, str] = {
-    "points": "geometry",
-    "lines": "geometry",
-    "raster": "image",
-    "vectors": "vectorfield",
-}
+        Args:
+            interactive_map: The map being drawn.
+            data: The layer's opened source, or `None`.
+            layer: The layer's description.
+
+        Returns:
+            What the drawer produced, or `None` for a layer it declined to draw.
+
+        Raises:
+            KeyError: when the layer records no recipe the kind has.
+        """
+        path = TABLE.drawer(kind, layer.symbology.props.get("via"))
+        module, _, function = path.partition(":")
+        drawn: DrawnLayer | None = getattr(import_module(module), function)(
+            interactive_map, data, layer
+        )
+        return drawn
+
+    return draw
 
 
 def retarget_via(figure: FigureSpec) -> FigureSpec:
-    """Rewrite each layer's recorded ``via`` to this tier's recipe for the same kind, for cross-tier replay.
+    """Rewrite each layer's recorded `via` to this tier's recipe for the same kind, for cross-tier replay.
 
-    A ``via`` names *how* a layer was drawn, and the name is the drawing tier's own: a ``choropleth`` the
-    static tier records as ``"choropleth"`` this tier records as ``"geometry"``. So a figure another tier
-    described, drawn here through :meth:`draw_figure`, would otherwise reach :func:`_dispatch` with a ``via``
-    this tier has no recipe for and be refused — the refusal that guards a genuine same-tier bug. This
-    translates a foreign ``via`` (or none) to the recipe this tier draws the kind with, so the layer draws
-    here as the same *kind*; the engine-specific style a ``via`` cannot carry redraws with this tier's
-    defaults, the portability limit :func:`digitalearth.api.to_backend` states.
+    A `via` names *how* a layer was drawn, and the name is the drawing tier's own: a `choropleth` the static tier
+    records as `"choropleth"` this tier records as `"geometry"`. So a figure another tier described, drawn here through
+    :meth:`draw_figure`, would otherwise reach its drawer with a `via` this tier has no recipe for and be refused — the
+    refusal that guards a genuine same-tier bug. This translates a foreign `via` (or none) to the recipe this tier draws
+    the kind with, so the layer draws here as the same *kind*; the engine-specific style a `via` cannot carry redraws
+    with this tier's defaults, the portability limit :func:`digitalearth.api.to_backend` states.
 
-    A ``via`` this tier already knows is left untouched, so a same-tier round trip passes through unchanged. A
-    kind with one recipe retargets to it unambiguously; a kind drawn several ways uses :data:`_CANONICAL_VIA`,
-    and one absent from that table keeps its foreign ``via`` and is refused rather than drawn as a guess.
+    A `via` this tier already knows is left untouched, so a same-tier round trip passes through unchanged. A kind with
+    one recipe retargets to it unambiguously; a kind drawn several ways uses the canonical recipe
+    :data:`~digitalearth.interactive.render.kinds.TABLE` names, and one with none there keeps its foreign `via` and is
+    refused rather than drawn as a guess.
 
     Args:
         figure: The figure to draw, as another tier (or this one) described it.
@@ -659,10 +496,32 @@ def retarget_via(figure: FigureSpec) -> FigureSpec:
     Raises:
         ValueError: when a layer's areas were worked out by the static tier while it drew them. Its recipe says so,
             and is gone once it is translated.
+
+    Examples:
+        - Points another tier drew as a `scatter` are drawn here in the plain way:
+            ```python
+            >>> from digitalearth.base.spec import FigureSpec, LayerSpec, LayerTree, PanelSpec, Symbology
+            >>> from digitalearth.interactive.render.renderer import retarget_via
+            >>> wells = LayerSpec("wells", "points", symbology=Symbology(props={"via": "scatter"}))
+            >>> figure = FigureSpec(panels=(PanelSpec("map", layers=("wells",)),), layers=LayerTree((wells,)))
+            >>> retarget_via(figure).layers.get("wells").symbology.props["via"]
+            'geometry'
+
+            ```
+        - A density has no plain way, so its recipe is left as it is, and drawing it is refused:
+            ```python
+            >>> from digitalearth.base.spec import FigureSpec, LayerSpec, LayerTree, PanelSpec, Symbology
+            >>> from digitalearth.interactive.render.renderer import retarget_via
+            >>> crowd = LayerSpec("crowd", "heatmap", symbology=Symbology(props={"via": "density"}))
+            >>> figure = FigureSpec(panels=(PanelSpec("map", layers=("crowd",)),), layers=LayerTree((crowd,)))
+            >>> retarget_via(figure).layers.get("crowd").symbology.props["via"]
+            'density'
+
+            ```
     """
     for layer in figure.layers:
         refuse_worked_out(layer)
-    return retarget_recipes(figure, _recipes(), _CANONICAL_VIA)
+    return retarget_recipes(figure, TABLE.recipes, TABLE.canonical)
 
 
 class Renderer:
@@ -798,15 +657,13 @@ class Renderer:
         """Return the object a layer draws, or `None` when it draws from no source.
 
         Args:
-            figure: The figure holding the sources.
-            layer: The layer being drawn.
+            figure: The figure holding the layer and its source.
+            layer: The layer being drawn, which the figure holds under its id.
 
         Returns:
             The opened source, or `None` for a layer drawn from nothing, such as a graticule.
         """
-        if layer.source_id is None:
-            return None
-        return figure.sources[layer.source_id].open()
+        return figure.open_source(layer.id)
 
     def apply(self, before: FigureSpec, after: FigureSpec) -> None:
         """Bring what the map overlays from one figure to another, or leave it as it was.
@@ -825,11 +682,10 @@ class Renderer:
         difference between two figures is read off their descriptions, and a keyword that does not travel in
         one — a colormap built on the spot, a callable hook, a dash pattern — is held on the map beside the
         layer rather than described (:func:`~digitalearth.interactive.core.base.describe_opts`). Two layers
-        differing only in one of those therefore compare **equal**: `diff` reports no restyle,
-        :meth:`_reaches_holoviews` answers `False`, and nothing is redrawn, although the two draw different
-        pictures. A plain scalar is described and does reach here, so this is exactly the set
-        :func:`~digitalearth.base.spec._serial.travels_in_a_figure` refuses, and no wider (review M3, M5;
-        #322).
+        differing only in one of those therefore compare **equal**: `diff` reports no restyle and nothing is
+        redrawn, although the two draw different pictures. A plain scalar is described and does reach here, so
+        this is exactly the set :func:`~digitalearth.base.spec._serial.travels_in_a_figure` refuses, and no wider
+        (review M3, M5; #322).
 
         Args:
             before: The figure the record currently holds.
@@ -843,21 +699,21 @@ class Renderer:
                 overlay are rolled back to what they held before the call, so a refusal part-way through
                 leaves no layer drawn that no figure owns.
         """
-        change = before.diff(after)
-        asked = self._would_draw(before, after, change)
+        # An added layer is cleared first too: nothing is recorded under its id, so that is a no-op there.
+        steps = before.diff(after).steps(clear_added=True)
         # Before the first draw, not from the drawer table part-way through one: the gate on
         # `replace_layer` passes for `custom:holoviews`, because the tier *declares* that kind, and the
         # refusal then came out of `drawer_for` as a bare `KeyError` naming a kind the declaration lists
-        # (review H7). Asked of the same list `_reconcile` draws from, so the two cannot disagree about
+        # (review H7). Asked of the same steps `_reconcile` takes, so the two cannot disagree about
         # which layers a drawer is asked for.
-        self._refuse_what_it_cannot_rebuild(after, asked)
+        self._refuse_what_it_cannot_rebuild(after, self._would_draw(steps))
         # `apply` is not atomic: it draws layer by layer, so a refusal on the third has already drawn the
         # first two. Rolling back only the caller's description would leave this record holding layers no
         # figure owns — the defect the shared conformance contract states, and which the other tiers hit too.
         held = dict(self._drawn)
         overlay = list(self._map.layers)
         try:
-            self._reconcile(after, change, asked)
+            self._reconcile(after, steps)
             # Inside the `try`, as the web tier's is, so the restore below is a live path rather than a
             # comment about one (review L4). The arrangement is where the record and the overlay are brought
             # back into agreement, so a failure in it leaves the record describing `after` while the overlay
@@ -914,34 +770,18 @@ class Renderer:
                 arranged.append(now.element)
         self._map.layers[:] = arranged
 
-    def _would_draw(
-        self, before: FigureSpec, after: FigureSpec, change: FigureDiff
-    ) -> tuple[str, ...]:
-        """Return the layers a reconcile of this difference asks a drawer for, in the order it asks.
-
-        Read once and handed to both :meth:`_refuse_what_it_cannot_rebuild` and :meth:`_reconcile`, so the
-        refusal cannot be asked of a different set of layers than the one that would be drawn.
+    @staticmethod
+    def _would_draw(steps: tuple[tuple[str, str], ...]) -> tuple[str, ...]:
+        """Return the layers a reconcile asks a drawer for, in the order it asks.
 
         Args:
-            before: The figure the map currently draws.
-            after: The figure it should draw.
-            change: The difference between them.
+            steps: What the reconcile does, from :meth:`FigureDiff.steps
+                <digitalearth.base.spec.figure.FigureDiff.steps>`.
 
         Returns:
             The ids, rebuilt first, then the restyles that reach HoloViews, then the added layers.
         """
-        # A rebuilt layer is one whose *data* changed — its kind, source or slice — and every one of those
-        # means a new element. Only a restyle is worth asking about, because `diff` groups a change of
-        # `label` with a change of colour and one of those never reaches HoloViews.
-        return (
-            *change.rebuilt,
-            *(
-                layer_id
-                for layer_id in change.restyled
-                if self._reaches_holoviews(before, after, layer_id)
-            ),
-            *change.added,
-        )
+        return tuple(layer_id for verb, layer_id in steps if verb == "draw")
 
     def _refuse_what_it_cannot_rebuild(
         self, after: FigureSpec, asked: tuple[str, ...]
@@ -969,9 +809,7 @@ class Renderer:
                 f"hand the new object to add_layer()"
             )
 
-    def _reconcile(
-        self, after: FigureSpec, change: FigureDiff, asked: tuple[str, ...]
-    ) -> None:
+    def _reconcile(self, after: FigureSpec, steps: tuple[tuple[str, str], ...]) -> None:
         """Draw the difference between two figures, layer by layer.
 
         Removed, rebuilt, restyled and added layers pass through this renderer's record; shown and hidden
@@ -980,9 +818,7 @@ class Renderer:
 
         Args:
             after: The figure the map should draw.
-            change: The difference between the figure it draws and that one.
-            asked: The layers to draw again — :meth:`_would_draw`'s answer, read before the first draw so
-                the refusal above and this loop agree on which layers a drawer is asked for.
+            steps: What to do to get there from the figure it draws, as :meth:`_would_draw` reads them.
 
         Raises:
             KeyError: when a layer names a kind this tier does not draw.
@@ -991,43 +827,13 @@ class Renderer:
             UserWarning: for a shown or hidden layer whose element has no way to say it — see
                 :func:`_show`.
         """
-        for layer_id in change.removed:
-            self.remove(layer_id)
-        for layer_id in asked:
-            # `remove` before the draw for an added layer too: nothing is recorded under its id, so the
-            # pop is a no-op there and the two cases need no branch between them.
-            self.remove(layer_id)
-            self.draw_layer(after, layer_id)
-        for layer_id in change.shown:
-            self.set_visible(layer_id, True)
-        for layer_id in change.hidden:
-            self.set_visible(layer_id, False)
-
-    @staticmethod
-    def _reaches_holoviews(
-        before: FigureSpec, after: FigureSpec, layer_id: str
-    ) -> bool:
-        """Whether a restyle changes anything HoloViews draws.
-
-        Args:
-            before: The figure drawn now.
-            after: The figure to draw.
-            layer_id: The layer whose restyle is in question.
-
-        Returns:
-            `True` when the layer's symbology, filter or group differs — the parts a drawer reads — and for
-            a layer either figure does not hold. `False` for a change to `label` alone.
-        """
-        try:
-            was = before.layers.get(layer_id)
-            now = after.layers.get(layer_id)
-        except KeyError:
-            return True
-        return (was.symbology, was.filter, was.group) != (
-            now.symbology,
-            now.filter,
-            now.group,
-        )
+        for verb, layer_id in steps:
+            if verb == "remove":
+                self.remove(layer_id)
+            elif verb == "draw":
+                self.draw_layer(after, layer_id)
+            else:
+                self.set_visible(layer_id, verb == "show")
 
     def remove(self, layer_id: str) -> None:
         """Forget what was drawn for a layer.
@@ -1147,4 +953,4 @@ class Renderer:
 
                 ```
         """
-        return layer.band or band_of(layer.kind)
+        return layer.drawn_band

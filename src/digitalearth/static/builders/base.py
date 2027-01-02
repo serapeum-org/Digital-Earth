@@ -252,6 +252,23 @@ class GeoLayerBase(Scene):
                 self.crs,
             )
 
+    def _skip_off_limb(self, layer: str, error: OffLimbError) -> None:
+        """Answer a layer whose builder found nothing to draw, for :func:`~digitalearth.base.crs.skips_off_limb`.
+
+        A builder wrapped with it does not reproject itself. It records the layer, and the drawer that replays the
+        record does the warp, so the error comes up through :meth:`~digitalearth.static.core.scene.Scene._draw`,
+        which has already dropped the layer from the description. The raster builders catch the error themselves and
+        call :meth:`_skipped_off_limb`, because each reaches its drawer at its own point in its body.
+
+        Args:
+            layer: The builder's name.
+            error: What the drawer raised. It is not quoted: the message of this tier names the display CRS.
+
+        Raises:
+            OffLimbError: when this scene was built with `strict=True`.
+        """
+        self._skipped_off_limb(layer)
+
     def _prepare(self, dataset: Any, band: int = DEFAULT_BAND) -> Source:
         """Reproject ``dataset`` to the display CRS (if needed) and wrap it as a :class:`Source`.
 

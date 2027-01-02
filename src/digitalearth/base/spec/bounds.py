@@ -290,6 +290,51 @@ class Bounds:
         return cls(xmin, ymin, xmax, ymax, crs)
 
     @classmethod
+    def framing(
+        cls, asked: "Bounds | Sequence[float]", crs: Any, *, padding: float = 0.0
+    ) -> "Bounds":
+        """Return the rectangle a caller asked a map to show, in the CRS the map draws in.
+
+        Args:
+            asked: A `Bounds`, which is converted from its own CRS, or four edges in `(west, south, east, north)`
+                order, which are read as being in `crs`.
+            crs: The CRS the map draws in.
+            padding: How much to grow the rectangle on every side, as a fraction of its span in `crs`.
+
+        Returns:
+            The rectangle in `crs`, padded. A `Bounds` that needs no conversion and no padding is returned as it is.
+
+        Raises:
+            ValueError: if four edges are not four values, or are the wrong way round or not finite; if `padding` is
+                not finite or would turn the rectangle inside out; or from :meth:`to_crs`, for a rectangle `crs`
+                cannot show.
+            TypeError: if `asked` is neither a `Bounds` nor a sequence, such as `None`.
+
+        Examples:
+            - Four edges are in the CRS of the map, and grow by a share of their span:
+                ```python
+                >>> from digitalearth.base.spec import Bounds
+                >>> Bounds.framing((0.0, 0.0, 10.0, 20.0), 3857, padding=0.1)
+                Bounds(xmin=-1.0, ymin=-2.0, xmax=11.0, ymax=22.0, crs=3857)
+
+                ```
+            - A rectangle with its own CRS is converted first:
+                ```python
+                >>> from digitalearth.base.spec import Bounds
+                >>> framed = Bounds.framing(Bounds(0.0, 0.0, 1.0, 1.0, crs=4326), 3857)
+                >>> framed.crs, round(framed.xmax)
+                (3857, 111319)
+
+                ```
+        """
+        box = (
+            asked.to_crs(crs)
+            if isinstance(asked, Bounds)
+            else cls.from_bbox(asked, crs)
+        )
+        return box.padded(padding) if padding else box
+
+    @classmethod
     def from_points(cls, x: Any, y: Any, crs: Any) -> "Bounds":
         """Build the rectangle enclosing coordinate arrays.
 

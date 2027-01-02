@@ -32,6 +32,11 @@ from digitalearth.base.display import auto_cmap, needs_reproject
 from digitalearth.base.engines import supports
 from digitalearth.base.guards import above_zero
 from digitalearth.base.options import get_option
+from digitalearth.base.raster_classes import (
+    check_color_count,
+    class_index,
+    is_categorical,
+)
 from digitalearth.base.registry import (
     OBJECT_SCHEME,
     forget_namespace,
@@ -202,10 +207,8 @@ def classified_scalars(
     index at all: it reaches the engine as ``NaN``, and the style carries ``nan_color`` —
     :data:`~digitalearth.base.symbology.MISSING_COLOR`, the same neutral grey the static, interactive and web
     choropleths paint missing data with. A lookup table's NaN colour is VTK's own mechanism for "no value",
-    so nothing is squeezed into the ramp to express it. It has to be done deliberately because both
-    classifiers would otherwise give missing data a real class: ``np.digitize`` sorts ``NaN`` above every
-    edge, so a graduated scheme would clip it into the **top** class and draw it as the column's maximum — a
-    hotspot that is not in the data — and a categorical scheme would fall back to the first category.
+    so nothing is squeezed into the ramp to express it. An infinite value is not missing: a graduated scheme cuts
+    its edges from the finite values alone, and puts infinity in the highest class and minus infinity in the lowest.
 
     Args:
         values: The per-feature values to colour by; coerced to float for the graduated schemes, taken as-is
@@ -294,6 +297,14 @@ def classified_scalars(
             '#cccccc'
 
             ```
+        - An infinite value is drawn in the class at its end of the column:
+            ```python
+            >>> from digitalearth.three_d.core.base import classified_scalars
+            >>> style = classified_scalars([float("-inf"), 4.0, float("inf")], scheme=[0, 3, 6, 9], k=3, cmap="viridis")
+            >>> [float(code) for code in style["scalars"]]
+            [0.0, 1.0, 2.0]
+
+            ```
     """
     from digitalearth.base.symbology import (
         MISSING_COLOR,
@@ -309,7 +320,7 @@ def classified_scalars(
             "nan_color": MISSING_COLOR,
         }
 
-    if isinstance(scheme, str) and scheme.lower() == "categorical":
+    if is_categorical(scheme):
         resolved = resolve_categorical_cmap(cmap)
         reused = _reused_categories(scale)
         # The description's categories stand in for the pass over the column, which is the cost; the
@@ -339,25 +350,16 @@ def classified_scalars(
             # Scale's own message already names the scheme and `k`, and there is no column here to add, so
             # this only normalises the exception type the tiers raise.
             raise ValueError(f"cannot classify values: {error}") from error
-    # `edges` bounds the classes, so it holds one more entry than there are classes; digitize against the
-    # interior edges to land every value in 0 .. n_classes - 1 (clip catches the closed upper bound).
     n_classes = max(len(edges) - 1, 1)
-    codes = np.clip(
-        np.digitize(numbers, np.asarray(edges)[1:-1]), 0, n_classes - 1
-    ).astype("float64")
-    # `np.digitize` sorts NaN above every edge, so a missing value would be clipped into the top class and
-    # render as the column's maximum. `classify` already cut the edges from the finite values alone, so the
-    # classes themselves are unaffected — only the missing values need lifting back out of the ramp.
-    codes[np.isnan(numbers)] = np.nan
+    # An infinite value belongs to the class at its end of the column. `class_index` takes it for a missing one, so it
+    # is handed over as the largest finite number.
+    codes = class_index(np.nan_to_num(numbers, nan=np.nan), edges).astype("float64")
+    codes[codes < 0] = np.nan
     colours = sample_cmap(cmap, n_classes)
-    if len(colours) != n_classes:
-        # A colormap *name* is sampled to fit; an explicit sequence is taken as given. `_discrete_style`
-        # then derives `clim`/`n_colors` from the sequence's length, so a short one clamped every class past
-        # its end onto the last colour — three of five classes vanished with no warning (review M5).
-        raise ValueError(
-            f"cannot classify values (scheme={scheme!r}, k={k}): cmap has {len(colours)} colours for "
-            f"{n_classes} classes; pass one colour per class, or a colormap name to sample"
-        )
+    # `_discrete_style` takes `clim` and `n_colors` from the number of colours, so there has to be one per class.
+    check_color_count(
+        colours, n_classes, prefix=f"cannot classify values (scheme={scheme!r}, k={k})"
+    )
     return _discrete_style(codes, colours)
 
 

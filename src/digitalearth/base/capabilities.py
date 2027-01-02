@@ -17,7 +17,7 @@ so a dispatcher can read every tier's answer before deciding which one to build 
 chosen backend cannot honour, by name, before anything is drawn.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
@@ -25,7 +25,7 @@ from typing import Any
 from digitalearth.base.registry import KIND_PATTERN, furniture_kinds, kinds
 from digitalearth.base.spec.encoding import CHANNELS
 
-__all__ = ["FEATURES", "CapabilityError", "Capabilities", "is_feature"]
+__all__ = ["FEATURES", "SCHEMES", "CapabilityError", "Capabilities", "is_feature"]
 
 
 class CapabilityError(ValueError):
@@ -80,6 +80,28 @@ FEATURES: Mapping[str, str] = MappingProxyType(
         "environment_lighting": (
             "the scene can be lit by an environment map, so lit surfaces reflect it (image-based lighting)"
         ),
+    }
+)
+
+#: The classification schemes every tier offers: `"categorical"`, and the names the shared classifier cuts. A tier
+#: passes them as `Capabilities(schemes=SCHEMES)`; a declaration that names none offers none. A fill that reads no
+#: column is not a scheme but a feature (`greedy_colors`), however a builder spells it.
+SCHEMES: frozenset[str] = frozenset(
+    {
+        "categorical",
+        "quantiles",
+        "equal_interval",
+        "natural_breaks",
+        "fisher_jenks",
+        "percentiles",
+        "std_mean",
+        "boxplot",
+        "headtail_breaks",
+        "maximum_breaks",
+        "pretty_breaks",
+        "jenks_caspall",
+        "jenks_caspall_forced",
+        "maxp",
     }
 )
 
@@ -144,6 +166,7 @@ class Capabilities:
         data_driven: The channels it can drive from a field rather than only from a constant — a subset of
             `channels`, because a channel that cannot be set at all cannot be set from data.
         schemes: The classification schemes it offers: `"categorical"` plus the classifier names it accepts.
+            A tier that classifies with the shared classifier passes :data:`SCHEMES`.
             `scheme=None` is continuous everywhere (contract C4) and is not listed.
         features: What it has beyond kinds and channels — keys of :data:`FEATURES`, and the furniture kinds it
             draws.
@@ -364,6 +387,39 @@ class Capabilities:
                 ```
         """
         return self.absent.get(name)
+
+    def undecided(self, names: Iterable[str]) -> list[str]:
+        """Return the names this declaration says nothing about: neither supported, nor absent with a reason.
+
+        :meth:`require` refuses such a name without being able to say why, so a caller that can ask for a known set
+        of capabilities checks that the list is empty.
+
+        Args:
+            names: The capabilities to look up: layer kinds, channels, schemes or features.
+
+        Returns:
+            The names with no answer, sorted, each once.
+
+        Raises:
+            ValueError: if `names` is a single string, or holds something that is not a non-empty string.
+            TypeError: if `names` cannot be iterated over, or holds something unhashable, such as a list.
+
+        Examples:
+            - Only the name the tier never mentioned is left:
+                ```python
+                >>> from digitalearth.base.capabilities import Capabilities
+                >>> flat = Capabilities("flat", features={"colorbar"}, absent={"domain": "it has no extent"})
+                >>> flat.undecided(["legend", "domain", "colorbar"])
+                ['legend']
+
+                ```
+        """
+        asked = _named_set(f"Capabilities({self.backend!r})", "undecided names", names)
+        return sorted(
+            name
+            for name in asked
+            if not self.supports(name) and self.reason(name) is None
+        )
 
     def require(self, name: str, *, caller: str) -> None:
         """Refuse a request the backend cannot honour.

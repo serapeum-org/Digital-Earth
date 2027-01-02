@@ -10,17 +10,21 @@ import json
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 
 from digitalearth.base.capabilities import (
     FEATURES,
+    SCHEMES,
     Capabilities,
     CapabilityError,
     is_feature,
 )
 from digitalearth.base.custom import custom_kind
+from digitalearth.base.raster_classes import BandClasses
 from digitalearth.base.registry import furniture_kinds
 from digitalearth.base.spec import CHANNELS
+from tests.capability_surface import TIER_CAPABILITY_MODULES, tier_capabilities
 
 
 class TestTheVocabularies:
@@ -221,6 +225,134 @@ class TestAskingForSomething:
             declared: The declaration under test.
         """
         assert issubclass(CapabilityError, ValueError), CapabilityError.__mro__
+
+
+class TestTheSharedSchemes:
+    """`SCHEMES` — the classification schemes, named once."""
+
+    def test_the_fourteen_names(self):
+        """A name added or dropped changes what every tier offers, so the set is written out here."""
+        assert sorted(SCHEMES) == [
+            "boxplot",
+            "categorical",
+            "equal_interval",
+            "fisher_jenks",
+            "headtail_breaks",
+            "jenks_caspall",
+            "jenks_caspall_forced",
+            "maximum_breaks",
+            "maxp",
+            "natural_breaks",
+            "percentiles",
+            "pretty_breaks",
+            "quantiles",
+            "std_mean",
+        ], sorted(SCHEMES)
+
+    @pytest.mark.parametrize("backend", sorted(TIER_CAPABILITY_MODULES))
+    def test_each_tier_declares_them(self, backend):
+        """One `scheme=` means the same classes on every tier, which needs the same names on every tier.
+
+        Args:
+            backend: The tier whose declaration is compared.
+        """
+        declared = tier_capabilities(backend)["schemes"]
+        assert declared == sorted(SCHEMES), f"{backend} offers {declared}"
+
+    @pytest.mark.parametrize("scheme", sorted(SCHEMES - {"categorical"}))
+    def test_the_shared_classifier_cuts_each_graduated_one(self, scheme):
+        """A name only the declarations knew would be offered by every tier and refused by each builder.
+
+        Args:
+            scheme: A declared scheme that cuts a range of values.
+        """
+        band = np.arange(40.0) ** 2
+        planned = BandClasses.planned(
+            band, scheme=scheme, k=4, cmap=None, resolved_cmap="viridis"
+        )
+        assert len(planned.colors) > 1, planned.edges
+
+    def test_a_greedy_fill_is_a_feature(self):
+        """`polygons(scheme="greedy")` reads no column and cuts no classes, so it is not a scheme."""
+        named = {name for name in ("greedy", "greedy_colors") if name in SCHEMES}
+        assert named == set(), f"declared as schemes: {named}"
+
+    def test_a_declaration_that_names_no_scheme_offers_none(self):
+        """The shared set is passed by a tier, never assumed for one."""
+        bare = Capabilities("flat").schemes
+        assert bare == frozenset(), f"a bare declaration is empty; got {sorted(bare)}"
+
+
+class TestUndecided:
+    """`Capabilities.undecided` — the names a declaration leaves without an answer."""
+
+    @pytest.fixture
+    def declared(self):
+        """Return a declaration with one capability of each kind and one absence.
+
+        Returns:
+            The declaration.
+        """
+        return Capabilities(
+            "flat",
+            kinds={"raster"},
+            channels={"color"},
+            schemes={"categorical"},
+            features={"colorbar"},
+            absent={"domain": "it has no extent to set"},
+        )
+
+    def test_a_supported_name_and_an_absent_one_are_decided(self, declared):
+        """Both are answers: one draws, the other is refused with a reason.
+
+        Args:
+            declared: The declaration under test.
+        """
+        names = ["raster", "color", "categorical", "colorbar", "domain"]
+        assert declared.undecided(names) == [], "every name has an answer"
+
+    def test_the_rest_come_back_sorted_and_once(self, declared):
+        """A name asked about twice is one gap.
+
+        Args:
+            declared: The declaration under test.
+        """
+        asked = iter(["legend", "colorbar", "animation", "legend"])
+        assert declared.undecided(asked) == ["animation", "legend"], "sorted, each once"
+
+    def test_it_is_what_require_refuses_without_a_reason(self, declared):
+        """An undecided name is one whose refusal can say nothing more.
+
+        Args:
+            declared: The declaration under test.
+        """
+        name = declared.undecided(["legend"])[0]
+        with pytest.raises(CapabilityError) as refusal:
+            declared.require(name, caller="quickmap")
+        assert str(refusal.value).endswith("does not support"), str(refusal.value)
+
+    def test_one_string_is_refused_rather_than_read_by_letter(self, declared):
+        """`undecided("legend")` would otherwise answer about one-letter capabilities.
+
+        Args:
+            declared: The declaration under test.
+        """
+        with pytest.raises(ValueError, match="must be a collection of names"):
+            declared.undecided("legend")
+
+    @pytest.mark.parametrize("value", ["", 3, None])
+    def test_what_is_no_name_is_refused(self, declared, value):
+        """It would otherwise be reported as a capability the declaration forgot.
+
+        Args:
+            declared: The declaration under test.
+            value: Something no capability is called.
+        """
+        with pytest.raises(ValueError) as refusal:
+            declared.undecided(["legend", value])
+        assert str(refusal.value) == (
+            f"Capabilities('flat') undecided names must be names; got {value!r}"
+        ), str(refusal.value)
 
 
 class TestTheSupportMatrix:

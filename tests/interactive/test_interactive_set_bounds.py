@@ -207,6 +207,17 @@ class TestPadding:
         flat.set_bounds((0.0, 0.0, 10.0, 20.0), padding=0.5)
         assert _framed(flat) == ((-5.0, 15.0), (-10.0, 30.0)), _framed(flat)
 
+    def test_a_rectangle_in_another_crs_is_grown_after_it_is_converted(self):
+        """The fraction is of the span the map draws, and the engine is handed the map's own units.
+
+        Test scenario:
+            One degree square on a Web-Mercator map: 111319 m wide, so a tenth of the span is 11132 m on each side.
+        """
+        scene = InteractiveMap(crs=3857)
+        scene.set_bounds(Bounds(0.0, 0.0, 1.0, 1.0, crs=4326), padding=0.1)
+        framed = _framed(scene)[0]
+        assert framed == pytest.approx((-11132.0, 122451.0), abs=1.0), framed
+
     def test_a_padding_that_would_invert_the_frame_is_refused(self, flat):
         """``Bounds.padded`` owns the refusal; the message has to reach the caller.
 

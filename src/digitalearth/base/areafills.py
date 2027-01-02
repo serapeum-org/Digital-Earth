@@ -281,9 +281,8 @@ def filled_polygons(figure: FigureSpec, own: str = "") -> FigureSpec:
     """
     tree = figure.layers
     for layer in figure.layers:
-        encoding = layer.symbology.encoding("color")
-        coloured = encoding is not None and encoding.field is not None
-        if layer.kind == "polygons" and coloured and own not in layer.symbology.props:
+        ours = own in layer.symbology.props
+        if layer.kind == "polygons" and layer.coloured_by_a_field and not ours:
             tree = tree.replace(replace(layer, kind="choropleth"))
     return figure if tree is figure.layers else replace(figure, layers=tree)
 
