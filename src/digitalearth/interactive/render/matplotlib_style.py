@@ -463,10 +463,12 @@ class _Finish:
         if self._classes:
             self._draw_legend(axes)
         if hasattr(axes, "projection"):
-            # Left to itself, the title moves above the degree labels, which on some projections are nowhere. A saved
-            # image is then cropped to the colour bar.
+            # Left to itself, a title moves above the degree labels, which on some projections are nowhere. A saved
+            # image is then cropped to the colour bar. The titles at the sides move too, even when they are empty.
             size = axes.title.get_fontsize()
             axes.set_title(axes.get_title(), y=1.0, fontsize=size)
+            for side in ("left", "right"):
+                axes.set_title(axes.get_title(side), loc=side, y=1.0)
 
     def _draw_legend(self, axes: Any) -> None:
         """Draw one legend of the classes and of what the legends on the map had."""

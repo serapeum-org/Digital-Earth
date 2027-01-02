@@ -226,6 +226,22 @@ class TestTheWholePicture:
         assert width > 200
         assert height > 80
 
+    @pytest.fixture(params=["world", "patch"])
+    def raster(self, request, world):
+        """The whole world, and a patch of half a degree: the two sizes the crop was seen on (#936)."""
+        if request.param == "world":
+            return world
+        values = np.linspace(-40, 40, 2500, dtype="float32").reshape(50, 50)
+        place = GeoReference(geo=(8, 0.01, 0, 50, 0, -0.01), epsg=4326)
+        return Dataset.from_array(values, geo_ref=place, no_data_value=-999)
+
+    def test_a_graticule_does_not_crop_the_map_to_the_colour_bar(self, saved, raster):
+        """Under a graticule the titles at the sides had no place, so the image kept the bar alone (#936)."""
+        m = InteractiveMap(crs=4326).field(raster, cmap="RdBu_r").graticule()
+        pixels = saved(m)
+        assert pixels.shape[1] > 200
+        assert _coloured(pixels) > 0.25
+
     @pytest.mark.parametrize("projection", [None, "PlateCarree", "Robinson"])
     def test_a_class_raster_keeps_the_title_of_the_map(self, world, projection):
         """The stack of classes is drawn as one image, which takes its style over."""
