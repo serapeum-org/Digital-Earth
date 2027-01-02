@@ -545,8 +545,7 @@ def warp_tile_image_to_crs(
     pyramids raster at its 3857 extent and reprojected with `Dataset.spatial.to_crs` (a GDAL warp) — the GIS
     step kept in pyramids, as every CRS operation here is. An opaque alpha band is added before the warp so
     the resampled-out corners of a rotated reprojection come back transparent (the destination is initialised
-    to the `0` no-data value) rather than black. The image comes back band-last, as it was given; a tier whose
-    engine takes the bands first transposes it.
+    to the `0` no-data value) rather than black. The image comes back band-last, as it was given.
 
     Args:
         image: The stitched tile image, `(H, W, 3)` or `(H, W, 4)` RGB(A), band-last, with row `0` at the

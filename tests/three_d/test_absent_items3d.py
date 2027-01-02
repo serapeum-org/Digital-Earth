@@ -397,7 +397,7 @@ class TestBasemap:
             scene.close()
 
 
-class TestWarpBasemapToDisplay:
+class TestWarpTileImageToCrs:
     """`warp_tile_image_to_crs` gives the 3-D basemap a tile image in the scene's display CRS (#610)."""
 
     @staticmethod

@@ -517,8 +517,8 @@ def draw_basemap(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | 
     is draped onto a flat `StructuredGrid` at the layer's `z` using the same texture path `terrain(texture=)`
     uses (`_as_texture`/`_drape_uv`), so tiles sit under the data as ground cover (contract band `underlay`).
 
-    The tiles are EPSG:3857. Over a scene whose display CRS is also 3857 they are draped at their own fetched
-    extent, unchanged. Over any other CRS they are warped into the scene's CRS through pyramids
+    The tiles are EPSG:3857. Over a scene whose display CRS is also 3857, or that has no display CRS, they are
+    draped at their own fetched extent, unchanged. Over any other CRS they are warped into it through pyramids
     (:func:`~digitalearth.base.crs.warp_tile_image_to_crs`) so the plane lands on the data. The warped raster is
     north-up in the destination CRS, so the flat plane is placed at its reprojected extent with the same
     orthographic UV draping as the 3857 case.
