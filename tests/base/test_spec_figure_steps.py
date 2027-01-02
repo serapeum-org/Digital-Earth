@@ -1,4 +1,4 @@
-"""What a renderer does about a `FigureDiff`."""
+"""What a renderer does about a `FigureDiff`: which restyles reach it, and the steps it takes."""
 
 from dataclasses import replace
 
@@ -6,6 +6,7 @@ import pytest
 
 from digitalearth.base.spec import (
     Encoding,
+    FigureDiff,
     FigureSpec,
     Guide,
     LayerSpec,
@@ -97,3 +98,72 @@ class TestWhichRestylesReachAnEngine:
     def test_figures_that_do_not_differ_have_neither(self):
         """So a diff of two equal figures stays falsy."""
         assert not _diff(_keyed(RAMP), _keyed(RAMP))
+
+
+class TestTheSteps:
+    """What to take off and draw, and in which order."""
+
+    #: One layer of every sort. In the new figure they are drawn in the order of `ORDER`.
+    DIFF = FigureDiff(
+        added=("new",),
+        removed=("gone",),
+        rebuilt=("data",),
+        restyled=("style", "label", "key"),
+        shown=("on",),
+        hidden=("off",),
+        relabelled=("label",),
+        reguided=("key",),
+    )
+    ORDER = ("new", "key", "label", "style", "on", "off", "data")
+
+    def test_the_sorts_of_change_follow_each_other(self):
+        """Taken off, drawn again, added, shown, hidden. A label is nothing to draw."""
+        assert self.DIFF.steps() == (
+            ("remove", "gone"),
+            ("remove", "data"),
+            ("draw", "data"),
+            ("remove", "style"),
+            ("draw", "style"),
+            ("remove", "key"),
+            ("draw", "key"),
+            ("draw", "new"),
+            ("show", "on"),
+            ("hide", "off"),
+        )
+
+    def test_a_renderer_that_draws_its_keys_apart_leaves_the_layer(self):
+        """Only the key differs, and it is not part of what was drawn for the layer."""
+        steps = self.DIFF.steps(guides_rebuild=False)
+        assert [step for step in steps if step[1] == "key"] == []
+        assert ("draw", "style") in steps
+
+    def test_the_layers_can_be_drawn_in_the_order_of_the_figure(self):
+        """Whatever sort of change brought each of them."""
+        steps = self.DIFF.steps(order=self.ORDER)
+        drawn = [layer_id for verb, layer_id in steps if verb == "draw"]
+        assert drawn == ["new", "key", "style", "data"]
+        assert steps[0] == ("remove", "gone")
+        assert steps[-2:] == (("show", "on"), ("hide", "off"))
+
+    @pytest.mark.parametrize("order", [None, ORDER])
+    def test_an_added_layer_can_be_removed_first(self, order):
+        """Then there is a `remove` right before every `draw`.
+
+        Args:
+            order: The draw order, or none.
+        """
+        steps = self.DIFF.steps(order=order, clear_added=True)
+        before = [steps[i - 1] for i, step in enumerate(steps) if step[0] == "draw"]
+        drawn = [layer_id for verb, layer_id in steps if verb == "draw"]
+        assert before == [("remove", layer_id) for layer_id in drawn]
+        assert "new" in drawn
+
+    def test_an_order_that_misses_a_layer_to_draw_is_refused(self):
+        """Left out, the layer would be missing from the map."""
+        with pytest.raises(ValueError, match=r"order does not hold \['data', 'new'\]"):
+            self.DIFF.steps(order=("style", "key", "label"))
+
+    def test_no_change_needs_no_steps(self):
+        """And the steps can be read more than once."""
+        assert FigureDiff().steps() == ()
+        assert isinstance(self.DIFF.steps(), tuple)

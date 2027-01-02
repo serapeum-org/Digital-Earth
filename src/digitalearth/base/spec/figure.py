@@ -519,6 +519,87 @@ class FigureDiff:
         """
         return self != FigureDiff()
 
+    def steps(
+        self,
+        *,
+        guides_rebuild: bool = True,
+        order: Sequence[str] | None = None,
+        clear_added: bool = False,
+    ) -> tuple[tuple[str, str], ...]:
+        """Return what a renderer does to its layers, one step after another.
+
+        The renderers differ in three things, and there is an argument for each. With none of them given the steps
+        are those of a renderer that draws the layers of one sort of change after those of another.
+
+        Args:
+            guides_rebuild: Whether a layer is drawn again when only its guides changed. `False` for a renderer that
+                draws its colour keys apart from the layers.
+            order: The new figure's draw order, its `layers.ids`, for a renderer that draws every layer in that order.
+                `None` draws the rebuilt layers, then the restyled ones, then the added ones, each sort in draw order.
+            clear_added: Whether an added layer is removed before it is drawn, for a renderer that may hold something
+                under its id already.
+
+        Returns:
+            ``(verb, layer id)`` pairs: `"remove"` for each layer that is gone; `"remove"` and then `"draw"` for each
+            layer to draw again, and `"draw"` for each added one; then `"show"` and `"hide"`. A layer with only
+            another label takes no step. Where the layers lie over each other is no step either: `order` of the diff
+            says whether that changed.
+
+        Raises:
+            ValueError: if `order` does not hold a layer that has to be drawn.
+
+        Examples:
+            - A layer that moved to other data is drawn again, before the one that is new:
+                ```python
+                >>> from digitalearth.base.spec import FigureDiff
+                >>> diff = FigureDiff(added=("dem",), removed=("old",), rebuilt=("roads",), hidden=("roads",))
+                >>> for step in diff.steps():
+                ...     print(*step)
+                remove old
+                remove roads
+                draw roads
+                draw dem
+                hide roads
+
+                ```
+            - In the order of the figure the new one comes first:
+                ```python
+                >>> from digitalearth.base.spec import FigureDiff
+                >>> diff = FigureDiff(added=("dem",), rebuilt=("roads",))
+                >>> diff.steps(order=("dem", "roads"), clear_added=True)
+                (('remove', 'dem'), ('draw', 'dem'), ('remove', 'roads'), ('draw', 'roads'))
+
+                ```
+            - A colour key that changed is no reason to draw the layer for a renderer that draws keys apart:
+                ```python
+                >>> from digitalearth.base.spec import FigureDiff
+                >>> diff = FigureDiff(restyled=("dem",), reguided=("dem",))
+                >>> diff.steps(), diff.steps(guides_rebuild=False)
+                ((('remove', 'dem'), ('draw', 'dem')), ())
+
+                ```
+        """
+        alike = {*self.relabelled, *(() if guides_rebuild else self.reguided)}
+        again = (*self.rebuilt, *(each for each in self.restyled if each not in alike))
+        drawn = (*again, *self.added)
+        if order is not None:
+            missing = sorted(set(drawn) - set(order))
+            if missing:
+                raise ValueError(
+                    f"FigureDiff.steps order does not hold {missing}, which have to be drawn; got {list(order)}"
+                )
+            to_draw = set(drawn)
+            drawn = tuple(layer_id for layer_id in order if layer_id in to_draw)
+        cleared = {*again, *(self.added if clear_added else ())}
+        steps = [("remove", layer_id) for layer_id in self.removed]
+        for layer_id in drawn:
+            if layer_id in cleared:
+                steps.append(("remove", layer_id))
+            steps.append(("draw", layer_id))
+        steps += [("show", layer_id) for layer_id in self.shown]
+        steps += [("hide", layer_id) for layer_id in self.hidden]
+        return tuple(steps)
+
 
 @dataclass(frozen=True, eq=True)
 class FigureSpec:
