@@ -18,7 +18,7 @@ but cannot be stored; give a builder a path or a URL for a figure that survives 
 **Every kind the tier declares is drawn from its description.** A basemap, terrain, a point cloud and a glTF
 model were the last four to be drawn straight onto the widget by a closure their builder queued, which is
 what made them the four kinds layer management could not address at all. They are described now, and say how
-the widget takes them through :attr:`DrawnLayer.route` — see `DRAWN_KINDS`' own note below.
+the widget takes them through :attr:`DrawnLayer.route`.
 
 **This tier rebuilds rather than mutates.** PyVista hands out a live plotter whose actors are mutated in
 place, so :mod:`digitalearth.three_d.render.renderer` reconciles a diff against it. MapLibre's widget is built
@@ -39,6 +39,7 @@ overlay marker, and whatever a caller queued through `add_layer` as a callable, 
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from importlib import import_module
 from types import MappingProxyType
 from typing import Any
 
@@ -49,6 +50,7 @@ from digitalearth.base.spec.style import asked_constants
 from digitalearth.base.textlayers import drawn_style, text_place, text_style
 from digitalearth.web.capabilities import CAPABILITIES
 from digitalearth.web.render.images import PageImages
+from digitalearth.web.render.kinds import TABLE
 
 #: A drawing the widget takes as a MapLibre style layer: ``add_source``, then ``add_layer``. Every kind but
 #: those below, which MapLibre does not draw as style layers at all.
@@ -138,71 +140,9 @@ class DrawnLayer:
     images: tuple[PageImages, ...] = field(default=())
 
 
-#: The layer kinds this tier draws **from its description**. Names only, so what is drawable can be asked —
-#: by a caller, and by the tier's own capability test — without importing every builder module behind them.
-#: `drawer_for` resolves them to functions and is checked against this tuple, which keeps the two from
-#: drifting.
-#:
-#: Every kind a builder records is here: the seam is closed (#296), and contours — the last kinds still
-#: replayed from the queue — joined when they started recording under their own kind (review L3). A kind here
-#: is built by its drawer and must not also be queued by its builder.
-#:
-#: **This is now every kind the tier declares.** A basemap, terrain, a point cloud and a glTF model were the
-#: four that queued a closure and recorded no layer, which left them unaddressable by the layer management
-#: order 23 added — `set_visible`, `move_layer` and `replace_layer` address a layer by its id, and these had
-#: none. They are not MapLibre style layers, so each says how the widget takes it through
-#: :attr:`DrawnLayer.route`: a basemap is a raster style layer after all, terrain turns terrain on, and the
-#: two deck.gl kinds are composed into the page's one deck overlay.
-#:
-#: `deck_scatter` and `deck_polygons` joined the same way in #396: the big-data GPU routes used to accumulate
-#: into one shared overlay slot with no layer recorded — so, like the four above before them, they could not
-#: be addressed by id. They are described now, on the deck route, and `tiles_3d` is the one deck builder still
-#: off the tree (its tileset streams from a URL rather than a feature frame this tier can serve).
-DRAWN_KINDS: tuple[str, ...] = (
-    "graticule",
-    "nightshade",
-    "text",
-    "raster",
-    "rgb",
-    "hillshade",
-    "image_overlay",
-    "video_overlay",
-    "points",
-    "lines",
-    "polygons",
-    "choropleth",
-    "bivariate_choropleth",
-    "feature_charts",
-    "gaussian_splats",
-    "labels",
-    "contours",
-    "filled_contours",
-    "vector_tiles",
-    "heatmap",
-    "clusters",
-    "deck_scatter",
-    "deck_polygons",
-    "deck_arc",
-    "deck_hexbin",
-    "deck_grid",
-    "deck_contours",
-    "deck_cells",
-    "deck_columns",
-    "deck_trips",
-    "streamlines",
-    "extrusion",
-    # Semantic 3-D city-model surfaces as a deck.gl SimpleMeshLayer built from the mesh its builder recorded
-    # (CM-6) — the web sibling of the 3-D tier's `buildings`.
-    "buildings",
-    "basemap",
-    "terrain",
-    "point_cloud",
-    "model",
-    # A UGRID mesh's triangulated faces, drawn as a deck.gl PolygonLayer from the triangle rings its builder
-    # reprojected and recorded (#547) — the web sibling of the static tripcolor / interactive trimesh renders.
-    "mesh",
-    "custom:maplibre",
-)
+#: The layer kinds this tier draws from their description, in the order of :data:`~digitalearth.web.render.kinds.TABLE`:
+#: every kind the tier declares. A kind here is built by its drawer and must not also be queued by its builder.
+DRAWN_KINDS: tuple[str, ...] = TABLE.kinds
 
 
 #: Kinds this tier draws from their description alone, although the registry says they take data.
@@ -636,20 +576,6 @@ def _relaid(segment: Any, wanted: Any, marker: type) -> list:
     return relaid
 
 
-def _custom_drawer() -> Any:
-    """Return the drawer for a caller's own MapLibre layer.
-
-    Resolved through a function so the drawer table stays a table of names: `draw_custom` lives beside the
-    map that holds the objects, in :mod:`digitalearth.web.core.base`, rather than in a builder module.
-
-    Returns:
-        The drawer.
-    """
-    from digitalearth.web.core.base import draw_custom
-
-    return draw_custom
-
-
 def drawer_for(kind: str) -> Any:
     """Return the function that draws one kind of layer in this tier.
 
@@ -664,8 +590,7 @@ def drawer_for(kind: str) -> Any:
 
     Raises:
         KeyError: when this tier does not draw `kind`, naming the kinds it does and, when the tier
-            declared one, the reason it does not draw this one; or when the drawer table and `DRAWN_KINDS`
-            disagree, which is a defect in this module rather than in the caller.
+            declared one, the reason it does not draw this one.
 
     Examples:
         - Kinds that differ only in what they mean share the drawer that draws them, because on this tier
@@ -698,102 +623,10 @@ def drawer_for(kind: str) -> Any:
 
             ```
     """
-    # Before the imports: the point of naming the kinds separately is that what is drawable can be asked
-    # without loading every builder behind them.
-    if kind not in DRAWN_KINDS:
-        # The reason is the tier's own, read from the declaration rather than written again here: a kind
-        # this tier decided against — a mesh, a u/v field — says why in `absent`, and a caller who reaches
-        # the refusal needs that sentence more than the list of kinds (#294).
-        reason = CAPABILITIES.reason(kind)
-        raise KeyError(
-            f"the web tier does not draw {kind!r} layers"
-            + (f" — {reason}" if reason else "")
-            + f"; it draws {sorted(DRAWN_KINDS)}"
-        )
-    # Imported here rather than at module level: every builder module imports the map, so a module-level
-    # import would close a cycle, and a map that draws nothing should not pay for loading all of them.
-    from digitalearth.web.builders import (
-        bigdata,
-        cells,
-        flow,
-        mesh,
-        raster,
-        splats,
-        symbols,
-        threed,
-        vector,
-    )
-    from digitalearth.web.decoration import decoration
-
-    drawers = {
-        "graticule": decoration.draw_graticule,
-        "nightshade": decoration.draw_nightshade,
-        "text": decoration.draw_text,
-        "raster": raster.draw_field,
-        "rgb": raster.draw_rgb_composite,
-        # Shaded relief: a `raster-dem` source and a native `hillshade` style layer, flat (no camera tilt),
-        # unlike `terrain`'s drape.
-        "hillshade": raster.draw_hillshade,
-        # An external georeferenced image draped on four corners — the `image` source the field/composite
-        # rasters use, for a URL the caller supplies.
-        "image_overlay": raster.draw_image_overlay,
-        "video_overlay": raster.draw_video_overlay,
-        "points": vector.draw_vector,
-        "lines": vector.draw_vector,
-        "polygons": vector.draw_vector,
-        "choropleth": vector.draw_vector,
-        "bivariate_choropleth": vector.draw_vector,
-        "feature_charts": symbols.draw_feature_charts,
-        "gaussian_splats": splats.draw_gaussian_splats,
-        "labels": vector.draw_vector,
-        # A traced contour is a GeoJSON source and one line or fill layer, recorded with its paint like
-        # the vector kinds above, so the same drawer rebuilds it.
-        "contours": vector.draw_vector,
-        "filled_contours": vector.draw_vector,
-        # An MVT tile set: a `vector` source and one typed style layer, built from its description like a
-        # basemap, since the source is the tile URL rather than a feature collection in the figure.
-        "vector_tiles": vector.draw_vector_tiles,
-        "heatmap": bigdata.draw_heatmap,
-        "clusters": bigdata.draw_clusters,
-        # The big-data GPU routes, described since #396: one drawer for both, since both are a deck.gl
-        # GeoJsonLayer rebuilt from the template their builder recorded (the way `draw_vector` serves the
-        # vector kinds).
-        "deck_scatter": bigdata.draw_deck_geojson,
-        "deck_polygons": bigdata.draw_deck_geojson,
-        # Origin→destination arcs and hexagon binning — deck.gl ArcLayer / HexagonLayer rebuilt from a row
-        # array their builder's template addresses with `@@=` accessors (not GeoJSON like the pair above).
-        "deck_arc": bigdata.draw_deck_arc,
-        "deck_hexbin": bigdata.draw_deck_aggregate,
-        "deck_grid": bigdata.draw_deck_aggregate,
-        "deck_contours": bigdata.draw_deck_aggregate,
-        "deck_cells": cells.draw_deck_cells,
-        "deck_columns": cells.draw_deck_columns,
-        # Time-stamped trajectories as a deck.gl TripsLayer, rebuilt from a row array (one path + timestamps per
-        # line) the builder's template addresses with `@@=` accessors — animated by the page's currentTime clock.
-        "deck_trips": bigdata.draw_deck_trips,
-        # Paths traced through a u/v field, played by a clock of the page's own.
-        "streamlines": flow.draw_streamlines,
-        "extrusion": threed.draw_extruded_polygons,
-        "buildings": threed.draw_buildings,
-        # The four that used to queue their own closure and record nothing. Each draws through a route of
-        # its own because none of them is an ordinary MapLibre style layer — bar the basemap, which is one.
-        "basemap": decoration.draw_tiles,
-        "terrain": threed.draw_terrain,
-        "point_cloud": threed.draw_point_cloud,
-        "model": threed.draw_model,
-        # A UGRID mesh's faces as a deck.gl PolygonLayer, rebuilt from the triangle rings its builder recorded.
-        "mesh": mesh.draw_trimesh,
-        "custom:maplibre": _custom_drawer(),
-    }
-    # The two lists are one list said twice, and drift either way is a defect: a kind in `drawers` and not
-    # in `DRAWN_KINDS` would be refused with a message that is false, and one in `DRAWN_KINDS` with no
-    # drawer would raise a bare `KeyError` where the message belongs.
-    if set(drawers) != set(DRAWN_KINDS):
-        raise KeyError(
-            f"the web tier's drawer table and DRAWN_KINDS disagree: "
-            f"{sorted(set(drawers).symmetric_difference(DRAWN_KINDS))}"
-        )
-    return drawers[kind]
+    TABLE.require(kind, reason=CAPABILITIES.reason)
+    module, _, function = TABLE.drawer(kind).partition(":")
+    # Loaded when a layer is drawn: every builder module imports the map, and this module is imported by it.
+    return getattr(import_module(module), function)
 
 
 def required_props(layer: LayerSpec, *names: str) -> dict:

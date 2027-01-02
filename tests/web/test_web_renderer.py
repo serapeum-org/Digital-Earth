@@ -11,6 +11,7 @@ from dataclasses import replace as with_fields
 import pytest
 
 from digitalearth.base.spec import LayerSpec, Symbology
+from digitalearth.web.render.kinds import TABLE
 from digitalearth.web.render.renderer import (
     DECK_ROUTE,
     DRAWN_KINDS,
@@ -98,21 +99,18 @@ class TestAKindThisTierDoesNotDraw:
         with pytest.raises(KeyError, match="does not draw 'volume'"):
             drawer_for("volume")
 
-    def test_the_drawer_table_is_held_against_the_declared_kinds(self, monkeypatch):
-        """Drift either way is a defect in this module, not in the caller.
+    def test_every_kind_in_the_table_loads_the_function_it_names(self):
+        """A row names a function as text, so nothing but loading it finds a misspelled one."""
+        loaded = {kind: drawer_for(kind) for kind in TABLE.kinds}
+        named = {
+            kind: f"{drawer.__module__}:{drawer.__name__}"
+            for kind, drawer in loaded.items()
+        }
+        assert named == {kind: TABLE.drawer(kind) for kind in TABLE.kinds}
 
-        Args:
-            monkeypatch: Used to make the two lists disagree.
-
-        Test scenario:
-            A kind in the table and not in `DRAWN_KINDS` would be refused with a message that is false; one
-            in `DRAWN_KINDS` with no drawer would raise a bare `KeyError` where the message belongs.
-        """
-        from digitalearth.web.render import renderer
-
-        monkeypatch.setattr(renderer, "DRAWN_KINDS", ("points", "nonesuch"))
-        with pytest.raises(KeyError, match="drawer table and DRAWN_KINDS disagree"):
-            renderer.drawer_for("points")
+    def test_a_recipe_from_another_tier_makes_no_difference(self):
+        """A kind has one drawer here, whatever `via` a layer records."""
+        assert TABLE.drawer("raster", "pcolormesh") == TABLE.drawer("raster")
 
 
 class TestReconcilingTwoFigures:
