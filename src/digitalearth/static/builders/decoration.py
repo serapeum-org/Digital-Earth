@@ -73,10 +73,8 @@ from digitalearth.base.basemaps import (
     DEFAULT_BASEMAP_PROVIDER,
     PRESET_KEYWORDS,
     KeyedTileSource,
-    carto_source,
-    get_keyed_basemap,
+    check_basemap_request,
     get_wms_service,
-    is_carto_basemap,
     is_keyed_basemap,
     is_wms_service,
     warn_of_a_missing_carto_key,
@@ -1598,9 +1596,9 @@ def draw_basemap(scene: Any, _data: Any, layer: LayerSpec) -> DrawnLayer:
     # and carries their credential. A figure read back elsewhere has only the name the description records.
     source = opts.pop("source", props["source"])
     api_key = scene._layer_keys.get(layer.id)
-    keyed = carto_source(source, api_key)
-    if is_keyed_basemap(source):
-        keyed = get_keyed_basemap(str(source), **dict(props["preset"]))
+    # Only a keyed preset's layer has to say what the preset was asked for.
+    preset = dict(props["preset"]) if is_keyed_basemap(source) else None
+    keyed = KeyedTileSource.resolve(source, api_key=api_key, preset=preset)
     if keyed is None:
         with artists_added(scene.ax) as drawn_tiles:
             tiles = add_tiles(
@@ -4232,19 +4230,10 @@ class DecorationMixin(_MixinBase):
             # A curated WMS science-catalog name (PAR-H2) becomes a configured WMSProvider, which then flows
             # through the ordinary OGC path below and is recorded field by field like any other WMS basemap.
             provider = _wms_provider_from_catalog(provider)
-        if not is_keyed_basemap(provider):
-            if preset:
-                raise ValueError(
-                    f"basemap({provider!r}) takes no preset keywords; {sorted(preset)} apply only to a "
-                    f"keyed preset such as 'Planet.NICFI'"
-                )
-            if api_key is not None and not is_carto_basemap(provider):
-                # Dropping it silently would leave a caller believing they had authenticated.
-                raise ValueError(
-                    f"basemap({provider!r}) takes no api_key; it is a token-free source. Credentials apply "
-                    f"only to a keyed preset such as 'Planet.NICFI' and to CARTO's basemaps"
-                )
-            warn_of_a_missing_carto_key(provider, api_key, call="Map.basemap()")
+        check_basemap_request(
+            provider, api_key=api_key, preset=preset, caller="basemap"
+        )
+        warn_of_a_missing_carto_key(provider, api_key, call="Map.basemap()")
         return self._describe_basemap(
             provider, preset, api_key, kwargs, name=name, visible=visible
         )
