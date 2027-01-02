@@ -52,6 +52,7 @@ import numpy as np
 from digitalearth.base.basemaps import carto_source, warn_of_a_missing_carto_key
 from digitalearth.base.crs import is_geographic
 from digitalearth.base.guards import above_zero
+from digitalearth.base.natural_earth import check_resolution
 from digitalearth.base.profile import Profile
 from digitalearth.base.spec import LayerSpec
 from digitalearth.base.spec._serial import crs_to_json
@@ -85,10 +86,6 @@ from digitalearth.three_d.decoration.look import (
 )
 
 logger = logging.getLogger(__name__)
-
-#: The Natural-Earth resolutions :mod:`cleopatra.basemap.reference` publishes — the spelling the static and
-#: web tiers' coastlines/borders use too, so one resolution means one dataset on every tier.
-_NATURAL_EARTH_RESOLUTIONS: frozenset[str] = frozenset({"110m", "50m", "10m"})
 
 __all__ = [
     "DecorationMixin",
@@ -3880,11 +3877,7 @@ class DecorationMixin(_MixinBase):
         Raises:
             ValueError: for an unknown resolution.
         """
-        if resolution not in _NATURAL_EARTH_RESOLUTIONS:
-            raise ValueError(
-                f"{prefix}() resolution={resolution!r} must be one of "
-                f"{sorted(_NATURAL_EARTH_RESOLUTIONS)} — the resolutions Natural Earth publishes"
-            )
+        check_resolution(resolution, f"{prefix}()")
         return self._add_described_layer(
             kind="reference_lines",
             data=None,
@@ -4050,11 +4043,7 @@ class DecorationMixin(_MixinBase):
         Raises:
             ValueError: for an unknown resolution, or a non-finite opacity.
         """
-        if resolution not in _NATURAL_EARTH_RESOLUTIONS:
-            raise ValueError(
-                f"{prefix}() resolution={resolution!r} must be one of "
-                f"{sorted(_NATURAL_EARTH_RESOLUTIONS)} — the resolutions Natural Earth publishes"
-            )
+        check_resolution(resolution, f"{prefix}()")
         # Refuse a non-finite opacity at the call, as the web tier's `as_finite` does: a figure holding NaN
         # or infinity could not be written down, and the symptom would otherwise surface far from the cause.
         if not math.isfinite(opacity):
