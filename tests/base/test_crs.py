@@ -460,7 +460,7 @@ class TestAuthorityCode:
 
 
 class TestWarpTileImageToCrs:
-    """``warp_tile_image_to_crs`` reprojects a Web-Mercator tile image into a display CRS through pyramids."""
+    """`warp_tile_image_to_crs` reprojects a Web-Mercator tile image into a display CRS through pyramids."""
 
     def test_rgb_image_gains_an_opaque_alpha_band(self):
         """A 3-band RGB tile comes back 4-band RGBA with a fully opaque alpha where it was painted.
@@ -544,3 +544,83 @@ class TestWarpTileImageToCrs:
         assert str(bad.shape) in str(exc.value), (
             f"the error must name the offending shape {bad.shape}, got: {exc.value}"
         )
+
+    @staticmethod
+    def _extent_3857(
+        lon_w: float, lat_s: float, lon_e: float, lat_n: float
+    ) -> tuple[float, float, float, float]:
+        """Return a `(west, south, east, north)` EPSG:3857 extent for a lon/lat box.
+
+        Args:
+            lon_w: Western longitude of the box, degrees.
+            lat_s: Southern latitude, degrees.
+            lon_e: Eastern longitude, degrees.
+            lat_n: Northern latitude, degrees.
+
+        Returns:
+            The box reprojected to EPSG:3857 metres, ordered west, south, east, north.
+        """
+        from pyramids.base.crs import reproject_coordinates
+
+        xs, ys = reproject_coordinates(
+            [lon_w, lon_e], [lat_s, lat_n], from_crs=4326, to_crs=3857
+        )
+        return (min(xs), min(ys), max(xs), max(ys))
+
+    def test_a_projected_target_returns_an_extent_in_that_crs(self):
+        """Warping into UTM 36N (EPSG:32636) returns a well-ordered extent in metres, not degrees.
+
+        Test scenario:
+            A box near 33°E/30°N warped to EPSG:32636 comes back as four RGBA bands and an extent whose
+            easting/northing are UTM metres (far outside the degree range), ordered west<east, south<north.
+        """
+        extent = self._extent_3857(32.9, 29.9, 33.1, 30.1)
+        rgba = np.full((20, 20, 4), 128, dtype="uint8")
+        out, (west, south, east, north) = warp_tile_image_to_crs(rgba, extent, 32636)
+        assert out.shape[2] == 4, f"expected 4 bands, got shape {out.shape}"
+        assert west < east, (west, east)
+        assert south < north, (south, north)
+        assert east > 180.0, f"UTM easting metres expected, got {east}"
+        assert north > 180.0, f"UTM northing metres expected, got {north}"
+
+    def test_a_rotated_reprojection_leaves_transparent_corners(self):
+        """A non-axis-aligned warp fills the resampled-out corners with alpha 0, not black (#610).
+
+        Test scenario:
+            A fully-opaque tile over 33°E warped into UTM 35N (central meridian 27°E) rotates, so the
+            destination bounding box has corners outside the source footprint. The opaque-alpha +
+            `no_data_value=0` path makes those corners transparent (alpha 0) while the covered interior stays
+            opaque — an axis-aligned warp (the 4326 / on-meridian cases) never exercises this.
+        """
+        extent = self._extent_3857(32.5, 29.9, 33.5, 30.5)
+        rgba = np.full((32, 32, 4), 200, dtype="uint8")
+        out, _ = warp_tile_image_to_crs(rgba, extent, 32635)
+        alpha = out[..., 3]
+        assert int(alpha.min()) == 0, (
+            f"rotated corners should be transparent, got min {alpha.min()}"
+        )
+        assert int(alpha.max()) == 200, (
+            f"covered interior should stay opaque, got max {alpha.max()}"
+        )
+
+    def test_the_warp_uses_the_current_pyramids_accessors(self):
+        """The helper must not reintroduce pyramids' deprecated flat API (#587).
+
+        Test scenario:
+            The repo migrated off `ds.to_crs` / `ds.bbox` to `ds.spatial.to_crs` / `ds.total_bounds` in #587;
+            the warp must emit no DeprecationWarning naming those flat accessors.
+        """
+        import warnings
+
+        extent = self._extent_3857(31.75, 29.75, 31.85, 29.85)
+        rgba = np.full((8, 8, 4), 128, dtype="uint8")
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            warp_tile_image_to_crs(rgba, extent, 4326)
+        offenders = [
+            str(w.message)
+            for w in caught
+            if issubclass(w.category, DeprecationWarning)
+            and ("to_crs" in str(w.message) or "bbox" in str(w.message))
+        ]
+        assert not offenders, f"deprecated pyramids accessors used: {offenders}"
