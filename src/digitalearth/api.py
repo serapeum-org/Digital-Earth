@@ -2587,10 +2587,10 @@ def _add_3d_key(scene: Any, *, visible: bool) -> Any:
             keyed, which would be a 3-D-tier defect rather than an unkeyed scene.
     """
     for layer_id in reversed(scene.layer_ids):
-        encoding = scene.get_layer(layer_id).symbology.encoding("color")
-        if encoding is None or encoding.field is None:
+        layer = scene.get_layer(layer_id)
+        if not layer.coloured_by_a_field:
             continue
-        scale = encoding.scale
+        scale = layer.symbology.encoding("color").scale
         if scale is not None and (scale.is_classified or scale.is_categorical):
             return scene.legend(layer_id, visible=visible)
         return scene.colorbar(layer_id, visible=visible)

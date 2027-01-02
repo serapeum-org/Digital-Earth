@@ -23,6 +23,7 @@ import textwrap
 import pytest
 
 from digitalearth import api as qp
+from digitalearth.base.spec import Encoding, LayerSpec, Scale, Symbology
 
 
 def _run_fresh(body: str) -> subprocess.CompletedProcess:
@@ -610,6 +611,64 @@ class TestOneKeySeam:
         sentinel = object()
         assert qp._add_key(backend, sentinel, visible=False) is None
         assert recorded == [(sentinel, False)], recorded
+
+
+class _KeyedScene:
+    """A 3-D scene stand-in that holds described layers and records which key was asked for."""
+
+    def __init__(self, *layers):
+        """Hold `layers` in draw order."""
+        self._layers = {layer.id: layer for layer in layers}
+        #: Each key asked for, as `(method, layer id, visible)`.
+        self.asked = []
+
+    @property
+    def layer_ids(self):
+        """The layer ids in draw order."""
+        return list(self._layers)
+
+    def get_layer(self, layer_id):
+        """Return one layer's description."""
+        return self._layers[layer_id]
+
+    def colorbar(self, layer_id, *, visible):
+        """Record a scalar bar request."""
+        self.asked.append(("colorbar", layer_id, visible))
+
+    def legend(self, layer_id, *, visible):
+        """Record a keyed legend request."""
+        self.asked.append(("legend", layer_id, visible))
+
+
+class TestThe3DKeyDescribesTheLayerColouredByData:
+    """`_add_3d_key` keys the topmost layer whose colour varies with the data, and no other."""
+
+    @pytest.mark.parametrize(
+        "flat",
+        [Symbology(), Symbology.of(color="#ff0000")],
+        ids=["no colour", "constant colour"],
+    )
+    def test_a_flat_layer_on_top_is_passed_over(self, flat):
+        """A layer with no values to explain gives way to the coloured one beneath it.
+
+        Args:
+            flat: The style of the layer drawn last.
+        """
+        ramp = Encoding.by_field("color", "depth", scale=Scale.from_limits(0.0, 1.0))
+        scene = _KeyedScene(
+            LayerSpec("depth", "surface", symbology=Symbology.of(color=ramp)),
+            LayerSpec("outline", "surface", symbology=flat),
+        )
+        qp._add_3d_key(scene, visible=True)
+        assert scene.asked == [("colorbar", "depth", True)], scene.asked
+
+    def test_a_scene_with_only_a_constant_colour_gets_no_key(self):
+        """One colour for the whole layer leaves a key nothing to say, and that is not an error."""
+        scene = _KeyedScene(
+            LayerSpec("outline", "surface", symbology=Symbology.of(color="#ff0000"))
+        )
+        qp._add_3d_key(scene, visible=True)
+        assert scene.asked == [], scene.asked
 
 
 class TestOneBackendTable:
