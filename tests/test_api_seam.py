@@ -15,6 +15,7 @@ this session that built a static map would already have loaded the tier, so the 
 interpreter that imported nothing but ``api``.
 """
 
+import importlib
 import inspect
 import subprocess
 import sys
@@ -553,6 +554,11 @@ class TestTheUnknownBackendRefusal:
         """
         assert qp._known_backend(alias) == backend
 
+    def test_a_value_that_cannot_be_hashed_is_a_type_error(self):
+        """A list of names is not looked up, so the message is the one Python gives for it."""
+        with pytest.raises(TypeError, match="unhashable type: 'list'"):
+            qp._known_backend(["static", "web"])
+
 
 class TestOneKeySeam:
     """DE-24 invariant 3 — the four per-tier colour-key impls are reached through one seam, ``_add_key``.
@@ -662,6 +668,41 @@ class TestThe3DKeyDescribesTheLayerColouredByData:
         qp._add_3d_key(scene, visible=True)
         assert scene.asked == [("colorbar", "depth", True)], scene.asked
 
+    @pytest.mark.parametrize(
+        "scale",
+        [
+            Scale.categorical(["clay", "sand"], ["#ff0000", "#0000ff"]),
+            Scale.from_values([0.0, 2.0, 4.0, 10.0], scheme="equal_interval", k=3),
+        ],
+        ids=["categories", "classes"],
+    )
+    def test_a_scale_of_classes_gets_the_legend(self, scale):
+        """This backend paints classes by their index, which a scalar bar would show in place of them.
+
+        Args:
+            scale: The scale of the colour.
+        """
+        soil = Encoding.by_field("color", "soil", scale=scale)
+        scene = _KeyedScene(
+            LayerSpec("soil", "surface", symbology=Symbology.of(color=soil))
+        )
+        qp._add_3d_key(scene, visible=True)
+        assert scene.asked == [("legend", "soil", True)], scene.asked
+
+    def test_the_topmost_of_two_coloured_layers_is_keyed(self):
+        """The layer drawn last is the one the call added, and the flag goes with it."""
+        coloured = [
+            LayerSpec(
+                name,
+                "surface",
+                symbology=Symbology.of(color=Encoding.by_field("color", name)),
+            )
+            for name in ("depth", "speed")
+        ]
+        scene = _KeyedScene(*coloured)
+        qp._add_3d_key(scene, visible=False)
+        assert scene.asked == [("colorbar", "speed", False)], scene.asked
+
     def test_a_scene_with_only_a_constant_colour_gets_no_key(self):
         """One colour for the whole layer leaves a key nothing to say, and that is not an error."""
         scene = _KeyedScene(
@@ -726,6 +767,125 @@ class TestOneBackendTable:
         built = mocker.patch.object(qp, qp._BACKENDS[backend].quickmap.__name__)
         qp.quickmap("data", backend=backend)
         assert built.call_args.kwargs["crs"] == crs, built.call_args
+
+    def test_a_crs_of_none_is_handed_on_as_it_is(self, mocker):
+        """`None` is a value the caller wrote, so it does not stand for the backend's own CRS.
+
+        Args:
+            mocker: Replaces the static function on the module.
+        """
+        built = mocker.patch.object(qp, "_quickmap_matplotlib")
+        qp.quickmap("data", crs=None)
+        assert built.call_args.kwargs["crs"] is None, built.call_args
+
+    def test_a_function_the_module_does_not_name_is_called_as_it_is(self):
+        """The look-up by name falls back to the function the row holds."""
+
+        def _quickmap_elsewhere(data, **asked):
+            """Stand in for a builder of another module."""
+
+        row = qp._Backend(
+            qp._static_scene_class, _quickmap_elsewhere, takes=(), crs=None
+        )
+        assert row.builder() is _quickmap_elsewhere
+
+    @pytest.mark.parametrize(
+        ("backend", "wanted"),
+        [
+            (
+                "static",
+                {
+                    "kind": "auto",
+                    "domain": None,
+                    "basemap": False,
+                    "coastlines": False,
+                    "colorbar": True,
+                },
+            ),
+            (
+                "interactive",
+                {
+                    "kind": "auto",
+                    "basemap": False,
+                    "coastlines": False,
+                    "colorbar": True,
+                    "inline": None,
+                },
+            ),
+            ("web", {"basemap": False, "colorbar": True, "inline": None}),
+            (
+                "3d",
+                {
+                    "domain": None,
+                    "basemap": False,
+                    "colorbar": True,
+                    "off_screen": None,
+                },
+            ),
+        ],
+    )
+    def test_a_call_that_names_nothing_hands_on_the_defaults(
+        self, backend, wanted, mocker
+    ):
+        """Each function gets a value for everything it takes, and nothing it does not take.
+
+        Args:
+            backend: The backend asked for.
+            wanted: What its function receives beside `crs`.
+            mocker: Replaces that function on the module.
+
+        Test scenario:
+            `domain`, `coastlines` and `colorbar` are marked as not passed until the refusals have run. A
+            mark that reached a backend would count as a request, because it is not `None` and not false.
+        """
+        built = mocker.patch.object(qp, qp._BACKENDS[backend].quickmap.__name__)
+        qp.quickmap("data", backend=backend)
+        handed_on = dict(built.call_args.kwargs)
+        del handed_on["crs"]
+        assert handed_on == {"scene_kw": None, **wanted}, handed_on
+
+    @pytest.mark.parametrize(
+        ("backend", "setting", "value"),
+        [
+            ("3d", "off_screen", True),
+            ("web", "inline", "static"),
+            ("interactive", "inline", "widget"),
+        ],
+    )
+    def test_a_scene_setting_reaches_the_backend_that_has_it(
+        self, backend, setting, value, mocker
+    ):
+        """`off_screen=` and `inline=` are in no capability row, so the table alone hands them on.
+
+        Args:
+            backend: The backend asked for.
+            setting: The keyword of `quickmap`.
+            value: What the caller gives for it.
+            mocker: Replaces the function of the backend on the module.
+        """
+        built = mocker.patch.object(qp, qp._BACKENDS[backend].quickmap.__name__)
+        qp.quickmap("data", backend=backend, **{setting: value})
+        assert built.call_args.kwargs[setting] == value, built.call_args
+
+    @pytest.mark.parametrize(
+        ("backend", "module", "name"),
+        [
+            ("static", "digitalearth.static", "Map"),
+            ("interactive", "digitalearth.interactive", "InteractiveMap"),
+            ("web", "digitalearth.web", "WebMap"),
+            ("3d", "digitalearth.three_d", "Scene3D"),
+        ],
+    )
+    def test_each_row_imports_its_own_scene_class(self, backend, module, name):
+        """`to_backend` replays a figure through this class, so a swapped row draws it on another backend.
+
+        Args:
+            backend: The backend asked for.
+            module: The package of that backend, which imports without its engine.
+            name: The scene class it exports.
+        """
+        wanted = getattr(importlib.import_module(module), name)
+        assert qp._BACKENDS[backend].scene_class() is wanted
 
     @pytest.mark.parametrize("backend", sorted(qp.BACKEND_CAPABILITIES))
     def test_every_argument_a_backend_honours_is_handed_on(self, backend):

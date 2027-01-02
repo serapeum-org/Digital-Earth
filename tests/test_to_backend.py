@@ -10,7 +10,13 @@ import pytest
 
 import digitalearth
 from digitalearth import api
-from digitalearth.base.spec import Camera, FigureSpec, LayerTree, PanelSpec
+from digitalearth.base.spec import (
+    Camera,
+    FigureSpec,
+    LayerTree,
+    PanelSpec,
+    Viewport,
+)
 
 
 def _one_panel_figure() -> FigureSpec:
@@ -61,6 +67,12 @@ class TestDispatch:
         source.field(dataset)
         drawn = api.to_backend(source.figure_spec)
         assert isinstance(drawn, Map)
+
+    def test_a_scene_keyword_reaches_the_map(self):
+        """A `crs=` given beside the figure wins over the one the figure's view carries."""
+        figure = FigureSpec(panels=(PanelSpec("main", Viewport(3857)),))
+        with api.to_backend(figure, crs=4326) as drawn:
+            assert drawn.crs == 4326, drawn.crs
 
 
 class TestMatplotlibRoundTrip:
