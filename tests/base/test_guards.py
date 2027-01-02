@@ -310,6 +310,11 @@ class TestAsFinite:
             f"Map.points() needs size= as a finite number; got {value!r}"
         ), str(refusal.value)
 
+    def test_an_integer_too_large_for_a_float_keeps_the_conversions_error(self):
+        """It is a finite number, so the refusal for what is not one would be wrong about it."""
+        with pytest.raises(OverflowError, match="too large"):
+            as_finite(10**400, "size", "Map.points()")
+
     def test_the_conversions_failure_is_not_shown_beside_the_refusal(self):
         """A traceback that shows both reads as two errors."""
         with pytest.raises(ValueError) as refusal:
