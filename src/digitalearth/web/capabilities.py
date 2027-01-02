@@ -19,7 +19,7 @@ so it cannot say "yes, but only 4326"; :meth:`~digitalearth.web.core.base.WebMap
 it instead, and is named here so the two are read together.
 """
 
-from digitalearth.base.capabilities import Capabilities
+from digitalearth.base.capabilities import SCHEMES, Capabilities
 
 __all__ = ["CAPABILITIES"]
 
@@ -80,25 +80,7 @@ CAPABILITIES = Capabilities(
         {"color", "opacity", "size", "width", "height", "text", "tooltip"}
     ),
     data_driven=frozenset({"color", "height", "size", "text", "width"}),
-    schemes=frozenset(
-        {
-            "categorical",
-            "quantiles",
-            "equal_interval",
-            "natural_breaks",
-            "fisher_jenks",
-            "percentiles",
-            "std_mean",
-            # Added in cleopatra 0.47.0; cut by the shared classifier, declared on every tier (C4).
-            "boxplot",
-            "headtail_breaks",
-            "maximum_breaks",
-            "pretty_breaks",
-            "jenks_caspall",
-            "jenks_caspall_forced",
-            "maxp",
-        }
-    ),
+    schemes=SCHEMES,
     features=frozenset(
         {
             "display_crs",
