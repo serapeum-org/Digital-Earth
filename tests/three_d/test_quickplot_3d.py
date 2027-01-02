@@ -1,8 +1,8 @@
-"""DX.1 (3-D half) — ``quickplot(backend="3d")`` dispatches to a :class:`Scene3D`.
+"""DX.1 (3-D half) — `quickplot(backend="3d")` dispatches to a :class:`Scene3D`.
 
-Mirrors ``tests/interactive/test_interactive_autostyle.py::TestQuickplotBackend`` for the PyVista backend: a
-raster becomes 3-D ``terrain``, a point ``FeatureCollection`` a ``point_cloud``, a polygon one
-``extruded_polygons``; lines and unknown backends raise. Gated on the ``3d`` extra (pyvista).
+Mirrors `tests/interactive/test_interactive_autostyle.py::TestQuickplotBackend` for the PyVista backend: a
+raster becomes 3-D `terrain`, a point `FeatureCollection` a `point_cloud`, a polygon one
+`extruded_polygons` and a line one `lines`; unknown backends raise. Gated on the `3d` extra (pyvista).
 """
 
 import pytest
@@ -127,12 +127,17 @@ class TestQuickplot3DBackend:
         finally:
             out.close()
 
-    def test_lines_raise_typeerror(self):
+    def test_lines_are_drawn_as_a_lines_layer(self):
+        """A line `FeatureCollection` reaches the scene's `lines` builder rather than being refused."""
         from digitalearth.api import quickplot
 
         fc = FeatureCollection.read_file("examples/data/rhine_river_centerline.geojson")
-        with pytest.raises(TypeError, match="uniformly point, polygon, or raster"):
-            quickplot(fc, backend="3d")
+        out = quickplot(fc, backend="3d")
+        try:
+            kinds = [out.get_layer(layer_id).kind for layer_id in out.layer_ids]
+        finally:
+            out.close()
+        assert kinds == ["lines"], f"the river was drawn as {kinds}"
 
     def test_unknown_backend_message_lists_3d(self, raster):
         from digitalearth.api import quickplot
