@@ -557,21 +557,26 @@ class TestTextInThreeDimensions:
 
     @pytest.mark.parametrize(
         "props",
-        [{"s": "Delft"}, {"lon": None, "lat": 52.0, "s": "Delft"}],
-        ids=["no-place", "lon-is-none"],
+        [
+            {"s": "Delft"},
+            {"lat": 52.0, "s": "Delft"},
+            {"lon": None, "lat": 52.0, "s": "Delft"},
+        ],
+        ids=["no-place", "no-lon", "lon-is-none"],
     )
-    def test_keywords_with_no_lon_to_read_are_handed_back(self, props):
-        """With no `x` and no `lon` there is no 2-D place to read, so the same dict comes back.
+    def test_keywords_with_no_lon_are_refused_by_name(self, props):
+        """With no `x` and no `lon` the label has no place, and the refusal says which value is missing.
 
         Args:
             props: The layer's keywords.
 
         Test scenario:
-            A `lon` that is absent and one recorded as `None` are the same to the reader: neither is a
-            place, so the keywords are left for `draw_text` to read as this tier's own.
+            A `lon` that is absent and one recorded as `None` are the same to the reader. Before, the keywords
+            were handed on and the drawer failed with a bare `KeyError: 'x'`.
         """
-        read = _text_in_three_dimensions(LayerSpec("town", "text"), props)
-        assert read is props, f"{props} was rewritten as {read}"
+        layer = LayerSpec("town", "text")
+        with pytest.raises(ValueError, match="layer 'town' .* does not say 'lon'"):
+            _text_in_three_dimensions(layer, props)
 
     @pytest.mark.parametrize(
         ("said", "read"),

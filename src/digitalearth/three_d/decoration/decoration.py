@@ -1026,13 +1026,14 @@ def _text_in_three_dimensions(
         props: Its keywords, as :func:`~digitalearth.three_d.core.layer.drawing_props` returns them.
 
     Returns:
-        `props` itself when it holds an `x`, or no `lon` to read in its place. Otherwise a new dict in this
-        tier's names: the place at height `0.0`, in longitude and latitude when the description names no CRS;
-        the size the description says, else the shared default; and the colour it says, else none, which
-        leaves the colour to the scene as `text()` does. What only a 2-D engine reads is left out.
+        `props` itself when it holds an `x`. Otherwise a new dict in this tier's names: the place at height
+        `0.0`, in longitude and latitude when the description names no CRS; the size the description says, else
+        the shared default; and the colour it says, else none, which leaves the colour to the scene as `text()`
+        does. What only a 2-D engine reads is left out.
 
     Raises:
-        ValueError: when the description says a `lon` and no `lat`, naming the layer.
+        ValueError: when the description says no `x` and lacks a `lon` or a `lat`, naming the layer and what
+            is missing.
 
     Examples:
         - A label a web map described, in this tier's names:
@@ -1078,7 +1079,7 @@ def _text_in_three_dimensions(
     See Also:
         draw_text: the drawer that reads a `text` layer's keywords through this.
     """
-    if "x" in props or props.get("lon") is None:
+    if "x" in props:
         return props
     needed_props(layer, props, "lon", "lat")
     # A static map holds its size and its colour among matplotlib's keywords; they are read out of there
