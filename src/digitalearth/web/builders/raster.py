@@ -51,6 +51,7 @@ from digitalearth.base.raster_classes import (
     class_index,
     classes_of,
     classify_band,
+    recorded_scheme,
 )
 from digitalearth.base.sources import band_field_name
 from digitalearth.base.spec import (
@@ -2295,11 +2296,7 @@ class RasterMixin(_MixinBase):
                     "vmax": vmax,
                     "opacity": float(opacity),
                     "band": band,
-                    "scheme": (
-                        scheme
-                        if scheme is None or isinstance(scheme, str)
-                        else list(scheme)
-                    ),
+                    "scheme": recorded_scheme(scheme),
                     "k": k,
                     **ask.record,
                     **_class_names(classes),
