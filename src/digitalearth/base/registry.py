@@ -817,6 +817,10 @@ class DrawerTable:
         Returns:
             The table. Each drawer is filed under the recipe name `""`.
 
+        Raises:
+            ValueError: as the class does, for a tier with no name, a drawer that is not spelled `"module:function"`,
+                a kind that is both drawn and kept, or a kept kind with no reason.
+
         Examples:
             - The recipe another tier recorded makes no difference:
                 ```python
@@ -834,6 +838,9 @@ class DrawerTable:
     def kinds(self) -> tuple[str, ...]:
         """The kinds the tier draws from a description, in the table's order.
 
+        Returns:
+            The kinds that have a drawer, and none of the kept ones.
+
         Examples:
             - A kept kind is not one of them:
                 ```python
@@ -849,6 +856,9 @@ class DrawerTable:
     @property
     def declared(self) -> frozenset[str]:
         """The kinds a tier's :class:`~digitalearth.base.capabilities.Capabilities` lists: drawn, and kept.
+
+        Returns:
+            :attr:`kinds` and the kinds of :attr:`kept`, in no order.
 
         Examples:
             - A kind held for the caller is supported although nothing draws it:
@@ -912,7 +922,8 @@ class DrawerTable:
 
         Raises:
             KeyError: when the tier does not draw `kind` (as :meth:`require` says it, without a reason), or when the
-                kind has no recipe `via`, which a layer that records none has not.
+                kind has no recipe `via`. A layer that records no recipe is refused too, unless the table is one
+                that does not read it.
 
         Examples:
             - The recipe chooses between the drawers of a kind:
