@@ -96,6 +96,9 @@ class AreaFill:
                 layer 'states' (choropleth) cannot be drawn: its description does not say which column colours it
 
                 ```
+
+        See Also:
+            refuse_worked_out: Makes the refusal for areas worked out while drawn and for greedy colours.
         """
         refuse_worked_out(layer)
         props = layer.symbology.props
@@ -319,6 +322,24 @@ def refuse_worked_out(layer: LayerSpec) -> None:
             scheme="greedy" gives areas that touch different colours, which only the static backend draws
 
             ```
+        - A fill by a column is one any backend can draw, so it passes and its fill can be read:
+            ```python
+            >>> from digitalearth.base.areafills import AreaFill, refuse_worked_out
+            >>> from digitalearth.base.spec import Encoding, LayerSpec, Symbology
+            >>> symbology = Symbology(
+            ...     encodings={"color": Encoding.by_field("color", "size")},
+            ...     props={"via": "choropleth"},
+            ... )
+            >>> areas = LayerSpec("areas", "choropleth", symbology=symbology)
+            >>> refuse_worked_out(areas)
+            >>> AreaFill.of(areas).column
+            'size'
+
+            ```
+
+    See Also:
+        AreaFill.of: Calls this before it reads a layer's fill, so the greedy refusal comes before the
+            one about a missing column.
     """
     via = layer.symbology.props.get("via")
     if layer.kind == "choropleth" and via in _WORKED_OUT:

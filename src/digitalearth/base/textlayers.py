@@ -207,6 +207,20 @@ def text_place(
             (5.0, 52.0, 4326)
 
             ```
+        - A layer that gives half a place is refused by its name and by the half it lacks:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec
+            >>> from digitalearth.base.textlayers import text_place
+            >>> text_place(LayerSpec("town", "text"), {"x": 5.0}, drawn_in=3857)
+            Traceback (most recent call last):
+                ...
+            ValueError: layer 'town' (text) cannot be drawn: its description does not say 'y'
+
+            ```
+
+    See Also:
+        needed_props: Makes the refusal, naming the layer and what it lacks.
+        text_style: Reads how the same layer is written, where this reads where it stands.
     """
     if props.get("lon") is None and props.get("x") is not None:
         needed_props(layer, props, "x", "y")
