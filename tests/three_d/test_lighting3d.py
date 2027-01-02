@@ -411,7 +411,8 @@ class TestTheAxesBoxHasNoPartInShadows:
         settle_shadows(plotter.renderer, False)
         after = [each.GetOpacity() for each in (own, line, label)]
         plotter.close()
-        assert during[0] == 0.5 and max(during[1:]) < 1
+        assert during[0] == 0.5
+        assert max(during[1:]) < 1
         assert after == [0.5, 1, 1]
 
 
