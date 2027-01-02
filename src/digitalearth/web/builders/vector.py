@@ -411,6 +411,46 @@ def _refuse_ground_size(layer: LayerSpec) -> None:
     Raises:
         ValueError: when the layer is drawn at a size on the ground, naming the layer, the size it records and
             the maps that draw it; or when it says it is and records no size.
+
+    Examples:
+        - A layer of markers in pixels records no such recipe, and is let through without a word:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.web.builders.vector import _refuse_ground_size
+            >>> markers = Symbology(props={"paint": {"circle-radius": 5}})
+            >>> print(_refuse_ground_size(LayerSpec("wells", "points", symbology=markers)))
+            None
+
+            ```
+        - A layer drawn at a radius of 500 m is refused by its id and the size it records. A circle on the
+          ground is drawn by two other maps, and the refusal names both:
+            ```python
+            >>> from digitalearth import GroundRadius
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.web.builders.vector import _refuse_ground_size
+            >>> on_the_ground = GroundRadius(500).described(Symbology())
+            >>> _refuse_ground_size(LayerSpec("wells", "points", symbology=on_the_ground))  # doctest: +ELLIPSIS
+            Traceback (most recent call last):
+                ...
+            ValueError: WebMap ... layer 'wells', whose points are GroundRadius(metres=500); the static map and ...
+
+            ```
+        - An ellipse on the ground is drawn by the static map alone, and the refusal says so:
+            ```python
+            >>> from digitalearth import GroundEllipse
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.web.builders.vector import _refuse_ground_size
+            >>> on_the_ground = GroundEllipse(1500, 500).described(Symbology())
+            >>> _refuse_ground_size(LayerSpec("wells", "points", symbology=on_the_ground))  # doctest: +ELLIPSIS
+            Traceback (most recent call last):
+                ...
+            ValueError: WebMap draws point markers at a size in pixels ... the static map draws it
+
+            ```
+
+    See Also:
+        draw_vector: the drawer that asks this before it builds a layer.
+        digitalearth.base.ground.ground_size: reads the size back from a layer's description.
     """
     props = layer.symbology.props
     if layer.kind != "points" or props.get("via") != FOOTPRINT:
@@ -452,6 +492,68 @@ def draw_vector(web_map: Any, data: Any, layer: LayerSpec) -> Any:
         TypeError: when the figure's source is not a vector layer, and OffLimbError when the warp
             places none of its geometry and the map is `strict` — both from :func:`placed_features`,
             which places the data when the drawer is handed nothing already placed.
+
+    Examples:
+        - Draw a layer of markers back from its description, and read the source and the layer it makes:
+            ```python
+            >>> import geopandas as gpd
+            >>> from shapely.geometry import Point
+            >>> from digitalearth.web import WebMap
+            >>> from digitalearth.web.builders.vector import draw_vector
+            >>> wells = gpd.GeoDataFrame(
+            ...     {"depth": [12.0, 30.0]}, geometry=[Point(4.9, 52.37), Point(5.1, 52.09)], crs=4326
+            ... )
+            >>> m = WebMap().points(wells, size=6, name="wells")
+            >>> drawn = draw_vector(m, wells, m.get_layer("wells"))
+            >>> drawn.source_id
+            'wells-src'
+            >>> made = drawn.layer.to_dict()
+            >>> made["type"], made["paint"]["circle-radius"]
+            ('circle', 6.0)
+
+            ```
+        - A description that is not visible is drawn all the same, and hidden by its layout:
+            ```python
+            >>> from dataclasses import replace
+            >>> import geopandas as gpd
+            >>> from shapely.geometry import Point
+            >>> from digitalearth.web import WebMap
+            >>> from digitalearth.web.builders.vector import draw_vector
+            >>> wells = gpd.GeoDataFrame(
+            ...     {"depth": [12.0, 30.0]}, geometry=[Point(4.9, 52.37), Point(5.1, 52.09)], crs=4326
+            ... )
+            >>> m = WebMap().points(wells, size=6, name="wells")
+            >>> hidden = replace(m.get_layer("wells"), visible=False)
+            >>> draw_vector(m, wells, hidden).layer.to_dict()["layout"]
+            {'visibility': 'none'}
+
+            ```
+        - The same points recorded at a radius of 500 m on the ground are refused, because the markers of this
+          map have a size in pixels:
+            ```python
+            >>> from dataclasses import replace
+            >>> import geopandas as gpd
+            >>> from shapely.geometry import Point
+            >>> from digitalearth import GroundRadius
+            >>> from digitalearth.web import WebMap
+            >>> from digitalearth.web.builders.vector import draw_vector
+            >>> wells = gpd.GeoDataFrame(
+            ...     {"depth": [12.0, 30.0]}, geometry=[Point(4.9, 52.37), Point(5.1, 52.09)], crs=4326
+            ... )
+            >>> m = WebMap().points(wells, size=6, name="wells")
+            >>> layer = m.get_layer("wells")
+            >>> on_the_ground = replace(layer, symbology=GroundRadius(500).described(layer.symbology))
+            >>> draw_vector(m, wells, on_the_ground)  # doctest: +ELLIPSIS
+            Traceback (most recent call last):
+                ...
+            ValueError: WebMap draws point markers at a size in pixels ... layer 'wells', whose points are ...
+
+            ```
+
+    See Also:
+        _refuse_ground_size: the check that turns away points recorded at a size on the ground.
+        digitalearth.web.core.base.placed_features: places the layer's data in the display CRS, ready to serve as
+            GeoJSON.
     """
     from digitalearth.web.render.renderer import DrawnLayer, derived_ids, required_props
 

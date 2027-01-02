@@ -38,6 +38,39 @@ def value_range(rescale: Any, call: str) -> tuple[float, float]:
     Raises:
         ValueError: when it is not two finite numbers in rising order. Text is refused too: its characters can be
             read as numbers, so `b"ab"` came back as `(97.0, 98.0)` and `"12"` as `(1.0, 2.0)`.
+
+    Examples:
+        - Two values that read as numbers come back as floats, the lower first, whatever holds them:
+            ```python
+            >>> from digitalearth.web.builders.cog import value_range
+            >>> value_range((300, 4800), "WebMap.cog()")
+            (300.0, 4800.0)
+            >>> value_range(["0", "255"], "WebMap.cog()")
+            (0.0, 255.0)
+
+            ```
+        - Text is not two numbers, though its two characters could be read as 1 and 2:
+            ```python
+            >>> from digitalearth.web.builders.cog import value_range
+            >>> value_range("12", "WebMap.cog()")
+            Traceback (most recent call last):
+                ...
+            ValueError: WebMap.cog() needs rescale as two finite numbers, the lower first; got '12'
+
+            ```
+        - A pair with the higher value first is refused, and the message names the method it was called for:
+            ```python
+            >>> from digitalearth.web.builders.cog import value_range
+            >>> value_range((4800, 300), "WebMap.cog()")
+            Traceback (most recent call last):
+                ...
+            ValueError: WebMap.cog() needs rescale as two finite numbers, the lower first; got (4800, 300)
+
+            ```
+
+    See Also:
+        digitalearth.web.builders.raster.RasterMixin.cog: the builder whose `rescale=` this checks, before it
+            asks the server for the file.
     """
     try:
         if isinstance(rescale, (str, bytes)):
