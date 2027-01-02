@@ -15,6 +15,7 @@ this session that built a static map would already have loaded the tier, so the 
 interpreter that imported nothing but ``api``.
 """
 
+import inspect
 import subprocess
 import sys
 import textwrap
@@ -609,6 +610,122 @@ class TestOneKeySeam:
         sentinel = object()
         assert qp._add_key(backend, sentinel, visible=False) is None
         assert recorded == [(sentinel, False)], recorded
+
+
+class TestOneBackendTable:
+    """`quickmap` and `to_backend` read one table of backends, :data:`~digitalearth.api._BACKENDS`.
+
+    A row names the backend's scene class, its `_quickmap_*` function, which arguments that function is
+    handed, and the display CRS of a call that names none.
+    """
+
+    def test_the_table_lists_the_backends_the_capability_table_lists(self):
+        """A backend in one table and not the other would pass the name check and then have no row."""
+        assert set(qp._BACKENDS) == set(qp.BACKEND_CAPABILITIES), sorted(
+            set(qp._BACKENDS).symmetric_difference(qp.BACKEND_CAPABILITIES)
+        )
+
+    @pytest.mark.parametrize(
+        ("backend", "function"),
+        [
+            ("static", "_quickmap_matplotlib"),
+            ("interactive", "_quickmap_interactive"),
+            ("web", "_quickmap_web"),
+            ("3d", "_quickmap_3d"),
+        ],
+    )
+    def test_quickmap_calls_the_function_the_module_names(
+        self, backend, function, mocker
+    ):
+        """Each backend reaches its own function, looked up on the module when `quickmap` is called.
+
+        Args:
+            backend: The backend asked for.
+            function: The function that builds its scene.
+            mocker: Replaces that function on the module.
+
+        Test scenario:
+            A row that held the function and called it directly would run the original here, and a swapped
+            row would leave the replacement uncalled.
+        """
+        built = mocker.patch.object(qp, function, return_value=f"{backend} scene")
+        assert qp.quickmap("data", backend=backend) == f"{backend} scene"
+        assert built.call_args.args == ("data",), built.call_args
+
+    @pytest.mark.parametrize(
+        ("backend", "crs"),
+        [("static", 3857), ("interactive", 3857), ("web", qp._UNSET), ("3d", None)],
+    )
+    def test_an_omitted_crs_is_the_backend_s_own(self, backend, crs, mocker):
+        """The 2-D maps default to Web Mercator, 3-D to the data's CRS, and web leaves it to `WebMap`.
+
+        Args:
+            backend: The backend asked for.
+            crs: What its function receives when the call names no `crs`.
+            mocker: Replaces that function on the module.
+        """
+        built = mocker.patch.object(qp, qp._BACKENDS[backend].quickmap.__name__)
+        qp.quickmap("data", backend=backend)
+        assert built.call_args.kwargs["crs"] == crs, built.call_args
+
+    @pytest.mark.parametrize("backend", sorted(qp.BACKEND_CAPABILITIES))
+    def test_every_argument_a_backend_honours_is_handed_on(self, backend):
+        """An argument the declaration honours and the row leaves out would be dropped in silence.
+
+        Args:
+            backend: The backend under test.
+
+        Test scenario:
+            `quickmap` refuses what a backend does not honour and hands on what its row lists, so an
+            argument that is honoured and not listed is neither refused nor drawn.
+        """
+        handed_on = {"crs", *qp._BACKENDS[backend].takes}
+        dropped = sorted(qp.BACKEND_CAPABILITIES[backend] - handed_on)
+        assert dropped == [], f"backend={backend!r} honours {dropped} and drops them"
+
+    @pytest.mark.parametrize("backend", sorted(qp.BACKEND_CAPABILITIES))
+    def test_every_argument_handed_on_is_one_the_function_names(self, backend):
+        """An argument the function does not name would pass through its `**kwargs` into a layer's styling.
+
+        Args:
+            backend: The backend under test.
+        """
+        row = qp._BACKENDS[backend]
+        named = {
+            name
+            for name, parameter in inspect.signature(row.quickmap).parameters.items()
+            if parameter.kind is inspect.Parameter.KEYWORD_ONLY
+        }
+        unnamed = sorted({"crs", "scene_kw", *row.takes} - named)
+        assert unnamed == [], f"{row.quickmap.__name__} does not name {unnamed}"
+
+    def test_reading_every_row_leaves_the_static_tier_unloaded(self):
+        """A row holds a callable that imports its scene class, so only calling it loads the engine.
+
+        Test scenario:
+            In a fresh interpreter the whole table is read, arguments included, and the static tier is
+            still not loaded; asking the static row for its class loads it.
+        """
+        completed = _run_fresh(
+            """
+            import sys
+
+            import digitalearth.api as qp
+
+            asked = dict.fromkeys(
+                ("kind", "domain", "basemap", "coastlines", "colorbar", "off_screen", "inline"), None
+            )
+            for row in qp._BACKENDS.values():
+                row.builder()
+                row.arguments({"crs": qp._UNSET, **asked})
+            assert "digitalearth.static" not in sys.modules, "reading the table loaded the tier"
+            assert qp._BACKENDS["static"].scene_class().__name__ == "Map"
+            assert "digitalearth.static" in sys.modules, "the class came from somewhere else"
+            print("OK")
+            """
+        )
+        assert completed.returncode == 0, completed.stderr
+        assert completed.stdout.strip().endswith("OK"), completed.stdout
 
 
 class TestLazyBackendMap:

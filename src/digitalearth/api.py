@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
@@ -1729,54 +1730,19 @@ def quickmap(
     # and `_reject_mesh_backend` only needs the input's type (round-2 N4).
     _reject_mesh_backend(data, backend)
     data = _pinned_variable(data, variable)
-    # Past the gate, fill in the defaults the surviving backends expect.
-    colorbar = True if colorbar is _UNSET else colorbar
-    coastlines = False if coastlines is _UNSET else coastlines
-    domain = None if domain is _UNSET else domain
-    if backend == "3d":
-        return _quickmap_3d(
-            data,
-            scene_kw=scene_kw,
-            off_screen=off_screen,
-            colorbar=colorbar,
-            crs=None if crs is _UNSET else crs,
-            domain=domain,
-            basemap=None if basemap is _UNSET else basemap,
-            **kwargs,
-        )
-    if backend == "interactive":
-        return _quickmap_interactive(
-            data,
-            scene_kw=scene_kw,
-            crs=3857 if crs is _UNSET else crs,
-            kind=kind,
-            basemap=basemap,
-            coastlines=coastlines,
-            colorbar=colorbar,
-            inline=inline,
-            **kwargs,
-        )
-    if backend == "web":
-        return _quickmap_web(
-            data,
-            scene_kw=scene_kw,
-            inline=inline,
-            crs=crs,
-            basemap=basemap,
-            colorbar=colorbar,
-            **kwargs,
-        )
-    return _quickmap_matplotlib(
-        data,
-        scene_kw=scene_kw,
-        crs=3857 if crs is _UNSET else crs,
-        kind=kind,
-        domain=domain,
-        basemap=basemap,
-        coastlines=coastlines,
-        colorbar=colorbar,
-        **kwargs,
-    )
+    # Past the gate, fill in the defaults the surviving backends share; an omitted `crs` is the backend's own.
+    asked = {
+        "crs": crs,
+        "kind": kind,
+        "domain": None if domain is _UNSET else domain,
+        "basemap": basemap,
+        "coastlines": False if coastlines is _UNSET else coastlines,
+        "colorbar": True if colorbar is _UNSET else colorbar,
+        "off_screen": off_screen,
+        "inline": inline,
+    }
+    row = _BACKENDS[backend]
+    return row.builder()(data, scene_kw=scene_kw, **row.arguments(asked), **kwargs)
 
 
 def to_backend(figure: FigureSpec, backend: str = "static", **scene_kwargs: Any) -> Any:
@@ -1863,21 +1829,7 @@ def to_backend(figure: FigureSpec, backend: str = "static", **scene_kwargs: Any)
             f"to_backend draws a single-panel figure; got {len(figure.panels)} panels. Each tier renders "
             f"one panel, so split a multi-panel figure (e.g. from grid()) into one figure per panel."
         )
-    if backend == "3d":
-        from digitalearth.three_d import Scene3D
-
-        return Scene3D.from_figure(figure, **scene_kwargs)
-    if backend == "interactive":
-        from digitalearth.interactive import InteractiveMap
-
-        return InteractiveMap.from_figure(figure, **scene_kwargs)
-    if backend == "web":
-        from digitalearth.web import WebMap
-
-        return WebMap.from_figure(figure, **scene_kwargs)
-    from digitalearth.static import Map
-
-    return Map.from_figure(figure, **scene_kwargs)
+    return _BACKENDS[backend].scene_class().from_figure(figure, **scene_kwargs)
 
 
 def _scene_of(
@@ -2946,6 +2898,122 @@ def _scene_bbox_4326(scene: Any) -> tuple[float, float, float, float]:
         to_crs=4326,
     )
     return float(min(xs)), float(min(ys)), float(max(xs)), float(max(ys))
+
+
+def _static_scene_class() -> Any:
+    """Import and return the static backend's scene class, `Map`."""
+    from digitalearth.static import Map
+
+    return Map
+
+
+def _interactive_scene_class() -> Any:
+    """Import and return the interactive backend's scene class, `InteractiveMap`."""
+    from digitalearth.interactive import InteractiveMap
+
+    return InteractiveMap
+
+
+def _web_scene_class() -> Any:
+    """Import and return the web backend's scene class, `WebMap`."""
+    from digitalearth.web import WebMap
+
+    return WebMap
+
+
+def _3d_scene_class() -> Any:
+    """Import and return the 3-D backend's scene class, `Scene3D`."""
+    from digitalearth.three_d import Scene3D
+
+    return Scene3D
+
+
+@dataclass(frozen=True)
+class _Backend:
+    """What `quickmap` and `to_backend` need to know about one backend.
+
+    Args:
+        scene_class: Imports the backend's scene class and returns it. A callable rather than the class, so
+            that holding the row loads no engine; `to_backend` replays a figure through the class's own
+            `from_figure`.
+        quickmap: The backend's `_quickmap_*` function, which builds a finished scene from data.
+        takes: The arguments of a `quickmap` call handed to that function, beside `crs` and `scene_kw`, which
+            every backend takes. One that is not listed is left out: by then it has been refused, or it asks
+            for nothing.
+        crs: The display CRS of a call that names none.
+
+    Examples:
+        - An omitted `crs` is the backend's own, and only what the backend takes is handed on:
+            ```python
+            >>> from digitalearth.api import _BACKENDS, _UNSET
+            >>> asked = {"crs": _UNSET, "kind": "auto", "domain": None, "basemap": True, "coastlines": False}
+            >>> asked |= {"colorbar": True, "off_screen": None, "inline": None}
+            >>> _BACKENDS["interactive"].arguments(asked)["crs"]
+            3857
+            >>> sorted(_BACKENDS["web"].arguments(asked))
+            ['basemap', 'colorbar', 'crs', 'inline']
+
+            ```
+    """
+
+    scene_class: Callable[[], Any]
+    quickmap: Callable[..., Any]
+    takes: tuple[str, ...]
+    crs: Any
+
+    def builder(self) -> Callable[..., Any]:
+        """Return the backend's `_quickmap_*` function, as this module names it at the moment of the call.
+
+        Read through the module's namespace, as :func:`_add_key` reads its own table, so that a function
+        replaced on the module is the one that runs.
+        """
+        return globals().get(self.quickmap.__name__, self.quickmap)
+
+    def arguments(self, asked: Mapping[str, Any]) -> dict[str, Any]:
+        """Return the keywords the backend's `_quickmap_*` function is called with.
+
+        Args:
+            asked: The arguments of a `quickmap` call by name, `crs` as the caller left it.
+
+        Returns:
+            `crs`, which is the backend's own where the caller named none, and every argument in `takes`.
+        """
+        crs = self.crs if asked["crs"] is _UNSET else asked["crs"]
+        return {"crs": crs, **{name: asked[name] for name in self.takes}}
+
+
+#: The four backends by canonical name, which is what :func:`quickmap` and :func:`to_backend` dispatch on. The
+#: rows hold functions and no scene class, so building the table loads no engine. The web row's `crs` stays
+#: unset: `_quickmap_web` then leaves the choice to `WebMap`. The 3-D row's is `None`, which takes the data's
+#: own.
+_BACKENDS: Mapping[str, _Backend] = MappingProxyType(
+    {
+        "static": _Backend(
+            scene_class=_static_scene_class,
+            quickmap=_quickmap_matplotlib,
+            takes=("kind", "domain", "basemap", "coastlines", "colorbar"),
+            crs=3857,
+        ),
+        "interactive": _Backend(
+            scene_class=_interactive_scene_class,
+            quickmap=_quickmap_interactive,
+            takes=("kind", "basemap", "coastlines", "colorbar", "inline"),
+            crs=3857,
+        ),
+        "web": _Backend(
+            scene_class=_web_scene_class,
+            quickmap=_quickmap_web,
+            takes=("basemap", "colorbar", "inline"),
+            crs=_UNSET,
+        ),
+        "3d": _Backend(
+            scene_class=_3d_scene_class,
+            quickmap=_quickmap_3d,
+            takes=("domain", "basemap", "colorbar", "off_screen"),
+            crs=None,
+        ),
+    }
+)
 
 
 def _finish(scene: Map, *, colorbar: bool) -> Map:
