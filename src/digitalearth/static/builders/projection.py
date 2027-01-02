@@ -1532,7 +1532,7 @@ class ProjectionMixin(_MixinBase):
 
         def put_back() -> None:
             """Frame and title the axes as it was."""
-            axes.dataLim = covered.frozen()
+            axes.dataLim = covered
             axes.set_aspect(aspect)
             axes.set_xlim(*xlim, auto=follows_x)
             axes.set_ylim(*ylim, auto=follows_y)

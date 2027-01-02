@@ -148,8 +148,9 @@ class Map(
         is replaced.
 
         **The furniture is replaced with the layers.** The map's own scale bar and north arrow come off the
-        axes and the figure's go on, or nothing when it carries none. A bar the axes has no room for refuses
-        the whole figure.
+        axes and the figure's go on, or nothing when it carries none. They go on after the map is framed as the
+        figure is, so a scale bar covers the length it names. A bar the axes has no room for refuses the whole
+        figure.
 
         **A layer is drawn as the figure describes it, whatever the map held under that id.** A map keeps
         what a figure cannot carry beside each layer it built: a `Normalize`, a colormap object, a path
@@ -454,14 +455,22 @@ class Map(
                 continue
             furniture.append(item)
         try:
+            # The view's explicit framing is not a layer, so `_change` does not carry it: restore any
+            # `set_bounds` region from the panel's viewport, or a map framed on a subregion replays showing the
+            # full data extent. Before the furniture, because a scale bar is sized as a share of the view it
+            # is drawn on. A fit-to-data view (no bounds) is left to re-fit.
+            if bounds is not None:
+                self.set_bounds(bounds)
             self._replace_furniture(furniture)
         except BaseException:
             # The layers are on the axes and installed by now, so they are brought back the way they came:
-            # from the figure the map shows to the one it showed, with its own sources and keywords.
+            # from the figure the map shows to the one it showed, with its own sources and keywords. A
+            # graticule both figures hold was cut to the refused frame, so it is cut to the old view again.
             drawn = self.figure_spec
             put_back()
             self._change(shown, before=drawn)
             put_back()
+            self._relabel_graticule()
             raise
         # The layer diff does not re-read either title, so both are set here — each into the slot it was
         # described from. This tier describes two: the **panel's** title, which `set_title` paints on the
@@ -495,11 +504,6 @@ class Map(
                     UserWarning,
                     stacklevel=2,
                 )
-        # The view's explicit framing is not a layer, so `_change` does not carry it: restore any `set_bounds`
-        # region from the panel's viewport, or a map framed on a subregion replays showing the full data
-        # extent. A fit-to-data view (no bounds) is left to re-fit.
-        if bounds is not None:
-            self.set_bounds(bounds)
         return self
 
     @classmethod
