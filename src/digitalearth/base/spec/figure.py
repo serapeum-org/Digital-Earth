@@ -1083,9 +1083,9 @@ class FigureSpec:
             The new figure.
 
         Raises:
-            ValueError: if the layer's id is taken; if `source` is given for a layer without a `source_id`, or under a
-                key that is other data of this figure; if the layer reads a source that is not there; or if the
-                figure has several panels.
+            ValueError: if `layer` is not a `LayerSpec`, or its id is taken; if `source` is given for a layer without a
+                `source_id`, or under a key that is other data of this figure; if the layer reads a source, or takes
+                its elevation from a layer, that is not there; or if the figure has several panels.
 
         Examples:
             - A layer and its data are added together, and removed together:
@@ -1182,13 +1182,15 @@ class FigureSpec:
 
         Args:
             title: The panel's title; `None` takes it off. This is not the title of the figure.
-            furniture: Everything fixed to the panel's frame, in place of what is there.
+            furniture: Everything fixed to the panel's frame, in place of what is there. An empty list takes it all
+                off.
 
         Returns:
             The new figure. What is not named stays as it is.
 
         Raises:
             ValueError: for a title or furniture :class:`PanelSpec` refuses, or if the figure has several panels.
+            TypeError: if `furniture` is not a sequence, such as `None`.
 
         Examples:
             - The title and the furniture are set apart from each other:

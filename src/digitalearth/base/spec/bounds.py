@@ -308,6 +308,7 @@ class Bounds:
             ValueError: if four edges are not four values, or are the wrong way round or not finite; if `padding` is
                 not finite or would turn the rectangle inside out; or from :meth:`to_crs`, for a rectangle `crs`
                 cannot show.
+            TypeError: if `asked` is neither a `Bounds` nor a sequence, such as `None`.
 
         Examples:
             - Four edges are in the CRS of the map, and grow by a share of their span:
