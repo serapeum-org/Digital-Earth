@@ -11,8 +11,9 @@ the incoming figure does not, or holds the same id over other data.
 The next three are about what a map keeps beside a layer because no figure can carry it: a `Normalize`, a path
 effect, an artist the caller built. A map drawing its own figure has to go on using it, a layer from another map
 must not be drawn with it, and a refused figure has to leave it where it was. Then comes what a refused figure
-leaves of the axes itself: its limits, its aspect, its title and its furniture. The last is the table that says
-where each layer is placed, which has to describe the layers on the map and not the ones that were.
+leaves of the axes itself: its limits, its aspect, its title and its furniture; and where a map looks once the
+figure's data has taken the place of its own. The last is the table that says where each layer is placed, which
+has to describe the layers on the map and not the ones that were.
 """
 
 from dataclasses import replace
@@ -30,10 +31,11 @@ from matplotlib.patheffects import withStroke
 from matplotlib.text import Text
 from pyramids.dataset import Dataset, GeoReference
 from pyramids.feature import FeatureCollection
-from shapely.geometry import Point, box
+from shapely.geometry import LineString, Point, box
 
 from digitalearth.base.spec import FigureSpec, LayerTree
 from digitalearth.static import Map
+from digitalearth.static.builders import decoration
 from digitalearth.static.core.scene import drawing_style
 
 #: A raster on disk, so a figure holding it can be written down and compared.
@@ -692,6 +694,235 @@ class TestARefusedFigureLeavesTheAxesAsItWas:
             with pytest.raises(KeyError, match="does not draw 'terrain' layers"):
                 m.draw_figure(refused)
             assert _shown(m) == before
+
+
+def _placed(west: float, south: float) -> dict[str, Any]:
+    """Return one source of each kind, all starting at one corner.
+
+    Args:
+        west: The longitude of the corner.
+        south: The latitude of the corner.
+
+    Returns:
+        A raster of 4 by 3 degrees under `raster`, and two features across 1 degree under each of `points`,
+        `lines` and `polygons`.
+    """
+    east, north = west + 1.0, south + 1.0
+    shapes = {
+        "points": [Point(west, south), Point(east, north)],
+        "lines": [
+            LineString([(west, south), (east, north)]),
+            LineString([(west, north), (east, south)]),
+        ],
+        "polygons": [
+            box(west, south, west + 0.4, south + 0.4),
+            box(west + 0.5, south + 0.5, east, north),
+        ],
+    }
+    sources: dict[str, Any] = {
+        kind: FeatureCollection(gpd.GeoDataFrame(geometry=drawn, crs=4326))
+        for kind, drawn in shapes.items()
+    }
+    sources["raster"] = Dataset.from_array(
+        arr=np.arange(12.0).reshape(3, 4),
+        geo_ref=GeoReference(geo=(west, 1.0, 0.0, south + 3.0, 0.0, -1.0), epsg=4326),
+    )
+    return sources
+
+
+def _add(m: Map, kind: str, west: float, south: float) -> None:
+    """Draw one of the sources of :func:`_placed` on a map, under the id a map generates.
+
+    Args:
+        m: The map to draw on.
+        kind: Which source to draw.
+        west: The longitude of its corner.
+        south: The latitude of its corner.
+    """
+    source = _placed(west, south)[kind]
+    builder = m.field if kind == "raster" else getattr(m, kind)
+    builder(source)
+
+
+def _view(m: Map) -> list[float]:
+    """Return where a map looks: its limits, then its aspect with 0 for an automatic one.
+
+    Args:
+        m: The map to read.
+
+    Returns:
+        `[left, right, bottom, top, aspect]`.
+    """
+    aspect = m.ax.get_aspect()
+    limits = [float(edge) for edge in (*m.ax.get_xlim(), *m.ax.get_ylim())]
+    return [*limits, 0.0 if aspect == "auto" else float(aspect)]
+
+
+class TestTheViewFollowsTheData:
+    """A map that nothing frames looks at the data it shows, and not at the data that went."""
+
+    @pytest.mark.parametrize("new", ["points", "lines", "polygons", "raster"])
+    @pytest.mark.parametrize("old", ["points", "lines", "polygons", "raster"])
+    def test_the_view_is_that_of_a_map_built_from_the_figure(self, old, new):
+        """Old data at 0 E, new data at 100 E, and then a layer of the caller's at 50 E.
+
+        Args:
+            old: The kind of layer the map holds.
+            new: The kind of layer the figure holds.
+
+        Test scenario:
+            The axes went on counting the data that had gone, so the view spanned both places and the new
+            data was a speck in it. Afterwards a layer drawn by hand widens the view, as it does on the map
+            built from the figure.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            _add(theirs, new, 100.0, 40.0)
+            _add(m, old, 0.0, 0.0)
+            figure = theirs.figure_spec
+            m.draw_figure(figure)
+            with Map.from_figure(figure) as fresh:
+                assert _view(m) == pytest.approx(_view(fresh))
+                assert _view(m)[0] > 99.0
+                for each in (m, fresh):
+                    _add(each, "points", 50.0, 20.0)
+                assert _view(m) == pytest.approx(_view(fresh))
+                assert _view(m)[0] < 50.0
+
+    @pytest.mark.parametrize("old", ["points", "raster"])
+    def test_the_layers_are_drawn_in_the_figures_order(self, old):
+        """Wells beyond a raster stay in view, under coastlines that hold the view still.
+
+        Args:
+            old: The kind of layer the map holds, whose generated id is that of one of the figure's.
+
+        Test scenario:
+            A raster frames the axes on itself and a later layer on all the data. The figure's layer with
+            the id the map knew was drawn before the others, so the wells came before the raster and the
+            view was the raster's alone.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            _add(theirs, "raster", 100.0, 40.0)
+            _add(theirs, "points", 130.0, 60.0)
+            theirs.coastlines()
+            _add(m, old, 0.0, 0.0)
+            figure = theirs.figure_spec
+            m.draw_figure(figure)
+            with Map.from_figure(figure) as fresh:
+                assert _view(m) == pytest.approx(_view(fresh))
+            assert _view(m)[1] > 131.0
+
+    @pytest.mark.parametrize(
+        ("held", "brought"),
+        [
+            pytest.param(("dem", "wells", "extra"), ("dem", "wells"), id="one-goes"),
+            pytest.param(("dem", "extra"), ("dem",), id="a-raster-stays"),
+            pytest.param(("dem", "wells"), ("far", "wells"), id="wells-over-a-new-dem"),
+            pytest.param(
+                ("wells", "dem"), ("wells", "far"), id="wells-under-a-new-dem"
+            ),
+            pytest.param(
+                ("wells", "extra", "coast"), ("wells", "coast"), id="under-a-coast"
+            ),
+            pytest.param(
+                ("wells", "extra"), ("wells", "coast"), id="under-a-new-coast"
+            ),
+            pytest.param(("wells", "extra", "coast"), ("coast",), id="coast-alone"),
+            pytest.param(("wells",), ("label",), id="nothing-to-look-at"),
+        ],
+    )
+    def test_a_layer_that_stays_is_counted(self, tmp_path, held, brought):
+        """A layer both figures hold is not drawn again, and the view still holds it.
+
+        Args:
+            tmp_path: Where the two files go that both maps read, so that both name the same source.
+            held: The layers of the map, in the order they are drawn.
+            brought: The layers of the figure, in the order they are drawn.
+        """
+        dem, wells = str(tmp_path / "dem.tif"), str(tmp_path / "wells.geojson")
+        _placed(0.0, 0.0)["raster"].io.to_file(dem)
+        _placed(8.0, 8.0)["points"].to_file(wells)
+        draw = {
+            "dem": lambda m: m.field(dem, name="dem"),
+            "wells": lambda m: m.points(wells, name="wells"),
+            "extra": lambda m: m.points(_placed(50.0, 50.0)["points"], name="extra"),
+            "far": lambda m: m.field(_placed(20.0, 20.0)["raster"], name="far"),
+            "coast": lambda m: m.coastlines(name="coast"),
+            "label": lambda m: m.text(20.0, 20.0, "a", name="label"),
+        }
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            for name in brought:
+                draw[name](theirs)
+            for name in held:
+                draw[name](m)
+            figure = theirs.figure_spec
+            m.draw_figure(figure)
+            with Map.from_figure(figure) as fresh:
+                assert _view(m) == pytest.approx(_view(fresh))
+
+    def test_a_graticule_that_stays_is_cut_to_the_new_view(self):
+        """The grid both figures hold crosses the new data.
+
+        Test scenario:
+            A flat graticule holds only the lines its view crosses, so the one cut at 0 E had no meridian
+            at 100 E.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            for each, west in ((theirs, 100.0), (m, 0.0)):
+                _add(each, "points", west, 40.0)
+                each.graticule(0.5, labels=False)
+            m.draw_figure(theirs.figure_spec)
+            crossed = [float(line[0][0]) for line in m.artist("graticule-1")]
+            assert 100.5 in crossed
+            assert 0.5 not in crossed
+
+    def test_a_basemap_is_asked_for_at_the_new_place(self, monkeypatch):
+        """The tiles are those of the figure's place, not of the data that went.
+
+        Args:
+            monkeypatch: Replaces the tile request, so nothing reaches the network.
+        """
+        asked = []
+        monkeypatch.setattr(
+            decoration, "add_tiles", lambda ax, **_: asked.append(ax.get_xlim())
+        )
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            _add(theirs, "points", 100.0, 40.0)
+            _add(m, "points", 0.0, 0.0)
+            figure = theirs.basemap().figure_spec
+            m.draw_figure(figure)
+        assert asked[-1] == pytest.approx((99.95, 101.05))
+
+    def test_a_map_the_caller_framed_keeps_its_frame(self):
+        """`set_bounds` outlives a figure that is not framed itself."""
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            _add(theirs, "points", 100.0, 40.0)
+            _add(m, "points", 0.0, 0.0)
+            m.set_bounds((-10.0, -5.0, 120.0, 60.0))
+            m.draw_figure(theirs.figure_spec)
+            assert _view(m) == [-10.0, 120.0, -5.0, 60.0, 0.0]
+
+    def test_a_ring_already_on_the_axes_keeps_its_frame(self, tmp_path):
+        """A map drawn once inside a `set_boundary` ring goes on looking at the ring.
+
+        Args:
+            tmp_path: Where the map is saved, which is what puts the ring on the axes.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            _add(theirs, "points", 1.0, 1.0)
+            _add(m, "points", 0.0, 0.0)
+            m.set_boundary([(-5.0, -5.0), (5.0, -5.0), (5.0, 5.0), (-5.0, 5.0)])
+            m.save(tmp_path / "ring.png")
+            before = _view(m)
+            m.draw_figure(theirs.figure_spec)
+            assert _view(m) == before
+
+    def test_a_figure_that_takes_nothing_off_leaves_the_limits_alone(self):
+        """The map's own figure does not move limits the caller set on the axes."""
+        with Map(crs=4326) as m:
+            _add(m, "points", 0.0, 0.0)
+            m.ax.set(xlim=(-20.0, 20.0), ylim=(-10.0, 10.0))
+            m.draw_figure(m.figure_spec)
+            assert _view(m) == [-20.0, 20.0, -10.0, 10.0, 0.0]
 
 
 #: The start of the refusal a layer gets when the figure's layers are placed the other way.

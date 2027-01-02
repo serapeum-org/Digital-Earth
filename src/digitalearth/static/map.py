@@ -152,6 +152,12 @@ class Map(
         figure is, so a scale bar covers the length it names. A bar the axes has no room for refuses the whole
         figure.
 
+        **The view follows the data.** A figure framed on a region frames this map on it, and without one a map
+        framed with :meth:`~digitalearth.static.builders.projection.ProjectionMixin.set_bounds` keeps its own
+        frame. Neither given, the map is fitted to the figure's data once a layer it showed has gone, as a map
+        built from the figure is, and a layer added later widens the view again. Limits set on the axes itself
+        are not a frame the map knows about, so they go with the old data.
+
         **A layer is drawn as the figure describes it, whatever the map held under that id.** A map keeps
         what a figure cannot carry beside each layer it built: a `Normalize`, a colormap object, a path
         effect, an artist of the caller's own. Redrawing the map's own figure, or that figure with a layer
@@ -209,7 +215,7 @@ class Map(
             figure: The figure to draw. Its one panel's :class:`~digitalearth.base.spec.Viewport` set the
                 display CRS/domain/globe at construction; here its layers are drawn in order, each title it
                 carries is restored to its own slot, and any `set_bounds` framing on the panel's view is
-                reapplied (a fit-to-data view carries no bounds and is left to re-fit). An `object:`
+                reapplied (a fit-to-data view carries no bounds and is fitted again). An `object:`
                 (in-memory) source is replayed in process, so the scene that registered it must stay alive
                 until this returns; a path or URL source has no such constraint.
 
@@ -371,6 +377,32 @@ class Map(
                 >>> theirs.close()
 
                 ```
+            - The map looks at the figure's data, and no longer at its own:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.static import Map
+                >>> def towns(west):
+                ...     return FeatureCollection.from_features(
+                ...         [
+                ...             {
+                ...                 "type": "Feature",
+                ...                 "geometry": {"type": "Point", "coordinates": [lon, 50.0]},
+                ...                 "properties": {},
+                ...             }
+                ...             for lon in (west, west + 10.0)
+                ...         ],
+                ...         crs=4326,
+                ...     )
+                >>> theirs = Map(crs=4326).points(towns(100.0))
+                >>> m = Map(crs=4326).points(towns(0.0))
+                >>> [round(float(edge), 1) for edge in m.draw_figure(theirs.figure_spec).ax.get_xlim()]
+                [99.5, 110.5]
+                >>> m.close()
+                >>> theirs.close()
+
+                ```
             - Two maps whose first raster is `raster-1`: the figure's limits are drawn, not the ones the
                 map was given for the layer that went:
                 ```python
@@ -423,6 +455,12 @@ class Map(
         self._sources = dict(figure.sources)
         hold_again = self._let_go_of_replaced(shown, figure)
         view_again = self._hold_view()
+        # The view follows the data, unless the figure or this map asks for a region, or the frame of a globe
+        # or of a `set_boundary` ring is already on the axes. So it lets go of the layers that go.
+        change = shown.diff(figure)
+        gone = {*change.removed, *change.rebuilt}
+        asked = bounds is not None or self.viewport.bounds is not None or self._framed
+        refit = bool(gone) and not asked
 
         def put_back() -> None:
             """Hold what the map held, over the view and under the title it had."""
@@ -431,6 +469,8 @@ class Map(
             view_again()
 
         try:
+            if refit:
+                self._leave_view_of(gone)
             self._change(figure, before=shown, on_refusal=put_back)
         except BaseException:
             # The renderer calls `put_back` before it draws the old layers again, because they are drawn from
@@ -458,9 +498,11 @@ class Map(
             # The view's explicit framing is not a layer, so `_change` does not carry it: restore any
             # `set_bounds` region from the panel's viewport, or a map framed on a subregion replays showing the
             # full data extent. Before the furniture, because a scale bar is sized as a share of the view it
-            # is drawn on. A fit-to-data view (no bounds) is left to re-fit.
+            # is drawn on.
             if bounds is not None:
                 self.set_bounds(bounds)
+            elif refit:
+                self._fit_view()
             self._replace_furniture(furniture)
         except BaseException:
             # The layers are on the axes and installed by now, so they are brought back the way they came:

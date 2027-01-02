@@ -1422,18 +1422,18 @@ class Renderer:
         # source id — and every one of those means new artists. Only a restyle is worth asking about,
         # because `diff` groups a change of `label` with a change of colormap and one of those never reaches
         # matplotlib.
-        for layer_id in change.rebuilt:
-            self.remove(layer_id)
-            self.draw_layer(after, layer_id)
+        # A cleopatra glyph bakes its colormap and its class breaks into the artist it built, so a restyle is
+        # the layer drawn again from its description rather than a property set on it.
+        drawn = {*change.rebuilt, *change.added}
         for layer_id in change.restyled:
-            if not self._reaches_matplotlib(before, after, layer_id):
-                continue
-            # A cleopatra glyph bakes its colormap and its class breaks into the artist it built, so a
-            # restyle is the layer drawn again from its description rather than a property set on it.
-            self.remove(layer_id)
-            self.draw_layer(after, layer_id)
-        for layer_id in change.added:
-            self.draw_layer(after, layer_id)
+            if self._reaches_matplotlib(before, after, layer_id):
+                drawn.add(layer_id)
+        # In the figure's order, whatever brought each layer here, because the view depends on it: a raster
+        # frames the axes on itself, and a coastline holds still whatever view it finds.
+        for layer_id in after.layers.ids:
+            if layer_id in drawn:
+                self.remove(layer_id)
+                self.draw_layer(after, layer_id)
         for layer_id in change.shown:
             self.set_visible(layer_id, True)
         for layer_id in change.hidden:

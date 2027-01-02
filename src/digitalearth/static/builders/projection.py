@@ -7,7 +7,7 @@ apply the frame before output.
 
 import os
 import warnings
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import replace as with_fields
 from math import isfinite
@@ -25,7 +25,9 @@ import numpy as np
 from cleopatra.basemap.projection import apply_projection_frame
 from cleopatra.styling.graticule import LonLatFormatter
 from matplotlib.collections import LineCollection
+from matplotlib.image import AxesImage
 from matplotlib.text import Text
+from matplotlib.transforms import Bbox
 from pyramids.base.crs import reproject_coordinates
 
 from digitalearth.base.crs import clamp_bounds_to_web_mercator, is_web_mercator
@@ -1541,6 +1543,55 @@ class ProjectionMixin(_MixinBase):
             axes.title.set_fontproperties(font)
 
         return put_back
+
+    def _leave_view_of(self, gone: Collection[str]) -> None:
+        """Fit the view to the data layers that stay, as if the others had never been drawn.
+
+        matplotlib goes on counting an artist it no longer shows, so the view would hold the old place as well
+        as the new one. With nothing left to fit, the axes is unframed again, as a new one is. The equal aspect
+        a raster gives the axes goes with the last raster.
+
+        Args:
+            gone: The ids of the layers about to be taken off or drawn from other data.
+        """
+        axes, stays = self.ax, self._data_extents()
+        images = {
+            layer_id
+            for layer_id, drawn in self._renderer.drawn.items()
+            if isinstance(drawn.artist, AxesImage)
+        }
+        if images and images.issubset(gone):
+            axes.set_aspect("auto")
+        left, right, bottom, top = _UNFRAMED_LIMITS
+        axes.dataLim = Bbox.null()
+        axes.set_xlim(left, right, auto=True)
+        axes.set_ylim(bottom, top, auto=True)
+        for layer_id in stays.keys() - set(gone):
+            west, south, east, north = stays[layer_id].as_bbox()
+            axes.update_datalim([(west, south), (east, north)])
+            axes.autoscale_view()
+
+    def _fit_view(self) -> None:
+        """Fit the view to the data layers the map shows, as drawing the last of them leaves it.
+
+        Drawing a layer fits the view, so this is for the layers a figure leaves on the axes, which are not
+        drawn again. A raster frames the axes on itself, and any other layer on all the data. A view that a
+        coastline or a basemap holds still is left alone, unless it is that of an axes nothing has framed: then
+        it is fitted to everything on the axes. A flat graticule is cut to the view again.
+        """
+        axes = self.ax
+        shown = [
+            self._renderer.drawn[layer_id].artist for layer_id in self._data_extents()
+        ]
+        unframed = (*axes.get_xlim(), *axes.get_ylim()) == _UNFRAMED_LIMITS
+        if unframed and axes.has_data():
+            axes.relim()
+            axes.autoscale()
+        elif shown and isinstance(shown[-1], AxesImage):
+            shown[-1].set_extent(shown[-1].get_extent())
+        elif shown:
+            axes.autoscale_view()
+        self._relabel_graticule()
 
     def _frame_asked(
         self,
