@@ -20,9 +20,10 @@ The page is one HTML file that holds the data. It needs the extra `web` of digit
 pyramids raster info acc4000.tif
 ```
 
-A web page holds all the data that it shows. **A raster with more than 4,000,000 cells is refused,** which is `rows`
-times `columns`. Then tell the user, and offer a picture with the `make-map` skill. digitalearth can also write tiles,
-which make a folder and not one file. The message says how.
+A web page holds all the data that it shows. **A raster with more than 4,000,000 cells is refused.** They are counted
+after the conversion to longitude and latitude, so `rows` times `columns` is only an estimate. Near the limit, try it.
+After a refusal, tell the user, and offer a picture with the `make-map` skill. digitalearth can also write tiles, which
+make a folder and not one file. The message says how.
 
 ## 2. Make the page
 

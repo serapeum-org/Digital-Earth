@@ -23,9 +23,12 @@ digitalearth draws the data as it is, and does not change the file.
 ```bash
 pyramids raster info acc4000.tif
 pyramids vector info points.geojson
+pyramids nc info daily_rain.nc
 ```
 
-Both print `epsg`, which is the CRS of the file, and its bounds. For a raster, `bands` says how many it has.
+- All three print `epsg`, which is the CRS of the file. For a raster, `bands` says how many it has.
+- **Use `nc info` for a NetCDF file.** It lists the variables and the number of time steps. Do not use the `bounds` that
+  it prints, because they can be far too large.
 
 ## 2. Draw it
 
@@ -56,8 +59,23 @@ figure.save("titled.png")
 ```
 
 - `band=2` draws the second band. Without it, the first band is drawn, and no message says that there are more.
-- `variable="name"` draws that variable of a NetCDF file.
 - `figure.points`, `figure.polygons` and `figure.field` each add a layer to the same map.
+
+**A NetCDF file needs `NetCDF.read_file`.** With `Dataset.read_file`, `variable=` is refused, and a file with several
+variables has no CRS:
+
+```python
+from pyramids.netcdf import NetCDF
+
+from digitalearth import quickmap
+
+rain = NetCDF.read_file("daily_rain.nc")
+figure = quickmap(rain, variable="precipitation", band=10, crs=rain.epsg)
+figure.set_title("Rainfall on 10 June 2022")
+figure.save("rain.png")
+```
+
+Here `band` is the time step, counted from 1. Without it, the first one is drawn. Say in your answer which one it is.
 
 ## 3. Look at the result
 

@@ -14,11 +14,16 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
+from pyramids.dataset import Dataset
+from pyramids.feature import FeatureCollection
+from pyramids.netcdf import NetCDF
 
+from digitalearth import quickmap
 from digitalearth.ops.batch import Batch
-from digitalearth.web.builders.raster import _LARGE_RASTER_PIXELS
+from digitalearth.web.builders import raster
 
 _PLUGIN = Path(__file__).resolve().parents[1]
+_FILES = _PLUGIN / "evals" / "files"
 _SKILLS = sorted(_PLUGIN.glob("skills/*/SKILL.md"))
 _PAGES = sorted(_PLUGIN.glob("skills/**/*.md"))
 _BLOCK = re.compile(r"(?ms)^```(python|bash)\n(.*?)^```$")
@@ -100,7 +105,7 @@ def test_the_examples_run(page, tmp_path, monkeypatch):
     missing = _missing_engines(page)
     if missing:
         pytest.skip(f"needs {', '.join(missing)}: run it in the environment `all`")
-    shutil.copytree(_PLUGIN / "evals" / "files", tmp_path, dirs_exist_ok=True)
+    shutil.copytree(_FILES, tmp_path, dirs_exist_ok=True)
     monkeypatch.setenv("MPLBACKEND", "Agg")
     for step in _steps(page):
         done = subprocess.run(
@@ -161,9 +166,51 @@ def test_the_name_of_a_repeated_picture_is_right(tmp_path, monkeypatch):
     )
 
 
-def test_the_limit_of_a_web_map_is_right():
-    """The skill names the number of cells above which digitalearth refuses a raster."""
-    assert f"more than {_LARGE_RASTER_PIXELS:,} cells" in _skill("make-web-map")
+def test_the_limit_of_a_web_map_is_right(monkeypatch):
+    """The skill names the limit, and says that the cells are counted after the conversion of the raster."""
+    skill = _skill("make-web-map")
+    assert f"more than {raster._LARGE_RASTER_PIXELS:,} cells is refused" in skill
+    assert "counted after the conversion" in skill
+    pytest.importorskip("maplibre")
+    monkeypatch.setattr(raster, "_LARGE_RASTER_PIXELS", 0)
+    data = Dataset.read_file(_FILES / "dem.tif").spatial.to_crs(3857)
+    with pytest.raises(ValueError, match=r"a \d+-pixel band") as refusal:
+        quickmap(data, backend="web")
+    assert f"a {data.rows * data.columns}-pixel band" not in str(refusal.value)
+
+
+def test_a_netcdf_file_needs_its_own_reader():
+    """`variable=` is refused for the reader of a GeoTIFF, so the skill opens a NetCDF file with another one."""
+    path = _FILES / "daily_rain.nc"
+    with pytest.raises(ValueError, match="selects a NetCDF"):
+        quickmap(Dataset.read_file(path), variable="precipitation", crs=4326)
+    assert NetCDF.read_file(path).variable_names == ["precipitation"]
+    skill = _skill("make-map")
+    assert "pyramids nc info daily_rain.nc" in skill
+    assert 'NetCDF.read_file("daily_rain.nc")' in skill
+
+
+def test_raised_polygons_need_a_crs_in_metres():
+    """In degrees, a building is far higher than it is wide, so the skill names a CRS in metres."""
+    skill = _skill("make-3d-scene")
+    assert "Raised polygons need a CRS in metres" in skill
+    assert 'column="height", crs=32631' in skill
+    pytest.importorskip("pyvista")
+    buildings = FeatureCollection.read_file(_FILES / "buildings.geojson")
+    sizes = {}
+    for crs in (4326, 32631):
+        scene = quickmap(
+            buildings, backend="3d", off_screen=True, column="height", crs=crs
+        )
+        west, east, _, _, low, high = scene.plotter.bounds
+        sizes[crs] = ((east - west) / (high - low), high - low)
+        scene.close()
+    assert sizes[4326][0] < 0.001
+    assert sizes[32631][0] > 1
+    with pytest.raises(TypeError, match="z_exaggeration"):
+        quickmap(
+            buildings, backend="3d", off_screen=True, column="height", z_exaggeration=5
+        )
 
 
 @pytest.mark.parametrize("extra", ["interactive", "web", "3d"])

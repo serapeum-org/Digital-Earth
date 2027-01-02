@@ -18,10 +18,12 @@ A 3D scene needs the extra `3d` of digitalearth.
 
 ```bash
 pyramids raster info dem.tif
+pyramids vector info buildings.geojson
+pyramids vector inspect estimate-utm buildings.geojson
 ```
 
 `epsg` is the CRS of the scene, unless you name another one. A raster becomes terrain, polygons are raised, and points
-stay points.
+stay points. The last command prints a CRS in metres that fits a vector file, which raised polygons need.
 
 ## 2. Make the scene
 
@@ -42,10 +44,26 @@ scene.save("scene.png")
 ```
 
 - **Say how much the heights are stretched.** At the true scale, most terrain looks flat. `z_exaggeration=5` makes
-  every height five times as large, so name the factor in your answer.
+  every height five times as large, so name the factor in your answer. Only terrain takes it, and polygons and points
+  refuse it.
 - **Keep `off_screen=True`,** so that no window opens.
 - On Linux without a screen, start the command with `xvfb-run -a`.
-- `column="height"` is the column that raises the polygons of a vector file, and colours them.
+
+**Raised polygons need a CRS in metres.** In longitude and latitude, as in most GeoJSON files, the heights are read as
+degrees. Then the scene is one thin vertical line, and no message says why. So name the CRS of step 1:
+
+```python
+from pyramids.feature import FeatureCollection
+
+from digitalearth import quickmap
+
+buildings = FeatureCollection.read_file("buildings.geojson")
+scene = quickmap(buildings, backend="3d", off_screen=True, column="height", crs=32631)
+scene.save("buildings.png")
+```
+
+`column` is the column with the heights in metres. It also colours the polygons. Terrain needs no other CRS, because
+digitalearth converts its heights.
 
 ## 3. Look at the result
 
