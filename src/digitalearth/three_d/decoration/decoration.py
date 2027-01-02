@@ -1075,6 +1075,16 @@ def _text_in_three_dimensions(
             ValueError: layer 'town' (text) cannot be drawn: its description does not say 'lat'
 
             ```
+        - A description with no place in it is refused too, and the message lists both parts:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec
+            >>> from digitalearth.three_d.decoration.decoration import _text_in_three_dimensions
+            >>> _text_in_three_dimensions(LayerSpec("town", "text"), {"s": "Delft"})
+            Traceback (most recent call last):
+                ...
+            ValueError: layer 'town' (text) cannot be drawn: its description does not say 'lon', 'lat'
+
+            ```
 
     See Also:
         draw_text: the drawer that reads a `text` layer's keywords through this.
@@ -1121,7 +1131,8 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | Non
 
     Raises:
         OffLimbError: when the anchor cannot be placed and the scene is `strict`.
-        ValueError: when a 2-D description says a `lon` and no `lat`.
+        ValueError: when the description says no `x` and lacks a `lon` or a `lat`, naming the layer and what
+            is missing.
 
     Examples:
         - A label this tier described is anchored at its `x`, `y` and `z`:
@@ -1150,17 +1161,17 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | Non
             >>> scene.close()
 
             ```
-        - A 2-D description with a `lon` and no `lat` is refused by the layer's name:
+        - A 2-D description with half a place, here a `lat` and no `lon`, is refused by the layer's name:
             ```python
             >>> from digitalearth.base.spec import LayerSpec, Symbology
             >>> from digitalearth.three_d import Scene3D
             >>> from digitalearth.three_d.decoration.decoration import draw_text
             >>> scene = Scene3D(off_screen=True)
-            >>> half = LayerSpec("town", "text", symbology=Symbology(props={"lon": 5.0, "s": "Delft"}))
+            >>> half = LayerSpec("town", "text", symbology=Symbology(props={"lat": 52.0, "s": "Delft"}))
             >>> draw_text(scene, None, half)
             Traceback (most recent call last):
                 ...
-            ValueError: layer 'town' (text) cannot be drawn: its description does not say 'lat'
+            ValueError: layer 'town' (text) cannot be drawn: its description does not say 'lon'
             >>> scene.close()
 
             ```
