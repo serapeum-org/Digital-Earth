@@ -49,8 +49,6 @@ _GL_BLEND = 0x0BE2
 #: How solid an axes box is while its renderer has shadows. Nothing that is see-through has a part in them, and a
 #: picture does not change in a single pixel for it.
 _NEARLY_SOLID = 0.999
-#: The parts of an axes box that have a look of their own, for each of its three directions.
-_BOX_PARTS = ("Lines", "Gridlines", "Title", "Label")
 
 
 class LookMixin(_MixinBase):
@@ -468,9 +466,13 @@ def _leave_box_out(renderer: Any, out: bool) -> None:
     else:
         box.GetPropertyKeys().Remove(hides)
     held, wanted = (1.0, _NEARLY_SOLID) if out else (_NEARLY_SOLID, 1.0)
-    for axis in "XYZ":
-        for part in _BOX_PARTS:
-            look = getattr(box, f"Get{axis}Axes{part}Property")()
+    for i, axis in enumerate("XYZ"):
+        for look in (
+            getattr(box, f"Get{axis}AxesLinesProperty")(),
+            getattr(box, f"Get{axis}AxesGridlinesProperty")(),
+            box.GetTitleTextProperty(i),
+            box.GetLabelTextProperty(i),
+        ):
             if look.GetOpacity() == held:
                 look.SetOpacity(wanted)
 

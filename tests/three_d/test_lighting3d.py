@@ -408,7 +408,7 @@ class TestTheAxesBoxHasNoPartInShadows:
         own, line, label = (
             box.GetZAxesGridlinesProperty(),
             box.GetXAxesLinesProperty(),
-            box.GetXAxesLabelProperty(),
+            box.GetLabelTextProperty(0),
         )
         own.SetOpacity(0.5)
         plotter.enable_shadows()
