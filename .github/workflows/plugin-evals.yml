@@ -1,8 +1,8 @@
-name: Claude Plugin - Evals
+name: Plugin - Evals
 # An empty name lets GitHub use the title of the pull request.
 run-name: >-
   ${{ github.event_name == 'workflow_dispatch'
-  && format('Claude Plugin - Evals: {0}, {1}, {2}', inputs.branch || github.ref_name, inputs.model, inputs.case)
+  && format('Plugin - Evals: {0}, {1}, {2}', inputs.branch || github.ref_name, inputs.model, inputs.case)
   || '' }}
 
 # Runs the cases in `plugin/evals/`. It is started by hand, because a run counts against the limits
@@ -31,7 +31,7 @@ on:
         default: 3
   pull_request:
     paths:
-      - ".github/workflows/claude-plugin-evals.yml"
+      - ".github/workflows/plugin-evals.yml"
 
 # One manual run at a time, because they share the limits of one subscription. One more can wait: GitHub
 # cancels it when a third is started.

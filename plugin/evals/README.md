@@ -98,14 +98,14 @@ answer first. The check can be the unclear part.
 
 ## On GitHub
 
-The workflow [`Claude Plugin - Evals`](../../.github/workflows/claude-plugin-evals.yml) runs the three groups when you
+The workflow [`Plugin - Evals`](../../.github/workflows/plugin-evals.yml) runs the three groups when you
 start it, in the Actions tab or in a terminal. One run can wait for another, and a third start cancels the waiting one.
 To test a pull request with its own workflow file, add `--ref` and the branch.
 
 ```bash
-gh workflow run claude-plugin-evals.yml
-gh workflow run claude-plugin-evals.yml -f case='map-in-own-projection' -f runs=1
-gh workflow run claude-plugin-evals.yml -f branch='fix/my-change' -f model=claude-opus-5-6
+gh workflow run plugin-evals.yml
+gh workflow run plugin-evals.yml -f case='map-in-own-projection' -f runs=1
+gh workflow run plugin-evals.yml -f branch='fix/my-change' -f model=claude-opus-5-6
 ```
 
 | Option | Default | Meaning |

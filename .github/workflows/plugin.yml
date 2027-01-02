@@ -1,4 +1,4 @@
-name: Claude Plugin - Tests
+name: Plugin - Tests
 
 # The tests of the Claude Code plugin in `plugin/`. They live in `plugin/tests/`, outside
 # `tests/`, so a problem in the plugin turns only this workflow red.
@@ -15,8 +15,8 @@ on:
       - "src/**"
       - "pyproject.toml"
       - "pixi.lock"
-      - ".github/workflows/claude-plugin.yml"
-      - ".github/workflows/claude-plugin-evals.yml"
+      - ".github/workflows/plugin.yml"
+      - ".github/workflows/plugin-evals.yml"
       - ".github/workflows/pypi-release.yml"
   push:
     branches: [main]
@@ -26,8 +26,8 @@ on:
       - "src/**"
       - "pyproject.toml"
       - "pixi.lock"
-      - ".github/workflows/claude-plugin.yml"
-      - ".github/workflows/claude-plugin-evals.yml"
+      - ".github/workflows/plugin.yml"
+      - ".github/workflows/plugin-evals.yml"
       - ".github/workflows/pypi-release.yml"
   workflow_dispatch:
 
@@ -37,8 +37,8 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  claude-plugin:
-    name: claude-plugin (${{ matrix.os }})
+  plugin:
+    name: plugin (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -65,8 +65,8 @@ jobs:
         run: pixi run -e dev pytest plugin/tests -rs
 
   # The examples for a web map and a 3D scene need MapLibre and PyVista, which only the extras bring.
-  claude-plugin-extras:
-    name: claude-plugin (web and 3D)
+  plugin-extras:
+    name: plugin (web and 3D)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

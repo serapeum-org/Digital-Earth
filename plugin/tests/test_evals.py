@@ -272,7 +272,7 @@ def test_the_workflow_has_the_documented_options():
     readme = (_EVALS / "README.md").read_text(encoding="utf-8")
     section = readme.split("\n## On GitHub\n")[1].split("\n## ")[0]
     documented = dict(re.findall(r"(?m)^\| `(\w+)` \| `?([^`|]+?)`? \|", section))
-    workflow = (_WORKFLOWS / "claude-plugin-evals.yml").read_text(encoding="utf-8")
+    workflow = (_WORKFLOWS / "plugin-evals.yml").read_text(encoding="utf-8")
     # YAML reads the key `on` as `True`.
     options = yaml.safe_load(workflow)[True]["workflow_dispatch"]["inputs"]
     defaults = {
@@ -286,7 +286,7 @@ def test_the_workflow_has_the_documented_options():
 def test_the_workflow_runs_the_documented_commands():
     """The workflow has the cost limits and the servers of the README, and hides the token from pull requests."""
     readme = (_EVALS / "README.md").read_text(encoding="utf-8")
-    workflow = (_WORKFLOWS / "claude-plugin-evals.yml").read_text(encoding="utf-8")
+    workflow = (_WORKFLOWS / "plugin-evals.yml").read_text(encoding="utf-8")
     for option in (r"--max-cost-usd (\d+)", r"WebFetch\(domain:(.+?)\)"):
         assert re.findall(option, workflow) == re.findall(option, readme) != []
     assert (
@@ -311,7 +311,7 @@ def test_the_workflow_runs_the_documented_commands():
 
 def test_every_secret_is_documented():
     """The README of the plugin has a row for each secret of the two workflows that need one."""
-    evals = (_WORKFLOWS / "claude-plugin-evals.yml").read_text(encoding="utf-8")
+    evals = (_WORKFLOWS / "plugin-evals.yml").read_text(encoding="utf-8")
     release = (_WORKFLOWS / "pypi-release.yml").read_text(encoding="utf-8")
     used = re.findall(r"secrets\.(\w+)", evals + release.split("\n  marketplace:\n")[1])
     readme = (_PLUGIN / "README.md").read_text(encoding="utf-8")

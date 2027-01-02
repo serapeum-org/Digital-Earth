@@ -4,8 +4,7 @@ Describe the map that you want, and get a picture, a web page or a 3D scene back
 [Claude Code](https://code.claude.com/docs) how to draw it with
 [digitalearth](https://github.com/serapeum-org/Digital-Earth), and to look at the result before it reports it.
 
-digitalearth is also a plugin of pyramids, through the entry point `pyramids.plot_backends`. That is something else, so
-the workflows of this one are called `Claude Plugin - ...`.
+digitalearth is also a plugin of pyramids, through the entry point `pyramids.plot_backends`. That is something else.
 
 ## Install
 
@@ -77,7 +76,7 @@ pixi run -e all pytest plugin/tests
 ```
 
 On Linux without a screen, start that command with `xvfb-run -a`. The tests run in their own workflow,
-`.github/workflows/claude-plugin.yml`, and not in the test suite of the package.
+`.github/workflows/plugin.yml`, and not in the test suite of the package.
 
 The tests cannot say whether Claude picks the right skill, or tells the user about a problem. The requests in `evals/`
 check that. They cost money, so they are run by hand: see [evals/README.md](evals/README.md).
@@ -131,7 +130,7 @@ and this repository can use them already.
 | Secret | Used by | Without it |
 |---|---|---|
 | `MARKETPLACE_TOKEN` | the `marketplace` job in `pypi-release.yml` | the job warns, and the tag is changed by hand |
-| `CLAUDE_CODE_OAUTH_TOKEN` | the workflow `Claude Plugin - Evals` | the workflow fails |
+| `CLAUDE_CODE_OAUTH_TOKEN` | the workflow `Plugin - Evals` | the workflow fails |
 
 The [README of the earthlens plugin][secrets] lists the scope of each token, and how to create and renew it. Never put
 a token in a file, an issue or a chat.
