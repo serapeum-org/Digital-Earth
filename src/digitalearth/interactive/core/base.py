@@ -773,7 +773,10 @@ class InteractiveMapBase:
         self._built_quadmesh: tuple | None = None
         # Class breaks / categories from the most recent choropleth, for building a legend out-of-band
         # (web-tier parity). None until a categorical choropleth runs; the continuous ramp resets it to None.
+        # When the layer they were drawn with is taken away, `_follow_what_is_left` moves it on.
         self.last_breaks: list[Any] | None = None
+        # The breaks each classified layer put in `last_breaks`, by layer id, in the order they were drawn.
+        self._layer_breaks: dict[str, list[Any]] = {}
         self.layers: list[Any] = []
         # Style record written by `_styled`, keyed by `id()` of the element it returned (the object the
         # builders register, so the key stays alive for as long as the layer does). Read back through the
@@ -1456,16 +1459,75 @@ class InteractiveMapBase:
         # Reconcile the per-layer side tables to the surviving ids, here — the one path every tree mutation
         # shares — so a layer dropped by `draw_figure`/`replace_layer` cannot leave a stale credential, held
         # value or live stream behind (review round-2 M1). Done after `apply`, which reads the held/keys of
-        # the layers it draws, exactly as `remove_layer` pops them after the change for the same reason.
+        # the layers it draws, and so that a change it refuses leaves them as they were.
         self._layer_keys = {
             key: value for key, value in self._layer_keys.items() if key in kept
         }
         self._layer_held = {
             key: value for key, value in self._layer_held.items() if key in kept
         }
+        # A live layer is an object of the caller's own, which no drawer can build again. So a layer of that
+        # name which a drawer did build is another one, and pushing to it would reach nothing on the map.
+        live = custom_kind("holoviews")
         self._live_streams = {
-            key: value for key, value in self._live_streams.items() if key in kept
+            key: value
+            for key, value in self._live_streams.items()
+            if key in kept and candidate.layers.get(key).kind == live
         }
+        self._follow_what_is_left()
+
+    def _follow_what_is_left(self) -> None:
+        """Move what stands for "the last one" off a layer that is no longer on the map.
+
+        Two things name a layer that way. The layer added last is what :meth:`hover`, :meth:`on_tap`,
+        :meth:`probe` and :meth:`popup` act on when no layer is named. :attr:`last_breaks` gives the class
+        edges of the layer classified last. Both move only when the layer they stand for has gone: the first
+        to the layer drawn on top, and the second to the layer classified before. On a map with nothing left
+        both are `None`, so those methods refuse in their own words.
+
+        Examples:
+            - The layer added last is removed, and the one drawn on top of those left takes over:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("a", name="first").add_layer("b", name="second")
+                >>> m._last_layer_id, m.remove_layer("second")._last_layer_id
+                ('second', 'first')
+
+                ```
+            - With no layer left, a method that needs one says so:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("a", name="only").remove_layer("only")
+                >>> m.on_tap(print)
+                Traceback (most recent call last):
+                    ...
+                ValueError: on_tap() needs a source layer — add a builder call or pass source=
+
+                ```
+        """
+        ids = self._layer_tree.ids
+        if self._last_layer_id is not None and self._last_layer_id not in ids:
+            self._last_layer_id = ids[-1] if ids else None
+        self._layer_breaks = {
+            key: value for key, value in self._layer_breaks.items() if key in ids
+        }
+        if self._unfiled_breaks() is not None:
+            left = list(self._layer_breaks.values())
+            self.last_breaks = left[-1] if left else None
+
+    def _unfiled_breaks(self) -> list[Any] | None:
+        """Return what :attr:`last_breaks` holds when it belongs to no layer on the map, else `None`.
+
+        Asked by identity, because two layers classified alike have equal breaks and are two layers.
+
+        Returns:
+            The breaks, while the layer a builder has just classified is not on the map yet, and after the
+            layer they belong to has gone. `None` when a layer on the map has them, or there are none.
+        """
+        for filed in self._layer_breaks.values():
+            if filed is self.last_breaks:
+                return None
+        return self.last_breaks
 
     def draw_figure(self, figure: FigureSpec) -> Self:
         """Draw a figure into this map, bringing it from whatever it showed before.
@@ -1717,15 +1779,8 @@ class InteractiveMapBase:
         """
         self._require_layer(layer_id)
         self._change(self._figure_with(self._layer_tree.remove(layer_id)))
-        # After the change, not before: a drawer reads the credential and the engine values out of these,
-        # so dropping them first would leave the reconcile unable to draw the layer it is taking off.
-        self._layer_keys.pop(layer_id, None)
-        self._layer_held.pop(layer_id, None)
-        self._live_streams.pop(layer_id, None)
+        # What the map kept beside the layer went with the change; only the id is given back here.
         self._issued_ids.discard(layer_id)
-        if self._last_layer_id == layer_id:
-            remaining = self._layer_tree.ids
-            self._last_layer_id = remaining[-1] if remaining else None
         return self
 
     def set_visible(self, layer_id: str, visible: bool = True) -> Self:
@@ -2147,6 +2202,9 @@ class InteractiveMapBase:
         # reports, which is what it did when a builder had to remember to insert at the front itself.
         self.layers.insert(self._layer_tree.ids.index(layer_id), layer)
         self._note_last_layer(layer_id)
+        breaks = self._unfiled_breaks()
+        if breaks is not None:
+            self._layer_breaks[layer_id] = breaks
         return self
 
     def _note_last_layer(self, layer_id: str) -> None:
@@ -2312,9 +2370,7 @@ class InteractiveMapBase:
         self._layer_keys.pop(layer_id, None)
         self._layer_held.pop(layer_id, None)
         self._live_streams.pop(layer_id, None)
-        if self._last_layer_id == layer_id:
-            remaining = self._layer_tree.ids
-            self._last_layer_id = remaining[-1] if remaining else None
+        self._follow_what_is_left()
 
     def _held_for(self, layer_id: str) -> dict[str, Any]:
         """Return the engine values held beside one layer.

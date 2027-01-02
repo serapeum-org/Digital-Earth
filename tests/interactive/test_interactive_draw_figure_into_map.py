@@ -7,8 +7,11 @@ figures named was compared with itself and left showing the old data, and a figu
 the map's sources and furniture with it.
 
 The first class pins what must not change: a figure drawn into an empty map, and the refusal of a figure this
-backend cannot draw. The second is a map that already has layers.
+backend cannot draw. The second is a map that already has layers. The others are what a map keeps about the layer
+added last, which has to follow when a figure takes that layer away.
 """
+
+from dataclasses import replace as with_fields
 
 import pytest
 
@@ -16,7 +19,7 @@ pytest.importorskip("geoviews")
 
 import geopandas as gpd  # noqa: E402
 from pyramids.feature import FeatureCollection  # noqa: E402
-from shapely.geometry import Point  # noqa: E402
+from shapely.geometry import Point, box  # noqa: E402
 
 from digitalearth.base.capabilities import CapabilityError  # noqa: E402
 from digitalearth.interactive import InteractiveMap  # noqa: E402
@@ -183,3 +186,256 @@ class TestAMapThatAlreadyHasLayers:
         assert [each.kind for each in m.figure_spec.panels[0].furniture] == [
             "scale_bar"
         ]
+
+
+def _polygons() -> FeatureCollection:
+    """Return four squares in EPSG:4326 with a column of numbers to classify.
+
+    Returns:
+        A pyramids `FeatureCollection` of four polygons, whose `q` is 1, 2, 5 and 9.
+    """
+    return FeatureCollection(
+        gpd.GeoDataFrame(
+            {"q": [1.0, 2.0, 5.0, 9.0]},
+            geometry=[box(west, 0, west + 1, 1) for west in range(4)],
+            crs=4326,
+        )
+    )
+
+
+def _nothing_on_tap(*_args, **_kwargs):
+    """Answer a stream with nothing: what the callback draws is not what these tests look at."""
+
+
+def _take_away(m, layer_id: str, how: str) -> None:
+    """Take one layer off a map, the way a test names.
+
+    Args:
+        m: The map.
+        layer_id: The layer to take away.
+        how: `"remove_layer"`, or `"draw_figure"` for a figure that holds every layer but that one.
+    """
+    if how == "remove_layer":
+        m.remove_layer(layer_id)
+    else:
+        figure = m.figure_spec
+        left = figure.layers.remove(layer_id)
+        panel = with_fields(figure.panels[0], layers=tuple(left.ids))
+        sources = {
+            key: ref for key, ref in figure.sources.items() if key in set(left.ids)
+        }
+        m.draw_figure(
+            with_fields(figure, layers=left, panels=(panel,), sources=sources)
+        )
+
+
+class TestWhatNamesTheLastLayer:
+    """What answers "the layer added last" follows the layers that are left, however one was taken away.
+
+    `draw_figure` left that pointer on a layer the map no longer held, so every call that acts on the last layer
+    answered `ValueError: tuple.index(x): x not in tuple`, and `last_breaks` went on giving the class edges of a
+    layer that was gone.
+    """
+
+    @pytest.mark.parametrize("method", ["on_tap", "probe", "on_select"])
+    def test_a_stream_listens_to_a_layer_of_the_figure(self, maps, method):
+        """A stream wired without `source=` listens to the layer drawn last, not to the one that went.
+
+        Args:
+            maps: The map factory.
+            method: The method that wires the stream.
+        """
+        other = maps(crs=4326).points(_wells(), name="theirs")
+        other.text(0.5, 0.5, "t", name="note")
+        m = maps(crs=4326).points(_wells(), name="mine")
+        m.draw_figure(other.figure_spec)
+        wired = getattr(m, method)(_nothing_on_tap)
+        assert m.layer_ids == ["theirs", "note"]
+        assert wired.streams[0].source is m.layers[1]
+
+    def test_the_last_layer_can_be_hovered_and_clicked(self, maps):
+        """`hover()` and `popup()` act on the figure's layer without being told which.
+
+        Args:
+            maps: The map factory.
+        """
+        other = maps(crs=4326).points(_wells(), name="theirs")
+        m = maps(crs=4326).points(_wells(), name="mine")
+        m.draw_figure(other.figure_spec).popup(["pop"]).hover()
+        assert list(m.get_layer("theirs").symbology.props["popup"]) == ["pop"]
+
+    @pytest.mark.parametrize("method", ["on_tap", "probe", "on_select"])
+    @pytest.mark.parametrize("how", ["remove_layer", "draw_figure"])
+    def test_a_map_left_without_layers_refuses_in_its_own_words(
+        self, maps, method, how
+    ):
+        """The refusal names the method and what to do, as it does on a map that never had a layer.
+
+        Args:
+            maps: The map factory.
+            method: The method that wires the stream.
+            how: How the only layer is taken away.
+        """
+        m = maps(crs=4326).points(_wells(), name="mine")
+        _take_away(m, "mine", how)
+        wire = getattr(m, method)
+        with pytest.raises(ValueError, match=rf"^{method}\(\) needs a source layer"):
+            wire(_nothing_on_tap)
+
+    @pytest.mark.parametrize("how", ["remove_layer", "draw_figure"])
+    def test_it_moves_to_the_layer_drawn_on_top(self, maps, how):
+        """Two layers are left of three, and the last one in draw order takes over.
+
+        Args:
+            maps: The map factory.
+            how: How the last layer is taken away.
+        """
+        m = maps(crs=4326).points(_wells(), name="a").points(_wells(), name="b")
+        m.points(_wells(), name="c")
+        _take_away(m, "c", how)
+        assert m.on_tap(_nothing_on_tap).streams[0].source is m.layers[1]
+
+    @pytest.mark.parametrize("how", ["remove_layer", "draw_figure"])
+    def test_it_stays_while_its_layer_is_on_the_map(self, maps, how):
+        """Taking another layer away leaves it where it was, also when its layer is not the one on top.
+
+        Args:
+            maps: The map factory.
+            how: How the other layer is taken away.
+        """
+        m = maps(crs=4326).text(0.5, 0.5, "t", name="note").points(_wells(), name="a")
+        m.points(_wells(), name="last").move_layer("last", 0)
+        _take_away(m, "a", how)
+        assert m.layer_ids == ["last", "note"]
+        assert m.on_tap(_nothing_on_tap).streams[0].source is m.layers[0]
+
+    def test_a_refused_figure_leaves_it(self, maps, undrawable):
+        """The map's own last layer is still the one a stream listens to.
+
+        Args:
+            maps: The map factory.
+            undrawable: A figure holding a caller's own object.
+        """
+        m = maps(crs=4326).points(_wells(), name="a").text(0.5, 0.5, "t", name="note")
+        m.move_layer("a", 0)
+        with pytest.raises(CapabilityError, match=KEPT_REFUSAL):
+            m.draw_figure(undrawable)
+        assert m.on_tap(_nothing_on_tap).streams[0].source is m.layers[1]
+
+
+class TestTheLastClassification:
+    """`last_breaks` gives the class edges of a layer that is on the map, or nothing."""
+
+    @pytest.mark.parametrize("how", ["remove_layer", "draw_figure"])
+    def test_it_goes_with_its_layer(self, maps, how):
+        """Nothing on the map is classified any more, so there are no breaks to give.
+
+        Args:
+            maps: The map factory.
+            how: How the classified layer is taken away.
+        """
+        m = maps(crs=4326).points(_wells(), name="wells")
+        m.choropleth(_polygons(), "q", scheme="quantiles", k=2, name="c")
+        assert m.last_breaks == [1.0, 3.5, 9.0]
+        _take_away(m, "c", how)
+        assert m.last_breaks is None
+
+    @pytest.mark.parametrize("how", ["remove_layer", "draw_figure"])
+    def test_it_goes_back_to_the_classified_layer_that_is_left(self, maps, how):
+        """Of two classified layers the later one goes, and the edges of the earlier one are given again.
+
+        Args:
+            maps: The map factory.
+            how: How the later layer is taken away.
+        """
+        m = maps(crs=4326).choropleth(
+            _polygons(), "q", scheme="quantiles", k=2, name="c"
+        )
+        m.choropleth(_polygons(), "q", scheme="equal_interval", k=4, name="d")
+        assert m.last_breaks == [1.0, 3.0, 5.0, 7.0, 9.0]
+        _take_away(m, "d", how)
+        assert m.last_breaks == [1.0, 3.5, 9.0]
+
+    @pytest.mark.parametrize("how", ["remove_layer", "draw_figure"])
+    def test_taking_another_layer_away_leaves_it(self, maps, how):
+        """The classified layer stays, and so do its edges.
+
+        Args:
+            maps: The map factory.
+            how: How the other layer is taken away.
+        """
+        m = maps(crs=4326).points(_wells(), name="wells")
+        m.choropleth(_polygons(), "q", scheme="quantiles", k=2, name="c")
+        _take_away(m, "wells", how)
+        assert m.last_breaks == [1.0, 3.5, 9.0]
+
+    def test_a_flat_layer_added_last_still_has_none(self, maps):
+        """Removing a flat layer does not bring back the edges its builder cleared.
+
+        Args:
+            maps: The map factory.
+        """
+        m = maps(crs=4326).choropleth(
+            _polygons(), "q", scheme="quantiles", k=2, name="c"
+        )
+        m.points(_wells(), name="flat")
+        assert m.last_breaks is None
+        m.remove_layer("flat")
+        assert m.last_breaks is None
+
+    def test_a_refused_figure_leaves_it(self, maps, undrawable):
+        """The map still shows the classified layer, and still gives its edges.
+
+        Args:
+            maps: The map factory.
+            undrawable: A figure holding a caller's own object.
+        """
+        m = maps(crs=4326).choropleth(
+            _polygons(), "q", scheme="quantiles", k=2, name="c"
+        )
+        with pytest.raises(CapabilityError, match=KEPT_REFUSAL):
+            m.draw_figure(undrawable)
+        assert m.last_breaks == [1.0, 3.5, 9.0]
+
+    def test_a_layer_that_was_never_drawn_leaves_no_edges(self, maps):
+        """A builder refused by its drawer recorded its edges before it was refused.
+
+        Args:
+            maps: The map factory.
+        """
+        m = maps(crs=4326).choropleth(
+            _polygons(), "q", scheme="quantiles", k=2, name="c"
+        )
+        with pytest.raises(ValueError, match="no_such_option"):
+            m.choropleth(
+                _polygons(), "q", scheme="equal_interval", k=4, no_such_option=1
+            )
+        assert m.layer_ids == ["c"]
+        assert m.last_breaks == [1.0, 3.5, 9.0]
+
+
+class TestALiveLayer:
+    """A live layer's stream goes with the layer, also when another layer takes its name."""
+
+    def test_another_layer_of_its_name_takes_no_pushes(self, maps):
+        """`push` says the layer is not live rather than sending data to a layer that is gone.
+
+        Args:
+            maps: The map factory.
+        """
+        other = maps(crs=4326).text(0.5, 0.5, "t", name="cars")
+        m = maps(crs=4326).live(name="cars")
+        m.draw_figure(other.figure_spec)
+        with pytest.raises(KeyError, match="cars"):
+            m.push("cars", [(0.0, 0.0)])
+
+    def test_it_keeps_its_stream_while_it_is_on_the_map(self, maps):
+        """The map's own figure, drawn again, still holds the live layer and its stream.
+
+        Args:
+            maps: The map factory.
+        """
+        m = maps(crs=4326).live(name="cars").text(0.5, 0.5, "t", name="note")
+        stream = m.live_stream("cars")
+        m.draw_figure(m.figure_spec).remove_layer("note")
+        assert m.live_stream("cars") is stream
