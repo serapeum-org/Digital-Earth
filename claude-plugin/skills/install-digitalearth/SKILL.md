@@ -4,7 +4,7 @@ description: >-
   Check, install or upgrade digitalearth, the Python package that draws maps, and the extra that its
   interactive, web or 3D maps need. Use when the user wants to install or update digitalearth, when the
   `digitalearth` command or module is not found, or when a map fails with `No module named 'pyvista'` or with a
-  message that names `digitalearth[interactive]`, `digitalearth[web]` or `digitalearth[3d]`.
+  message that says `pip install 'digitalearth[web]'`, `[interactive]` or `[3d]`.
 ---
 
 # Install or upgrade digitalearth
@@ -48,14 +48,15 @@ print(digitalearth.__version__)
 |---|---|
 | `No module named 'digitalearth'`, or the command is not found | Install digitalearth |
 | A version older than `version` in the `plugin.json` of this plugin | Tell the user, and offer to upgrade |
-| `No module named 'pyvista'` | Install the extra `3d` |
-| A message that names `digitalearth[web]` | Install the extra `web` |
-| A message that names `digitalearth[interactive]` | Install the extra `interactive` |
+| `No module named 'pyvista'`, or `pip install 'digitalearth[3d]'` | Install the extra `3d` |
+| `pip install 'digitalearth[web]'` | Install the extra `web` |
+| `pip install 'digitalearth[interactive]'` | Install the extra `interactive` |
+| A part is `not part of digitalearth[web]`, such as a browser | The extra is there. Do not install it again |
 
 The `plugin.json` is `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`. A digitalearth that is older than the plugin
 may not have what these skills describe.
 
-A message can name `pip install`. Use the command of step 4 for this project instead.
+Do not run the `pip install` of a message as it is. Use the command of step 4 for this project.
 
 An extra is there when Python can import its module: `pyvista` for `3d`, `maplibre` for `web`, and `geoviews` for
 `interactive`.

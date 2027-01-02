@@ -35,7 +35,8 @@ digitalearth batch acc4000.tif dem.tif -o maps --html maps/index.html
 ```
 
 - **`-o` is the folder here, and it is required.** Each picture gets the name of its file, such as
-  `maps/acc4000.png`. A second file with the same name gets `_1` at the end.
+  `maps/acc4000.png`. When a name is taken, the place of the file in the list is added, counted from 0. So for
+  `a/x.tif y.tif b/x.tif`, the picture of the third file is `x_2.png`.
 - **digitalearth does not expand `*.tif`.** A shell such as bash does it. In PowerShell, list the files.
 - `--html` also writes a gallery, which is one page that holds every picture. It can be sent as one file.
 - Without `--crs`, every map is in Web Mercator (EPSG:3857). `--cmap`, `--kind` and `--no-colorbar` work as for one

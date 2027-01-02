@@ -10,9 +10,13 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
+
+from digitalearth.ops.batch import Batch
+from digitalearth.web.builders.raster import _LARGE_RASTER_PIXELS
 
 _PLUGIN = Path(__file__).resolve().parents[1]
 _SKILLS = sorted(_PLUGIN.glob("skills/*/SKILL.md"))
@@ -137,3 +141,45 @@ def test_the_descriptions_are_not_cut():
     assert lengths
     assert max(lengths) <= 1536
     assert sum(lengths) <= 3000
+
+
+def _skill(name: str) -> str:
+    """Return the text of a skill, with each run of spaces and new lines as one space."""
+    page = _PLUGIN / "skills" / name / "SKILL.md"
+    return " ".join(page.read_text(encoding="utf-8").split())
+
+
+def test_the_name_of_a_repeated_picture_is_right(tmp_path, monkeypatch):
+    """The skill says what the third file is called when its name is taken by the first one."""
+    scene = SimpleNamespace(save=lambda path: None, close=lambda: None)
+    monkeypatch.setattr(Batch, "render_one", lambda self, item: scene)
+    paths = Batch().run(["a/x.tif", "y.tif", "b/x.tif"], tmp_path)
+    assert [path.name for path in paths] == ["x.png", "y.png", "x_2.png"]
+    skill = _skill("make-many-maps")
+    assert (
+        "`a/x.tif y.tif b/x.tif`, the picture of the third file is `x_2.png`" in skill
+    )
+
+
+def test_the_limit_of_a_web_map_is_right():
+    """The skill names the number of cells above which digitalearth refuses a raster."""
+    assert f"more than {_LARGE_RASTER_PIXELS:,} cells" in _skill("make-web-map")
+
+
+@pytest.mark.parametrize("extra", ["interactive", "web", "3d"])
+def test_a_missing_extra_is_known_by_its_command(extra):
+    """Some messages name an extra to say that a part is not in it, so the skill looks for the command."""
+    command = f"pip install 'digitalearth[{extra}]'"
+    source = _PLUGIN.parent / "src" / "digitalearth"
+    assert any(
+        command in page.read_text(encoding="utf-8") for page in source.rglob("*.py")
+    )
+    assert f"`{command}`" in _skill("install-digitalearth")
+
+
+def test_a_part_outside_an_extra_is_named():
+    """The skill quotes what digitalearth says when a part is missing that no extra brings."""
+    words = "not part of digitalearth[web]"
+    export = _PLUGIN.parent / "src" / "digitalearth" / "web" / "output" / "export.py"
+    assert words in export.read_text(encoding="utf-8")
+    assert f"`{words}`" in _skill("install-digitalearth")

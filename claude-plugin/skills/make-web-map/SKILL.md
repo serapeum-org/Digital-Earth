@@ -10,8 +10,8 @@ description: >-
 
 The page is one HTML file that holds the data. It needs the extra `web` of digitalearth.
 
-- If the `digitalearth` command or module is not found, or the message names `digitalearth[web]`, use the
-  `install-digitalearth` skill. Do not make the page with another package instead.
+- If the `digitalearth` command or module is not found, or the message says `pip install 'digitalearth[web]'`, use
+  the `install-digitalearth` skill. Do not make the page with another package instead.
 - **Ask first** before you replace a page that exists. `-o` and `save` replace it without a warning.
 
 ## 1. Look at the data
@@ -20,7 +20,9 @@ The page is one HTML file that holds the data. It needs the extra `web` of digit
 pyramids raster info acc4000.tif
 ```
 
-A web page holds all the data that it shows. For a large raster, tell the user the size of the page.
+A web page holds all the data that it shows. **A raster with more than 4,000,000 cells is refused,** which is `rows`
+times `columns`. Then tell the user, and offer a picture with the `make-map` skill. digitalearth can also write tiles,
+which make a folder and not one file. The message says how.
 
 ## 2. Make the page
 
@@ -30,7 +32,8 @@ digitalearth plot acc4000.tif -o map.html --backend web
 
 - **Do not name a CRS.** A web map is always in longitude and latitude, and digitalearth converts the data itself.
   `--crs 32618` is refused here, although a picture needs it.
-- **The name ends in `.html`.** `.png` needs a browser that digitalearth starts, which is often missing.
+- **The name ends in `.html`.** `.png` needs Playwright and a browser, which the extra `web` does not bring. For a
+  picture, use the `make-map` skill.
 
 For a title, or a page that opens without the network, use Python:
 
