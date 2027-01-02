@@ -191,11 +191,32 @@ class TestARefusedBuilderLeavesTheFrame:
                 self._display_gdf(features, method="gauges")
                 raise ValueError("no gauge reports a level")
 
+        assert Checked.points is WebMap.points, (
+            "an inherited builder is covered already"
+        )
         web_map = Checked().points(_points(0.0, 0.0), name="near")
         far = _points()
         with pytest.raises(ValueError, match="no gauge reports a level"):
             web_map.gauges(far)
         assert web_map.set_bounds().viewport.bounds.as_bbox() == NEAR_BOX
+
+    def test_a_call_that_is_interrupted_leaves_the_frame_too(self, monkeypatch):
+        """Stopping a cell while a layer is built takes the notes back as a refusal does.
+
+        Args:
+            monkeypatch: Raises `KeyboardInterrupt` once the builder has placed its data.
+        """
+
+        def stopped(*args: object, **kwargs: object) -> None:
+            """Stand in for the kernel being interrupted."""
+            raise KeyboardInterrupt
+
+        web_map, far = _near(), _points()
+        monkeypatch.setattr(WebMap, "_index_layer", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            web_map.points(far)
+        assert web_map.set_bounds().viewport.bounds.as_bbox() == NEAR_BOX
+        assert web_map._noted_extent is None
 
     def test_layers_a_refused_call_did_add_are_still_framed(self):
         """A call that added a layer before it raised leaves that layer on the map, and in the frame.

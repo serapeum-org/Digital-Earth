@@ -44,17 +44,19 @@ def _points(count: int, start: float = 0.0) -> gpd.GeoDataFrame:
     )
 
 
-def _raster(highest: float) -> Dataset:
+def _raster(highest: float, bands: int = 1) -> Dataset:
     """Return a 2 x 2 raster whose values run from 0 to `highest`.
 
     Args:
         highest: The largest value.
+        bands: How many bands to make, all with the same values.
 
     Returns:
-        A one-band dataset in EPSG:4326.
+        A dataset in EPSG:4326.
     """
+    values = np.linspace(0.0, highest, 4).reshape(2, 2)
     return Dataset.from_array(
-        arr=np.linspace(0.0, highest, 4).reshape(2, 2),
+        arr=values if bands == 1 else np.stack([values] * bands),
         geo_ref=GeoReference(geo=(10.0, 1.0, 0.0, 52.0, 0.0, -1.0), epsg=4326),
         no_data_value=-9999.0,
     )
@@ -325,6 +327,19 @@ class TestWhatIsKeptBesideALayer:
         web_map.draw_figure(web_map.figure_spec)
         assert web_map._last_layer_id == "last"
 
+    def test_the_default_moves_to_the_layer_on_top(self):
+        """With several layers left, the one drawn on top is the default, as after `remove_layer`."""
+        figure = _theirs().points(_points(2), name="top").figure_spec
+        web_map = _mine().draw_figure(figure).popup("pop")
+        assert _popups(web_map) == ["top"]
+
+    def test_a_map_of_deck_layers_is_given_no_default(self):
+        """A deck.gl layer answers no click, so a map that draws nothing else has no default to move to."""
+        web_map = WebMap().deck_scatter(_points(2), name="dots")
+        web_map.draw_figure(web_map.figure_spec)
+        with pytest.raises(ValueError, match="needs a clickable layer to bind to"):
+            web_map.popup("pop")
+
     def test_a_map_left_with_no_layer_has_no_default(self):
         """A figure without layers leaves nothing to bind to, and the refusal says what to do."""
         web_map = _mine().draw_figure(WebMap().figure_spec)
@@ -369,6 +384,30 @@ class TestWhatIsKeptBesideALayer:
         web_map.draw_figure(WebMap().field(_raster(300.0), name="band").figure_spec)
         assert web_map.last_legend is web_map._legends["band"]
         assert web_map.last_breaks == [0.0, 75.0, 150.0, 225.0, 300.0]
+
+    def test_the_latest_classes_move_to_the_topmost_classified_layer(self):
+        """With several classified layers left, the one drawn on top is described."""
+        theirs = WebMap().field(_raster(3.0), name="low")
+        figure = theirs.field(_raster(300.0), name="high").figure_spec
+        web_map = WebMap().points(_points(3), name="mine", column="pop")
+        web_map.draw_figure(figure)
+        assert web_map.last_legend is web_map._legends["high"]
+
+    def test_the_latest_classes_stay_while_their_layer_is_on_the_map(self):
+        """The layer classified last is still described after it was moved beneath the others."""
+        web_map = WebMap().points(_points(3), name="first", column="pop")
+        web_map.points(_points(3), name="last", column="pop", cmap="magma")
+        latest = web_map.last_legend
+        web_map.move_layer("last", 0).draw_figure(web_map.figure_spec)
+        assert web_map.last_legend is latest
+
+    def test_a_figure_drawn_into_an_empty_map_classifies_nothing(self):
+        """Its raster can be explained by name, and no builder of this map has classified anything."""
+        figure = WebMap().field(_raster(3.0), name="band").figure_spec
+        web_map = WebMap().draw_figure(figure)
+        assert web_map.last_legend is None
+        assert web_map.last_breaks is None
+        assert web_map.colorbar("band")._panels["legend"] is not None
 
     def test_an_unclassified_layer_added_next_is_given_no_key(self):
         """The classes of a layer that is gone are not filed under the layer that is built after it."""
@@ -437,6 +476,41 @@ class TestTheKeyOfALayerUnderTheSameId:
         web_map = WebMap().field(_raster(3.0), name="same", cmap="viridis").colorbar()
         web_map.draw_figure(theirs.figure_spec)
         assert web_map._panels["legend"] == theirs._panels["legend"]
+
+    def test_another_band_of_the_same_range_is_explained_by_its_name(self):
+        """The key is headed by the band that is drawn, whose values are those of the other one."""
+        bands = _raster(3.0, bands=2)
+        theirs = WebMap().field(bands, name="same", band=2).colorbar()
+        web_map = WebMap().field(bands, name="same", band=1).colorbar()
+        web_map.draw_figure(theirs.figure_spec)
+        assert web_map._panels["legend"] == theirs._panels["legend"]
+
+    @pytest.mark.parametrize(
+        "build",
+        [
+            lambda m, cmap: m.cluster(_points(4), color_by="pop", cmap=cmap),
+            lambda m, cmap: m.columns(_points(4), "pop", column="pop", cmap=cmap),
+            lambda m, cmap: m.point_cloud(_points(4), value_column="pop", cmap=cmap),
+            lambda m, cmap: m.density_contours(_points(4), cmap=cmap),
+            lambda m, cmap: m.feature_charts(_points(4), ["pop"], colors=cmap),
+        ],
+        ids=["cluster", "columns", "point_cloud", "density_contours", "feature_charts"],
+    )
+    def test_each_way_of_recording_the_colours_is_compared(self, build):
+        """A layer drawn in other colours over the same range loses its key, wherever the colours are recorded.
+
+        Args:
+            build: Adds the layer to a map in the colours of a colormap.
+
+        Test scenario:
+            The map's own figure, in the same colours, keeps the key. Only the colours differ in the other.
+        """
+        web_map = build(WebMap(), "viridis")
+        (layer_id,) = web_map.layer_ids
+        web_map.draw_figure(build(WebMap(), "viridis").figure_spec)
+        assert list(web_map._legends) == [layer_id]
+        web_map.draw_figure(build(WebMap(), "magma").figure_spec)
+        assert web_map._legends == {}
 
     @pytest.mark.parametrize(
         "other",
