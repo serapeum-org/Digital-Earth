@@ -42,6 +42,7 @@ from shapely.affinity import scale as affine_scale
 from digitalearth.base.areafills import AreaFill, blended, palette_record
 from digitalearth.base.arrays import NAN_REDUCERS, component_bands, read_masked_band
 from digitalearth.base.crs import declared_crs, reproject
+from digitalearth.base.geodesic import along_great_circle
 from digitalearth.base.ground import FOOTPRINT, GroundRadius, GroundSize, ground_size
 from digitalearth.base.points import PointArrays
 from digitalearth.base.sources import MeshSource, get_source, require_drawable
@@ -2285,28 +2286,42 @@ def _line_parts(gdf: Any) -> tuple[list[np.ndarray], np.ndarray]:
 
 
 def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
-    """Draw the line features a described ``lines`` layer asks for (``cleopatra.FlowGlyph``).
+    """Draw the line features a described `lines` layer asks for (`cleopatra.FlowGlyph`).
 
-    The same glyph ``sankey`` draws with, held to line defaults: one width for every path unless a column
+    The same glyph `sankey` draws with, held to line defaults: one width for every path unless a column
     sizes them, one colour unless a column colours them. The description's props are read with defaults,
-    because a ``lines`` layer another tier described carries its own styling rather than these keys.
+    because a `lines` layer another tier described carries its own styling rather than these keys.
+
+    A layer described with `great_circle: True` is laid on the shortest path over the ground before it is
+    placed (:func:`~digitalearth.base.geodesic.along_great_circle`): each line gets the points between
+    its own, and a path that crosses the 180th meridian is cut there into two. `Map.lines` records no
+    such property, so this is read for a figure described elsewhere and drawn here, and for a description
+    a caller replaced. The source keeps the caller's own end points either way; the points between are
+    worked out again at every draw.
 
     Args:
         scene: The map being drawn on.
-        data: The pyramids ``FeatureCollection`` of lines the layer draws.
+        data: The pyramids `FeatureCollection` of lines the layer draws.
         layer: The layer's description.
 
     Returns:
-        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the ``LineCollection``.
+        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the `LineCollection`.
 
     Raises:
         OffLimbError: when the warp places none of the geometry in the display CRS.
+        TypeError: when `data` is not a vector layer.
         ValueError: when the collection is empty or holds non-line geometry.
-        KeyError: when ``column`` or a column ``width`` names no feature attribute — naming
-            ``Map.lines()`` and listing the columns the features do have (see :func:`_require_column`).
+        KeyError: when `column` or a column `width` names no feature attribute — naming
+            `Map.lines()` and listing the columns the features do have (see :func:`_require_column`).
     """
     props = dict(layer.symbology.props)
     opts = drawing_style(scene, layer)
+    if props.get("great_circle"):
+        # Before the reprojection: the geodesic is worked out where the coordinates are longitudes and
+        # latitudes, and the display CRS then places the densified line like any other. Data that is not a
+        # vector layer is refused by name first, in the words `_vector_input` would have used for it.
+        require_drawable(data, caller="Map.lines()", accepts=("vector",))
+        data = along_great_circle(data)
     gdf = scene._vector_input(
         data,
         geom_types=("LineString", "MultiLineString"),
