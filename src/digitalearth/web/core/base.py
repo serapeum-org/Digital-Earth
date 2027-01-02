@@ -3146,11 +3146,20 @@ class WebMapBase:
 
         Returns:
             `True` when all of them were free and are now issued; `False`, reserving nothing, otherwise.
+
+        Note:
+            An id is taken when this map issued it **or a layer in the tree holds it**. A layer that a figure brought
+            (:meth:`draw_figure`, :meth:`from_figure`) is in the tree under the id the figure gives it, and was never
+            issued here. Asked of the issued ids alone, the next unnamed layer of that kind took the same id: its data
+            was filed over the replayed layer's source, and then the tree refused the layer.
         """
         from digitalearth.web.render.renderer import derived_ids
 
         wanted = (candidate, *(derived_ids(kind, candidate) if kind else ()))
-        if any(layer_id in self._issued_ids for layer_id in wanted):
+        if any(
+            layer_id in self._issued_ids or layer_id in self._layer_tree
+            for layer_id in wanted
+        ):
             return False
         self._issued_ids.update(wanted)
         return True
