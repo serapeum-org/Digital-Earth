@@ -1891,7 +1891,7 @@ class Scene3DBase:
         found interactively can be written down, stored with `to_dict()` and set again later. Before the
         plotter exists it is the camera that was set, or the scene's default isometric view.
 
-        Reading it does not set it: while nobody has set a camera, the next picture still frames the whole scene.
+        Reading it does not set it: while nobody has set a camera, the first picture still frames the whole scene.
 
         Returns:
             The camera, carrying the scene's vertical exaggeration and display CRS.
