@@ -545,11 +545,32 @@ class TestATextWrittenInTwoDimensions:
         scene.close()
         assert drawn == pytest.approx([556597.45, 6800125.45, 0.0], abs=0.01), drawn
 
-    def test_a_place_with_no_latitude_is_refused_by_the_layer_s_name(self):
-        """A 2-D description that says `lon` and not `lat` is refused by name, as the 2-D maps refuse it."""
-        figure = _flat_text_figure({"lon": 5.0, "s": "Delft"})
-        with pytest.raises(ValueError, match="layer 'town' .* does not say 'lat'"):
+    @pytest.mark.parametrize(
+        ("place", "missing"),
+        [
+            ({"lon": 5.0}, "'lat'"),
+            ({"lat": 52.0}, "'lon'"),
+            ({}, "'lon', 'lat'"),
+        ],
+        ids=["no-latitude", "no-longitude", "no-place"],
+    )
+    def test_an_incomplete_place_is_refused_by_the_layer_s_name(self, place, missing):
+        """A figure whose label lacks a part of its place is refused, and the refusal lists every part it lacks.
+
+        Args:
+            place: What the description says of where the label stands.
+            missing: What the refusal says it does not say.
+
+        Test scenario:
+            The refusal is the one the 2-D maps make. Without a longitude the drawer used to fail with a bare
+            `KeyError: 'x'`, which names neither the layer nor what its figure lacks.
+        """
+        figure = _flat_text_figure({**place, "s": "Delft"})
+        with pytest.raises(ValueError) as refused:
             Scene3D.from_figure(figure, off_screen=True)
+        assert str(refused.value) == (
+            f"layer 'town' (text) cannot be drawn: its description does not say {missing}"
+        )
 
 
 class TestTextInThreeDimensions:
