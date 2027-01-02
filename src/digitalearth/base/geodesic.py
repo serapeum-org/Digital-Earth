@@ -32,18 +32,19 @@ def along_great_circle(features: Any) -> "FeatureCollection":
     `FeatureCollection.geodesic_segmentize`. `geodesic_segmentize` leaves the 180th-meridian split to the
     caller (a planar map would otherwise join the two longitudes either side of it with a line across the whole
     world), so each densified path is cut there into a `MultiLineString` that stays **one row**: its columns
-    still describe the whole line. `geodesic_segmentize` also refuses a null geometry, so a row without a
-    geometry is dropped and the rest densified.
+    still describe the whole line. `geodesic_segmentize` also refuses a null or an empty geometry, so a row
+    with either is dropped and the rest densified.
 
     Args:
         features: A pyramids `FeatureCollection` (or a GeoDataFrame) of line geometries. It is read, not
             changed: the dense lines are written to the collection that is returned.
 
     Returns:
-        A pyramids `FeatureCollection`, the rows with a geometry densified along the geodesic (and cut at the
-        180th meridian when their longitudes cross it), the empty-geometry rows dropped. It is in the CRS of
-        `features`, except that projected lines of which one was cut come back in longitude and latitude
-        (EPSG:4326), where the two sides of the meridian are told apart.
+        A pyramids `FeatureCollection` of the rows that hold a line, each densified along the geodesic and cut
+        where it crosses the 180th meridian. A row that was cut holds a `MultiLineString`; the other rows keep
+        the type they had. Every row keeps its index and its columns. The collection is in the CRS of
+        `features`, with one exception: when `features` is projected and at least one of its lines is cut,
+        every row comes back in longitude and latitude (EPSG:4326), the rows that were not cut included.
 
     Raises:
         pyramids.errors.InvalidGeometryError: when a row holds a geometry that is not a line, such as a
@@ -86,6 +87,49 @@ def along_great_circle(features: Any) -> "FeatureCollection":
             >>> path = dense.geometry.iloc[0]
             >>> len(path.coords), round(max(lat for _lon, lat in path.coords), 2)
             (91, 64.55)
+
+            ```
+        - Two lines stored in a projected CRS, of which one crosses the meridian. That one is cut, and both
+          come back in longitude and latitude, because a collection has one CRS:
+            ```python
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.base.geodesic import along_great_circle
+            >>> ends = {
+            ...     "ams-lax": [[4.76, 52.31], [-118.41, 33.94]],
+            ...     "hnd-sfo": [[139.78, 35.55], [-122.38, 37.62]],
+            ... }
+            >>> routes = [
+            ...     {
+            ...         "type": "Feature",
+            ...         "geometry": {"type": "LineString", "coordinates": line},
+            ...         "properties": {"route": name},
+            ...     }
+            ...     for name, line in ends.items()
+            ... ]
+            >>> stored = FeatureCollection.from_features(routes, crs=4326).to_crs(3857)
+            >>> dense = along_great_circle(stored)
+            >>> stored.epsg, dense.epsg
+            (3857, 4326)
+            >>> [(name, line.geom_type) for name, line in zip(dense["route"], dense.geometry)]
+            [('ams-lax', 'LineString'), ('hnd-sfo', 'MultiLineString')]
+
+            ```
+        - A projected line that stays on one side of the meridian keeps its own CRS:
+            ```python
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.base.geodesic import along_great_circle
+            >>> route = {
+            ...     "type": "Feature",
+            ...     "geometry": {
+            ...         "type": "LineString",
+            ...         "coordinates": [[4.76, 52.31], [-118.41, 33.94]],
+            ...     },
+            ...     "properties": {"route": "ams-lax"},
+            ... }
+            >>> stored = FeatureCollection.from_features([route], crs=4326).to_crs(3857)
+            >>> dense = along_great_circle(stored)
+            >>> dense.epsg, len(dense.geometry.iloc[0].coords)
+            (3857, 91)
 
             ```
         - A row without a geometry is dropped, and the rows that have one keep their columns:
