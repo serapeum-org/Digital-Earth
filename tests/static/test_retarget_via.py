@@ -1,13 +1,14 @@
-"""``_CANONICAL_VIA`` / ``retarget_via`` on the static tier — the drift guards and the retarget behaviour.
+"""The canonical recipes and `retarget_via` on the static tier — the drift guards and the retarget behaviour.
 
-The shared logic lives in :mod:`tests.base._retarget_checks`; this passes the static tier's ``_recipes`` /
-``_CANONICAL_VIA`` / ``retarget_via`` and static-built figures to it. Runs in the core ``dev`` env (matplotlib).
+The shared logic lives in :mod:`tests.base._retarget_checks`; this passes the static tier's table of kinds,
+`retarget_via` and static-built figures to it. Runs in the core `dev` env (matplotlib).
 """
 
 from pyramids.feature import FeatureCollection
 
 from digitalearth.static import Map
-from digitalearth.static.render.renderer import _CANONICAL_VIA, _recipes, retarget_via
+from digitalearth.static.render.kinds import TABLE
+from digitalearth.static.render.renderer import retarget_via
 from tests.base._retarget_checks import (
     assert_canonical_entries_are_recipes,
     assert_every_multi_recipe_kind_is_covered,
@@ -18,18 +19,18 @@ from tests.base._retarget_checks import (
 
 
 def test_each_canonical_via_is_a_recipe_the_tier_actually_draws():
-    """Every ``_CANONICAL_VIA`` value is a recipe its kind is drawn by on this tier."""
-    assert_canonical_entries_are_recipes(_recipes(), _CANONICAL_VIA)
+    """Every canonical recipe is one its kind is drawn by on this tier."""
+    assert_canonical_entries_are_recipes(TABLE.recipes, TABLE.canonical)
 
 
 def test_the_table_only_covers_kinds_drawn_more_than_one_way():
-    """A single-recipe kind needs no ``_CANONICAL_VIA`` entry."""
-    assert_table_only_covers_multi_recipe(_recipes(), _CANONICAL_VIA)
+    """A single-recipe kind needs no canonical recipe."""
+    assert_table_only_covers_multi_recipe(TABLE.recipes, TABLE.canonical)
 
 
 def test_every_multi_recipe_kind_has_a_canonical_entry():
-    """Every multi-recipe kind is named in ``_CANONICAL_VIA`` (the static tier excludes none)."""
-    assert_every_multi_recipe_kind_is_covered(_recipes(), _CANONICAL_VIA)
+    """Every multi-recipe kind has a canonical recipe (the static tier excludes none)."""
+    assert_every_multi_recipe_kind_is_covered(TABLE.recipes, TABLE.canonical)
 
 
 class TestRetargetVia:
@@ -59,7 +60,7 @@ class TestRetargetVia:
         )
 
     def test_a_foreign_multi_recipe_via_maps_through_the_canonical_table(self, points):
-        """A foreign ``points`` recipe retargets through ``_CANONICAL_VIA`` to the plain ``scatter``.
+        """A foreign ``points`` recipe retargets through the canonical recipe to the plain ``scatter``.
 
         Args:
             points: The point-geometry fixture, drawn as points (drawn several ways here).

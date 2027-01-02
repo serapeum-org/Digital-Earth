@@ -36,6 +36,7 @@ matplotlib (#294).
 """
 
 from digitalearth.base.capabilities import SCHEMES, Capabilities
+from digitalearth.static.render.kinds import TABLE
 
 __all__ = ["CAPABILITIES"]
 
@@ -46,40 +47,7 @@ __all__ = ["CAPABILITIES"]
 #: since a raster's cells are a continuous field rather than nominal labels.
 CAPABILITIES = Capabilities(
     backend="static",
-    kinds=frozenset(
-        {
-            "raster",
-            "mesh",
-            "rgb",
-            "contours",
-            "filled_contours",
-            "vectors",
-            "streamlines",
-            "points",
-            "polygons",
-            "choropleth",
-            "unstructured",
-            "heatmap",
-            "lines",
-            "flow",
-            "text",
-            "labels",
-            "graticule",
-            "basemap",
-            "coastlines",
-            "borders",
-            "land",
-            "ocean",
-            "lakes",
-            "rivers",
-            "states",
-            "urban_areas",
-            "cities",
-            "nightshade",
-            "tissot",
-            "custom:matplotlib",
-        }
-    ),
+    kinds=TABLE.declared,
     channels=frozenset({"opacity", "size"}),
     data_driven=frozenset(),
     schemes=SCHEMES,
