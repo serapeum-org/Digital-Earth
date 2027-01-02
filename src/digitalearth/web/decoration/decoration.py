@@ -271,6 +271,23 @@ def keyable_layer_ids(web_map: Any) -> list[str]:
 
     Returns:
         The qualifying ids in draw order, bottom first, so the caller reads the topmost off the end.
+
+    Examples:
+        - Points coloured by a column can have a key, and points in one flat colour cannot:
+            ```python
+            >>> import geopandas as gpd
+            >>> from shapely.geometry import Point
+            >>> from digitalearth.web import WebMap
+            >>> from digitalearth.web.decoration.decoration import keyable_layer_ids
+            >>> wells = gpd.GeoDataFrame({"depth": [3.0, 7.5]}, geometry=[Point(4.9, 52.4), Point(5.1, 52.1)], crs=4326)
+            >>> m = WebMap().points(wells, name="flat").points(wells, column="depth", name="by-depth")
+            >>> m.layer_ids, keyable_layer_ids(m)
+            (['flat', 'by-depth'], ['by-depth'])
+
+            ```
+
+    See Also:
+        digitalearth.base.spec.LayerSpec.coloured_by_a_field: the first of the two conditions.
     """
     return [
         layer.id
@@ -1187,7 +1204,8 @@ class DecorationMixin(_MixinBase):
             ValueError: when ``provider`` is neither a known basemap name nor a keyed preset, when a
                 ``preset`` or an ``api_key`` is passed to a provider that takes neither, or when a keyed
                 preset's credential is unavailable.
-            TypeError: for any other keyword, which Python reports as the unexpected argument it is.
+            TypeError: when a keyed preset's own keyword is missing or misspelled, and for any other keyword,
+                which Python reports as the unexpected argument it is.
 
         Examples:
             - A keyed preset resolves its own tile URL and attribution:

@@ -145,6 +145,28 @@ def row_colors(fill: Mapping[str, Any], values: Any) -> list[list[int]]:
     Returns:
         One `[red, green, blue, alpha]` per row, 0 to 255. A row without a value, or with a category the
         classification does not hold, takes the colour every tier draws missing data in.
+
+    Examples:
+        - A value on an inner edge opens the class above it, as MapLibre's `step` has it, and one beyond the last
+          edge takes the last class:
+            ```python
+            >>> from digitalearth.web.builders.deckrows import row_colors
+            >>> fill = {"kind": "graduated", "values": [0, 10, 20], "colors": ["#ff0000", "#0000ff"]}
+            >>> row_colors(fill, [9.9, 10, 35])
+            [[255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 255, 255]]
+
+            ```
+        - A row without a value is drawn in the colour for missing data:
+            ```python
+            >>> from digitalearth.web.builders.deckrows import row_colors
+            >>> fill = {"kind": "categorical", "values": ["clay", "sand"], "colors": ["#ff0000", "#0000ff"]}
+            >>> row_colors(fill, ["sand", None])
+            [[0, 0, 255, 255], [204, 204, 204, 255]]
+
+            ```
+
+    See Also:
+        digitalearth.base.raster_classes.class_index: the rule that puts a number in a class.
     """
     from matplotlib.colors import to_rgba_array
 
@@ -160,7 +182,7 @@ def row_colors(fill: Mapping[str, Any], values: Any) -> list[list[int]]:
     else:
         numbers = np.array(row_numbers(items), dtype=float)
         if fill["kind"] == "graduated":
-            # A value on an inner edge opens the class above it, as MapLibre's `step` has it.
+            # A missing number is class -1, which is the last colour of the palette: the one for missing data.
             chosen = palette[class_index(numbers, stops)]
         else:
             chosen = np.stack(

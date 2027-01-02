@@ -1217,7 +1217,7 @@ class Renderer:
         Args:
             before: The figure drawn now.
             after: The figure to draw.
-            layer_id: The layer whose restyle is in question.
+            layer_id: The layer whose restyle is in question: one the diff calls restyled.
 
         Returns:
             `False` for a change to `label` alone. `True` when the layer's symbology, filter or group differs —
