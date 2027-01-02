@@ -30,11 +30,13 @@ from digitalearth.base.spec import (  # noqa: E402
     Symbology,
     Viewport,
 )
+from digitalearth.base.symbology import DEFAULT_LABEL_COLOR  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
 from digitalearth.three_d.capabilities import CAPABILITIES  # noqa: E402
 from digitalearth.three_d.decoration.decoration import (  # noqa: E402
     SUBTITLE_ACTOR,
     TITLE_SLOT,
+    _text_in_three_dimensions,
     axis_labels,
     axis_titles,
 )
@@ -548,6 +550,64 @@ class TestATextWrittenInTwoDimensions:
         figure = _flat_text_figure({"lon": 5.0, "s": "Delft"})
         with pytest.raises(ValueError, match="layer 'town' .* does not say 'lat'"):
             Scene3D.from_figure(figure, off_screen=True)
+
+
+class TestTextInThreeDimensions:
+    """`_text_in_three_dimensions` reads a 2-D map's `text` keywords into this tier's names."""
+
+    @pytest.mark.parametrize(
+        "props",
+        [{"s": "Delft"}, {"lon": None, "lat": 52.0, "s": "Delft"}],
+        ids=["no-place", "lon-is-none"],
+    )
+    def test_keywords_with_no_lon_to_read_are_handed_back(self, props):
+        """With no `x` and no `lon` there is no 2-D place to read, so the same dict comes back.
+
+        Args:
+            props: The layer's keywords.
+
+        Test scenario:
+            A `lon` that is absent and one recorded as `None` are the same to the reader: neither is a
+            place, so the keywords are left for `draw_text` to read as this tier's own.
+        """
+        read = _text_in_three_dimensions(LayerSpec("town", "text"), props)
+        assert read is props, f"{props} was rewritten as {read}"
+
+    @pytest.mark.parametrize(
+        ("said", "read"),
+        [
+            ({"crs": 3857}, {"crs": 3857, "x": 5.0, "y": 52.0, "z": 0.0}),
+            ({"crs": None}, {"crs": 4326}),
+            (
+                {"text_size": 16.0, "color": "blue", "opts": {"fontsize": 20}},
+                {"text_size": 16.0, "color": "blue"},
+            ),
+            ({"color": "no-such-colour"}, {"color": DEFAULT_LABEL_COLOR}),
+        ],
+        ids=["own-crs", "no-crs", "description-over-engine", "unreadable-colour"],
+    )
+    def test_the_place_and_the_look_are_read_from_what_the_description_says(
+        self, said, read
+    ):
+        """A recorded CRS, size and colour are the ones read, and the keywords given are left as they were.
+
+        Args:
+            said: What the description says beside the place and the string.
+            read: The keywords that must come out of it, in this tier's names.
+
+        Test scenario:
+            The place keeps the CRS recorded beside it and falls back to longitude and latitude only when
+            none is. A size and a colour the description says under the shared names win over a static
+            map's engine keywords. A colour nothing here can read becomes the shared default rather than
+            reaching PyVista. The dict passed in is not the one written to.
+        """
+        props = {"lon": 5.0, "lat": 52.0, "s": "Delft", **said}
+        given = dict(props)
+        own = _text_in_three_dimensions(LayerSpec("town", "text"), props)
+        assert {key: own.get(key) for key in read} == read, f"{said} was read as {own}"
+        assert (props == given, "opts" in own, "lon" in own) == (True, False, False), (
+            f"the keywords were left as {props} and read as {own}"
+        )
 
 
 class TestTheSurfaceExists:

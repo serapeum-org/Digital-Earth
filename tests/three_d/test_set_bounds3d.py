@@ -239,6 +239,31 @@ class TestThePadding:
             f"padding={padding} handed the camera {reached}"
         )
 
+    def test_the_refusal_names_the_call_and_quotes_the_shared_rule(self, scene, framed):
+        """A `Bounds` box is refused as a bare one is: under this method's name, with the rule as its cause.
+
+        Args:
+            scene: The scene under test.
+            framed: The boxes handed to the camera.
+
+        Test scenario:
+            The padding is judged before the box is read, so a `Bounds` is refused on the same path as a
+            sequence. The message opens with the call the caller wrote and then says what the shared rule
+            says, and the shared rule's own error is kept as the cause.
+        """
+        from digitalearth.base.spec.bounds import Bounds
+
+        box = Bounds.from_bbox([0.0, 0.0, 10.0, 20.0], 4326)
+        with pytest.raises(ValueError) as refused:
+            scene.set_bounds(box, padding=-0.6)
+        said, cause = str(refused.value), refused.value.__cause__
+        assert said.startswith("set_bounds(padding=-0.6): padded(-0.6) would invert"), (
+            f"the refusal does not open with the call: {said}"
+        )
+        assert (type(cause), str(cause) in said, framed) == (ValueError, True, []), (
+            f"the cause is {cause!r} and the camera was handed {framed}"
+        )
+
 
 def test_set_bounds_is_no_longer_pending_for_the_3d_tier():
     """The Core name is adopted, so it is gone from ``contract.PENDING['3d']``."""

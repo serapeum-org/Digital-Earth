@@ -19,7 +19,7 @@ from digitalearth.base.sources import get_source  # noqa: E402
 from digitalearth.base.spec import Camera, FigureSpec, LayerSpec  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
 from digitalearth.three_d.capabilities import CAPABILITIES  # noqa: E402
-from digitalearth.three_d.core.layer import resolved  # noqa: E402
+from digitalearth.three_d.core.layer import resolved, stored_props  # noqa: E402
 from digitalearth.three_d.render.renderer import drawer_for  # noqa: E402
 
 DEM_PATH = "examples/data/acc4000.tif"
@@ -575,6 +575,72 @@ class TestTheLayerSpecTheSceneWrites:
         assert sorted(stored) == ["$ref"], stored
 
 
+class TestStoredProps:
+    """`stored_props` writes a builder's keywords down, holding each array under its owner's name."""
+
+    def test_a_keyword_called_owner_is_stored_like_any_other(self):
+        """The owner is positional only, so a builder's own `owner=` keyword is not taken for it.
+
+        Test scenario:
+            `stored_props("scene:layer", owner="me")` names the owner once by position and once as a
+            keyword. Both are kept apart: the keyword is stored, and nothing is refused for being given
+            twice.
+        """
+        stored = stored_props("seam3d-owner:layer", owner="me", cmap="terrain")
+        assert stored == {"owner": "me", "cmap": "terrain"}, (
+            f"the owner keyword was not stored as a keyword: {stored}"
+        )
+
+    def test_each_array_is_held_under_its_owner_and_its_own_keyword(self):
+        """Two arrays of one layer get a key each inside the owner's name; other values are stored as given.
+
+        Test scenario:
+            The key reads `<owner>:<keyword>:<unique part>`, so forgetting the owner's namespace releases
+            both arrays. A list is a value, not an array, and is stored as the object it is.
+        """
+        from digitalearth.base.registry import forget_namespace
+
+        values, arrows, levels = np.array([1.0, 2.0]), np.ones((2, 3)), [0.5]
+        stored = stored_props(
+            "seam3d-owner:layer", values=values, arrows=arrows, levels=levels
+        )
+        try:
+            keys = {name: stored[name]["$ref"] for name in ("values", "arrows")}
+            held = (
+                resolved(stored["values"]) is values,
+                resolved(stored["arrows"]) is arrows,
+            )
+        finally:
+            forget_namespace("seam3d-owner")
+        assert all(
+            key.startswith(f"object:seam3d-owner:layer:{name}:")
+            for name, key in keys.items()
+        ), f"the arrays are not held under their owner and keyword: {keys}"
+        assert (held, stored["levels"] is levels) == ((True, True), True), (
+            f"the stored keywords do not reach what was passed: {stored}"
+        )
+
+    def test_without_an_owner_an_array_is_held_outside_every_namespace(self):
+        """Left out, the owner leaves the key to the registry: one generated name, with no namespace in it.
+
+        Test scenario:
+            The form the function had before it took an owner still works. The key holds no colon, so no
+            `forget_namespace` reaches the array and it is released by its own reference.
+        """
+        from digitalearth.base.registry import forget_object
+
+        values = np.array([1.0, 2.0])
+        stored = stored_props(values=values)
+        reference = stored["values"]["$ref"]
+        try:
+            found = resolved(stored["values"])
+        finally:
+            forget_object(reference)
+        assert (found is values, reference.count(":")) == (True, 1), (
+            f"the array is held as {reference}"
+        )
+
+
 class TestTheRemainingArms:
     """The paths the seam's other tests reach around: a live plotter, a skipped layer, a restyle."""
 
@@ -1046,6 +1112,32 @@ class TestTheRemainingArms:
         monkeypatch.setattr(scene._renderer, "draw_layer", lambda *_a, **_k: None)
         scene.point_cloud(np.zeros((3, 3)), values=np.zeros(3), name="cloud")
         assert resolved(captured) is values, "the skipped layer forgot another's array"
+
+    def test_a_layer_added_hidden_keeps_what_it_registered(self, scene):
+        """A layer added with `visible=False` is kept, so its source and its array keyword stay registered.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            Only a layer that is not added gives its data back. A hidden one has an actor and a place in
+            the figure, so both objects the builder registered still resolve, and showing the layer later
+            needs nothing but the flag.
+        """
+        points, values = np.zeros((3, 3)), np.linspace(0.0, 1.0, 3)
+        actor = scene.point_cloud(points, values=values, name="cloud", visible=False)
+        layer = scene.figure_spec.layers.get("cloud")
+        held = (
+            scene.figure_spec.sources["cloud"].open() is points,
+            resolved(layer.symbology.props["values"]) is values,
+        )
+        assert (actor is None, layer.visible, held) == (False, False, (True, True)), (
+            f"the hidden layer was described as visible={layer.visible} and held {held}"
+        )
+        scene.set_visible("cloud", True)
+        assert bool(scene.actor_of("cloud").visibility), (
+            "the hidden layer was not shown"
+        )
 
     def test_a_second_scene_leaves_the_first_scene_s_sources_alone(self, scene):
         """Two scenes number their layers the same way; their data must not share an entry.
