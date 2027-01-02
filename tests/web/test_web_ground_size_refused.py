@@ -27,8 +27,10 @@ from digitalearth import (  # noqa: E402
     Map,
     to_backend,
 )
-from digitalearth.base.spec import FigureSpec, Symbology  # noqa: E402
+from digitalearth.base.ground import FOOTPRINT  # noqa: E402
+from digitalearth.base.spec import FigureSpec, LayerSpec, Symbology  # noqa: E402
 from digitalearth.web import WebMap  # noqa: E402
+from digitalearth.web.builders.vector import _refuse_ground_size  # noqa: E402
 
 #: What a refusal always says, whatever the shape.
 REFUSAL = "does not draw a size on the ground"
@@ -141,3 +143,56 @@ class TestASizeOnTheGround:
         with pytest.raises(ValueError, match=REFUSAL):
             web_map.replace_layer(on_the_ground)
         assert web_map.get_layer("sites") == drawn
+
+    def test_a_layer_that_names_the_recipe_and_records_no_size_is_refused(self, sites):
+        """A description that says its points have a size on the ground, and gives none, is not drawn.
+
+        Args:
+            sites: Two points with a column of radii.
+
+        Test scenario:
+            The recipe `footprint` with no `radius`, `ellipse` or `rectangle` beside it cannot be read back
+            as a size. It is refused for that, and the layer on the map stays the one that was drawn.
+        """
+        web_map = WebMap().points(sites, name="sites")
+        drawn = web_map.get_layer("sites")
+        no_size = replace(
+            drawn,
+            symbology=replace(
+                drawn.symbology, props={**drawn.symbology.props, "via": FOOTPRINT}
+            ),
+        )
+        with pytest.raises(ValueError, match="does not say how large"):
+            web_map.replace_layer(no_size)
+        assert web_map.get_layer("sites") == drawn, (
+            "the refused description replaced the layer"
+        )
+
+
+class TestWhatTheCheckLetsThrough:
+    """`_refuse_ground_size` refuses a points layer drawn by the recipe `footprint`, and nothing else."""
+
+    @pytest.mark.parametrize(
+        "kind, props",
+        [
+            ("points", {"via": "geometry"}),
+            ("points", {"radius": 500}),
+            ("polygons", {"via": FOOTPRINT, "radius": 500}),
+        ],
+        ids=["another-recipe", "a-size-and-no-recipe", "another-kind"],
+    )
+    def test_a_layer_that_is_not_points_on_the_ground_is_let_through(self, kind, props):
+        """The check returns without a word for a layer it is not about.
+
+        Args:
+            kind: The layer's kind.
+            props: What its symbology records.
+
+        Test scenario:
+            A figure of another map may record a recipe of its own; a size with no recipe beside it is not
+            a size on the ground; and the recipe on a layer that is not points is not this check's to refuse.
+        """
+        layer = LayerSpec("sites", kind, symbology=Symbology(props=props))
+        assert _refuse_ground_size(layer) is None, (
+            f"a {kind!r} layer recording {props} was refused"
+        )

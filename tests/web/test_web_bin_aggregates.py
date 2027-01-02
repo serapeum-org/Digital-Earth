@@ -71,6 +71,24 @@ class TestWhatAKnownNameRecords:
             web_map = getattr(WebMap(), verb)(points, aggregate=spelling, weight="pop")
             assert _deck(web_map)["colorAggregation"] == "SUM"
 
+    @pytest.mark.parametrize("spelling", ["COUNT", "Count"])
+    def test_a_count_is_read_in_any_case(self, verb, points, spelling):
+        """`COUNT` is the count deck.gl makes by default, so it writes no `colorAggregation` either.
+
+        Args:
+            verb: The builder, `hexbin` or `gridbin`.
+            points: Two points with a numeric column.
+            spelling: `count`, in a case other than lower.
+
+        Test scenario:
+            deck.gl has no `COUNT` in its enum. The name is lowered once and the lowered name decides, so a
+            spelling in capitals must not reach the page as `colorAggregation: "COUNT"`.
+        """
+        deck = _deck(getattr(WebMap(), verb)(points, aggregate=spelling))
+        assert "colorAggregation" not in deck, (
+            f"{verb}(aggregate={spelling!r}) wrote colorAggregation={deck.get('colorAggregation')!r}"
+        )
+
     def test_a_count_with_a_weight_still_draws_the_sum_of_the_weight(
         self, verb, points
     ):

@@ -25,6 +25,9 @@ LAT = (51.0, 51.0, 52.0, 52.0, 51.5)
 #: The two faces: a quad, and a triangle padded with the fill value.
 FACES = ((0, 1, 2, 3), (1, 4, 2, -1))
 
+#: The first triangle the quad is cut into, in degrees.
+FIRST_TRIANGLE = [[4.0, 51.0], [5.0, 51.0], [5.0, 52.0]]
+
 
 def _dataset(epsg: int) -> MeshDataset:
     """Return the two-face mesh with its nodes in `epsg`, declared on the dataset only.
@@ -119,3 +122,48 @@ class TestAMeshDataset:
         _, wrapped = _recorded(WebMap().trimesh(dataset))
         assert bare.max() > 1000.0
         assert wrapped.max() < 60.0
+
+    def test_the_crs_of_the_dataset_wins_over_another_on_the_mesh(self):
+        """A dataset in EPSG:28992 is read in EPSG:28992 though the mesh it wraps says lon/lat.
+
+        Test scenario:
+            The nodes are metres. Read in the CRS of the bare mesh they would be recorded as they are, so a
+            first corner near `(57624.6, 335406.9)` is the failure this guards.
+        """
+        dataset = _dataset(28992)
+        dataset.mesh.crs = crs_from_user_input(4326)
+        _, rings = _recorded(WebMap().trimesh(dataset))
+        assert np.allclose(rings[0], FIRST_TRIANGLE, atol=1e-5), (
+            f"the dataset's CRS did not win: first triangle {rings[0].tolist()}"
+        )
+
+
+class TestADatasetThatDeclaresNoCrs:
+    """A dataset with no CRS of its own is read in the one its mesh carries, else as lon/lat."""
+
+    def test_the_crs_of_the_mesh_is_the_one_its_nodes_are_read_in(self):
+        """Metres in EPSG:28992, declared on the wrapped mesh alone, come out as degrees.
+
+        Test scenario:
+            A `MeshDataset` built around a mesh, with no CRS passed, declares none. The CRS set on the mesh
+            is then the only one there is, and it must reach the reprojection.
+        """
+        mesh = _dataset(28992).mesh
+        mesh.crs = crs_from_user_input(28992)
+        dataset = MeshDataset(mesh, {}, {})
+        assert dataset.epsg is None and dataset.crs is None, (
+            f"the dataset declares a CRS after all: {dataset.epsg}"
+        )
+        kind, rings = _recorded(WebMap().trimesh(dataset))
+        assert kind == "mesh", f"expected a mesh layer, got {kind!r}"
+        assert np.allclose(rings[0], FIRST_TRIANGLE, atol=1e-5), (
+            f"the mesh's CRS was not used: first triangle {rings[0].tolist()}"
+        )
+
+    def test_with_no_crs_on_the_mesh_either_the_nodes_are_read_as_lon_lat(self):
+        """A dataset with no CRS anywhere records what its bare mesh does: the coordinates as they are."""
+        mesh = _dataset(4326).mesh
+        _, wrapped = _recorded(WebMap().trimesh(MeshDataset(mesh, {}, {})))
+        assert wrapped[0].tolist() == FIRST_TRIANGLE, (
+            f"expected the node coordinates untouched, got {wrapped[0].tolist()}"
+        )
