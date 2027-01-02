@@ -14,7 +14,7 @@ both — so `colorbar` and `legend` are declared **features** here and are no lo
 (:mod:`digitalearth.three_d.legends.legend`).
 """
 
-from digitalearth.base.capabilities import Capabilities
+from digitalearth.base.capabilities import SCHEMES, Capabilities
 from digitalearth.three_d.render.kinds import KINDS
 
 __all__ = ["CAPABILITIES"]
@@ -28,25 +28,7 @@ CAPABILITIES = Capabilities(
     kinds=frozenset(KINDS),
     channels=frozenset({"color", "opacity", "size", "height"}),
     data_driven=frozenset({"color", "height"}),
-    schemes=frozenset(
-        {
-            "categorical",
-            "quantiles",
-            "equal_interval",
-            "natural_breaks",
-            "fisher_jenks",
-            "percentiles",
-            "std_mean",
-            # Added in cleopatra 0.47.0; cut by the shared classifier, declared on every tier (C4).
-            "boxplot",
-            "headtail_breaks",
-            "maximum_breaks",
-            "pretty_breaks",
-            "jenks_caspall",
-            "jenks_caspall_forced",
-            "maxp",
-        }
-    ),
+    schemes=SCHEMES,
     features=frozenset(
         {
             "display_crs",
