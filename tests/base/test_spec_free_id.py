@@ -65,14 +65,16 @@ class TestANamedLayer:
 
     def test_a_name_that_is_not_text_is_refused(self):
         """The message names the type."""
+        tree = _tree()
         with pytest.raises(TypeError, match=r"a layer name must be a string; got int"):
-            _tree().free_id("points", 3)
+            tree.free_id("points", 3)
 
     def test_a_name_with_no_free_suffix_is_refused(self):
         """The limit on suffixes holds here as it does in `free_layer_id`."""
         crowded = {"wells"} | {f"wells-{n}" for n in range(2, SUFFIX_LIMIT + 1)}
+        tree = _tree()
         with pytest.raises(RuntimeError, match="no free id for layer name 'wells'"):
-            _tree().free_id("points", "wells", reserved=crowded)
+            tree.free_id("points", "wells", reserved=crowded)
 
 
 class TestNothingIsChanged:

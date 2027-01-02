@@ -112,8 +112,9 @@ class TestWithLayers:
 
     def test_something_that_is_no_tree_is_refused(self, figure):
         """A list of layers has no order to keep."""
+        layers = [LayerSpec("a", "text")]
         with pytest.raises(ValueError, match="needs a LayerTree; got list"):
-            figure.with_layers([LayerSpec("a", "text")])
+            figure.with_layers(layers)
 
 
 class TestWithLayer:
@@ -147,13 +148,15 @@ class TestWithLayer:
 
     def test_data_for_a_layer_that_reads_none_is_refused(self, figure):
         """Nothing would ever draw it."""
+        grid = LayerSpec("grid", "graticule")
         with pytest.raises(ValueError, match="layer 'grid' names no source_id"):
-            figure.with_layer(LayerSpec("grid", "graticule"), ROADS)
+            figure.with_layer(grid, ROADS)
 
     def test_an_id_the_figure_has_already_is_refused(self, figure):
         """The tree refuses it."""
+        again = LayerSpec("name", "text")
         with pytest.raises(ValueError, match="'name' is already in the tree"):
-            figure.with_layer(LayerSpec("name", "text"))
+            figure.with_layer(again)
 
 
 class TestWithoutLayer:

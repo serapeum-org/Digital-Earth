@@ -540,7 +540,7 @@ class FigureDiff:
                 under its id already.
 
         Returns:
-            ``(verb, layer id)`` pairs: `"remove"` for each layer that is gone; `"remove"` and then `"draw"` for each
+            `(verb, layer id)` pairs: `"remove"` for each layer that is gone; `"remove"` and then `"draw"` for each
             layer to draw again, and `"draw"` for each added one; then `"show"` and `"hide"`. A layer with only
             another label takes no step. Where the layers lie over each other is no step either: `order` of the diff
             says whether that changed.
@@ -1506,7 +1506,7 @@ def _restyles_that_draw_the_same(
         restyled: Ids of the layers whose look or label changed.
 
     Returns:
-        ``(relabelled, reguided)``, as :class:`FigureDiff` describes them, each in the order of `restyled`.
+        `(relabelled, reguided)`, as :class:`FigureDiff` describes them, each in the order of `restyled`.
     """
     old_layers = {layer.id: layer for layer in old_tree}
     new_layers = {layer.id: layer for layer in new_tree}
