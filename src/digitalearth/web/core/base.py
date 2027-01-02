@@ -1213,6 +1213,9 @@ class WebMapBase:
         `field` for rasters — so a new builder inherits framing without doing anything. Layers around the date line
         can count their longitudes from either side of it, and are joined where they lie next to each other.
 
+        The extent is kept for the layer being built as well, until :meth:`_file_extent` files it under the
+        layer's id. That is what lets the union be rebuilt without a layer once it is removed.
+
         Args:
             bounds: `(west, south, east, north)` in the **display CRS**, which is converted to lon/lat
                 here when that is not already what it is — `fitBounds` takes degrees, and `WebMap(crs=)`
@@ -1220,6 +1223,40 @@ class WebMapBase:
                 frame reports `inf` bounds, and one unusable layer must not decide where the map looks.
             already_lonlat: Set by callers that hold degrees already — the raster builders, whose corners
                 have to be lon/lat anyway because that is how MapLibre places an image source.
+
+        Examples:
+            - The first extent is taken as it is, and the next one widens it:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap()
+                >>> m._note_bounds((3.0, 50.0, 7.0, 54.0))
+                >>> m._note_bounds((6.0, 49.0, 9.0, 52.0))
+                >>> m._data_bounds
+                [3.0, 49.0, 9.0, 54.0]
+
+                ```
+            - Longitudes counted from 0 to 360 are joined beside ones counted from -180 to 180:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap()
+                >>> m._note_bounds((230.0, 0.0, 231.0, 1.0))
+                >>> m._note_bounds((-100.0, 0.0, -99.0, 1.0))
+                >>> m._data_bounds
+                [230.0, 0.0, 261.0, 1.0]
+
+                ```
+            - An extent with an edge that is not finite is ignored:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap()
+                >>> m._note_bounds((float("inf"), 0.0, 1.0, 1.0))
+                >>> print(m._data_bounds)
+                None
+
+                ```
+
+        See Also:
+            digitalearth.web.core.base.WebMapBase._file_extent: files what was noted under a layer's id.
         """
         if bounds is None:
             return
@@ -1250,8 +1287,31 @@ class WebMapBase:
             extent: The extent to add: west, south, east and north.
 
         Returns:
-            The box around both. An extent on the other side of the date line is moved by whole turns to lie
-            beside `current` first (see :func:`_beside`).
+            The box around both, as a new list. An extent on the other side of the date line is moved by
+            whole turns to lie beside `current` first (see :func:`_beside`).
+
+        Examples:
+            - With nothing so far, the extent is the union:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap._joined(None, (3.0, 50.0, 7.0, 54.0))
+                [3.0, 50.0, 7.0, 54.0]
+
+                ```
+            - Two extents give the box around both:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap._joined([0.0, 0.0, 1.0, 1.0], (100.0, 40.0, 101.0, 41.0))
+                [0.0, 0.0, 101.0, 41.0]
+
+                ```
+            - An extent counted from -180 to 180 is moved a whole turn to lie beside one counted from 0 to 360:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap._joined([230.0, 0.0, 231.0, 1.0], (-100.0, 0.0, -99.0, 1.0))
+                [230.0, 0.0, 261.0, 1.0]
+
+                ```
         """
         west, south, east, north = extent
         if current is None:
@@ -1272,6 +1332,33 @@ class WebMapBase:
 
         Args:
             layer_id: The layer the notes belong to. Notes for a layer that is not on the map are dropped.
+
+        Examples:
+            - What was noted is filed under the layer, and nothing is left waiting:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().text(4.9, 52.4, "Amsterdam", name="amsterdam")
+                >>> m._note_bounds((4.0, 52.0, 5.0, 53.0))
+                >>> m._file_extent("amsterdam")
+                >>> m._layer_extents
+                {'amsterdam': [4.0, 52.0, 5.0, 53.0]}
+                >>> print(m._noted_extent)
+                None
+
+                ```
+            - Notes for an id the map does not hold are dropped:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap()
+                >>> m._note_bounds((4.0, 52.0, 5.0, 53.0))
+                >>> m._file_extent("nobody")
+                >>> m._layer_extents
+                {}
+
+                ```
+
+        See Also:
+            digitalearth.web.core.base.WebMapBase._layers_extent: joins what was filed for the layers on the map.
         """
         noted, self._noted_extent = self._noted_extent, None
         if noted is None or layer_id not in self._layer_tree:
@@ -1287,6 +1374,29 @@ class WebMapBase:
         Returns:
             The union of what each layer noted, in the order the layers were added; `None` when no layer
             noted an extent. A hidden layer counts, as it does while layers are only added.
+
+        Examples:
+            - The extent follows the layers that are on the map:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> near = gpd.GeoDataFrame(geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+                >>> far = gpd.GeoDataFrame(geometry=[Point(100, 40), Point(101, 41)], crs=4326)
+                >>> m = WebMap().points(near, name="near").points(far, name="far")
+                >>> m._layers_extent()
+                [0.0, 0.0, 101.0, 41.0]
+                >>> m.remove_layer("far")._layers_extent()
+                [0.0, 0.0, 1.0, 1.0]
+
+                ```
+            - A label notes no extent, so a map of labels has none:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> print(WebMap().text(4.9, 52.4, "Amsterdam")._layers_extent())
+                None
+
+                ```
         """
         union: list[float] | None = None
         for layer_id, extent in self._layer_extents.items():
@@ -1367,12 +1477,45 @@ class WebMapBase:
                 than 360 degrees past `east`. A refused call leaves the frame the map had.
 
         Examples:
-            - Frame on an explicit box:
+            - Frame on an explicit box, and read the frame back:
                 ```python
-                >>> from digitalearth.web import WebMap                     # doctest: +SKIP
-                >>> WebMap().basemap().set_bounds((4.0, 51.0, 7.0, 54.0))  # doctest: +SKIP
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().basemap().set_bounds((4.0, 51.0, 7.0, 54.0))
+                >>> m.viewport.bounds.as_bbox()
+                [4.0, 51.0, 7.0, 54.0]
 
                 ```
+            - Leave a margin of a tenth of the span on every side:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().set_bounds((0.0, 0.0, 10.0, 10.0), padding=0.1)
+                >>> m.viewport.bounds.as_bbox()
+                [-1.0, -1.0, 11.0, 11.0]
+
+                ```
+            - A west greater than east frames a box across the 180th meridian:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().set_bounds((170, -20, -170, 20))
+                >>> m.viewport.bounds.as_bbox()
+                [170.0, -20.0, 190.0, 20.0]
+
+                ```
+            - A box with south above north is refused, and the frame the map had stays:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().set_bounds((4.0, 51.0, 7.0, 54.0))
+                >>> m.set_bounds((0.0, 10.0, 5.0, -10.0))  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: set_bounds(bounds=...) takes (west, south, east, north), with south below north; ...
+                >>> m.viewport.bounds.as_bbox()
+                [4.0, 51.0, 7.0, 54.0]
+
+                ```
+
+        See Also:
+            digitalearth.web.core.base.WebMapBase.viewport: reads the frame back as a value.
         """
         if bounds is None:
             if self._data_bounds is None:
@@ -1424,6 +1567,32 @@ class WebMapBase:
         Raises:
             ValueError: when an edge is not finite, when `south` is above `north`, or when `west` is more than
                 360 degrees past `east`, which no box across the meridian is.
+
+        Examples:
+            - A box across the 180th meridian passes, and nothing comes back:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap._check_frame(170.0, -20.0, -170.0, 20.0)
+
+                ```
+            - An edge that is not finite is refused:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap._check_frame(float("nan"), 0.0, 1.0, 1.0)
+                Traceback (most recent call last):
+                    ...
+                ValueError: set_bounds(bounds=...) takes four finite numbers; got [nan, 0.0, 1.0, 1.0]
+
+                ```
+            - A west more than a whole turn past east is refused:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap._check_frame(500.0, 0.0, 10.0, 5.0)  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: set_bounds(bounds=...) reads a west greater than east as a box across the 180th ...
+
+                ```
         """
         box = [west, south, east, north]
         if not all(math.isfinite(edge) for edge in box):
@@ -1451,6 +1620,23 @@ class WebMapBase:
             The box in the display CRS. One across the 180th meridian has its eastern edge counted past 180
             degrees, so that west is below east: `(170, -20, -170, 20)` is `(170, -20, 190, 20)`. That is how
             the running data extent already holds layers that lie around the date line.
+
+        Examples:
+            - An ordered box is recorded as it was given:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap()._frame_bounds((3.0, 50.0, 7.0, 54.0)).as_bbox()
+                [3.0, 50.0, 7.0, 54.0]
+
+                ```
+            - A box across the 180th meridian has its eastern edge counted on:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> frame = WebMap()._frame_bounds((170.0, -20.0, -170.0, 20.0))
+                >>> frame.xmin, frame.xmax, frame.crs
+                (170.0, 190.0, 4326)
+
+                ```
         """
         west, south, east, north = box
         if west > east:
@@ -1688,7 +1874,19 @@ class WebMapBase:
             tree: The layers the figure describes.
 
         Returns:
-            The figure, with the sources of exactly those layers.
+            The figure, with the sources those layers read and no others (see :meth:`_sources_of`).
+
+        Examples:
+            - The figure of the map without one of its layers, with the map itself left alone:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().text(4.9, 52.4, "Amsterdam", name="amsterdam").text(2.35, 48.86, "Paris", name="paris")
+                >>> list(m._figure_with(m._layer_tree.remove("paris")).layers.ids)
+                ['amsterdam']
+                >>> m.layer_ids
+                ['amsterdam', 'paris']
+
+                ```
         """
         panel = PanelSpec(
             PANEL_ID,
@@ -1711,7 +1909,42 @@ class WebMapBase:
             tree: The layers to keep sources for.
 
         Returns:
-            The sources keyed by a layer's id, and the ones a layer names as its data or its elevation.
+            The sources keyed by a layer's id, and the ones a layer names as its data or its elevation. An
+            elevation taken from another layer (`z_source="layer:<id>"`) names no source.
+
+        Examples:
+            - A map the builders made keeps one source for each layer drawn from data:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> m = WebMap().points(wells, name="wells").text(4.9, 52.4, "Amsterdam", name="label")
+                >>> sorted(m._sources_of(m._layer_tree))
+                ['wells']
+                >>> sorted(m._sources_of(m._layer_tree.remove("wells")))
+                []
+
+                ```
+            - A source two layers read is kept while either of them is in the tree:
+                ```python
+                >>> from dataclasses import replace
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.base.spec import DataRef
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4)], crs=4326)
+                >>> figure = WebMap().points(wells, name="a").points(wells, name="b").figure_spec
+                >>> layers = figure.layers
+                >>> for layer in figure.layers:
+                ...     layers = layers.replace(replace(layer, source_id="wells"))
+                >>> m = WebMap.from_figure(replace(figure, layers=layers, sources={"wells": DataRef.of(wells)}))
+                >>> sorted(m._sources_of(m._layer_tree.remove("a")))
+                ['wells']
+                >>> sorted(m._sources_of(m._layer_tree.remove("a").remove("b")))
+                []
+
+                ```
         """
         wanted: set[str | None] = set(tree.ids)
         for layer in tree:
@@ -1737,6 +1970,10 @@ class WebMapBase:
         back here because :meth:`~digitalearth.web.render.renderer.Renderer.apply` puts its record and the queue back
         before it re-raises.
 
+        A figure that holds fewer layers than the map takes the others away, and the extent the map frames on is
+        rebuilt from the layers that are left (see :meth:`_layers_extent`). The sources are cut back to the ones
+        those layers read (see :meth:`_sources_of`).
+
         Args:
             figure: The figure the map should draw. Its panel is ignored — :meth:`_figure_with` derives one
                 from the tree — so a caller may hand in a tree wrapped by either.
@@ -1750,6 +1987,30 @@ class WebMapBase:
             KeyError: when a layer names a kind this tier does not draw.
             ValueError: when a layer's description does not carry what its drawer needs.
             OffLimbError: when the map is `strict` and a layer cannot be placed.
+
+        Examples:
+            - Move the map to a figure without one of its layers:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().text(4.9, 52.4, "Amsterdam", name="amsterdam").text(2.35, 48.86, "Paris", name="paris")
+                >>> m._change(m._figure_with(m._layer_tree.remove("paris")))
+                >>> m.layer_ids, len(m.layers)
+                (['amsterdam'], 1)
+
+                ```
+            - The extent follows the layers the figure kept:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> near = gpd.GeoDataFrame(geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+                >>> far = gpd.GeoDataFrame(geometry=[Point(100, 40), Point(101, 41)], crs=4326)
+                >>> m = WebMap().points(near, name="near").points(far, name="far")
+                >>> m._change(m._figure_with(m._layer_tree.remove("far")))
+                >>> m._data_bounds
+                [0.0, 0.0, 1.0, 1.0]
+
+                ```
         """
         candidate = self._figure_with(figure.layers)
         drawn = self.figure_spec if before is None else before
@@ -1803,6 +2064,46 @@ class WebMapBase:
                 no such column; or when the view's fitted bounds cannot be expressed in lon/lat, which is refused
                 before anything is drawn.
             OffLimbError: when the map is `strict` and a layer cannot be placed.
+
+        Examples:
+            - An empty map takes the figure's layers and its title:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> cities = WebMap().text(4.9, 52.4, "Amsterdam", name="amsterdam").set_title("Cities")
+                >>> m = WebMap().draw_figure(cities.figure_spec)
+                >>> m.layer_ids, m.figure_spec.panels[0].title
+                (['amsterdam'], 'Cities')
+
+                ```
+            - A map that already draws a layer is brought to the figure:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> figure = WebMap().text(2.35, 48.86, "Paris", name="paris").figure_spec
+                >>> m = WebMap().text(4.9, 52.4, "Amsterdam", name="amsterdam").draw_figure(figure)
+                >>> m.layer_ids
+                ['paris']
+
+                ```
+            - A figure with a layer this tier does not draw is refused, and the map keeps what it drew:
+                ```python
+                >>> from dataclasses import replace
+                >>> from digitalearth.base.spec import LayerSpec
+                >>> from digitalearth.web import WebMap
+                >>> figure = WebMap().text(2.35, 48.86, "Paris", name="paris").figure_spec
+                >>> undrawable = replace(figure, layers=figure.layers.add(LayerSpec("cube", "volume")))
+                >>> m = WebMap().text(4.9, 52.4, "Amsterdam", name="amsterdam")
+                >>> m.draw_figure(undrawable)  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                KeyError: "the web tier does not draw 'volume' layers; it draws [...
+                >>> m.layer_ids
+                ['amsterdam']
+
+                ```
+
+        See Also:
+            digitalearth.web.core.base.WebMapBase.from_figure: builds a new map from a figure.
+            digitalearth.web.core.base.WebMapBase.figure_spec: the figure a map describes itself with.
         """
         # Fill the resolved style this tier's drawers require but a figure another tier described does not
         # carry (a raster's cmap/vmin/vmax/opacity, a vector's maplibre_type/paint), so a foreign figure draws
@@ -2332,7 +2633,7 @@ class WebMapBase:
             visible: Whether the layer was built visible. A builder that takes `visible=` passes it on, so the
                 tree says what the MapLibre layout says; a builder without one builds visible, except
                 :meth:`add_layer`, which reads the flag off the caller's own object — a layer handed in with
-                ``layout={"visibility": "none"}`` is registered hidden (review L10). It is recorded by
+                `layout={"visibility": "none"}` is registered hidden (review L10). It is recorded by
                 truthiness, as the builders decide the layout by it: `visible=0` draws a hidden layer and
                 records one.
             band: Where the layer is drawn, when its kind does not say — what a caller's own object needs,
@@ -2358,6 +2659,9 @@ class WebMapBase:
             nothing left to queue. A kind the renderer does not own yet is still drawn by its builder, which
             queues the MapLibre closure itself — with :meth:`_queue` or one of the band registrations — into
             the same band. Either way the tree's order stays the order the map draws in.
+
+            What the builder noted of the layer's extent before it had an id is filed under the id last, once
+            the layer is on the map (:meth:`_file_extent`). A layer that was declined or refused files nothing.
 
         Raises:
             KeyError: when `kind` is not a registered layer kind — a builder passing a name the registry cannot
@@ -2454,6 +2758,10 @@ class WebMapBase:
         id goes too, since a later layer may now be given the same id. This is what the static tier's
         `Scene._forget_layer` does for the same two paths.
 
+        What the builder noted of the layer's extent goes as well, with anything filed under the id: left
+        waiting, the notes were filed under the next layer the map built, which then framed a place it does
+        not draw.
+
         Unlike :meth:`remove_layer`, the registered object *is* forgotten here: a layer that was never
         drawn was never in a figure this map reported, so no captured `figure_spec` can name it.
 
@@ -2467,6 +2775,27 @@ class WebMapBase:
             call that need not know how far the body it is undoing got — the alternative, removing from the
             tree unconditionally, turns a cleanup into a `KeyError` that hides whatever made the build
             stop. `tests/web/test_web_base.py` pins that, since `src/` cannot.
+
+        Examples:
+            - An id nothing recorded takes nothing back:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().text(4.9, 52.4, "Amsterdam", name="amsterdam")
+                >>> m._forget_layer("never-added")
+                >>> m.layer_ids
+                ['amsterdam']
+
+                ```
+            - What was noted for the layer is not left waiting for the next one:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap()
+                >>> m._note_bounds((4.0, 52.0, 5.0, 53.0))
+                >>> m._forget_layer("never-added")
+                >>> print(m._noted_extent)
+                None
+
+                ```
         """
         from digitalearth.web.render.renderer import derived_ids
 
@@ -3080,7 +3409,7 @@ class WebMapBase:
 
         Note:
             **The colour key goes with the layer.** A key is asked for by hanging a
-            :class:`~digitalearth.base.spec.encoding.Guide` on the layer's own ``color`` encoding
+            :class:`~digitalearth.base.spec.encoding.Guide` on the layer's own `color` encoding
             (:meth:`~digitalearth.web.legends.legend.LegendMixin.legend`), so removing the layer removes the
             guide, and the panel — derived from the guides the live layers carry — is rebuilt without it. A
             surviving layer that carries its own guide then shows its own key. Nothing has to be rebuilt by
@@ -3119,6 +3448,18 @@ class WebMapBase:
                 Traceback (most recent call last):
                     ...
                 KeyError: "no layer 'paris' on this map; added layers are ['amsterdam']"
+
+                ```
+            - The map frames the layers that are left:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> near = gpd.GeoDataFrame(geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+                >>> far = gpd.GeoDataFrame(geometry=[Point(100, 40), Point(101, 41)], crs=4326)
+                >>> m = WebMap().points(near, name="near").points(far, name="far")
+                >>> m.remove_layer("far").set_bounds().viewport.bounds.as_bbox()
+                [0.0, 0.0, 1.0, 1.0]
 
                 ```
         """
@@ -3315,6 +3656,33 @@ class WebMapBase:
             The id itself is also taken when it is the key of a source the map holds. A layer's data is filed under
             its id, and a figure may file a source under a key that is no layer's id, so a new layer given that
             key as its id would replace the data another layer reads.
+
+        Examples:
+            - A free id is reserved once, and is taken from then on:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap()
+                >>> m._reserve("wells", "points"), m._reserve("wells", "points")
+                (True, False)
+
+                ```
+            - The ids a drawer derives from the id are reserved with it:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap()
+                >>> m._reserve("grid", "graticule"), sorted(m._issued_ids)
+                (True, ['grid', 'grid-label'])
+
+                ```
+            - An id a replayed layer holds is taken, though this map never issued it:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> figure = WebMap().text(4.9, 52.4, "Amsterdam", name="amsterdam").figure_spec
+                >>> m = WebMap.from_figure(figure)
+                >>> sorted(m._issued_ids), m._reserve("amsterdam", None)
+                ([], False)
+
+                ```
         """
         from digitalearth.web.render.renderer import derived_ids
 

@@ -1057,6 +1057,49 @@ class Renderer:
                 :func:`required_props`).
             OffLimbError: when the map is `strict` and the drawer found nothing it could place; a map that
                 is not `strict` gets `None` back and a warning instead.
+
+        Note:
+            What the drawer notes of the layer's extent is filed under the layer's id on the map, which
+            rebuilds the extent it frames on from these when a layer goes. It is filed only for a layer that
+            was drawn, and apart from what a builder noted before the drawer ran: those notes are still
+            waiting for the builder's own layer afterwards, whether the drawer drew, declined or raised.
+
+        Examples:
+            - Draw a layer again from the map's own figure, and read what the drawer produced:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4), Point(5.9, 53.4)], crs=4326)
+                >>> m = WebMap().points(wells, name="wells")
+                >>> drawn = m._renderer.draw_layer(m.figure_spec, "wells")
+                >>> drawn.source_id, drawn.layer.id, len(drawn.source_spec)
+                ('wells-src', 'wells', 2)
+
+                ```
+            - The extent the drawer noted is filed under the layer:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(geometry=[Point(4.9, 52.4), Point(5.9, 53.4)], crs=4326)
+                >>> m = WebMap().points(wells, name="wells")
+                >>> m._renderer.draw_layer(m.figure_spec, "wells").layer.id
+                'wells'
+                >>> m._layer_extents
+                {'wells': [4.9, 52.4, 5.9, 53.4]}
+
+                ```
+            - An id the figure does not hold is refused, naming the layers it does:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().text(4.9, 52.4, "Amsterdam", name="amsterdam")
+                >>> m._renderer.draw_layer(m.figure_spec, "paris")
+                Traceback (most recent call last):
+                    ...
+                KeyError: "no layer 'paris' in this tree; layers are ['amsterdam']"
+
+                ```
         """
         layer = figure.layers.get(layer_id)
         data = self._source_object(figure, layer) if opened is None else opened
@@ -1123,8 +1166,10 @@ class Renderer:
         partway has already drawn the ones before it. Everything drawn in the attempt is therefore rolled
         back before it is re-raised: a figure this declines leaves the record **and the queue** as it found
         them, which is the contract the shared renderer conformance suite states for all four tiers.
-        "Anything" is meant — the rollback catches ``BaseException``, so a ``KeyboardInterrupt``
-        mid-reconcile puts both back exactly as an error does (review N2).
+        "Anything" is meant — the rollback catches `BaseException`, so a `KeyboardInterrupt`
+        mid-reconcile puts both back exactly as an error does (review N2). The extent each layer noted goes
+        back with them: a layer drawn again before another was refused is filed the extent of the data it
+        still draws.
 
         Args:
             before: The figure the record currently holds.
@@ -1144,6 +1189,56 @@ class Renderer:
             render, from the queue. The failure modes the record must still avoid are the 3-D tier's, which is
             why the order below matches that tier's — removals first, then data changes, then styling, then
             additions.
+
+        Examples:
+            - Bring the record and the page to a figure without one of the layers:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().text(4.9, 52.4, "Amsterdam", name="amsterdam").text(2.35, 48.86, "Paris", name="paris")
+                >>> m._renderer.apply(m.figure_spec, m._figure_with(m._layer_tree.remove("paris")))
+                >>> sorted(m._renderer.drawn), len(m.layers)
+                (['amsterdam'], 1)
+
+                ```
+            - A figure with a layer this tier does not draw is refused, and the record is left as it was:
+                ```python
+                >>> from dataclasses import replace
+                >>> from digitalearth.base.spec import LayerSpec
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().text(4.9, 52.4, "Amsterdam", name="amsterdam")
+                >>> before = m.figure_spec
+                >>> after = replace(before, layers=before.layers.add(LayerSpec("cube", "volume")))
+                >>> m._renderer.apply(before, after)  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                KeyError: "the web tier does not draw 'volume' layers; it draws [...
+                >>> sorted(m._renderer.drawn), len(m.layers)
+                (['amsterdam'], 1)
+
+                ```
+            - A layer drawn again before the refusal gets back the extent of the data it still draws:
+                ```python
+                >>> from dataclasses import replace
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.base.spec import LayerSpec
+                >>> from digitalearth.web import WebMap
+                >>> near = gpd.GeoDataFrame(geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+                >>> far = gpd.GeoDataFrame(geometry=[Point(100, 40), Point(101, 41)], crs=4326)
+                >>> m = WebMap().points(near, name="same")
+                >>> figure = WebMap().points(far, name="same").figure_spec
+                >>> after = replace(figure, layers=figure.layers.add(LayerSpec("cube", "volume")))
+                >>> m._renderer.apply(m.figure_spec, after)  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                KeyError: "the web tier does not draw 'volume' layers; it draws [...
+                >>> m._layer_extents
+                {'same': [0.0, 0.0, 1.0, 1.0]}
+
+                ```
+
+        See Also:
+            digitalearth.web.core.base.WebMapBase._change: installs the description once this has returned.
         """
         # `apply` is not atomic: it draws layer by layer, so a refusal on the third layer has already
         # drawn the first two. Rolling back only the caller's description would leave this record holding
