@@ -118,17 +118,18 @@ def _same(name: str) -> WebMap:
     return WebMap().points(_points(3, 20.0), name=name)
 
 
-def _tiles(layer: str) -> WebMap:
+def _tiles(layer: str, folder: str = "base") -> WebMap:
     """Return a map of one layer of a vector tile set.
 
     Args:
         layer: Which layer of the set to draw.
+        folder: Which set to read it from.
 
     Returns:
         A map whose layer is named `tiles`. Nothing is read from the address.
     """
     return WebMap().vector_tiles(
-        VectorTileSource(tiles="https://example.org/{z}/{x}/{y}.pbf"),
+        VectorTileSource(tiles=f"https://example.org/{folder}/{{z}}/{{x}}/{{y}}.pbf"),
         source_layer=layer,
         name="tiles",
     )
@@ -419,17 +420,23 @@ class TestWhatIsKeptBesideALayer:
         assert _popups(web_map) == []
 
     @pytest.mark.parametrize(
-        ("layer", "bound"), [("roads", ["tiles"]), ("rivers", [])], ids=["own", "other"]
+        ("theirs", "bound"),
+        [
+            (("roads", "base"), ["tiles"]),
+            (("rivers", "base"), []),
+            (("roads", "other"), []),
+        ],
+        ids=["the-same", "another-layer", "another-set"],
     )
-    def test_a_popup_on_vector_tiles_goes_with_the_tiles(self, layer, bound):
+    def test_a_popup_on_vector_tiles_goes_with_the_tiles(self, theirs, bound):
         """Vector tiles have no source in the figure, so the tiles they are read from are compared.
 
         Args:
-            layer: The layer of the tile set that the figure draws; the map draws `roads`.
+            theirs: The layer and the tile set the figure draws; the map draws `roads` of `base`.
             bound: The layers the page answers a click on afterwards.
         """
-        web_map = _tiles("roads").popup("class")
-        web_map.draw_figure(_tiles(layer).figure_spec)
+        web_map = _tiles("roads", "base").popup("class")
+        web_map.draw_figure(_tiles(*theirs).figure_spec)
         assert _popups(web_map) == bound
 
     @pytest.mark.parametrize(
@@ -850,6 +857,17 @@ class TestTheKeyOfALayerUnderTheSameId:
         web_map.points(_points(3, 10.0), name="wells").replace_layer(first)
         assert web_map._legends == {}
         assert web_map._panels == {}
+
+    def test_the_topmost_of_the_keys_that_come_back_is_described(self):
+        """With several keys back at once and none described, the one drawn on top is, as elsewhere."""
+        web_map = WebMap().points(_points(3), name="low", column="pop")
+        web_map.points(_points(3), name="high", column="pop", cmap="magma")
+        figure = web_map.figure_spec
+        for name in ("low", "high"):
+            web_map.restyle(name, circle_color="#ff0000")
+        assert web_map.last_legend is None
+        web_map.draw_figure(figure)
+        assert web_map.last_legend is web_map._legends["high"]
 
     def test_the_latest_classes_are_left_when_another_key_comes_back(self):
         """A key that comes back is described when none is, and does not replace the one that is."""

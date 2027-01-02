@@ -360,6 +360,34 @@ class TestARefusedBuilderLeavesTheColourKey:
         assert web_map.last_breaks == [2.0, 5.0, 20.0]
         assert web_map.last_legend["column"] == "count"
 
+    def test_the_classes_of_a_layer_the_call_added_are_described(self):
+        """A call may add a layer with classes, classify the next one and raise.
+
+        Test scenario:
+            The contours the call added stay on the map, so their levels are the last classes, and not the
+            ones that were worked out after them.
+        """
+
+        class Halfway(WebMap):
+            """A map whose own builder raises with or without classes that belong to no layer."""
+
+            def gauges(self, coloured: bool) -> "Halfway":
+                """Add one classified layer, and have the second refused."""
+                self.density_contours(_points(50.0, 20.0), levels=[2, 5, 20])
+                if coloured:
+                    self._color_expr(_points()["pop"], "pop", None, 5, "viridis")
+                raise RuntimeError("stopped")
+
+        web_map = Halfway().points(_points(0.0, 0.0), name="near", column="pop")
+        with pytest.raises(RuntimeError, match="stopped"):
+            web_map.gauges(False)
+        contours = web_map._legends[web_map.layer_ids[-1]]
+        assert web_map.last_legend is contours
+        assert web_map.last_breaks == [2.0, 5.0, 20.0]
+        with pytest.raises(RuntimeError, match="stopped"):
+            web_map.gauges(True)
+        assert web_map.last_legend is web_map._legends[web_map.layer_ids[-1]]
+
     def test_the_units_of_a_refused_raster_are_not_kept(self):
         """`last_units` is put back with the classes when a raster is refused after they were read."""
         web_map = WebMap().field(_raster(), name="rain", units="mm")
