@@ -288,8 +288,21 @@ class Map(
         from digitalearth.static.render.renderer import retarget_via
 
         figure = measure_ramps(retarget_via(filled_polygons(figure)))
+        # Read before the sources are replaced. The figure the map shows now is what the renderer reconciles
+        # from, and what it draws again if the incoming one is refused, so it has to name the data the
+        # layers on the axes were drawn from. Read afterwards, a layer of this map's own named a source the
+        # incoming figure does not hold and the read itself raised; a layer both figures hold named the
+        # incoming data on both sides, so it compared equal and was left showing the old data.
+        shown = self.figure_spec
+        own_sources = self._sources
         self._sources = dict(figure.sources)
-        self._change(figure)
+        try:
+            self._change(figure, before=shown)
+        except BaseException:
+            # The description was not installed, so the sources go back with it: left replaced, the map's
+            # own layers read sources that are gone and the map can no longer describe itself.
+            self._sources = own_sources
+            raise
         # Frame furniture (scale bar, north arrow) is anchored to the panel, not drawn in map coordinates, so
         # `_change` — which reconciles the layer tree — does not carry it. Replay it from the panel here, after
         # the layers are drawn (a cleopatra glyph clears the axes on its first render, so furniture must go on

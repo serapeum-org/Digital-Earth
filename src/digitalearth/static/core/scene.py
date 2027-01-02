@@ -1059,7 +1059,7 @@ class Scene(WatermarkMixin):
             title=self._recorded_title(self.fig.get_suptitle()),
         )
 
-    def _change(self, figure: FigureSpec) -> None:
+    def _change(self, figure: FigureSpec, *, before: FigureSpec | None = None) -> None:
         """Move the scene to another figure, drawing the difference onto the axes first.
 
         The one path every layer-management method goes through, and the 3-D scene's `_change` in this
@@ -1069,23 +1069,28 @@ class Scene(WatermarkMixin):
         raised, so `layer_ids`, `figure_spec` and `to_dict` all advertised a layer that was never drawn and
         could not be (review H7).
 
-        There is no rollback written here, and that is deliberate: :meth:`~digitalearth.static.render.renderer.Renderer.apply`
-        is atomic on this tier. It snapshots what the axes, this record and the colorbar registry held, and
-        puts all three back before it re-raises — so by the time a refusal reaches this method the axes is
-        already as it was, and the only thing left to do is not install the description. The 3-D scene
-        re-applies the figure in reverse instead, because its renderer's `apply` has no rollback of its own.
+        There is no rollback written here, and that is deliberate:
+        :meth:`~digitalearth.static.render.renderer.Renderer.apply` is atomic on this tier. It snapshots
+        what the axes, this record and the colorbar registry held, and puts all three back before it
+        re-raises — so by the time a refusal reaches this method the axes is already as it was, and the only
+        thing left to do is not install the description. The 3-D scene re-applies the figure in reverse
+        instead, because its renderer's `apply` has no rollback of its own.
 
         Args:
             figure: The figure the scene should show. Its panel is ignored — :meth:`_figure_with` derives
                 one from the tree — so a caller may hand in a tree wrapped by either.
+            before: The figure the axes shows now, for a caller that has already replaced `_sources` and so
+                read it first: :meth:`~digitalearth.static.map.Map.draw_figure` is the one. `None` (the
+                default) reads :attr:`figure_spec`, which is right whenever the sources are still the
+                ones the layers on the axes were drawn from.
 
         Raises:
             KeyError: when a layer names a kind this tier does not draw, or a recipe it does not know.
             ValueError: when a layer's description does not carry what its drawer needs.
-            OffLimbError: when a layer's data cannot be placed and the scene is ``strict``.
+            OffLimbError: when a layer's data cannot be placed and the scene is `strict`.
         """
         candidate = self._figure_with(figure.layers)
-        self._renderer.apply(self.figure_spec, candidate)
+        self._renderer.apply(self.figure_spec if before is None else before, candidate)
         self._layer_tree = candidate.layers
         # An axes holds one swatch legend, so a figure that arrives claiming two is installed claiming one.
         # Here rather than in `apply`, which draws the picture and does not write descriptions — this is the
