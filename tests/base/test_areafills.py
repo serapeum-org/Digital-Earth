@@ -3,8 +3,16 @@
 import pandas as pd
 import pytest
 
-from digitalearth.base.areafills import AreaFill
-from digitalearth.base.spec import Encoding, LayerSpec, Scale, Symbology
+from digitalearth.base.areafills import AreaFill, filled_polygons
+from digitalearth.base.spec import (
+    Encoding,
+    FigureSpec,
+    LayerSpec,
+    LayerTree,
+    PanelSpec,
+    Scale,
+    Symbology,
+)
 
 
 def _layer(props=None, scale=None, field="size") -> LayerSpec:
@@ -12,6 +20,19 @@ def _layer(props=None, scale=None, field="size") -> LayerSpec:
     encoding = Encoding.by_field("color", field, scale=scale)
     symbology = Symbology(encodings={"color": encoding}, props=props or {})
     return LayerSpec("states", "choropleth", symbology=symbology)
+
+
+def _figure(layer: LayerSpec) -> FigureSpec:
+    """Return a one-panel figure that holds a single layer, enough for `filled_polygons` to read."""
+    return FigureSpec(panels=(PanelSpec("map"),), layers=LayerTree((layer,)))
+
+
+def _polygons(props=None, field="size") -> LayerSpec:
+    """Return a polygon layer called `areas`, coloured by `field` unless it is `None`, recording `props`."""
+    encoding = None if field is None else Encoding.by_field("color", field)
+    encodings = {} if encoding is None else {"color": encoding}
+    symbology = Symbology(encodings=encodings, props=props or {})
+    return LayerSpec("areas", "polygons", symbology=symbology)
 
 
 class TestWhatALayerSays:
@@ -89,3 +110,31 @@ class TestWhatIsRefused:
         fill, table = AreaFill.of(layer), pd.DataFrame({"size": [1]})
         with pytest.raises(ValueError, match="'states'.*'count'.*no such column"):
             fill.values(layer, table)
+
+
+class TestFilledPolygons:
+    """A polygon layer a column colours is read as the choropleth it draws, unless the tier described it."""
+
+    def test_a_coloured_polygon_layer_becomes_a_choropleth(self):
+        """The recorded kind of a foreign polygon layer with a colour field is rewritten."""
+        figure = _figure(_polygons())
+        (drawn,) = filled_polygons(figure).layers
+        assert drawn.kind == "choropleth"
+
+    def test_a_polygon_layer_without_a_colour_field_is_left_alone(self):
+        """A flat polygon layer has no colour field, so it is not re-read and the figure is unchanged."""
+        figure = _figure(_polygons(field=None))
+        assert filled_polygons(figure) is figure
+
+    def test_the_own_sentinel_suppresses_the_rewrite(self):
+        """A tier's own coloured polygons carry the sentinel property, so they are drawn by its own recipe."""
+        figure = _figure(_polygons(props={"common": {}}))
+        assert filled_polygons(figure, own="common") is figure
+        # Without the matching sentinel the same layer is re-read, so the sentinel is what suppresses it.
+        (drawn,) = filled_polygons(figure, own="paint").layers
+        assert drawn.kind == "choropleth"
+
+    def test_a_choropleth_layer_is_untouched(self):
+        """Only `polygons` layers are re-read; a layer already recorded as a choropleth passes through."""
+        figure = _figure(_layer())
+        assert filled_polygons(figure) is figure

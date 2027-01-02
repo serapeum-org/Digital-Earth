@@ -17,6 +17,7 @@ Unlike the 3-D tier, the engine import is **lazy**: ``import digitalearth.intera
 ``interactive`` extra installed; only calling a builder/render method raises an actionable ``ImportError``.
 """
 
+import html
 import re
 from collections.abc import Callable, Mapping
 from copy import copy
@@ -1260,9 +1261,10 @@ class InteractiveMapBase:
         # Translate any recipe recorded by another tier to this tier's own before drawing, so a figure that
         # crossed from the web or static tier draws here instead of being refused for an unknown `via`. A
         # same-tier figure passes through unchanged.
+        from digitalearth.base.areafills import filled_polygons
         from digitalearth.interactive.render.renderer import retarget_via
 
-        figure = retarget_via(figure)
+        figure = retarget_via(filled_polygons(figure, own="common"))
         self._sources = dict(figure.sources)
         self._furniture = list(figure.panels[0].furniture)
         self._change(figure)
@@ -2782,7 +2784,8 @@ class InteractiveMapBase:
             offline: Put the scripts inside the page, about 3 MB, so it opens without the network. A basemap still
                 needs it, and so does a formula in a title or a label; the log says so when the map has tiles.
             fragment: Return an `<iframe>` holding the whole page instead of the page itself. Its scripts and styles
-                stay apart from the page it is pasted into, so several maps can share one page.
+                stay apart from the page it is pasted into, so several maps can share one page. A map with a
+                projection returns the `<img>` of its picture directly instead, which needs no iframe isolation.
 
         Returns:
             The HTML.
@@ -2804,7 +2807,13 @@ class InteractiveMapBase:
             save: write the page to a file.
         """
         _, hv = _require_holoviz()
-        page = self._static_inline_html(self.render(), hv, title=title, offline=offline)
+        obj = self.render()
+        if self._projection is not None:
+            # Only matplotlib knows the projection; the live Bokeh page would be an ordinary Mercator map. The
+            # same picture the notebook cell shows (:meth:`_as_picture`) becomes the page, or the fragment itself
+            # — a picture carries its own pixels, so it needs no scripts and no iframe to isolate them.
+            return self._picture_page(obj, hv, title=title, fragment=fragment)
+        page = self._static_inline_html(obj, hv, title=title, offline=offline)
         if not fragment:
             return page
         return self._as_inline_iframe(page, pasted=True)
@@ -2902,15 +2911,9 @@ class InteractiveMapBase:
         _, hv = _require_holoviz()
         page = suffix == ".html"
         if page and offline:
-            title = kwargs.pop("title", None)
-            if kwargs:
-                raise ValueError(
-                    f"save(offline=True) takes title= and nothing else; got {sorted(kwargs)}"
-                )
-            Path(path).write_text(
-                self.to_html(title=title, offline=True), encoding="utf-8"
-            )
-            return Path(path)
+            return self._save_html_page(path, kwargs, offline=True)
+        if page and self._projection is not None:
+            return self._save_html_page(path, kwargs, offline=False)
         if not page:
             self._refuse_bbox_tiles(f"save({Path(path).name!r})")
         obj = self.render()
@@ -2923,13 +2926,78 @@ class InteractiveMapBase:
                 drawn_by_matplotlib,
             )
 
-            obj = drawn_by_matplotlib(obj)
+            obj = self._web_mercator_axes(drawn_by_matplotlib(obj))
         if suffix not in (".html", ".gif", ".mp4", ".webm"):
             # The drawn figure rather than what it is drawn from: HoloViews takes a layer that draws itself anew for a
             # page with controls, and asks for a browser to photograph it.
             obj = hv.renderer("matplotlib").get_plot(obj)
         hv.save(obj, path, backend="bokeh" if page else "matplotlib", **kwargs)
         return Path(path)
+
+    def _save_html_page(self, path: Any, kwargs: dict, *, offline: bool) -> Path:
+        """Write an ``.html`` page that :meth:`to_html` produces, for the two cases that bypass the Bokeh save.
+
+        An ``offline`` page embeds its scripts; a projected map (``offline=False`` here, reached only when a
+        projection is set) is the matplotlib picture, the same answer the cell and :meth:`to_html` give. Both
+        take ``title=`` and nothing else — the Bokeh-specific ``fmt``/``dpi`` have nothing to act on, so a
+        leftover keyword is refused rather than ignored.
+
+        Args:
+            path: The output ``.html`` path.
+            kwargs: The forwarded keywords; only ``title`` is honoured, any other is an error.
+            offline: Embed the scripts for an offline page; ``False`` writes the projected picture page.
+
+        Returns:
+            pathlib.Path: the file written.
+
+        Raises:
+            ValueError: when a keyword other than ``title`` is given.
+        """
+        title = kwargs.pop("title", None)
+        if kwargs:
+            how = (
+                "save(offline=True)"
+                if offline
+                else "save() of a map with a projection()"
+            )
+            raise ValueError(
+                f"{how} takes title= and nothing else; got {sorted(kwargs)}"
+            )
+        Path(path).write_text(
+            self.to_html(title=title, offline=offline), encoding="utf-8"
+        )
+        return Path(path)
+
+    def _web_mercator_axes(self, obj: Any) -> Any:
+        """State the map's Web-Mercator projection on an image that mixes a metre raster with a geographic layer.
+
+        A Web-Mercator map states no projection of its own — EPSG:3857 is Bokeh's default — so :meth:`save`
+        draws the image on plain matplotlib axes. That is right for a raster and for shapes, which are all in
+        the map's metres, but the Natural-Earth reference layers (``coastlines``, ``graticule``, ``features``)
+        are cut in lon/lat whatever the display CRS is. On plain axes the degree layers and the metre raster
+        share one coordinate space a million units apart, so the axes autorange to the degrees and push the
+        raster off the frame (blank), or — when the two ranges do not even overlap — matplotlib raises on the
+        empty intersection (``'vertices' must be 2D with shape (N, 2)``; #937). Naming the map's Web-Mercator
+        projection builds a cartopy axis in metres, so GeoViews reprojects the geographic layers onto the
+        raster rather than drawing them beside it — the same answer the explicit :meth:`projection` path gives.
+
+        Args:
+            obj: The composed figure, already restyled for matplotlib.
+
+        Returns:
+            ``obj`` carrying the Web-Mercator projection when the map is Web-Mercator and a layer sits in
+            another CRS; ``obj`` unchanged otherwise, so a raster-only or all-metre save keeps its plain axes.
+        """
+        if not is_web_mercator(self.crs):
+            return obj
+        gv, _ = _require_holoviz()
+        map_crs = gv.util.process_crs(self.crs)
+        foreign = any(
+            getattr(element, "crs", None) is not None
+            and getattr(element, "crs", None) != map_crs
+            for element in self.layers
+        )
+        return obj.opts(projection=map_crs, backend="matplotlib") if foreign else obj
 
     def show(self) -> Any:
         """Render the map and display it inline when IPython is available.
@@ -3086,6 +3154,35 @@ class InteractiveMapBase:
         size = self.width / _PICTURE_DPI, self.height / _PICTURE_DPI
         sized = obj.opts(clone=True, fig_inches=size, backend="matplotlib")
         return renderer.components(sized)
+
+    def _picture_page(  # pragma: no cover - body runs after _as_picture clears coverage's C-level trace
+        self, obj: Any, hv: Any, *, title: str | None = None, fragment: bool = False
+    ) -> str:
+        """Draw a map with a projection as HTML, for a page or to paste into one.
+
+        Reuses :meth:`_as_picture` so the page carries the very picture a notebook cell shows: an ``<img>``
+        of a matplotlib render in the map's projection, as large as the map. A picture needs no scripts, so
+        the fragment is the ``<img>`` on its own — not an ``<iframe>``, which only exists to isolate a live
+        map's scripts.
+
+        Args:
+            obj: The composed figure from :meth:`render`.
+            hv: The imported ``holoviews`` module (the caller's single import, reused).
+            title: The page's ``<title>``; ``None`` leaves it off. Ignored for a fragment, which has no head.
+            fragment: Return the ``<img>`` on its own instead of a whole page.
+
+        Returns:
+            The ``<img>`` fragment, or a standalone HTML page holding it.
+        """
+        data, _ = self._as_picture(obj, hv)
+        picture = data["text/html"]
+        if fragment:
+            return picture
+        head = f"<title>{html.escape(title)}</title>\n" if title else ""
+        return (
+            '<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n'
+            f"{head}</head>\n<body>\n{picture}\n</body>\n</html>\n"
+        )
 
     def _resolve_inline_mode(self) -> str:
         """Resolve this map's inline mode to ``"widget"`` or ``"static"`` for the repr (#634).

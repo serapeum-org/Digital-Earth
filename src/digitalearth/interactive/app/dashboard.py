@@ -501,7 +501,7 @@ class DashboardMixin(_MixinBase):
             return self._render_state(state)
 
         view = pn.bind(_view, **bindings)
-        panel_map = pn.panel(view)
+        panel_map = self._map_pane(pn, view)
         if template is not None:
             return self._templated(
                 pn,
@@ -866,6 +866,26 @@ class DashboardMixin(_MixinBase):
             changes = state.of_layer(layer_id)
             layers.append(self._variant(layer_id, changes) if changes else element)
         return self._reconcile_view(layers, dict(state.overrides), state.basemap)
+
+    def _map_pane(self, pn: Any, view: Any) -> Any:
+        """Panel the reactive map view, as a static matplotlib picture when a projection is set.
+
+        A map with a :meth:`~digitalearth.interactive.view.projection.ProjectionMixin.projection` is drawn by
+        matplotlib — the live Bokeh pane would be an ordinary Mercator map (its axes carry a ``MercatorTicker``).
+        ``backend="matplotlib"`` makes Panel render the bound view through the matplotlib backend into a picture,
+        the same answer :meth:`~digitalearth.interactive.core.base.InteractiveMapBase.to_html` gives for a page.
+        A map without a projection keeps today's live Bokeh pane untouched.
+
+        Args:
+            pn: The imported panel module.
+            view: The reactive view (a ``pn.bind`` of a render function) to panel.
+
+        Returns:
+            A Panel pane: a matplotlib picture pane under a projection, else the default live Bokeh pane.
+        """
+        if getattr(self, "_projection", None) is not None:
+            return pn.panel(view, backend="matplotlib")
+        return pn.panel(view)
 
     def _variant(self, layer_id: str, changes: tuple[LayerChange, ...]) -> Any:
         """Return a layer as a viewer's choice draws it, drawing it only the first time.
@@ -1951,7 +1971,7 @@ class DashboardMixin(_MixinBase):
         column = pn.Column(
             *controls_built, align="start" if position.startswith("top") else "end"
         )
-        body = pn.panel(view)
+        body = self._map_pane(pn, view)
         self._layer_control_panel = (
             pn.Row(column, body) if position.endswith("left") else pn.Row(body, column)
         )

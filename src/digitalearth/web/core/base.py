@@ -1674,9 +1674,12 @@ class WebMapBase:
         # carry (a raster's cmap/vmin/vmax/opacity, a vector's maplibre_type/paint), so a foreign figure draws
         # here instead of being refused at `required_props`. A same-tier figure already records them all, so
         # this is a no-op for it.
+        from digitalearth.base.areafills import filled_polygons
         from digitalearth.web.render.renderer import hydrate_foreign_props
 
-        figure = self._fill_foreign_areas(hydrate_foreign_props(figure))
+        figure = self._fill_foreign_areas(
+            hydrate_foreign_props(filled_polygons(figure, own="paint"))
+        )
         panel = figure.panels[0]
         self._sources = dict(figure.sources)
         self._title = panel.title

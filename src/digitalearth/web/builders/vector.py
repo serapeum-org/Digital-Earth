@@ -1951,7 +1951,10 @@ class VectorMixin(_MixinBase):
             source=features,
             asked=ask.named,
             encodings={"color": color_encoding},
-            props=None if pattern is None else {"pattern": pattern},
+            props={
+                **({} if pattern is None else {"pattern": pattern}),
+                **({} if column is None else palette_record(cmap)),
+            },
         )
 
     def choropleth(

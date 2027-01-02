@@ -17,6 +17,7 @@ from digitalearth.base.symbology import described_cmap
 __all__ = [
     "AreaFill",
     "blended",
+    "filled_polygons",
     "measure_ramps",
     "palette_record",
     "refuse_worked_out",
@@ -230,6 +231,53 @@ def measure_ramps(figure: FigureSpec) -> FigureSpec:
         }
         symbology = replace(layer.symbology, encodings=encodings)
         tree = tree.replace(replace(layer, symbology=symbology))
+    return figure if tree is figure.layers else replace(figure, layers=tree)
+
+
+def filled_polygons(figure: FigureSpec, own: str = "") -> FigureSpec:
+    """Read the polygons a column colours as the choropleth they look like, unless this tier described them.
+
+    `polygons(column=...)` is recorded as a `polygons` layer on purpose (it keeps the public kind a user asked for),
+    so the cross-backend colour carrying that #886 wired in — which only reads a foreign colour off a `choropleth` —
+    never reaches it. Here such a layer is re-read as the `choropleth` it draws, but only on a tier that did not draw
+    it: a tier marks its own coloured polygons with a property named by `own`, and those are left alone so the tier
+    draws them with its own recipe.
+
+    Args:
+        figure: The figure about to be drawn.
+        own: The property a tier records on the polygons it drew itself; a layer that has it is left untouched. The
+            empty default matches no property, so every coloured-by-column polygon layer is re-read.
+
+    Returns:
+        The figure with those layers re-read as choropleths; the same object when none matched.
+
+    Examples:
+        - A column-coloured polygon layer another tier left behind is read as a choropleth:
+            ```python
+            >>> from digitalearth.base.areafills import filled_polygons
+            >>> from digitalearth.base.spec import Encoding, FigureSpec, LayerSpec, LayerTree, PanelSpec, Symbology
+            >>> ramp = Symbology(encodings={"color": Encoding.by_field("color", "size")})
+            >>> layer = LayerSpec("areas", "polygons", symbology=ramp)
+            >>> figure = FigureSpec(panels=(PanelSpec("map"),), layers=LayerTree((layer,)))
+            >>> filled_polygons(figure).layers.get("areas").kind
+            'choropleth'
+
+            ```
+        - A polygon layer with no column that colours it is left as it is, the same object returned:
+            ```python
+            >>> plain = LayerSpec("areas", "polygons")
+            >>> figure = FigureSpec(panels=(PanelSpec("map"),), layers=LayerTree((plain,)))
+            >>> filled_polygons(figure) is figure
+            True
+
+            ```
+    """
+    tree = figure.layers
+    for layer in figure.layers:
+        encoding = layer.symbology.encoding("color")
+        coloured = encoding is not None and encoding.field is not None
+        if layer.kind == "polygons" and coloured and own not in layer.symbology.props:
+            tree = tree.replace(replace(layer, kind="choropleth"))
     return figure if tree is figure.layers else replace(figure, layers=tree)
 
 

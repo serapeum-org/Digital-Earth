@@ -1190,3 +1190,186 @@ class TestAColumnWithOneValueIsVisible:
         features = _four("points", np.ones(4, "int32"))
         m.points(features, column="flag")
         assert features["flag"].dtype == "int32"
+
+
+#: Amsterdam and Los Angeles — a transatlantic route whose geodesic bows north over Greenland (#879).
+_AMS = (4.76, 52.31)
+_LAX = (-118.41, 33.94)
+
+#: Tokyo and San Francisco — a route whose geodesic crosses the 180th meridian (#879).
+_HND = (139.78, 35.55)
+_SFO = (-122.38, 37.62)
+
+
+def _route(start, end, **columns):
+    """Return a one-row FeatureCollection with a LineString from ``start`` to ``end`` (EPSG:4326).
+
+    Args:
+        start: The ``(lon, lat)`` origin.
+        end: The ``(lon, lat)`` destination.
+        **columns: Optional attribute columns, each a one-element list; defaults to ``route=["r"]``.
+
+    Returns:
+        A pyramids ``FeatureCollection`` of one ``LineString`` in EPSG:4326.
+    """
+    import geopandas as gpd
+    from pyramids.feature import FeatureCollection
+    from shapely.geometry import LineString
+
+    return FeatureCollection(
+        gpd.GeoDataFrame(
+            columns or {"route": ["r"]},
+            geometry=[LineString([start, end])],
+            crs=4326,
+        )
+    )
+
+
+class TestGreatCircle:
+    """``lines(great_circle=True)`` draws the shortest path over the ground, split at the antimeridian (#879)."""
+
+    def test_amsterdam_to_los_angeles_densifies_over_greenland(self):
+        """The densified transatlantic path gains vertices and reaches far north of either endpoint."""
+        from digitalearth.interactive.builders.vector import _along_great_circle
+
+        geom = _along_great_circle(_route(_AMS, _LAX)).geometry.iloc[0]
+        assert geom.geom_type == "LineString"
+        assert len(geom.coords) == 91, (
+            "100 km geodesic densification of AMS->LAX is 91 points"
+        )
+        assert round(max(lat for _lon, lat in geom.coords), 2) == 64.55
+
+    def test_tokyo_to_san_francisco_is_cut_in_two_at_the_meridian(self):
+        """A route across +-180 becomes a two-part line that ends at the meridian, not one across the map."""
+        from digitalearth.interactive.builders.vector import _along_great_circle
+
+        dense = _along_great_circle(_route(_HND, _SFO))
+        assert len(dense) == 1, "the split line must stay one feature"
+        geom = dense.geometry.iloc[0]
+        assert geom.geom_type == "MultiLineString"
+        assert len(geom.geoms) == 2, "the antimeridian crossing splits it in two"
+        for part in geom.geoms:
+            lons = [lon for lon, _lat in part.coords]
+            assert max(lons) - min(lons) < 180.0, "no part spans the whole map"
+        assert max(lon for lon, _ in geom.geoms[0].coords) > 179.0
+        assert min(lon for lon, _ in geom.geoms[1].coords) < -178.0
+
+    def test_a_short_line_across_the_meridian_splits_without_crashing(self):
+        """A crossing on the first segment must not build single-point parts (shapely refuses those)."""
+        from digitalearth.interactive.builders.vector import _along_great_circle
+
+        dense = _along_great_circle(_route((179.5, 10.0), (-179.9, 10.2)))
+        geom = dense.geometry.iloc[0]
+        assert geom.geom_type == "MultiLineString"
+        assert len(geom.geoms) == 2, "the crossing splits the short line in two"
+        for part in geom.geoms:
+            assert len(part.coords) >= 2, (
+                "each part is a drawable line, not a lone point"
+            )
+        assert round(max(lon for lon, _ in geom.geoms[0].coords), 1) == 180.0
+        assert round(min(lon for lon, _ in geom.geoms[1].coords), 1) == -180.0
+
+    def test_a_westbound_short_crossing_leaves_the_meridian_at_minus_180(self):
+        """A crossing the other way (west over -180) exits at -180 and re-enters at +180."""
+        from digitalearth.interactive.builders.vector import _along_great_circle
+
+        geom = _along_great_circle(_route((-179.9, 10.0), (179.5, 10.2))).geometry.iloc[
+            0
+        ]
+        assert geom.geom_type == "MultiLineString"
+        assert len(geom.geoms) == 2
+        assert round(min(lon for lon, _ in geom.geoms[0].coords), 1) == -180.0
+        assert round(max(lon for lon, _ in geom.geoms[1].coords), 1) == 180.0
+
+    def test_a_geographic_multipart_line_splits_only_its_crossing_part(self):
+        """Each part of a multi-line is densified; only the one crossing +-180 is cut, the rest kept."""
+        import geopandas as gpd
+        from pyramids.feature import FeatureCollection
+        from shapely.geometry import MultiLineString
+
+        from digitalearth.interactive.builders.vector import _along_great_circle
+
+        mls = MultiLineString(
+            [[(179.0, 10.0), (-179.0, 10.5)], [(0.0, 0.0), (1.0, 1.0)]]
+        )
+        fc = FeatureCollection(gpd.GeoDataFrame({"r": ["m"]}, geometry=[mls], crs=4326))
+        geom = _along_great_circle(fc).geometry.iloc[0]
+        assert geom.geom_type == "MultiLineString"
+        assert len(geom.geoms) == 3, (
+            "the crossing part splits in two, the other part stays whole"
+        )
+
+    def test_a_row_without_a_geometry_is_skipped_and_the_rest_drawn(self):
+        """``geodesic_segmentize`` refuses a null geometry, so the empty row is dropped and the rest densified."""
+        import geopandas as gpd
+        from pyramids.feature import FeatureCollection
+        from shapely.geometry import LineString
+
+        from digitalearth.interactive.builders.vector import _along_great_circle
+
+        fc = FeatureCollection(
+            gpd.GeoDataFrame(
+                {"route": ["ams-lax", "missing"]},
+                geometry=[LineString([_AMS, _LAX]), None],
+                crs=4326,
+            )
+        )
+        dense = _along_great_circle(fc)
+        assert list(dense["route"]) == ["ams-lax"], (
+            "the missing-geometry row is skipped"
+        )
+        assert len(dense.geometry.iloc[0].coords) == 91
+
+    def test_a_projected_multipart_layer_is_densified_without_splitting(self):
+        """A projected line cannot cross +-180, so it is densified but never cut (the Rhine, EPSG:3035)."""
+        from pyramids.feature import FeatureCollection
+
+        from digitalearth.interactive.builders.vector import _along_great_circle
+
+        fc = FeatureCollection.read_file("examples/data/rhine_river_centerline.geojson")
+        dense = _along_great_circle(fc)
+        assert len(dense) == len(fc)
+        assert dense.epsg == 3035
+
+    def test_the_option_travels_in_the_figure_not_the_held_store(self, m):
+        """``great_circle`` is a plain flag recorded on the layer, so a saved figure carries it."""
+        m.lines(_route(_AMS, _LAX), great_circle=True)
+        layer_id = m.layer_ids[0]
+        props = m.figure_spec.layers.get(layer_id).symbology.props
+        assert props["great_circle"] is True
+        assert "great_circle" not in m._held_for(layer_id)
+
+    def test_without_the_option_a_route_still_draws_two_points(self, m):
+        """The default is unchanged: the caller's own two-point line is drawn as given."""
+        m.lines(_route(_AMS, _LAX))
+        geom = m.layers[0].data.geometry.iloc[0]
+        assert len(geom.coords) == 2
+
+    def test_the_drawn_line_follows_the_densified_path(self, m):
+        """With the option, the drawn geometry is the 91-point geodesic densification."""
+        m.lines(_route(_AMS, _LAX), great_circle=True)
+        geom = m.layers[0].data.geometry.iloc[0]
+        assert len(geom.coords) == 91
+
+    def test_a_two_part_line_keeps_its_column_for_hover(self, m):
+        """The split line stays one row, so its column survives for colour, hover and selection."""
+        m.lines(_route(_HND, _SFO, flow=[7.0]), great_circle=True, column="flow")
+        data = m.layers[0].data
+        assert len(data) == 1
+        assert list(data["flow"]) == [7.0]
+        assert data.geometry.iloc[0].geom_type == "MultiLineString"
+
+    def test_a_reloaded_figure_draws_the_same_densified_path(self, m):
+        """Drawn from the figure alone, with nothing held, the reloaded layer densifies identically."""
+        m.lines(_route(_AMS, _LAX), great_circle=True)
+        figure = m.figure_spec
+        reloaded = InteractiveMap()
+        try:
+            drawn = reloaded._renderer.draw_layer(figure, m.layer_ids[0])
+            assert len(drawn.element.data.geometry.iloc[0].coords) == 91
+        finally:
+            reloaded.close()
+
+    def test_the_docstring_documents_the_option(self):
+        """``lines()`` documents ``great_circle`` so callers can find it."""
+        assert "great_circle" in InteractiveMap.lines.__doc__
