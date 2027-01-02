@@ -744,3 +744,30 @@ class TestReadingTheCameraLeavesItAlone:
         assert _view_after(on_the_plotter, read, _block) == pytest.approx(
             _view_after(on_the_plotter, _block)
         )
+
+
+def _hut(scene):
+    """Add a small block in a corner of the large one."""
+    scene.add_mesh(pv.Box((5, 15, 5, 15, 0, 110)), color="red", name="hut")
+
+
+#: What aims the camera at a part of the scene, here at the corner with the hut.
+FRAMES = {
+    "set_bounds": lambda scene: scene.set_bounds((0, 0, 20, 20)),
+    "domain": lambda scene: scene.domain((0, 0, 20, 20)),
+    "reset_camera": lambda scene: scene.reset_camera("hut"),
+}
+
+
+class TestFramingAPartOfTheScene:
+    """Before the first picture it was ignored, and the whole scene was shown (#974)."""
+
+    @pytest.mark.parametrize("frame", FRAMES.values(), ids=FRAMES)
+    def test_the_first_picture_shows_that_part(self, frame):
+        """As a later one does, whether or not the camera was read before it."""
+        expected = _view_after(_block, _hut, Scene3D.screenshot, frame)
+        assert expected[3:5] == pytest.approx([10, 10])
+        assert _view_after(_block, _hut, frame) == pytest.approx(expected)
+        for read in READS.values():
+            assert _view_after(read, _block, _hut, frame) == pytest.approx(expected)
+            assert _view_after(_block, _hut, read, frame) == pytest.approx(expected)

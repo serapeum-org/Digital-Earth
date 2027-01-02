@@ -1991,6 +1991,17 @@ class Scene3DBase:
             crs=self.display_crs,
         )
 
+    def _frame(self, bounds: tuple[float, ...] | None) -> None:
+        """Move the camera until a part of the scene fills the picture, and keep it there.
+
+        Args:
+            bounds: The part, as `(xmin, xmax, ymin, ymax, zmin, zmax)`, or `None` for the whole scene.
+        """
+        # PyVista aims a camera that nobody has set when it is read, which would undo the framing below.
+        _ = self.plotter.camera
+        self.plotter.reset_camera(bounds=bounds)
+        self.camera = self._live_camera()
+
     def view(self, name: str) -> Self:
         """Look at the scene from a named view — ``"top"``, ``"front"``, ``"isometric"``, ….
 
@@ -2146,16 +2157,15 @@ class Scene3DBase:
 
                 ```
         """
-        if layer_id is None:
-            self.plotter.reset_camera()
-        else:
+        bounds = None
+        if layer_id is not None:
             actor = self.actor_of(layer_id)
             if actor is None:
                 raise ValueError(
                     f"layer {layer_id!r} was described but not drawn, so it has no bounds to frame on"
                 )
-            self.plotter.reset_camera(bounds=tuple(actor.bounds))
-        self.camera = self._live_camera()
+            bounds = tuple(actor.bounds)
+        self._frame(bounds)
         return self
 
     def domain(self, region: Any, *, crs: Any = 4326) -> Self:
@@ -2213,10 +2223,7 @@ class Scene3DBase:
         zmin, zmax = (
             (float(existing[4]), float(existing[5])) if existing else (0.0, 0.0)
         )
-        self.plotter.reset_camera(
-            bounds=(placed[0], placed[2], placed[1], placed[3], zmin, zmax)
-        )
-        self.camera = self._live_camera()
+        self._frame((placed[0], placed[2], placed[1], placed[3], zmin, zmax))
         return self
 
     def _domain_bounds(
@@ -2323,8 +2330,7 @@ class Scene3DBase:
         zmin, zmax = (
             (float(existing[4]), float(existing[5])) if existing else (0.0, 0.0)
         )
-        self.plotter.reset_camera(bounds=(xmin, xmax, ymin, ymax, zmin, zmax))
-        self.camera = self._live_camera()
+        self._frame((xmin, xmax, ymin, ymax, zmin, zmax))
         return self
 
     def screenshot(self, path: Destination | None = None, **kwargs: Any) -> np.ndarray:
