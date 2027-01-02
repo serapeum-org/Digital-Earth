@@ -162,6 +162,9 @@ UNLIT = {
     "added to the plotter": lambda s: s.plotter.add_mesh(
         pv.Sphere(2, (5, 5, 3)), color="red", lighting=False
     ),
+    "axes": lambda s: s.axes(color="red"),
+    "axes with a grid": lambda s: s.axes(color="red", grid="back"),
+    "axes with flat labels": lambda s: s.axes(color="red", use_2d=True),
 }
 
 
@@ -315,6 +318,55 @@ class TestShadowsLeaveNothingOut:
         with pv.VtkErrorCatcher() as caught:
             ground.shadows().screenshot()
         assert caught.error_events == []
+
+
+class TestTheAxesBoxHasNoPartInShadows:
+    """Its lines failed in VTK's shadow pass as any line does, and are out of reach inside it (#973)."""
+
+    @pytest.fixture
+    def ground(self):
+        """Yield a white slab with a block on it, under a sun."""
+        with Scene3D(off_screen=True, window_size=(300, 200), crs=3857) as built:
+            built.add_mesh(pv.Box((0, 11, 0, 11, -3, -1)), color="white")
+            built.add_mesh(pv.Box((3, 8, 3, 8, -1, 3)), color="white")
+            built.sun(azimuth=135, elevation=45)
+            yield built
+
+    @pytest.mark.parametrize("look", [{}, {"use_3d_text": False}])
+    def test_its_labels_throw_no_shadow(self, ground, look):
+        """Nothing is darker with the box than without it."""
+        without = ground.shadows().screenshot().astype(int)
+        with_it = ground.axes(color="red", **look).screenshot().astype(int)
+        assert ((with_it < without - 30).all(axis=-1)).sum() == 0
+        assert ((with_it != without).any(axis=-1)).sum() > 200, "it is not drawn"
+
+    def test_the_picture_is_the_old_one_when_they_are_off_again(self, ground):
+        """The scene makes the box anew for it."""
+        before = ground.axes(color="red").screenshot()
+        ground.shadows().screenshot()
+        assert (ground.shadows(False).screenshot() == before).all()
+
+    def test_it_is_solid_again_on_a_plotter_of_the_callers_own(self):
+        """There the box stays the same one. What was see-through before is left so."""
+        plotter = pv.Plotter(off_screen=True, window_size=(150, 100))
+        plotter.add_mesh(pv.Cube(), color="tan")
+        box = plotter.show_bounds(color="red")
+        own, line, label = (
+            box.GetZAxesGridlinesProperty(),
+            box.GetXAxesLinesProperty(),
+            box.GetLabelTextProperty(0),
+        )
+        own.SetOpacity(0.5)
+        plotter.enable_shadows()
+        settle_shadows(plotter.renderer, True)
+        plotter.screenshot()
+        during = [each.GetOpacity() for each in (own, line, label)]
+        plotter.disable_shadows()
+        settle_shadows(plotter.renderer, False)
+        after = [each.GetOpacity() for each in (own, line, label)]
+        plotter.close()
+        assert during[0] == 0.5 and max(during[1:]) < 1
+        assert after == [0.5, 1, 1]
 
 
 class TestLightingIsViewState:

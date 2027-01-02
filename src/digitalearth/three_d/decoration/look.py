@@ -3,7 +3,7 @@
 Both are held in the scene's decoration, like the sun and the title, and put on every plotter the scene is given.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Self
 
@@ -46,6 +46,11 @@ _ANY_PLACE = f"{_PLACE}\nvec4 vertexVC = vec4(0.0, 0.0, 0.0, 1.0);\n"
 _FROM_THE_CORNER = {"vtkSSAOPass", "vtkDepthOfFieldPass", "vtkEDLShading"}
 #: What OpenGL calls blending.
 _GL_BLEND = 0x0BE2
+#: How solid an axes box is while its renderer has shadows. Nothing that is see-through has a part in them, and a
+#: picture does not change in a single pixel for it.
+_NEARLY_SOLID = 0.999
+#: The parts of an axes box that have a look of their own, for each of its three directions.
+_BOX_PARTS = ("Lines", "Gridlines", "InnerGridlines", "Gridpolys", "Title", "Label")
 
 
 class LookMixin(_MixinBase):
@@ -353,7 +358,9 @@ def settle_shadows(renderer: Any, on: bool) -> None:
             if renderer.GetPass() is whole:
                 # PyVista leaves it there, and a renderer draws a little differently with it than without any.
                 renderer.SetPass(None)
-    _with_each_frame(renderer, "_de_unlit_watch", _declare_place if on else None)
+    _with_each_frame(renderer, "_de_unlit_watch", _see_to_the_rest if on else None)
+    if not on:
+        _leave_box_out(renderer, False)
 
 
 def _shadows_in_order(renderer: Any) -> tuple[Any, Any, Any, Any] | None:
@@ -391,7 +398,17 @@ def _shadows_in_order(renderer: Any) -> tuple[Any, Any, Any, Any] | None:
     return last, steps[0], steps[0].GetOpaquePass(), shaded
 
 
-def _declare_place(renderer: Any, _event: str) -> None:
+def _see_to_the_rest(renderer: Any, _event: str) -> None:
+    """See to what VTK's shadow passes would not draw, before each frame of a renderer that has shadows.
+
+    Args:
+        renderer: The renderer that is about to draw.
+    """
+    _declare_place(renderer)
+    _leave_box_out(renderer, True)
+
+
+def _declare_place(renderer: Any) -> None:
     """Declare `vertexVC` in the shader of every actor that has not got it yet.
 
     VTK's shadow pass asks every shader for it, the place of the pixel, but VTK declares it only in the shader of what
@@ -416,6 +433,40 @@ def _declare_place(renderer: Any, _event: str) -> None:
                 break
         else:
             shader.AddFragmentShaderReplacement(_PLACE, True, _ANY_PLACE, False)
+
+
+def _looks_of(box: Any) -> Iterator[Any]:
+    """Yield what holds the look of each part of an axes box: its lines, its grid, and its text drawn either way.
+
+    Args:
+        box: The axes box of a renderer.
+    """
+    for axis in "XYZ":
+        for part in _BOX_PARTS:
+            yield getattr(box, f"Get{axis}Axes{part}Property")()
+    for axis in range(3):
+        yield box.GetTitleTextProperty(axis)
+        yield box.GetLabelTextProperty(axis)
+
+
+def _leave_box_out(renderer: Any, out: bool) -> None:
+    """Have the axes box of a renderer drawn after everything solid, or with it again.
+
+    Its lines are actors inside the box, out of reach of :func:`_declare_place`, so most of them were not drawn while
+    the renderer had shadows, and its labels threw shadows on the scene (#973). VTK has no way to keep one thing out
+    of its shadow passes but for it to be see-through, so the box is made so by an amount that nobody sees.
+
+    Args:
+        renderer: The renderer. One without an axes box is left alone.
+        out: Whether it has shadows. Only what is solid is changed, and only what was changed here is put back.
+    """
+    box = getattr(renderer, "cube_axes_actor", None)
+    if box is None:
+        return
+    held, wanted = (1.0, _NEARLY_SOLID) if out else (_NEARLY_SOLID, 1.0)
+    for look in _looks_of(box):
+        if look.GetOpacity() == held:
+            look.SetOpacity(wanted)
 
 
 @dataclass
