@@ -47,12 +47,23 @@ from digitalearth.base.spec._serial import (
 from digitalearth.base.spec.encoding import CHANNELS, Encoding, Guide
 
 __all__ = [
+    "GUIDE_KINDS",
+    "GUIDE_KIND_KEY",
     "PORTABLE_VALUES",
     "StyleKey",
     "StyleSchema",
     "Symbology",
     "portable_constants",
 ]
+
+#: The property a layer records the kind of its colour key under. Its value is one of :data:`GUIDE_KINDS`.
+#:
+#: It is a property and not a field of the :class:`~digitalearth.base.spec.encoding.Guide`, because a guide says what
+#: any engine can draw, and not every engine has both kinds.
+GUIDE_KIND_KEY: str = "guide_kind"
+
+#: The kinds of colour key: a bar that shows a range, or a list of labelled swatches.
+GUIDE_KINDS: tuple[str, ...] = ("colorbar", "legend")
 
 
 @dataclass(frozen=True)
@@ -327,6 +338,44 @@ class Symbology:
         """
         encoding = self.encodings.get(channel)
         return None if encoding is None else encoding.guide
+
+    def guide_kind(self) -> str:
+        """Return which kind of colour key this style asks for.
+
+        Returns:
+            The kind recorded under :data:`GUIDE_KIND_KEY` when it is one of :data:`GUIDE_KINDS`. Without one, the
+            scale of the colour decides: `"legend"` for a categorical scale, whose values are names and not a range,
+            and `"colorbar"` for any other scale and for a style with no scale at all.
+
+        Examples:
+            - The scale answers when no kind is recorded:
+                ```python
+                >>> from digitalearth.base.spec import Encoding, Scale, Symbology
+                >>> classes = Scale.categorical(["a", "b"], ["#f00", "#00f"])
+                >>> named = Symbology(encodings={"color": Encoding.by_field("color", "zone", scale=classes)})
+                >>> ramp = Symbology(encodings={"color": Encoding.by_field("color", "dem")})
+                >>> named.guide_kind(), ramp.guide_kind()
+                ('legend', 'colorbar')
+
+                ```
+            - A recorded kind wins, and a recorded value that names no kind is passed over:
+                ```python
+                >>> from digitalearth.base.spec import Encoding, Symbology
+                >>> from digitalearth.base.spec.style import GUIDE_KIND_KEY
+                >>> ramp = Symbology(encodings={"color": Encoding.by_field("color", "dem")})
+                >>> ramp.with_props(**{GUIDE_KIND_KEY: "legend"}).guide_kind()
+                'legend'
+                >>> ramp.with_props(**{GUIDE_KIND_KEY: "box"}).guide_kind()
+                'colorbar'
+
+                ```
+        """
+        recorded = self.props.get(GUIDE_KIND_KEY)
+        if recorded in GUIDE_KINDS:
+            return str(recorded)
+        encoding = self.encoding("color")
+        scale = None if encoding is None else encoding.scale
+        return "legend" if scale is not None and scale.is_categorical else "colorbar"
 
     def merged_over(self, defaults: "Symbology") -> "Symbology":
         """Return this symbology laid over `defaults`, channel by channel and property by property.
