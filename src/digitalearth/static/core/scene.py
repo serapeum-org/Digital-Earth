@@ -48,6 +48,7 @@ from digitalearth.base.captions import format_metadata
 from digitalearth.base.custom import custom_kind, is_custom
 from digitalearth.base.registry import (
     KIND_BANDS,
+    OBJECT_SCHEME,
     forget_namespace,
     forget_object,
     kind_info,
@@ -972,21 +973,40 @@ class Scene(WatermarkMixin):
         """Let go of the in-memory data, the drawer key and the engine keywords one layer held.
 
         The object table is process-global and holds strong references, so a layer that is removed and
-        never forgotten keeps its dataset alive for the life of the process.
+        never forgotten keeps its dataset alive for the life of the process. Only an object this scene
+        registered is taken out of that table (:meth:`_forget_registered`); a reference the caller made is
+        dropped from this scene and left registered.
 
         Args:
             layer_id: The layer whose source, key and keywords are dropped. A layer that registered none of
                 them — a graticule, a text label — is ignored.
         """
-        ref = self._sources.pop(layer_id, None)
-        if ref is not None:
-            forget_object(ref.uri)
+        self._forget_registered(layer_id, self._sources.pop(layer_id, None))
         self._layer_keys.pop(layer_id, None)
         self._layer_opts.pop(layer_id, None)
         self._held_objects.pop(layer_id, None)
         # With the layer goes its claim on the figure's coordinates: taking the one array layer off frees the
         # figure to hold georeferenced ones again, and a layer whose drawer declined it never held the claim.
         self._layer_placements.pop(layer_id, None)
+
+    def _forget_registered(self, key: str, ref: DataRef | None) -> None:
+        """Forget the object behind one source, when this scene is the one that registered it.
+
+        A scene registers an in-memory object under its own namespace and the key the source is filed
+        under (:meth:`_index_layer`), and that registration is the only one it may undo. The reference a
+        source holds is not always that one: a caller may hand a builder a `DataRef` they registered
+        themselves, and a figure drawn in from another scene brings that scene's references with it.
+        Forgetting whatever the reference named unregistered those too, under a caller who was still
+        drawing the object elsewhere and under a scene that was still showing it.
+
+        Args:
+            key: The key the source is, or was, filed under in `_sources`.
+            ref: The reference filed there, or `None` for a key that held none.
+        """
+        if ref is None:
+            return
+        if ref.uri == f"{OBJECT_SCHEME}:{self._objects_ns}:{key}":
+            forget_object(ref.uri)
 
     @property
     def layer_ids(self) -> list[str]:
@@ -1745,13 +1765,15 @@ class Scene(WatermarkMixin):
         The description is reset with the drawing, because an animation redraws every layer on a cleared
         axes: leaving the tree alone would have frame 50 describe 50 copies of one raster. The id counter
         goes back with it, so each frame mints the same ids and the in-memory source each one registered is
-        replaced rather than accumulated. Whatever the dropped layers referenced is forgotten too, so a long
-        run does not hold every frame's dataset alive through the process-wide object table.
+        replaced rather than accumulated. Whatever this scene registered for the dropped layers is forgotten
+        too, so a long run does not hold every frame's dataset alive through the process-wide object table.
+        A source the scene holds and did not register — a caller's own `DataRef`, a source of a figure
+        drawn in from another scene — only leaves this scene's tables (:meth:`_forget_registered`).
         """
         # Every source goes and both tables are replaced below, so each object is forgotten directly rather
         # than popped one layer at a time — which is what made the loop need a copy of the table it emptied.
-        for ref in self._sources.values():
-            forget_object(ref.uri)
+        for key, ref in self._sources.items():
+            self._forget_registered(key, ref)
         self.layers = []
         self._layer_labels = []
         self._layer_tree = LayerTree()
