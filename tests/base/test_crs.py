@@ -396,12 +396,21 @@ class TestSkipsOffLimb:
             scene.points(error)
         assert refusal.value is error, repr(refusal.value)
 
-    @pytest.mark.parametrize("error", [ValueError("a bad keyword"), KeyError("column")])
+    @pytest.mark.parametrize(
+        "error",
+        [
+            ValueError("a bad keyword"),
+            KeyError("column"),
+            RuntimeError("the engine failed"),
+        ],
+        ids=lambda error: type(error).__name__,
+    )
     def test_any_other_error_is_the_callers(self, error):
-        """A mistake in the call is never skipped.
+        """A mistake in the call is never skipped, and neither is a failure of the engine.
 
         Args:
-            error: What the builder raises.
+            error: What the builder raises. `OffLimbError` is a `RuntimeError`, and a plain one is not a layer
+                with nothing to draw.
         """
         scene = _Scene()
         with pytest.raises(type(error)):
