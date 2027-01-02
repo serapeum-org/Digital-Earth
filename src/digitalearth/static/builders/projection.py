@@ -95,25 +95,6 @@ else:  # at runtime the mixin stays a plain class, so the composed MRO is unchan
     _MixinBase = object
 
 
-def _padded(box: Bounds, fraction: float) -> Bounds:
-    """Return `box` grown by `fraction` of its own span, or `box` itself for no padding.
-
-    One line, and a named one, because every spelling of :meth:`ProjectionMixin.set_bounds` has to pad the
-    same way and a ``0.0`` must be a no-op rather than a rebuild.
-
-    Args:
-        box: The rectangle to grow.
-        fraction: How much to grow it by, as a proportion of its width and height.
-
-    Returns:
-        The padded rectangle.
-
-    Raises:
-        ValueError: from :meth:`~digitalearth.base.spec.bounds.Bounds.padded`, for a fraction below ``-0.5``.
-    """
-    return box if not fraction else box.padded(fraction)
-
-
 def _from_image(artist: Any, _axes: Any) -> tuple[float, float, float, float]:
     """Return an image artist's extent, as ``(xmin, ymin, xmax, ymax)``.
 
@@ -1686,9 +1667,8 @@ class ProjectionMixin(_MixinBase):
         if bounds is None:
             return _Frame(self._fitted_box(padding))
         if isinstance(bounds, Bounds):
-            # to_crs is a no-op when the CRSs already match. Without it a rectangle that carries its CRS
-            # would be trusted to be in the display one, which is exactly the mistake Bounds exists to stop.
-            return _Frame(_padded(bounds.to_crs(self.crs), padding))
+            # A rectangle that carries its CRS is converted from it, not trusted to be in the display one.
+            return _Frame(Bounds.framing(bounds, self.crs, padding=padding))
         values = [float(value) for value in bounds]
         if len(values) != 4:
             raise ValueError(
@@ -1697,14 +1677,12 @@ class ProjectionMixin(_MixinBase):
         west, south, east, north = values
         # Normalised into a Bounds so the padding and the recorded region are the same arithmetic every
         # other spelling gets; which way each axis runs travels beside it, because a Bounds cannot hold it.
-        box = Bounds(
-            min(west, east),
-            min(south, north),
-            max(west, east),
-            max(south, north),
+        box = Bounds.framing(
+            (min(west, east), min(south, north), max(west, east), max(south, north)),
             self.crs,
+            padding=padding,
         )
-        return _Frame(_padded(box, padding), east < west, north < south)
+        return _Frame(box, east < west, north < south)
 
     def _fitted_box(self, padding: float) -> Bounds:
         """Return the region the panel's own data layers cover, padded.
