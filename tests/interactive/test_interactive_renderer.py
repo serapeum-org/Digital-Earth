@@ -292,7 +292,6 @@ class TestReconcilingTwoFigures:
         assert drawn_map._renderer.drawn["points-1"].element is was, (
             "a rename redrew the layer"
         )
-        assert Renderer._reaches_holoviews(figure, relabelled, "points-1") is False
 
     def test_a_style_change_does_reach_holoviews(self, drawn_map):
         """The other half of the same guard: what the drawer reads must trigger a redraw.
@@ -339,18 +338,6 @@ class TestReconcilingTwoFigures:
         )
         drawn_map._renderer.apply(figure, added)
         assert "grid" in drawn_map._renderer.drawn, sorted(drawn_map._renderer.drawn)
-
-    def test_a_layer_only_one_figure_holds_is_treated_as_a_redraw(self, drawn_map):
-        """`restyled` names only ids both figures hold, so this is about a direct call.
-
-        Args:
-            drawn_map: A map with one drawn layer.
-        """
-        figure = drawn_map.figure_spec
-        added = with_fields(
-            figure, layers=figure.layers.add(LayerSpec("later", "points"))
-        )
-        assert Renderer._reaches_holoviews(figure, added, "later") is True
 
     def test_a_hidden_layer_is_hidden_on_the_element(self, drawn_map):
         """The fifth arm: a figure that switches a layer off has to reach HoloViews' options.

@@ -132,8 +132,8 @@ def _restyle(interactive_map, layer_id, **props):
     Args:
         interactive_map: The map.
         layer_id: The layer to restyle.
-        **props: Engine properties to add to its symbology — enough of a difference that
-            `Renderer._reaches_holoviews` answers `True` and the layer is drawn again.
+        **props: Engine properties to add to its symbology — enough of a difference that the layer is drawn
+            again.
     """
     layer = interactive_map.get_layer(layer_id)
     interactive_map.replace_layer(

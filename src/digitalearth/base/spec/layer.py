@@ -678,18 +678,6 @@ def _check_layer(method: str, layer: Any) -> None:
         )
 
 
-def _layer_band(layer: LayerSpec) -> str:
-    """Return the band a layer is drawn in.
-
-    Args:
-        layer: The layer.
-
-    Returns:
-        The layer's own `band` when it has one, else the band its kind declares.
-    """
-    return layer.drawn_band
-
-
 def _band_bounds(layers: Sequence[LayerSpec], band: str) -> tuple[int, int]:
     """Return the lowest and highest positions a layer of one band may take.
 

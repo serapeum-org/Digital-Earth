@@ -1207,24 +1207,6 @@ class Renderer:
             else:
                 self.set_visible(layer_id, verb == "show")
 
-    @staticmethod
-    def _reaches_maplibre(before: FigureSpec, after: FigureSpec, layer_id: str) -> bool:
-        """Whether a restyle changes anything MapLibre draws.
-
-        `diff` groups a change to `label` — what a layer switcher calls the layer — with a change to its
-        colour, because both are "the description changed". Only one of them reaches the engine.
-
-        Args:
-            before: The figure drawn now.
-            after: The figure to draw.
-            layer_id: The layer whose restyle is in question: one the diff calls restyled.
-
-        Returns:
-            `False` for a change to `label` alone. `True` when the layer's symbology, filter or group differs —
-            the parts a drawer reads — and for a layer that is not in both figures.
-        """
-        return layer_id not in before.diff(after).relabelled
-
     def remove(self, layer_id: str) -> None:
         """Forget what was drawn for a layer.
 

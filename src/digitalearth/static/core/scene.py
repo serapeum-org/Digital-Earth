@@ -2928,8 +2928,8 @@ class Scene(WatermarkMixin):
         have keyed, so the narrower reading is the right one here; the two coincide whenever every coloured
         layer on the figure claims a key.
 
-        It is not "whichever the renderer happened to draw last": `_reconcile` visits removed, rebuilt,
-        restyled and added layers in that order, so the last legend drawn is not reliably the topmost. The
+        It is not "whichever the renderer happened to draw last": `_reconcile` draws the layers that
+        changed and no others, so the last legend drawn is not reliably the topmost. The
         keeper's key is therefore **drawn again** rather than assumed, which both puts the axes on the
         stated layer and — through
         :meth:`~digitalearth.static.render.renderer.Renderer._displaced` — takes every other layer's orphaned

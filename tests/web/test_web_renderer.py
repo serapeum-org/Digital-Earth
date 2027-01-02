@@ -228,7 +228,8 @@ class TestReconcilingTwoFigures:
         figure = drawn_map.figure_spec
         layer = with_fields(figure.layers.get("obs"), **change)
         after = with_fields(figure, layers=figure.layers.replace(layer))
-        assert Renderer._reaches_maplibre(figure, after, "obs") is reaches
+        steps = figure.diff(after).steps()
+        assert (("draw", "obs") in steps) is reaches, steps
 
     def test_hiding_and_showing_a_layer_moves_its_visibility(self, drawn_map):
         """A layer switcher toggles what is already drawn rather than rebuilding it.
@@ -577,18 +578,6 @@ class TestTheDrawnLayersCarryLists:
 
 class TestWhatTheRendererReports:
     """The record is read by `WebMap.layers` and by the widget builder."""
-
-    def test_a_layer_not_in_both_figures_is_treated_as_a_redraw(self, drawn_map):
-        """`restyled` only names ids both hold, so this is about a direct call.
-
-        Args:
-            drawn_map: A map with one drawn layer.
-        """
-        figure = drawn_map.figure_spec
-        added = with_fields(
-            figure, layers=figure.layers.add(LayerSpec("later", "points"))
-        )
-        assert Renderer._reaches_maplibre(figure, added, "later") is True
 
     def test_the_compatibility_view_skips_a_layer_whose_drawing_is_gone(
         self, drawn_map

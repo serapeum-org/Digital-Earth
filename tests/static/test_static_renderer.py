@@ -558,18 +558,6 @@ class TestReconcilingTwoFigures:
         drawn_map._renderer.apply(hidden, figure)
         assert drawn_map.ax.images[-1].get_visible() is True
 
-    def test_a_layer_only_one_figure_holds_is_treated_as_a_redraw(self, drawn_map):
-        """``restyled`` names only ids both figures hold, so this is about a direct call.
-
-        Args:
-            drawn_map: A map with one drawn layer.
-        """
-        figure = drawn_map.figure_spec
-        added = with_fields(
-            figure, layers=figure.layers.add(LayerSpec("later", "points"))
-        )
-        assert Renderer._reaches_matplotlib(figure, added, "later") is True
-
 
 class TestARefusalLeavesTheAxesAsItFoundThem:
     """``apply`` draws layer by layer, so a refusal can come after something was already drawn."""

@@ -1455,27 +1455,6 @@ class Renderer:
         self._scene.layers = pairs
         self._scene._layer_labels = labels
 
-    @staticmethod
-    def _reaches_matplotlib(
-        before: FigureSpec, after: FigureSpec, layer_id: str
-    ) -> bool:
-        """Whether a restyle changes anything matplotlib draws.
-
-        `diff` groups a change to `label` — what a legend calls the layer — with a change to its
-        colormap, because both are "the description changed". Only one of them reaches the engine.
-
-        Args:
-            before: The figure drawn now.
-            after: The figure to draw.
-            layer_id: The layer whose restyle is in question.
-
-        Returns:
-            `False` for a change to `label` alone, which is
-            :attr:`~digitalearth.base.spec.figure.FigureDiff.relabelled`. `True` for any other restyle, and for a
-            layer only one of the figures holds, which is a question about the layer rather than about its style.
-        """
-        return layer_id not in before.diff(after).relabelled
-
     def remove(self, layer_id: str) -> None:
         """Take a layer off the axes and forget what was drawn for it.
 

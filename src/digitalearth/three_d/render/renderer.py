@@ -14,8 +14,9 @@ a layer can be removed, hidden or re-described without rebuilding the scene arou
 and applies :meth:`~digitalearth.base.spec.FigureSpec.diff` (#289): added layers are drawn, removed ones taken
 off the plotter, rebuilt ones drawn again, and shown/hidden ones toggled on their actor. A restyle is drawn
 again **only when it reaches the engine** — VTK has no cheap restyle, so a colour change is a rebuild of that
-one layer, while a change of `label` alone is not (see :meth:`Renderer3D._reaches_pyvista`). Draw order is
-recorded but not applied: VTK composites by depth, not by the order actors were added.
+one layer, while a change of `label` or of a colour key alone is not
+(see :meth:`~digitalearth.base.spec.figure.FigureDiff.steps`). Draw order is recorded but not applied: VTK
+composites by depth, not by the order actors were added.
 """
 
 import logging
@@ -615,27 +616,6 @@ class Renderer3D:
         from digitalearth.three_d.legends.legend import redraw_guides
 
         redraw_guides(self.scene, after)
-
-    @staticmethod
-    def _reaches_pyvista(before: FigureSpec, after: FigureSpec, layer_id: str) -> bool:
-        """Whether a restyle changes anything PyVista draws.
-
-        A change to `label`, which is what a layer switcher calls the layer, does not. Neither does a change to a
-        guide: a colour key is drawn beside the mesh by
-        :func:`~digitalearth.three_d.legends.legend.redraw_guides`, and the mesh and its mapper stay as they are.
-
-        Args:
-            before: The figure the plotter shows.
-            after: The figure it should show.
-            layer_id: The layer whose restyle is being judged.
-
-        Returns:
-            `False` for a change to `label`, to a guide, or to both. `True` when the layer's symbology apart from
-            its guides, its filter or its group differs — the parts a drawer reads — and for a layer that is not in
-            both figures.
-        """
-        change = before.diff(after)
-        return layer_id not in (*change.relabelled, *change.reguided)
 
     def remove(self, layer_id: str) -> None:
         """Take a layer off the plotter and forget what was drawn for it.

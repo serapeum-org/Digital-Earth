@@ -706,21 +706,18 @@ class TestTheRemainingArms:
             scene: The scene under test.
 
         Test scenario:
-            `_reaches_pyvista` judges a restyle by what changed; for an id the old figure never had, the
-            answer has to be "draw it" rather than a `KeyError` from the lookup.
+            A restyle is judged by what changed. For an id the old figure never had, the answer has to be "draw
+            it" rather than a `KeyError` from the lookup.
         """
         from dataclasses import replace as with_fields
-
-        from digitalearth.three_d.render.renderer import Renderer3D
 
         scene.terrain(get_source(_dem()))
         before = scene.figure_spec
         after = with_fields(
             before, layers=before.layers.add(LayerSpec("later", "point_cloud"))
         )
-        assert Renderer3D._reaches_pyvista(before, after, "later") is True, (
-            "a layer the previous figure did not hold is drawn, not compared"
-        )
+        steps = before.diff(after).steps(guides_rebuild=False)
+        assert steps == (("draw", "later"),), steps
 
     @pytest.mark.parametrize(
         ("change", "reaches"),
@@ -745,7 +742,6 @@ class TestTheRemainingArms:
         from dataclasses import replace as with_fields
 
         from digitalearth.base.spec import Guide
-        from digitalearth.three_d.render.renderer import Renderer3D
 
         scene.terrain(get_source(_dem()), cmap="viridis")
         before = scene.figure_spec
@@ -759,8 +755,8 @@ class TestTheRemainingArms:
             layer, symbology=look, label=change.get("label", layer.label)
         )
         after = with_fields(before, layers=before.layers.replace(restyled))
-        answer = Renderer3D._reaches_pyvista(before, after, "terrain-1")
-        assert answer is reaches, f"{change} gave {answer}"
+        steps = before.diff(after).steps(guides_rebuild=False)
+        assert (("draw", "terrain-1") in steps) is reaches, f"{change} gave {steps}"
 
     def test_an_object_pyvista_refuses_is_not_kept(self, scene):
         """The scene holds a custom object for its layer; a failed draw records no layer.

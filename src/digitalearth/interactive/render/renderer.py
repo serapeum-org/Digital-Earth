@@ -835,24 +835,6 @@ class Renderer:
             else:
                 self.set_visible(layer_id, verb == "show")
 
-    @staticmethod
-    def _reaches_holoviews(
-        before: FigureSpec, after: FigureSpec, layer_id: str
-    ) -> bool:
-        """Whether a restyle changes anything HoloViews draws.
-
-        Args:
-            before: The figure drawn now.
-            after: The figure to draw.
-            layer_id: The layer whose restyle is in question.
-
-        Returns:
-            `False` for a change to `label` alone, which is
-            :attr:`~digitalearth.base.spec.figure.FigureDiff.relabelled`. `True` for any other restyle, as a drawer
-            reads the symbology, the filter and the group, and for a layer only one of the figures holds.
-        """
-        return layer_id not in before.diff(after).relabelled
-
     def remove(self, layer_id: str) -> None:
         """Forget what was drawn for a layer.
 
