@@ -60,7 +60,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -1891,6 +1891,118 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../interactive/guide/10_tracks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10 - Tracks: storms, ships and anything that moves
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../interactive/guide/11_charts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11 - Charts beside the map
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../interactive/guide/12_time_series/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12 - Charts along time
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../interactive/guide/13_dashboard_parts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13 - The parts of a dashboard
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -2524,6 +2636,146 @@
   
   
     <li class="md-nav__item">
+      <a href="../../threed/23_under_the_ground/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Under the ground
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../threed/24_wind_and_storms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wind and storms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../threed/25_symbols_columns_and_ellipsoids/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Symbols, columns and ellipsoids
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../threed/26_models_and_scans/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Models and scans
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../threed/27_light_and_look/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Light and look
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../threed/28_particles_in_a_changing_wind/" class="md-nav__link">
         
   
@@ -2870,6 +3122,34 @@
     
   
     Compare maps and use data from the web
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08_wind_density_and_large_files/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wind, density and large files
   
 
     
@@ -6666,7 +6946,7 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
 }
 
 </style>
-<div class="de-animated-wrap" id="digitalearth-map-170910cb2e33-wrap" style="height:500px"><div id="digitalearth-map-170910cb2e33" style="width:100%;height:100%"></div></div>
+<div class="de-animated-wrap" id="digitalearth-map-bc2e59816e5e-wrap" style="height:500px"><div id="digitalearth-map-bc2e59816e5e" style="width:100%;height:100%"></div></div>
 <script>
 (function () {
 /*
@@ -6940,10 +7220,12 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
   // What deck.gl calls with the picked object. `templates` is one template for every layer, or one per layer id.
   function deckTooltip(templates) {
     if (!templates) return null;
-    return ({ layer, object }) => {
+    return ({ layer, object, index }) => {
       const template = typeof templates === "string" ? templates : layer && templates[layer.id];
-      if (!template || !object) return null;
-      return { html: renderTemplate(template, object), style: DECK_TOOLTIP_STYLE };
+      // Points that came as numbers are no objects: deck.gl names the row, and the table knows its attributes.
+      const row = object || (index >= 0 ? layer?.props?.data?.rowAt?.(index) : null);
+      if (!template || !row) return null;
+      return { html: renderTemplate(template, row), style: DECK_TOOLTIP_STYLE };
     };
   }
 
@@ -7028,6 +7310,10 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
   function deckLayersFrom(specs) {
     const read = deckReader(deckLibrary());
     return (specs || []).map((spec) => {
+      if (spec.data?.columns) {
+        const [rest, props] = DE.tableLayer(spec);
+        return read(rest).clone(props);
+      }
       const { mesh, ...rest } = spec;
       return mesh?.attributes ? read(rest).clone({ mesh: meshFrom(mesh) }) : read(spec);
     });
@@ -7042,7 +7328,13 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
     if (deck.JSONConverter) {
       const configuration = new deck.JSONConfiguration({ classes: deck });
       const converter = new deck.JSONConverter({ configuration });
-      return (spec) => converter.convert(spec);
+      // It copies the data of a layer, and deck.gl takes a copy for new data: a map with a flow would send all of it to
+      // the graphics card again for every frame. Rows and GeoJSON have nothing in them to read, so they are put back.
+      const plain = (data) => Array.isArray(data) || data?.type === "FeatureCollection";
+      return (spec) =>
+        plain(spec.data)
+          ? converter.convert({ ...spec, data: [] }).clone({ data: spec.data })
+          : converter.convert(spec);
     }
     return function (spec) {
       const type = spec["@@type"];
@@ -7118,6 +7410,17 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
       map.addControl(map._deOverlay);
     },
     setDeckLayers,
+    // The part of a file that is in view, which a notebook sends in more detail each time the map comes to rest.
+    showImage(map, sourceId, url, coordinates) {
+      map.getSource(sourceId)?.updateImage({ url, coordinates });
+    },
+    showTable(map, layerId, data) {
+      setDeckLayers(map, (map._deckSpecs || []).map((spec) => (spec.id === layerId ? { ...spec, data } : spec)));
+    },
+    // A flow plays by itself, wherever its map is drawn: Python sends no frames.
+    playFlow(map, layerId, { duration }) {
+      runClocks(map, [{ layerId, start: 0, span: duration, loop: true }]);
+    },
     addMapboxDraw(map, options, position, shapes) {
       // The control is written for Mapbox GL and finds its place by class names, which are MapLibre's here.
       const classes = (global.MapboxDraw.constants || {}).classes;
@@ -7190,12 +7493,22 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
       if (!(span > 0)) span = 1;
       clocks.push({ layerId: t.layerId, start: range[0], span: span, loop: t.loop !== false });
     });
+    runClocks(map, clocks);
+  }
+
+  // Sweep the time of some layers for as long as the map is there. One loop drives all of a map's clocks, because every
+  // step hands the overlay all of its layers.
+  function runClocks(map, clocks) {
     if (!clocks.length || !map._deOverlay) return;
+    const running = map._deClocks;
+    map._deClocks = [...(running || []), ...clocks];
+    if (running) return;
     let t0 = null;
     function frame(now) {
+      if (map._removed) return;
       if (t0 === null) t0 = now;
       const elapsed = now - t0;
-      clocks.forEach(function (c) {
+      map._deClocks.forEach(function (c) {
         let phase = (elapsed % TRIPS_LOOP_WALL_MS) / TRIPS_LOOP_WALL_MS;
         if (!c.loop) phase = Math.min(elapsed / TRIPS_LOOP_WALL_MS, 1);
         setSpecCurrentTime(map._deckSpecs, c.layerId, c.start + phase * c.span);
@@ -7277,12 +7590,117 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
   DE.calls = CALLS;
   DE.replay = replay;
   DE.renderTemplate = renderTemplate;
+  DE.deckLayersFrom = deckLayersFrom;
+  DE.deckTooltip = deckTooltip;
   DE.DELayerSwitcher = DELayerSwitcher;
   DE.DEInfoBox = DEInfoBox;
   // Exposed so a test can check popup content is HTML-escaped without having to fire a map event.
   DE.propertyHtml = propertyHtml;
   DE.escapeHtml = escapeHtml;
 })(typeof window !== "undefined" ? window : this);
+
+/*
+ * de_columns.js — a large table that was sent as numbers, for deck.gl to draw.
+ *
+ * `web/builders/columns.py` writes the bytes and says what is in them. Here they become typed arrays, which deck.gl
+ * hands to the graphics card without making an object of every feature.
+ */
+(function (global) {
+  "use strict";
+
+  const DE = global.DE;
+
+  const ARRAYS = { float64: Float64Array, float32: Float32Array, uint32: Uint32Array, uint8: Uint8Array };
+
+  // The bytes behind a base64 text.
+  DE.bytesOf = function (text) {
+    const raw = atob(text);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return bytes;
+  };
+
+  const numbersOf = ({ type, value }) => new ARRAYS[type](DE.bytesOf(value).buffer);
+
+  // What a tooltip reads of a row: the attributes that were sent, which are kept by feature.
+  function attributesOf(feature, properties) {
+    const names = Object.keys(properties || {});
+    return (row) => ({
+      properties: Object.fromEntries(names.map((name) => [name, properties[name][feature ? feature[row] : row]])),
+    });
+  }
+
+  // Points, as the GeoJSON layer takes them: groups of points, lines and polygons, of which two are empty.
+  function pointsFrom({ position }, size) {
+    const group = (positions, count) => {
+      const ids = { value: Uint32Array.from({ length: count }, (_, row) => row), size: 1 };
+      const starts = { value: new Uint32Array(1), size: 1 };
+      return {
+        positions: { value: positions, size },
+        featureIds: ids,
+        globalFeatureIds: ids,
+        pathIndices: starts,
+        polygonIndices: starts,
+        primitivePolygonIndices: starts,
+        properties: [],
+        numericProps: {},
+      };
+    };
+    const none = () => group(new Float64Array(0), 0);
+    return { points: group(position, position.length / size), lines: none(), polygons: none() };
+  }
+
+  // Polygons, a row for each part. Its corners are a view into the one list, and its holes are where each starts.
+  function polygonsFrom({ position, ring, part, shape, feature }, size, properties) {
+    const attributes = properties && attributesOf(feature, properties);
+    const rows = [];
+    let at = 0;
+    for (let each = 0; each + 1 < part.length; each++) {
+      while (shape && shape[at + 1] <= each) at++;
+      const [first, last] = [ring[part[each]], ring[part[each + 1]]];
+      const polygon = { positions: position.subarray(size * first, size * last) };
+      const holes = Array.from(ring.subarray(part[each] + 1, part[each + 1]), (start) => size * (start - first));
+      if (holes.length) polygon.holeIndices = holes;
+      rows.push(attributes ? { polygon, ...attributes(shape ? at : each) } : { polygon });
+    }
+    return rows;
+  }
+
+  // Each table is read once: an animated map builds its layers again for every frame.
+  const tables = new WeakMap();
+
+  // Take a written layer apart: what is still to be read as deck.gl's JSON, and the props the numbers make.
+  DE.tableLayer = function (spec) {
+    const { data, ...rest } = spec;
+    if (!tables.has(data)) {
+      const columns = Object.fromEntries(Object.entries(data.columns).map(([name, each]) => [name, numbersOf(each)]));
+      const { size } = data.columns.position;
+      const asGeoJson = spec["@@type"] === "GeoJsonLayer";
+      let made;
+      if (columns.part) made = polygonsFrom(columns, size, data.properties);
+      else if (asGeoJson) made = pointsFrom(columns, size);
+      else {
+        const attribute = (name) => "get" + name[0].toUpperCase() + name.slice(1);
+        made = { length: columns.position.length / size, attributes: {} };
+        for (const name of ["position", "color"]) {
+          if (columns[name]) {
+            made.attributes[attribute(name)] = { value: columns[name], size: data.columns[name].size };
+          }
+        }
+      }
+      if (!Array.isArray(made)) made.rowAt = attributesOf(columns.feature, data.properties);
+      tables.set(data, made);
+    }
+    // The GeoJSON layer fills the holes of polygons that come as numbers. The one it draws them with does not, and has
+    // the same settings.
+    if (data.columns.part) rest["@@type"] = "PolygonLayer";
+    const props = { data: tables.get(data) };
+    if (data.columns.part) {
+      Object.assign(props, { positionFormat: data.columns.position.size === 3 ? "XYZ" : "XY", _normalize: false });
+    }
+    return [{ ...rest, data: [] }, props];
+  };
+})(typeof window !== "undefined" ? window : globalThis);
 
 /*
  * de_behaviors.js — what a map does by itself while someone looks at it.
@@ -8232,7 +8650,7 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
   const AXES = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1];
 
   function unpack(encoded) {
-    const bytes = Uint8Array.from(atob(encoded), (each) => each.charCodeAt(0));
+    const bytes = DE.bytesOf(encoded);
     const numbers = new Float32Array(bytes.buffer);
     const count = bytes.length / BYTES;
     const rows = Math.max(1, Math.ceil(count / ACROSS));
@@ -8803,9 +9221,9 @@ function loadLibraries(names) {
 }
 
 loadLibraries(["maplibre", "h3", "deck", "deckJson"]).then(() => {
-window.DE.buildMap("digitalearth-map-170910cb2e33",{"mapOptions": {"bearing": 25.0, "center": [4.3609, 52.01075], "pitch": 60.0, "style": "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json", "zoom": 19.3}, "calls": [["addDeckOverlay", [[{"@@type": "SimpleMeshLayer", "id": "buildings-1", "data": [{"position": [0.0, 0.0, 0.0]}], "getPosition": "@@=position", "coordinateSystem": 2, "coordinateOrigin": [4.360925543478261, 52.01071066304348, 0.0], "mesh": {"attributes": {"POSITION": {"value": [-21.826292031203867, -5.305850000394514, 0.0, -13.809564827737983, -5.19453000067557, 0.0, -13.809564827737983, -5.19453000067557, 9.0, -21.826292031203867, -5.305850000394514, 9.0, -13.809564827737983, -5.19453000067557, 0.0, -13.946602899610825, 4.824269999340629, 0.0, -13.946602899610825, 4.824269999340629, 9.0, -13.809564827737983, -5.19453000067557, 9.0, -13.946602899610825, 4.824269999340629, 0.0, -21.96333010307671, 4.712949999621685, 0.0, -21.96333010307671, 4.712949999621685, 9.0, -13.946602899610825, 4.824269999340629, 9.0, -21.96333010307671, 4.712949999621685, 0.0, -21.826292031203867, -5.305850000394514, 0.0, -21.826292031203867, -5.305850000394514, 9.0, -21.96333010307671, 4.712949999621685, 9.0, -21.826292031203867, -5.305850000394514, 9.0, -13.809564827737983, -5.19453000067557, 9.0, -13.946602899610825, 4.824269999340629, 9.0, -21.96333010307671, 4.712949999621685, 9.0, -10.86324628289786, -5.19453000067557, 0.0, -2.8465190794319755, -5.08321000016565, 0.0, -2.8465190794319755, -5.08321000016565, 14.0, -10.86324628289786, -5.19453000067557, 14.0, -2.8465190794319755, -5.08321000016565, 0.0, -2.9835571513048182, 4.935589999850549, 0.0, -2.9835571513048182, 4.935589999850549, 14.0, -2.8465190794319755, -5.08321000016565, 14.0, -2.9835571513048182, 4.935589999850549, 0.0, -11.000284354770702, 4.824269999340629, 0.0, -11.000284354770702, 4.824269999340629, 14.0, -2.9835571513048182, 4.935589999850549, 14.0, -11.000284354770702, 4.824269999340629, 0.0, -10.86324628289786, -5.19453000067557, 0.0, -10.86324628289786, -5.19453000067557, 14.0, -11.000284354770702, 4.824269999340629, 14.0, -10.86324628289786, -5.19453000067557, 14.0, -2.8465190794319755, -5.08321000016565, 14.0, -2.9835571513048182, 4.935589999850549, 14.0, -11.000284354770702, 4.824269999340629, 14.0, 0.09979946540814805, -4.971890000446706, 0.0, 8.116526668813176, -4.860570000727762, 0.0, 8.116526668813176, -4.860570000727762, 6.0, 4.142422585048443, -4.971890000446706, 10.0, 0.09979946540814805, -4.971890000446706, 6.0, -0.03723860646469491, 5.046909999569493, 0.0, 7.979488597001189, 5.158229999288437, 0.0, 7.979488597001189, 5.158229999288437, 6.0, 4.005384513236458, 5.046909999569493, 10.0, -0.03723860646469491, 5.046909999569493, 6.0, 0.09979946540814805, -4.971890000446706, 0.0, -0.03723860646469491, 5.046909999569493, 0.0, -0.03723860646469491, 5.046909999569493, 6.0, 0.09979946540814805, -4.971890000446706, 6.0, 8.116526668813176, -4.860570000727762, 0.0, 7.979488597001189, 5.158229999288437, 0.0, 7.979488597001189, 5.158229999288437, 6.0, 8.116526668813176, -4.860570000727762, 6.0, 0.09979946540814805, -4.971890000446706, 6.0, -0.03723860646469491, 5.046909999569493, 6.0, 4.005384513236458, 5.046909999569493, 10.0, 4.142422585048443, -4.971890000446706, 10.0, 8.116526668813176, -4.860570000727762, 6.0, 7.979488597001189, 5.158229999288437, 6.0, 4.005384513236458, 5.046909999569493, 10.0, 4.142422585048443, -4.971890000446706, 10.0, 11.13136424958972, -4.860570000727762, 0.0, 19.079572417119184, -4.749250000217842, 0.0, 19.079572417119184, -4.749250000217842, 8.0, 15.105468333354452, -4.749250000217842, 13.0, 11.13136424958972, -4.860570000727762, 8.0, 10.994326177777735, 5.158229999288437, 0.0, 18.94253434524634, 5.2695499997983575, 0.0, 18.94253434524634, 5.2695499997983575, 8.0, 14.968430261542466, 5.158229999288437, 13.0, 10.994326177777735, 5.158229999288437, 8.0, 11.13136424958972, -4.860570000727762, 0.0, 10.994326177777735, 5.158229999288437, 0.0, 10.994326177777735, 5.158229999288437, 8.0, 11.13136424958972, -4.860570000727762, 8.0, 19.079572417119184, -4.749250000217842, 0.0, 18.94253434524634, 5.2695499997983575, 0.0, 18.94253434524634, 5.2695499997983575, 8.0, 19.079572417119184, -4.749250000217842, 8.0, 11.13136424958972, -4.860570000727762, 8.0, 10.994326177777735, 5.158229999288437, 8.0, 14.968430261542466, 5.158229999288437, 13.0, 15.105468333354452, -4.749250000217842, 13.0, 19.079572417119184, -4.749250000217842, 8.0, 18.94253434524634, 5.2695499997983575, 8.0, 14.968430261542466, 5.158229999288437, 13.0, 15.105468333354452, -4.749250000217842, 13.0], "size": 3}, "COLOR_0": {"value": [31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255], "size": 4}}, "indices": {"value": [3, 0, 1, 1, 2, 3, 7, 4, 5, 5, 6, 7, 11, 8, 9, 9, 10, 11, 15, 12, 13, 13, 14, 15, 19, 16, 17, 17, 18, 19, 23, 20, 21, 21, 22, 23, 27, 24, 25, 25, 26, 27, 31, 28, 29, 29, 30, 31, 35, 32, 33, 33, 34, 35, 39, 36, 37, 37, 38, 39, 44, 40, 41, 44, 41, 42, 42, 43, 44, 49, 45, 46, 49, 46, 47, 47, 48, 49, 53, 50, 51, 51, 52, 53, 57, 54, 55, 55, 56, 57, 61, 58, 59, 59, 60, 61, 65, 62, 63, 63, 64, 65, 70, 66, 67, 70, 67, 68, 68, 69, 70, 75, 71, 72, 75, 72, 73, 73, 74, 75, 79, 76, 77, 77, 78, 79, 83, 80, 81, 81, 82, 83, 87, 84, 85, 85, 86, 87, 91, 88, 89, 89, 90, 91], "size": 1}}, "getColor": [255, 255, 255, 255], "pickable": true, "_lighting": "pbr", "_surfaceAttributes": [{"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "RoofSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "RoofSurface"}], "_vertexSurface": [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 15, 16, 16, 16, 16, 16, 17, 17, 17, 17, 17, 18, 18, 18, 18, 19, 19, 19, 19, 20, 20, 20, 20, 21, 21, 21, 21]}], null]]]},function(m){window.DE.startAnimation(m,null);});
+window.DE.buildMap("digitalearth-map-bc2e59816e5e",{"mapOptions": {"bearing": 25.0, "center": [4.3609, 52.01075], "pitch": 60.0, "style": "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json", "zoom": 19.3}, "calls": [["addDeckOverlay", [[{"@@type": "SimpleMeshLayer", "id": "buildings-1", "data": [{"position": [0.0, 0.0, 0.0]}], "getPosition": "@@=position", "coordinateSystem": 2, "coordinateOrigin": [4.360925543478261, 52.01071066304348, 0.0], "mesh": {"attributes": {"POSITION": {"value": [-21.826292031203867, -5.305850000394514, 0.0, -13.809564827737983, -5.19453000067557, 0.0, -13.809564827737983, -5.19453000067557, 9.0, -21.826292031203867, -5.305850000394514, 9.0, -13.809564827737983, -5.19453000067557, 0.0, -13.946602899610825, 4.824269999340629, 0.0, -13.946602899610825, 4.824269999340629, 9.0, -13.809564827737983, -5.19453000067557, 9.0, -13.946602899610825, 4.824269999340629, 0.0, -21.96333010307671, 4.712949999621685, 0.0, -21.96333010307671, 4.712949999621685, 9.0, -13.946602899610825, 4.824269999340629, 9.0, -21.96333010307671, 4.712949999621685, 0.0, -21.826292031203867, -5.305850000394514, 0.0, -21.826292031203867, -5.305850000394514, 9.0, -21.96333010307671, 4.712949999621685, 9.0, -21.826292031203867, -5.305850000394514, 9.0, -13.809564827737983, -5.19453000067557, 9.0, -13.946602899610825, 4.824269999340629, 9.0, -21.96333010307671, 4.712949999621685, 9.0, -10.86324628289786, -5.19453000067557, 0.0, -2.8465190794319755, -5.08321000016565, 0.0, -2.8465190794319755, -5.08321000016565, 14.0, -10.86324628289786, -5.19453000067557, 14.0, -2.8465190794319755, -5.08321000016565, 0.0, -2.9835571513048182, 4.935589999850549, 0.0, -2.9835571513048182, 4.935589999850549, 14.0, -2.8465190794319755, -5.08321000016565, 14.0, -2.9835571513048182, 4.935589999850549, 0.0, -11.000284354770702, 4.824269999340629, 0.0, -11.000284354770702, 4.824269999340629, 14.0, -2.9835571513048182, 4.935589999850549, 14.0, -11.000284354770702, 4.824269999340629, 0.0, -10.86324628289786, -5.19453000067557, 0.0, -10.86324628289786, -5.19453000067557, 14.0, -11.000284354770702, 4.824269999340629, 14.0, -10.86324628289786, -5.19453000067557, 14.0, -2.8465190794319755, -5.08321000016565, 14.0, -2.9835571513048182, 4.935589999850549, 14.0, -11.000284354770702, 4.824269999340629, 14.0, 0.09979946540814805, -4.971890000446706, 0.0, 8.116526668813176, -4.860570000727762, 0.0, 8.116526668813176, -4.860570000727762, 6.0, 4.142422585048443, -4.971890000446706, 10.0, 0.09979946540814805, -4.971890000446706, 6.0, -0.03723860646469491, 5.046909999569493, 0.0, 7.979488597001189, 5.158229999288437, 0.0, 7.979488597001189, 5.158229999288437, 6.0, 4.005384513236458, 5.046909999569493, 10.0, -0.03723860646469491, 5.046909999569493, 6.0, 0.09979946540814805, -4.971890000446706, 0.0, -0.03723860646469491, 5.046909999569493, 0.0, -0.03723860646469491, 5.046909999569493, 6.0, 0.09979946540814805, -4.971890000446706, 6.0, 8.116526668813176, -4.860570000727762, 0.0, 7.979488597001189, 5.158229999288437, 0.0, 7.979488597001189, 5.158229999288437, 6.0, 8.116526668813176, -4.860570000727762, 6.0, 0.09979946540814805, -4.971890000446706, 6.0, -0.03723860646469491, 5.046909999569493, 6.0, 4.005384513236458, 5.046909999569493, 10.0, 4.142422585048443, -4.971890000446706, 10.0, 8.116526668813176, -4.860570000727762, 6.0, 7.979488597001189, 5.158229999288437, 6.0, 4.005384513236458, 5.046909999569493, 10.0, 4.142422585048443, -4.971890000446706, 10.0, 11.13136424958972, -4.860570000727762, 0.0, 19.079572417119184, -4.749250000217842, 0.0, 19.079572417119184, -4.749250000217842, 8.0, 15.105468333354452, -4.749250000217842, 13.0, 11.13136424958972, -4.860570000727762, 8.0, 10.994326177777735, 5.158229999288437, 0.0, 18.94253434524634, 5.2695499997983575, 0.0, 18.94253434524634, 5.2695499997983575, 8.0, 14.968430261542466, 5.158229999288437, 13.0, 10.994326177777735, 5.158229999288437, 8.0, 11.13136424958972, -4.860570000727762, 0.0, 10.994326177777735, 5.158229999288437, 0.0, 10.994326177777735, 5.158229999288437, 8.0, 11.13136424958972, -4.860570000727762, 8.0, 19.079572417119184, -4.749250000217842, 0.0, 18.94253434524634, 5.2695499997983575, 0.0, 18.94253434524634, 5.2695499997983575, 8.0, 19.079572417119184, -4.749250000217842, 8.0, 11.13136424958972, -4.860570000727762, 8.0, 10.994326177777735, 5.158229999288437, 8.0, 14.968430261542466, 5.158229999288437, 13.0, 15.105468333354452, -4.749250000217842, 13.0, 19.079572417119184, -4.749250000217842, 8.0, 18.94253434524634, 5.2695499997983575, 8.0, 14.968430261542466, 5.158229999288437, 13.0, 15.105468333354452, -4.749250000217842, 13.0], "size": 3}, "COLOR_0": {"value": [31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 31, 119, 180, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255, 255, 127, 14, 255], "size": 4}}, "indices": {"value": [3, 0, 1, 1, 2, 3, 7, 4, 5, 5, 6, 7, 11, 8, 9, 9, 10, 11, 15, 12, 13, 13, 14, 15, 19, 16, 17, 17, 18, 19, 23, 20, 21, 21, 22, 23, 27, 24, 25, 25, 26, 27, 31, 28, 29, 29, 30, 31, 35, 32, 33, 33, 34, 35, 39, 36, 37, 37, 38, 39, 44, 40, 41, 44, 41, 42, 42, 43, 44, 49, 45, 46, 49, 46, 47, 47, 48, 49, 53, 50, 51, 51, 52, 53, 57, 54, 55, 55, 56, 57, 61, 58, 59, 59, 60, 61, 65, 62, 63, 63, 64, 65, 70, 66, 67, 70, 67, 68, 68, 69, 70, 75, 71, 72, 75, 72, 73, 73, 74, 75, 79, 76, 77, 77, 78, 79, 83, 80, 81, 81, 82, 83, 87, 84, 85, 85, 86, 87, 91, 88, 89, 89, 90, 91], "size": 1}}, "getColor": [255, 255, 255, 255], "pickable": true, "_lighting": "pbr", "_surfaceAttributes": [{"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "RoofSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "RoofSurface"}], "_vertexSurface": [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 15, 16, 16, 16, 16, 16, 17, 17, 17, 17, 17, 18, 18, 18, 18, 19, 19, 19, 19, 20, 20, 20, 20, 21, 21, 21, 21]}], null]]]},function(m){window.DE.startAnimation(m,null);});
 }).catch((error) => globalThis.DE.showProblem(
-  document.getElementById("digitalearth-map-170910cb2e33"), error));
+  document.getElementById("digitalearth-map-bc2e59816e5e"), error));
 })();
 </script>
 </div>
@@ -9220,7 +9638,7 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
 }
 
 </style>
-<div class="de-animated-wrap" id="digitalearth-map-0fcd39427456-wrap" style="height:500px"><div id="digitalearth-map-0fcd39427456" style="width:100%;height:100%"></div></div>
+<div class="de-animated-wrap" id="digitalearth-map-82c7c6ac23ff-wrap" style="height:500px"><div id="digitalearth-map-82c7c6ac23ff" style="width:100%;height:100%"></div></div>
 <script>
 (function () {
 /*
@@ -9494,10 +9912,12 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
   // What deck.gl calls with the picked object. `templates` is one template for every layer, or one per layer id.
   function deckTooltip(templates) {
     if (!templates) return null;
-    return ({ layer, object }) => {
+    return ({ layer, object, index }) => {
       const template = typeof templates === "string" ? templates : layer && templates[layer.id];
-      if (!template || !object) return null;
-      return { html: renderTemplate(template, object), style: DECK_TOOLTIP_STYLE };
+      // Points that came as numbers are no objects: deck.gl names the row, and the table knows its attributes.
+      const row = object || (index >= 0 ? layer?.props?.data?.rowAt?.(index) : null);
+      if (!template || !row) return null;
+      return { html: renderTemplate(template, row), style: DECK_TOOLTIP_STYLE };
     };
   }
 
@@ -9582,6 +10002,10 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
   function deckLayersFrom(specs) {
     const read = deckReader(deckLibrary());
     return (specs || []).map((spec) => {
+      if (spec.data?.columns) {
+        const [rest, props] = DE.tableLayer(spec);
+        return read(rest).clone(props);
+      }
       const { mesh, ...rest } = spec;
       return mesh?.attributes ? read(rest).clone({ mesh: meshFrom(mesh) }) : read(spec);
     });
@@ -9596,7 +10020,13 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
     if (deck.JSONConverter) {
       const configuration = new deck.JSONConfiguration({ classes: deck });
       const converter = new deck.JSONConverter({ configuration });
-      return (spec) => converter.convert(spec);
+      // It copies the data of a layer, and deck.gl takes a copy for new data: a map with a flow would send all of it to
+      // the graphics card again for every frame. Rows and GeoJSON have nothing in them to read, so they are put back.
+      const plain = (data) => Array.isArray(data) || data?.type === "FeatureCollection";
+      return (spec) =>
+        plain(spec.data)
+          ? converter.convert({ ...spec, data: [] }).clone({ data: spec.data })
+          : converter.convert(spec);
     }
     return function (spec) {
       const type = spec["@@type"];
@@ -9672,6 +10102,17 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
       map.addControl(map._deOverlay);
     },
     setDeckLayers,
+    // The part of a file that is in view, which a notebook sends in more detail each time the map comes to rest.
+    showImage(map, sourceId, url, coordinates) {
+      map.getSource(sourceId)?.updateImage({ url, coordinates });
+    },
+    showTable(map, layerId, data) {
+      setDeckLayers(map, (map._deckSpecs || []).map((spec) => (spec.id === layerId ? { ...spec, data } : spec)));
+    },
+    // A flow plays by itself, wherever its map is drawn: Python sends no frames.
+    playFlow(map, layerId, { duration }) {
+      runClocks(map, [{ layerId, start: 0, span: duration, loop: true }]);
+    },
     addMapboxDraw(map, options, position, shapes) {
       // The control is written for Mapbox GL and finds its place by class names, which are MapLibre's here.
       const classes = (global.MapboxDraw.constants || {}).classes;
@@ -9744,12 +10185,22 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
       if (!(span > 0)) span = 1;
       clocks.push({ layerId: t.layerId, start: range[0], span: span, loop: t.loop !== false });
     });
+    runClocks(map, clocks);
+  }
+
+  // Sweep the time of some layers for as long as the map is there. One loop drives all of a map's clocks, because every
+  // step hands the overlay all of its layers.
+  function runClocks(map, clocks) {
     if (!clocks.length || !map._deOverlay) return;
+    const running = map._deClocks;
+    map._deClocks = [...(running || []), ...clocks];
+    if (running) return;
     let t0 = null;
     function frame(now) {
+      if (map._removed) return;
       if (t0 === null) t0 = now;
       const elapsed = now - t0;
-      clocks.forEach(function (c) {
+      map._deClocks.forEach(function (c) {
         let phase = (elapsed % TRIPS_LOOP_WALL_MS) / TRIPS_LOOP_WALL_MS;
         if (!c.loop) phase = Math.min(elapsed / TRIPS_LOOP_WALL_MS, 1);
         setSpecCurrentTime(map._deckSpecs, c.layerId, c.start + phase * c.span);
@@ -9831,12 +10282,117 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
   DE.calls = CALLS;
   DE.replay = replay;
   DE.renderTemplate = renderTemplate;
+  DE.deckLayersFrom = deckLayersFrom;
+  DE.deckTooltip = deckTooltip;
   DE.DELayerSwitcher = DELayerSwitcher;
   DE.DEInfoBox = DEInfoBox;
   // Exposed so a test can check popup content is HTML-escaped without having to fire a map event.
   DE.propertyHtml = propertyHtml;
   DE.escapeHtml = escapeHtml;
 })(typeof window !== "undefined" ? window : this);
+
+/*
+ * de_columns.js — a large table that was sent as numbers, for deck.gl to draw.
+ *
+ * `web/builders/columns.py` writes the bytes and says what is in them. Here they become typed arrays, which deck.gl
+ * hands to the graphics card without making an object of every feature.
+ */
+(function (global) {
+  "use strict";
+
+  const DE = global.DE;
+
+  const ARRAYS = { float64: Float64Array, float32: Float32Array, uint32: Uint32Array, uint8: Uint8Array };
+
+  // The bytes behind a base64 text.
+  DE.bytesOf = function (text) {
+    const raw = atob(text);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return bytes;
+  };
+
+  const numbersOf = ({ type, value }) => new ARRAYS[type](DE.bytesOf(value).buffer);
+
+  // What a tooltip reads of a row: the attributes that were sent, which are kept by feature.
+  function attributesOf(feature, properties) {
+    const names = Object.keys(properties || {});
+    return (row) => ({
+      properties: Object.fromEntries(names.map((name) => [name, properties[name][feature ? feature[row] : row]])),
+    });
+  }
+
+  // Points, as the GeoJSON layer takes them: groups of points, lines and polygons, of which two are empty.
+  function pointsFrom({ position }, size) {
+    const group = (positions, count) => {
+      const ids = { value: Uint32Array.from({ length: count }, (_, row) => row), size: 1 };
+      const starts = { value: new Uint32Array(1), size: 1 };
+      return {
+        positions: { value: positions, size },
+        featureIds: ids,
+        globalFeatureIds: ids,
+        pathIndices: starts,
+        polygonIndices: starts,
+        primitivePolygonIndices: starts,
+        properties: [],
+        numericProps: {},
+      };
+    };
+    const none = () => group(new Float64Array(0), 0);
+    return { points: group(position, position.length / size), lines: none(), polygons: none() };
+  }
+
+  // Polygons, a row for each part. Its corners are a view into the one list, and its holes are where each starts.
+  function polygonsFrom({ position, ring, part, shape, feature }, size, properties) {
+    const attributes = properties && attributesOf(feature, properties);
+    const rows = [];
+    let at = 0;
+    for (let each = 0; each + 1 < part.length; each++) {
+      while (shape && shape[at + 1] <= each) at++;
+      const [first, last] = [ring[part[each]], ring[part[each + 1]]];
+      const polygon = { positions: position.subarray(size * first, size * last) };
+      const holes = Array.from(ring.subarray(part[each] + 1, part[each + 1]), (start) => size * (start - first));
+      if (holes.length) polygon.holeIndices = holes;
+      rows.push(attributes ? { polygon, ...attributes(shape ? at : each) } : { polygon });
+    }
+    return rows;
+  }
+
+  // Each table is read once: an animated map builds its layers again for every frame.
+  const tables = new WeakMap();
+
+  // Take a written layer apart: what is still to be read as deck.gl's JSON, and the props the numbers make.
+  DE.tableLayer = function (spec) {
+    const { data, ...rest } = spec;
+    if (!tables.has(data)) {
+      const columns = Object.fromEntries(Object.entries(data.columns).map(([name, each]) => [name, numbersOf(each)]));
+      const { size } = data.columns.position;
+      const asGeoJson = spec["@@type"] === "GeoJsonLayer";
+      let made;
+      if (columns.part) made = polygonsFrom(columns, size, data.properties);
+      else if (asGeoJson) made = pointsFrom(columns, size);
+      else {
+        const attribute = (name) => "get" + name[0].toUpperCase() + name.slice(1);
+        made = { length: columns.position.length / size, attributes: {} };
+        for (const name of ["position", "color"]) {
+          if (columns[name]) {
+            made.attributes[attribute(name)] = { value: columns[name], size: data.columns[name].size };
+          }
+        }
+      }
+      if (!Array.isArray(made)) made.rowAt = attributesOf(columns.feature, data.properties);
+      tables.set(data, made);
+    }
+    // The GeoJSON layer fills the holes of polygons that come as numbers. The one it draws them with does not, and has
+    // the same settings.
+    if (data.columns.part) rest["@@type"] = "PolygonLayer";
+    const props = { data: tables.get(data) };
+    if (data.columns.part) {
+      Object.assign(props, { positionFormat: data.columns.position.size === 3 ? "XYZ" : "XY", _normalize: false });
+    }
+    return [{ ...rest, data: [] }, props];
+  };
+})(typeof window !== "undefined" ? window : globalThis);
 
 /*
  * de_behaviors.js — what a map does by itself while someone looks at it.
@@ -10786,7 +11342,7 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
   const AXES = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1];
 
   function unpack(encoded) {
-    const bytes = Uint8Array.from(atob(encoded), (each) => each.charCodeAt(0));
+    const bytes = DE.bytesOf(encoded);
     const numbers = new Float32Array(bytes.buffer);
     const count = bytes.length / BYTES;
     const rows = Math.max(1, Math.ceil(count / ACROSS));
@@ -11357,9 +11913,9 @@ function loadLibraries(names) {
 }
 
 loadLibraries(["maplibre", "h3", "deck", "deckJson"]).then(() => {
-window.DE.buildMap("digitalearth-map-0fcd39427456",{"mapOptions": {"bearing": 25.0, "center": [4.3609, 52.01075], "pitch": 60.0, "style": "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json", "zoom": 19.3}, "calls": [["addDeckOverlay", [[{"@@type": "SimpleMeshLayer", "id": "buildings-1", "data": [{"position": [0.0, 0.0, 0.0]}], "getPosition": "@@=position", "coordinateSystem": 2, "coordinateOrigin": [4.360925543478261, 52.01071066304348, 0.0], "mesh": {"attributes": {"POSITION": {"value": [-21.826292031203867, -5.305850000394514, 0.0, -13.809564827737983, -5.19453000067557, 0.0, -13.809564827737983, -5.19453000067557, 9.0, -21.826292031203867, -5.305850000394514, 9.0, -13.809564827737983, -5.19453000067557, 0.0, -13.946602899610825, 4.824269999340629, 0.0, -13.946602899610825, 4.824269999340629, 9.0, -13.809564827737983, -5.19453000067557, 9.0, -13.946602899610825, 4.824269999340629, 0.0, -21.96333010307671, 4.712949999621685, 0.0, -21.96333010307671, 4.712949999621685, 9.0, -13.946602899610825, 4.824269999340629, 9.0, -21.96333010307671, 4.712949999621685, 0.0, -21.826292031203867, -5.305850000394514, 0.0, -21.826292031203867, -5.305850000394514, 9.0, -21.96333010307671, 4.712949999621685, 9.0, -21.826292031203867, -5.305850000394514, 9.0, -13.809564827737983, -5.19453000067557, 9.0, -13.946602899610825, 4.824269999340629, 9.0, -21.96333010307671, 4.712949999621685, 9.0, -10.86324628289786, -5.19453000067557, 0.0, -2.8465190794319755, -5.08321000016565, 0.0, -2.8465190794319755, -5.08321000016565, 14.0, -10.86324628289786, -5.19453000067557, 14.0, -2.8465190794319755, -5.08321000016565, 0.0, -2.9835571513048182, 4.935589999850549, 0.0, -2.9835571513048182, 4.935589999850549, 14.0, -2.8465190794319755, -5.08321000016565, 14.0, -2.9835571513048182, 4.935589999850549, 0.0, -11.000284354770702, 4.824269999340629, 0.0, -11.000284354770702, 4.824269999340629, 14.0, -2.9835571513048182, 4.935589999850549, 14.0, -11.000284354770702, 4.824269999340629, 0.0, -10.86324628289786, -5.19453000067557, 0.0, -10.86324628289786, -5.19453000067557, 14.0, -11.000284354770702, 4.824269999340629, 14.0, -10.86324628289786, -5.19453000067557, 14.0, -2.8465190794319755, -5.08321000016565, 14.0, -2.9835571513048182, 4.935589999850549, 14.0, -11.000284354770702, 4.824269999340629, 14.0, 0.09979946540814805, -4.971890000446706, 0.0, 8.116526668813176, -4.860570000727762, 0.0, 8.116526668813176, -4.860570000727762, 6.0, 4.142422585048443, -4.971890000446706, 10.0, 0.09979946540814805, -4.971890000446706, 6.0, -0.03723860646469491, 5.046909999569493, 0.0, 7.979488597001189, 5.158229999288437, 0.0, 7.979488597001189, 5.158229999288437, 6.0, 4.005384513236458, 5.046909999569493, 10.0, -0.03723860646469491, 5.046909999569493, 6.0, 0.09979946540814805, -4.971890000446706, 0.0, -0.03723860646469491, 5.046909999569493, 0.0, -0.03723860646469491, 5.046909999569493, 6.0, 0.09979946540814805, -4.971890000446706, 6.0, 8.116526668813176, -4.860570000727762, 0.0, 7.979488597001189, 5.158229999288437, 0.0, 7.979488597001189, 5.158229999288437, 6.0, 8.116526668813176, -4.860570000727762, 6.0, 0.09979946540814805, -4.971890000446706, 6.0, -0.03723860646469491, 5.046909999569493, 6.0, 4.005384513236458, 5.046909999569493, 10.0, 4.142422585048443, -4.971890000446706, 10.0, 8.116526668813176, -4.860570000727762, 6.0, 7.979488597001189, 5.158229999288437, 6.0, 4.005384513236458, 5.046909999569493, 10.0, 4.142422585048443, -4.971890000446706, 10.0, 11.13136424958972, -4.860570000727762, 0.0, 19.079572417119184, -4.749250000217842, 0.0, 19.079572417119184, -4.749250000217842, 8.0, 15.105468333354452, -4.749250000217842, 13.0, 11.13136424958972, -4.860570000727762, 8.0, 10.994326177777735, 5.158229999288437, 0.0, 18.94253434524634, 5.2695499997983575, 0.0, 18.94253434524634, 5.2695499997983575, 8.0, 14.968430261542466, 5.158229999288437, 13.0, 10.994326177777735, 5.158229999288437, 8.0, 11.13136424958972, -4.860570000727762, 0.0, 10.994326177777735, 5.158229999288437, 0.0, 10.994326177777735, 5.158229999288437, 8.0, 11.13136424958972, -4.860570000727762, 8.0, 19.079572417119184, -4.749250000217842, 0.0, 18.94253434524634, 5.2695499997983575, 0.0, 18.94253434524634, 5.2695499997983575, 8.0, 19.079572417119184, -4.749250000217842, 8.0, 11.13136424958972, -4.860570000727762, 8.0, 10.994326177777735, 5.158229999288437, 8.0, 14.968430261542466, 5.158229999288437, 13.0, 15.105468333354452, -4.749250000217842, 13.0, 19.079572417119184, -4.749250000217842, 8.0, 18.94253434524634, 5.2695499997983575, 8.0, 14.968430261542466, 5.158229999288437, 13.0, 15.105468333354452, -4.749250000217842, 13.0], "size": 3}, "COLOR_0": {"value": [252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255], "size": 4}}, "indices": {"value": [3, 0, 1, 1, 2, 3, 7, 4, 5, 5, 6, 7, 11, 8, 9, 9, 10, 11, 15, 12, 13, 13, 14, 15, 19, 16, 17, 17, 18, 19, 23, 20, 21, 21, 22, 23, 27, 24, 25, 25, 26, 27, 31, 28, 29, 29, 30, 31, 35, 32, 33, 33, 34, 35, 39, 36, 37, 37, 38, 39, 44, 40, 41, 44, 41, 42, 42, 43, 44, 49, 45, 46, 49, 46, 47, 47, 48, 49, 53, 50, 51, 51, 52, 53, 57, 54, 55, 55, 56, 57, 61, 58, 59, 59, 60, 61, 65, 62, 63, 63, 64, 65, 70, 66, 67, 70, 67, 68, 68, 69, 70, 75, 71, 72, 75, 72, 73, 73, 74, 75, 79, 76, 77, 77, 78, 79, 83, 80, 81, 81, 82, 83, 87, 84, 85, 85, 86, 87, 91, 88, 89, 89, 90, 91], "size": 1}}, "getColor": [255, 255, 255, 255], "pickable": true, "_lighting": "pbr", "_surfaceAttributes": [{"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "RoofSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "RoofSurface"}], "_vertexSurface": [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 15, 16, 16, 16, 16, 16, 17, 17, 17, 17, 17, 18, 18, 18, 18, 19, 19, 19, 19, 20, 20, 20, 20, 21, 21, 21, 21]}], null]]]},function(m){window.DE.startAnimation(m,null);});
+window.DE.buildMap("digitalearth-map-82c7c6ac23ff",{"mapOptions": {"bearing": 25.0, "center": [4.3609, 52.01075], "pitch": 60.0, "style": "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json", "zoom": 19.3}, "calls": [["addDeckOverlay", [[{"@@type": "SimpleMeshLayer", "id": "buildings-1", "data": [{"position": [0.0, 0.0, 0.0]}], "getPosition": "@@=position", "coordinateSystem": 2, "coordinateOrigin": [4.360925543478261, 52.01071066304348, 0.0], "mesh": {"attributes": {"POSITION": {"value": [-21.826292031203867, -5.305850000394514, 0.0, -13.809564827737983, -5.19453000067557, 0.0, -13.809564827737983, -5.19453000067557, 9.0, -21.826292031203867, -5.305850000394514, 9.0, -13.809564827737983, -5.19453000067557, 0.0, -13.946602899610825, 4.824269999340629, 0.0, -13.946602899610825, 4.824269999340629, 9.0, -13.809564827737983, -5.19453000067557, 9.0, -13.946602899610825, 4.824269999340629, 0.0, -21.96333010307671, 4.712949999621685, 0.0, -21.96333010307671, 4.712949999621685, 9.0, -13.946602899610825, 4.824269999340629, 9.0, -21.96333010307671, 4.712949999621685, 0.0, -21.826292031203867, -5.305850000394514, 0.0, -21.826292031203867, -5.305850000394514, 9.0, -21.96333010307671, 4.712949999621685, 9.0, -21.826292031203867, -5.305850000394514, 9.0, -13.809564827737983, -5.19453000067557, 9.0, -13.946602899610825, 4.824269999340629, 9.0, -21.96333010307671, 4.712949999621685, 9.0, -10.86324628289786, -5.19453000067557, 0.0, -2.8465190794319755, -5.08321000016565, 0.0, -2.8465190794319755, -5.08321000016565, 14.0, -10.86324628289786, -5.19453000067557, 14.0, -2.8465190794319755, -5.08321000016565, 0.0, -2.9835571513048182, 4.935589999850549, 0.0, -2.9835571513048182, 4.935589999850549, 14.0, -2.8465190794319755, -5.08321000016565, 14.0, -2.9835571513048182, 4.935589999850549, 0.0, -11.000284354770702, 4.824269999340629, 0.0, -11.000284354770702, 4.824269999340629, 14.0, -2.9835571513048182, 4.935589999850549, 14.0, -11.000284354770702, 4.824269999340629, 0.0, -10.86324628289786, -5.19453000067557, 0.0, -10.86324628289786, -5.19453000067557, 14.0, -11.000284354770702, 4.824269999340629, 14.0, -10.86324628289786, -5.19453000067557, 14.0, -2.8465190794319755, -5.08321000016565, 14.0, -2.9835571513048182, 4.935589999850549, 14.0, -11.000284354770702, 4.824269999340629, 14.0, 0.09979946540814805, -4.971890000446706, 0.0, 8.116526668813176, -4.860570000727762, 0.0, 8.116526668813176, -4.860570000727762, 6.0, 4.142422585048443, -4.971890000446706, 10.0, 0.09979946540814805, -4.971890000446706, 6.0, -0.03723860646469491, 5.046909999569493, 0.0, 7.979488597001189, 5.158229999288437, 0.0, 7.979488597001189, 5.158229999288437, 6.0, 4.005384513236458, 5.046909999569493, 10.0, -0.03723860646469491, 5.046909999569493, 6.0, 0.09979946540814805, -4.971890000446706, 0.0, -0.03723860646469491, 5.046909999569493, 0.0, -0.03723860646469491, 5.046909999569493, 6.0, 0.09979946540814805, -4.971890000446706, 6.0, 8.116526668813176, -4.860570000727762, 0.0, 7.979488597001189, 5.158229999288437, 0.0, 7.979488597001189, 5.158229999288437, 6.0, 8.116526668813176, -4.860570000727762, 6.0, 0.09979946540814805, -4.971890000446706, 6.0, -0.03723860646469491, 5.046909999569493, 6.0, 4.005384513236458, 5.046909999569493, 10.0, 4.142422585048443, -4.971890000446706, 10.0, 8.116526668813176, -4.860570000727762, 6.0, 7.979488597001189, 5.158229999288437, 6.0, 4.005384513236458, 5.046909999569493, 10.0, 4.142422585048443, -4.971890000446706, 10.0, 11.13136424958972, -4.860570000727762, 0.0, 19.079572417119184, -4.749250000217842, 0.0, 19.079572417119184, -4.749250000217842, 8.0, 15.105468333354452, -4.749250000217842, 13.0, 11.13136424958972, -4.860570000727762, 8.0, 10.994326177777735, 5.158229999288437, 0.0, 18.94253434524634, 5.2695499997983575, 0.0, 18.94253434524634, 5.2695499997983575, 8.0, 14.968430261542466, 5.158229999288437, 13.0, 10.994326177777735, 5.158229999288437, 8.0, 11.13136424958972, -4.860570000727762, 0.0, 10.994326177777735, 5.158229999288437, 0.0, 10.994326177777735, 5.158229999288437, 8.0, 11.13136424958972, -4.860570000727762, 8.0, 19.079572417119184, -4.749250000217842, 0.0, 18.94253434524634, 5.2695499997983575, 0.0, 18.94253434524634, 5.2695499997983575, 8.0, 19.079572417119184, -4.749250000217842, 8.0, 11.13136424958972, -4.860570000727762, 8.0, 10.994326177777735, 5.158229999288437, 8.0, 14.968430261542466, 5.158229999288437, 13.0, 15.105468333354452, -4.749250000217842, 13.0, 19.079572417119184, -4.749250000217842, 8.0, 18.94253434524634, 5.2695499997983575, 8.0, 14.968430261542466, 5.158229999288437, 13.0, 15.105468333354452, -4.749250000217842, 13.0], "size": 3}, "COLOR_0": {"value": [252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 252, 141, 98, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255, 102, 194, 165, 255], "size": 4}}, "indices": {"value": [3, 0, 1, 1, 2, 3, 7, 4, 5, 5, 6, 7, 11, 8, 9, 9, 10, 11, 15, 12, 13, 13, 14, 15, 19, 16, 17, 17, 18, 19, 23, 20, 21, 21, 22, 23, 27, 24, 25, 25, 26, 27, 31, 28, 29, 29, 30, 31, 35, 32, 33, 33, 34, 35, 39, 36, 37, 37, 38, 39, 44, 40, 41, 44, 41, 42, 42, 43, 44, 49, 45, 46, 49, 46, 47, 47, 48, 49, 53, 50, 51, 51, 52, 53, 57, 54, 55, 55, 56, 57, 61, 58, 59, 59, 60, 61, 65, 62, 63, 63, 64, 65, 70, 66, 67, 70, 67, 68, 68, 69, 70, 75, 71, 72, 75, 72, 73, 73, 74, 75, 79, 76, 77, 77, 78, 79, 83, 80, 81, 81, 82, 83, 87, 84, 85, 85, 86, 87, 91, 88, 89, 89, 90, 91], "size": 1}}, "getColor": [255, 255, 255, 255], "pickable": true, "_lighting": "pbr", "_surfaceAttributes": [{"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "RoofSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "WallSurface"}, {"lod": "1", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "RoofSurface"}], "_vertexSurface": [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 15, 16, 16, 16, 16, 16, 17, 17, 17, 17, 17, 18, 18, 18, 18, 19, 19, 19, 19, 20, 20, 20, 20, 21, 21, 21, 21]}], null]]]},function(m){window.DE.startAnimation(m,null);});
 }).catch((error) => globalThis.DE.showProblem(
-  document.getElementById("digitalearth-map-0fcd39427456"), error));
+  document.getElementById("digitalearth-map-82c7c6ac23ff"), error));
 })();
 </script>
 </div>
@@ -11773,7 +12329,7 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
 }
 
 </style>
-<div class="de-animated-wrap" id="digitalearth-map-b2670c983643-wrap" style="height:500px"><div id="digitalearth-map-b2670c983643" style="width:100%;height:100%"></div></div>
+<div class="de-animated-wrap" id="digitalearth-map-ad60c4533758-wrap" style="height:500px"><div id="digitalearth-map-ad60c4533758" style="width:100%;height:100%"></div></div>
 <script>
 (function () {
 /*
@@ -12047,10 +12603,12 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
   // What deck.gl calls with the picked object. `templates` is one template for every layer, or one per layer id.
   function deckTooltip(templates) {
     if (!templates) return null;
-    return ({ layer, object }) => {
+    return ({ layer, object, index }) => {
       const template = typeof templates === "string" ? templates : layer && templates[layer.id];
-      if (!template || !object) return null;
-      return { html: renderTemplate(template, object), style: DECK_TOOLTIP_STYLE };
+      // Points that came as numbers are no objects: deck.gl names the row, and the table knows its attributes.
+      const row = object || (index >= 0 ? layer?.props?.data?.rowAt?.(index) : null);
+      if (!template || !row) return null;
+      return { html: renderTemplate(template, row), style: DECK_TOOLTIP_STYLE };
     };
   }
 
@@ -12135,6 +12693,10 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
   function deckLayersFrom(specs) {
     const read = deckReader(deckLibrary());
     return (specs || []).map((spec) => {
+      if (spec.data?.columns) {
+        const [rest, props] = DE.tableLayer(spec);
+        return read(rest).clone(props);
+      }
       const { mesh, ...rest } = spec;
       return mesh?.attributes ? read(rest).clone({ mesh: meshFrom(mesh) }) : read(spec);
     });
@@ -12149,7 +12711,13 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
     if (deck.JSONConverter) {
       const configuration = new deck.JSONConfiguration({ classes: deck });
       const converter = new deck.JSONConverter({ configuration });
-      return (spec) => converter.convert(spec);
+      // It copies the data of a layer, and deck.gl takes a copy for new data: a map with a flow would send all of it to
+      // the graphics card again for every frame. Rows and GeoJSON have nothing in them to read, so they are put back.
+      const plain = (data) => Array.isArray(data) || data?.type === "FeatureCollection";
+      return (spec) =>
+        plain(spec.data)
+          ? converter.convert({ ...spec, data: [] }).clone({ data: spec.data })
+          : converter.convert(spec);
     }
     return function (spec) {
       const type = spec["@@type"];
@@ -12225,6 +12793,17 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
       map.addControl(map._deOverlay);
     },
     setDeckLayers,
+    // The part of a file that is in view, which a notebook sends in more detail each time the map comes to rest.
+    showImage(map, sourceId, url, coordinates) {
+      map.getSource(sourceId)?.updateImage({ url, coordinates });
+    },
+    showTable(map, layerId, data) {
+      setDeckLayers(map, (map._deckSpecs || []).map((spec) => (spec.id === layerId ? { ...spec, data } : spec)));
+    },
+    // A flow plays by itself, wherever its map is drawn: Python sends no frames.
+    playFlow(map, layerId, { duration }) {
+      runClocks(map, [{ layerId, start: 0, span: duration, loop: true }]);
+    },
     addMapboxDraw(map, options, position, shapes) {
       // The control is written for Mapbox GL and finds its place by class names, which are MapLibre's here.
       const classes = (global.MapboxDraw.constants || {}).classes;
@@ -12297,12 +12876,22 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
       if (!(span > 0)) span = 1;
       clocks.push({ layerId: t.layerId, start: range[0], span: span, loop: t.loop !== false });
     });
+    runClocks(map, clocks);
+  }
+
+  // Sweep the time of some layers for as long as the map is there. One loop drives all of a map's clocks, because every
+  // step hands the overlay all of its layers.
+  function runClocks(map, clocks) {
     if (!clocks.length || !map._deOverlay) return;
+    const running = map._deClocks;
+    map._deClocks = [...(running || []), ...clocks];
+    if (running) return;
     let t0 = null;
     function frame(now) {
+      if (map._removed) return;
       if (t0 === null) t0 = now;
       const elapsed = now - t0;
-      clocks.forEach(function (c) {
+      map._deClocks.forEach(function (c) {
         let phase = (elapsed % TRIPS_LOOP_WALL_MS) / TRIPS_LOOP_WALL_MS;
         if (!c.loop) phase = Math.min(elapsed / TRIPS_LOOP_WALL_MS, 1);
         setSpecCurrentTime(map._deckSpecs, c.layerId, c.start + phase * c.span);
@@ -12384,12 +12973,117 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
   DE.calls = CALLS;
   DE.replay = replay;
   DE.renderTemplate = renderTemplate;
+  DE.deckLayersFrom = deckLayersFrom;
+  DE.deckTooltip = deckTooltip;
   DE.DELayerSwitcher = DELayerSwitcher;
   DE.DEInfoBox = DEInfoBox;
   // Exposed so a test can check popup content is HTML-escaped without having to fire a map event.
   DE.propertyHtml = propertyHtml;
   DE.escapeHtml = escapeHtml;
 })(typeof window !== "undefined" ? window : this);
+
+/*
+ * de_columns.js — a large table that was sent as numbers, for deck.gl to draw.
+ *
+ * `web/builders/columns.py` writes the bytes and says what is in them. Here they become typed arrays, which deck.gl
+ * hands to the graphics card without making an object of every feature.
+ */
+(function (global) {
+  "use strict";
+
+  const DE = global.DE;
+
+  const ARRAYS = { float64: Float64Array, float32: Float32Array, uint32: Uint32Array, uint8: Uint8Array };
+
+  // The bytes behind a base64 text.
+  DE.bytesOf = function (text) {
+    const raw = atob(text);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return bytes;
+  };
+
+  const numbersOf = ({ type, value }) => new ARRAYS[type](DE.bytesOf(value).buffer);
+
+  // What a tooltip reads of a row: the attributes that were sent, which are kept by feature.
+  function attributesOf(feature, properties) {
+    const names = Object.keys(properties || {});
+    return (row) => ({
+      properties: Object.fromEntries(names.map((name) => [name, properties[name][feature ? feature[row] : row]])),
+    });
+  }
+
+  // Points, as the GeoJSON layer takes them: groups of points, lines and polygons, of which two are empty.
+  function pointsFrom({ position }, size) {
+    const group = (positions, count) => {
+      const ids = { value: Uint32Array.from({ length: count }, (_, row) => row), size: 1 };
+      const starts = { value: new Uint32Array(1), size: 1 };
+      return {
+        positions: { value: positions, size },
+        featureIds: ids,
+        globalFeatureIds: ids,
+        pathIndices: starts,
+        polygonIndices: starts,
+        primitivePolygonIndices: starts,
+        properties: [],
+        numericProps: {},
+      };
+    };
+    const none = () => group(new Float64Array(0), 0);
+    return { points: group(position, position.length / size), lines: none(), polygons: none() };
+  }
+
+  // Polygons, a row for each part. Its corners are a view into the one list, and its holes are where each starts.
+  function polygonsFrom({ position, ring, part, shape, feature }, size, properties) {
+    const attributes = properties && attributesOf(feature, properties);
+    const rows = [];
+    let at = 0;
+    for (let each = 0; each + 1 < part.length; each++) {
+      while (shape && shape[at + 1] <= each) at++;
+      const [first, last] = [ring[part[each]], ring[part[each + 1]]];
+      const polygon = { positions: position.subarray(size * first, size * last) };
+      const holes = Array.from(ring.subarray(part[each] + 1, part[each + 1]), (start) => size * (start - first));
+      if (holes.length) polygon.holeIndices = holes;
+      rows.push(attributes ? { polygon, ...attributes(shape ? at : each) } : { polygon });
+    }
+    return rows;
+  }
+
+  // Each table is read once: an animated map builds its layers again for every frame.
+  const tables = new WeakMap();
+
+  // Take a written layer apart: what is still to be read as deck.gl's JSON, and the props the numbers make.
+  DE.tableLayer = function (spec) {
+    const { data, ...rest } = spec;
+    if (!tables.has(data)) {
+      const columns = Object.fromEntries(Object.entries(data.columns).map(([name, each]) => [name, numbersOf(each)]));
+      const { size } = data.columns.position;
+      const asGeoJson = spec["@@type"] === "GeoJsonLayer";
+      let made;
+      if (columns.part) made = polygonsFrom(columns, size, data.properties);
+      else if (asGeoJson) made = pointsFrom(columns, size);
+      else {
+        const attribute = (name) => "get" + name[0].toUpperCase() + name.slice(1);
+        made = { length: columns.position.length / size, attributes: {} };
+        for (const name of ["position", "color"]) {
+          if (columns[name]) {
+            made.attributes[attribute(name)] = { value: columns[name], size: data.columns[name].size };
+          }
+        }
+      }
+      if (!Array.isArray(made)) made.rowAt = attributesOf(columns.feature, data.properties);
+      tables.set(data, made);
+    }
+    // The GeoJSON layer fills the holes of polygons that come as numbers. The one it draws them with does not, and has
+    // the same settings.
+    if (data.columns.part) rest["@@type"] = "PolygonLayer";
+    const props = { data: tables.get(data) };
+    if (data.columns.part) {
+      Object.assign(props, { positionFormat: data.columns.position.size === 3 ? "XYZ" : "XY", _normalize: false });
+    }
+    return [{ ...rest, data: [] }, props];
+  };
+})(typeof window !== "undefined" ? window : globalThis);
 
 /*
  * de_behaviors.js — what a map does by itself while someone looks at it.
@@ -13339,7 +14033,7 @@ html .maplibregl-map .maplibregl-ctrl .maplibregl-ctrl-attrib-button {
   const AXES = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1];
 
   function unpack(encoded) {
-    const bytes = Uint8Array.from(atob(encoded), (each) => each.charCodeAt(0));
+    const bytes = DE.bytesOf(encoded);
     const numbers = new Float32Array(bytes.buffer);
     const count = bytes.length / BYTES;
     const rows = Math.max(1, Math.ceil(count / ACROSS));
@@ -13910,9 +14604,9 @@ function loadLibraries(names) {
 }
 
 loadLibraries(["maplibre", "h3", "deck", "deckJson"]).then(() => {
-window.DE.buildMap("digitalearth-map-b2670c983643",{"mapOptions": {"bearing": 25.0, "center": [4.3609, 52.01075], "pitch": 60.0, "style": "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json", "zoom": 19.3}, "calls": [["addDeckOverlay", [[{"@@type": "SimpleMeshLayer", "id": "buildings-1", "data": [{"position": [0.0, 0.0, 0.0]}], "getPosition": "@@=position", "coordinateSystem": 2, "coordinateOrigin": [4.361064807692307, 52.010711942307694, 0.0], "mesh": {"attributes": {"POSITION": {"value": [-9.442449950191518, -5.114297692416017, 0.0, -1.4257229759746834, -5.002977692697073, 0.0, -1.4257229759746834, -5.002977692697073, 6.0, -5.3998269461247554, -5.114297692416017, 10.0, -9.442449950191518, -5.114297692416017, 6.0, -9.579488018146614, 4.904502307600183, 0.0, -1.5627610438689226, 5.015822307319127, 0.0, -1.5627610438689226, 5.015822307319127, 6.0, -5.536865014018994, 4.904502307600183, 10.0, -9.579488018146614, 4.904502307600183, 6.0, -9.442449950191518, -5.114297692416017, 0.0, -9.579488018146614, 4.904502307600183, 0.0, -9.579488018146614, 4.904502307600183, 6.0, -9.442449950191518, -5.114297692416017, 6.0, -1.4257229759746834, -5.002977692697073, 0.0, -1.5627610438689226, 5.015822307319127, 0.0, -1.5627610438689226, 5.015822307319127, 6.0, -1.4257229759746834, -5.002977692697073, 6.0, -9.442449950191518, -5.114297692416017, 6.0, -9.579488018146614, 4.904502307600183, 6.0, -5.536865014018994, 4.904502307600183, 10.0, -5.3998269461247554, -5.114297692416017, 10.0, -1.4257229759746834, -5.002977692697073, 6.0, -1.5627610438689226, 5.015822307319127, 6.0, -5.536865014018994, 4.904502307600183, 10.0, -5.3998269461247554, -5.114297692416017, 10.0, 1.58911451861143, -5.002977692697073, 0.0, 9.537322458911573, -4.891657692187152, 0.0, 9.537322458911573, -4.891657692187152, 8.0, 5.5632184887615015, -4.891657692187152, 13.0, 1.58911451861143, -5.002977692697073, 8.0, 1.452076450717191, 5.015822307319127, 0.0, 9.400284390956477, 5.127142307829047, 0.0, 9.400284390956477, 5.127142307829047, 8.0, 5.426180420867262, 5.015822307319127, 13.0, 1.452076450717191, 5.015822307319127, 8.0, 1.58911451861143, -5.002977692697073, 0.0, 1.452076450717191, 5.015822307319127, 0.0, 1.452076450717191, 5.015822307319127, 8.0, 1.58911451861143, -5.002977692697073, 8.0, 9.537322458911573, -4.891657692187152, 0.0, 9.400284390956477, 5.127142307829047, 0.0, 9.400284390956477, 5.127142307829047, 8.0, 9.537322458911573, -4.891657692187152, 8.0, 1.58911451861143, -5.002977692697073, 8.0, 1.452076450717191, 5.015822307319127, 8.0, 5.426180420867262, 5.015822307319127, 13.0, 5.5632184887615015, -4.891657692187152, 13.0, 9.537322458911573, -4.891657692187152, 8.0, 9.400284390956477, 5.127142307829047, 8.0, 5.426180420867262, 5.015822307319127, 13.0, 5.5632184887615015, -4.891657692187152, 13.0], "size": 3}, "COLOR_0": {"value": [205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255], "size": 4}}, "indices": {"value": [4, 0, 1, 4, 1, 2, 2, 3, 4, 9, 5, 6, 9, 6, 7, 7, 8, 9, 13, 10, 11, 11, 12, 13, 17, 14, 15, 15, 16, 17, 21, 18, 19, 19, 20, 21, 25, 22, 23, 23, 24, 25, 30, 26, 27, 30, 27, 28, 28, 29, 30, 35, 31, 32, 35, 32, 33, 33, 34, 35, 39, 36, 37, 37, 38, 39, 43, 40, 41, 41, 42, 43, 47, 44, 45, 45, 46, 47, 51, 48, 49, 49, 50, 51], "size": 1}}, "getColor": [255, 255, 255, 255], "pickable": true, "_lighting": "pbr", "_surfaceAttributes": [{"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "RoofSurface"}], "_vertexSurface": [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11]}], null]]]},function(m){window.DE.startAnimation(m,null);});
+window.DE.buildMap("digitalearth-map-ad60c4533758",{"mapOptions": {"bearing": 25.0, "center": [4.3609, 52.01075], "pitch": 60.0, "style": "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json", "zoom": 19.3}, "calls": [["addDeckOverlay", [[{"@@type": "SimpleMeshLayer", "id": "buildings-1", "data": [{"position": [0.0, 0.0, 0.0]}], "getPosition": "@@=position", "coordinateSystem": 2, "coordinateOrigin": [4.361064807692307, 52.010711942307694, 0.0], "mesh": {"attributes": {"POSITION": {"value": [-9.442449950191518, -5.114297692416017, 0.0, -1.4257229759746834, -5.002977692697073, 0.0, -1.4257229759746834, -5.002977692697073, 6.0, -5.3998269461247554, -5.114297692416017, 10.0, -9.442449950191518, -5.114297692416017, 6.0, -9.579488018146614, 4.904502307600183, 0.0, -1.5627610438689226, 5.015822307319127, 0.0, -1.5627610438689226, 5.015822307319127, 6.0, -5.536865014018994, 4.904502307600183, 10.0, -9.579488018146614, 4.904502307600183, 6.0, -9.442449950191518, -5.114297692416017, 0.0, -9.579488018146614, 4.904502307600183, 0.0, -9.579488018146614, 4.904502307600183, 6.0, -9.442449950191518, -5.114297692416017, 6.0, -1.4257229759746834, -5.002977692697073, 0.0, -1.5627610438689226, 5.015822307319127, 0.0, -1.5627610438689226, 5.015822307319127, 6.0, -1.4257229759746834, -5.002977692697073, 6.0, -9.442449950191518, -5.114297692416017, 6.0, -9.579488018146614, 4.904502307600183, 6.0, -5.536865014018994, 4.904502307600183, 10.0, -5.3998269461247554, -5.114297692416017, 10.0, -1.4257229759746834, -5.002977692697073, 6.0, -1.5627610438689226, 5.015822307319127, 6.0, -5.536865014018994, 4.904502307600183, 10.0, -5.3998269461247554, -5.114297692416017, 10.0, 1.58911451861143, -5.002977692697073, 0.0, 9.537322458911573, -4.891657692187152, 0.0, 9.537322458911573, -4.891657692187152, 8.0, 5.5632184887615015, -4.891657692187152, 13.0, 1.58911451861143, -5.002977692697073, 8.0, 1.452076450717191, 5.015822307319127, 0.0, 9.400284390956477, 5.127142307829047, 0.0, 9.400284390956477, 5.127142307829047, 8.0, 5.426180420867262, 5.015822307319127, 13.0, 1.452076450717191, 5.015822307319127, 8.0, 1.58911451861143, -5.002977692697073, 0.0, 1.452076450717191, 5.015822307319127, 0.0, 1.452076450717191, 5.015822307319127, 8.0, 1.58911451861143, -5.002977692697073, 8.0, 9.537322458911573, -4.891657692187152, 0.0, 9.400284390956477, 5.127142307829047, 0.0, 9.400284390956477, 5.127142307829047, 8.0, 9.537322458911573, -4.891657692187152, 8.0, 1.58911451861143, -5.002977692697073, 8.0, 1.452076450717191, 5.015822307319127, 8.0, 5.426180420867262, 5.015822307319127, 13.0, 5.5632184887615015, -4.891657692187152, 13.0, 9.537322458911573, -4.891657692187152, 8.0, 9.400284390956477, 5.127142307829047, 8.0, 5.426180420867262, 5.015822307319127, 13.0, 5.5632184887615015, -4.891657692187152, 13.0], "size": 3}, "COLOR_0": {"value": [205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255, 205, 92, 92, 255], "size": 4}}, "indices": {"value": [4, 0, 1, 4, 1, 2, 2, 3, 4, 9, 5, 6, 9, 6, 7, 7, 8, 9, 13, 10, 11, 11, 12, 13, 17, 14, 15, 15, 16, 17, 21, 18, 19, 19, 20, 21, 25, 22, 23, 23, 24, 25, 30, 26, 27, 30, 27, 28, 28, 29, 30, 35, 31, 32, 35, 32, 33, 33, 34, 35, 39, 36, 37, 37, 38, 39, 43, 40, 41, 41, 42, 43, 47, 44, 45, 45, 46, 47, 51, 48, 49, 49, 50, 51], "size": 1}}, "getColor": [255, 255, 255, 255], "pickable": true, "_lighting": "pbr", "_surfaceAttributes": [{"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "WallSurface"}, {"lod": "2", "surface_type": "RoofSurface"}, {"lod": "2", "surface_type": "RoofSurface"}], "_vertexSurface": [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11]}], null]]]},function(m){window.DE.startAnimation(m,null);});
 }).catch((error) => globalThis.DE.showProblem(
-  document.getElementById("digitalearth-map-b2670c983643"), error));
+  document.getElementById("digitalearth-map-ad60c4533758"), error));
 })();
 </script>
 </div>
