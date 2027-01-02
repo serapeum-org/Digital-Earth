@@ -1,1 +1,1 @@
-plugin/evals/**/*.sh text eol=lf
+agent-plugin/evals/**/*.sh text eol=lf

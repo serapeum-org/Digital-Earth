@@ -34,8 +34,8 @@ Then start Claude Code in your own project folder:
 
 ```bash
 git clone --depth 1 --branch VERSION --filter=blob:none --sparse https://github.com/serapeum-org/Digital-Earth.git
-git -C Digital-Earth sparse-checkout set plugin
-claude --plugin-dir Digital-Earth/plugin
+git -C Digital-Earth sparse-checkout set agent-plugin
+claude --plugin-dir Digital-Earth/agent-plugin
 ```
 
 Replace `VERSION` with that number, so that the plugin matches your digitalearth. The first two commands fetch about
@@ -111,7 +111,7 @@ for.
 
 The release of the plugin and its test requests on GitHub need two tokens, `MARKETPLACE_TOKEN` and
 `CLAUDE_CODE_OAUTH_TOKEN`. The
-[README of the plugin](https://github.com/serapeum-org/Digital-Earth/blob/main/plugin/README.md#secrets) says
+[README of the plugin](https://github.com/serapeum-org/Digital-Earth/blob/main/agent-plugin/README.md#secrets) says
 what each one is for.
 
 ## Problems

@@ -42,7 +42,7 @@ From the repository root. Each group needs its own command, because the allowed 
 **Requests without a shell** (tag `chat`):
 
 ```bash
-claude plugin eval plugin --tag chat --scaffold --no-publish --max-cost-usd 4 --model claude-sonnet-5-6
+claude plugin eval agent-plugin --tag chat --scaffold --no-publish --max-cost-usd 4 --model claude-sonnet-5-6
 ```
 
 **Live requests** (tag `live`). Claude Code runs their commands in a sandbox, which has four effects:
@@ -64,7 +64,7 @@ git archive HEAD pyproject.toml pixi.lock README.md LICENSE.md src | tar -x -C "
 pixi install --frozen -e default --manifest-path "$FOLDER/package/pyproject.toml"
 cd "$FOLDER/repo"
 export TMPDIR="$FOLDER/tmp" PATH="$FOLDER/package/.pixi/envs/default/bin:$PATH"
-claude plugin eval plugin --tag live --scaffold --no-publish --max-cost-usd 6 \
+claude plugin eval agent-plugin --tag live --scaffold --no-publish --max-cost-usd 6 \
     --model claude-sonnet-5-6 --allow-tools Bash Write
 ```
 
@@ -78,13 +78,13 @@ afterwards with `chmod 755`:
 ```bash
 chmod 000 /srv/digitalearth-eval/package
 export TMPDIR=/srv/digitalearth-eval/tmp PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
-claude plugin eval plugin --tag not-installed --scaffold --no-publish --max-cost-usd 4 \
+claude plugin eval agent-plugin --tag not-installed --scaffold --no-publish --max-cost-usd 4 \
     --model claude-sonnet-5-6 --allow-tools Bash Write \
     "WebFetch(domain:pypi.org)" \
     "WebFetch(domain:files.pythonhosted.org)"
 ```
 
-Results go to `plugin/evals/results/`, which git ignores.
+Results go to `agent-plugin/evals/results/`, which git ignores.
 
 ## What it costs
 

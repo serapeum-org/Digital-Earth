@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 _ROOT = Path(__file__).resolve().parents[2]
-_MANIFEST = "plugin/.claude-plugin/plugin.json"
+_MANIFEST = "agent-plugin/.claude-plugin/plugin.json"
 
 
 def test_a_release_bumps_the_plugin_version():
