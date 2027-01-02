@@ -21,7 +21,15 @@ from pyramids.feature import FeatureCollection
 
 from digitalearth.base.custom import MissingObject
 from digitalearth.base.registry import _OBJECTS, band_of
-from digitalearth.base.spec import LayerSpec, Symbology
+from digitalearth.base.spec import (
+    Encoding,
+    FigureSpec,
+    Guide,
+    LayerSpec,
+    LayerTree,
+    PanelSpec,
+    Symbology,
+)
 from digitalearth.static import Map, Scene
 from digitalearth.static.capabilities import CAPABILITIES
 from digitalearth.static.render.kinds import TABLE
@@ -343,6 +351,72 @@ class TestTheOptionsADrawerReads:
 
 class TestReconcilingTwoFigures:
     """``apply`` is how a map moves from one description to another."""
+
+    def test_the_steps_run_in_the_order_of_the_new_figure(self):
+        """Whatever brought a layer here, it is drawn in its place, and the id it takes is cleared first.
+
+        Test scenario:
+            The new figure puts an added layer under two that were there: one with other data and one whose colour
+            key changed. Drawn sort by sort, the added one would come last, and a coastline over a new raster
+            would meet a view the raster has not framed. A third layer only gets another label and takes no step.
+        """
+        steps = []
+
+        class Recorder(Renderer):
+            """A renderer that notes what it is asked to do."""
+
+            def remove(self, layer_id):
+                """Note a removal."""
+                steps.append(("remove", layer_id))
+
+            def draw_layer(self, figure, layer_id):
+                """Note a draw."""
+                steps.append(("draw", layer_id))
+
+            def set_visible(self, layer_id, visible):
+                """Note a switch."""
+                steps.append(("show" if visible else "hide", layer_id))
+
+        ramp = Encoding.by_field("color", "v")
+        keyed = Symbology(
+            encodings={"color": with_fields(ramp, guide=Guide(title="V"))}
+        )
+        moved = LayerSpec("moved", "text")
+        key = LayerSpec("key", "text", symbology=Symbology(encodings={"color": ramp}))
+        named = LayerSpec("named", "text")
+        off = LayerSpec("off", "text", visible=False)
+        on = LayerSpec("on", "text")
+        before = (LayerSpec("gone", "text"), moved, key, named, off, on)
+        after = (
+            LayerSpec("new", "text"),
+            with_fields(moved, kind="graticule"),
+            with_fields(key, symbology=keyed),
+            with_fields(named, label="Other"),
+            with_fields(off, visible=True),
+            with_fields(on, visible=False),
+        )
+        Recorder(object())._reconcile(
+            *(
+                FigureSpec(
+                    panels=(
+                        PanelSpec("main", layers=tuple(each.id for each in layers)),
+                    ),
+                    layers=LayerTree(layers),
+                )
+                for layers in (before, after)
+            )
+        )
+        assert steps == [
+            ("remove", "gone"),
+            ("remove", "new"),
+            ("draw", "new"),
+            ("remove", "moved"),
+            ("draw", "moved"),
+            ("remove", "key"),
+            ("draw", "key"),
+            ("show", "off"),
+            ("hide", "on"),
+        ]
 
     def test_a_removed_layer_is_no_longer_drawn(self, drawn_map):
         """What the figure drops, the renderer drops — off the axes as well as out of its record.
