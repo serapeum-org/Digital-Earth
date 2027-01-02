@@ -4,8 +4,8 @@ Describe the map that you want, and get a picture, a web page or a 3D scene back
 [Claude Code](https://code.claude.com/docs) how to draw it with
 [digitalearth](https://github.com/serapeum-org/Digital-Earth), and to look at the result before it reports it.
 
-This is not the plugin that digitalearth is for pyramids, which is the entry point `pyramids.plot_backends`. So the
-folder is `claude-plugin/`, and the workflows are called `Claude Plugin - ...`.
+digitalearth is also a plugin of pyramids, through the entry point `pyramids.plot_backends`. That is something else, so
+the workflows of this one are called `Claude Plugin - ...`.
 
 ## Install
 
@@ -27,7 +27,7 @@ using and updating it.
 ## Try it from a local checkout
 
 ```bash
-pixi run -e dev claude --plugin-dir ./claude-plugin
+pixi run -e dev claude --plugin-dir ./plugin
 ```
 
 `pixi run` gives Claude the digitalearth of the same checkout. The skills describe that one, and it can be ahead of the
@@ -48,7 +48,7 @@ Claude picks the skill for your request. You can also start one yourself:
 ## Layout
 
 ```
-claude-plugin/
+plugin/
   .claude-plugin/plugin.json      name, version (set by the release) and description
   skills/<name>/SKILL.md          one folder per skill, each with its instructions
   evals/<name>/                   one request to Claude per folder, with checks on what it does
@@ -61,8 +61,8 @@ The folder is at the top of the repository and not in `src/`, so it is in neithe
 ## Check a change
 
 ```bash
-claude plugin validate claude-plugin --strict
-pixi run -e dev pytest claude-plugin/tests
+claude plugin validate plugin --strict
+pixi run -e dev pytest plugin/tests
 ```
 
 The first command checks the format and costs nothing. It can name a missing icon, which only matters for Anthropic's
@@ -73,7 +73,7 @@ An example for a web map or a 3D scene needs more than the environment `dev` has
 `all` has everything:
 
 ```bash
-pixi run -e all pytest claude-plugin/tests
+pixi run -e all pytest plugin/tests
 ```
 
 On Linux without a screen, start that command with `xvfb-run -a`. The tests run in their own workflow,
@@ -114,7 +114,7 @@ The job does nothing for a draft release, for a prerelease, and while the market
   "source": {
     "source": "git-subdir",
     "url": "https://github.com/serapeum-org/Digital-Earth.git",
-    "path": "claude-plugin",
+    "path": "plugin",
     "ref": "VERSION"
   }
 }

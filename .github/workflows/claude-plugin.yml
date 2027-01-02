@@ -1,6 +1,6 @@
 name: Claude Plugin - Tests
 
-# The tests of the Claude Code plugin in `claude-plugin/`. They live in `claude-plugin/tests/`, outside
+# The tests of the Claude Code plugin in `plugin/`. They live in `plugin/tests/`, outside
 # `tests/`, so a problem in the plugin turns only this workflow red.
 
 permissions:
@@ -10,7 +10,7 @@ on:
   # The tests run the examples of the skills, so a change in the package can make one of them wrong.
   pull_request:
     paths:
-      - "claude-plugin/**"
+      - "plugin/**"
       - "docs/claude-code-plugin.md"
       - "src/**"
       - "pyproject.toml"
@@ -21,7 +21,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "claude-plugin/**"
+      - "plugin/**"
       - "docs/claude-code-plugin.md"
       - "src/**"
       - "pyproject.toml"
@@ -62,7 +62,7 @@ jobs:
       - name: Run the plugin tests
         # `dev` has the package, pyramids and pytest, without the extras. The examples for a web map and a
         # 3D scene are skipped here, and run in the job below.
-        run: pixi run -e dev pytest claude-plugin/tests -rs
+        run: pixi run -e dev pytest plugin/tests -rs
 
   # The examples for a web map and a 3D scene need MapLibre and PyVista, which only the extras bring.
   claude-plugin-extras:
@@ -93,4 +93,4 @@ jobs:
         # cannot pass by skipping.
         run: |
           pixi run -e all python -c "import maplibre, pyvista"
-          xvfb-run -a pixi run -e all pytest claude-plugin/tests/test_examples.py -rs
+          xvfb-run -a pixi run -e all pytest plugin/tests/test_examples.py -rs

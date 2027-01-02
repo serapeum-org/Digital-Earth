@@ -5,9 +5,9 @@ run-name: >-
   && format('Claude Plugin - Evals: {0}, {1}, {2}', inputs.branch || github.ref_name, inputs.model, inputs.case)
   || '' }}
 
-# Runs the cases in `claude-plugin/evals/`. It is started by hand, because a run counts against the limits
+# Runs the cases in `plugin/evals/`. It is started by hand, because a run counts against the limits
 # of a Claude subscription. A pull request that changes this file tests the setup only, without the token.
-# "On GitHub" in claude-plugin/evals/README.md says how to use it.
+# "On GitHub" in plugin/evals/README.md says how to use it.
 
 permissions:
   contents: read
@@ -67,7 +67,7 @@ jobs:
 
       - name: Install Claude Code
         env:
-          # The version that the instructions in claude-plugin/evals/README.md were tried with.
+          # The version that the instructions in plugin/evals/README.md were tried with.
           VERSION: 2.1.358
         run: |
           curl --proto '=https' -fsSL https://claude.ai/install.sh -o "$RUNNER_TEMP/install.sh"
@@ -100,7 +100,7 @@ jobs:
           PROFILE
           sudo systemctl reload apparmor
           # digitalearth has to work without the home folder, the checkout, a network and the variables of this job.
-          cp "$FOLDER/repo/claude-plugin/evals/files/acc4000.tif" "$FOLDER/tmp"
+          cp "$FOLDER/repo/plugin/evals/files/acc4000.tif" "$FOLDER/tmp"
           env -i PATH=/usr/bin:/bin bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp \
             --tmpfs "$FOLDER/repo" --unshare-all --chdir /tmp --setenv HOME "$HOME" --setenv MPLBACKEND Agg \
             "$ENVIRONMENT/bin/digitalearth" plot "$FOLDER/tmp/acc4000.tif" -o /tmp/map.png --crs 32618
@@ -115,7 +115,7 @@ jobs:
           RUNS: ${{ inputs.runs }}
         run: |
           if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
-            echo "::error::no CLAUDE_CODE_OAUTH_TOKEN secret: see 'On GitHub' in claude-plugin/evals/README.md"
+            echo "::error::no CLAUDE_CODE_OAUTH_TOKEN secret: see 'On GitHub' in plugin/evals/README.md"
             exit 1
           fi
           # A case stops when it takes too long to look through `PATH`, and the runner has a long one.
@@ -125,7 +125,7 @@ jobs:
           RESULT="no case matches '$CASE'"
           for TAG in chat live not-installed; do
             # shellcheck disable=SC2086 # `CASE` can be a pattern.
-            grep -qs "^tags: \[$TAG\]" claude-plugin/evals/$CASE/prompt.md || continue
+            grep -qs "^tags: \[$TAG\]" plugin/evals/$CASE/prompt.md || continue
             [ "$RESULT" = failed ] || RESULT=passed
             # The groups need a command each, because `--allow-tools` applies to every case in it.
             export PATH="$ENVIRONMENT/bin:$SYSTEM"
@@ -143,7 +143,7 @@ jobs:
               )
             fi
             # Both models are fixed, so that a new default of Claude Code does not change the scores.
-            claude plugin eval claude-plugin --tag "$TAG" --case "$CASE" --runs "$RUNS" \
+            claude plugin eval plugin --tag "$TAG" --case "$CASE" --runs "$RUNS" \
               --model "$MODEL" --judge-model claude-haiku-5-5 --ablation none --trust-plugin --scaffold \
               --no-publish "${LIMITS[@]}" || RESULT=failed
           done
@@ -151,7 +151,7 @@ jobs:
             # The results are lost with the runner. `| ` keeps a line of an answer from being a command to GitHub.
             jq -r '.cases[] | .name as $case | .arms[][].graders[] | select(.passed == false and .evidence)
               | "\($case), \(.name):", (.evidence | split("\n")[] | "| " + .)' \
-              claude-plugin/evals/results/*/aggregate-result.json || true
+              plugin/evals/results/*/aggregate-result.json || true
           fi
           echo "$RESULT"
           [ "$RESULT" = passed ]

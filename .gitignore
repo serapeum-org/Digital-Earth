@@ -158,7 +158,7 @@ docs/examples/examples/
 .claude/
 CLAUDE.md
 # Reports that `claude plugin eval` writes beside the test requests of the Claude Code plugin.
-claude-plugin/evals/results/
+plugin/evals/results/
 
 # Planning / design notes (kept local only, never tracked)
 planning/
