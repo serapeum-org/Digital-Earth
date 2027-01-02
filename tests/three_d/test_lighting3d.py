@@ -16,6 +16,8 @@ from shapely.geometry import LineString, Polygon, box
 
 pv = pytest.importorskip("pyvista")
 
+from vtkmodules.vtkRenderingOpenGL2 import vtkOpenGLActor  # noqa: E402
+
 from digitalearth.base.sources import get_source  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
 from digitalearth.three_d.decoration.look import settle_shadows  # noqa: E402
@@ -384,6 +386,12 @@ class TestTheAxesBoxHasNoPartInShadows:
         assert (ground.shadows(False).screenshot() == before).all()
         assert _axes_boxes(ground) == 1
 
+    def test_it_stays_when_there_is_nothing_else(self):
+        """It is asked for before the data is there."""
+        with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
+            scene.sun(azimuth=135, elevation=45).shadows().axes().screenshot()
+            assert _axes_boxes(scene) == 1
+
     def test_it_can_be_taken_away_while_they_are_on(self, ground):
         """PyVista draws once more while it takes it out, which must not put it back."""
         without = ground.shadows().screenshot()
@@ -410,10 +418,12 @@ class TestTheAxesBoxHasNoPartInShadows:
         plotter.disable_shadows()
         settle_shadows(plotter.renderer, False)
         after = [each.GetOpacity() for each in (own, line, label)]
+        hides = box.GetPropertyKeys().Has(vtkOpenGLActor.GLDepthMaskOverride())
         plotter.close()
         assert during[0] == 0.5
         assert max(during[1:]) < 1
         assert after == [0.5, 1, 1]
+        assert not hides
 
 
 class TestLightingIsViewState:

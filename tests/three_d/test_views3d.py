@@ -745,6 +745,14 @@ class TestReadingTheCameraLeavesItAlone:
             _view_after(on_the_plotter, _block)
         )
 
+    def test_it_is_where_the_first_picture_looks_from(self):
+        """Read before that picture, with something to look at."""
+        with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
+            _block(scene)
+            before = scene.camera.position
+            scene.screenshot()
+            assert before == pytest.approx(scene.camera.position)
+
     def test_a_view_turned_by_hand_is_kept(self):
         """However often it is read. PyVista does not mark its isometric view, or one turned from it, as set."""
         with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
