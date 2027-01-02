@@ -35,6 +35,7 @@ from digitalearth.base.options import get_option
 from digitalearth.base.raster_classes import (
     check_color_count,
     class_index,
+    is_categorical,
 )
 from digitalearth.base.registry import (
     OBJECT_SCHEME,
@@ -309,7 +310,7 @@ def classified_scalars(
             "nan_color": MISSING_COLOR,
         }
 
-    if isinstance(scheme, str) and scheme.lower() == "categorical":
+    if is_categorical(scheme):
         resolved = resolve_categorical_cmap(cmap)
         reused = _reused_categories(scale)
         # The description's categories stand in for the pass over the column, which is the cost; the

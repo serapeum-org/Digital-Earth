@@ -55,6 +55,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 
+from digitalearth.base.raster_classes import is_categorical
 from digitalearth.base.spec import Encoding, FigureSpec, Guide, LegendSpec, Scale
 
 __all__ = ["ColourGuide", "GuideMixin", "color_scale", "guide_field", "redraw_guides"]
@@ -217,7 +218,7 @@ def color_scale(
     from digitalearth.base.symbology import categorical_colors, resolve_categorical_cmap
 
     try:
-        if isinstance(scheme, str) and scheme.lower() == "categorical":
+        if is_categorical(scheme):
             categories, colours = categorical_colors(
                 values, cmap=resolve_categorical_cmap(cmap)
             )
