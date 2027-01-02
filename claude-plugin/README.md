@@ -51,8 +51,9 @@ Claude picks the skill for your request. You can also start one yourself:
 claude-plugin/
   .claude-plugin/plugin.json      name, version (set by the release) and description
   skills/<name>/SKILL.md          one folder per skill, each with its instructions
-  evals/files/                    sample files, which the examples of the skills are run on
-  tests/                          tests for the version, and for the examples of the skills
+  evals/<name>/                   one request to Claude per folder, with checks on what it does
+  evals/files/                    sample files, for the requests and for the examples of the skills
+  tests/                          tests for the version, the examples of the skills, and the requests
 ```
 
 The folder is at the top of the repository and not in `src/`, so it is in neither the wheel nor the sdist.
@@ -77,6 +78,9 @@ pixi run -e all pytest claude-plugin/tests
 
 On Linux without a screen, start that command with `xvfb-run -a`. The tests run in their own workflow,
 `.github/workflows/claude-plugin.yml`, and not in the test suite of the package.
+
+The tests cannot say whether Claude picks the right skill, or tells the user about a problem. The requests in `evals/`
+check that. They cost money, so they are run by hand: see [evals/README.md](evals/README.md).
 
 ## Write a skill
 
