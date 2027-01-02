@@ -1,10 +1,16 @@
 """A line is laid on the shortest path over the ground, and cut where it crosses the 180th meridian (#879)."""
 
 import geopandas as gpd
+import numpy as np
+import pytest
 from pyramids.feature import FeatureCollection
 from shapely.geometry import LineString, MultiLineString
 
-from digitalearth.base.geodesic import along_great_circle
+from digitalearth.base.geodesic import (
+    _cut_longitude_jumps,
+    _meridian_latitude,
+    along_great_circle,
+)
 
 #: Amsterdam and Los Angeles — a transatlantic route whose geodesic bows north over Greenland.
 _AMS = (4.76, 52.31)
@@ -122,3 +128,168 @@ class TestAlongGreatCircle:
         dense = along_great_circle(frame)
         assert isinstance(dense, FeatureCollection)
         assert len(dense.geometry.iloc[0].coords) == 91
+
+    def test_the_two_parts_meet_on_the_meridian_where_the_line_crosses_it(self):
+        """The cut ends one part and starts the other at one latitude, the one the segment crosses +-180 at.
+
+        Test scenario:
+            The line from (179.5, 10.0) to (-179.9, 10.2) is shorter than the 100 km step, so it stays one
+            segment 0.6 degrees of longitude long. It reaches the meridian after 0.5 of them, five sixths of
+            the way along, so at latitude 10 + 0.2 * 5 / 6.
+        """
+        geom = along_great_circle(_route((179.5, 10.0), (-179.9, 10.2))).geometry.iloc[
+            0
+        ]
+        crossing = 10.0 + 0.2 * 5 / 6
+        leaves, enters = geom.geoms[0].coords[-1], geom.geoms[1].coords[0]
+        assert leaves == pytest.approx((180.0, crossing)), (
+            f"the first part should end on the meridian at {crossing}, got {leaves}"
+        )
+        assert enters == pytest.approx((-180.0, crossing)), (
+            f"the second part should start on the meridian at {crossing}, got {enters}"
+        )
+
+    @pytest.mark.filterwarnings("ignore:GeoSeries.notna:UserWarning")
+    def test_a_row_with_an_empty_geometry_is_skipped_like_a_missing_one(self):
+        """An empty line is not a line to densify, so its row is dropped and the rest densified.
+
+        Test scenario:
+            `geodesic_segmentize` refuses an empty geometry as it refuses a missing one. geopandas warns
+            that `notna()` no longer counts an empty geometry as missing, which is why the two are asked
+            for separately; that warning is geopandas' own and is not what is under test.
+        """
+        fc = FeatureCollection(
+            gpd.GeoDataFrame(
+                {"route": ["ams-lax", "empty"]},
+                geometry=[LineString([_AMS, _LAX]), LineString()],
+                crs=4326,
+            )
+        )
+        dense = along_great_circle(fc)
+        assert list(dense["route"]) == ["ams-lax"], (
+            f"the empty-geometry row should be skipped, got {list(dense['route'])}"
+        )
+
+    def test_the_callers_collection_is_left_as_it_was(self):
+        """Densifying builds a new collection; the one passed in keeps its two-point line.
+
+        Test scenario:
+            A builder keeps the caller's own line and densifies it each time the layer is drawn, so the dense
+            path must not be written back into what was handed in.
+        """
+        route = _route(_HND, _SFO)
+        along_great_circle(route)
+        geom = route.geometry.iloc[0]
+        assert (geom.geom_type, len(geom.coords)) == ("LineString", 2), (
+            f"the input line should be untouched, got a {geom.geom_type}"
+        )
+
+
+class TestCutLongitudeJumps:
+    """`_cut_longitude_jumps` splits one run of vertices where two neighbours jump the 180th meridian."""
+
+    def test_a_line_that_never_jumps_is_one_run_of_its_own_vertices(self):
+        """Steps of less than 180 degrees are real steps, so the line comes back whole."""
+        line = [(0.0, 0.0), (90.0, 10.0), (170.0, 20.0)]
+        runs = _cut_longitude_jumps(line)
+        assert runs == [line], f"expected one run holding every vertex, got {runs}"
+
+    @pytest.mark.parametrize(
+        ("line", "expected"),
+        [
+            (
+                [(178.0, 10.0), (179.0, 10.0), (-179.0, 12.0), (-178.0, 12.0)],
+                [
+                    [(178.0, 10.0), (179.0, 10.0), (180.0, 11.0)],
+                    [(-180.0, 11.0), (-179.0, 12.0), (-178.0, 12.0)],
+                ],
+            ),
+            (
+                [(-178.0, 12.0), (-179.0, 12.0), (179.0, 10.0), (178.0, 10.0)],
+                [
+                    [(-178.0, 12.0), (-179.0, 12.0), (-180.0, 11.0)],
+                    [(180.0, 11.0), (179.0, 10.0), (178.0, 10.0)],
+                ],
+            ),
+        ],
+        ids=["eastbound", "westbound"],
+    )
+    def test_a_jump_is_cut_and_both_runs_carry_the_meridian_point(self, line, expected):
+        """The run before the jump ends on the meridian and the run after it starts there.
+
+        Args:
+            line: Four vertices whose middle step crosses the 180th meridian.
+            expected: The two runs, each closed by the point where the step meets the meridian.
+
+        Test scenario:
+            The middle step runs from latitude 10 to 12 (or back) and the meridian is halfway along it, so
+            both runs get a vertex at latitude 11: at +180 on the eastern side, -180 on the western.
+        """
+        runs = _cut_longitude_jumps(line)
+        assert runs == expected, f"expected {expected}, got {runs}"
+
+    def test_a_line_that_crosses_and_comes_back_is_three_runs(self):
+        """Every jump is cut, so the middle run both starts and ends on the meridian."""
+        runs = _cut_longitude_jumps([(179.0, 0.0), (-179.0, 2.0), (179.0, 4.0)])
+        expected = [
+            [(179.0, 0.0), (180.0, 1.0)],
+            [(-180.0, 1.0), (-179.0, 2.0), (-180.0, 3.0)],
+            [(180.0, 3.0), (179.0, 4.0)],
+        ]
+        assert runs == expected, f"expected {expected}, got {runs}"
+
+    def test_a_step_of_exactly_180_degrees_is_not_a_jump(self):
+        """Only a step further than 180 degrees is a jump, so half the way round is left as one run."""
+        line = [(0.0, 0.0), (180.0, 0.0)]
+        runs = _cut_longitude_jumps(line)
+        assert runs == [line], f"a 180 degree step should not be cut, got {runs}"
+
+
+class TestMeridianLatitude:
+    """`_meridian_latitude` interpolates where a segment across the 180th meridian meets it."""
+
+    @pytest.mark.parametrize(
+        ("previous", "current", "exit_lon", "expected"),
+        [
+            ((179.0, 10.0), (-179.0, 12.0), 180.0, 11.0),
+            ((-179.0, 10.0), (179.0, 12.0), -180.0, 11.0),
+            ((179.5, 0.0), (-178.5, 4.0), 180.0, 1.0),
+            ((-179.5, 4.0), (178.5, 0.0), -180.0, 3.0),
+            ((179.0, -5.0), (-179.0, -5.0), 180.0, -5.0),
+        ],
+        ids=[
+            "eastbound-halfway",
+            "westbound-halfway",
+            "eastbound-a-quarter-along",
+            "westbound-a-quarter-along-falling",
+            "level",
+        ],
+    )
+    def test_the_crossing_is_interpolated_along_the_segment(
+        self, previous, current, exit_lon, expected
+    ):
+        """The latitude is the share of the latitude change that the longitude has covered at the meridian.
+
+        Args:
+            previous: The `(lon, lat)` vertex before the jump.
+            current: The `(lon, lat)` vertex after it.
+            exit_lon: The meridian the segment leaves through.
+            expected: The latitude it crosses at.
+
+        Test scenario:
+            Each segment is two degrees of longitude long once `current` is unwrapped past the meridian, and
+            starts one degree or half a degree short of it, so the crossing is a half or a quarter of the
+            way from the first latitude to the second.
+        """
+        result = _meridian_latitude(previous, current, exit_lon)
+        assert result == pytest.approx(expected), f"expected {expected}, got {result}"
+
+    def test_numpy_coordinates_give_a_plain_float(self):
+        """Coordinates read from an array come back as the Python float the function is annotated with."""
+        result = _meridian_latitude(
+            (np.float64(179.0), np.float64(10.0)),
+            (np.float64(-179.0), np.float64(12.0)),
+            180.0,
+        )
+        assert type(result) is float, f"expected a plain float, got {type(result)}"
+        assert result == 11.0, f"expected the crossing at 11.0, got {result}"
