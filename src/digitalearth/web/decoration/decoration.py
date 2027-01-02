@@ -34,6 +34,7 @@ from digitalearth.base.basemaps import (
     warn_of_a_missing_carto_key,
 )
 from digitalearth.base.controls import check_control_position, resolved_controls
+from digitalearth.base.natural_earth import check_resolution
 from digitalearth.base.spec import Guide, LayerSpec, Symbology
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.base.textlayers import text_place
@@ -408,10 +409,6 @@ def refresh_legend_panel(web_map: Any) -> None:
         or layer.symbology.props.get(CLASS_NAMES),
     )
 
-
-#: The Natural-Earth resolutions `cleopatra.basemap.reference` publishes, for `coastlines`/`borders` to refuse
-#: anything else by name rather than letting the read fail deeper down.
-_NATURAL_EARTH_RESOLUTIONS = frozenset({"110m", "50m", "10m"})
 
 #: Degrees between graticule lines when a caller names neither step — the interactive tier's own default, so
 #: one `graticule()` call draws the same grid on both (#263).
@@ -2115,11 +2112,7 @@ class DecorationMixin(_MixinBase):
             ValueError: for an unknown resolution, or a non-finite width/opacity.
         """
         call = f"WebMap.{prefix}()"
-        if resolution not in _NATURAL_EARTH_RESOLUTIONS:
-            raise ValueError(
-                f"{call} resolution={resolution!r} must be one of "
-                f"{sorted(_NATURAL_EARTH_RESOLUTIONS)} — the resolutions Natural Earth publishes"
-            )
+        check_resolution(resolution, call)
         width = as_finite(width, "width", call)
         opacity = as_finite(opacity, "opacity", call)
         layer_cls, layer_types = _require_layer_api()
@@ -2350,11 +2343,7 @@ class DecorationMixin(_MixinBase):
             ValueError: for an unknown resolution, or a non-finite opacity.
         """
         call = f"WebMap.{prefix}()"
-        if resolution not in _NATURAL_EARTH_RESOLUTIONS:
-            raise ValueError(
-                f"{call} resolution={resolution!r} must be one of "
-                f"{sorted(_NATURAL_EARTH_RESOLUTIONS)} — the resolutions Natural Earth publishes"
-            )
+        check_resolution(resolution, call)
         opacity = as_finite(opacity, "opacity", call)
         layer_cls, layer_types = _require_layer_api()
         from cleopatra.basemap.reference import natural_earth_polygons
