@@ -466,10 +466,11 @@ class TestWarpTileImageToCrs:
         """A 3-band RGB tile comes back 4-band RGBA with a fully opaque alpha where it was painted.
 
         Test scenario:
-            An ``(H, W, 3)`` image has no alpha; the warp adds an opaque one before reprojecting so the
-            resampled-out corners (filled with the ``0`` no-data value) read transparent, not black.
+            An `(H, W, 3)` image has no alpha; the warp adds an opaque one before reprojecting so the
+            resampled-out corners (filled with the `0` no-data value) read transparent, not black. The image
+            is wider than it is high, so the alpha band has to be cut to its rows and columns in that order.
         """
-        image = np.full((8, 8, 3), 200, dtype="uint8")
+        image = np.full((12, 16, 3), 200, dtype="uint8")
         warped, _ = warp_tile_image_to_crs(image, (0.0, 0.0, 1113.0, 1113.0), 4326)
         assert warped.shape[2] == 4, (
             f"a warped tile must be RGBA, got shape {warped.shape}"
