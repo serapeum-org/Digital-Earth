@@ -909,6 +909,29 @@ class TestTheViewFollowsTheData:
             m.draw_figure(figure)
         assert asked[-1] == pytest.approx((99.95, 101.05))
 
+    def test_a_framed_figure_asks_for_its_basemap_at_its_own_place(self, monkeypatch):
+        """A figure framed on a region has its tiles fetched where its data is, not where the old data was.
+
+        Args:
+            monkeypatch: Replaces the tile request, so nothing reaches the network.
+
+        Test scenario:
+            The frame goes on after the layers, so the basemap was drawn while the view still spanned the place
+            of the data that was taken off, and its tiles were requested for -0.05 to 1.05 E.
+        """
+        asked = []
+        monkeypatch.setattr(
+            decoration, "add_tiles", lambda ax, **_: asked.append(ax.get_xlim())
+        )
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            _add(theirs, "points", 100.0, 40.0)
+            theirs.basemap().set_bounds((95.0, 35.0, 105.0, 45.0))
+            _add(m, "points", 0.0, 0.0)
+            m.draw_figure(theirs.figure_spec)
+            shown = m.ax.get_xlim()
+        assert asked[-1] == pytest.approx((99.95, 101.05))
+        assert shown == pytest.approx((95.0, 105.0))
+
     def test_a_map_the_caller_framed_keeps_its_frame(self):
         """`set_bounds` outlives a figure that is not framed itself."""
         with Map(crs=4326) as theirs, Map(crs=4326) as m:

@@ -478,8 +478,11 @@ class Map(
         # or of a `set_boundary` ring is already on the axes. So it lets go of the layers that go.
         change = shown.diff(figure)
         gone = {*change.removed, *change.rebuilt}
-        asked = bounds is not None or self.viewport.bounds is not None or self._framed
-        refit = bool(gone) and not asked
+        # A figure with a region of its own is drawn the same way and framed after its layers, or a basemap in
+        # it would be fetched for the place of the old data.
+        own_frame = self.viewport.bounds is not None and bounds is None
+        leaves = bool(gone) and not own_frame and not self._framed
+        refit = leaves and bounds is None
 
         def put_back() -> None:
             """Hold what the map held, over the view and under the title it had."""
@@ -488,7 +491,7 @@ class Map(
             view_again()
 
         try:
-            if refit:
+            if leaves:
                 self._leave_view_of(gone)
             self._change(figure, before=shown, on_refusal=put_back)
         except BaseException:
