@@ -804,8 +804,9 @@ def _resolve_style(style: Any) -> Any:
 PANEL_ID: str = "main"
 
 
-#: The properties a builder records a layer's colours under, besides its paint and its deck.gl contours.
-_COLOUR_PROPS = ("cmap", "palette", "cluster_color", "fill", "charts")
+#: The properties a builder records the colours of a ramp under, besides its paint. The scale of a layer coloured by
+#: category holds its colours itself.
+_COLOUR_PROPS = ("cmap", "cluster_color", "fill")
 
 
 def _coloured_by(layer: LayerSpec) -> tuple:
@@ -844,7 +845,6 @@ def _coloured_by(layer: LayerSpec) -> tuple:
     return (
         None if color is None else (color.field, color.scale),
         tuple(props.get(name) for name in _COLOUR_PROPS),
-        (props.get("deck") or {}).get("contours"),
         {
             key: value
             for key, value in paint.items()
