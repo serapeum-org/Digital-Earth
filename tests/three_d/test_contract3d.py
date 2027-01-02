@@ -309,6 +309,37 @@ class TestC4SchemeAndK:
             "the 3-D tier must bin against cleopatra's own class edges"
         )
 
+    def test_an_infinite_value_is_drawn_in_an_end_class(self):
+        """Infinity is a value of the column, and not a missing one.
+
+        Test scenario:
+            The edges come from the finite values. `inf` lies above them all and `-inf` below, and only the `NaN`
+            has no class.
+        """
+        values = [float("-inf"), 1.0, 2.0, 3.0, float("inf"), float("nan")]
+        style = classified_scalars(values, scheme="equal_interval", k=2, cmap="viridis")
+        codes = [None if np.isnan(code) else int(code) for code in style["scalars"]]
+        assert codes == [0, 0, 1, 1, 1, None], codes
+
+    @pytest.mark.parametrize("scheme", ["Categorical", "CATEGORICAL"])
+    def test_the_categorical_scheme_is_read_in_any_case(self, scene, scheme):
+        """A column of labels is coloured by label however the scheme is spelled.
+
+        Args:
+            scene: The scene under test.
+            scheme: The spelling the caller used.
+
+        Test scenario:
+            The drawer gives each label a class, and the layer records the labels for its colour key.
+        """
+        style = classified_scalars(["a", "b", "a"], scheme=scheme, k=5, cmap="viridis")
+        assert list(style["scalars"]) == [0.0, 1.0, 0.0], style["scalars"]
+        scene.point_cloud(
+            _points(4), values=np.array([1, 2, 2, 1]), scheme=scheme, name="cloud"
+        )
+        scale = scene.get_layer("cloud").symbology.encoding("color").scale
+        assert scale.categories == (1, 2), scale
+
     def test_an_explicit_colour_list_is_used_as_given(self):
         """A ``cmap`` that is already a list of colours becomes the class table unchanged.
 

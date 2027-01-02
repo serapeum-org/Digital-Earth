@@ -140,6 +140,28 @@ def test_an_unknown_resolution_is_refused():
     scene.close()
 
 
+@pytest.mark.parametrize(
+    "builder", ["coastlines", "borders", "rivers", "land", "ocean", "lakes"]
+)
+def test_an_unknown_resolution_is_refused_by_the_builder_that_was_called(builder):
+    """Each reference builder names itself and the three resolutions, and leaves no layer.
+
+    Args:
+        builder: The builder the caller used.
+    """
+    scene = Scene3D(off_screen=True)
+    draw = getattr(scene, builder)
+    with pytest.raises(ValueError) as refused:
+        draw("5m")
+    left = scene.layer_ids
+    scene.close()
+    assert str(refused.value) == (
+        f"{builder}() resolution='5m' must be one of ['10m', '110m', '50m'] — the resolutions Natural Earth "
+        "publishes"
+    )
+    assert left == [], left
+
+
 def test_a_fill_over_a_projected_scene_warns_about_the_crs(caplog):
     """Drawn in EPSG:4326 over a projected display CRS, the fill warns rather than silently misplace.
 

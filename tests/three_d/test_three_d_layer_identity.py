@@ -183,3 +183,16 @@ class TestAnUnnamedLayerCountsItsOwnKind:
             "point_cloud-1",
             "terrain-2",
         ], scene.layer_ids
+
+    def test_a_mesh_of_the_caller_is_numbered_without_its_engine(self, scene):
+        """A `custom:pyvista` layer is `custom-1`.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            The kind names the engine after a colon, and an id cannot hold one.
+        """
+        scene.add_mesh(pv.Sphere())
+        scene.add_mesh(pv.Sphere())
+        assert scene.layer_ids == ["custom-1", "custom-2"], scene.layer_ids

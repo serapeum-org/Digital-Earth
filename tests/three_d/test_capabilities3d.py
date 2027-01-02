@@ -512,6 +512,18 @@ class TestARefusalCarriesTheDeclaredReason:
             drawer_for("hexbin")
         assert "—" not in str(refused.value), str(refused.value)
 
+    def test_a_name_the_tier_decided_against_is_refused_with_its_reason(self):
+        """What the declaration says of a name is in the refusal, under this tier's own name.
+
+        Test scenario:
+            `time_slider` is a feature this tier declares absent with a reason. No drawer has that name either.
+        """
+        with pytest.raises(KeyError) as refused:
+            drawer_for("time_slider")
+        message = refused.value.args[0]
+        opening = "the 3-D tier does not draw 'time_slider' layers — "
+        assert message.startswith(opening + CAPABILITIES.reason("time_slider")), message
+
 
 class TestNoMessageNamesAMethodTheTierLost:
     """M3 (the 3-D half) — a refusal or a cross-reference may only name a method that exists.

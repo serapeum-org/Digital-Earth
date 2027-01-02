@@ -316,6 +316,33 @@ class TestBasemap:
         finally:
             scene.close()
 
+    def test_a_narrow_image_is_drawn_the_right_way_round(self, monkeypatch):
+        """An image a few pixels wide after the warp keeps its rows, its columns and its colours.
+
+        Args:
+            monkeypatch: Replaces the tile fetch.
+
+        Test scenario:
+            The image is 4 pixels wide, which is also how many bands it has, and its left half is red. Read along
+            the wrong axis, the red would not be on the left.
+        """
+        image = np.zeros((4, 4, 4), dtype="uint8")
+        image[..., 3] = 255
+        image[:, :2, 0] = 255
+        extent = (3534393.0, 3473000.0, 3545525.0, 3485800.0)
+        monkeypatch.setattr(
+            deco, "fetch_basemap_image", lambda bbox, provider, zoom: (image, extent)
+        )
+        scene = Scene3D(off_screen=True, crs=4326)
+        try:
+            actor = scene.basemap(bbox=(31.75, 29.75, 31.85, 29.85))
+            drawn = np.asarray(actor.texture.to_array())
+        finally:
+            scene.close()
+        assert drawn.shape[1:] == (4, 4), drawn.shape
+        assert (drawn[:, 0, 0] == 255).all(), drawn[..., 0]
+        assert (drawn[:, -1, 0] == 0).all(), drawn[..., 0]
+
     def test_a_mercator_scene_leaves_the_tiles_in_their_3857_extent(self, stub_tiles):
         """The crs=3857 path is unchanged: no warp, the plane stays at the fetched 3857 extent (#610)."""
         west, south, east, north = stub_tiles

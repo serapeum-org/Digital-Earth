@@ -722,6 +722,46 @@ class TestTheRemainingArms:
             "a layer the previous figure did not hold is drawn, not compared"
         )
 
+    @pytest.mark.parametrize(
+        ("change", "reaches"),
+        [
+            ({"label": "Relief"}, False),
+            ({"guide": "Height"}, False),
+            ({"label": "Relief", "guide": "Height"}, False),
+            ({"cmap": "magma"}, True),
+            ({"guide": "Height", "cmap": "magma"}, True),
+        ],
+    )
+    def test_a_restyle_reaches_the_engine_when_the_mesh_changes(
+        self, scene, change, reaches
+    ):
+        """A label and a colour key are no part of the mesh, and a colormap is.
+
+        Args:
+            scene: The scene under test.
+            change: What the layer's new description changes.
+            reaches: Whether PyVista has to draw the layer again.
+        """
+        from dataclasses import replace as with_fields
+
+        from digitalearth.base.spec import Guide
+        from digitalearth.three_d.render.renderer import Renderer3D
+
+        scene.terrain(get_source(_dem()), cmap="viridis")
+        before = scene.figure_spec
+        layer = before.layers.get("terrain-1")
+        look = layer.symbology
+        if "cmap" in change:
+            look = look.with_props(cmap=change["cmap"])
+        if "guide" in change:
+            look = look.with_guide(Guide(title=change["guide"]))
+        restyled = with_fields(
+            layer, symbology=look, label=change.get("label", layer.label)
+        )
+        after = with_fields(before, layers=before.layers.replace(restyled))
+        answer = Renderer3D._reaches_pyvista(before, after, "terrain-1")
+        assert answer is reaches, f"{change} gave {answer}"
+
     def test_an_object_pyvista_refuses_is_not_kept(self, scene):
         """The scene holds a custom object for its layer; a failed draw records no layer.
 
