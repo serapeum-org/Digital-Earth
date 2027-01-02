@@ -37,7 +37,7 @@ from digitalearth.three_d.core.placement import (
     vertical_unit_scale,
 )
 from digitalearth.three_d.core.spread import settle_spread
-from digitalearth.three_d.render.kinds import KINDS, Ground
+from digitalearth.three_d.render.kinds import KINDS, TABLE, Ground
 
 __all__ = ["Renderer3D", "drawer_for"]
 
@@ -48,7 +48,7 @@ _GLOBE = object()
 
 
 #: The layer kinds this tier draws.
-DRAWN_KINDS: tuple[str, ...] = (*KINDS,)
+DRAWN_KINDS: tuple[str, ...] = TABLE.kinds
 
 
 def drawer_for(kind: str) -> Any:
@@ -86,17 +86,7 @@ def drawer_for(kind: str) -> Any:
 
             ```
     """
-    if kind not in KINDS:
-        # The reason is the tier's own, read from the declaration rather than written again here (#294).
-        # This tier declares no layer kind absent today — its `absent` names features, not kinds — so the
-        # clause is usually empty; the rule is the same on all four tiers, and a kind it later decides
-        # against explains itself for free.
-        reason = CAPABILITIES.reason(kind)
-        raise KeyError(
-            f"the 3-D tier does not draw {kind!r} layers"
-            + (f" — {reason}" if reason else "")
-            + f"; it draws {sorted(DRAWN_KINDS)}"
-        )
+    TABLE.require(kind, reason=CAPABILITIES.reason)
     return KINDS[kind].load()
 
 

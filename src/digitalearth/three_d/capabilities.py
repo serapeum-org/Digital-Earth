@@ -15,7 +15,7 @@ both — so `colorbar` and `legend` are declared **features** here and are no lo
 """
 
 from digitalearth.base.capabilities import SCHEMES, Capabilities
-from digitalearth.three_d.render.kinds import KINDS
+from digitalearth.three_d.render.kinds import TABLE
 
 __all__ = ["CAPABILITIES"]
 
@@ -25,7 +25,7 @@ __all__ = ["CAPABILITIES"]
 #: as on a static map (contract C4).
 CAPABILITIES = Capabilities(
     backend="3d",
-    kinds=frozenset(KINDS),
+    kinds=TABLE.declared,
     channels=frozenset({"color", "opacity", "size", "height"}),
     data_driven=frozenset({"color", "height"}),
     schemes=SCHEMES,
