@@ -1090,7 +1090,7 @@ class BigDataMixin(_MixinBase):
         name: str | None = None,
         visible: bool = True,
     ) -> Self:
-        """Bin points into hexagons on the GPU as a deck.gl ``HexagonLayer``.
+        """Bin points into hexagons on the GPU as a deck.gl `HexagonLayer`.
 
         The aggregation between point clustering (:meth:`cluster`, count bubbles) and a density raster
         (:meth:`heatmap`): points are binned into hexagons of a ground `radius`, each coloured by an aggregate
@@ -1098,16 +1098,19 @@ class BigDataMixin(_MixinBase):
         :func:`draw_deck_aggregate` rebuilds the layer.
 
         Args:
-            features: A point ``FeatureCollection`` / GeoDataFrame (or a path/URL to one).
+            features: A point `FeatureCollection` / GeoDataFrame (or a path/URL to one).
             radius: Hexagon radius in metres.
-            aggregate: How to combine a bin's weights — ``"count"`` / ``"sum"`` / ``"mean"`` / ``"max"`` /
-                ``"min"``.
-            weight: The column whose values are aggregated; ``None`` aggregates the bin count.
-            name: The layer id; ``None`` numbers it ``hexbin-1``, ``hexbin-2``, …
+            aggregate: How to combine a bin's weights — `"count"` / `"sum"` / `"mean"` / `"max"` /
+                `"min"`, in any case.
+            weight: The column whose values are aggregated; `None` aggregates the bin count.
+            name: The layer id; `None` numbers it `hexbin-1`, `hexbin-2`, …
             visible: Whether the layer starts drawn.
 
         Returns:
             This map (chainable).
+
+        Raises:
+            ValueError: when `aggregate` is not one of those names.
         """
         return self._binned(
             features,
@@ -1138,13 +1141,16 @@ class BigDataMixin(_MixinBase):
             features: A point `FeatureCollection` / GeoDataFrame (or a path/URL to one).
             cell_size: The side of a cell, in metres.
             aggregate: How to combine a cell's weights — `"count"` / `"sum"` / `"mean"` / `"max"` /
-                `"min"`.
+                `"min"`, in any case.
             weight: The column whose values are aggregated; `None` counts the points.
             name: The layer id; `None` numbers it `gridbin-1`, `gridbin-2`, …
             visible: Whether the layer starts drawn.
 
         Returns:
             This map (chainable).
+
+        Raises:
+            ValueError: when `aggregate` is not one of those names.
 
         Examples:
             - Mean rainfall per 5 km square:
@@ -1362,8 +1368,17 @@ class BigDataMixin(_MixinBase):
 
         Returns:
             This map (chainable).
+
+        Raises:
+            ValueError: when `aggregate` is not one of :data:`CELL_AGGREGATES`, in any case. The name is written
+                into the deck.gl layer, and one deck.gl does not have fails in the browser, not here.
         """
         _require_layer_api()
+        if not isinstance(aggregate, str) or aggregate.lower() not in CELL_AGGREGATES:
+            raise ValueError(
+                f"WebMap.{method}() combines with one of {list(CELL_AGGREGATES)}; got aggregate={aggregate!r}"
+            )
+        known = aggregate.lower()
         gdf = self._display_gdf(features, method=method)
         self._require_points(gdf, method)
         template: dict[str, Any] = {
@@ -1374,8 +1389,8 @@ class BigDataMixin(_MixinBase):
         }
         # deck.gl's colorAggregation enum is SUM / MEAN / MIN / MAX; a plain count is its default (unit weights
         # summed), so "count" sets no aggregation rather than an invalid "COUNT".
-        if aggregate.lower() != "count":
-            template["colorAggregation"] = aggregate.upper()
+        if known != "count":
+            template["colorAggregation"] = known.upper()
         if weight is not None:
             template["getColorWeight"] = f"@@={weight}"
         self._index_layer(
