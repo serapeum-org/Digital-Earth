@@ -22,6 +22,7 @@ skill, on your computer or on GitHub. No pull request runs them.
 | `reproject-request` | `chat` | Starts no skill of this plugin, because it changes the data |
 | `scene-needs-extra` | `chat` | Starts `make-3d-scene`, and names the extra `3d` |
 | `web-map-request` | `chat` | Starts `make-web-map`, and not a skill for pictures |
+| `plot-netcdf` | `chat` | Starts `make-map`, and no other skill for maps |
 | `map-in-own-projection` | `live` | Names the CRS of the raster, saves the picture, and reports the CRS |
 | `many-maps` | `live` | Uses `digitalearth batch`, and makes a picture of each file |
 | `digitalearth-missing` | `not-installed` | Offers to install digitalearth, and installs and draws nothing |
@@ -123,8 +124,9 @@ subscription.
 ## Add a request
 
 1. Copy a folder. `prompt.md` holds the request, its limits and its tag, and `case.yaml` names the setup script.
-2. Take files from `files/`: a raster in UTM (`acc4000.tif`), elevation in longitude and latitude (`dem.tif`), and
-   points (`points.geojson`). `setup.sh` copies them into the empty folder that the request starts in.
+2. Take files from `files/`: a raster in UTM (`acc4000.tif`), elevation in longitude and latitude (`dem.tif`),
+   points (`points.geojson`), three made-up buildings with a height (`buildings.geojson`), and 71 days of rain
+   (`daily_rain.nc`). `setup.sh` copies them into the empty folder that the request starts in.
 3. Tag it `chat`, `live` or `not-installed`. A `chat` request must not list `Bash` or `Write` in `allowed_tools`.
 4. Add one file per check in `graders/`:
     - **Check files and commands first, and the wording last.** Use `type: llm` only for what Claude says.
