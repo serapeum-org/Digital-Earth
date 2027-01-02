@@ -141,8 +141,8 @@ class BandClasses:
         """Classify a band for a builder, which knows both the colormap asked for and the one its tier resolved.
 
         It is :func:`classify_band`, with the choice of palette made: class codes are coloured from `cmap` alone, so
-        that `None` takes the categorical palette rather than a ramp, and graduated classes from `resolved_cmap`, the
-        one a continuous drawing of the band would use.
+        that `None` takes the categorical palette, or a land-cover map's own colours, rather than a ramp. Graduated
+        classes are coloured from `resolved_cmap`, the one a continuous drawing of the band would use.
 
         Args:
             values: The band's cell values; `NaN` and masked cells are nodata.
@@ -150,12 +150,13 @@ class BandClasses:
                 `None`: a band with no scheme has no classes.
             k: How many classes a named graduated scheme cuts; `None` takes the default.
             cmap: The colormap the caller asked for, or `None`.
-            resolved_cmap: The colormap the tier resolved for the band. Only graduated classes read it.
+            resolved_cmap: The colormap the tier resolved for the band. Only graduated classes read it, and `None`
+                gives them :data:`DEFAULT_CLASS_CMAP`.
             limits: The `(vmin, vmax)` window a named graduated scheme is pinned to, either end of which may be
-                `None`. The pair is passed on as it is given, and `(None, None)` is a window open at both ends, which
-                does not classify a band of one value as no window does. A caller whose two ends are both unset
-                passes `None`.
-            categories: The codes to give a class to, instead of the ones in this band.
+                `None`; or `None` for no window. The pair is passed on as it is given, so `(None, None)` is a window
+                open at both ends. It cuts the classes no window cuts, except in a band of one value, which
+                `"equal_interval"` classifies with it and refuses without it.
+            categories: The codes to give a class to, instead of the ones in this band. Only class codes read them.
 
         Returns:
             The band's classes.
