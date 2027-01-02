@@ -25,7 +25,13 @@ from shapely.geometry import LineString, Point, box  # noqa: E402
 
 from digitalearth.base.capabilities import CapabilityError  # noqa: E402
 from digitalearth.base.rowfilter import RangeFilter  # noqa: E402
-from digitalearth.base.spec import FigureSpec  # noqa: E402
+from digitalearth.base.spec import (  # noqa: E402
+    DataRef,
+    FigureSpec,
+    LayerSpec,
+    LayerTree,
+    PanelSpec,
+)
 from digitalearth.interactive import InteractiveMap  # noqa: E402
 from digitalearth.interactive.app.viewstate import ColourChange  # noqa: E402
 from digitalearth.interactive.builders.colour import ColourRequest  # noqa: E402
@@ -240,6 +246,17 @@ class TestTheMapsOwnLayer:
         m.filter("wells", RangeFilter("pop", low=3))
         assert list(_drawn(m, "wells")["clim"]) == [0, 100]
 
+    def test_a_filter_leaves_the_callers_other_keywords(self, maps):
+        """Without limits of the caller's, those of all the rows are added to the keywords there are.
+
+        Args:
+            maps: The map factory.
+        """
+        m = maps().points(_wells(), name="wells", column="pop", line_color="red")
+        m.filter("wells", RangeFilter("pop", low=3))
+        drawn = _drawn(m, "wells")
+        assert (list(drawn["clim"]), drawn["line_color"]) == ([1.0, 9.0], "red")
+
     @pytest.mark.parametrize("how", ["replace_layer", "draw_figure"])
     def test_the_first_description_brings_the_colormap_back(self, maps, how):
         """A change of colormap is undone by the description the layer had before.
@@ -406,6 +423,20 @@ class TestALayerFromAnotherMap:
         m = maps(crs=3857).basemap("OSM")
         m.draw_figure(other.figure_spec)
         assert "/light_all/" in m.layers[0].data
+
+    def test_its_tiles_are_not_fetched_with_the_maps_key(self, maps):
+        """The figure is refused as it is on an empty map, and the map keeps its tiles.
+
+        Args:
+            maps: The map factory.
+        """
+        other = maps(crs=3857).basemap("MapTiler.Streets", api_key="their-key")
+        figure = other.figure_spec
+        m = maps(crs=3857).basemap("HERE.exploreDay", api_key="not-a-real-key")
+        element = m.layers[0]
+        with pytest.raises(ImportError, match="'MapTiler.Streets' needs an api_key"):
+            m.draw_figure(figure)
+        assert m.layers == [element]
 
     def test_the_class_edges_of_the_old_layer_go(self, maps):
         """Both maps classify a layer named `c`, and the edges of the one that went are not given.
@@ -580,11 +611,29 @@ class TestSelectable:
         """
         from bokeh.models import CrosshairTool
 
-        m = maps().points(_wells(), name="wells", tools=[CrosshairTool()])
+        m = maps().field(RASTER, name="dem", cmap=RAMP)
+        m.points(_wells(), name="wells", tools=[CrosshairTool()], hooks=[_hook])
         m.selectable("wells")
         assert {"CrosshairTool", "BoxSelectTool", "LassoSelectTool"} <= toolbar(m)
         m.replace_layer(_edited(m.get_layer("wells"), labels=None))
         assert {"CrosshairTool", "BoxSelectTool", "LassoSelectTool"} <= toolbar(m)
+        assert _hook in m.style_of(m.layer_ids.index("wells"))["bokeh"]["hooks"]
+        assert m._held_for("dem")["cmap"] is RAMP
+
+    def test_a_refusal_leaves_the_callers_tool_objects(self, maps):
+        """Values held for a description that was refused do not stay.
+
+        Args:
+            maps: The map factory.
+        """
+        from bokeh.models import CrosshairTool
+
+        tool = CrosshairTool()
+        m = maps().points(_wells(), name="wells", tools=[tool])
+        bad = _edited(m.get_layer("wells"), opts={"no_such_option": 1})
+        with pytest.raises(ValueError, match="no_such_option"):
+            m._replace_holding(bad, tools=["tap"])
+        assert m._held_for("wells")["opts"] == {"tools": [tool]}
 
     def test_the_figure_names_the_tools_it_can(self, maps):
         """Written down, the layer can still be selected from; only the object is missing.
@@ -606,6 +655,42 @@ class TestSelectable:
             "box_select",
             "lasso_select",
         ]
+
+
+class TestTheSameLayer:
+    """`_keeps` by itself, for the differences a builder on this map cannot make alone."""
+
+    @pytest.mark.parametrize(
+        ("was", "now", "same"),
+        [
+            ({"kind": "land"}, {"kind": "land"}, True),
+            ({"kind": "land"}, {"kind": "ocean"}, False),
+            ({"kind": "points", "source_id": "a"}, {"kind": "points"}, False),
+            ({"kind": "points"}, {"kind": "points", "source_id": "a"}, False),
+            (
+                {"kind": "points", "source_id": "a"},
+                {"kind": "points", "source_id": "b"},
+                False,
+            ),
+        ],
+    )
+    def test_a_layer_is_known_by_its_kind_and_its_data(self, maps, was, now, same):
+        """Two layers of one name are one layer when neither differs.
+
+        Args:
+            maps: The map factory.
+            was: The layer on the map.
+            now: The layer of the figure.
+            same: Whether they are one layer.
+        """
+        sources = {"a": DataRef("a.geojson"), "b": DataRef("b.geojson")}
+
+        def figure(fields):
+            layers = LayerTree((LayerSpec("x", **fields),))
+            panel = PanelSpec("main", layers=("x",))
+            return FigureSpec(panels=(panel,), layers=layers, sources=sources)
+
+        assert maps()._keeps(figure(was), figure(now), "x") is same
 
 
 class TestHeldValues:

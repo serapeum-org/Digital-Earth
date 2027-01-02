@@ -347,6 +347,18 @@ class TestWhatNamesTheLastLayer:
         assert m.layer_ids == ["last", "note"]
         assert m.on_tap(_nothing_on_tap).streams[0].source is m.layers[0]
 
+    def test_a_map_no_builder_added_to_has_no_last_layer(self, maps):
+        """A map built from a figure refuses in its own words, and goes on doing so after a change.
+
+        Args:
+            maps: The map factory.
+        """
+        other = maps(crs=4326).points(_wells(), name="a").points(_wells(), name="b")
+        m = InteractiveMap.from_figure(other.figure_spec).remove_layer("b")
+        assert m.layer_ids == ["a"]
+        with pytest.raises(ValueError, match=r"^on_tap\(\) needs a source layer"):
+            m.on_tap(_nothing_on_tap)
+
     def test_a_refused_figure_leaves_it(self, maps, undrawable):
         """The map's own last layer is still the one a stream listens to.
 
@@ -380,18 +392,35 @@ class TestTheLastClassification:
 
     @pytest.mark.parametrize("how", ["remove_layer", "draw_figure"])
     def test_it_goes_back_to_the_classified_layer_that_is_left(self, maps, how):
-        """Of two classified layers the later one goes, and the edges of the earlier one are given again.
+        """Of three classified layers the last one goes, and the edges of the one before are given again.
 
         Args:
             maps: The map factory.
-            how: How the later layer is taken away.
+            how: How the last layer is taken away.
+        """
+        m = maps(crs=4326).choropleth(
+            _polygons(), "q", scheme="equal_interval", k=2, name="b"
+        )
+        m.choropleth(_polygons(), "q", scheme="quantiles", k=2, name="c")
+        m.choropleth(_polygons(), "q", scheme="equal_interval", k=4, name="d")
+        assert m.last_breaks == [1.0, 3.0, 5.0, 7.0, 9.0]
+        _take_away(m, "d", how)
+        assert m.last_breaks == [1.0, 3.5, 9.0]
+
+    @pytest.mark.parametrize("how", ["remove_layer", "draw_figure"])
+    def test_two_layers_classified_alike_are_two_layers(self, maps, how):
+        """The earlier of two layers with equal edges goes, and the later one still gives them.
+
+        Args:
+            maps: The map factory.
+            how: How the earlier layer is taken away.
         """
         m = maps(crs=4326).choropleth(
             _polygons(), "q", scheme="quantiles", k=2, name="c"
         )
-        m.choropleth(_polygons(), "q", scheme="equal_interval", k=4, name="d")
-        assert m.last_breaks == [1.0, 3.0, 5.0, 7.0, 9.0]
-        _take_away(m, "d", how)
+        m.choropleth(_polygons(), "q", scheme="quantiles", k=2, name="d")
+        _take_away(m, "c", how)
+        assert m.layer_ids == ["d"]
         assert m.last_breaks == [1.0, 3.5, 9.0]
 
     @pytest.mark.parametrize("how", ["remove_layer", "draw_figure"])
@@ -441,13 +470,10 @@ class TestTheLastClassification:
         Args:
             maps: The map factory.
         """
-        m = maps(crs=4326).choropleth(
-            _polygons(), "q", scheme="quantiles", k=2, name="c"
-        )
+        squares = _polygons()
+        m = maps(crs=4326).choropleth(squares, "q", scheme="quantiles", k=2, name="c")
         with pytest.raises(ValueError, match="no_such_option"):
-            m.choropleth(
-                _polygons(), "q", scheme="equal_interval", k=4, no_such_option=1
-            )
+            m.choropleth(squares, "q", scheme="equal_interval", k=4, no_such_option=1)
         assert m.layer_ids == ["c"]
         assert m.last_breaks == [1.0, 3.5, 9.0]
 
