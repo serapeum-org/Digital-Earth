@@ -886,10 +886,11 @@ def _data_of(figure: FigureSpec, layer_id: str) -> tuple:
 
     Returns:
         The reference behind the layer's source, `None` for a layer without one, followed by the properties that
-        hold its data. Two layers that give the same answer draw the same data, whatever their style and kind.
+        hold its data. The style and the kind of a layer are no part of it. A label, a graticule or an image overlay
+        names no data here, so two of them always give the same answer.
 
     Examples:
-        - A path names the same data on every map, and the style is no part of the answer:
+        - A path names the same data on every map, in any colour:
             ```python
             >>> from digitalearth.web import WebMap
             >>> from digitalearth.web.core.base import _data_of
@@ -931,6 +932,9 @@ def _takes_back_its_notes(method: Callable[..., Any]) -> Callable[..., Any]:
     coloured with, wait on the map until `WebMapBase._index_layer` files them under the layer. A builder that raised
     before that left them waiting, and they were filed under the next layer.
 
+    `last_legend` and `last_breaks` are put back as they were before the call. A call that left a classified layer on
+    the map before it raised is the exception: the classes of that layer are then the last ones.
+
     Args:
         method: The method, as the class defines it.
 
@@ -968,6 +972,21 @@ def _takes_back_its_notes(method: Callable[..., Any]) -> Callable[..., Any]:
             KeyError: "column 'depth' not found in the feature attributes"
             >>> m.last_legend["column"], m.last_breaks[-1]
             ('lanes', 2.0)
+
+            ```
+        - The levels of density contours are kept, though their key shows even steps of the ramp:
+            ```python
+            >>> import geopandas as gpd
+            >>> from shapely.geometry import Point
+            >>> from digitalearth.web import WebMap
+            >>> wells = gpd.GeoDataFrame(geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+            >>> m = WebMap().density_contours(wells, levels=[2, 5, 20], name="density")
+            >>> m.get_layer("nope")
+            Traceback (most recent call last):
+                ...
+            KeyError: "no layer 'nope' on this map; added layers are ['density']"
+            >>> m.last_breaks, m.last_legend["values"]
+            ([2.0, 5.0, 20.0], [2.0, 6.5, 11.0, 15.5, 20.0])
 
             ```
 
@@ -1224,11 +1243,11 @@ class WebMapBase:
         #: writes both accessors like any classifying builder, so a ``field()`` drawn over a choropleth is
         #: what these answer for (review L3).
         #: The same classification :attr:`last_legend` holds, stripped of the key's furniture:
-        #: ``last_legend["values"]``, except for `density_contours`, whose breaks are the levels it draws while
+        #: `last_legend["values"]`, except for `density_contours`, whose breaks are the levels it draws while
         #: its key shows even steps of the ramp between them. Over a column of
-        #: ``[0, 5, 2, 4]``, all three literals below are reproducible as written — a graduated layer's
-        #: edges at ``k=3`` (`[0.0, 1.6666666666666667, 3.3333333333333335, 5.0]` for
-        #: ``equal_interval``; a quantile cut of the same column gives `[0.0, 2.0, 4.0, 5.0]`), a
+        #: `[0, 5, 2, 4]`, all three literals below are reproducible as written — a graduated layer's
+        #: edges at `k=3` (`[0.0, 1.6666666666666667, 3.3333333333333335, 5.0]` for
+        #: `equal_interval`; a quantile cut of the same column gives `[0.0, 2.0, 4.0, 5.0]`), a
         #: continuous layer's ramp stops (`[0.0, 1.25, 2.5, 3.75, 5.0]`) and a **categorical** layer's
         #: category values as they come (`['a', 'b', 'c', 'd']` — strings, not numbers). The graduated one
         #: used to read `[0.0, 1.67, 3.33, 5.0]`, which no cut of any column reproduces (review L5) —
@@ -2596,6 +2615,25 @@ class WebMapBase:
                 300.0
 
                 ```
+            - A mesh is recoloured through the map's own figure, and is framed where it was:
+                ```python
+                >>> from dataclasses import replace
+                >>> import numpy as np
+                >>> from pyramids.netcdf.ugrid import MeshDataset
+                >>> from digitalearth.web import WebMap
+                >>> mesh = MeshDataset.from_arrays(
+                ...     node_x=np.array([20.0, 21.0, 21.0]), node_y=np.array([30.0, 30.0, 31.0]),
+                ...     face_node_connectivity=np.array([[0, 1, 2]], dtype=np.intp),
+                ...     data={"depth": np.array([4.0])}, data_locations={"depth": "face"}, epsg=4326,
+                ... )
+                >>> m = WebMap().trimesh(mesh, name="bed")
+                >>> figure, bed = m.figure_spec, m.get_layer("bed")
+                >>> red = replace(bed, symbology=bed.symbology.with_props(fill_color=[255, 0, 0, 255]))
+                >>> m = m.draw_figure(replace(figure, layers=figure.layers.replace(red)))
+                >>> m.get_layer("bed").symbology.props["fill_color"], m.set_bounds().viewport.bounds.as_bbox()
+                ((255, 0, 0, 255), [20.0, 30.0, 21.0, 31.0])
+
+                ```
 
         See Also:
             digitalearth.web.core.base.WebMapBase.from_figure: builds a new map from a figure.
@@ -2820,7 +2858,7 @@ class WebMapBase:
         Raises:
             CapabilityError: if the replacement names a kind this tier does not draw, naming the kind and the
                 backend that has no drawer for it. Raised off the declaration, before a description is built
-                or the widget is touched. It subclasses ``ValueError``, so a caller catching that catches this.
+                or the widget is touched. It subclasses `ValueError`, so a caller catching that catches this.
             KeyError: if no layer has that id, naming the ids that do.
             ValueError: if `layer` is not a `LayerSpec`, or if it draws from data and names no `source_id`:
                 the drawers read the source out of the figure, and a missing one reaches the drawer as
@@ -3447,12 +3485,15 @@ class WebMapBase:
         The named MapLibre paint properties are merged onto the layer's recorded style and the figure is
         redrawn, so the change round-trips to a saved page exactly as a hidden layer does — this tier redraws
         from the description rather than mutating the live widget. Only the properties named change; the rest
-        of the layer's paint is kept. Keyword names use ``_`` where MapLibre uses ``-`` (``circle_opacity`` →
-        ``circle-opacity``), the same spelling the builders translate from.
+        of the layer's paint is kept. Keyword names use `_` where MapLibre uses `-` (`circle_opacity` →
+        `circle-opacity`), the same spelling the builders translate from.
+
+        A layer painted in other colours than its colour key explains is shown without the key, and with it again once
+        it has those colours back.
 
         Args:
             layer_id: The layer to re-style.
-            **paint: MapLibre paint properties to set — e.g. ``circle_opacity=0.5``, ``fill_color="#f00"``.
+            **paint: MapLibre paint properties to set — e.g. `circle_opacity=0.5`, `fill_color="#f00"`.
                 Each replaces that one property; the others on the layer are untouched.
 
         Returns:
@@ -3755,6 +3796,9 @@ class WebMapBase:
 
     def _draw_from(self, layer: LayerSpec, reference: DataRef) -> None:
         """Point a layer's source at other data, and draw it again.
+
+        Both the old reference and the new one are the layer's own from then on, so a figure from before the call is
+        known to draw this map's layer (see :meth:`_given_other_data`).
 
         Args:
             layer: The layer, which draws from a source.
