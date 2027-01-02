@@ -906,9 +906,10 @@ def test_record_refuses_a_reversed_range_before_it_writes_anything(tmp_path):
     """`record(clim=(high, low))` stops at the call: no frame is drawn and no file is opened."""
     scene = _terrain_scene()
     out = tmp_path / "reversed.gif"
+    path = str(out)
     try:
         with pytest.raises(ValueError, match="low < high"):
-            scene.record([0, 1], str(out), lambda _scene, _frame: None, clim=(500, 1))
+            scene.record([0, 1], path, lambda _scene, _frame: None, clim=(500, 1))
     finally:
         scene.close()
     assert not out.exists(), "a clip was started for a range that was refused"

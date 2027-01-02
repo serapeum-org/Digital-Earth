@@ -518,10 +518,11 @@ class TestTheDeclaration:
         """`quickmap(coastlines=True)` is not drawn on this tier, and says so rather than dropping it."""
         from digitalearth import quickmap
 
+        zeros = np.zeros((4, 4))
         with pytest.raises(
             ValueError, match="coastlines= is not supported by backend='3d'"
         ):
-            quickmap(np.zeros((4, 4)), backend="3d", coastlines=True)
+            quickmap(zeros, backend="3d", coastlines=True)
 
     def test_the_coastline_refusal_says_what_to_call_instead(self):
         """The refusal carries the tier's reason: the scene draws coastlines, through its own method.
@@ -533,8 +534,9 @@ class TestTheDeclaration:
         """
         from digitalearth import quickmap
 
+        zeros = np.zeros((4, 4))
         with pytest.raises(ValueError) as refused:
-            quickmap(np.zeros((4, 4)), backend="3d", coastlines=True)
+            quickmap(zeros, backend="3d", coastlines=True)
         reason = CAPABILITIES.reason("coastline_overlay")
         assert reason is not None and "coastlines()" in reason, (
             f"the tier declares no reason that names its own method: {reason!r}"
@@ -973,11 +975,12 @@ class TestTheRemainingArms:
             if outcome == "raises":
                 raise RuntimeError("the drawer refused")
 
+        points, values = np.zeros((3, 3)), np.linspace(0.0, 1.0, 3)
         before = set(_OBJECTS)
         monkeypatch.setattr(scene._renderer, "draw_layer", turned_down)
         expected = pytest.raises(RuntimeError) if outcome == "raises" else nullcontext()
         with expected:
-            scene.point_cloud(np.zeros((3, 3)), values=np.linspace(0.0, 1.0, 3))
+            scene.point_cloud(points, values=values)
         left = set(_OBJECTS) - before
         assert (scene.layer_ids, left) == ([], set()), (
             f"a draw that {outcome} left {sorted(left)} registered"
@@ -995,13 +998,11 @@ class TestTheRemainingArms:
         """
         from digitalearth.base.registry import _OBJECTS
 
+        relief, values = get_source(_dem()), np.linspace(0.0, 1.0, 3)
         before = set(_OBJECTS)
         with pytest.raises(ValueError, match="band"):
             scene._add_described_layer(
-                kind="terrain",
-                data=get_source(_dem()),
-                band="no-such-band",
-                values=np.linspace(0.0, 1.0, 3),
+                kind="terrain", data=relief, band="no-such-band", values=values
             )
         left = set(_OBJECTS) - before
         assert left == set(), f"the refused layer left {sorted(left)} registered"
