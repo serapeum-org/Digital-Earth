@@ -46,6 +46,7 @@ from digitalearth.base.spec import (
     LegendSpec,
     Scale,
 )
+from digitalearth.base.spec.style import GUIDE_KIND_KEY, GUIDE_KINDS
 
 __all__ = [
     "COUNT_FIELD",
@@ -64,16 +65,6 @@ __all__ = [
     "plan_guide",
     "source_field",
 ]
-
-#: The property the kind of key a layer's guide asks for is recorded under — one of :data:`GUIDE_KINDS`.
-#:
-#: In ``props`` rather than on the `Guide`, because the *guide* is the shared vocabulary and this is the one
-#: tier that has a choice to record: a MapLibre panel, a Bokeh toggle and a PyVista scalar bar are each one
-#: piece of furniture, while matplotlib has both a colorbar and a legend and they are not interchangeable.
-GUIDE_KIND_KEY: str = "guide_kind"
-
-#: The two kinds of colour key this tier draws: a colorbar strip, or a list of labelled swatches.
-GUIDE_KINDS: tuple[str, ...] = ("colorbar", "legend")
 
 logger = logging.getLogger(__name__)
 
@@ -387,17 +378,11 @@ def guide_kind(layer: LayerSpec) -> str:
         layer: The layer's description.
 
     Returns:
-        The recorded kind, or — for a guide that arrived without one, which is a figure built where the
-        distinction does not exist — ``"legend"`` for a categorical scale and ``"colorbar"`` for every
-        other, which is the rule this tier already applied through ``add_colorbar=categorical`` in
-        :meth:`~digitalearth.static.builders.vector.VectorMixin._polygon_layer`.
+        What :meth:`Symbology.guide_kind <digitalearth.base.spec.style.Symbology.guide_kind>` answers: the
+        recorded kind, or — for a guide that arrived without one, which is a figure built where the
+        distinction does not exist — `"legend"` for a categorical scale and `"colorbar"` for every other.
     """
-    recorded = layer.symbology.props.get(GUIDE_KIND_KEY)
-    if recorded in GUIDE_KINDS:
-        return str(recorded)
-    encoding = layer.symbology.encoding("color")
-    scale = None if encoding is None else encoding.scale
-    return "legend" if scale is not None and scale.is_categorical else "colorbar"
+    return layer.symbology.guide_kind()
 
 
 def _legend_spec(scale: Scale, artist: Any, title: str | None) -> LegendSpec:
