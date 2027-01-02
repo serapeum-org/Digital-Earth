@@ -2401,8 +2401,8 @@ class Scene3DBase:
 
         Raises:
             ValueError: when `bounds` is a sequence that does not hold exactly four numbers, or when
-                `padding` around a box is `nan` or infinite, or is below `-0.5`, which would turn the box
-                inside out. The padding is judged first, before the box is read, and its message opens with
+                `padding` around a box is no number, is `nan` or infinite, or is below `-0.5`, which would
+                turn the box inside out. The padding is judged first, before the box is read, and its message opens with
                 `set_bounds(padding=...)`.
 
         Examples:
@@ -2485,7 +2485,9 @@ class Scene3DBase:
         # camera four NaN edges, and one below the floor gave it a box turned inside out.
         try:
             check_padding(padding)
-        except ValueError as refused:
+        except (TypeError, ValueError) as refused:
+            # A value that is no number raises Python's own `TypeError`, which names neither the call nor the
+            # keyword.
             raise ValueError(f"set_bounds(padding={padding!r}): {refused}") from refused
         if isinstance(bounds, Bounds):
             west, south, east, north = bounds.as_bbox()

@@ -215,6 +215,27 @@ class TestThePadding:
             [tuple(part) for part in fitted],
         ), f"padding without a box framed {framed}"
 
+    @pytest.mark.parametrize("padding", ["wide", None, [0.1]])
+    def test_a_padding_that_is_no_number_is_refused_in_the_same_words(
+        self, scene, framed, padding
+    ):
+        """A padding of another type is refused as a `ValueError` that names the call.
+
+        Args:
+            scene: The scene under test.
+            framed: The boxes handed to the camera.
+            padding: The value passed.
+
+        Test scenario:
+            It raised Python's own `TypeError: must be real number, not str`, which names neither the call nor
+            the keyword.
+        """
+        with pytest.raises(
+            ValueError, match=r"set_bounds\(padding=.*must be real number"
+        ):
+            scene.set_bounds([0.0, 0.0, 5.0, 5.0], padding=padding)
+        assert framed == []
+
     @pytest.mark.parametrize(
         "padding", [float("nan"), float("inf"), float("-inf"), -0.6, -2.0]
     )
