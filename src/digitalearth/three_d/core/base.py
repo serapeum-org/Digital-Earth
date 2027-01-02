@@ -32,6 +32,9 @@ from digitalearth.base.display import auto_cmap, needs_reproject
 from digitalearth.base.engines import supports
 from digitalearth.base.guards import above_zero
 from digitalearth.base.options import get_option
+from digitalearth.base.raster_classes import (
+    class_index,
+)
 from digitalearth.base.registry import (
     OBJECT_SCHEME,
     forget_namespace,
@@ -335,16 +338,11 @@ def classified_scalars(
             # Scale's own message already names the scheme and `k`, and there is no column here to add, so
             # this only normalises the exception type the tiers raise.
             raise ValueError(f"cannot classify values: {error}") from error
-    # `edges` bounds the classes, so it holds one more entry than there are classes; digitize against the
-    # interior edges to land every value in 0 .. n_classes - 1 (clip catches the closed upper bound).
     n_classes = max(len(edges) - 1, 1)
-    codes = np.clip(
-        np.digitize(numbers, np.asarray(edges)[1:-1]), 0, n_classes - 1
-    ).astype("float64")
-    # `np.digitize` sorts NaN above every edge, so a missing value would be clipped into the top class and
-    # render as the column's maximum. `classify` already cut the edges from the finite values alone, so the
-    # classes themselves are unaffected — only the missing values need lifting back out of the ramp.
-    codes[np.isnan(numbers)] = np.nan
+    # An infinite value belongs to the class at its end of the column. `class_index` takes it for a missing one, so it
+    # is handed over as the largest finite number.
+    codes = class_index(np.nan_to_num(numbers, nan=np.nan), edges).astype("float64")
+    codes[codes < 0] = np.nan
     colours = sample_cmap(cmap, n_classes)
     if len(colours) != n_classes:
         # A colormap *name* is sampled to fit; an explicit sequence is taken as given. `_discrete_style`
