@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from digitalearth.base.raster_classes import is_categorical
 from digitalearth.base.spec import DataRef, Encoding, Scale, Symbology
 from digitalearth.base.symbology import sample_cmap
 from digitalearth.interactive.render.style_fold import limits_scale
@@ -327,7 +328,7 @@ class ColourRequest:
     @property
     def is_categorical(self) -> bool:
         """Whether each value has a colour of its own."""
-        return isinstance(self.scheme, str) and self.scheme.lower() == "categorical"
+        return is_categorical(self.scheme)
 
     def plan(self, features: Any) -> ColourPlan:
         """Work out the colours.
