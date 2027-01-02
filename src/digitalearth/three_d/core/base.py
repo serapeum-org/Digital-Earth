@@ -57,7 +57,11 @@ from digitalearth.three_d.render.animated_page import write_animated_page
 from digitalearth.three_d.render.exporters import EXPORTERS, Exporter
 from digitalearth.three_d.render.kinds import KINDS
 from digitalearth.three_d.render.renderer import Renderer3D
-from digitalearth.three_d.view.views import keep_default_angle, named_view
+from digitalearth.three_d.view.views import (
+    camera_of,
+    keep_default_angle,
+    named_view,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     import pyvista as pv
@@ -1887,6 +1891,8 @@ class Scene3DBase:
         found interactively can be written down, stored with `to_dict()` and set again later. Before the
         plotter exists it is the camera that was set, or the scene's default isometric view.
 
+        Reading it does not set it: while nobody has set a camera, the first picture still frames the whole scene.
+
         Returns:
             The camera, carrying the scene's vertical exaggeration and display CRS.
 
@@ -1972,7 +1978,7 @@ class Scene3DBase:
         Returns:
             The live view, carrying the scene's vertical exaggeration and display CRS.
         """
-        live = self.plotter.camera
+        live = camera_of(self.plotter)
         parallel = bool(live.parallel_projection)
         return Camera(
             position=_vector3(live.position),
@@ -1984,6 +1990,18 @@ class Scene3DBase:
             vertical_exaggeration=self.vertical_exaggeration,
             crs=self.display_crs,
         )
+
+    def _frame(self, bounds: tuple[float, ...] | None) -> None:
+        """Move the camera until a part of the scene fills the picture, and keep it there.
+
+        Args:
+            bounds: The part, as `(xmin, xmax, ymin, ymax, zmin, zmax)`, or `None` for the whole scene.
+        """
+        # PyVista aims a camera that nobody has set when it is read, which would undo the framing below.
+        camera_of(self.plotter)
+        self.plotter.camera_set = True
+        self.plotter.reset_camera(bounds=bounds)
+        self.camera = self._live_camera()
 
     def view(self, name: str) -> Self:
         """Look at the scene from a named view — ``"top"``, ``"front"``, ``"isometric"``, ….
@@ -2140,16 +2158,15 @@ class Scene3DBase:
 
                 ```
         """
-        if layer_id is None:
-            self.plotter.reset_camera()
-        else:
+        bounds = None
+        if layer_id is not None:
             actor = self.actor_of(layer_id)
             if actor is None:
                 raise ValueError(
                     f"layer {layer_id!r} was described but not drawn, so it has no bounds to frame on"
                 )
-            self.plotter.reset_camera(bounds=tuple(actor.bounds))
-        self.camera = self._live_camera()
+            bounds = tuple(actor.bounds)
+        self._frame(bounds)
         return self
 
     def domain(self, region: Any, *, crs: Any = 4326) -> Self:
@@ -2207,10 +2224,7 @@ class Scene3DBase:
         zmin, zmax = (
             (float(existing[4]), float(existing[5])) if existing else (0.0, 0.0)
         )
-        self.plotter.reset_camera(
-            bounds=(placed[0], placed[2], placed[1], placed[3], zmin, zmax)
-        )
-        self.camera = self._live_camera()
+        self._frame((placed[0], placed[2], placed[1], placed[3], zmin, zmax))
         return self
 
     def _domain_bounds(
@@ -2317,8 +2331,7 @@ class Scene3DBase:
         zmin, zmax = (
             (float(existing[4]), float(existing[5])) if existing else (0.0, 0.0)
         )
-        self.plotter.reset_camera(bounds=(xmin, xmax, ymin, ymax, zmin, zmax))
-        self.camera = self._live_camera()
+        self._frame((xmin, xmax, ymin, ymax, zmin, zmax))
         return self
 
     def screenshot(self, path: Destination | None = None, **kwargs: Any) -> np.ndarray:

@@ -13,6 +13,7 @@ from digitalearth.base.guards import above_zero, did_you_mean
 from digitalearth.three_d.core.actors import frozen, solid_parts
 from digitalearth.three_d.core.placement import vertical_unit_scale
 from digitalearth.three_d.core.spread import settle_spread
+from digitalearth.three_d.view.views import camera_of
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
@@ -45,6 +46,9 @@ _ANY_PLACE = f"{_PLACE}\nvec4 vertexVC = vec4(0.0, 0.0, 0.0, 1.0);\n"
 _FROM_THE_CORNER = {"vtkSSAOPass", "vtkDepthOfFieldPass", "vtkEDLShading"}
 #: What OpenGL calls blending.
 _GL_BLEND = 0x0BE2
+#: How solid an axes box is while its renderer has shadows. Nothing that is see-through has a part in them, and a
+#: picture does not change in a single pixel for it.
+_NEARLY_SOLID = 0.999
 
 
 class LookMixin(_MixinBase):
@@ -262,7 +266,7 @@ class _View:
         for lamp in renderer.lights:
             lights.append(lamp.NewInstance())
             lights[-1].DeepCopy(lamp)
-        camera = scene.plotter.camera
+        camera = camera_of(scene.plotter)
         kept = camera.NewInstance()
         kept.DeepCopy(camera)
         parts = tuple(frozen(part, matrix) for part, matrix in solid_parts(renderer))
@@ -352,7 +356,9 @@ def settle_shadows(renderer: Any, on: bool) -> None:
             if renderer.GetPass() is whole:
                 # PyVista leaves it there, and a renderer draws a little differently with it than without any.
                 renderer.SetPass(None)
-    _with_each_frame(renderer, "_de_unlit_watch", _declare_place if on else None)
+    _with_each_frame(renderer, "_de_unlit_watch", _see_to_the_rest if on else None)
+    if not on:
+        _leave_box_out(renderer, False)
 
 
 def _shadows_in_order(renderer: Any) -> tuple[Any, Any, Any, Any] | None:
@@ -390,7 +396,17 @@ def _shadows_in_order(renderer: Any) -> tuple[Any, Any, Any, Any] | None:
     return last, steps[0], steps[0].GetOpaquePass(), shaded
 
 
-def _declare_place(renderer: Any, _event: str) -> None:
+def _see_to_the_rest(renderer: Any, _event: str) -> None:
+    """See to what VTK's shadow passes would not draw, before each frame of a renderer that has shadows.
+
+    Args:
+        renderer: The renderer that is about to draw.
+    """
+    _declare_place(renderer)
+    _leave_box_out(renderer, True)
+
+
+def _declare_place(renderer: Any) -> None:
     """Declare `vertexVC` in the shader of every actor that has not got it yet.
 
     VTK's shadow pass asks every shader for it, the place of the pixel, but VTK declares it only in the shader of what
@@ -415,6 +431,50 @@ def _declare_place(renderer: Any, _event: str) -> None:
                 break
         else:
             shader.AddFragmentShaderReplacement(_PLACE, True, _ANY_PLACE, False)
+
+
+def _leave_box_out(renderer: Any, out: bool) -> None:
+    """Have the axes box of a renderer drawn after everything solid, or with it again.
+
+    Its lines are actors inside the box, out of reach of :func:`_declare_place`, so most of them were not drawn while
+    the renderer had shadows, and its labels threw shadows on the scene (#973). What is see-through has no part in
+    VTK's shadow passes, so the box is made so, by an amount that nobody sees.
+
+    What is see-through hides nothing either, and is drawn in the order it was added. So the box is told to hide what
+    is behind it, and put before everything else, to be seen through what is in front of it.
+
+    Args:
+        renderer: The renderer. One without an axes box is left alone.
+        out: Whether it has shadows. Only what is solid is changed, and only what was changed here is put back.
+    """
+    from vtkmodules.vtkCommonCore import vtkInformation
+    from vtkmodules.vtkRenderingOpenGL2 import vtkOpenGLActor
+
+    box = getattr(renderer, "cube_axes_actor", None)
+    if box is None:
+        return
+    hides = vtkOpenGLActor.GLDepthMaskOverride()
+    if box.GetPropertyKeys() is None:
+        box.SetPropertyKeys(vtkInformation())
+    if out:
+        box.GetPropertyKeys().Set(hides, 1)
+        drawn = renderer.GetViewProps()
+        # Not one that is being taken away: PyVista draws once more while it does that.
+        if drawn.IsItemPresent(box) and drawn.GetItemAsObject(0) is not box:
+            drawn.RemoveItem(box)
+            drawn.InsertItem(-1, box)
+    else:
+        box.GetPropertyKeys().Remove(hides)
+    held, wanted = (1.0, _NEARLY_SOLID) if out else (_NEARLY_SOLID, 1.0)
+    for i, axis in enumerate("XYZ"):
+        for look in (
+            getattr(box, f"Get{axis}AxesLinesProperty")(),
+            getattr(box, f"Get{axis}AxesGridlinesProperty")(),
+            box.GetTitleTextProperty(i),
+            box.GetLabelTextProperty(i),
+        ):
+            if look.GetOpacity() == held:
+                look.SetOpacity(wanted)
 
 
 @dataclass

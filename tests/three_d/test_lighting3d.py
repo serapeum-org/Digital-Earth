@@ -16,6 +16,8 @@ from shapely.geometry import LineString, Polygon, box
 
 pv = pytest.importorskip("pyvista")
 
+from vtkmodules.vtkRenderingOpenGL2 import vtkOpenGLActor  # noqa: E402
+
 from digitalearth.base.sources import get_source  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
 from digitalearth.three_d.decoration.look import settle_shadows  # noqa: E402
@@ -162,6 +164,9 @@ UNLIT = {
     "added to the plotter": lambda s: s.plotter.add_mesh(
         pv.Sphere(2, (5, 5, 3)), color="red", lighting=False
     ),
+    "axes": lambda s: s.axes(color="red"),
+    "axes with a grid": lambda s: s.axes(color="red", grid="back"),
+    "axes with flat labels": lambda s: s.axes(color="red", use_2d=True),
 }
 
 
@@ -202,6 +207,19 @@ def _red(scene) -> int:
     """Return how many pixels of a scene are red or yellow."""
     picture = scene.screenshot().astype(int)
     return int((picture[..., 0] - picture[..., 2] > 60).sum())
+
+
+def _blue(scene, by: int = 60) -> int:
+    """Return how many pixels of a scene are bluer than red, by more than so much."""
+    picture = scene.screenshot().astype(int)
+    return int((picture[..., 2] - picture[..., 0] > by).sum())
+
+
+def _axes_boxes(scene) -> int:
+    """Return how many axes boxes there are in a scene."""
+    drawn = scene.plotter.renderer.GetViewProps()
+    every = [drawn.GetItemAsObject(i) for i in range(drawn.GetNumberOfItems())]
+    return sum(bool(each.IsA("vtkCubeAxesActor")) for each in every)
 
 
 class TestShadowsLeaveNothingOut:
@@ -315,6 +333,97 @@ class TestShadowsLeaveNothingOut:
         with pv.VtkErrorCatcher() as caught:
             ground.shadows().screenshot()
         assert caught.error_events == []
+
+
+class TestTheAxesBoxHasNoPartInShadows:
+    """Its lines failed in VTK's shadow pass as any line does, and are out of reach inside it (#973)."""
+
+    @pytest.fixture
+    def ground(self):
+        """Yield a white slab with a block on it, under a sun."""
+        with Scene3D(off_screen=True, window_size=(300, 200), crs=3857) as built:
+            built.add_mesh(pv.Box((0, 11, 0, 11, -3, -1)), color="white")
+            built.add_mesh(pv.Box((3, 8, 3, 8, -1, 3)), color="white")
+            built.sun(azimuth=135, elevation=45)
+            yield built
+
+    @pytest.mark.parametrize(
+        "look", [{}, {"grid": "back"}, {"use_2d": True}, {"use_3d_text": False}]
+    )
+    def test_it_throws_no_shadow_and_no_shader_fails(self, ground, look):
+        """Nothing is darker with the box than without it, whatever is drawn of it."""
+        without = ground.shadows().screenshot().astype(int)
+        with pv.VtkErrorCatcher() as caught:
+            with_it = ground.axes(color="red", **look).screenshot().astype(int)
+        assert caught.error_events == []
+        assert ((with_it < without - 30).all(axis=-1)).sum() == 0
+        assert ((with_it != without).any(axis=-1)).sum() > 200, "it is not drawn"
+
+    @pytest.mark.parametrize("box_first", [True, False])
+    @pytest.mark.parametrize("layer", ["extruded_polygons", "mesh", "volume"])
+    def test_it_hides_what_is_behind_it(self, ground, layer, box_first):
+        """And shows through what is in front of it, as without shadows, whichever was there first."""
+        ground.shadows()
+        if box_first:
+            ground.axes(color="blue", grid="back")
+        DRAWN_LATER[layer](ground)
+        if not box_first:
+            ground.axes(color="blue", grid="back")
+        with_shadows, without = _blue(ground), _blue(ground.shadows(False))
+        assert without > 1000, "it is not in the picture either way"
+        assert with_shadows == pytest.approx(without, rel=0.01)
+
+    def test_depth_of_field_does_not_take_it_for_the_background(self, ground):
+        """It blurs by distance, which the box had none of. What is blurred is no longer pure blue."""
+        ground.axes(color="blue").depth_of_field()
+        without = _blue(ground, by=200)
+        assert _blue(ground.shadows(), by=200) == pytest.approx(without, rel=0.01)
+
+    def test_the_picture_is_the_old_one_when_they_are_off_again(self, ground):
+        """The scene makes the box anew for it, and the one from before is gone."""
+        before = ground.axes(color="red").screenshot()
+        ground.shadows().screenshot()
+        assert (ground.shadows(False).screenshot() == before).all()
+        assert _axes_boxes(ground) == 1
+
+    def test_it_stays_when_there_is_nothing_else(self):
+        """It is asked for before the data is there."""
+        with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
+            scene.sun(azimuth=135, elevation=45).shadows().axes().screenshot()
+            assert _axes_boxes(scene) == 1
+
+    def test_it_can_be_taken_away_while_they_are_on(self, ground):
+        """PyVista draws once more while it takes it out, which must not put it back."""
+        without = ground.shadows().screenshot()
+        ground.axes(color="red").screenshot()
+        assert _axes_boxes(ground) == 1
+        assert (ground.axes(False).screenshot() == without).all()
+        assert _axes_boxes(ground) == 0
+
+    def test_it_is_solid_again_on_a_plotter_of_the_callers_own(self):
+        """There the box stays the same one. What was see-through before is left so."""
+        plotter = pv.Plotter(off_screen=True, window_size=(150, 100))
+        plotter.add_mesh(pv.Cube(), color="tan")
+        box = plotter.show_bounds(color="red")
+        own, line, label = (
+            box.GetZAxesGridlinesProperty(),
+            box.GetXAxesLinesProperty(),
+            box.GetLabelTextProperty(0),
+        )
+        own.SetOpacity(0.5)
+        plotter.enable_shadows()
+        settle_shadows(plotter.renderer, True)
+        plotter.screenshot()
+        during = [each.GetOpacity() for each in (own, line, label)]
+        plotter.disable_shadows()
+        settle_shadows(plotter.renderer, False)
+        after = [each.GetOpacity() for each in (own, line, label)]
+        hides = box.GetPropertyKeys().Has(vtkOpenGLActor.GLDepthMaskOverride())
+        plotter.close()
+        assert during[0] == 0.5
+        assert max(during[1:]) < 1
+        assert after == [0.5, 1, 1]
+        assert not hides
 
 
 class TestLightingIsViewState:
