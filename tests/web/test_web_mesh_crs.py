@@ -151,9 +151,8 @@ class TestADatasetThatDeclaresNoCrs:
         mesh = _dataset(28992).mesh
         mesh.crs = crs_from_user_input(28992)
         dataset = MeshDataset(mesh, {}, {})
-        assert dataset.epsg is None and dataset.crs is None, (
-            f"the dataset declares a CRS after all: {dataset.epsg}"
-        )
+        assert dataset.epsg is None, f"the dataset declares EPSG:{dataset.epsg}"
+        assert dataset.crs is None, f"the dataset declares a CRS: {dataset.crs}"
         kind, rings = _recorded(WebMap().trimesh(dataset))
         assert kind == "mesh", f"expected a mesh layer, got {kind!r}"
         assert np.allclose(rings[0], FIRST_TRIANGLE, atol=1e-5), (

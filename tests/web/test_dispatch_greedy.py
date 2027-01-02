@@ -77,5 +77,6 @@ class TestAGreedyFillFromTheStaticBackend:
             with pytest.raises(ValueError, match="only the static backend") as refusal:
                 to_backend(figure, "web")
         message = str(refusal.value)
-        assert "'areas'" in message and "greedy" in message, message
+        assert "'areas'" in message, message
+        assert "greedy" in message, message
         assert "which column" not in message, message

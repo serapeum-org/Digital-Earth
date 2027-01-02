@@ -50,7 +50,8 @@ class TestAPairIsStillDrawn:
         """
         with Map(crs=dataset.epsg) as m:
             norm = m.field(dataset, limits=limits).artist().norm
-            assert (float(norm.vmin), float(norm.vmax)) == pytest.approx(expected)
+            drawn = (float(norm.vmin), float(norm.vmax))
+        assert drawn == pytest.approx(expected)
 
     def test_a_pair_handed_over_as_an_iterator_is_read_once(self, dataset):
         """An iterator of two values is a pair, and checking it does not use it up.

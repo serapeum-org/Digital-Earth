@@ -139,7 +139,8 @@ class TestWhatIsRefused:
             refuse_worked_out(greedy)
         message = str(refusal.value)
         assert message.startswith("layer 'areas' (choropleth) cannot be drawn"), message
-        assert "greedy" in message and "only the static backend" in message, message
+        assert "greedy" in message, message
+        assert "only the static backend" in message, message
 
     def test_greedy_colours_are_named_before_the_missing_column(self):
         """Reading the fill of a greedy layer gives the greedy refusal, not the one about a column."""

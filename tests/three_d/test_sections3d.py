@@ -272,7 +272,7 @@ class TestCurtain:
             # closes; only the picture is a file. So the figure is drawn again while that scene is still open.
             with Scene3D.from_figure(FigureSpec.from_dict(written)) as again:
                 assert again.mesh_of("c").bounds[:2] == (0, 9)
-        assert written["layers"] and "section.png" in str(written)
+        assert "section.png" in str(written["layers"])
 
 
 @pytest.mark.parametrize("between", [None, (0, 5)])

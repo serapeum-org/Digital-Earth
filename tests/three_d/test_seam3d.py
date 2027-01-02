@@ -538,9 +538,8 @@ class TestTheDeclaration:
         with pytest.raises(ValueError) as refused:
             quickmap(zeros, backend="3d", coastlines=True)
         reason = CAPABILITIES.reason("coastline_overlay")
-        assert reason is not None and "coastlines()" in reason, (
-            f"the tier declares no reason that names its own method: {reason!r}"
-        )
+        assert reason is not None, "the tier declares no reason"
+        assert "coastlines()" in reason, f"the reason names no method: {reason!r}"
         assert f"backend='3d'; {reason}. It is honoured by" in str(refused.value), (
             f"the refusal does not quote the declared reason: {refused.value}"
         )
