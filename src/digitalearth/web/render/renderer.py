@@ -43,7 +43,6 @@ from types import MappingProxyType
 from typing import Any
 
 from digitalearth.base.ask import asked_style
-from digitalearth.base.registry import band_of
 from digitalearth.base.spec import Encoding, FigureSpec, LayerSpec, Symbology
 from digitalearth.base.spec._serial import thawed_value
 from digitalearth.base.spec.style import asked_constants
@@ -1482,4 +1481,4 @@ class Renderer:
             The layer's own band when it declares one — what a caller's `custom:maplibre` object needs,
             since the engine name says nothing about what it draws — else its kind's band.
         """
-        return layer.band or band_of(layer.kind)
+        return layer.drawn_band
