@@ -126,6 +126,74 @@ class BandClasses:
         """
         return self.scale.is_categorical
 
+    @classmethod
+    def planned(
+        cls,
+        values: Any,
+        *,
+        scheme: Any,
+        k: Any,
+        cmap: Any,
+        resolved_cmap: Any = None,
+        limits: tuple[float | None, float | None] | None = None,
+        categories: Any = None,
+    ) -> "BandClasses":
+        """Classify a band for a builder, which knows both the colormap asked for and the one its tier resolved.
+
+        It is :func:`classify_band`, with the choice of palette made: class codes are coloured from `cmap` alone, so
+        that `None` takes the categorical palette rather than a ramp, and graduated classes from `resolved_cmap`, the
+        one a continuous drawing of the band would use.
+
+        Args:
+            values: The band's cell values; `NaN` and masked cells are nodata.
+            scheme: `"categorical"`, the name of a land-cover map, a named graduated scheme, or the class edges. Not
+                `None`: a band with no scheme has no classes.
+            k: How many classes a named graduated scheme cuts; `None` takes the default.
+            cmap: The colormap the caller asked for, or `None`.
+            resolved_cmap: The colormap the tier resolved for the band. Only graduated classes read it.
+            limits: The `(vmin, vmax)` window a named graduated scheme is pinned to, either end of which may be
+                `None`. The pair is passed on as it is given, and `(None, None)` is a window open at both ends, which
+                does not classify a band of one value as no window does. A caller whose two ends are both unset
+                passes `None`.
+            categories: The codes to give a class to, instead of the ones in this band.
+
+        Returns:
+            The band's classes.
+
+        Raises:
+            ValueError: as :func:`classify_band` does.
+
+        Examples:
+            - Codes ignore the resolved ramp; graduated classes are sampled from it:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.raster_classes import BandClasses
+                >>> band = np.array([1.0, 2.0, 4.0])
+                >>> asked = {"k": 2, "cmap": None, "resolved_cmap": "viridis"}
+                >>> BandClasses.planned(band, scheme="categorical", **asked).colors
+                ('#1f77b4', '#ff7f0e', '#2ca02c')
+                >>> BandClasses.planned(band, scheme="equal_interval", **asked).colors
+                ('#440154', '#fde725')
+
+                ```
+            - The limits pin a named graduated scheme, and leave explicit edges alone:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.raster_classes import BandClasses
+                >>> band = np.arange(10.0)
+                >>> asked = {"k": 2, "cmap": "viridis", "resolved_cmap": "viridis", "limits": (0, 20)}
+                >>> BandClasses.planned(band, scheme="equal_interval", **asked).edges
+                (0.0, 10.0, 20.0)
+                >>> BandClasses.planned(band, scheme=[0, 5, 9], **asked).edges
+                (0.0, 5.0, 9.0)
+
+                ```
+        """
+        palette = cmap if asks_categorical(scheme) else resolved_cmap
+        return classify_band(
+            values, scheme, k, palette, categories=categories, clip=limits
+        )
+
 
 def is_categorical(scheme: Any) -> bool:
     """Whether a `scheme` is `"categorical"`: one colour for each distinct value of a column.

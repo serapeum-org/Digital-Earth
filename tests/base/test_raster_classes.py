@@ -12,6 +12,7 @@ from digitalearth.base.landcover import land_cover_names
 from digitalearth.base.raster_classes import (
     DEFAULT_CLASS_CMAP,
     MAX_RASTER_CATEGORIES,
+    BandClasses,
     _is_code,
     asks_categorical,
     check_color_count,
@@ -110,6 +111,105 @@ class TestClassifyBand:
         values = np.arange(5.0)
         with pytest.raises(ValueError, match="nope"):
             classify_band(values, "nope", 3, "viridis")
+
+
+class TestPlanned:
+    """`BandClasses.planned` — `classify_band` with the palette chosen for the caller."""
+
+    #: A band every scheme below can cut.
+    BAND = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, np.nan]])
+
+    @pytest.mark.parametrize("scheme", ["categorical", "CATEGORICAL", "worldcover"])
+    def test_codes_are_coloured_from_what_the_caller_asked_for(self, scheme):
+        """The ramp a tier resolved for the band would give neighbouring codes neighbouring colours.
+
+        Args:
+            scheme: A scheme that gives each code a class.
+        """
+        band = np.array([10.0, 20.0, 80.0])
+        planned = BandClasses.planned(
+            band, scheme=scheme, k=None, cmap=None, resolved_cmap="viridis"
+        )
+        assert planned == classify_band(band, scheme, None, None), planned
+
+    def test_codes_take_the_palette_the_caller_named(self):
+        """An explicit `cmap` reaches the codes too."""
+        planned = BandClasses.planned(
+            self.BAND, scheme="categorical", k=None, cmap="Set2", resolved_cmap="Set2"
+        )
+        assert planned == classify_band(self.BAND, "categorical", None, "Set2"), planned
+
+    @pytest.mark.parametrize("scheme", ["quantiles", "equal_interval", [0, 2, 9]])
+    def test_graduated_classes_are_sampled_from_the_resolved_colormap(self, scheme):
+        """The colormap is the one a continuous drawing of the band would use.
+
+        Args:
+            scheme: A named scheme, or the class edges.
+        """
+        planned = BandClasses.planned(
+            self.BAND, scheme=scheme, k=2, cmap=None, resolved_cmap="magma"
+        )
+        assert planned == classify_band(self.BAND, scheme, 2, "magma"), planned
+
+    @pytest.mark.parametrize("limits", [(0.0, 10.0), (None, 3.0), (2.0, None)])
+    def test_the_limits_pin_a_named_graduated_scheme(self, limits):
+        """Either end may be left open.
+
+        Args:
+            limits: The window.
+        """
+        planned = BandClasses.planned(
+            self.BAND,
+            scheme="equal_interval",
+            k=3,
+            cmap=None,
+            resolved_cmap="viridis",
+            limits=limits,
+        )
+        assert planned == classify_band(
+            self.BAND, "equal_interval", 3, "viridis", clip=limits
+        ), planned
+
+    def test_a_pair_open_at_both_ends_is_still_a_window(self):
+        """A band of one value has no spread to cut, and a window gives it a span of its own.
+
+        Test scenario:
+            `InteractiveMap.field(limits=(None, None))` draws such a band, so reading the pair as no limits would
+            refuse a call that draws.
+        """
+        constant = np.full((2, 3), 7.0)
+        planned = BandClasses.planned(
+            constant,
+            scheme="equal_interval",
+            k=2,
+            cmap=None,
+            resolved_cmap="viridis",
+            limits=(None, None),
+        )
+        assert planned.edges == (7.0, 7.5, 8.0), planned.edges
+
+    def test_no_limits_refuse_a_band_of_one_value(self):
+        """Which is how the pair above differs from no pair."""
+        constant = np.full((2, 3), 7.0)
+        with pytest.raises(ValueError, match="no spread"):
+            BandClasses.planned(
+                constant,
+                scheme="equal_interval",
+                k=2,
+                cmap=None,
+                resolved_cmap="viridis",
+            )
+
+    def test_pooled_codes_are_classes_of_every_band(self):
+        """A figure of several bands gives each the codes of them all."""
+        planned = BandClasses.planned(
+            np.array([1.0, 2.0]),
+            scheme="categorical",
+            k=None,
+            cmap=None,
+            categories=[1, 2, 7],
+        )
+        assert planned.scale.categories == (1, 2, 7), planned.scale
 
 
 class TestClassesOf:
