@@ -21,6 +21,7 @@ Two decisions this module settles:
 
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from dataclasses import replace as with_fields
 from numbers import Integral
@@ -984,6 +985,58 @@ class LayerTree:
         """
         layer = self.get(layer_id)
         return layer.visible and layer.group not in self.hidden_groups
+
+    def free_id(
+        self, stem: str, name: Any = None, *, reserved: AbstractSet[str] | None = None
+    ) -> str:
+        """Return the id a new layer of this tree gets.
+
+        Args:
+            stem: What the id of a layer without a name starts with, usually the layer's kind. It is used as given:
+                a kind with an engine namespace (`"custom:pyvista"`) is cut by the caller.
+            name: The name the caller gave the layer, or `None`. Whitespace around it is removed, and a blank name
+                is no name.
+            reserved: Ids that are taken although no layer of this tree has them, such as the ids a renderer
+                derives from a layer's own.
+
+        Returns:
+            `name` when it is free, else the first of `"<name>-2"`, `"<name>-3"`, and so on that is. Without a name,
+            `"<stem>-<n>"` with the lowest `n` from 1 that is free, so a number is used again once its layer is
+            removed. Nothing is kept: the id is taken when a layer with it is added.
+
+        Raises:
+            TypeError: if `name` is neither a string nor `None`.
+            RuntimeError: from :func:`free_layer_id`, when a name has no free suffix up to :data:`SUFFIX_LIMIT`.
+
+        Examples:
+            - A layer without a name is numbered from its stem; a name is used as it is, or suffixed:
+                ```python
+                >>> from digitalearth.base.spec import LayerSpec, LayerTree
+                >>> tree = LayerTree().add(LayerSpec("points-1", "points")).add(LayerSpec("roads", "lines"))
+                >>> tree.free_id("points"), tree.free_id("lines", "rivers"), tree.free_id("lines", "roads")
+                ('points-2', 'rivers', 'roads-2')
+
+                ```
+            - An id the caller holds back counts as taken:
+                ```python
+                >>> from digitalearth.base.spec import LayerTree
+                >>> LayerTree().free_id("text", "grid", reserved={"grid", "grid-label"})
+                'grid-2'
+
+                ```
+
+        See Also:
+            free_layer_id: The rule for a name, over any test of what is taken.
+        """
+        taken = {*self.ids, *(reserved or ())}
+        asked = layer_name(name)
+        if asked is not None:
+            return free_layer_id(asked, taken.__contains__)
+        # `taken` is finite, so a free number is always found.
+        number = 1
+        while f"{stem}-{number}" in taken:
+            number += 1
+        return f"{stem}-{number}"
 
     # ------------------------------------------------------------------ changes (each returns a new tree)
 
