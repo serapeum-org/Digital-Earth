@@ -174,6 +174,42 @@ class TestAFigureDrawnOverALayerOfTheSameId:
         assert web_map.layer_ids == ["same"]
         assert web_map._data_bounds == FAR_BOX
 
+    @pytest.mark.parametrize(
+        "theirs",
+        [
+            lambda m: m.text(50.0, 50.0, "x", name="same"),
+            lambda m: m.trimesh(_mesh(), name="same"),
+        ],
+        ids=["label", "mesh"],
+    )
+    def test_a_layer_that_notes_no_place_does_not_keep_the_old_one(self, theirs):
+        """The figure's `same` is drawn by a drawer that notes no extent, over points near the origin.
+
+        Args:
+            theirs: Adds the figure's `same` to a map.
+
+        Test scenario:
+            With nothing noted for the new `same`, the extent of the old points stayed filed under the id,
+            and the map framed `[0.0, 0.0, 101.0, 41.0]` beside the layer that is at 100 to 101 E.
+        """
+        figure = theirs(WebMap().points(_points(FAR), name="far")).figure_spec
+        web_map = WebMap().points(_points(NEAR), name="same").draw_figure(figure)
+        assert web_map._data_bounds == FAR_BOX
+        assert web_map._layer_extents == {"far": FAR_BOX}
+
+    def test_a_layer_the_figure_leaves_as_it_is_keeps_its_place(self):
+        """A mesh that is not drawn again is framed where it was, under another label too.
+
+        Test scenario:
+            Only the builder of a mesh notes its extent, so what was filed for it may go only with the mesh.
+        """
+        web_map = WebMap().trimesh(_mesh(), name="bed")
+        figure = web_map.figure_spec
+        bed = replace(figure.layers.get("bed"), label="Sea bed")
+        web_map.draw_figure(replace(figure, layers=figure.layers.replace(bed)))
+        assert web_map.get_layer("bed").label == "Sea bed"
+        assert web_map._data_bounds == [20.0, 30.0, 21.0, 31.0]
+
 
 class TestAfterALayerIsRemoved:
     """The extent is the union of the layers that are left."""

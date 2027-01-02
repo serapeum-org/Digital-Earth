@@ -2331,6 +2331,7 @@ class WebMapBase:
         # and a layer both held under one id was compared with its own new data and never drawn again.
         before = self.figure_spec
         held = (self._sources, self._title, self._furniture, self._data_bounds)
+        drawn, extents = self._renderer.drawn, dict(self._layer_extents)
         self._sources = dict(figure.sources)
         self._title = panel.title
         self._furniture = list(panel.furniture)
@@ -2341,7 +2342,12 @@ class WebMapBase:
             self._sources, self._title, self._furniture, self._data_bounds = held
             raise
         # The figure replaced what the map showed, so the map frames on the figure's layers alone. A layer
-        # drawn again under the id it had drops no layer, and its old data stayed in the frame.
+        # drawn again under the id it had drops no layer, and its old data stayed in the frame. Some drawers, a
+        # label's and a mesh's among them, note no extent, and what is filed is then that of the old data.
+        for layer_id, built in self._renderer.drawn.items():
+            noted = self._layer_extents.get(layer_id)
+            if built is not drawn.get(layer_id) and noted is extents.get(layer_id):
+                self._layer_extents.pop(layer_id, None)
         self._data_bounds = self._layers_extent()
         # The view's framing is not a layer, so `_change` does not carry it: restore the projection and any
         # fitted bounds from the panel's viewport, or a `set_bounds`/globe map loses its framing on a round
