@@ -640,13 +640,23 @@ class Scene(WatermarkMixin):
         they already carry. Asking only the first let a builder on a replayed map mint `raster-1` a second
         time, which the tree then refused.
 
+        The key of a source counts too. A builder files its layer's data under the layer's id, so a new
+        layer named after a source some other layer reads (:meth:`_sources_of`) would file its own data
+        over it. On a map that built its own layers every source key is a layer id already, so this asks
+        nothing the tree did not answer.
+
         Args:
             candidate: The id a new layer would take.
 
         Returns:
-            `True` when the id was issued by this scene or is held by a layer on the figure.
+            `True` when the id was issued by this scene, is held by a layer on the figure, or is the key
+            one of the figure's sources is filed under.
         """
-        return candidate in self._issued_ids or candidate in self._layer_tree
+        return (
+            candidate in self._issued_ids
+            or candidate in self._layer_tree
+            or candidate in self._sources
+        )
 
     def _generated_id(self, prefix: str) -> str:
         """Return the next generated id for one kind, stepping over any a caller already holds.
@@ -1022,18 +1032,18 @@ class Scene(WatermarkMixin):
 
         The **figure's** heading is read off the figure itself rather than remembered, because this tier's
         figure is not always this scene's alone: :func:`~digitalearth.static.panels.figure.grid` titles a figure
-        several panels share, and tells a caller who wants to style that heading to call ``fig.suptitle``
+        several panels share, and tells a caller who wants to style that heading to call `fig.suptitle`
         on the returned figure. One derivation covers both, and covers a scene whose figure was handed in
-        (``Map(fig=...)``). It is normalised by the same :meth:`_recorded_title` the panel's title goes
-        through, so matplotlib's empty ``''`` is the ``None`` `FigureSpec` spells "no title" as.
+        (`Map(fig=...)`). It is normalised by the same :meth:`_recorded_title` the panel's title goes
+        through, so matplotlib's empty `''` is the `None` `FigureSpec` spells "no title" as.
 
         Args:
             tree: The layers the figure describes.
 
         Returns:
-            The figure, with the sources of exactly those layers, the panel's title (:meth:`set_title`) and
-            the figure's heading (``Figure.suptitle``) — the two places a heading can live, described
-            separately because they are **restored** separately:
+            The figure, with the sources those layers need (:meth:`_sources_of`), the panel's title
+            (:meth:`set_title`) and the figure's heading (`Figure.suptitle`) — the two places a heading can
+            live, described separately because they are **restored** separately:
             :meth:`~digitalearth.static.map.Map.draw_figure` puts the panel's title back on the axes and the
             figure's heading back as the `suptitle`, each into the slot it was described from, so neither
             stands in for the other. Measured on a map titled `January` under the heading
@@ -1053,11 +1063,35 @@ class Scene(WatermarkMixin):
         return FigureSpec(
             panels=(panel,),
             layers=tree,
-            sources={
-                key: ref for key, ref in self._sources.items() if key in set(tree.ids)
-            },
+            sources=self._sources_of(tree),
             title=self._recorded_title(self.fig.get_suptitle()),
         )
+
+    def _sources_of(self, tree: LayerTree) -> dict[str, DataRef]:
+        """Return the sources this scene holds that a figure of these layers carries.
+
+        A source is carried for either of two reasons. It is filed under the id of a layer in the tree,
+        which is where every builder on this tier files the data of the layer it draws. Or a layer in the
+        tree **reads** it, as its data or as its elevation, under whatever key the figure that brought it
+        chose. The second is what a figure drawn in from elsewhere may need: two layers reading one
+        source, or a layer reading a source named after the dataset rather than after the layer. Keeping
+        only the first dropped such a source, and `FigureSpec` then refused the layer for naming a source
+        that was not in the figure.
+
+        Args:
+            tree: The layers the figure describes.
+
+        Returns:
+            The entries of `_sources` keyed by a layer id of `tree` or named by one of its layers as
+            `source_id`, or as a `z_source` that is a source and not another layer. In the order they are
+            held.
+        """
+        wanted: set[str | None] = set(tree.ids)
+        for layer in tree:
+            wanted.add(layer.source_id)
+            if layer.z_layer is None:
+                wanted.add(layer.z_source)
+        return {key: ref for key, ref in self._sources.items() if key in wanted}
 
     def _change(self, figure: FigureSpec, *, before: FigureSpec | None = None) -> None:
         """Move the scene to another figure, drawing the difference onto the axes first.
@@ -1098,9 +1132,10 @@ class Scene(WatermarkMixin):
         self._settle_swatch_keys()
         # The reference goes out of this scene's figure; the object stays registered, because a
         # `figure_spec` captured before the change still names it and `close()` is where a scene lets its
-        # data go — the policy `Renderer.apply` states and the web tier settled on too.
-        held = set(candidate.layers.ids)
-        self._sources = {key: ref for key, ref in self._sources.items() if key in held}
+        # data go — the policy `Renderer.apply` states and the web tier settled on too. By the same rule
+        # the figure is described with, so a source a layer still reads is not pruned for being filed
+        # under a key that is not a layer id.
+        self._sources = self._sources_of(candidate.layers)
 
     def get_layer(self, layer_id: str) -> LayerSpec:
         """Return the description of one layer, by id.
