@@ -836,6 +836,17 @@ def _coloured_by(layer: LayerSpec) -> tuple:
             False
 
             ```
+        - A label has no colour that follows a field:
+            ```python
+            >>> from digitalearth.web import WebMap
+            >>> from digitalearth.web.core.base import _coloured_by
+            >>> _coloured_by(WebMap().text(4.9, 52.4, "Amsterdam", name="ams").get_layer("ams"))[0] is None
+            True
+
+            ```
+
+    See Also:
+        digitalearth.web.core.base.WebMapBase._change: drops the key of a layer for which this answers otherwise.
     """
     from digitalearth.web.render.renderer import PAINT_CHANNELS
 
@@ -881,6 +892,22 @@ def _takes_back_its_notes(method: Callable[..., Any]) -> Callable[..., Any]:
             KeyError: "column 'depth' not found in the feature attributes"
             >>> m.set_bounds().viewport.bounds.as_bbox()
             [0.0, 0.0, 1.0, 1.0]
+
+            ```
+        - The classes it had worked out go too, and the ones of the layer on the map are described again:
+            ```python
+            >>> import geopandas as gpd
+            >>> from shapely.geometry import LineString
+            >>> from digitalearth.web import WebMap
+            >>> roads = gpd.GeoDataFrame({"lanes": [1.0, 2.0], "cars": [10.0, 90.0]}, crs=4326,
+            ...                          geometry=[LineString([(0, 0), (1, 1)]), LineString([(1, 1), (2, 0)])])
+            >>> m = WebMap().lines(roads, column="lanes")
+            >>> m.lines(roads, column="cars", width_column="depth")
+            Traceback (most recent call last):
+                ...
+            KeyError: "column 'depth' not found in the feature attributes"
+            >>> m.last_legend["column"], m.last_breaks[-1]
+            ('lanes', 2.0)
 
             ```
 
@@ -1000,6 +1027,33 @@ class WebMapBase:
 
         Args:
             **kwargs: Passed on to the next class.
+
+        Examples:
+            - A builder written in a subclass is covered too:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> class GaugeMap(WebMap):
+                ...     def gauges(self, features):
+                ...         self._display_gdf(features, method="gauges")
+                ...         raise ValueError("no gauge reports a level")
+                >>> m = GaugeMap()
+                >>> m.gauges(gpd.GeoDataFrame(geometry=[Point(100, 40), Point(101, 41)], crs=4326))
+                Traceback (most recent call last):
+                    ...
+                ValueError: no gauge reports a level
+                >>> print(m._data_bounds)
+                None
+
+                ```
+            - A method keeps what a reader of the class sees of it:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap.points.__name__, WebMap.points.__qualname__
+                ('points', 'VectorMixin.points')
+
+                ```
 
         See Also:
             digitalearth.web.core.base._takes_back_its_notes: what each method is wrapped with.
@@ -2209,6 +2263,23 @@ class WebMapBase:
                 ('wells', None)
 
                 ```
+            - The time slider of a series goes once its steps have gone:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> quakes = gpd.GeoDataFrame({"year": [2000, 2010]}, geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+                >>> m = WebMap().timeslider(quakes, kdim="year")
+                >>> m._temporal_times()
+                [2000, 2010]
+                >>> m.draw_figure(WebMap().text(4.9, 52.4, "Amsterdam").figure_spec)._temporal_times()
+                []
+
+                ```
+
+        See Also:
+            digitalearth.web.core.base.WebMapBase.remove_layer: takes one layer off the map.
+            digitalearth.web.core.base.WebMapBase.draw_figure: takes away the layers the figure does not hold.
         """
         from digitalearth.web.render.renderer import derived_ids
 
@@ -2301,6 +2372,21 @@ class WebMapBase:
                 KeyError: "the web tier does not draw 'volume' layers; it draws [...
                 >>> m.layer_ids
                 ['amsterdam']
+
+                ```
+            - A raster drawn under the name of another is explained by its own range:
+                ```python
+                >>> import numpy as np
+                >>> from pyramids.dataset import Dataset, GeoReference
+                >>> from digitalearth.web import WebMap
+                >>> place = GeoReference(geo=(4.0, 1.0, 0.0, 53.0, 0.0, -1.0), epsg=4326)
+                >>> low = Dataset.from_array(arr=np.array([[0.0, 1.0], [2.0, 3.0]]), geo_ref=place)
+                >>> high = Dataset.from_array(arr=np.array([[0.0, 100.0], [200.0, 300.0]]), geo_ref=place)
+                >>> m = WebMap().field(low, name="rain").colorbar()
+                >>> m.last_breaks[-1]
+                3.0
+                >>> m.draw_figure(WebMap().field(high, name="rain").colorbar().figure_spec).last_breaks[-1]
+                300.0
 
                 ```
 
@@ -2548,7 +2634,7 @@ class WebMapBase:
                 ```
 
         Note:
-            **The classification goes with the classes, and so does the key.** A replacement whose ``color``
+            **The classification goes with the classes, and so does the key.** A replacement whose `color`
             channel is constant or absent leaves the layer with nothing to label, so the classification
             filed for it is dropped — as it is when the layer itself goes (:meth:`remove_layer`) — and the
             :class:`~digitalearth.base.spec.encoding.Guide` comes off the replacement with it. A key asked
@@ -2556,9 +2642,9 @@ class WebMapBase:
             the lower-level "nothing drives the 'color' channel" the stale entry used to let a caller reach.
             A replacement in other colours loses the old key as well; a raster is given one for the new colours.
 
-            Both halves matter because a **constant** ``Encoding`` may carry a guide. Left there, the layer
+            Both halves matter because a **constant** `Encoding` may carry a guide. Left there, the layer
             went on saying its colour was explained by a key nothing can draw — the panel is derived from
-            the keyable layers and correctly drew none — so a ``FigureSpec`` written out claimed a key the
+            the keyable layers and correctly drew none — so a `FigureSpec` written out claimed a key the
             picture did not have (review L4).
         """
         # By type before by id: `getattr(layer, "id", None)` made the id lookup fail first, so a caller who
@@ -3042,14 +3128,14 @@ class WebMapBase:
             the one already filed, and left pointing at the dropped key, the next *unclassified* layer was
             filed under the survivor's key and drew a colour key it was never classified with.
             :attr:`last_breaks` follows it too, for the plainer reason that it is the same classification
-            without the key's furniture — ``last_legend["values"]`` and nothing else.
+            without the key's furniture — `last_legend["values"]` and nothing else.
 
             Both are still load-bearing after order 24, for narrower jobs than before. The promotion no
             longer decides what is **drawn** — :func:`~digitalearth.web.decoration.decoration.refresh_legend_panel`
             derives that from the guides the live layers carry — but :attr:`last_legend` is a public
             accessor, and one left describing a removed layer is the wrong answer to a question a caller is
             invited to ask. And `_filed_legend` still guards the filing itself: a description handed in
-            through :meth:`add_layer` may carry a field-driven ``color`` encoding of its own without any
+            through :meth:`add_layer` may carry a field-driven `color` encoding of its own without any
             fresh classification behind it, and without the marker whatever `last_legend` happened to hold
             would be filed under it (pinned by `tests/web/test_web_seam.py`).
         """
@@ -3063,6 +3149,22 @@ class WebMapBase:
         describing a layer that was gone, or the colours a layer was drawn in before (review M5). A map that
         describes none is left so: a figure drawn into an empty map files keys for its rasters, and classifies
         nothing.
+
+        Examples:
+            - With the layer described gone, the topmost classified layer that is left is described:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame({"depth": [1.0, 2.0], "flow": [5.0, 9.0]}, crs=4326,
+                ...                          geometry=[Point(0, 0), Point(1, 1)])
+                >>> m = WebMap().points(wells, name="a", column="depth").points(wells, name="b", column="flow")
+                >>> del m._legends["b"]
+                >>> m._find_latest_key()
+                >>> m.last_legend["column"], m.last_breaks
+                ('depth', [1.0, 1.25, 1.5, 1.75, 2.0])
+
+                ```
         """
         if self.last_legend is None:
             return
@@ -3081,6 +3183,20 @@ class WebMapBase:
 
         Args:
             key: The classification, as it is filed under a layer; `None` when no layer on the map has one.
+
+        Examples:
+            - The breaks are the values of the classification that is described:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap()
+                >>> m._describe_latest({"kind": "graduated", "column": "pop", "values": [0.0, 2.0, 5.0], "colors": []})
+                >>> m.last_legend["column"], m.last_breaks
+                ('pop', [0.0, 2.0, 5.0])
+                >>> m._describe_latest(None)
+                >>> print(m.last_breaks)
+                None
+
+                ```
         """
         self.last_legend = self._filed_legend = key
         self.last_breaks = None if key is None else list(key["values"])
