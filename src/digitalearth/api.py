@@ -1542,9 +1542,10 @@ def quickmap(
             (default) follows that tier's `inline` option (`web.inline` / `interactive.inline`). Refused
             on `backend="static"` and `backend="3d"`.
         **kwargs: Forwarded to the underlying draw method (e.g. `cmap`, `levels`, `column`;
-            `z_exaggeration`/`height`/`size` for `backend="3d"`). `column` names a **polygon**
-            fill on `backend="static"`: point input there is a `Map.points`, which sizes markers
-            by `size_column` instead, so `column` on points is refused by name rather than forwarded.
+            `z_exaggeration`/`height`/`size` for `backend="3d"`). On `backend="static"`, `column`
+            fills polygons and colours lines. Points, and a collection of mixed geometry, are drawn there
+            by `Map.points`, which sizes markers by `size_column` instead, so `column` on those is refused
+            by name rather than forwarded.
 
     Returns:
         The decorated :class:`Map`, an :class:`InteractiveMap` when `backend="interactive"`, a
@@ -1554,7 +1555,7 @@ def quickmap(
         CapabilityError: for a `crs`/`domain`/`basemap`/`coastlines`/`kind` the chosen backend
             cannot honour — the message names both the parameter and the backend, and adds the reason that
             tier's own declaration gave. It subclasses `ValueError`, so existing handlers still catch it.
-        ValueError: for an unknown `backend`, for `column` on point input, for an empty
+        ValueError: for an unknown `backend`, for `column` on point input to the static backend, for an empty
             `FeatureCollection` — or one whose every row has a null or empty geometry, since those rows
             are left out first — which would otherwise draw nothing in silence, and for a keyword that
             contradicts the `kind` it was written beside — `kind="contourf"` *is* `filled=True`, so
@@ -3043,20 +3044,21 @@ def contours(data: PlottableData, *, filled: bool = False, **kwargs) -> Map:
 def points(data: PlottableData, **kwargs) -> Map:
     """Quick-draw a FeatureCollection of points as a marker map; returns the finished Map.
 
-    Point input is what makes it a marker map: this adds no ``kind``, so :func:`quickmap`'s own
-    input-type dispatch chooses the builder. Sizing by an attribute is ``size_column``, not
-    ``column`` — the latter names a polygon fill and is refused on points by name.
+    Point input is what makes it a marker map: this adds no `kind`, so :func:`quickmap`'s own
+    input-type dispatch chooses the builder. Sizing by an attribute is `size_column`, not
+    `column` — the latter fills polygons and colours lines, and the static backend refuses it on points by
+    name.
 
     Args:
-        data: A pyramids ``FeatureCollection`` of point geometries.
-        **kwargs: Forwarded to :func:`quickmap` (``crs``, ``domain``, ``basemap``, ``coastlines``,
-            ``colorbar``, ``backend``, plus the styling kwargs ``Map.points`` takes).
+        data: A pyramids `FeatureCollection` of point geometries.
+        **kwargs: Forwarded to :func:`quickmap` (`crs`, `domain`, `basemap`, `coastlines`,
+            `colorbar`, `backend`, plus the styling kwargs `Map.points` takes).
 
     Returns:
-        The finished :class:`Map` — or the other tier's map when ``backend=`` names one.
+        The finished :class:`Map` — or the other tier's map when `backend=` names one.
 
     Raises:
-        ValueError: as :func:`quickmap` raises it, including for ``column`` on point input and for an
+        ValueError: as :func:`quickmap` raises it, including for `column` on point input and for an
             empty collection.
         CapabilityError: as :func:`quickmap` raises it, for an argument the chosen backend cannot honour.
     """
