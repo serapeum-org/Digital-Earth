@@ -443,6 +443,10 @@ class FigureDiff:
         panels: Ids of panels whose view, layer list or title changed, or that exist on one side only — the new
             figure's panels first, in its order, then panels only the old figure had.
         figure: Whether the figure's own `size` or `title` changed.
+        relabelled: Those of `restyled` whose symbology, filter and group are the same. Only the label differs, which
+            is nothing a map draws.
+        reguided: Those of `restyled` whose symbology differs only in its guides, with the same filter and group. What
+            the layer draws is the same, and its colour key is not. The label may differ too.
 
     Examples:
         - Nothing changed between two figures built alike:
@@ -468,6 +472,21 @@ class FigureDiff:
             (('b',), ('p',), None)
 
             ```
+        - A new label and a new colour key are restyles that leave what the layer draws alone:
+            ```python
+            >>> from dataclasses import replace
+            >>> from digitalearth.base.spec import Encoding, FigureSpec, Guide, LayerSpec, LayerTree, PanelSpec
+            >>> from digitalearth.base.spec import Symbology
+            >>> ramp = Symbology(encodings={"color": Encoding.by_field("color", "pop")})
+            >>> a, b = (LayerSpec(name, "points", symbology=ramp) for name in "ab")
+            >>> before = FigureSpec(panels=(PanelSpec("p"),), layers=LayerTree((a, b)))
+            >>> keyed = replace(b, symbology=ramp.with_guide(Guide(title="People")))
+            >>> after = FigureSpec(panels=(PanelSpec("p"),), layers=LayerTree((replace(a, label="Towns"), keyed)))
+            >>> diff = before.diff(after)
+            >>> diff.restyled, diff.relabelled, diff.reguided
+            (('a', 'b'), ('a',), ('b',))
+
+            ```
     """
 
     added: tuple[str, ...] = ()
@@ -480,6 +499,8 @@ class FigureDiff:
     sources: tuple[str, ...] = ()
     panels: tuple[str, ...] = ()
     figure: bool = False
+    relabelled: tuple[str, ...] = ()
+    reguided: tuple[str, ...] = ()
 
     def __bool__(self) -> bool:
         """Whether anything changed.
@@ -1170,6 +1191,9 @@ class FigureSpec:
         rebuilt, restyled, shown, hidden = _kept_layer_changes(
             self.layers, other.layers, kept, set(changed_sources)
         )
+        relabelled, reguided = _restyles_that_draw_the_same(
+            self.layers, other.layers, restyled
+        )
         kept_set = set(kept)
         survivors_before = tuple(
             layer_id for layer_id in old_ids if layer_id in kept_set
@@ -1185,6 +1209,8 @@ class FigureSpec:
             sources=changed_sources,
             panels=self._changed_panels(other),
             figure=(self.size, self.title) != (other.size, other.title),
+            relabelled=relabelled,
+            reguided=reguided,
         )
 
     def _changed_panels(self, other: "FigureSpec") -> tuple[str, ...]:
@@ -1386,6 +1412,56 @@ def _kept_layer_changes(
         if was != now:
             (shown if now else hidden).append(layer_id)
     return tuple(rebuilt), tuple(restyled), tuple(shown), tuple(hidden)
+
+
+def _restyles_that_draw_the_same(
+    old_tree: LayerTree, new_tree: LayerTree, restyled: tuple[str, ...]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Find the restyled layers whose drawing is the same on both sides.
+
+    Args:
+        old_tree: The old figure's layers.
+        new_tree: The new figure's layers.
+        restyled: Ids of the layers whose look or label changed.
+
+    Returns:
+        ``(relabelled, reguided)``, as :class:`FigureDiff` describes them, each in the order of `restyled`.
+    """
+    old_layers = {layer.id: layer for layer in old_tree}
+    new_layers = {layer.id: layer for layer in new_tree}
+    relabelled: list[str] = []
+    reguided: list[str] = []
+    for layer_id in restyled:
+        old, new = old_layers[layer_id], new_layers[layer_id]
+        if (old.symbology, old.filter, old.group) == (
+            new.symbology,
+            new.filter,
+            new.group,
+        ):
+            relabelled.append(layer_id)
+        elif (_unguided(old), old.filter, old.group) == (
+            _unguided(new),
+            new.filter,
+            new.group,
+        ):
+            reguided.append(layer_id)
+    return tuple(relabelled), tuple(reguided)
+
+
+def _unguided(layer: LayerSpec) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return the look of a layer without the guides that explain it.
+
+    Args:
+        layer: The layer.
+
+    Returns:
+        Its encodings, none of them with a guide, and its style properties.
+    """
+    encodings = {
+        channel: replace(encoding, guide=None)
+        for channel, encoding in layer.symbology.encodings.items()
+    }
+    return encodings, dict(layer.symbology.props)
 
 
 def _draws_other_data(
