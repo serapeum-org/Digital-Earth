@@ -208,6 +208,8 @@ def camera_of(plotter: Any) -> Any:
     The first picture would have aimed it at the whole scene, and no longer does. Here it is aimed as well, since that
     is where the first picture would look from if nothing more is drawn, and stays a camera that nobody has set.
 
+    Once there is a picture it is left where it is, for a view that was turned by hand may still not count as set.
+
     Args:
         plotter: The plotter. The camera is that of its active renderer.
 
@@ -245,10 +247,12 @@ def camera_of(plotter: Any) -> Any:
 
             ```
     """
-    unset = getattr(plotter, "camera_set", True) is False
+    if getattr(plotter, "camera_set", True):
+        return plotter.camera
+    if not plotter.render_window.GetNeverRendered():
+        return plotter.renderer.camera
     camera = plotter.camera
-    if unset:
-        plotter.camera_set = False
+    plotter.camera_set = False
     return camera
 
 

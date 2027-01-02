@@ -745,6 +745,18 @@ class TestReadingTheCameraLeavesItAlone:
             _view_after(on_the_plotter, _block)
         )
 
+    def test_a_view_turned_by_hand_is_kept(self):
+        """However often it is read. PyVista does not mark its isometric view, or one turned from it, as set."""
+        with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
+            _block(scene)
+            scene.screenshot()
+            scene.plotter.view_isometric()
+            live = scene.plotter.renderer.GetActiveCamera()
+            live.Azimuth(40)
+            turned = live.GetPosition()
+            assert scene.camera.position == pytest.approx(turned)
+            assert scene.camera.position == pytest.approx(turned)
+
 
 def _hut(scene):
     """Add a small block in a corner of the large one."""
