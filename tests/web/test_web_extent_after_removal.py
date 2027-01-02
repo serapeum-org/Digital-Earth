@@ -19,10 +19,10 @@ import geopandas as gpd  # noqa: E402
 import numpy as np  # noqa: E402
 from pyramids.dataset import Dataset, GeoReference  # noqa: E402
 from pyramids.netcdf.ugrid import MeshDataset  # noqa: E402
-from shapely.geometry import Point  # noqa: E402
+from shapely.geometry import Point, Polygon  # noqa: E402
 
 import digitalearth.web.render.renderer as renderer  # noqa: E402
-from digitalearth.base.spec import LayerSpec  # noqa: E402
+from digitalearth.base.spec import FigureSpec, LayerSpec  # noqa: E402
 from digitalearth.web import WebMap  # noqa: E402
 
 #: Two points near the origin, and the box around them.
@@ -36,6 +36,10 @@ FAR_BOX = [100.0, 40.0, 101.0, 41.0]
 #: Two points between the others, and the box around them.
 BETWEEN = (50.0, 10.0)
 BETWEEN_BOX = [50.0, 10.0, 51.0, 11.0]
+
+#: Two files of points.
+CLOUD = "tests/data/point_cloud_28992.copc.laz"
+OTHER_CLOUD = "tests/data/point_cloud_28992.laz"
 
 
 def _points(corner: tuple[float, float]) -> gpd.GeoDataFrame:
@@ -82,6 +86,75 @@ def _mesh() -> MeshDataset:
         data_locations={"v": "face"},
         epsg=4326,
     )
+
+
+def _cells() -> gpd.GeoDataFrame:
+    """Return two H3 cells with a place, which is what their extent is taken from.
+
+    Returns:
+        A GeoDataFrame in EPSG:4326.
+    """
+    return _points(NEAR).assign(h3=["8928308280fffff", "89283082803ffff"])
+
+
+def _building() -> gpd.GeoDataFrame:
+    """Return one roof near 5 E, 52 N.
+
+    Returns:
+        A GeoDataFrame in EPSG:4326 with a 3-D triangle.
+    """
+    roof = Polygon([(5.0, 52.0, 3.0), (5.001, 52.0, 3.0), (5.001, 52.001, 3.0)])
+    return gpd.GeoDataFrame(
+        {"surface_type": ["RoofSurface"]}, geometry=[roof], crs=4326
+    )
+
+
+def _cloud(web_map: WebMap) -> WebMap:
+    """Add the points of a file to a map.
+
+    Args:
+        web_map: The map.
+
+    Returns:
+        The map.
+    """
+    pytest.importorskip("pointclouds", reason="reading a point cloud's file needs it")
+    return web_map.point_cloud(CLOUD, name="same")
+
+
+#: A layer of every kind whose builder notes an extent and whose drawer notes none, all named `same`.
+NOTED_BY_THE_BUILDER = {
+    "mesh": lambda m: m.trimesh(_mesh(), name="same"),
+    "buildings": lambda m: m.buildings(_building(), name="same"),
+    "cells": lambda m: m.cells(_cells(), value="pop", name="same"),
+    "splats": lambda m: m.gaussian_splats([[0, 0, 0]], [1], at=(5, 52), name="same"),
+    "cloud": _cloud,
+}
+
+#: The properties that say where such a layer is, and another value for each. Cells are a source of the figure.
+PLACED_BY = [
+    ("mesh", "polygons", [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]]),
+    ("buildings", "origin", [0.0, 0.0, 0.0]),
+    ("buildings", "positions", [0.0, 0.0, 3.0, 9.0, 0.0, 3.0, 9.0, 9.0, 3.0]),
+    ("splats", "at", (0.0, 0.0)),
+    ("cloud", "file", {"address": OTHER_CLOUD, "most": 10, "crs": None}),
+]
+
+
+def _with_props(web_map: WebMap, **props: object) -> FigureSpec:
+    """Return a map's own figure with some properties of its layer `same` changed.
+
+    Args:
+        web_map: The map.
+        **props: The properties, and their new values.
+
+    Returns:
+        The figure, over the same sources.
+    """
+    figure = web_map.figure_spec
+    layer = figure.layers.get("same")
+    changed = replace(layer, symbology=layer.symbology.with_props(**props))
+    return replace(figure, layers=figure.layers.replace(changed))
 
 
 def _two_layers() -> WebMap:
@@ -209,6 +282,54 @@ class TestAFigureDrawnOverALayerOfTheSameId:
         web_map.draw_figure(replace(figure, layers=figure.layers.replace(bed)))
         assert web_map.get_layer("bed").label == "Sea bed"
         assert web_map._data_bounds == [20.0, 30.0, 21.0, 31.0]
+
+    @pytest.mark.parametrize("kind", NOTED_BY_THE_BUILDER)
+    def test_a_layer_drawn_again_from_the_same_data_keeps_its_place(self, kind):
+        """A layer whose drawer notes no extent is styled otherwise through the map's own figure.
+
+        Args:
+            kind: The entry of `NOTED_BY_THE_BUILDER` that is drawn.
+
+        Test scenario:
+            `replace_layer` refuses a mesh, which is recoloured this way. Before the fix the extent was
+            dropped as the layer was drawn again, so the map opened on the default view.
+        """
+        web_map = NOTED_BY_THE_BUILDER[kind](WebMap())
+        drawn, extent = web_map._renderer.drawn["same"], web_map._data_bounds
+        web_map.draw_figure(_with_props(web_map, fill_color=[255, 0, 0, 255]))
+        assert web_map._renderer.drawn["same"] is not drawn, "it is drawn again"
+        assert extent is not None
+        assert web_map._data_bounds == extent
+        assert web_map.set_bounds().viewport.bounds.as_bbox() == extent
+
+    @pytest.mark.parametrize(("kind", "name", "value"), PLACED_BY)
+    def test_a_layer_drawn_in_another_place_does_not_keep_the_old_one(
+        self, kind, name, value
+    ):
+        """The extent goes when a property that says where the layer is has another value.
+
+        Args:
+            kind: The entry of `NOTED_BY_THE_BUILDER` that is drawn, and then moved.
+            name: The property.
+            value: What the figure gives it.
+        """
+        web_map = NOTED_BY_THE_BUILDER[kind](WebMap())
+        web_map.draw_figure(_with_props(web_map, **{name: value}))
+        assert web_map._layer_extents == {}
+        assert web_map._data_bounds is None
+
+    def test_cells_of_another_table_do_not_keep_the_place_of_the_old_one(self):
+        """Cells are read from a source, so another map's are told by the source and not by a property."""
+        web_map = NOTED_BY_THE_BUILDER["cells"](WebMap())
+        web_map.draw_figure(NOTED_BY_THE_BUILDER["cells"](WebMap()).figure_spec)
+        assert web_map._data_bounds is None
+
+    def test_a_layer_keeps_its_place_when_set_data_is_undone(self):
+        """A figure from before `set_data` draws the cells whose extent is filed."""
+        web_map = NOTED_BY_THE_BUILDER["cells"](WebMap())
+        before = web_map.figure_spec
+        web_map.set_data("same", _cells().iloc[:1]).draw_figure(before)
+        assert web_map._data_bounds == NEAR_BOX
 
 
 class TestAfterALayerIsRemoved:
