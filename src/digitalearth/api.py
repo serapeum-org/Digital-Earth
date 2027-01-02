@@ -100,22 +100,23 @@ _V = TypeVar("_V")
 
 
 class _LazyBackendMap(Mapping[str, _V]):
-    """A backend→value table whose ``matplotlib`` row is resolved, and cached, on first read.
+    """A backend→value table whose `static` row is resolved, and cached, on first read.
 
-    Reading the ``matplotlib`` row is what loads the matplotlib tier: ``digitalearth.static`` imports
-    ``Map`` eagerly, so its :class:`~digitalearth.base.capabilities.Capabilities` cannot be read without
-    loading matplotlib. The three tiers that declare their capabilities engine-free (``3d``, ``web``,
-    ``interactive``) are held eagerly; ``matplotlib`` is deferred. Membership and iteration name all four
-    backends **without** resolving any row, so ``import digitalearth.api`` and ``backend in
-    BACKEND_CAPABILITIES`` — asked on every ``quickmap`` — and a *successful* ``web``/``interactive``/``3d``
-    call never load matplotlib (DE-24). A refusal *message* is the one thing that does: it names the backends
-    that honour the refused keyword from their real declared rows (:func:`_honoured_by`), and matplotlib's
-    cannot be read without importing the tier — a rare error path where correctness beats the laziness N3
-    tried to keep there (review L2). Only reading the matplotlib row itself loads the tier.
+    Reading the `static` row is what loads the matplotlib tier: `digitalearth.static` imports
+    `Map` eagerly, so its :class:`~digitalearth.base.capabilities.Capabilities` cannot be read without
+    loading matplotlib. The three tiers that declare their capabilities engine-free (`3d`, `web`,
+    `interactive`) are held eagerly; `static` is deferred. Membership and iteration name all four
+    backends **without** resolving any row, so `import digitalearth.api` and
+    `backend in BACKEND_CAPABILITIES` — asked on every `quickmap` — and a *successful*
+    `web`/`interactive`/`3d` call never load matplotlib (DE-24). A refusal *message* is the one thing that
+    does: it names the backends that honour the refused keyword from their real declared rows
+    (:func:`_honoured_by`), and `static`'s cannot be read without importing the tier — a rare error path
+    where correctness beats the laziness N3 tried to keep there (review L2). Only reading the `static` row
+    itself loads the tier.
 
-    **The cache is not thread-synchronized, and deliberately so.** ``__getitem__`` fills ``_cache`` with an
+    **The cache is not thread-synchronized, and deliberately so.** `__getitem__` fills `_cache` with an
     unguarded read-modify-write, so two threads racing on the first read of a deferred row can both run its
-    builder. That is benign: the deferred builder is **idempotent** — a deterministic ``frozenset`` over an
+    builder. That is benign: the deferred builder is **idempotent** — a deterministic `frozenset` over an
     import Python itself caches — so the worst a race does is build the same row twice and converge on an
     equal value, and after the first read the row is hot and no builder runs at all. A lock would guard a
     table read once and then never rebuilt, which was judged more machinery than the race is worth
@@ -158,10 +159,10 @@ class _LazyBackendMap(Mapping[str, _V]):
 
 
 def _static_declaration() -> Capabilities:
-    """Return the matplotlib tier's :class:`Capabilities`, importing ``digitalearth.static`` lazily.
+    """Return the matplotlib tier's :class:`Capabilities`, importing `digitalearth.static` lazily.
 
-    That import loads matplotlib — the tier imports ``Map`` eagerly — so it is deferred to the moment a
-    caller actually needs the matplotlib row, never at ``import digitalearth.api`` (DE-24).
+    That import loads matplotlib — the tier imports `Map` eagerly — so it is deferred to the moment a
+    caller actually needs the `static` row, never at `import digitalearth.api` (DE-24).
     """
     from digitalearth.static.capabilities import CAPABILITIES
 
@@ -169,9 +170,9 @@ def _static_declaration() -> Capabilities:
 
 
 #: Every tier's declaration, read from the tier's own `capabilities.py`. The three engine-free tiers are
-#: held eagerly; `matplotlib` is deferred through :func:`_static_declaration`, because reading it loads the
+#: held eagerly; `static` is deferred through :func:`_static_declaration`, because reading it loads the
 #: matplotlib tier and importing `api` must not (DE-24). It still names all four backends, and reading its
-#: `matplotlib` entry gives the same `Capabilities` the hand-written row derived from before.
+#: `static` entry gives the same `Capabilities` the hand-written row derived from before.
 _DECLARATIONS: Mapping[str, Capabilities] = _LazyBackendMap(
     eager={
         "3d": CAPABILITIES_3D,
@@ -232,7 +233,7 @@ def _refusal_reason(backend: str, keyword: str) -> str:
 #: Every row is **derived** from that tier's own :class:`~digitalearth.base.capabilities.Capabilities`
 #: (#294): the rows are read here, and decided there.
 #:
-#: * `matplotlib` is the only tier with an extent setter, so it is the only one that takes `domain`.
+#: * `static` has an extent setter, so it takes `domain`. `3d` takes it too, through its scene's own `domain()`.
 #: * `interactive` pans and zooms, so it has no fixed extent; it does have a display CRS, coastlines and a
 #:   colorbar toggle.
 #: * `3d` draws every layer in one display CRS, given as `crs` or taken from the first layer
@@ -307,7 +308,7 @@ def _canonical_backend(backend: Any) -> Any:
             not a string at all — is handed back untouched, so the caller's own refusal reports it.
 
     Returns:
-        The canonical name: ``"matplotlib"`` for ``"static"``, otherwise ``backend`` unchanged.
+        The canonical name of an alias, such as `"static"` for `"matplotlib"`; otherwise `backend` unchanged.
 
     Examples:
         - An alias resolves to the name the capability table is keyed on:
@@ -444,29 +445,29 @@ def _asks_for_nothing(value: Any, inert: Any) -> bool:
 
 
 def _honoured_by(keyword: str) -> str:
-    """List the backends that honour ``keyword``, for a refusal message, from each tier's real declared row.
+    """List the backends that honour `keyword`, for a refusal message, from each tier's real declared row.
 
-    Reads every backend's row from :data:`BACKEND_CAPABILITIES`, resolving the deferred ``matplotlib`` one
-    too, so a backend is named **iff** its own declaration honours the keyword. ``matplotlib`` is the only
+    Reads every backend's row from :data:`BACKEND_CAPABILITIES`, resolving the deferred `static` one
+    too, so a backend is named **iff** its own declaration honours the keyword. `static` is the only
     deferred row, and its declaration cannot be read as data without importing the tier —
-    ``digitalearth.static`` imports ``Map`` eagerly, so importing ``digitalearth.static.capabilities`` loads
+    `digitalearth.static` imports `Map` eagerly, so importing `digitalearth.static.capabilities` loads
     matplotlib — so there is no engine-free row to read here.
 
-    N3 avoided that load by naming ``matplotlib`` from the standing fact that the default full tier honours
-    every checked keyword; but it applied that fact *unconditionally* (``keyword in _KEYWORD_CAPABILITIES``
-    is true at every call site), so it named ``matplotlib`` for a keyword matplotlib does **not** honour as
+    N3 avoided that load by naming `static` from the standing fact that the default full tier honours
+    every checked keyword; but it applied that fact *unconditionally* (`keyword in _KEYWORD_CAPABILITIES`
+    is true at every call site), so it named `static` for a keyword that tier does **not** honour as
     readily as for one it does — a message that would lie the moment such a keyword were added (review L2).
     A refusal is a rare error path — an exception is about to be raised — so resolving the real row here, at
     the cost of loading the tier on that path alone, buys a message that cannot lie. Import and a *successful*
-    ``web``/``interactive``/``3d`` dispatch still never resolve the ``matplotlib`` row, which is the laziness
+    `web`/`interactive`/`3d` dispatch still never resolve the `static` row, which is the laziness
     that matters (DE-24).
 
     Args:
-        keyword: The ``quickmap`` keyword a backend could not honour.
+        keyword: The `quickmap` keyword a backend could not honour.
 
     Returns:
-        The backends whose declaration honours it, ``repr``-quoted and comma-joined in sorted order. The
-        refusing backend is absent for free: it does not honour ``keyword``, which is why it was refused.
+        The backends whose declaration honours it, `repr`-quoted and comma-joined in sorted order. The
+        refusing backend is absent for free: it does not honour `keyword`, which is why it was refused.
     """
     honoured = {
         name for name in BACKEND_CAPABILITIES if keyword in BACKEND_CAPABILITIES[name]
@@ -1529,7 +1530,7 @@ def quickmap(
             `TileProvider`, or a **keyed** preset name such as `"Planet.NICFI"` — forwarded to the
             backend's basemap method. Unreachable tiles are tolerated and warned about; a request the
             backend cannot satisfy (an unknown preset, a missing credential) is raised. Honoured by
-            `"matplotlib"`, `"interactive"`, `"web"` and `"3d"`; on `"3d"` the tiles are EPSG:3857, so
+            `"static"`, `"interactive"`, `"web"` and `"3d"`; on `"3d"` the tiles are EPSG:3857, so
             the automatic `basemap=` is applied only when the scene is built in EPSG:3857 and skipped with a
             warning otherwise (place tiles over other CRSes with `Scene3D.basemap` directly). `basemap=False`
             is accepted anywhere.
@@ -1540,31 +1541,31 @@ def quickmap(
             `coastlines=False` — which asks for nothing — is accepted anywhere.
         colorbar: Whether the map carries a colour key for the drawn layer. `True` is the default and
             adds one **if there is one to draw**; `False` draws none. Every backend accepts it, so the
-            same call is valid everywhere (#254), but each reaches its own mechanism: `matplotlib` builds
+            same call is valid everywhere (#254), but each reaches its own mechanism: `static` builds
             a colorbar, `interactive` toggles one, `3d` shows or hides the scalar bar, and `web`
             builds :meth:`~digitalearth.web.legends.legend.LegendMixin.legend`.
 
             `False` is the half that is genuinely uniform: it reliably means "no key" on all four.
-            `True` is not one behaviour but two. On `matplotlib` and `web` it **actively builds** a
+            `True` is not one behaviour but two. On `static` and `web` it **actively builds** a
             key; on `interactive` and `3d` it is **passive** — it leaves the builder's or engine's own
             default in place, which for PyVista means a scalar bar iff the layer carries scalars. Only
             `False` acts on those two.
 
             What "nothing to draw" means also differs, and both active tiers skip **silently** rather than
-            warning. `matplotlib` builds a colorbar for almost any mappable layer, and skips when the last
+            warning. `static` builds a colorbar for almost any mappable layer, and skips when the last
             layer has no mappable or is categorical. `web` keys only a **classification** — what a builder
             recorded in :attr:`~digitalearth.web.core.base.WebMapBase.last_legend` — so an unclassified layer gets
             nothing. The split is not raster-vs-vector: the same unclassified polygon layer gets a colorbar
-            on `matplotlib` and no key on `web`, and every raster falls on the empty side there because
+            on `static` and no key on `web`, and every raster falls on the empty side there because
             `field` records no classification. Giving the web tier a continuous ramp key for a raster
             is tier work, not part of this argument's contract. Neither active tier logs when it skips: the
-            `matplotlib` path warns only if its builder refuses, and the `web` path lets a refusal
+            `static` path warns only if its builder refuses, and the `web` path lets a refusal
             surface, since past the guard only a malformed classification can raise.
 
             The *tier methods* also still differ in shape — a builder that takes content on
-            `matplotlib`/`web`, a visibility flag on `interactive` — and unifying those names is
+            `static`/`web`, a visibility flag on `interactive` — and unifying those names is
             Core-contract work (U-3).
-        backend: `"matplotlib"` (default, and also accepted as `"static"`) returns a static
+        backend: `"static"` (default, and also accepted as `"matplotlib"`) returns a static
             :class:`Map`; `"interactive"` returns a
             pan/zoom :class:`~digitalearth.interactive.map.InteractiveMap` (needs the `interactive`
             extra); `"3d"` returns a :class:`~digitalearth.three_d.scene3d.Scene3D` (needs the `3d`
@@ -1746,55 +1747,55 @@ def quickmap(
 
 
 def to_backend(figure: FigureSpec, backend: str = "static", **scene_kwargs: Any) -> Any:
-    """Render an engine-neutral :class:`~digitalearth.base.spec.FigureSpec` on a chosen ``backend`` (U-6).
+    """Render an engine-neutral :class:`~digitalearth.base.spec.FigureSpec` on a chosen `backend` (U-6).
 
     The inverse of every tier's :attr:`figure_spec`: where that describes a built scene *as data*, this
-    replays the description onto a fresh scene of the named ``backend`` by handing the whole figure to that
-    tier's own ``from_figure``. So nothing here renders — it only dispatches, reusing the same lazy backend
-    seam ``quickmap`` does (DE-24), so importing ``api`` still loads no renderer until one is asked for.
+    replays the description onto a fresh scene of the named `backend` by handing the whole figure to that
+    tier's own `from_figure`. So nothing here renders — it only dispatches, reusing the same lazy backend
+    seam `quickmap` does (DE-24), so importing `api` still loads no renderer until one is asked for.
 
     **Every backend renders a figure it itself described** — the round trip the seam exists for: a scene's
-    :attr:`figure_spec`, optionally through ``to_dict()``/``from_dict()``, drawn again on the same backend,
+    :attr:`figure_spec`, optionally through `to_dict()`/`from_dict()`, drawn again on the same backend,
     carrying kinds, sources, draw order, visibility and the portable half of each layer's colour encoding.
 
     **Cross-tier — a figure one 2-D tier described drawn on *another* — works across the three 2-D tiers**
-    (``matplotlib``, ``interactive``, ``web``): the foreign recipe name (``via``) is retargeted to the drawing
+    (`static`, `interactive`, `web`): the foreign recipe name (`via`) is retargeted to the drawing
     tier's own, and each tier's drawers fill the resolved style a portable figure does not carry (a raster's
-    ``cmap``/``vmin``/``vmax``, a vector's element type and paint) from their own defaults. It is exercised for
-    raster fields and vector layers — a raster classified with ``scheme=`` too, graduated or categorical, whose
+    `cmap`/`vmin`/`vmax`, a vector's element type and paint) from their own defaults. It is exercised for
+    raster fields and vector layers — a raster classified with `scheme=` too, graduated or categorical, whose
     classes travel in the layer's colour encoding and are painted and keyed alike on all three tiers
-    (:mod:`digitalearth.base.raster_classes`). ``labels`` and ``text`` travel as well: what they say and where goes to
+    (:mod:`digitalearth.base.raster_classes`). `labels` and `text` travel as well: what they say and where goes to
     every tier, and the static and web tiers also hand each other the size and the colours. A number or date format and
-    a label's placement stay with the tier that offers them. A ``choropleth`` keeps its column, the limits of its
+    a label's placement stay with the tier that offers them. A `choropleth` keeps its column, the limits of its
     classes, its colormap and the opacity the caller asked for; without a colormap of its own it takes the new tier's,
-    and its outline, and what ``restyle()`` changed later, stay with the tier that drew it. One whose areas were worked
-    out while it was drawn, such as the cells of ``voronoi()`` or the scaled areas of ``cartogram()``, is refused by
+    and its outline, and what `restyle()` changed later, stay with the tier that drew it. One whose areas were worked
+    out while it was drawn, such as the cells of `voronoi()` or the scaled areas of `cartogram()`, is refused by
     name. A less-common kind whose target drawer still reads a builder prop not yet defaulted raises from inside that
     drawer. The **3-D** tier is not a cross-tier target — it draws terrain and volumes, not the flat fields and vectors
-    a 2-D figure carries — so ``to_backend(fig, "3d")`` draws only a figure the 3-D tier itself described. A figure with
-    an ``object:`` (in-memory) source replays in-process but cannot be stored (``to_dict`` refuses it).
+    a 2-D figure carries — so `to_backend(fig, "3d")` draws only a figure the 3-D tier itself described. A figure with
+    an `object:` (in-memory) source replays in-process but cannot be stored (`to_dict` refuses it).
 
     Args:
         figure: The :class:`~digitalearth.base.spec.FigureSpec` to draw, from another scene's
-            :attr:`figure_spec` (optionally through ``to_dict()``/``from_dict()``).
-        backend: ``"matplotlib"`` (the default, and also accepted as ``"static"`` — the name
-            pyramids' plot-backend registry serves this tier under), ``"interactive"`` (HoloViz),
-            ``"web"``
-            (MapLibre + deck.gl) or ``"3d"`` (PyVista). Validated against :data:`BACKEND_CAPABILITIES`.
-        **scene_kwargs: Forwarded to the tier's constructor (e.g. ``strict``, ``figsize``, ``off_screen``).
-            A ``crs=`` here overrides the one the figure's view carries on the static, interactive and 3-D
-            tiers; the web tier renders in EPSG:4326 only, so a ``crs=`` other than that is refused, not
+            :attr:`figure_spec` (optionally through `to_dict()`/`from_dict()`).
+        backend: `"static"` (the default, and also accepted as `"matplotlib"`, the engine it draws with),
+            `"interactive"` (HoloViz), `"web"` (MapLibre + deck.gl) or `"3d"` (PyVista). An alias in
+            :data:`BACKEND_ALIASES` is accepted for each of them.
+        **scene_kwargs: Forwarded to the tier's constructor (e.g. `strict`, `figsize`, `off_screen`).
+            A `crs=` here overrides the one the figure's view carries on the static, interactive and 3-D
+            tiers; the web tier renders in EPSG:4326 only, so a `crs=` other than that is refused, not
             applied.
 
     Returns:
-        The built tier scene (``Map`` / ``InteractiveMap`` / ``WebMap`` / ``Scene3D``), the same return
+        The built tier scene (`Map` / `InteractiveMap` / `WebMap` / `Scene3D`), the same return
         contract as :func:`quickmap`.
 
     Raises:
-        ValueError: if ``backend`` is not one of the four, or if ``figure`` has more than one panel (each
+        ValueError: if `backend` is not one of the four, or if `figure` has more than one panel (each
             tier renders a single panel, so a multi-panel figure is refused rather than silently flattened), or if a
-            ``choropleth`` does not say which column colours it.
-        TypeError: if ``figure`` is not a :class:`~digitalearth.base.spec.FigureSpec`.
+            `choropleth` does not say which column colours it.
+        TypeError: if `figure` is not a :class:`~digitalearth.base.spec.FigureSpec`.
+        ImportError: if the backend draws the figure with an engine that is not installed.
 
     Examples:
         - An unknown backend is refused by name, before anything is built:
@@ -1807,7 +1808,7 @@ def to_backend(figure: FigureSpec, backend: str = "static", **scene_kwargs: Any)
 
             ```
 
-        A round-trip example — build a scene, store it, draw it again — lives on each tier's ``from_figure``
+        A round-trip example — build a scene, store it, draw it again — lives on each tier's `from_figure`
         (e.g. :meth:`digitalearth.three_d.Scene3D.from_figure`).
     """
     backend = _known_backend(backend)
