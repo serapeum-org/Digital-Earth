@@ -45,6 +45,7 @@ __all__ = [
     "classify_band",
     "code_edges",
     "codes_of",
+    "is_categorical",
     "raster_categories",
 ]
 
@@ -124,16 +125,47 @@ class BandClasses:
         return self.scale.is_categorical
 
 
-def asks_categorical(scheme: Any) -> bool:
-    """Whether a ``scheme`` asks for one class per code: ``"categorical"``, or the name of a land-cover map.
+def is_categorical(scheme: Any) -> bool:
+    """Whether a `scheme` is `"categorical"`: one colour for each distinct value of a column.
+
+    Only the word itself is, in any case. The name of a land-cover map is not: a raster accepts one too, and asks
+    :func:`asks_categorical` instead.
 
     Args:
-        scheme: The caller's ``scheme`` — a name, a list of edges, or ``None``.
+        scheme: The caller's `scheme`: a name, a list of edges, or `None`.
 
     Returns:
-        ``True`` for ``"categorical"`` and for every name in
-        :func:`~digitalearth.base.landcover.land_cover_names`, in any case; ``False`` for every other scheme, an edge
-        list and ``None``.
+        `True` for `"categorical"` in any case; `False` for every other name, an edge list and `None`.
+
+    Examples:
+        - The spelling is case-insensitive, and nothing but the word is categorical:
+            ```python
+            >>> from digitalearth.base.raster_classes import is_categorical
+            >>> [is_categorical(scheme) for scheme in ("Categorical", "quantiles", [0, 1], None)]
+            [True, False, False, False]
+
+            ```
+        - A land-cover map's name gives a raster one class per code, and is not the categorical scheme:
+            ```python
+            >>> from digitalearth.base.raster_classes import asks_categorical, is_categorical
+            >>> is_categorical("corine"), asks_categorical("corine")
+            (False, True)
+
+            ```
+    """
+    return isinstance(scheme, str) and scheme.lower() == "categorical"
+
+
+def asks_categorical(scheme: Any) -> bool:
+    """Whether a raster's `scheme` asks for one class per code: `"categorical"`, or the name of a land-cover map.
+
+    Args:
+        scheme: The caller's `scheme` — a name, a list of edges, or `None`.
+
+    Returns:
+        `True` for `"categorical"` and for every name in
+        :func:`~digitalearth.base.landcover.land_cover_names`, in any case; `False` for every other scheme, an edge
+        list and `None`.
 
     Examples:
         - The spelling is case-insensitive, and an edge list is never categorical:
@@ -144,9 +176,7 @@ def asks_categorical(scheme: Any) -> bool:
 
             ```
     """
-    return isinstance(scheme, str) and (
-        scheme.lower() == "categorical" or land_cover(scheme) is not None
-    )
+    return is_categorical(scheme) or land_cover(scheme) is not None
 
 
 def raster_categories(values: Any, *, most: int = MAX_RASTER_CATEGORIES) -> list[int]:

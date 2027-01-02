@@ -8,6 +8,7 @@ agreeing with the code it checks.
 import numpy as np
 import pytest
 
+from digitalearth.base.landcover import land_cover_names
 from digitalearth.base.raster_classes import (
     DEFAULT_CLASS_CMAP,
     MAX_RASTER_CATEGORIES,
@@ -17,6 +18,7 @@ from digitalearth.base.raster_classes import (
     classes_of,
     classify_band,
     code_edges,
+    is_categorical,
     raster_categories,
 )
 from digitalearth.base.spec import Scale
@@ -223,6 +225,40 @@ class TestHelpers:
             expected: Whether it asks for codes.
         """
         assert asks_categorical(scheme) is expected, f"asks_categorical({scheme!r})"
+
+    @pytest.mark.parametrize(
+        "scheme, expected",
+        [
+            ("categorical", True),
+            ("Categorical", True),
+            ("CATEGORICAL", True),
+            (np.str_("categorical"), True),
+            (" categorical", False),
+            ("quantiles", False),
+            ("corine", False),
+            ("greedy", False),
+            ("", False),
+            (b"categorical", False),
+            ([0, 1], False),
+            (["categorical"], False),
+            (np.array([0.0, 1.0]), False),
+            (None, False),
+        ],
+        ids=repr,
+    )
+    def test_is_categorical(self, scheme, expected):
+        """Only the word itself is categorical, and the answer is a plain bool.
+
+        Args:
+            scheme: The scheme a caller passed.
+            expected: Whether it is the word `"categorical"`.
+        """
+        assert is_categorical(scheme) is expected, f"{scheme!r} should be {expected}"
+
+    def test_a_land_cover_map_is_categorical_to_a_raster_only(self):
+        """A column has no cells of a map's codes, so the two predicates part on a map's name."""
+        answers = {name: is_categorical(name) for name in land_cover_names()}
+        assert set(answers.values()) == {False}, answers
 
     def test_code_edges_put_each_code_in_its_own_class(self):
         """Every code lies strictly inside its own class.
