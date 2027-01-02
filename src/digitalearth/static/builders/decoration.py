@@ -81,6 +81,7 @@ from digitalearth.base.basemaps import (
 )
 from digitalearth.base.domains import resolve_domain
 from digitalearth.base.geocode import DEFAULT_USER_AGENT, geocode_bbox
+from digitalearth.base.natural_earth import REFERENCE_LAYERS
 from digitalearth.base.registry import furniture_info
 from digitalearth.base.spec import Furniture, LayerSpec, Symbology
 from digitalearth.base.spec._serial import crs_to_json
@@ -318,27 +319,19 @@ def _font_family_a_name_still_stands_for(
 
 #: Natural-Earth layers that ``cleopatra.basemap.reference`` renders as filled polygons (vs. line layers); used to
 #: translate this package's singular matplotlib style keys to the right collection keys for ``add_features``.
-_POLYGON_LAYERS = frozenset({"land", "ocean", "lakes", "urban_areas"})
+_POLYGON_LAYERS = frozenset(
+    row.dataset for row in REFERENCE_LAYERS.values() if row.geometry == "polygon"
+)
 
 #: The Natural-Earth layers that are point features (scatter markers), drawn by :func:`_draw_reference_points`
 #: rather than `add_features` so a `capital` filter can select rows by attribute before projecting.
-_POINT_LAYERS = frozenset({"populated_places"})
+_POINT_LAYERS = frozenset(
+    row.dataset for row in REFERENCE_LAYERS.values() if row.geometry == "point"
+)
 
-#: The Natural-Earth layer name cleopatra takes -> the registered kind the figure records (#303). Only
-#: ``coastline`` differs, and it differs in both directions at once: the cross-tier kind is the plural
-#: ``coastlines`` (what :meth:`DecorationMixin.coastlines` is called), while cleopatra's dataset is the
-#: singular. Mapping it here keeps that one-word difference out of six builders.
-_NATURAL_EARTH_KINDS = {
-    "coastline": "coastlines",
-    "borders": "borders",
-    "land": "land",
-    "ocean": "ocean",
-    "lakes": "lakes",
-    "rivers": "rivers",
-    "states": "states",
-    "urban_areas": "urban_areas",
-    "populated_places": "cities",
-}
+#: The Natural-Earth layer name cleopatra takes -> the registered kind the figure records. Two differ: the
+#: dataset `coastline` is the kind `coastlines`, and `populated_places` is `cities`.
+_NATURAL_EARTH_KINDS = {row.dataset: row.kind for row in REFERENCE_LAYERS.values()}
 
 #: The cross-tier basemap names — :data:`~digitalearth.base.basemaps.DEFAULT_BASEMAP_PROVIDER` among them —
 #: keyed by their lower-cased spelling, mapped to the ``xyzservices`` dot-path
