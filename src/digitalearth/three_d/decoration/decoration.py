@@ -2561,7 +2561,7 @@ class DecorationMixin(_MixinBase):
         re-applied on each plotter the scene is dressed with; `on=False` turns it off and keeps it off.
 
         No shadow falls on what no light falls on, such as plain lines and points and :meth:`extruded_polygons`, or on
-        anything see-through. They look as they do without shadows.
+        anything see-through. They look as they do without shadows. The box of :meth:`axes` gets none and throws none.
 
         Args:
             on: Whether shadows are drawn.

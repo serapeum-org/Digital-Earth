@@ -38,6 +38,7 @@ import numpy as np
 __all__ = [
     "NAMED_VIEWS",
     "NamedView",
+    "camera_of",
     "forget_view",
     "keep_default_angle",
     "named_view",
@@ -198,6 +199,62 @@ def keep_default_angle(plotter: Any) -> None:
         return [position, focal_point, view_up]
 
     renderer.get_default_cam_pos = default_view
+
+
+def camera_of(plotter: Any) -> Any:
+    """Return the camera of `plotter`, without it counting as set by that.
+
+    PyVista aims a camera that nobody has set the moment it is read, at what is drawn by then, and marks it as set.
+    The first picture would have aimed it at the whole scene, and no longer does. Here it is aimed as well, since that
+    is where the first picture would look from if nothing more is drawn, and stays a camera that nobody has set.
+
+    Once there is a picture it is left where it is, for a view that was turned by hand may still not count as set.
+
+    Args:
+        plotter: The plotter. The camera is that of its active renderer.
+
+    Returns:
+        PyVista's camera.
+
+    Examples:
+        - A camera that was only read is aimed at what is drawn after it:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d.view.views import camera_of
+            >>> plotter = pv.Plotter(off_screen=True)
+            >>> [round(float(value)) for value in camera_of(plotter).position]
+            [1, 1, 1]
+            >>> plotter.camera_set
+            False
+            >>> _ = plotter.add_mesh(pv.Cube(center=(500, 0, 0)))
+            >>> plotter.show(auto_close=False)
+            >>> [round(float(value)) for value in plotter.camera.focal_point]
+            [500, 0, 0]
+            >>> plotter.close()
+
+            ```
+        - One that was set stays where it is:
+            ```python
+            >>> import pyvista as pv
+            >>> from digitalearth.three_d.view.views import camera_of
+            >>> plotter = pv.Plotter(off_screen=True)
+            >>> plotter.camera.position = (0.0, 0.0, 9.0)
+            >>> camera_of(plotter).position
+            (0.0, 0.0, 9.0)
+            >>> plotter.camera_set
+            True
+            >>> plotter.close()
+
+            ```
+    """
+    if getattr(plotter, "camera_set", True):
+        return plotter.camera
+    # Asked of PyVista and not of the window, which is gone once the plotter is closed.
+    if not getattr(plotter, "_first_time", True):
+        return plotter.renderer.camera
+    camera = plotter.camera
+    plotter.camera_set = False
+    return camera
 
 
 def view_names() -> tuple[str, ...]:

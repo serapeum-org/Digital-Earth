@@ -215,3 +215,23 @@ def test_declaration_sites_records_every_table_a_package_appears_in():
         "[project].dependencies",
         "[project.optional-dependencies].'extra'",
     ], "both declaration sites must be reported"
+
+
+def test_web_extra_needs_pointclouds_with_the_colours_of_a_scanner():
+    """The `web` extra refuses `pointclouds` 0.1.0, whose clouds have no `red`, `green` and `blue`.
+
+    `WebMap.point_cloud(<file>)` reads those fields when no `value_column` is given. They came with 0.2.0, so an
+    install with 0.1.0 raised `AttributeError`, and the docs build stopped at the notebook that draws one (#952).
+    """
+    found = [
+        req
+        for req in _requirements("web")
+        if canonicalize_name(req.name) == "pointclouds"
+    ]
+    assert len(found) == 1, f"the `web` extra must name pointclouds once, got {found}"
+    assert not found[0].specifier.contains("0.1.0"), (
+        f"pointclouds 0.1.0 has no colours to read, but the `web` extra accepts it: {found[0]}"
+    )
+    assert found[0].specifier.contains("0.2.0"), (
+        f"pointclouds 0.2.0 has the colours, but the `web` extra refuses it: {found[0]}"
+    )

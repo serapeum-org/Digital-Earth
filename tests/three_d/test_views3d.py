@@ -684,3 +684,136 @@ class TestAStretchedSceneIsSeenFromTheUsualAngle:
             camera = scene.plotter.camera
             assert tuple(camera.focal_point) == (0.0, 0.0, 0.0)
             assert _elevation(camera) == pytest.approx(ISOMETRIC)
+
+
+#: What reads the camera of a scene, each of them before anything is drawn.
+READS = {
+    "light": lambda scene: scene.light((300, 300, 500)),
+    "light with a cone": lambda scene: scene.light(
+        (300, 300, 500), (200, 200, 0), cone=30
+    ),
+    "camera": lambda scene: scene.camera,
+    "figure_spec": lambda scene: scene.figure_spec,
+    "inset": lambda scene: Scene3D(off_screen=True).inset(scene).close(),
+}
+
+
+def _block(scene):
+    """Add a block that is far larger than the view of an empty scene."""
+    scene.add_mesh(pv.Box((0, 400, 0, 400, 0, 100)), color="tan")
+
+
+def _tower(scene):
+    """Add a tower that stands far above the block."""
+    scene.add_mesh(pv.Box((0, 50, 0, 50, 0, 900)), color="tan")
+
+
+def _view_after(*steps):
+    """Return where a scene is looked at from, and where to, in its first picture after some steps."""
+    with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
+        scene.plotter
+        for step in steps:
+            step(scene)
+        scene.screenshot()
+        camera = scene.plotter.camera
+        return [*camera.position, *camera.focal_point]
+
+
+def _turn_by_hand(scene):
+    """Turn the isometric view of a scene that has a picture, as its window does, and return VTK's camera."""
+    scene.screenshot()
+    scene.plotter.view_isometric()
+    live = scene.plotter.renderer.GetActiveCamera()
+    live.Azimuth(40)
+    return live
+
+
+class TestReadingTheCameraLeavesItAlone:
+    """PyVista aims a camera when it is read, and marks it as set, so the first picture did not frame the scene."""
+
+    @pytest.mark.parametrize("read", READS.values(), ids=READS)
+    def test_what_is_drawn_after_it_is_framed(self, read):
+        """Before the first layer, and between two of them (#974)."""
+        assert _view_after(read, _block) == pytest.approx(_view_after(_block))
+        assert _view_after(_block, read, _tower) == pytest.approx(
+            _view_after(_block, _tower)
+        )
+
+    @pytest.mark.parametrize("read", READS.values(), ids=READS)
+    def test_a_camera_that_was_set_is_kept(self, read):
+        """On the scene, or on its plotter."""
+        where = Camera.look_at(
+            (0.0, 0.0, 0.0), azimuth=225.0, elevation=30.0, distance=10.0
+        )
+        on_the_scene = lambda scene: setattr(scene, "camera", where)
+        on_the_plotter = lambda scene: scene.plotter.view_xy()
+        assert _view_after(on_the_scene, read, _block)[:3] == pytest.approx(
+            where.position
+        )
+        assert _view_after(on_the_plotter, read, _block) == pytest.approx(
+            _view_after(on_the_plotter, _block)
+        )
+
+    def test_it_is_where_the_first_picture_looks_from(self):
+        """Read before that picture, with something to look at."""
+        with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
+            _block(scene)
+            before = scene.camera.position
+            scene.screenshot()
+            assert before == pytest.approx(scene.camera.position)
+
+    def test_a_view_turned_by_hand_is_kept(self):
+        """However often it is read. PyVista does not mark its isometric view, or one turned from it, as set."""
+        with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
+            _block(scene)
+            turned = _turn_by_hand(scene).GetPosition()
+            assert scene.camera.position == pytest.approx(turned)
+            assert scene.camera.position == pytest.approx(turned)
+        assert scene.camera.position == pytest.approx(turned), "once it is closed"
+
+    def test_a_scene_closed_without_a_picture_has_one(self):
+        """It is where that picture would have looked from, and is in the figure too."""
+        with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
+            _block(scene)
+        expected = pytest.approx(_view_after(_block)[:3])
+        assert scene.camera.position == expected
+        assert scene.figure_spec.panels[0].view.position == expected
+
+
+def _hut(scene):
+    """Add a small block in a corner of the large one."""
+    scene.add_mesh(pv.Box((5, 15, 5, 15, 0, 110)), color="red", name="hut")
+
+
+#: What aims the camera at a part of the scene, here at the corner with the hut.
+FRAMES = {
+    "set_bounds": lambda scene: scene.set_bounds((0, 0, 20, 20)),
+    "domain": lambda scene: scene.domain((0, 0, 20, 20)),
+    "reset_camera": lambda scene: scene.reset_camera("hut"),
+}
+
+
+class TestFramingAPartOfTheScene:
+    """Before the first picture it was ignored, and the whole scene was shown (#974)."""
+
+    @pytest.mark.parametrize("frame", FRAMES.values(), ids=FRAMES)
+    def test_the_first_picture_shows_that_part(self, frame):
+        """As a later one does, whether or not the camera was read before it."""
+        expected = _view_after(_block, _hut, Scene3D.screenshot, frame)
+        assert expected[3:5] == pytest.approx([10, 10])
+        assert _view_after(_block, _hut, frame) == pytest.approx(expected)
+        for read in READS.values():
+            assert _view_after(read, _block, _hut, frame) == pytest.approx(expected)
+            assert _view_after(_block, _hut, read, frame) == pytest.approx(expected)
+
+    @pytest.mark.parametrize("frame", FRAMES.values(), ids=FRAMES)
+    def test_a_view_turned_by_hand_keeps_its_direction(self, frame):
+        """It is moved to that part, and not turned back."""
+        with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
+            _block(scene)
+            _hut(scene)
+            live = _turn_by_hand(scene)
+            direction = live.GetDirectionOfProjection()
+            frame(scene)
+            assert live.GetDirectionOfProjection() == pytest.approx(direction)
+            assert live.GetFocalPoint()[:2] == pytest.approx((10, 10))
