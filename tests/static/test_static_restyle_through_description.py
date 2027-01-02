@@ -217,8 +217,9 @@ class TestAReplacementThatChangesAKeyword:
         """
         held = labelled._layer_opts["ams"]
         described = labelled.get_layer("ams")
+        unknown = _restyled(described, color="not-a-colour")
         with pytest.raises(ValueError, match="not-a-colour"):
-            labelled.replace_layer(_restyled(described, color="not-a-colour"))
+            labelled.replace_layer(unknown)
         assert labelled.artist("ams").get_color() == "blue"
         assert labelled.get_layer("ams") == described
         assert labelled._layer_opts["ams"] is held

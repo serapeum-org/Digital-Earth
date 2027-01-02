@@ -119,10 +119,11 @@ class TestAMapLetsGoOfWhatItRegistered:
         Args:
             monkeypatch: Makes the map's renderer raise.
         """
+        features = _points()
         with Map(crs=4326) as m:
             monkeypatch.setattr(m._renderer, "draw_layer", _refuse)
             with pytest.raises(RuntimeError, match="drawer refused"):
-                m.points(_points(), name="gone")
+                m.points(features, name="gone")
             assert m.layer_ids == []
             assert _registered_by(m) == []
 

@@ -185,9 +185,10 @@ class TestIdsOnAReplayedMap:
             """
             raise ValueError("refused")
 
+        second = _raster(100.0)
         monkeypatch.setattr(Map, "_index_layer", refuse)
         with pytest.raises(ValueError, match="refused"):
-            replayed.field(_raster(100.0))
+            replayed.field(second)
         assert replayed.layer_ids == ["raster-1"], replayed.layer_ids
         assert _lowest(replayed.figure_spec.sources["raster-1"]) == pytest.approx(0.0)
 
