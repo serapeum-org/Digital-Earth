@@ -481,6 +481,44 @@ def draw_box_coords(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     return DrawnLayer(element=element, style=opts)
 
 
+#: The reducers `hexbin` colours a hexagon by, each with the name of the numpy function it is. HoloViews' hex
+#: aggregation takes the reducer as a numpy callable rather than as a string, and counts through `np.size`,
+#: which it recognises by identity.
+_HEXBIN_REDUCERS = {
+    "count": "size",
+    "mean": "mean",
+    "sum": "sum",
+    "min": "min",
+    "max": "max",
+    "std": "std",
+}
+
+
+def _hexbin_reducer(aggregator: Any) -> Any:
+    """Return the numpy function `hexbin` reduces a value column by under one name.
+
+    The builder calls this for its refusal and the drawer for its answer, so the two cannot disagree about
+    which names are known. A name that is not in the table used to fall back to the mean in the drawer, with
+    nothing said: `aggregator="median"` drew the mean of each hexagon.
+
+    Args:
+        aggregator: The name asked for.
+
+    Returns:
+        The numpy function of that name, `np.size` for `"count"`.
+
+    Raises:
+        ValueError: when `aggregator` is not one of :data:`_HEXBIN_REDUCERS`, listing the names that are.
+    """
+    import numpy as np
+
+    if not isinstance(aggregator, str) or aggregator not in _HEXBIN_REDUCERS:
+        raise ValueError(
+            f"hexbin() got an unknown aggregator {aggregator!r}; choose from {list(_HEXBIN_REDUCERS)}"
+        )
+    return getattr(np, _HEXBIN_REDUCERS[aggregator])
+
+
 def draw_hexbin(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Bin a layer's points into hexagons and colour them by the described reduction.
 
@@ -493,8 +531,10 @@ def draw_hexbin(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
         A :class:`~digitalearth.interactive.render.renderer.DrawnLayer`.
 
     Raises:
-        KeyError: when the recorded ``column`` is absent from the reprojected frame — the value column a
+        KeyError: when the recorded `column` is absent from the reprojected frame — the value column a
             hex is coloured by is only read here, so a name that matches nothing is refused here.
+        ValueError: when the layer has a value column and records an aggregator that is not one of
+            :data:`_HEXBIN_REDUCERS`.
     """
     import numpy as np
 
@@ -507,21 +547,13 @@ def draw_hexbin(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     # also needs the reducer as a numpy callable (np.size = count), not a string.
     x = gdf.geometry.x.to_numpy()
     y = gdf.geometry.y.to_numpy()
-    reducers = {
-        "count": np.size,
-        "mean": np.mean,
-        "sum": np.sum,
-        "min": np.min,
-        "max": np.max,
-        "std": np.std,
-    }
     # GeoViews lays its hexagons out in Web Mercator whatever CRS the figure is drawn in. The points are already in
     # the map's, so on any other map the plain element bins them where they are.
     shapes, where = interactive_map._shapes()
     make = partial(shapes.HexTiles, kdims=["x", "y"], **where)
     column = props.get("column")
     if column:
-        reducer = reducers.get(props.get("aggregator", "mean"), np.mean)
+        reducer = _hexbin_reducer(props.get("aggregator", "mean"))
         element = make((x, y, gdf[column].to_numpy()), vdims=[column])
     else:  # no value column -> count points per hex (np.size), no value dimension
         reducer = np.size
@@ -2154,9 +2186,10 @@ class VectorMixin(_MixinBase):
         Args:
             features: A point ``FeatureCollection``; reprojected through pyramids.
             gridsize: Number of hexagons across — higher is finer.
-            aggregator: Per-bin reducer (``"count"``/``"mean"``/``"sum"``/…); ``"count"`` ignores
-                ``column``.
-            column: Value column aggregated per bin (required for non-``count`` aggregators).
+            aggregator: Per-bin reducer of `column`: `"count"`, `"mean"`, `"sum"`, `"min"`, `"max"` or
+                `"std"`. `"count"` ignores `column`, and without a `column` every hexagon holds its number
+                of points, whatever is named here.
+            column: Value column aggregated per bin (required for non-`count` aggregators).
             cmap: Colormap name.
             name: The caller's own name for the layer, used as its id and its label; ``None``
                 (default) generates one from the kind, and a name already on the map is suffixed
@@ -2168,8 +2201,15 @@ class VectorMixin(_MixinBase):
 
         Returns:
             The same map instance, so builder calls chain.
+
+        Raises:
+            ValueError: when a `column` is given and `aggregator` is not one of the names above. The
+                refusal lists them.
         """
         _require_holoviz()
+        if column:
+            # Called for its refusal: the drawer reads the same table when the layer is drawn.
+            _hexbin_reducer(aggregator)
         held: dict[str, Any] = {}
         described_opts = describe_opts(held, opts)
         return self.add_layer(
