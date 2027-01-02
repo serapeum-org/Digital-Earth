@@ -14,8 +14,8 @@ credential, an empty extent, an unknown preset), and swallowing it left ``quickm
 undecorated figure with no explanation.
 
 **A parameter the chosen backend cannot honour is an error, not a no-op.** The four backends are not the same
-map: only the matplotlib one has an extent setter, only the 2-D ones have a display CRS, and the 3-D scene
-projects nothing at all. ``quickmap`` used to accept every keyword for every backend and quietly drop the ones
+map: `quickmap` sets an extent on `static` and `3d` only, and draws coastlines on `static` and `interactive`
+only. ``quickmap`` used to accept every keyword for every backend and quietly drop the ones
 that did not apply, so ``quickmap(ds, backend="web", domain="europe")`` returned a world map with no hint that
 the domain had been ignored. Now each such parameter is checked against
 :data:`BACKEND_CAPABILITIES` and refused by name — see :func:`_reject_unsupported`. Everything a backend *does*
@@ -1530,10 +1530,8 @@ def quickmap(
             `TileProvider`, or a **keyed** preset name such as `"Planet.NICFI"` — forwarded to the
             backend's basemap method. Unreachable tiles are tolerated and warned about; a request the
             backend cannot satisfy (an unknown preset, a missing credential) is raised. Honoured by
-            `"static"`, `"interactive"`, `"web"` and `"3d"`; on `"3d"` the tiles are EPSG:3857, so
-            the automatic `basemap=` is applied only when the scene is built in EPSG:3857 and skipped with a
-            warning otherwise (place tiles over other CRSes with `Scene3D.basemap` directly). `basemap=False`
-            is accepted anywhere.
+            `"static"`, `"interactive"`, `"web"` and `"3d"`; on `"3d"` the tiles are warped into the
+            scene's CRS. `basemap=False` is accepted anywhere.
         coastlines: When True, overlay coastlines (tolerated and warned about if the assets are
             unreachable). `backend="static"`/`"interactive"` only. `coastlines=True` on another backend is
             refused: the 3-D scene and the web map draw coastlines through their own `coastlines()` method,
@@ -1546,19 +1544,16 @@ def quickmap(
             builds :meth:`~digitalearth.web.legends.legend.LegendMixin.legend`.
 
             `False` is the half that is genuinely uniform: it reliably means "no key" on all four.
-            `True` is not one behaviour but two. On `static` and `web` it **actively builds** a
-            key; on `interactive` and `3d` it is **passive** — it leaves the builder's or engine's own
-            default in place, which for PyVista means a scalar bar iff the layer carries scalars. Only
-            `False` acts on those two.
+            `True` asks each of the four for the key of the last layer the data colours.
 
-            What "nothing to draw" means also differs, and both active tiers skip **silently** rather than
+            What "nothing to draw" means differs, and `static` and `web` skip **silently** rather than
             warning. `static` builds a colorbar for almost any mappable layer, and skips when the last
             layer has no mappable or is categorical. `web` keys only a **classification** — what a builder
             recorded in :attr:`~digitalearth.web.core.base.WebMapBase.last_legend` — so an unclassified layer gets
             nothing. The split is not raster-vs-vector: the same unclassified polygon layer gets a colorbar
             on `static` and no key on `web`, and every raster falls on the empty side there because
             `field` records no classification. Giving the web tier a continuous ramp key for a raster
-            is tier work, not part of this argument's contract. Neither active tier logs when it skips: the
+            is tier work, not part of this argument's contract. Neither of the two logs when it skips: the
             `static` path warns only if its builder refuses, and the `web` path lets a refusal
             surface, since past the guard only a malformed classification can raise.
 
