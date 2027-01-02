@@ -1,10 +1,9 @@
-"""Shared assertions for the per-tier ``retarget_via`` / ``_CANONICAL_VIA`` tests (U-6 cross-tier).
+"""Shared assertions for the `retarget_via` tests of the static and the interactive backend.
 
-The static and interactive tiers each have a ``retarget_via`` and a ``_CANONICAL_VIA`` table with identical
-contracts, so their test *logic* is the same — only the tier's ``_recipes`` / ``_CANONICAL_VIA`` / scenes
-differ. These helpers hold that logic once; each tier's ``test_retarget_via`` passes in its own objects. Not a
-test module itself (no ``test_`` names) and engine-free — it only manipulates a ``FigureSpec`` handed to it, so
-both the matplotlib-env and HoloViz-env suites import it.
+Both have a `retarget_via` over the recipes and the canonical recipes of their kind table, `TABLE.recipes` and
+`TABLE.canonical`, so their test logic is the same and only the table and the scenes differ. These helpers hold that
+logic once, and each `test_retarget_via` passes in its own objects. This is no test module itself (no `test_` names), and
+it needs no engine: it only changes a `FigureSpec` handed to it.
 """
 
 from collections.abc import Callable, Mapping
@@ -46,7 +45,7 @@ def assert_table_only_covers_multi_recipe(
     """A kind with a single recipe needs no entry — its retarget is unambiguous without the table."""
     for kind in canonical:
         assert len(recipes[kind]) > 1, (
-            f"{kind!r} has one recipe, so _CANONICAL_VIA should not name it"
+            f"{kind!r} has one recipe, so TABLE.canonical should not name it"
         )
 
 
@@ -63,7 +62,7 @@ def assert_every_multi_recipe_kind_is_covered(
     multi = {kind for kind, drawers in recipes.items() if len(drawers) > 1}
     missing = multi - set(canonical) - allowed
     assert not missing, (
-        f"multi-recipe kinds with no _CANONICAL_VIA entry and not excluded: {sorted(missing)}"
+        f"multi-recipe kinds with no TABLE.canonical entry and not excluded: {sorted(missing)}"
     )
 
 
