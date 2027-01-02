@@ -702,3 +702,19 @@ class TestThe3DTierRefusesGeometryItCannotDraw:
         assert "['Point', 'Polygon']" in str(refusal.value), (
             f"the refusal should list the geometry types it got: {refusal.value}"
         )
+
+    def test_the_refusal_names_line_input_among_what_this_tier_draws(self):
+        """The refusal of a mixed collection lists uniformly line input beside the other three.
+
+        Test scenario:
+            A line collection used to be refused here together with a mixed one, so the message
+            offered point, polygon and raster input only. Lines have a builder on this tier now;
+            a caller who reads the refusal and splits the collection by geometry has to be told
+            that the line part can be drawn, and by which builder.
+        """
+        data = _mixed()
+        with pytest.raises(TypeError) as refusal:
+            qp._quickmap_3d(data)
+        assert "or uniformly line input (lines)" in str(refusal.value), (
+            f"the refusal should offer the line builder too: {refusal.value}"
+        )
