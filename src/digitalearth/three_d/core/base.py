@@ -2484,8 +2484,8 @@ class Scene3DBase:
         Raises:
             ValueError: when `bounds` is a sequence that does not hold exactly four numbers, or when
                 `padding` around a box is no number, is `nan` or infinite, or is below `-0.5`, which would
-                turn the box inside out. The padding is judged first, before the box is read, and its message opens with
-                `set_bounds(padding=...)`.
+                turn the box inside out. The padding is judged first, before the box is read, and its
+                message opens with `set_bounds(padding=...)`, the value as it was passed.
 
         Examples:
             - Draw a field, then frame the view on a box:
@@ -2555,6 +2555,17 @@ class Scene3DBase:
                 >>> scene.close()
 
                 ```
+            - So is a padding that is no number at all, in a message of the same form:
+                ```python
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> scene.set_bounds([0.0, 0.0, 5.0, 5.0], padding="wide")
+                Traceback (most recent call last):
+                    ...
+                ValueError: set_bounds(padding='wide'): must be real number, not str
+                >>> scene.close()
+
+                ```
 
         See Also:
             domain: the same framing by a named region, or a box in a named CRS.
@@ -2563,8 +2574,8 @@ class Scene3DBase:
             return self.reset_camera()
         from digitalearth.base.spec.bounds import Bounds, check_padding
 
-        # Asked before the box is read, and so before the camera: a padding that is no number gave the
-        # camera four NaN edges, and one below the floor gave it a box turned inside out.
+        # Asked before the box is read, and so before the camera: a padding of `nan` gave the camera four
+        # NaN edges, and one below the floor gave it a box turned inside out.
         try:
             check_padding(padding)
         except (TypeError, ValueError) as refused:
