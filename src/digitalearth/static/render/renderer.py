@@ -74,7 +74,6 @@ from typing import Any, Optional, cast
 from matplotlib.artist import Artist
 
 from digitalearth.base.custom import MissingObject, held_object
-from digitalearth.base.registry import band_of
 from digitalearth.base.spec import FigureSpec, LayerSpec, Scale, retarget_recipes
 from digitalearth.static.capabilities import CAPABILITIES
 from digitalearth.static.legends.legend import paint_guide, plan_guide
@@ -777,7 +776,8 @@ def _band_of_layer(layers: Any, layer_id: str) -> str:
     layer = layers.get(layer_id)
     if layer is None:
         return ""
-    return layer.band or band_of(layer.kind)
+    band: str = layer.drawn_band
+    return band
 
 
 def _rank_zorders(bands: list[list[list[Any]]]) -> None:
@@ -1275,9 +1275,7 @@ class Renderer:
             The opened source — a pyramids ``Dataset``, a ``FeatureCollection``, the ``(u, v)`` pair a
             vector field is drawn from — or ``None`` for a layer drawn from nothing, such as a graticule.
         """
-        if layer.source_id is None:
-            return None
-        return figure.sources[layer.source_id].open()
+        return figure.open_source(layer.id)
 
     def apply(
         self,
@@ -1984,7 +1982,7 @@ class Renderer:
 
         Returns:
             The layer's own band when it declares one — what a backdrop raster and a caller's own artist
-            need, since ``custom:matplotlib`` names the engine and says nothing about what it draws — else
+            need, since `custom:matplotlib` names the engine and says nothing about what it draws — else
             its kind's band.
         """
-        return layer.band or band_of(layer.kind)
+        return layer.drawn_band
