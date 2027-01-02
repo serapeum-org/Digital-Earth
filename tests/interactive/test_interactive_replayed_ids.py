@@ -194,6 +194,27 @@ class TestIdsOnAReplayedMap:
         finally:
             first.close()
 
+    def test_a_replayed_layer_without_data_is_stepped_over_too(self, m):
+        """A label files no data, so the layers of the figure are the only record that its id is taken.
+
+        Args:
+            m: An empty map.
+
+        Test scenario:
+            A point layer's id is also the key its data is filed under, so the map's sources would step
+            over it even if its layers were never asked. A replayed label, named or not, is in the layer
+            tree and nowhere else: the next unnamed label is `text-2`, and the name asked for again is
+            suffixed.
+        """
+        first = InteractiveMap(crs=4326).text(0.5, 0.5, "a")
+        first.text(0.6, 0.6, "b", name="note")
+        try:
+            m.draw_figure(first.figure_spec)
+            m.text(0.7, 0.7, "c").text(0.8, 0.8, "d", name="note")
+            assert m.layer_ids == ["text-1", "note", "text-2", "note-2"], m.layer_ids
+        finally:
+            first.close()
+
     def test_the_counter_ends_where_the_search_ended(self, replayed):
         """The unnamed layer after that is `points-3`: the counter moved past the replayed id once.
 

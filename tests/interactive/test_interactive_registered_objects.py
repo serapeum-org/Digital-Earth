@@ -181,6 +181,25 @@ class TestTheWindowedReader:
         m.close()
         assert registered() == []
 
+    def test_two_layers_on_one_map_keep_a_view_each(self, registered):
+        """Each windowed layer registers a view of its own, and `close()` lets all of them go.
+
+        Args:
+            registered: The keys registered during the test.
+
+        Test scenario:
+            A key registered twice replaces what it pointed at, so two layers filing their view under one
+            key would leave the first reading through the second's raster. What is registered is the source
+            of each layer and a view of each: four objects, every one inside the namespace.
+        """
+        m = InteractiveMap(crs=4326).large_image(_raster(), dynamic=False)
+        m.large_image(_raster(), dynamic=False)
+        keys = registered()
+        assert len(keys) == 4, keys
+        assert all(key.startswith(f"{m._objects_ns}:") for key in keys), keys
+        m.close()
+        assert registered() == []
+
     def test_a_layer_that_follows_the_view_is_let_go_by_close(self, registered):
         """The same for the layer that reads again on pan and zoom, once its first frame is drawn.
 

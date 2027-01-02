@@ -23,6 +23,7 @@ from digitalearth.base.registry import forget_object  # noqa: E402
 from digitalearth.base.spec import (  # noqa: E402
     DataRef,
     FigureSpec,
+    LayerSpec,
     LayerTree,
     PanelSpec,
 )
@@ -181,6 +182,30 @@ class TestASourceSharedByLayers:
             assert sorted(m.figure_spec.sources) == ["height", SHARED]
         finally:
             forget_object(height.uri)
+
+    def test_a_height_read_from_another_layer_is_not_looked_up_as_a_source(self, maps):
+        """`z_source="layer:dem"` points at a layer, so only that layer's own source comes with it.
+
+        Args:
+            maps: The map factory.
+
+        Test scenario:
+            The image takes its height from the layer `dem`, whose source is carried because `dem` is in
+            the tree. A source that happens to be filed under the text of the reference itself is read by
+            no layer, and is left out. The answer keeps the order the map holds its sources in.
+        """
+        m = maps()
+        m._sources = {
+            "img": DataRef("img.tif"),
+            "layer:dem": DataRef("stray.tif"),
+            "dem": DataRef("dem.tif"),
+        }
+        tree = LayerTree().add(LayerSpec("dem", "raster", source_id="dem"))
+        tree = tree.add(LayerSpec("img", "rgb", source_id="img", z_source="layer:dem"))
+        carried = m._sources_of(tree)
+        assert list(carried) == ["img", "dem"], (
+            f"expected the sources of the two layers, in the order held; got {list(carried)}"
+        )
 
     def test_a_new_layer_is_not_named_over_the_shared_source(self, maps, shared_figure):
         """A layer asked to be called `wells` is suffixed, and the shared source keeps its data.

@@ -209,6 +209,24 @@ class TestWhatIsNotAPair:
         assert "limits" in str(refusal.value)
         assert m.layer_ids == []
 
+    def test_an_end_that_spells_no_number_is_refused_in_the_same_words(self, m):
+        """An end whose conversion fails is refused by the keyword's name, not in the converter's words.
+
+        Args:
+            m: The map under test.
+
+        Test scenario:
+            `float()` turns down a value in two ways: with a `TypeError` for an object that is no number
+            at all, which the cases above cover, and with a `ValueError` for one it reads as text that
+            spells no number. A `bytearray` is of the second kind without being `str` or `bytes`, so it
+            reaches the conversion, and its refusal must still be the one that names `limits`.
+        """
+        band, ends = _band(), (bytearray(b"ab"), 8)
+        with pytest.raises(ValueError, match=REFUSAL) as refusal:
+            m.field(band, limits=ends)
+        assert "bytearray(b'ab')" in str(refusal.value), refusal.value
+        assert m.layer_ids == []
+
     def test_an_iterator_is_refused_without_being_read(self, m):
         """It is not a tuple or a list, so it is refused as it stands.
 

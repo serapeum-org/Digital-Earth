@@ -164,6 +164,42 @@ class TestANameItDoesNotKnow:
         assert str(KNOWN) in str(refusal.value)
         assert m.layer_ids == []
 
+    @pytest.mark.parametrize("name", [["mean"], {"mean": 1}])
+    def test_a_value_that_is_not_a_name_is_refused_in_the_same_words(self, m, name):
+        """A list or a dict cannot be looked up in the table, and is refused as an unknown aggregator.
+
+        Args:
+            m: The map under test.
+            name: An aggregator that is not text and cannot be hashed.
+
+        Test scenario:
+            Looking such a value up in the table raises `TypeError: unhashable type` before the refusal is
+            reached. It is asked whether it is a name first, so the caller is told what to choose from.
+        """
+        wells = _wells()
+        with pytest.raises(ValueError, match="unknown aggregator") as refusal:
+            m.hexbin(wells, gridsize=3, column="depth", aggregator=name)
+        assert str(KNOWN) in str(refusal.value), refusal.value
+        assert m.layer_ids == []
+
+    def test_a_refused_call_takes_no_id(self, m):
+        """The builder refuses before a layer is described, so the next hexbin is still `heatmap-1`.
+
+        Args:
+            m: The map under test.
+
+        Test scenario:
+            The drawer refuses the same name, so a builder that checked nothing would still raise and still
+            leave the map empty, after minting an id for a layer that was then unwound. A generated number
+            is handed out once per map, so the layer added next would be `heatmap-2`.
+        """
+        wells = _wells()
+        with pytest.raises(ValueError, match="unknown aggregator"):
+            m.hexbin(wells, gridsize=3, column="depth", aggregator="median")
+        assert m._id_counters == {}, m._id_counters
+        m.hexbin(wells, gridsize=3, column="depth")
+        assert m.layer_ids == ["heatmap-1"], m.layer_ids
+
     def test_the_drawer_refuses_it_in_a_figure(self, m):
         """A described layer that names an unknown reducer is refused too, and not drawn as the mean.
 
