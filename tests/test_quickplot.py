@@ -341,6 +341,129 @@ class TestRowsWithNothingToDraw:
             qp.quickmap(nothing, crs=4326)
 
 
+class TestLineFeaturesAreDrawnAsLines:
+    """A line `FeatureCollection` reaches `Map.lines`; points and mixed input keep the marker map."""
+
+    @pytest.fixture
+    def reaches(self, make_feature_collection):
+        """Two line features carrying a numeric `flow` column.
+
+        Args:
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Returns:
+            The line `FeatureCollection`.
+        """
+        from shapely.geometry import LineString
+
+        return make_feature_collection(
+            [LineString([(0, 0), (5, 5)]), LineString([(1, 0), (6, 2)])],
+            columns={"flow": [1.0, 2.0]},
+        )
+
+    def test_points_are_still_drawn_as_markers(self, make_feature_collection):
+        """A point collection keeps its marker layer.
+
+        Args:
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            Routing lines to their own builder must leave the family next to them where it was.
+        """
+        from shapely.geometry import Point
+
+        markers = make_feature_collection([Point(0, 0), Point(1, 1)])
+        drawn = qp.quickmap(markers, crs=4326)
+        assert _drawn_kinds(drawn) == ["points"], _drawn_kinds(drawn)
+
+    def test_a_line_beside_a_point_is_still_drawn_as_markers(
+        self, make_feature_collection
+    ):
+        """A collection holding a line and a point keeps the marker map it has always drawn.
+
+        Args:
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            Only a collection of nothing but lines is a line layer; a mixed one is not split.
+        """
+        from shapely.geometry import LineString, Point
+
+        mixed = make_feature_collection([LineString([(0, 0), (5, 5)]), Point(1, 1)])
+        drawn = qp.quickmap(mixed, crs=4326)
+        assert _drawn_kinds(drawn) == ["points"], _drawn_kinds(drawn)
+
+    def test_lines_are_drawn_as_one_line_layer(self, reaches):
+        """Two line features draw one `lines` layer, not a scatter of their vertices.
+
+        Args:
+            reaches: The line fixture.
+
+        Test scenario:
+            The line family used to share the marker branch with points, so a river network came
+            out as dots. The artist is checked as well as the recorded kind, because the kind alone
+            would not show what reached the axes.
+        """
+        from matplotlib.collections import LineCollection
+
+        drawn = qp.quickmap(reaches, crs=4326)
+        assert _drawn_kinds(drawn) == ["lines"], _drawn_kinds(drawn)
+        assert isinstance(drawn.artist(), LineCollection), (
+            f"lines should draw a LineCollection, got {type(drawn.artist()).__name__}"
+        )
+
+    def test_a_column_colours_the_lines_and_brings_a_colorbar(self, reaches):
+        """`column=` on line input colours the lines by it and keys them.
+
+        Args:
+            reaches: The line fixture.
+
+        Test scenario:
+            On the marker branch a column was refused as having "no meaning for point input".
+            `Map.lines` takes one, so it is forwarded, and the layer then has a colour to explain:
+            the figure gains the colorbar axes beside the map's own.
+        """
+        drawn = qp.quickmap(reaches, crs=4326, column="flow")
+        assert _drawn_kinds(drawn) == ["lines"], _drawn_kinds(drawn)
+        assert drawn.artist().get_array().tolist() == [1.0, 2.0], (
+            f"the lines should carry the column's values: {drawn.artist().get_array()}"
+        )
+        assert len(drawn.fig.axes) == 2, (
+            f"expected the map and its colorbar, got {len(drawn.fig.axes)} axes"
+        )
+
+    def test_lines_in_one_colour_get_no_colorbar(self, reaches):
+        """Lines drawn without a column have nothing for a key to explain.
+
+        Args:
+            reaches: The line fixture.
+
+        Test scenario:
+            The default `colorbar=True` adds a key only where a layer is coloured by a value, so a
+            plain line layer leaves the figure with its one axes and raises nothing.
+        """
+        drawn = qp.quickmap(reaches, crs=4326)
+        assert len(drawn.fig.axes) == 1, (
+            f"expected the map alone, got {len(drawn.fig.axes)} axes"
+        )
+
+    def test_a_null_row_among_lines_leaves_them_lines(self, make_feature_collection):
+        """Lines with one missing geometry draw a line layer.
+
+        Args:
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            The two rules meet here: the row with nothing to draw is left out, and what remains is
+            a uniform line collection.
+        """
+        from shapely.geometry import LineString
+
+        rows = [LineString([(0, 0), (5, 5)]), LineString([(1, 0), (6, 2)]), None]
+        drawn = qp.quickmap(make_feature_collection(rows), crs=4326)
+        assert _drawn_kinds(drawn) == ["lines"], _drawn_kinds(drawn)
+
+
 def test_module_function_filled_contours(dataset):
     """The module-level contours builds a finished Map via the contourf kind."""
     m = qp.contours(dataset, crs=dataset.epsg, filled=True)

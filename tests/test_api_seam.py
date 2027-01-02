@@ -232,9 +232,9 @@ class TestOneInputToKindDecision:
             expected: The family it should be reported as.
 
         Test scenario:
-            Points, polygons and lines are three distinct families now — the old ``_vector_kind`` only told
+            Points, polygons and lines are three distinct families now — the old `_vector_kind` only told
             polygons from "everything else", so a line collection read as points there. The distinction is
-            what lets the 3-D tier refuse a line collection by name while the 2-D tiers still draw it.
+            what lets every backend send a line collection to its line builder.
         """
         assert qp._input_kind(build(), "quickmap") == expected
 
@@ -409,6 +409,11 @@ class _RecordingScene:
         """Record a marker draw."""
         self.calls.append("points")
 
+    def lines(self, data, **kwargs):
+        """Record a line draw and the keywords it was given."""
+        self.calls.append("lines")
+        self.line_kwargs = kwargs
+
     def polygons(self, data, **kwargs):
         """Record an outline-polygon draw."""
         self.calls.append("polygons")
@@ -453,17 +458,39 @@ class TestTheMatplotlibDispatchReachesTheRightBuilder:
         qp._draw(scene, _points(), "auto")
         assert scene.calls == ["points"], scene.calls
 
-    def test_a_line_collection_is_drawn_as_points_on_this_tier(self):
-        """Lines reach ``points`` here, as this tier has always drawn every non-polygon vector.
+    def test_a_line_collection_reaches_lines(self):
+        """A line collection is drawn with `lines`, not as a marker per vertex.
 
         Test scenario:
-            The one decision now distinguishes lines from points, but the matplotlib tier still has no line
-            builder in ``quickmap``'s dispatch, so it maps the line family onto its marker draw — the
-            behaviour ``_vector_kind`` gave when it lumped lines in with points. The 3-D tier reads the same
-            family and refuses it; that difference is each backend supplying its own drawing.
+            The line family used to fall through to the marker draw with everything that is not a
+            polygon, so rivers and roads came out as a scatter of their vertices although `Map.lines`
+            draws them as lines.
         """
         scene = _RecordingScene()
         qp._draw(scene, _lines(), "auto")
+        assert scene.calls == ["lines"], scene.calls
+
+    def test_a_column_on_lines_is_forwarded_to_lines(self):
+        """`column=` colours the lines: it reaches `lines` rather than being refused as a polygon fill.
+
+        Test scenario:
+            While lines took the marker branch, a column was refused as having "no meaning for point
+            input". `Map.lines` takes a `column`, so it is forwarded as written.
+        """
+        scene = _RecordingScene()
+        qp._draw(scene, _lines(), "auto", column="v")
+        assert scene.calls == ["lines"], scene.calls
+        assert scene.line_kwargs == {"column": "v"}, scene.line_kwargs
+
+    def test_a_mixed_collection_is_still_drawn_as_points(self):
+        """A collection whose geometry types disagree keeps the marker draw.
+
+        Test scenario:
+            Only a uniform line collection is routed to `lines`; no single builder draws a point and
+            a polygon together, so the mixed family stays on the marker map it has always had here.
+        """
+        scene = _RecordingScene()
+        qp._draw(scene, _mixed(), "auto")
         assert scene.calls == ["points"], scene.calls
 
     def test_a_column_on_points_is_refused_before_any_builder(self):
@@ -659,20 +686,19 @@ class TestLazyBackendMap:
 class TestThe3DTierRefusesGeometryItCannotDraw:
     """backend='3d' names the families it has no builder for, before a VTK plotter is ever opened (DE-24)."""
 
-    @pytest.mark.parametrize("build", [_lines, _mixed])
-    def test_a_line_or_mixed_collection_is_refused_by_type(self, build):
-        """A line or geometrically-mixed collection is refused with a TypeError listing its geometry.
-
-        Args:
-            build: Builds the unsupported collection under test.
+    def test_a_mixed_collection_is_refused_by_type(self):
+        """A geometrically-mixed collection is refused with a TypeError listing its geometry.
 
         Test scenario:
-            The 2-D tiers draw these as markers, but the 3-D tier has only point/polygon/raster builders, so
-            the shared decision names the family and this tier refuses it in its own words — and does so
-            before Scene3D constructs a plotter, which is why the refusal is reachable without the 3-D engine.
+            The 2-D tiers draw a mixed collection as markers, but no 3-D builder takes one, so the shared
+            decision names the family and this tier refuses it in its own words — and does so before
+            Scene3D constructs a plotter, which is why the refusal is reachable without the 3-D engine.
         """
-        data = build()
+        data = _mixed()
         with pytest.raises(
             TypeError, match="needs a uniformly point, polygon, or raster"
-        ):
+        ) as refusal:
             qp._quickmap_3d(data)
+        assert "['Point', 'Polygon']" in str(refusal.value), (
+            f"the refusal should list the geometry types it got: {refusal.value}"
+        )
