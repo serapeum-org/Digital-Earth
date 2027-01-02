@@ -221,6 +221,24 @@ class TestTheKeywordMapNamesRealCapabilities:
             f"no tier says anything about {capability!r} ({keyword}=)"
         )
 
+    @pytest.mark.parametrize("backend", BACKENDS)
+    @pytest.mark.parametrize("keyword", sorted(_KEYWORD_CAPABILITIES))
+    def test_every_backend_answers_for_every_keyword(self, backend, keyword):
+        """Each backend supports what a keyword asks for, or says why it does not.
+
+        Args:
+            backend: The backend asked.
+            keyword: The `quickmap` keyword.
+
+        Test scenario:
+            A capability in neither half of a declaration is still refused, and the refusal then has no
+            reason to quote: the caller is told to change backend and never what this one does instead.
+        """
+        undecided = _DECLARATIONS[backend].undecided(_KEYWORD_CAPABILITIES[keyword])
+        assert undecided == [], (
+            f"backend={backend!r} neither supports {undecided} ({keyword}=) nor says why not"
+        )
+
 
 class TestTheDispatcherRefusesFromTheDeclarations:
     """Both gates decide from the rows, say why in the tier's words, and raise the declared error."""
