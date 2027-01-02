@@ -180,6 +180,32 @@ def _state(web_map: WebMap) -> dict:
     }
 
 
+def _in_one_colour(web_map: WebMap) -> WebMap:
+    """Replace the layer `wells` by one whose description says it has one colour.
+
+    Args:
+        web_map: The map.
+
+    Returns:
+        The map.
+    """
+    plain = WebMap().points(_points(3), name="wells", color="red").get_layer("wells")
+    return web_map.replace_layer(plain)
+
+
+#: Ways to paint the layer `wells` in one colour.
+RECOLOURED = {
+    "restyle": lambda m: m.restyle("wells", circle_color="#ff0000"),
+    "replace_layer": _in_one_colour,
+}
+
+#: Ways to give a map back the colours of a figure it had.
+PUT_BACK = {
+    "replace_layer": lambda m, figure: m.replace_layer(figure.layers.get("wells")),
+    "draw_figure": lambda m, figure: m.draw_figure(figure),
+}
+
+
 class TestAFigureDrawnIntoAnEmptyMap:
     """What `draw_figure` did for an empty map is what it still does."""
 
@@ -725,3 +751,112 @@ class TestTheKeyOfALayerUnderTheSameId:
         web_map.restyle("wells", circle_color="#ff0000")
         assert web_map._panels == {}
         assert web_map.last_legend is None
+
+    @pytest.mark.parametrize("recolour", RECOLOURED.values(), ids=RECOLOURED)
+    @pytest.mark.parametrize("put_back", PUT_BACK.values(), ids=PUT_BACK)
+    def test_the_key_comes_back_with_the_colours_it_explains(self, recolour, put_back):
+        """A layer painted in one colour has no key, and has its own again once it is coloured as before.
+
+        Args:
+            recolour: Paints the layer `wells` in one colour.
+            put_back: Gives the map the figure it had before.
+
+        Test scenario:
+            Before the fix the layer was drawn and described as at first, its description asked for a key,
+            and `legend()` raised that no classified layer had been added.
+        """
+        web_map = WebMap().points(_points(3), name="wells", column="pop").colorbar()
+        figure, panels = web_map.figure_spec, dict(web_map._panels)
+        legend, breaks = web_map.last_legend, web_map.last_breaks
+        recolour(web_map)
+        assert web_map._panels == {}
+        with pytest.raises(ValueError, match="was not drawn with a classification"):
+            web_map.legend(layer_id="wells")
+        put_back(web_map, figure)
+        assert web_map._panels == panels
+        assert web_map.last_legend is legend
+        assert web_map.last_breaks == breaks
+        assert web_map.legend(layer_id="wells")._panels == panels
+
+    def test_the_key_comes_back_with_the_paint_it_explains(self):
+        """`restyle` can give the layer its colours back as well, one paint property at a time."""
+        web_map = WebMap().points(_points(3), name="wells", column="pop").colorbar()
+        panels = dict(web_map._panels)
+        ramp = web_map.get_layer("wells").symbology.props["paint"]["circle-color"]
+        web_map.restyle("wells", circle_color="#ff0000")
+        web_map.restyle("wells", circle_color=ramp)
+        assert web_map._panels == panels
+
+    def test_the_key_does_not_come_back_with_other_colours(self):
+        """A layer painted red and then given another colormap is drawn without the key of the first."""
+        web_map = WebMap().points(_points(3), name="wells", column="pop").colorbar()
+        other = WebMap().points(_points(3), name="wells", column="pop", cmap="magma")
+        web_map.restyle("wells", circle_color="#ff0000")
+        web_map.draw_figure(other.colorbar().figure_spec)
+        assert web_map._panels == {}
+        assert web_map._legends == {}
+
+    def test_a_raster_gets_its_own_key_back_after_any_number_of_colormaps(self):
+        """The key a builder filed says what the values are measured in, which a drawer does not know.
+
+        Test scenario:
+            The raster is drawn in two other colormaps, twice over. Each has a key its drawer filed.
+        """
+        web_map = WebMap().field(_raster(3.0), name="rain", units="mm").colorbar()
+        first, panels = web_map.get_layer("rain"), dict(web_map._panels)
+        assert "mm" in panels["legend"][0]
+        for _ in range(2):
+            for cmap in ("magma", "plasma"):
+                look = WebMap().field(_raster(3.0), name="rain", cmap=cmap).colorbar()
+                symbology = look.get_layer("rain").symbology
+                web_map.replace_layer(replace(first, symbology=symbology))
+                assert web_map._panels["legend"] == look._panels["legend"]
+            web_map.replace_layer(first)
+            assert web_map._panels == panels
+
+    def test_a_refused_figure_does_not_bring_the_key_back(self):
+        """A layer that stays red keeps going without a key, which still comes back with its colours."""
+        web_map = WebMap().points(_points(3), name="wells", column="pop").colorbar()
+        figure, panels = web_map.figure_spec, dict(web_map._panels)
+        undrawable = replace(
+            figure, layers=figure.layers.add(LayerSpec("bad", "volume"))
+        )
+        web_map.restyle("wells", circle_color="#ff0000")
+        with pytest.raises(KeyError, match="does not draw 'volume' layers"):
+            web_map.draw_figure(undrawable)
+        assert web_map._legends == {}
+        assert web_map.last_legend is None
+        assert web_map.draw_figure(figure)._panels == panels
+
+    def test_a_refused_figure_that_paints_the_layer_keeps_the_key(self):
+        """The figure holds the layer in one colour, and a layer that is refused after it."""
+        web_map = WebMap().points(_points(3), name="wells", column="pop").colorbar()
+        red = web_map.figure_spec
+        layer = red.layers.get("wells")
+        paint = {**layer.symbology.props["paint"], "circle-color": "#ff0000"}
+        plain = replace(layer, symbology=layer.symbology.with_props(paint=paint))
+        layers = red.layers.replace(plain).add(LayerSpec("bad", "volume"))
+        undrawable = replace(red, layers=layers)
+        was = _state(web_map)
+        with pytest.raises(KeyError, match="does not draw 'volume' layers"):
+            web_map.draw_figure(undrawable)
+        assert _state(web_map) == was
+
+    def test_the_key_of_a_removed_layer_is_not_given_to_the_next_one(self):
+        """A layer added under the name of a removed one is not explained by the key that one had."""
+        web_map = WebMap().points(_points(3), name="wells", column="pop").colorbar()
+        first = web_map.get_layer("wells")
+        web_map.restyle("wells", circle_color="#ff0000").remove_layer("wells")
+        web_map.points(_points(3, 10.0), name="wells").replace_layer(first)
+        assert web_map._legends == {}
+        assert web_map._panels == {}
+
+    def test_the_latest_classes_are_left_when_another_key_comes_back(self):
+        """A key that comes back is described when none is, and does not replace the one that is."""
+        web_map = WebMap().points(_points(3), name="first", column="pop")
+        first = web_map.get_layer("first")
+        web_map.points(_points(3), name="last", column="pop", cmap="magma")
+        latest = web_map.last_legend
+        web_map.restyle("first", circle_color="#ff0000").replace_layer(first)
+        assert sorted(web_map._legends) == ["first", "last"]
+        assert web_map.last_legend is latest

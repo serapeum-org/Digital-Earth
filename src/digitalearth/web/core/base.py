@@ -846,7 +846,7 @@ def _coloured_by(layer: LayerSpec) -> tuple:
             ```
 
     See Also:
-        digitalearth.web.core.base.WebMapBase._change: drops the key of a layer for which this answers otherwise.
+        digitalearth.web.core.base.WebMapBase._match_keys: takes the key off a layer for which this answers otherwise.
     """
     from digitalearth.web.render.renderer import PAINT_CHANNELS
 
@@ -1261,6 +1261,9 @@ class WebMapBase:
         #: identity is what tells a new classification from the one still sitting in `last_legend` when an
         #: unclassified layer is indexed after it.
         self._filed_legend: dict | None = None
+        #: The key each layer had when it was first drawn in other colours, by layer id, after what it explains (see
+        #: :func:`_coloured_by`). It is on the map again whenever the layer is in those colours.
+        self._keys_aside: dict[str, tuple[tuple, dict]] = {}
         #: Accumulated deck.gl JSON layers, applied in one ``add_deck_layers`` call at render (DW.3).
         self._deck_layers: list[dict] | None = None
         #: Feature count above which ``points``/``polygons`` auto-route to a GPU layer (logged, never
@@ -2237,8 +2240,9 @@ class WebMapBase:
         A figure that holds fewer layers than the map takes the others away, with what the map keeps for them by
         their ids, and the extent the map frames on is rebuilt from the layers that are left (see :meth:`_let_go_of`).
         The sources are cut back to the ones those layers read (see :meth:`_sources_of`). A layer that is coloured
-        otherwise loses the key it had, which explained the old colours, and one that is given the data of another
-        layer loses the popup that was made for its own (see :meth:`_given_other_data`).
+        otherwise loses the key it had, which explained the old colours, until it has those colours again (see
+        :meth:`_match_keys`), and one that is given the data of another layer loses the popup that was made for its own
+        (see :meth:`_given_other_data`).
 
         Args:
             figure: The figure the map should draw. Its panel is ignored — :meth:`_figure_with` derives one
@@ -2280,24 +2284,20 @@ class WebMapBase:
         """
         candidate = self._figure_with(figure.layers)
         drawn = self.figure_spec if before is None else before
-        keys = dict(self._legends)
-        for layer in candidate.layers:
-            # Before the layers are drawn, because a raster's drawer files a key only for a layer that has none.
-            if (
-                layer.id in keys
-                and layer.id in drawn.layers
-                and _coloured_by(layer) != _coloured_by(drawn.layers.get(layer.id))
-            ):
-                del self._legends[layer.id]
+        keys, aside = dict(self._legends), dict(self._keys_aside)
+        # Before the layers are drawn, because a raster's drawer files a key only for a layer that has none.
+        back = self._match_keys(drawn, candidate)
         given = self._given_other_data(drawn, candidate)
         try:
             self._renderer.apply(drawn, candidate, must_draw=must_draw)
         except BaseException:
-            self._legends = keys
+            self._legends, self._keys_aside = keys, aside
             raise
         dropped = set(self._layer_tree.ids) - set(candidate.layers.ids)
         self._layer_tree = candidate.layers
         self._let_go_of(dropped, given)
+        if back and self.last_legend is None:
+            self._describe_latest(self._legends[back[-1]])
         # The reference goes out of this map's figure and the object stays registered: a `figure_spec`
         # captured before the change still names it, and `close()` is where a map lets its data go — which is
         # what :meth:`remove_layer` already does for the same reason (review M6).
@@ -2309,6 +2309,56 @@ class WebMapBase:
         from digitalearth.web.decoration.decoration import refresh_keys
 
         refresh_keys(self)
+
+    def _match_keys(self, drawn: FigureSpec, figure: FigureSpec) -> list[str]:
+        """Take the key off each layer that a figure colours otherwise, and put back one that explains its colours.
+
+        A builder works a key out from the data as it classifies it, and the description of a layer does not hold it.
+        So the first key a layer had is kept aside, and is put back when the layer has the colours it explains.
+
+        Args:
+            drawn: The figure the map draws now.
+            figure: The figure it is about to draw.
+
+        Returns:
+            The ids of the layers whose key was put back, in draw order.
+
+        Examples:
+            - Points painted red have no key, and have it again in the colours they had:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame({"depth": [1.0, 2.0]}, geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+                >>> m = WebMap().points(wells, name="wells", column="depth").legend()
+                >>> first = m.get_layer("wells")
+                >>> _ = m.restyle("wells", circle_color="red")
+                >>> sorted(m._panels), m.last_legend
+                ([], None)
+                >>> _ = m.replace_layer(first)
+                >>> sorted(m._panels), m.last_legend["column"]
+                (['legend'], 'depth')
+
+                ```
+
+        See Also:
+            digitalearth.web.core.base._coloured_by: what a key explains.
+        """
+        back = []
+        for layer in figure.layers:
+            if layer.id not in drawn.layers:
+                continue
+            was, now = _coloured_by(drawn.layers.get(layer.id)), _coloured_by(layer)
+            if was == now:
+                continue
+            key = self._legends.pop(layer.id, None)
+            if key is not None:
+                self._keys_aside.setdefault(layer.id, (was, key))
+            explained, kept = self._keys_aside.get(layer.id, (None, {}))
+            if explained == now:
+                self._legends[layer.id] = kept
+                back.append(layer.id)
+        return back
 
     def _given_other_data(self, drawn: FigureSpec, figure: FigureSpec) -> set[str]:
         """Return the ids under which a figure draws the data of another layer.
@@ -2434,6 +2484,7 @@ class WebMapBase:
         for layer_id in gone:
             self._layer_extents.pop(layer_id, None)
             self._legends.pop(layer_id, None)
+            self._keys_aside.pop(layer_id, None)
             self._own_data.pop(layer_id, None)
             self._forget_temporal_step(layer_id)
         if gone:
@@ -2469,9 +2520,10 @@ class WebMapBase:
         A map that already draws layers is brought to the figure: a layer the figure does not hold goes, and one
         both hold under the same id is drawn again from the figure's data. What the map kept for a layer that goes
         — its popup, its colour key, its step in a time slider — goes with it, as with :meth:`remove_layer`, and a
-        layer drawn in other colours loses the key of the old ones. A popup or tooltip also goes when the figure
-        draws other data under its layer's id, and stays when the layer is the map's own. A figure that cannot be
-        drawn leaves the map as it was, with the layers, sources, title and controls it described before the call.
+        layer drawn in other colours loses the key of the old ones until it has them again. A popup or tooltip also
+        goes when the figure draws other data under its layer's id, and stays when the layer is the map's own. A
+        figure that cannot be drawn leaves the map as it was, with the layers, sources, title and controls it
+        described before the call.
 
         The map frames on the figure's layers. A mesh, cells, a building model, splats and a point cloud read from its
         file are framed where they were when the figure draws the same data in another style. Under an id that had
@@ -2796,6 +2848,7 @@ class WebMapBase:
             for by name is then refused with the same message an unclassified layer gets, rather than with
             the lower-level "nothing drives the 'color' channel" the stale entry used to let a caller reach.
             A replacement in other colours loses the old key as well; a raster is given one for the new colours.
+            The old key is back once the layer is given the old colours again.
 
             A replacement that names the source of another layer is drawn without the popup or tooltip that was
             asked for on the old data. Ask for it again to have it on the new data.
