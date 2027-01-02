@@ -21,7 +21,7 @@ and web tiers can all build on it.
 """
 
 import numbers
-from collections.abc import Sequence
+from collections.abc import Sequence, Sized
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,6 +40,7 @@ __all__ = [
     "DEFAULT_CLASS_CMAP",
     "BandClasses",
     "asks_categorical",
+    "check_color_count",
     "class_index",
     "classes_of",
     "classify_band",
@@ -552,6 +553,45 @@ def classes_of(scale: Scale | None, cmap: Any) -> BandClasses | None:
         )
         return BandClasses(scale, edges, tuple(colors))
     return None
+
+
+def check_color_count(colors: Sized, classes: int, *, prefix: str) -> None:
+    """Refuse a list of colours that does not hold exactly one for each class.
+
+    :func:`~digitalearth.base.symbology.sample_cmap` samples a colormap's name to fit, and returns a list as it is,
+    whatever its length. A list that is too short would leave several classes in one colour.
+
+    Args:
+        colors: The colours the classes are painted with, in class order.
+        classes: How many classes there are.
+        prefix: What the message opens with, before the colon: what could not be classified, in the caller's words.
+
+    Raises:
+        ValueError: when the two counts differ.
+
+    Examples:
+        - One colour per class passes, and the check returns nothing:
+            ```python
+            >>> from digitalearth.base.raster_classes import check_color_count
+            >>> check_color_count(["#ff0000", "#00ff00"], 2, prefix="cannot classify column 'pop'")
+
+            ```
+        - Two colours for three classes are refused, in the caller's words:
+            ```python
+            >>> from digitalearth.base.raster_classes import check_color_count
+            >>> try:
+            ...     check_color_count(["#ff0000", "#00ff00"], 3, prefix="cannot classify column 'pop'")
+            ... except ValueError as error:
+            ...     print(str(error).split(";")[0])
+            cannot classify column 'pop': cmap has 2 colours for 3 classes
+
+            ```
+    """
+    if len(colors) != classes:
+        raise ValueError(
+            f"{prefix}: cmap has {len(colors)} colours for {classes} classes; pass one colour per class, or a "
+            "colormap name to sample"
+        )
 
 
 def class_index(values: Any, edges: Sequence[float]) -> np.ndarray:

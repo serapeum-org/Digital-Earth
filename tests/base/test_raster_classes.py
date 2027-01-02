@@ -14,6 +14,7 @@ from digitalearth.base.raster_classes import (
     MAX_RASTER_CATEGORIES,
     _is_code,
     asks_categorical,
+    check_color_count,
     class_index,
     classes_of,
     classify_band,
@@ -181,6 +182,34 @@ class TestClassIndex:
         assert class_index(values, [0.0, 1.0, 2.0]).tolist() == [0, -1], (
             "the masked cell is no class"
         )
+
+
+class TestCheckColorCount:
+    """`check_color_count` — one colour for each class, or a refusal in the caller's words."""
+
+    @pytest.mark.parametrize("colors", [["#111111", "#222222"], ("red", "blue")])
+    def test_one_colour_per_class_passes(self, colors):
+        """A list and a tuple are both counted.
+
+        Args:
+            colors: Two colours.
+        """
+        refusal = check_color_count(colors, 2, prefix="cannot classify values")
+        assert refusal is None, "a full list is not refused"
+
+    @pytest.mark.parametrize("count", [0, 1, 3, 6])
+    def test_any_other_count_is_refused_with_both_numbers(self, count):
+        """Too many colours are refused as too few are.
+
+        Args:
+            count: How many colours are given for two classes.
+        """
+        with pytest.raises(ValueError) as refusal:
+            check_color_count(["#111111"] * count, 2, prefix="cannot classify values")
+        assert str(refusal.value) == (
+            f"cannot classify values: cmap has {count} colours for 2 classes; pass one colour per class, or a "
+            "colormap name to sample"
+        ), str(refusal.value)
 
 
 class TestHelpers:
