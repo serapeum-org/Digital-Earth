@@ -1366,27 +1366,13 @@ class Renderer:
             OffLimbError: when the map is `strict` and a layer cannot be placed. Nothing is rolled back
                 here — :meth:`apply` is what holds the record together across a refusal.
         """
-        change = before.diff(after)
-        for layer_id in change.removed:
-            self.remove(layer_id)
-        # A rebuilt layer is one whose *data* changed — its kind, source, slice, or the reference behind its
-        # source id — and every one of those means a new MapLibre source. Only a restyle is worth asking
-        # about, because `diff` groups a change of `label` with a change of colour and one of those never
-        # reaches the engine.
-        for layer_id in change.rebuilt:
-            self.remove(layer_id)
-            self.draw_layer(after, layer_id)
-        for layer_id in change.restyled:
-            if not self._reaches_maplibre(before, after, layer_id):
-                continue
-            self.remove(layer_id)
-            self.draw_layer(after, layer_id)
-        for layer_id in change.added:
-            self.draw_layer(after, layer_id)
-        for layer_id in change.shown:
-            self.set_visible(layer_id, True)
-        for layer_id in change.hidden:
-            self.set_visible(layer_id, False)
+        for verb, layer_id in before.diff(after).steps():
+            if verb == "remove":
+                self.remove(layer_id)
+            elif verb == "draw":
+                self.draw_layer(after, layer_id)
+            else:
+                self.set_visible(layer_id, verb == "show")
 
     @staticmethod
     def _reaches_maplibre(before: FigureSpec, after: FigureSpec, layer_id: str) -> bool:
@@ -1401,23 +1387,10 @@ class Renderer:
             layer_id: The layer whose restyle is in question.
 
         Returns:
-            `True` when the layer's symbology, filter or group differs — the parts a drawer reads — and for
-            a layer either figure does not hold, which is a question about the layer rather than its style.
-            `False` for a change to `label` alone.
+            `False` for a change to `label` alone. `True` when the layer's symbology, filter or group differs —
+            the parts a drawer reads — and for a layer that is not in both figures.
         """
-        try:
-            was = before.layers.get(layer_id)
-            now = after.layers.get(layer_id)
-        except KeyError:
-            # `restyled` only ever names ids both figures hold, so neither lookup raises on the path that
-            # calls this. Guarding both rather than the first is what makes that true of a direct call too,
-            # and the answer for a layer that is not in both is to draw it.
-            return True
-        return (was.symbology, was.filter, was.group) != (
-            now.symbology,
-            now.filter,
-            now.group,
-        )
+        return layer_id not in before.diff(after).relabelled
 
     def remove(self, layer_id: str) -> None:
         """Forget what was drawn for a layer.
