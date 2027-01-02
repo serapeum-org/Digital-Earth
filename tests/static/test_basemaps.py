@@ -1429,3 +1429,44 @@ class TestWhatAProviderAKeyAndAPresetComeTo:
             assert str(refused.value).startswith(said), str(refused.value)
             assert m.layer_ids == []
         assert asked == []
+
+    def test_a_layer_without_a_preset_is_drawn(self, asked):
+        """A description written by hand for an open basemap does not have to name a preset.
+
+        Args:
+            asked: The sources the tile engine was handed.
+        """
+        from digitalearth import Map
+        from digitalearth.base.spec import LayerSpec, Symbology
+        from digitalearth.static.render.renderer import drawer_for
+
+        props = {"via": "basemap", "source": "OSM"}
+        layer = LayerSpec("tiles", "basemap", symbology=Symbology(props=props))
+        with Map(domain=TROPICAL) as m:
+            drawer_for("basemap")(m, None, layer)
+        assert asked == ["OpenStreetMap.Mapnik"]
+
+    @pytest.mark.parametrize(
+        ("provider", "warned"), [("CartoLight", 1), ("OSM", 0)], ids=["carto", "open"]
+    )
+    def test_a_carto_basemap_without_a_key_is_warned_of(self, asked, provider, warned):
+        """The service calls its watermark a success, so nothing else would tell.
+
+        Args:
+            asked: The sources the tile engine was handed, with no key in the environment.
+            provider: The basemap.
+            warned: How many warnings the call gives.
+        """
+        from loguru import logger
+
+        from digitalearth import Map
+
+        said = []
+        sink = logger.add(said.append, level="WARNING", format="{message}")
+        try:
+            with Map(domain=TROPICAL) as m:
+                m.basemap(provider)
+        finally:
+            logger.remove(sink)
+        assert len(said) == warned, said
+        assert all("Map.basemap(): CARTO serves" in str(line) for line in said), said
