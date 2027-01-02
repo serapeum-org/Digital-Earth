@@ -21,14 +21,15 @@ calling a builder/render method raises an actionable ``ImportError`` (``pip inst
 """
 
 import copy
+import inspect
 import math
 import os
 import pathlib
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import replace as replace_fields
-from functools import partial
+from functools import partial, wraps
 from typing import Any, Self
 
 from loguru import logger
@@ -803,6 +804,72 @@ def _resolve_style(style: Any) -> Any:
 PANEL_ID: str = "main"
 
 
+def _takes_back_its_notes(method: Callable[..., Any]) -> Callable[..., Any]:
+    """Wrap a public method of a map, so that a call that raises takes back what it noted for a layer.
+
+    A builder places its data and colours it before its layer has an id. Where the data is, and the classes it was
+    coloured with, wait on the map until `WebMapBase._index_layer` files them under the layer. A builder that raised
+    before that left them waiting, and they were filed under the next layer.
+
+    Args:
+        method: The method, as the class defines it.
+
+    Returns:
+        The same method, with its name, signature and docstring. An error reaches the caller as it was raised.
+
+    Examples:
+        - A builder that is refused leaves the map framing what it framed:
+            ```python
+            >>> import geopandas as gpd
+            >>> from shapely.geometry import Point
+            >>> from digitalearth.web import WebMap
+            >>> near = gpd.GeoDataFrame(geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+            >>> far = gpd.GeoDataFrame(geometry=[Point(100, 40), Point(101, 41)], crs=4326)
+            >>> m = WebMap().points(near, name="near")
+            >>> m.points(far, column="depth")
+            Traceback (most recent call last):
+                ...
+            KeyError: "column 'depth' not found in the feature attributes"
+            >>> m.set_bounds().viewport.bounds.as_bbox()
+            [0.0, 0.0, 1.0, 1.0]
+
+            ```
+
+    See Also:
+        digitalearth.web.core.base.WebMapBase.__init_subclass__: wraps every public method of a map with this.
+    """
+
+    @wraps(method)
+    def guarded(self: Any, *args: Any, **kwargs: Any) -> Any:
+        """Run the method, and take back what it noted when it raises.
+
+        Args:
+            self: The map.
+            *args: The method's positional arguments.
+            **kwargs: The method's keyword arguments.
+
+        Returns:
+            Whatever the method returns.
+        """
+        extent, waiting = self._data_bounds, self._noted_extent
+        units, layer_ids = self.last_units, self.layer_ids
+        try:
+            return method(self, *args, **kwargs)
+        except BaseException:
+            self._noted_extent = waiting
+            if self.layer_ids == layer_ids:
+                self._data_bounds, self.last_units = extent, units
+            else:
+                # The call put a layer on the map before it raised. That layer is drawn, so it is framed.
+                self._data_bounds = self._layers_extent()
+            # Classes that were filed under no layer describe nothing on the map.
+            self._describe_latest(self._filed_legend)
+            raise
+
+    vars(guarded)["_digitalearth_guarded"] = True
+    return guarded
+
+
 class WebMapBase:
     """Core host: ordered layer registry + display CRS + render/save lifecycle over the MapLibre widget.
 
@@ -875,6 +942,28 @@ class WebMapBase:
     See Also:
         digitalearth.web.map.WebMap: the public composition of this base with the capability mixins.
     """
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """Have every public method of a map take back what it noted when it raises.
+
+        Done here, where a map is composed, rather than on each builder: the builders are spread over the mixins,
+        and one added later is covered without a line of its own. So is one that a caller writes in a subclass.
+
+        Args:
+            **kwargs: Passed on to the next class.
+
+        See Also:
+            digitalearth.web.core.base._takes_back_its_notes: what each method is wrapped with.
+        """
+        super().__init_subclass__(**kwargs)
+        for name in dir(cls):
+            method = inspect.getattr_static(cls, name)
+            if (
+                not name.startswith("_")
+                and inspect.isfunction(method)
+                and "_digitalearth_guarded" not in vars(method)
+            ):
+                setattr(cls, name, _takes_back_its_notes(method))
 
     def __init__(
         self,
@@ -2852,16 +2941,20 @@ class WebMapBase:
         surviving = [
             self._legends[held] for held in self.layer_ids if held in self._legends
         ]
-        self.last_legend = surviving[-1] if surviving else None
-        self._filed_legend = self.last_legend
-        # `last_breaks` is promoted with it, rather than cleared only when the map goes empty. The two are
-        # one classification read two ways — every classifying builder sets them in the same breath, and
-        # `last_breaks == last_legend["values"]` for all three shapes — so promoting one and leaving the
-        # other made the pair describe two different layers, and the documented class-breaks accessor went
-        # on reporting a layer that had been removed (review L7).
-        self.last_breaks = (
-            None if self.last_legend is None else list(self.last_legend["values"])
-        )
+        self._describe_latest(surviving[-1] if surviving else None)
+
+    def _describe_latest(self, key: dict | None) -> None:
+        """Make a filed classification the one :attr:`last_legend` and :attr:`last_breaks` describe.
+
+        The two are one classification read two ways — every classifying builder sets them in the same breath, and
+        `last_breaks == last_legend["values"]` for all three shapes — so they are only ever moved together (review
+        L7). The filing marker moves with them, or the next unclassified layer is filed under this key.
+
+        Args:
+            key: The classification, as it is filed under a layer; `None` when no layer on the map has one.
+        """
+        self.last_legend = self._filed_legend = key
+        self.last_breaks = None if key is None else list(key["values"])
 
     def get_layer(self, layer_id: str) -> LayerSpec:
         """Return the description of one layer, by id.
