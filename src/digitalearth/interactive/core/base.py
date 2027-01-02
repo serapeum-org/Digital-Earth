@@ -1895,7 +1895,8 @@ class InteractiveMapBase:
 
         Two cases cannot be told apart, because nothing in a description separates them. A layer of another
         map that reads the same file as the same kind is taken for this map's own, edited. A label whose text
-        or place was edited in a figure is taken for another label; :meth:`replace_layer` says it is the same.
+        or place was edited in a figure, or a layer pointed at another file there, is taken for another layer;
+        :meth:`replace_layer` says it is the same one.
 
         Args:
             shown: The figure on the map.
