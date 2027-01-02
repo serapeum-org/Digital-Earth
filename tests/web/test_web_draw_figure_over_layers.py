@@ -108,10 +108,11 @@ class TestAFigureDrawnIntoAnEmptyMap:
         undrawable = replace(
             figure, layers=figure.layers.add(LayerSpec("bad", "volume"))
         )
+        web_map = WebMap()
         with pytest.raises(
             KeyError, match="the web tier does not draw 'volume' layers"
         ):
-            WebMap().draw_figure(undrawable)
+            web_map.draw_figure(undrawable)
 
 
 class TestAFigureDrawnOverLayers:

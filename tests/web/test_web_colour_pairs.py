@@ -97,8 +97,9 @@ class TestAPairOfNumbers:
             The three paths do not agree, and this records what each does. `zarr()` draws `(500, 1)` against
             `(500, 501)`, and its key shows the same span.
         """
+        web_map = WebMap()
         with pytest.raises(ValueError, match="Scale needs vmin <= vmax"):
-            WebMap().field(band, limits=(500, 1))
+            web_map.field(band, limits=(500, 1))
         with pytest.raises(ValueError, match="the lower first"):
             value_range((500, 1), "WebMap.cog()")
         widened = WebMap().zarr(STORE, "sst", band=1, limits=(500, 1))
@@ -109,10 +110,11 @@ class TestAPairOfNumbers:
     @pytest.mark.parametrize("asked", [(float("nan"), 1), (1, float("inf")), (None, 5)])
     def test_zarr_names_a_value_that_is_not_a_finite_number(self, asked):
         """An end that is not a finite number is refused as it was."""
+        web_map = WebMap()
         with pytest.raises(
             ValueError, match=r"WebMap.zarr\(\) needs limits= as a finite"
         ):
-            WebMap().zarr(STORE, "sst", band=1, limits=asked)
+            web_map.zarr(STORE, "sst", band=1, limits=asked)
 
 
 class TestWhatIsNotAPair:
@@ -148,5 +150,6 @@ class TestWhatIsNotAPair:
     @pytest.mark.parametrize("asked", ["ab", b"ab", (1,), (0, 1, 2), 10.0])
     def test_field_refuses_it_as_it_did(self, band, asked):
         """`field()` already said so, and says it the same way."""
+        web_map = WebMap()
         with pytest.raises(ValueError, match=r"limits must be a \(vmin, vmax\) pair"):
-            WebMap().field(band, limits=asked)
+            web_map.field(band, limits=asked)

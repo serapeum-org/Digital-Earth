@@ -206,6 +206,7 @@ class TestAfterALayerIsRemoved:
     def test_a_refused_change_leaves_each_layers_extent_as_it_was(self):
         """New data that cannot be drawn is taken back, and a later removal frames the old data."""
         web_map = _two_layers()
+        band = _raster()
         with pytest.raises(TypeError):
-            web_map.set_data("near", _raster())
+            web_map.set_data("near", band)
         assert web_map.remove_layer("far")._data_bounds == NEAR_BOX

@@ -57,15 +57,17 @@ class TestWhatSetBoundsAlreadyDid:
 
     def test_a_fraction_padding_still_refuses_a_box_across_the_meridian(self):
         """A fraction of a span that wraps has no meaning, and is refused in the same words."""
+        web_map = WebMap()
         with pytest.raises(ValueError, match="xmin <= xmax"):
-            WebMap().set_bounds(ACROSS, padding=0.1)
+            web_map.set_bounds(ACROSS, padding=0.1)
 
     def test_a_wrong_count_is_refused_in_the_same_words(self):
         """Three numbers are not a box."""
+        web_map = WebMap()
         with pytest.raises(
             ValueError, match=r"takes \(west, south, east, north\); got 3"
         ):
-            WebMap().set_bounds((1.0, 2.0, 3.0))
+            web_map.set_bounds((1.0, 2.0, 3.0))
 
     def test_a_point_is_a_box_with_no_size(self):
         """West equal to east is not a crossing."""

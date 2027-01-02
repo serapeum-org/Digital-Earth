@@ -82,8 +82,10 @@ class TestABareMesh:
 
     def test_something_that_is_not_a_mesh_is_still_refused(self):
         """An array has no nodes to read."""
+        web_map = WebMap()
+        array = np.zeros((2, 2))
         with pytest.raises(AttributeError, match="node_x"):
-            WebMap().trimesh(np.zeros((2, 2)))
+            web_map.trimesh(array)
 
 
 class TestAMeshDataset:

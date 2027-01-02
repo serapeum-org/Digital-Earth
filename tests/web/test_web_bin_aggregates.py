@@ -95,8 +95,9 @@ class TestANameThatIsNotAnAggregate:
             Before the fix `aggregate="median"` was recorded as `colorAggregation: "MEDIAN"`.
         """
         web_map = WebMap()
+        build = getattr(web_map, verb)
         with pytest.raises(ValueError, match=r"combines with one of") as refusal:
-            getattr(web_map, verb)(points, aggregate=asked, weight="pop")
+            build(points, aggregate=asked, weight="pop")
         message = str(refusal.value)
         assert message.startswith(f"WebMap.{verb}()")
         assert str(list(CELL_AGGREGATES)) in message
@@ -105,8 +106,9 @@ class TestANameThatIsNotAnAggregate:
     def test_nothing_is_left_on_the_map(self, verb, points):
         """A refused call adds no layer and takes no id."""
         web_map = WebMap()
+        build = getattr(web_map, verb)
         with pytest.raises(ValueError, match="median"):
-            getattr(web_map, verb)(points, aggregate="median")
+            build(points, aggregate="median")
         assert web_map.layer_ids == []
-        getattr(web_map, verb)(points)
+        build(points)
         assert web_map.layer_ids == [BINNERS[verb]]
