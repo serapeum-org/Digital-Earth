@@ -26,7 +26,7 @@ import math
 import os
 import pathlib
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import replace as replace_fields
 from functools import partial, wraps
@@ -864,6 +864,66 @@ def _coloured_by(layer: LayerSpec) -> tuple:
     )
 
 
+#: The properties that say what a layer draws, or where it stands, when its source does not: a set of vector tiles,
+#: the triangles of a mesh, a building model, a point cloud read from its file, and the place of a scan.
+_DATA_PROPS = (
+    "source",
+    "source_layer",
+    "polygons",
+    "positions",
+    "origin",
+    "file",
+    "at",
+)
+
+
+def _data_of(figure: FigureSpec, layer_id: str) -> tuple:
+    """Return what a layer of a figure draws, to tell whether two figures draw the same under one id.
+
+    Args:
+        figure: The figure.
+        layer_id: The id of one of its layers.
+
+    Returns:
+        The reference behind the layer's source, `None` for a layer without one, followed by the properties that
+        hold its data. Two layers that give the same answer draw the same data, whatever their style and kind.
+
+    Examples:
+        - A path names the same data on every map, and the style is no part of the answer:
+            ```python
+            >>> from digitalearth.web import WebMap
+            >>> from digitalearth.web.core.base import _data_of
+            >>> mine = WebMap().points("tests/data/points.geojson", name="wells")
+            >>> theirs = WebMap().points("tests/data/points.geojson", name="wells", color="red")
+            >>> _data_of(mine.figure_spec, "wells") == _data_of(theirs.figure_spec, "wells")
+            True
+            >>> _data_of(mine.figure_spec, "wells")[0].uri
+            'tests/data/points.geojson'
+
+            ```
+        - Two sets of vector tiles are told apart, though neither is a source of its figure:
+            ```python
+            >>> from digitalearth.web import VectorTileSource, WebMap
+            >>> from digitalearth.web.core.base import _data_of
+            >>> tiles = VectorTileSource(tiles="https://example.org/{z}/{x}/{y}.pbf")
+            >>> mine = WebMap().vector_tiles(tiles, source_layer="roads", name="lines")
+            >>> theirs = WebMap().vector_tiles(tiles, source_layer="rivers", name="lines")
+            >>> _data_of(mine.figure_spec, "lines") == _data_of(theirs.figure_spec, "lines")
+            False
+
+            ```
+
+    See Also:
+        digitalearth.web.core.base.WebMapBase._given_other_data: asks this of each layer a change keeps.
+    """
+    layer = figure.layers.get(layer_id)
+    props = layer.symbology.props
+    return (
+        None if layer.source_id is None else figure.sources[layer.source_id],
+        *(props.get(name) for name in _DATA_PROPS),
+    )
+
+
 def _takes_back_its_notes(method: Callable[..., Any]) -> Callable[..., Any]:
     """Wrap a public method of a map, so that a call that raises takes back what it noted for a layer.
 
@@ -1235,6 +1295,9 @@ class WebMapBase:
         self._data_revision = 0
         #: The layer `set_data` is drawing from new data, while it does.
         self._replacing: str | None = None
+        #: The data `set_data` took from a layer and the data it gave it, by layer id. A figure from before the call
+        #: names other data than the map draws, and still draws the map's own layer.
+        self._own_data: dict[str, set[DataRef]] = {}
         #: The controls the map draws, as furniture on its panel (#292).
         self._furniture: list[Furniture] = []
         #: The panel's title, as `set_title()` set it.
@@ -2174,7 +2237,8 @@ class WebMapBase:
         A figure that holds fewer layers than the map takes the others away, with what the map keeps for them by
         their ids, and the extent the map frames on is rebuilt from the layers that are left (see :meth:`_let_go_of`).
         The sources are cut back to the ones those layers read (see :meth:`_sources_of`). A layer that is coloured
-        otherwise loses the key it had, which explained the old colours.
+        otherwise loses the key it had, which explained the old colours, and one that is given the data of another
+        layer loses the popup that was made for its own (see :meth:`_given_other_data`).
 
         Args:
             figure: The figure the map should draw. Its panel is ignored — :meth:`_figure_with` derives one
@@ -2225,6 +2289,7 @@ class WebMapBase:
                 and _coloured_by(layer) != _coloured_by(drawn.layers.get(layer.id))
             ):
                 del self._legends[layer.id]
+        given = self._given_other_data(drawn, candidate)
         try:
             self._renderer.apply(drawn, candidate, must_draw=must_draw)
         except BaseException:
@@ -2232,7 +2297,7 @@ class WebMapBase:
             raise
         dropped = set(self._layer_tree.ids) - set(candidate.layers.ids)
         self._layer_tree = candidate.layers
-        self._let_go_of(dropped)
+        self._let_go_of(dropped, given)
         # The reference goes out of this map's figure and the object stays registered: a `figure_spec`
         # captured before the change still names it, and `close()` is where a map lets its data go — which is
         # what :meth:`remove_layer` already does for the same reason (review M6).
@@ -2245,8 +2310,62 @@ class WebMapBase:
 
         refresh_keys(self)
 
-    def _let_go_of(self, gone: set[str]) -> None:
-        """Let go of what the map keeps by the ids of layers that have left the tree.
+    def _given_other_data(self, drawn: FigureSpec, figure: FigureSpec) -> set[str]:
+        """Return the ids under which a figure draws the data of another layer.
+
+        A layer of another map can have the id of one of this map's, and usually does when the ids are generated. It
+        is told by what it draws (:func:`_data_of`). Data `set_data` gave a layer is the layer's own, before and after
+        the call. Another map's layer over the same file is taken for this map's.
+
+        Args:
+            drawn: The figure the map draws now.
+            figure: The figure it is about to draw.
+
+        Returns:
+            The ids both figures hold, for which the second draws other data than the map's own layer has drawn.
+
+        Examples:
+            - A layer of another map is not this map's, also when it is styled alike, and its own in red is:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+                >>> gauges = gpd.GeoDataFrame(geometry=[Point(2, 2)], crs=4326)
+                >>> m = WebMap().points(wells)
+                >>> drawn = m.figure_spec
+                >>> m._given_other_data(drawn, WebMap().points(gauges).figure_spec)
+                {'circle-1'}
+                >>> m._given_other_data(drawn, m.restyle("circle-1", circle_color="red").figure_spec)
+                set()
+
+                ```
+            - A figure from before `set_data` draws the map's own layer:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> monday = gpd.GeoDataFrame(geometry=[Point(0, 0)], crs=4326)
+                >>> tuesday = gpd.GeoDataFrame(geometry=[Point(1, 1)], crs=4326)
+                >>> m = WebMap().points(monday, name="obs")
+                >>> before = m.figure_spec
+                >>> m._given_other_data(m.set_data("obs", tuesday).figure_spec, before)
+                set()
+
+                ```
+        """
+        if self._replacing is not None:
+            return set()
+        given = set()
+        for layer_id in set(drawn.layers.ids) & set(figure.layers.ids):
+            was, now = _data_of(drawn, layer_id), _data_of(figure, layer_id)
+            own = self._own_data.get(layer_id, set())
+            if was != now and not {was[0], now[0]} <= own:
+                given.add(layer_id)
+        return given
+
+    def _let_go_of(self, gone: set[str], given: Collection[str] = ()) -> None:
+        """Let go of what the map keeps by the ids of layers that have left the tree, or draw other data.
 
         The map keeps some things beside the layers: the classes a colour key is drawn from, a layer's extent, its
         popup, its step in a time slider, and which layer `popup()` binds to when none is named. Called by the two
@@ -2256,6 +2375,8 @@ class WebMapBase:
         Args:
             gone: The ids of the layers that left. May be empty: a layer that is drawn again in other colours has a
                 new key, and the most recent classification is then looked for again.
+            given: The ids that now draw the data of another layer. A popup or tooltip goes with the data it was made
+                for, whose columns it names, so those bound to these layers go too.
 
         Examples:
             - The layer that `popup()` binds to moves to one that is on the map:
@@ -2285,6 +2406,24 @@ class WebMapBase:
                 []
 
                 ```
+            - A popup stays while its own layer is drawn, and goes when another map's takes the id:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame({"depth": [1.0, 2.0]}, geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+                >>> gauges = gpd.GeoDataFrame({"flow": [5.0]}, geometry=[Point(2, 2)], crs=4326)
+                >>> m = WebMap().points(wells).popup("depth")
+                >>> def popups():
+                ...     return [arguments[0] for name, arguments in m.render()._message_queue if name == "addPopup"]
+                >>> _ = m.draw_figure(m.figure_spec)
+                >>> popups()
+                ['circle-1']
+                >>> _ = m.draw_figure(WebMap().points(gauges).figure_spec)
+                >>> m.layer_ids, popups()
+                (['circle-1'], [])
+
+                ```
 
         See Also:
             digitalearth.web.core.base.WebMapBase.remove_layer: takes one layer off the map.
@@ -2295,21 +2434,23 @@ class WebMapBase:
         for layer_id in gone:
             self._layer_extents.pop(layer_id, None)
             self._legends.pop(layer_id, None)
+            self._own_data.pop(layer_id, None)
             self._forget_temporal_step(layer_id)
         if gone:
             self._data_bounds = self._layers_extent()
         self._find_latest_key()
         # A popup may be bound to a layer that a drawer added under an id of its own, as a cluster's loose points are.
         drawn = {
-            drawn_id
+            drawn_id: layer.id
             for layer in self._layer_tree
             for drawn_id in (layer.id, *derived_ids(layer.kind, layer.id))
         }
+        kept = {drawn_id for drawn_id, owner in drawn.items() if owner not in given}
         self._queued = [
             entry
             for entry in self._queued
             if getattr(entry, "_digitalearth_binding", None) is None
-            or entry._digitalearth_binding[0] in drawn
+            or entry._digitalearth_binding[0] in kept
         ]
         if self._last_layer_id is not None and self._last_layer_id not in drawn:
             remaining = self.layer_ids
@@ -2328,8 +2469,9 @@ class WebMapBase:
         A map that already draws layers is brought to the figure: a layer the figure does not hold goes, and one
         both hold under the same id is drawn again from the figure's data. What the map kept for a layer that goes
         — its popup, its colour key, its step in a time slider — goes with it, as with :meth:`remove_layer`, and a
-        layer drawn in other colours loses the key of the old ones. A figure that cannot be drawn leaves the map as
-        it was, with the layers, sources, title and controls it described before the call.
+        layer drawn in other colours loses the key of the old ones. A popup or tooltip also goes when the figure
+        draws other data under its layer's id, and stays when the layer is the map's own. A figure that cannot be
+        drawn leaves the map as it was, with the layers, sources, title and controls it described before the call.
 
         Args:
             figure: The figure to draw. Its panel's :class:`~digitalearth.base.spec.Viewport` set the display
@@ -2650,6 +2792,9 @@ class WebMapBase:
             for by name is then refused with the same message an unclassified layer gets, rather than with
             the lower-level "nothing drives the 'color' channel" the stale entry used to let a caller reach.
             A replacement in other colours loses the old key as well; a raster is given one for the new colours.
+
+            A replacement that names the source of another layer is drawn without the popup or tooltip that was
+            asked for on the old data. Ask for it again to have it on the new data.
 
             Both halves matter because a **constant** `Encoding` may carry a guide. Left there, the layer
             went on saying its colour was explained by a key nothing can draw — the panel is derived from
@@ -3577,6 +3722,8 @@ class WebMapBase:
             )
         finally:
             self._replacing = None
+        own = self._own_data.setdefault(layer.id, set())
+        own.update((figure.sources[source_id], reference))
 
     def _require_drawable(self, layer: LayerSpec, data: Any) -> None:
         """Refuse new data of the wrong kind, shape or size for the layer, or without a column it reads.

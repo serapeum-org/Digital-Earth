@@ -24,7 +24,7 @@ from pyramids.dataset import Dataset, GeoReference  # noqa: E402
 from shapely.geometry import Point  # noqa: E402
 
 from digitalearth.base.spec import Bounds, LayerSpec, Viewport  # noqa: E402
-from digitalearth.web import WebMap  # noqa: E402
+from digitalearth.web import VectorTileSource, WebMap  # noqa: E402
 
 
 def _points(count: int, start: float = 0.0) -> gpd.GeoDataFrame:
@@ -75,6 +75,23 @@ def _popups(web_map: WebMap) -> list[str]:
     return [arguments[0] for name, arguments in calls if name == "addPopup"]
 
 
+def _bindings(web_map: WebMap) -> list[tuple[str, str]]:
+    """Return the popups and tooltips the rendered map binds, and the layers they are bound to.
+
+    Args:
+        web_map: The map to render.
+
+    Returns:
+        The name of each call and the id it is sent for, in order.
+    """
+    calls = web_map.render()._message_queue
+    return [
+        (name, arguments[0])
+        for name, arguments in calls
+        if name in ("addPopup", "addTooltip")
+    ]
+
+
 def _theirs() -> WebMap:
     """Return the map whose figure is drawn into another.
 
@@ -86,6 +103,34 @@ def _theirs() -> WebMap:
         .points(_points(3, 10.0), name="theirs")
         .set_title("Theirs")
         .navigation()
+    )
+
+
+def _same(name: str) -> WebMap:
+    """Return another map with a layer under a name of the map a figure is drawn into.
+
+    Args:
+        name: The name of its points.
+
+    Returns:
+        A map with three points.
+    """
+    return WebMap().points(_points(3, 20.0), name=name)
+
+
+def _tiles(layer: str) -> WebMap:
+    """Return a map of one layer of a vector tile set.
+
+    Args:
+        layer: Which layer of the set to draw.
+
+    Returns:
+        A map whose layer is named `tiles`. Nothing is read from the address.
+    """
+    return WebMap().vector_tiles(
+        VectorTileSource(tiles="https://example.org/{z}/{x}/{y}.pbf"),
+        source_layer=layer,
+        name="tiles",
     )
 
 
@@ -317,6 +362,116 @@ class TestWhatIsKeptBesideALayer:
         web_map = _mine().popup("pop")
         web_map.draw_figure(web_map.figure_spec)
         assert _popups(web_map) == ["mine"]
+
+    def test_a_popup_goes_with_the_data_of_a_layer_under_the_same_id(self):
+        """Both maps draw a `circle-1`, and what was bound to the one is not sent for the other.
+
+        Test scenario:
+            The figure's points have a `flow` and no `pop`. Before the fix the page was sent both calls for
+            them with a template that reads `pop`, so a click had nothing to show.
+        """
+        flows = _points(3, 10.0).rename(columns={"pop": "flow"})
+        web_map = WebMap().points(_points(2)).popup("pop").tooltip("pop")
+        web_map.draw_figure(WebMap().points(flows).figure_spec)
+        assert web_map.layer_ids == ["circle-1"]
+        assert _bindings(web_map) == []
+
+    def test_only_the_popup_of_the_replaced_data_goes(self):
+        """A figure that changes the data of one layer leaves what is bound to the others."""
+        web_map = WebMap().points(_points(2), name="same").points(_points(2), name="b")
+        web_map.popup("pop", layer=["same", "b"]).tooltip("pop", layer="b")
+        figure = web_map.figure_spec
+        sources = {**figure.sources, **_same("same").figure_spec.sources}
+        web_map.draw_figure(replace(figure, sources=sources))
+        assert _bindings(web_map) == [("addPopup", "b"), ("addTooltip", "b")]
+
+    def test_a_popup_on_loose_points_goes_with_the_data_of_the_cluster(self):
+        """The layer of a cluster's loose points is replaced with the cluster, whose id is the one compared."""
+        web_map = WebMap().cluster(_points(3)).popup("pop")
+        web_map.draw_figure(WebMap().cluster(_points(3, 10.0)).figure_spec)
+        assert web_map.layer_ids == ["clusters-1"]
+        assert _popups(web_map) == []
+
+    @pytest.mark.parametrize(
+        ("layer", "bound"), [("roads", ["tiles"]), ("rivers", [])], ids=["own", "other"]
+    )
+    def test_a_popup_on_vector_tiles_goes_with_the_tiles(self, layer, bound):
+        """Vector tiles have no source in the figure, so the tiles they are read from are compared.
+
+        Args:
+            layer: The layer of the tile set that the figure draws; the map draws `roads`.
+            bound: The layers the page answers a click on afterwards.
+        """
+        web_map = _tiles("roads").popup("class")
+        web_map.draw_figure(_tiles(layer).figure_spec)
+        assert _popups(web_map) == bound
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda m: m.restyle("mine", circle_color="#ff0000"),
+            lambda m: m.set_visible("mine", False),
+            lambda m: m.move_layer("mine", 0),
+            lambda m: m.set_data("mine", _points(3, 10.0)),
+            lambda m: m.replace_layer(replace(m.get_layer("mine"), label="Mine")),
+        ],
+        ids=["restyle", "set_visible", "move_layer", "set_data", "replace_layer"],
+    )
+    def test_a_popup_stays_through_a_change_of_its_own_layer(self, change):
+        """The layer that is drawn is still the one the popup was asked for.
+
+        Args:
+            change: Changes the layer `mine`.
+        """
+        web_map = WebMap().points(_points(2), name="mine").popup("pop")
+        change(web_map.points(_points(2), name="above"))
+        assert _popups(web_map) == ["mine"]
+
+    def test_a_popup_goes_when_the_layer_is_pointed_at_the_data_of_another(self):
+        """`replace_layer` can name another source, and the popup was not made for that one."""
+        web_map = WebMap().points(_points(2), name="mine").popup("pop")
+        web_map.points(_points(3, 10.0), name="other")
+        web_map.replace_layer(replace(web_map.get_layer("mine"), source_id="other"))
+        assert _popups(web_map) == []
+
+    @pytest.mark.parametrize("stored", [False, True], ids=["in-memory", "on-disk"])
+    def test_a_popup_stays_when_set_data_is_undone_and_done_again(
+        self, stored, tmp_path
+    ):
+        """A figure of the map from before or after `set_data` draws the map's own layer.
+
+        Args:
+            stored: Whether the two tables are given as paths.
+            tmp_path: Where they are written.
+
+        Test scenario:
+            The two figures name different data, as a figure of another map does.
+        """
+        tables = [_points(2), _points(3, 10.0)]
+        if stored:
+            paths = [str(tmp_path / f"{index}.geojson") for index in range(2)]
+            for table, path in zip(tables, paths):
+                table.to_file(path, driver="GeoJSON")
+            tables = paths
+        web_map = WebMap().points(tables[0], name="mine").popup("pop")
+        first = web_map.figure_spec
+        second = web_map.set_data("mine", tables[1]).figure_spec
+        assert first.sources != second.sources
+        assert _popups(web_map.draw_figure(first)) == ["mine"]
+        assert _popups(web_map.draw_figure(second)) == ["mine"]
+        assert _popups(web_map.draw_figure(_same("mine").figure_spec)) == []
+
+    def test_a_figure_from_before_does_not_bring_a_popup_of_a_later_layer(self):
+        """The data `set_data` gave a layer is not taken for that of a layer added later under its name.
+
+        Test scenario:
+            The first `mine` is removed after `set_data`, and another `mine` is given a popup. The figure
+            from before draws the first `mine` again.
+        """
+        web_map = WebMap().points(_points(2), name="mine")
+        before = web_map.set_data("mine", _points(3, 10.0)).figure_spec
+        web_map.remove_layer("mine").points(_points(4), name="mine").popup("pop")
+        assert _popups(web_map.draw_figure(before)) == []
 
     def test_the_default_layer_is_kept_while_it_is_on_the_map(self):
         """The layer drawn last stays the default when the figure still holds it, and is not the topmost one."""
