@@ -6,6 +6,7 @@ does. `DrawerTable` answers all three from one mapping, and loads nothing to do 
 
 import subprocess
 import sys
+from dataclasses import FrozenInstanceError
 
 import pytest
 
@@ -60,6 +61,15 @@ class TestWhatATierDraws:
         """
         assert table.declared - set(table.kinds) == {"custom:flat"}, table.declared
 
+    def test_it_declares_what_it_draws_and_what_it_keeps(self, table):
+        """Which is the list a tier's `Capabilities` is given.
+
+        Args:
+            table: The table under test.
+        """
+        expected = {"raster", "points", "custom:flat"}
+        assert table.declared == expected, sorted(table.declared)
+
     def test_the_table_cannot_be_edited(self, table):
         """It is a module constant that several modules read.
 
@@ -69,12 +79,48 @@ class TestWhatATierDraws:
         with pytest.raises(TypeError, match="does not support item assignment"):
             table.recipes["points"]["smoke"] = "flat.points:draw_smoke"
 
+    @pytest.mark.parametrize("part", ["recipes", "canonical", "kept"])
+    def test_no_kind_can_be_added(self, table, part):
+        """Each mapping is read-only, and not only the recipes of a kind.
+
+        Args:
+            table: The table under test.
+            part: The mapping.
+        """
+        held = getattr(table, part)
+        with pytest.raises(TypeError, match="does not support item assignment"):
+            held["volume"] = "flat.volume:draw"
+
+    def test_no_part_can_be_replaced(self, table):
+        """Replacing one would skip the check that the parts agree.
+
+        Args:
+            table: The table under test.
+        """
+        with pytest.raises(FrozenInstanceError):
+            table.by_recipe = False
+
     def test_it_does_not_share_the_mapping_it_was_given(self):
         """Editing that mapping afterwards changes nothing."""
         rows = {"raster": {"image": "flat.raster:draw_image"}}
         table = DrawerTable("flat", recipes=rows)
         rows["raster"]["smoke"] = "flat.raster:draw_smoke"
         assert dict(table.recipes["raster"]) == {"image": "flat.raster:draw_image"}
+
+    def test_it_does_not_share_the_other_two_mappings(self):
+        """An entry added to either afterwards would never have been checked."""
+        canonical, kept = {"points": "marker"}, {"custom:flat": "the caller's"}
+        table = DrawerTable("flat", recipes=RECIPES, canonical=canonical, kept=kept)
+        canonical["raster"] = "smoke"
+        kept["raster"] = "held"
+        held = (dict(table.canonical), dict(table.kept))
+        assert held == ({"points": "marker"}, {"custom:flat": "the caller's"}), held
+
+    def test_a_table_by_kind_has_the_same_parts(self):
+        """The short way to build one passes on the tier's name and the kinds it keeps."""
+        drawers, kept = {"raster": "flat.raster:draw"}, {"custom:flat": "the caller's"}
+        table = DrawerTable.by_kind("flat", drawers, kept=kept)
+        assert (table.tier, dict(table.kept)) == ("flat", kept), table
 
 
 class TestChoosingADrawer:
@@ -112,6 +158,15 @@ class TestChoosingADrawer:
         assert refusal.value.args[0] == (
             f"a 'raster' layer records {via!r} as how it was drawn; this tier draws one of ['image']"
         ), refusal.value.args[0]
+
+    def test_the_canonical_recipe_is_not_assumed(self, table):
+        """It says how to translate another tier's layer, and nothing about one that records no recipe.
+
+        Args:
+            table: The table under test.
+        """
+        with pytest.raises(KeyError, match="a 'points' layer records None as how it"):
+            table.drawer("points", None)
 
     @pytest.mark.parametrize("via", [None, "", "imshow", "smoke"])
     def test_a_table_by_kind_does_not_read_the_recipe(self, via):
@@ -196,14 +251,18 @@ class TestATableThatContradictsItself:
         "parts, message",
         [
             ({"tier": ""}, "tier must be a non-empty name"),
+            ({"tier": 3}, "tier must be a non-empty name"),
             ({"recipes": {"raster": {}}}, "gives 'raster' no drawer"),
             ({"recipes": {"raster": {"image": "draw_image"}}}, "'module:function'"),
             ({"recipes": {"raster": {"image": ":draw"}}}, "'module:function'"),
             ({"recipes": {"raster": {"image": print}}}, "'module:function'"),
+            ({"recipes": {"raster": {"image": b"flat:draw"}}}, "'module:function'"),
+            ({"recipes": {"raster": {"a": "flat:draw", "b": "draw"}}}, "under 'b'"),
             ({"canonical": {"points": "smoke"}}, "canonical recipe 'smoke' is not one"),
             ({"canonical": {"volume": "ray"}}, "canonical recipe 'ray' is not one"),
             ({"kept": {"raster": "held"}}, "as drawn and as kept"),
             ({"kept": {"custom:flat": " "}}, "needs the reason"),
+            ({"kept": {"custom:flat": True}}, "needs the reason"),
             ({"by_recipe": False}, "gives 'points' 2 drawers"),
         ],
     )
