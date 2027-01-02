@@ -10,6 +10,7 @@ import json
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 
 from digitalearth.base.capabilities import (
@@ -20,6 +21,7 @@ from digitalearth.base.capabilities import (
     is_feature,
 )
 from digitalearth.base.custom import custom_kind
+from digitalearth.base.raster_classes import BandClasses
 from digitalearth.base.registry import furniture_kinds
 from digitalearth.base.spec import CHANNELS
 from tests.capability_surface import TIER_CAPABILITY_MODULES, tier_capabilities
@@ -257,6 +259,19 @@ class TestTheSharedSchemes:
         declared = tier_capabilities(backend)["schemes"]
         assert declared == sorted(SCHEMES), f"{backend} offers {declared}"
 
+    @pytest.mark.parametrize("scheme", sorted(SCHEMES - {"categorical"}))
+    def test_the_shared_classifier_cuts_each_graduated_one(self, scheme):
+        """A name only the declarations knew would be offered by every tier and refused by each builder.
+
+        Args:
+            scheme: A declared scheme that cuts a range of values.
+        """
+        band = np.arange(40.0) ** 2
+        planned = BandClasses.planned(
+            band, scheme=scheme, k=4, cmap=None, resolved_cmap="viridis"
+        )
+        assert len(planned.colors) > 1, planned.edges
+
     def test_a_greedy_fill_is_a_feature(self):
         """`polygons(scheme="greedy")` reads no column and cuts no classes, so it is not a scheme."""
         named = {name for name in ("greedy", "greedy_colors") if name in SCHEMES}
@@ -324,6 +339,20 @@ class TestUndecided:
         """
         with pytest.raises(ValueError, match="must be a collection of names"):
             declared.undecided("legend")
+
+    @pytest.mark.parametrize("value", ["", 3, None])
+    def test_what_is_no_name_is_refused(self, declared, value):
+        """It would otherwise be reported as a capability the declaration forgot.
+
+        Args:
+            declared: The declaration under test.
+            value: Something no capability is called.
+        """
+        with pytest.raises(ValueError) as refusal:
+            declared.undecided(["legend", value])
+        assert str(refusal.value) == (
+            f"Capabilities('flat') undecided names must be names; got {value!r}"
+        ), str(refusal.value)
 
 
 class TestTheSupportMatrix:
