@@ -187,9 +187,9 @@ def _as_count(value: Any, argument: str, caller: str, *, minimum: int = 1) -> in
 
     The counterpart of :func:`~digitalearth.base.guards.as_finite` for an argument that counts things rather
     than measures them — a lattice's cells across, a floor on the points in a cell. Left unchecked these reach
-    matplotlib's ``hexbin`` and come back as arithmetic: ``gridsize=0`` as ``ZeroDivisionError: float division by
-    zero``, ``gridsize=None`` as ``unsupported operand type(s) for /: 'NoneType' and 'float'``,
-    ``gridsize=-5`` as ``could not broadcast input array from shape (0,) into shape (4,)`` — none of which
+    matplotlib's `hexbin` and come back as arithmetic: `gridsize=0` as `ZeroDivisionError: float division by
+    zero`, `gridsize=None` as `unsupported operand type(s) for /: 'NoneType' and 'float'`,
+    `gridsize=-5` as `could not broadcast input array from shape (0,) into shape (4,)` — none of which
     names the method or the argument the caller actually wrote.
 
     Args:
@@ -202,8 +202,8 @@ def _as_count(value: Any, argument: str, caller: str, *, minimum: int = 1) -> in
         The value as an `int`.
 
     Raises:
-        ValueError: when `value` is not a whole number, or is below `minimum`. ``bool`` is excluded
-            although it is an `Integral`: ``gridsize=True`` is a mistake, not a lattice one cell across.
+        ValueError: when `value` is not a whole number, or is below `minimum`. `bool` is excluded
+            although it is an `Integral`: `gridsize=True` is a mistake, not a lattice one cell across.
     """
     if (
         not isinstance(value, Integral)
@@ -1277,23 +1277,23 @@ def draw_labels(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
     """Draw one text label per feature, from the column a described layer names.
 
     The third member of this tier's text family: :func:`~digitalearth.static.builders.decoration.draw_text` places
-    one string at one coordinate and ``draw_annotate`` points at one, while this reads a string per feature out
-    of an attribute. It draws through ``Axes.annotate`` rather than ``Axes.text`` because the offset is a
-    text-relative one, which only ``annotate``'s ``"offset points"`` expresses.
+    one string at one coordinate and `draw_annotate` points at one, while this reads a string per feature out
+    of an attribute. It draws through `Axes.annotate` rather than `Axes.text` because the offset is a
+    text-relative one, which only `annotate`'s `"offset points"` expresses.
 
     Unlike those two, the layer's **name is not read as a font family**. They keep that reading because the
-    artist constructor they call takes ``name=`` as an alias of the family, so a builder had to decide whether
+    artist constructor they call takes `name=` as an alias of the family, so a builder had to decide whether
     a layer's name shadowed the font; nothing here passes a name to an artist, so there is nothing to
-    reconcile and the font is chosen with ``fontname=``/``fontfamily=`` like any other style.
+    reconcile and the font is chosen with `fontname=`/`fontfamily=` like any other style.
 
     Args:
         scene: The map being drawn on.
-        data: The pyramids ``FeatureCollection`` the layer draws.
+        data: The pyramids `FeatureCollection` the layer draws.
         layer: The layer's description.
 
     Returns:
-        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the ``Annotation`` of every label drawn —
-        one layer however many there are, as a limb-split coastline is one layer — or ``None`` when no label
+        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the `Annotation` of every label drawn —
+        one layer however many there are, as a limb-split coastline is one layer — or `None` when no label
         survived: every feature on the far side of a globe, or every value in the column missing. That is a
         layer that was not drawn rather than an empty one, which is what :meth:`Scene._draw` drops again.
 
@@ -2672,21 +2672,21 @@ class VectorMixin(_MixinBase):
         name: str = "layer",
         geom_label: str | None = None,
     ) -> Any:
-        """Reproject a ``FeatureCollection`` to the display CRS, reject empty, and validate its geometry type.
+        """Reproject a `FeatureCollection` to the display CRS, reject empty, and validate its geometry type.
 
         Consolidates the preamble shared by the validating vector **drawers** — the builders record their
-        layer and this runs when it is drawn. Reprojects ``features`` to :attr:`crs`, raises on an empty
-        collection, and — when ``geom_types`` is given — requires every geometry to be one of those types.
+        layer and this runs when it is drawn. Reprojects `features` to :attr:`crs`, raises on an empty
+        collection, and — when `geom_types` is given — requires every geometry to be one of those types.
 
         Reprojection goes through the shared :func:`~digitalearth.base.crs.reproject` helper rather than
-        calling ``to_crs`` directly: a vector warp does not raise when it places nothing, it hands back
-        ``inf`` coordinates, and only that helper reads the result and reports it. Calling ``to_crs`` here
+        calling `to_crs` directly: a vector warp does not raise when it places nothing, it hands back
+        `inf` coordinates, and only that helper reads the result and reports it. Calling `to_crs` here
         is what kept the off-limb contract off this tier — the one tier with a clipped globe to be behind,
         and so the one where a layer really can land nowhere.
 
         Args:
-            features: A pyramids ``FeatureCollection`` (reprojected to the display CRS).
-            geom_types: Allowed shapely ``geom_type`` names (e.g. ``("Point",)``); ``None`` skips the check.
+            features: A pyramids `FeatureCollection` (reprojected to the display CRS).
+            geom_types: Allowed shapely `geom_type` names (e.g. `("Point",)`); `None` skips the check.
             name: The calling method's name, used in error messages.
             geom_label: Human label for the allowed geometry in the error (defaults to the joined types).
 
@@ -2699,11 +2699,11 @@ class VectorMixin(_MixinBase):
                 public builder is wrapped with :func:`~digitalearth.base.crs.skips_off_limb`, so the caller sees
                 a skipped layer (or, under `strict`, the error).
             TypeError: when `features` is not a vector layer — refused by name here rather than leaking
-                ``AttributeError: ... has no attribute 'to_crs'`` out of the warp below, which is the same
-                defect ``Map.field`` had for a raster (#343). This runs in the drawer rather than in the
+                `AttributeError: ... has no attribute 'to_crs'` out of the warp below, which is the same
+                defect `Map.field` had for a raster (#343). This runs in the drawer rather than in the
                 builder, which is where every vector kind meets, so `name` is what makes the message name
                 the public call the caller wrote.
-            ValueError: if the collection is empty, or a geometry is not one of ``geom_types``.
+            ValueError: if the collection is empty, or a geometry is not one of `geom_types`.
         """
         require_drawable(features, caller=f"Map.{name}()", accepts=("vector",))
         gdf = reproject(features, self.crs)

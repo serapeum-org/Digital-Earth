@@ -1,6 +1,6 @@
 """Draw a :class:`~digitalearth.base.spec.FigureSpec` onto one matplotlib axes (#303, the static seam).
 
-The first half of #303 gave this tier a description: every builder ends at ``Scene._describe_layer``, so a
+The first half of #303 gave this tier a description: every builder ends at `Scene._describe_layer`, so a
 figure can finally say what it draws. It still *drew* the old way — the builder computed the geometry, built
 the cleopatra glyph and registered the artist, and the description was written beside it. Two code paths for
 one layer is exactly the drift the other three tiers removed: a layer could be described one way and drawn
@@ -8,19 +8,19 @@ another, and nothing held them together.
 
 This is the other half. A builder now records what it wants drawn and **this** module draws it, so the layer
 is built once, from the description. What follows from that is the same everywhere: a figure round-trips
-through ``to_dict``/``from_dict`` and renders the same picture, and a change to one layer is a change to one
+through `to_dict`/`from_dict` and renders the same picture, and a change to one layer is a change to one
 layer rather than a rebuild of the scene around it.
 
-**Two things the description deliberately leaves out**, so "round-trips" is read for what it is. ``to_dict``
-refuses an ``object:`` source, so only a figure whose builders were given paths or URLs can be written down;
+**Two things the description deliberately leaves out**, so "round-trips" is read for what it is. `to_dict`
+refuses an `object:` source, so only a figure whose builders were given paths or URLs can be written down;
 one built from data already in memory is handed to a renderer directly instead. And of the caller's own
 engine keywords only the half a figure carries is described — a string, a boolean, a finite number or
-``None``, and a ``list`` or ``dict`` built out of those, which is what
+`None`, and a `list` or `dict` built out of those, which is what
 :func:`~digitalearth.base.spec._serial.travels_in_a_figure` accepts. A tuple (which JSON reads back as a
 list), an array or an engine object stays on the scene beside the layer (:func:`drawing_opts`) and nowhere
 else, so a figure read back elsewhere draws *those* with the engine's defaults in their place. Measured:
-``described_opts`` describes ``levels=[0.0, 0.5, 1.0]`` and ``ticks={'a': 1}`` and holds
-``figsize=(8, 6)``.
+`described_opts` describes `levels=[0.0, 0.5, 1.0]` and `ticks={'a': 1}` and holds
+`figsize=(8, 6)`.
 
 **This tier mutates, like the 3-D one.** matplotlib hands out live artists on a live axes, so
 :meth:`Renderer.apply` reconciles against them: a removed layer's artists come off the axes, a rebuilt one is
@@ -33,15 +33,15 @@ re-overlays the element the map already holds for a layer it did not touch, beca
 HoloViews' option store against the object it was called on.
 
 **:meth:`Renderer.apply` has a caller.** It reaches the axes and this module's record of what is on it,
-and it reached nothing else for a time: no code in ``src/`` called it, so a map's description was written by
+and it reached nothing else for a time: no code in `src/` called it, so a map's description was written by
 its builders and never by a reconcile. :meth:`~digitalearth.static.core.scene.Scene._change` is that caller now —
-the path ``add_layer``, ``get_layer``, ``remove_layer``, ``set_visible``, ``move_layer`` and
-``replace_layer`` take — and it installs the scene's layer tree and its sources once this has returned, so a
-figure this refuses is never one the map describes. ``apply`` itself still writes only the artists, this
+the path `add_layer`, `get_layer`, `remove_layer`, `set_visible`, `move_layer` and
+`replace_layer` take — and it installs the scene's layer tree and its sources once this has returned, so a
+figure this refuses is never one the map describes. `apply` itself still writes only the artists, this
 record and the scene's colorbar registry (a drawer registers its mappable there, and a rollback has to put
-that back): read it as "the picture", and the description as what ``_change`` moves with it.
+that back): read it as "the picture", and the description as what `_change` moves with it.
 
-**Draw order reaches the picture.** ``FigureDiff`` reports ``order`` and no renderer acted on it, so a
+**Draw order reaches the picture.** `FigureDiff` reports `order` and no renderer acted on it, so a
 reorder changed every tier's description and none of their figures. :meth:`Renderer._repaint` is this tier's
 half: matplotlib paints the artists of one z-order in the order they were added, so re-arranging that list
 re-arranges the picture.
@@ -373,16 +373,16 @@ def drawer_for(kind: str) -> Any:
 
 
 def retarget_via(figure: FigureSpec) -> FigureSpec:
-    """Rewrite each layer's recorded ``via`` to this tier's recipe for the same kind.
+    """Rewrite each layer's recorded `via` to this tier's recipe for the same kind.
 
-    A ``via`` names *how* a layer was drawn, and the name is the drawing tier's own: a ``choropleth`` this tier
-    records as ``"choropleth"`` the interactive tier records as ``"geometry"``. This translates a foreign
-    ``via`` (or none) to the recipe this tier draws the kind with, so the function :func:`drawer_for` returns
+    A `via` names *how* a layer was drawn, and the name is the drawing tier's own: a `choropleth` this tier
+    records as `"choropleth"` the interactive tier records as `"geometry"`. This translates a foreign
+    `via` (or none) to the recipe this tier draws the kind with, so the function :func:`drawer_for` returns
     finds a recipe instead of refusing an unknown one.
 
-    This is the shared cross-tier mechanism. For a same-tier figure every ``via`` is already known, so this
+    This is the shared cross-tier mechanism. For a same-tier figure every `via` is already known, so this
     returns the figure unchanged; a figure another tier described has its foreign recipe retargeted here, and
-    the field drawer fills the style a portable figure does not carry (``cmap``/``default_cmap``/``levels``)
+    the field drawer fills the style a portable figure does not carry (`cmap`/`default_cmap`/`levels`)
     from the variable's own style or the tier default — so a figure the web or interactive tier described
     draws here too (the cross-tier contract :func:`digitalearth.api.to_backend` states, across the three 2-D
     tiers).
@@ -396,6 +396,28 @@ def retarget_via(figure: FigureSpec) -> FigureSpec:
 
     Returns:
         The figure with foreign recipes retargeted; the same object when nothing needed changing.
+
+    Examples:
+        - A recipe of another tier becomes this tier's plain one for the kind:
+            ```python
+            >>> from digitalearth.base.spec import FigureSpec, LayerSpec, LayerTree, PanelSpec, Symbology
+            >>> from digitalearth.static.render.renderer import retarget_via
+            >>> wells = LayerSpec("wells", "points", symbology=Symbology(props={"via": "geometry"}))
+            >>> figure = FigureSpec(panels=(PanelSpec("main", layers=("wells",)),), layers=LayerTree((wells,)))
+            >>> retarget_via(figure).layers.get("wells").symbology.props["via"]
+            'scatter'
+
+            ```
+        - A recipe this tier has is kept, and the figure comes back as it is:
+            ```python
+            >>> from digitalearth.base.spec import FigureSpec, LayerSpec, LayerTree, PanelSpec, Symbology
+            >>> from digitalearth.static.render.renderer import retarget_via
+            >>> wells = LayerSpec("wells", "points", symbology=Symbology(props={"via": "grid_points"}))
+            >>> figure = FigureSpec(panels=(PanelSpec("main", layers=("wells",)),), layers=LayerTree((wells,)))
+            >>> retarget_via(figure) is figure
+            True
+
+            ```
     """
     return retarget_recipes(figure, TABLE.recipes, TABLE.canonical)
 
