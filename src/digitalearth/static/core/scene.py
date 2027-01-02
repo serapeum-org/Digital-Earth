@@ -931,6 +931,42 @@ class Scene(WatermarkMixin):
             "wrap it in a pyramids Dataset to give it a place"
         )
 
+    def _claim_placements(self) -> None:
+        """Record where each layer on the figure is placed, for those nothing was recorded for.
+
+        A builder records it as it describes its layer (:meth:`_describe_layer`). A layer a figure brought
+        in passes no builder, so it is read off the figure's source here, by the same rule
+        (:func:`placement_of`): an array is placed at its indices, and everything else in the display CRS.
+        Only data held in memory can be an array, so no file is opened to answer.
+
+        Examples:
+            - An array that arrived in a figure is recorded as one, so a georeferenced layer is refused on
+                top of it as it is on the map that drew the array:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> import numpy as np
+                >>> from digitalearth.static import Map
+                >>> first = Map()
+                >>> _ = first.field(np.arange(12.0).reshape(3, 4), name="grid")
+                >>> second = Map.from_figure(first.figure_spec)
+                >>> second._layer_placements
+                {'grid': 'at array indices'}
+                >>> second.close()
+                >>> first.close()
+
+                ```
+        """
+        for layer in self._layer_tree:
+            if layer.id in self._layer_placements:
+                continue
+            ref = self._sources.get(layer.source_id) if layer.source_id else None
+            in_memory = ref is not None and ref.uri.startswith(f"{OBJECT_SCHEME}:")
+            source = ref.open() if ref is not None and in_memory else None
+            placement = placement_of(LayerRecord(layer.kind, source=source))
+            if placement is not None:
+                self._layer_placements[layer.id] = placement
+
     def _record_layer(self, layer_id: str, record: LayerRecord) -> None:
         """File one layer's description, data, key and keywords under an id already minted for it.
 
@@ -1149,15 +1185,13 @@ class Scene(WatermarkMixin):
         """
         self._forget_registered(layer_id, self._sources.pop(layer_id, None))
         self._let_go(layer_id)
-        # With the layer goes its claim on the figure's coordinates: taking the one array layer off frees the
-        # figure to hold georeferenced ones again, and a layer whose drawer declined it never held the claim.
-        self._layer_placements.pop(layer_id, None)
 
     def _let_go(self, layer_id: str) -> None:
         """Drop what this scene holds beside one layer because no figure can carry it.
 
-        Three tables, filled together by :meth:`_record_layer`: the drawer's key, the caller's engine
-        keywords and the caller's own artist. The layer's description and its source are not touched.
+        The drawer's key, the caller's engine keywords, the caller's own artist, and the layer's claim on
+        the figure's coordinates (:meth:`_require_one_placement`): taking the one array layer off frees the
+        axes for georeferenced ones. The layer's description and its source are not touched.
 
         Args:
             layer_id: The layer whose entries are dropped. One that has none is ignored.
@@ -1182,6 +1216,7 @@ class Scene(WatermarkMixin):
         self._layer_keys.pop(layer_id, None)
         self._layer_opts.pop(layer_id, None)
         self._held_objects.pop(layer_id, None)
+        self._layer_placements.pop(layer_id, None)
 
     def _forget_registered(self, key: str, ref: DataRef | None) -> None:
         """Forget the object behind one source, when this scene is the one that registered it.
@@ -1842,9 +1877,6 @@ class Scene(WatermarkMixin):
         # layer it has just taken off.
         self._let_go(layer_id)
         self._issued_ids.discard(layer_id)
-        # The claim on the figure's coordinates goes with the layer that made it, so taking the one
-        # index-placed layer off lets a georeferenced one take the axes (see `_require_one_placement`).
-        self._layer_placements.pop(layer_id, None)
         return self
 
     def set_visible(self, layer_id: str, visible: bool = True) -> Self:
@@ -2287,17 +2319,20 @@ class Scene(WatermarkMixin):
                 ```
         """
         keys, opts, objects = self._layer_keys, self._layer_opts, self._held_objects
+        placements = self._layer_placements
 
         def put_back() -> None:
             """Hold the tables the scene held before."""
             self._layer_keys = keys
             self._layer_opts = opts
             self._held_objects = objects
+            self._layer_placements = placements
 
         # Copies are emptied, so the tables put back are the ones that were there, untouched.
         self._layer_keys = dict(keys)
         self._layer_opts = dict(opts)
         self._held_objects = dict(objects)
+        self._layer_placements = dict(placements)
         change = shown.diff(figure)
         for layer_id in (*change.removed, *change.rebuilt):
             self._let_go(layer_id)

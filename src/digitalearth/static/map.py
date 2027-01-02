@@ -156,6 +156,11 @@ class Map(
         the same file, of the same kind and on the same colour scale, is read as this map's own. The rule
         is :meth:`~digitalearth.static.core.scene.Scene._let_go_of_replaced`.
 
+        **What may be drawn on top afterwards follows from the layers the figure brought.** A bare numpy
+        array is placed at its own indices and cannot share an axes with a georeferenced layer, so a map
+        drawn over with a georeferenced figure takes georeferenced layers again, and one that was handed an
+        array refuses them as the map that drew the array does.
+
         **The two titles land in their own slots, and the round trip is idempotent.** This tier describes a
         heading in two places — the panel's title, which `set_title` paints on the axes, and the figure's
         heading, which is its `suptitle` — so each is restored to the one it was described from. Measured on
@@ -401,6 +406,9 @@ class Map(
             self._sources = own_sources
             put_back()
             raise
+        # After the change, when the tree and the sources are the figure's: a layer that came in with it
+        # passed no builder, so nothing has said yet whether it is placed on the map or at array indices.
+        self._claim_placements()
         # Frame furniture (scale bar, north arrow) is anchored to the panel, not drawn in map coordinates, so
         # `_change` — which reconciles the layer tree — does not carry it. Replay it from the panel here, after
         # the layers are drawn (a cleopatra glyph clears the axes on its first render, so furniture must go on

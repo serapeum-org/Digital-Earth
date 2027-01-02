@@ -10,7 +10,8 @@ the incoming figure does not, or holds the same id over other data.
 
 The next three are about what a map keeps beside a layer because no figure can carry it: a `Normalize`, a path
 effect, an artist the caller built. A map drawing its own figure has to go on using it, a layer from another map
-must not be drawn with it, and a refused figure has to leave it where it was.
+must not be drawn with it, and a refused figure has to leave it where it was. The last is the table that says
+where each layer is placed, which has to describe the layers on the map and not the ones that were.
 """
 
 from dataclasses import replace
@@ -596,3 +597,104 @@ class TestARefusedFigureLeavesWhatTheMapHolds:
                 m.draw_figure(figure)
             assert m._layer_opts == {"dem": {"alpha": 0.5}}
             assert sorted(m._sources) == ["dem"]
+
+
+#: The start of the refusal a layer gets when the figure's layers are placed the other way.
+MIXED = "one axes has one pair of data coordinates"
+
+
+class TestThePlacementsFollowTheLayersShown:
+    """A bare array is placed at its indices and all else in the display CRS, and one axes holds one of them."""
+
+    def test_an_array_the_figure_leaves_out_frees_the_axes(self):
+        """A map of an array, drawn over with a georeferenced figure, takes georeferenced layers.
+
+        Test scenario:
+            The array's claim on the coordinates outlived it, and the next builder was refused over
+            `(grid)`, a layer that was no longer on the map.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.field(_raster(), name="dem")
+            m.field(np.arange(12.0).reshape(3, 4), name="grid")
+            m.draw_figure(theirs.figure_spec)
+            m.points(_wells(), name="wells")
+            assert m.layer_ids == ["dem", "wells"]
+
+    def test_an_array_replaced_under_its_own_id_frees_the_axes(self):
+        """The same when both layers are `raster-1`, so the id stays and the layer does not."""
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.field(_raster())
+            m.field(np.arange(12.0).reshape(3, 4))
+            m.draw_figure(theirs.figure_spec)
+            m.points(_wells(), name="wells")
+            assert m.layer_ids == ["raster-1", "wells"]
+
+    @pytest.mark.parametrize(
+        "own",
+        [None, _raster(), np.arange(6.0).reshape(2, 3)],
+        ids=["an-empty-map", "a-georeferenced-layer", "another-array"],
+    )
+    def test_an_array_a_figure_brings_claims_the_axes(self, own):
+        """A georeferenced layer is refused on top of an array, however the array got there.
+
+        Args:
+            own: What the map draws before the figure, or `None` for nothing.
+
+        Test scenario:
+            A builder that draws an array refuses what cannot share its axes. One that arrived in a figure
+            was recorded nowhere, or was filed under the placement of the layer whose id it took.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.field(np.arange(12.0).reshape(3, 4))
+            if own is not None:
+                m.field(own)
+            m.draw_figure(theirs.figure_spec)
+            wells = _wells()
+            with pytest.raises(ValueError, match=MIXED):
+                m.points(wells, name="wells")
+            assert m.layer_ids == ["raster-1"]
+
+    def test_the_maps_own_array_keeps_the_axes(self):
+        """Redrawing the map's own figure does not free coordinates that are still in use."""
+        with Map(crs=4326) as m:
+            m.field(np.arange(12.0).reshape(3, 4), name="grid")
+            m.draw_figure(m.figure_spec)
+            wells = _wells()
+            with pytest.raises(ValueError, match=MIXED):
+                m.points(wells, name="wells")
+
+    def test_a_layer_without_a_source_is_in_the_display_crs(self):
+        """A label a figure brings is placed on the map, so an array cannot join it."""
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.text(1.0, 1.0, "here", name="lab")
+            m.draw_figure(theirs.figure_spec)
+            grid = np.arange(12.0).reshape(3, 4)
+            with pytest.raises(ValueError, match=MIXED):
+                m.field(grid)
+
+    def test_a_callers_artist_makes_no_claim(self):
+        """A custom layer a figure brings is in the caller's coordinates, as one added here is.
+
+        Test scenario:
+            The artist is another map's, so the layer is described and skipped. Nothing says where it is
+            placed, and an array is accepted beside it.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.add_layer(theirs.ax.add_artist(Text(0.5, 0.5, "x")), name="note")
+            m.draw_figure(theirs.figure_spec)
+            m.field(np.arange(12.0).reshape(3, 4), name="grid")
+            assert m.layer_ids == ["note", "grid"]
+
+    def test_a_refused_figure_leaves_the_claims_as_they_were(self):
+        """The array stays on the map when the figure is refused, and so does its claim."""
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.field(_raster(), name="grid").field(_raster(), name="top")
+            m.field(np.arange(12.0).reshape(3, 4), name="grid")
+            claims = dict(m._layer_placements)
+            refused = _refused(theirs.figure_spec)
+            with pytest.raises(KeyError, match="does not draw 'terrain' layers"):
+                m.draw_figure(refused)
+            assert m._layer_placements == claims
+            wells = _wells()
+            with pytest.raises(ValueError, match=MIXED):
+                m.points(wells, name="wells")
