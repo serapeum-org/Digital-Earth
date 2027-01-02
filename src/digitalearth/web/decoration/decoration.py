@@ -30,8 +30,7 @@ from digitalearth.base.basemaps import (
     DEFAULT_BASEMAP_PROVIDER,
     KEYED_BASEMAP_NAMES,
     KeyedTileSource,
-    is_carto_basemap,
-    is_keyed_basemap,
+    check_basemap_request,
     warn_of_a_missing_carto_key,
 )
 from digitalearth.base.controls import check_control_position, resolved_controls
@@ -1205,11 +1204,9 @@ class DecorationMixin(_MixinBase):
             digitalearth.base.basemaps: the keyed-preset definitions this resolves.
         """
         keyed = KeyedTileSource.resolve(provider, api_key=api_key, preset=preset)
-        if preset and not is_keyed_basemap(provider):
-            raise ValueError(
-                f"basemap({provider!r}) takes no preset keywords; {sorted(preset)} apply only to a keyed "
-                f"preset such as 'Planet.NICFI'"
-            )
+        check_basemap_request(
+            provider, api_key=api_key, preset=preset, caller="basemap"
+        )
         if keyed is not None:
             return self.tiles(
                 keyed.tile_url(api_key),
@@ -1218,12 +1215,6 @@ class DecorationMixin(_MixinBase):
                 max_zoom=keyed.max_zoom,
                 bounds=keyed.bounds,
                 name=name,
-            )
-        if api_key is not None and not is_carto_basemap(provider):
-            # Dropping it silently would leave a caller believing they had authenticated.
-            raise ValueError(
-                f"basemap({provider!r}) takes no api_key; it is a token-free source. Credentials apply "
-                f"only to a keyed preset such as 'Planet.NICFI' and to CARTO's basemaps"
             )
         key = provider.replace(" ", "").lower()
         if key not in _BASEMAP_PROVIDERS:
