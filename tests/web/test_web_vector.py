@@ -168,6 +168,16 @@ class TestColorExpr:
         expr, _ = WebMap()._color_expr(kinds, "kind", "categorical", 5, "plasma")
         assert expr[3:-1:2] == ["#0d0887", "#9c179e", "#ed7953", "#f0f921"]
 
+    @pytest.mark.parametrize("scheme", ["categorical", "Categorical", "CATEGORICAL"])
+    def test_categorical_is_read_in_any_case(self, scheme):
+        """Every spelling of the word gives each value a colour of its own.
+
+        Args:
+            scheme: The word, as a caller may write it.
+        """
+        expr, _ = WebMap()._color_expr(np.array(["a", "b"]), "kind", scheme, 5, "tab10")
+        assert expr[0] == "match"
+
     def test_categorical_match_expression(self):
         """scheme='categorical' compiles a MapLibre `match` over the distinct values (DC.8)."""
         m = WebMap()

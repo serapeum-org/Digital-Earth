@@ -150,7 +150,9 @@ class TestMalformedCallsAreRefused:
     def test_an_unknown_resolution_is_refused(self):
         """Natural Earth ships 110m/50m/10m; anything else is a mistake named here."""
         web_map = WebMap()
-        with pytest.raises(ValueError, match="resolution"):
+        with pytest.raises(
+            ValueError, match=r"WebMap\.land\(\) resolution='1m' must be one of"
+        ):
             web_map.land(resolution="1m")
 
     def test_a_non_finite_opacity_is_refused(self):

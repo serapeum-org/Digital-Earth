@@ -10,7 +10,7 @@ from dataclasses import replace as with_fields
 
 import pytest
 
-from digitalearth.base.spec import LayerSpec, Symbology
+from digitalearth.base.spec import Guide, LayerSpec, Symbology
 from digitalearth.web.render.kinds import TABLE
 from digitalearth.web.render.renderer import (
     DECK_ROUTE,
@@ -188,6 +188,47 @@ class TestReconcilingTwoFigures:
         drawn = drawn_map._renderer.drawn["obs"].layer
         assert drawn is not was, "a restyle must redraw"
         assert drawn.paint["circle-radius"] == 11.0, drawn.paint
+
+    def test_a_colour_key_alone_draws_its_layer_again(self, points_gdf):
+        """The key is part of what the layer records, and a layer whose record changed is drawn from it.
+
+        Args:
+            points_gdf: The features to draw.
+        """
+        from digitalearth.web import WebMap
+
+        keyed = WebMap().points(points_gdf, column="value", name="obs")
+        figure = keyed.figure_spec
+        was = keyed._renderer.drawn["obs"]
+        layer = figure.layers.get("obs")
+        titled = with_fields(
+            layer, symbology=layer.symbology.with_guide(Guide(title="Depth"))
+        )
+        after = with_fields(figure, layers=figure.layers.replace(titled))
+        keyed._renderer.apply(figure, after)
+        assert keyed._renderer.drawn["obs"] is not was
+
+    @pytest.mark.parametrize(
+        "change, reaches",
+        [
+            ({"label": "Wells"}, False),
+            ({"filter": "value > 1"}, True),
+            ({"group": "Observations"}, True),
+            ({"label": "Wells", "group": "Observations"}, True),
+        ],
+    )
+    def test_which_restyles_reach_maplibre(self, drawn_map, change, reaches):
+        """What a switcher calls a layer is the one thing MapLibre does not draw.
+
+        Args:
+            drawn_map: A map with one drawn layer.
+            change: The fields of the layer that change.
+            reaches: Whether the layer has to be drawn again.
+        """
+        figure = drawn_map.figure_spec
+        layer = with_fields(figure.layers.get("obs"), **change)
+        after = with_fields(figure, layers=figure.layers.replace(layer))
+        assert Renderer._reaches_maplibre(figure, after, "obs") is reaches
 
     def test_hiding_and_showing_a_layer_moves_its_visibility(self, drawn_map):
         """A layer switcher toggles what is already drawn rather than rebuilding it.
