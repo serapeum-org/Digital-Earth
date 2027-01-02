@@ -496,6 +496,28 @@ def retarget_via(figure: FigureSpec) -> FigureSpec:
     Raises:
         ValueError: when a layer's areas were worked out by the static tier while it drew them. Its recipe says so,
             and is gone once it is translated.
+
+    Examples:
+        - Points another tier drew as a `scatter` are drawn here in the plain way:
+            ```python
+            >>> from digitalearth.base.spec import FigureSpec, LayerSpec, LayerTree, PanelSpec, Symbology
+            >>> from digitalearth.interactive.render.renderer import retarget_via
+            >>> wells = LayerSpec("wells", "points", symbology=Symbology(props={"via": "scatter"}))
+            >>> figure = FigureSpec(panels=(PanelSpec("map", layers=("wells",)),), layers=LayerTree((wells,)))
+            >>> retarget_via(figure).layers.get("wells").symbology.props["via"]
+            'geometry'
+
+            ```
+        - A density has no plain way, so its recipe is left as it is, and drawing it is refused:
+            ```python
+            >>> from digitalearth.base.spec import FigureSpec, LayerSpec, LayerTree, PanelSpec, Symbology
+            >>> from digitalearth.interactive.render.renderer import retarget_via
+            >>> crowd = LayerSpec("crowd", "heatmap", symbology=Symbology(props={"via": "density"}))
+            >>> figure = FigureSpec(panels=(PanelSpec("map", layers=("crowd",)),), layers=LayerTree((crowd,)))
+            >>> retarget_via(figure).layers.get("crowd").symbology.props["via"]
+            'density'
+
+            ```
     """
     for layer in figure.layers:
         refuse_worked_out(layer)

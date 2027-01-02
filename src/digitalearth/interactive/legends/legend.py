@@ -35,11 +35,11 @@ class LegendMixin(_MixinBase):
             layer_id: A layer this map describes.
 
         Returns:
-            Its ``color`` :class:`~digitalearth.base.spec.encoding.Encoding`, or `None` both when the layer
+            Its `color` :class:`~digitalearth.base.spec.encoding.Encoding`, or `None` both when the layer
             publishes none and when the one it publishes is a **constant**. A flat colour is not something a
             key can explain — there are no values to label and no scale to sample — and the two answer as one
             here because the question a guide asks is whether there is anything to explain at all. The
-            distinction matters: a caller's own ``color="#f00"`` is lifted onto the channel as a constant by
+            distinction matters: a caller's own `color="#f00"` is lifted onto the channel as a constant by
             :func:`~digitalearth.interactive.render.style_fold.portable_encodings`, so "publishes a colour encoding"
             on its own would have let a key onto a layer painted one colour.
         """
@@ -140,14 +140,14 @@ class LegendMixin(_MixinBase):
         nothing else — the drawn key is the `.opts()` the caller's method applies next — so there is no
         difference for a renderer to reconcile, and going through `_change` would restyle the layer, redraw
         it (re-reading its source), and hand back a *new* element: the styles
-        :attr:`~digitalearth.interactive.core.base.InteractiveMapBase._styles` files by ``id()`` and any stream a
+        :attr:`~digitalearth.interactive.core.base.InteractiveMapBase._styles` files by `id()` and any stream a
         `hover()` attached are both keyed on the object this would have replaced. The panel `figure_spec`
         reports is derived from the tree on every read, so it follows this write without being told.
 
         **What is recorded beside the guide is what the redraw needs.** A `Guide` says whether, what the key
         is called and where — never which furniture, because the tiers that draw one kind of key need no such
         field. This tier draws two, so the kind and a caller's own row labels go into the symbology's
-        ``props`` (:data:`~digitalearth.base.spec.style.GUIDE_KIND_KEY`,
+        `props` (:data:`~digitalearth.base.spec.style.GUIDE_KIND_KEY`,
         :data:`~digitalearth.interactive.render.style_fold.GUIDE_LABELS_KEY`), which is what lets
         :func:`~digitalearth.interactive.render.style_fold.fold_guide` build the same options again when the layer
         is drawn again — the static tier records the same two under the same names.
@@ -155,7 +155,7 @@ class LegendMixin(_MixinBase):
         Args:
             layer_id: The layer to explain. Already resolved and checked by :meth:`_guided_layer`.
             guide: What to say about its colour.
-            kind: Which key it asks for — ``"colorbar"`` or ``"legend"``
+            kind: Which key it asks for — `"colorbar"` or `"legend"`
                 (:data:`~digitalearth.base.spec.style.GUIDE_KINDS`).
             labels: The caller's own row labels, or `None` to leave the derived one. `None` also *clears*
                 labels an earlier call recorded, so one call's override does not outlive it.

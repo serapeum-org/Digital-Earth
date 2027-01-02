@@ -87,7 +87,7 @@ class TestRetargetVia:
         )
 
     def test_a_foreign_multi_recipe_via_maps_through_the_canonical_table(self, points):
-        """A foreign ``points`` recipe retargets through the canonical recipe to the plain ``geometry``.
+        """A foreign `points` recipe retargets through the canonical recipe to the plain `geometry`.
 
         Args:
             points: The point-geometry fixture, drawn as points (drawn several ways here).

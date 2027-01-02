@@ -2207,10 +2207,13 @@ class InteractiveMapBase:
         return self
 
     def _layer_data(self, layer_id: str) -> Any:
-        """Return the opened source a layer draws, or `None` for a layer drawn from none.
+        """Return the opened source a layer draws.
 
         Args:
             layer_id: The layer's id.
+
+        Returns:
+            The data, or `None` for a layer drawn from none, such as a graticule.
 
         Raises:
             KeyError: when no layer has that id.

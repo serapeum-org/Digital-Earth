@@ -23,7 +23,7 @@ CODES = np.array([[1.0, 2.0, 5.0], [5.0, 1.0, 2.0]])
 
 
 def _band(values: np.ndarray, variable: str = ""):
-    """Wrap ``values`` as a lon/lat source, of the named variable when one is given."""
+    """Wrap `values` as a lon/lat source, of the named variable when one is given."""
     rows, columns = values.shape
     return get_source(
         values,

@@ -243,12 +243,12 @@ def _band_classes(
         interactive_map: The map the layer is added to.
         data: The raster, or a path or URL naming one.
         band: The 1-based band.
-        scheme: ``"categorical"``, a named graduated scheme, or explicit edges.
+        scheme: `"categorical"`, a named graduated scheme, or explicit edges.
         k: Classes for a named graduated scheme.
         cmap: The caller's colormap — a categorical palette for codes, the colormap graduated classes are
-            sampled from otherwise — or ``None``.
-        clip: The caller's ``limits`` as the ``(vmin, vmax)`` window a graduated scheme is pinned to (#378), so
-            the classes span the window and outliers land in an end class; ``None`` cuts them over the whole
+            sampled from otherwise — or `None`.
+        clip: The caller's `limits` as the `(vmin, vmax)` window a graduated scheme is pinned to (#378), so
+            the classes span the window and outliers land in an end class; `None` cuts them over the whole
             band. Ignored for a categorical scheme or explicit edges, which have no range to pin.
 
     Returns:
@@ -256,7 +256,7 @@ def _band_classes(
 
     Raises:
         ValueError: as :meth:`BandClasses.planned <digitalearth.base.raster_classes.BandClasses.planned>` refuses —
-            an unknown scheme, ``k`` below one, or, under ``"categorical"``, a band that is not nominal.
+            an unknown scheme, `k` below one, or, under `"categorical"`, a band that is not nominal.
 
     Examples:
         - Graduated classes are coloured from the colormap this tier resolves for the band:
@@ -271,7 +271,7 @@ def _band_classes(
             ((0.0, 3.0, 6.0, 9.0), ('#440154', '#21918c', '#fde725'))
 
             ```
-        - Codes with no ``cmap`` take the shared categorical palette:
+        - Codes with no `cmap` take the shared categorical palette:
             ```python
             >>> import numpy as np
             >>> from digitalearth.base.sources import get_source
