@@ -1060,9 +1060,20 @@ class Renderer:
         """
         layer = figure.layers.get(layer_id)
         data = self._source_object(figure, layer) if opened is None else opened
-        drawn = drawer_for(layer.kind)(self._map, data, layer)
+        # What the drawer notes of the layer's extent is kept apart from what a builder noted before it, and
+        # is filed under the layer only when the layer was drawn: the map rebuilds the extent it frames on
+        # from these when a layer goes.
+        web_map = self._map
+        pending, web_map._noted_extent = web_map._noted_extent, None
+        try:
+            drawn = drawer_for(layer.kind)(web_map, data, layer)
+            noted = web_map._noted_extent
+        finally:
+            web_map._noted_extent = pending
         if drawn is None:
             return None
+        if noted is not None:
+            web_map._layer_extents[layer_id] = noted
         if not figure.layers.is_visible(layer_id):
             # Applied here rather than trusted to each drawer: the text, heatmap, cluster and extrusion
             # drawers built their layers visible whatever the description said, because their builders
@@ -1141,6 +1152,7 @@ class Renderer:
         held = dict(self._drawn)
         queued = list(self._map._queued)
         bands = self._band_counts()
+        extents = dict(self._map._layer_extents)
         try:
             self._reconcile(before, after)
             if must_draw is not None and must_draw not in self._drawn:
@@ -1156,6 +1168,8 @@ class Renderer:
             self._drawn = held
             self._map._queued[:] = queued
             self._set_band_counts(bands)
+            # The extent each layer noted goes back with what was drawn for it.
+            self._map._layer_extents = extents
             raise
 
     def _band_counts(self) -> tuple[int, int, int]:

@@ -239,5 +239,7 @@ class SplatMixin(_MixinBase):
                 ],
                 already_lonlat=True,
             )
+            # Noted once the layer is on the map, so it is filed here and not with the next layer's own notes.
+            self._file_extent(layer_id)
         self._last_layer_id = layer_id
         return self

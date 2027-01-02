@@ -1014,6 +1014,12 @@ class WebMapBase:
         #: Lon/lat extent of everything added so far, unioned as layers arrive (see :meth:`_note_bounds`).
         #: Used to frame the map when the caller gave neither ``center`` nor ``zoom``.
         self._data_bounds: list[float] | None = None
+        #: The lon/lat extent each layer noted, by layer id, in the order the layers were added. The extent above
+        #: is their union, and is rebuilt from these when a layer goes, so that it follows the layers that are left.
+        self._layer_extents: dict[str, list[float]] = {}
+        #: What has been noted and is not yet filed under a layer: a builder notes its data before its layer has
+        #: an id.
+        self._noted_extent: list[float] | None = None
         #: An explicit :meth:`set_bounds` request, which always wins over the accumulated extent.
         self._fit: dict | None = None
         #: The projection MapLibre draws in, as `projection()` sets it; recorded so the view can say so.
@@ -1228,17 +1234,65 @@ class WebMapBase:
             if converted is None:
                 return
             west, south, east, north = converted
-        if self._data_bounds is None:
-            self._data_bounds = [west, south, east, north]
-            return
-        current = self._data_bounds
+        extent = (west, south, east, north)
+        self._data_bounds = self._joined(self._data_bounds, extent)
+        # Kept for the layer being built as well, so the union can be rebuilt without it once it is removed.
+        self._noted_extent = self._joined(self._noted_extent, extent)
+
+    @staticmethod
+    def _joined(
+        current: Sequence[float] | None, extent: Sequence[float]
+    ) -> list[float]:
+        """Return the union of two lon/lat extents, joined where they lie next to each other.
+
+        Args:
+            current: The extent so far, or `None` when there is none.
+            extent: The extent to add: west, south, east and north.
+
+        Returns:
+            The box around both. An extent on the other side of the date line is moved by whole turns to lie
+            beside `current` first (see :func:`_beside`).
+        """
+        west, south, east, north = extent
+        if current is None:
+            return [west, south, east, north]
         west, east = _beside(west, east, current)
-        self._data_bounds = [
+        return [
             min(current[0], west),
             min(current[1], south),
             max(current[2], east),
             max(current[3], north),
         ]
+
+    def _file_extent(self, layer_id: str) -> None:
+        """File what was noted for a layer under its id, beside what its drawer noted.
+
+        A builder places its data, and notes its extent, before the layer has an id. What was noted is filed
+        once the layer is on the map, which is what lets :meth:`remove_layer` rebuild the extent without it.
+
+        Args:
+            layer_id: The layer the notes belong to. Notes for a layer that is not on the map are dropped.
+        """
+        noted, self._noted_extent = self._noted_extent, None
+        if noted is None or layer_id not in self._layer_tree:
+            return
+        drawn = self._layer_extents.get(layer_id)
+        self._layer_extents[layer_id] = (
+            noted if drawn is None else self._joined(noted, drawn)
+        )
+
+    def _layers_extent(self) -> list[float] | None:
+        """Return the lon/lat extent of the layers on the map.
+
+        Returns:
+            The union of what each layer noted, in the order the layers were added; `None` when no layer
+            noted an extent. A hidden layer counts, as it does while layers are only added.
+        """
+        union: list[float] | None = None
+        for layer_id, extent in self._layer_extents.items():
+            if layer_id in self._layer_tree:
+                union = self._joined(union, extent)
+        return union
 
     def _as_lonlat(
         self, west: float, south: float, east: float, north: float
@@ -1700,7 +1754,13 @@ class WebMapBase:
         candidate = self._figure_with(figure.layers)
         drawn = self.figure_spec if before is None else before
         self._renderer.apply(drawn, candidate, must_draw=must_draw)
+        dropped = set(self._layer_tree.ids) - set(candidate.layers.ids)
         self._layer_tree = candidate.layers
+        if dropped:
+            # A figure drawn over the map took layers away, and the extent follows the ones that are left.
+            for layer_id in dropped:
+                self._layer_extents.pop(layer_id, None)
+            self._data_bounds = self._layers_extent()
         # The reference goes out of this map's figure and the object stays registered: a `figure_spec`
         # captured before the change still names it, and `close()` is where a map lets its data go — which is
         # what :meth:`remove_layer` already does for the same reason (review M6).
@@ -2381,6 +2441,7 @@ class WebMapBase:
             # In the layer's *own* band when it declares one — what a caller's `custom:maplibre` object
             # needs, since the engine name says nothing about what it draws — else the kind's.
             self._queue_in_band(_Described(layer_id), band or band_of(kind))
+        self._file_extent(layer_id)
         return True
 
     def _forget_layer(self, layer_id: str) -> None:
@@ -2414,6 +2475,9 @@ class WebMapBase:
             derived = derived_ids(self._layer_tree.get(layer_id).kind, layer_id)
             self._layer_tree = self._layer_tree.remove(layer_id)
         self._sources.pop(layer_id, None)
+        # What its builder or its drawer noted of its extent is not filed under a layer that is not on the map.
+        self._layer_extents.pop(layer_id, None)
+        self._noted_extent = None
         # The key `_index_layer` registered under, rather than whatever reference the builder was given:
         # a path, or a `DataRef` the caller registered themselves, is not this map's to forget.
         forget_object(f"{self._objects_ns}:{layer_id}")
@@ -3022,10 +3086,11 @@ class WebMapBase:
             surviving layer that carries its own guide then shows its own key. Nothing has to be rebuilt by
             hand, and no key describes a layer that is gone.
 
-            The **running data extent** is not like that, and is not cleared until the last layer goes. It is
-            a "most recent" accessor rather than a model of what is on the map, so after removing one layer
-            of several it still spans the removed one; call :meth:`set_bounds` if that matters.
-            :attr:`last_legend` and :attr:`last_breaks` are "most recent" accessors too — that is what they
+            The **data extent** follows the layers that are left: it is rebuilt from what each of them noted,
+            so a map that frames on its data no longer opens on the place a removed layer was. A hidden layer
+            still counts, and a layer that never noted an extent, such as a label, adds nothing. A frame asked
+            for with :meth:`set_bounds` is the caller's own and stays.
+            :attr:`last_legend` and :attr:`last_breaks` are "most recent" accessors — that is what they
             are for — but they no longer decide what is drawn: both are handed to the most recent
             *surviving* classification here, **together**, so neither describes a removed layer and the two
             cannot answer for different layers (review L7); the key is drawn from the guides regardless.
@@ -3125,13 +3190,17 @@ class WebMapBase:
         # removes ids that `diff` reports, and a layer removed here is in neither figure it compares. Left
         # alone, the MapLibre source and layer objects of every removed layer are held for the map's life.
         self._renderer.remove(layer_id)
+        # The extent the map frames on is the union of the layers that are left. Kept as a running union that
+        # only grew, it went on spanning a removed layer until the last layer went, so the map still opened
+        # on a place it no longer drew.
+        self._layer_extents.pop(layer_id, None)
+        self._data_bounds = self._layers_extent()
         remaining = self.layer_ids
         if self._last_layer_id == layer_id:
             self._last_layer_id = remaining[-1] if remaining else None
         self._forget_temporal_step(layer_id)
         if not remaining:
             # Nothing is drawn any more, so the classification a legend would describe is gone with it.
-            self._data_bounds = None
             self.last_breaks = None
             self.last_legend = None
         # The guide went with the layer's description, so the key is rebuilt from what is left. This is the

@@ -361,10 +361,9 @@ class TemporalMixin(_MixinBase):
             str(value) for value in (labels if labels is not None else range(count))
         ]
         # Snapshotted before the first frame is built, so the unwind below can put back the derived state
-        # the discarded frames moved. `remove_layer` takes the layers off the map but leaves the running
-        # extent widened — it only clears it when the *last* layer goes, so a stack added on top of an
-        # existing layer kept the abandoned frames' corners — and leaves `last_units` describing a frame
-        # that is no longer drawn. A later `set_bounds()` then framed on data the map does not show (L12).
+        # the discarded frames moved: the extent the map frames on, and `last_units`, which `remove_layer`
+        # leaves describing a frame that is no longer drawn. A later `set_bounds()` otherwise framed on
+        # data the map does not show (L12).
         bounds_before = (
             list(self._data_bounds) if self._data_bounds is not None else None
         )
