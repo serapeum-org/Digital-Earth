@@ -42,6 +42,7 @@ from shapely.affinity import scale as affine_scale
 from digitalearth.base.areafills import AreaFill, blended, palette_record
 from digitalearth.base.arrays import NAN_REDUCERS, component_bands, read_masked_band
 from digitalearth.base.crs import declared_crs, reproject
+from digitalearth.base.geodesic import along_great_circle
 from digitalearth.base.ground import FOOTPRINT, GroundRadius, GroundSize, ground_size
 from digitalearth.base.points import PointArrays
 from digitalearth.base.sources import MeshSource, get_source, require_drawable
@@ -2117,11 +2118,10 @@ def draw_quadtree(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     props = dict(layer.symbology.props)
     column = props["column"]
     held_agg, clip = scene._layer_keys.get(layer.id, (None, None))
-    # The named reducer travels in the figure; only a caller's own callable is held beside the layer, and a
-    # scene that holds none — a figure read back from JSON — reads the name the description carries. A
-    # figure built with a callable carries no name, and falls back to the default the builder documents.
-    described_agg = props["agg"]
-    agg = held_agg if held_agg is not None else described_agg or DEFAULT_QUADTREE_AGG
+    # The named reducer travels in the figure and wins: a layer built with a callable of the caller's own
+    # describes no name, so a name there is one somebody wrote since. Without one the callable held beside
+    # the layer is used, and a scene that holds none falls back to the default the builder documents.
+    agg = props["agg"] or (DEFAULT_QUADTREE_AGG if held_agg is None else held_agg)
     gdf = scene._vector_input(
         data, geom_types=("Point",), name="quadtree", geom_label="point"
     )
@@ -2180,10 +2180,9 @@ def draw_hexbin(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     props = dict(layer.symbology.props)
     column = props.get("column")
     held_reduce = scene._layer_keys.get(layer.id)
-    reduce = (
-        held_reduce
-        if held_reduce is not None
-        else props.get("reduce") or DEFAULT_HEXBIN_REDUCE
+    # As in `draw_quadtree`: a described name wins, since a layer built with a callable describes none.
+    reduce = props.get("reduce") or (
+        DEFAULT_HEXBIN_REDUCE if held_reduce is None else held_reduce
     )
     gdf = scene._vector_input(
         data, geom_types=("Point",), name="hexbin", geom_label="point"
@@ -2285,28 +2284,128 @@ def _line_parts(gdf: Any) -> tuple[list[np.ndarray], np.ndarray]:
 
 
 def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
-    """Draw the line features a described ``lines`` layer asks for (``cleopatra.FlowGlyph``).
+    """Draw the line features a described `lines` layer asks for (`cleopatra.FlowGlyph`).
 
-    The same glyph ``sankey`` draws with, held to line defaults: one width for every path unless a column
+    The same glyph `sankey` draws with, held to line defaults: one width for every path unless a column
     sizes them, one colour unless a column colours them. The description's props are read with defaults,
-    because a ``lines`` layer another tier described carries its own styling rather than these keys.
+    because a `lines` layer another tier described carries its own styling rather than these keys.
+
+    A layer described with `great_circle: True` is laid on the shortest path over the ground before it is
+    placed (:func:`~digitalearth.base.geodesic.along_great_circle`): each line gets the points between
+    its own, and a path that crosses the 180th meridian is cut there into two. `Map.lines` records no
+    such property, so this is read for a figure described elsewhere and drawn here, and for a description
+    a caller replaced. The source keeps the caller's own end points either way; the points between are
+    worked out again at every draw.
 
     Args:
         scene: The map being drawn on.
-        data: The pyramids ``FeatureCollection`` of lines the layer draws.
+        data: The pyramids `FeatureCollection` of lines the layer draws.
         layer: The layer's description.
 
     Returns:
-        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the ``LineCollection``.
+        A :class:`~digitalearth.static.render.renderer.DrawnLayer` holding the `LineCollection`.
 
     Raises:
         OffLimbError: when the warp places none of the geometry in the display CRS.
+        TypeError: when `data` is not a vector layer.
         ValueError: when the collection is empty or holds non-line geometry.
-        KeyError: when ``column`` or a column ``width`` names no feature attribute — naming
-            ``Map.lines()`` and listing the columns the features do have (see :func:`_require_column`).
+        KeyError: when `column` or a column `width` names no feature attribute — naming
+            `Map.lines()` and listing the columns the features do have (see :func:`_require_column`).
+
+    Examples:
+        - A described line is drawn through the points it was given, and no further north than its ends:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.static import Map
+            >>> from digitalearth.static.builders.vector import draw_lines
+            >>> route = {
+            ...     "type": "Feature",
+            ...     "geometry": {"type": "LineString", "coordinates": [[-74.0, 40.7], [2.3, 48.9]]},
+            ...     "properties": {"route": "new-york-paris"},
+            ... }
+            >>> lines = FeatureCollection.from_features([route], crs=4326)
+            >>> m = Map(crs=4326)
+            >>> layer = LayerSpec("route", "lines", symbology=Symbology(props={"color": "crimson"}))
+            >>> path = draw_lines(m, lines, layer).artist.get_segments()[0]
+            >>> len(path), round(float(path[:, 1].max()), 1)
+            (2, 48.9)
+            >>> m.close()
+
+            ```
+        - The same line described with `great_circle` gets the points between, and bows north of both
+            ends:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.static import Map
+            >>> from digitalearth.static.builders.vector import draw_lines
+            >>> route = {
+            ...     "type": "Feature",
+            ...     "geometry": {"type": "LineString", "coordinates": [[-74.0, 40.7], [2.3, 48.9]]},
+            ...     "properties": {"route": "new-york-paris"},
+            ... }
+            >>> lines = FeatureCollection.from_features([route], crs=4326)
+            >>> m = Map(crs=4326)
+            >>> layer = LayerSpec("route", "lines", symbology=Symbology(props={"great_circle": True}))
+            >>> path = draw_lines(m, lines, layer).artist.get_segments()[0]
+            >>> len(path), round(float(path[:, 1].max()), 1)
+            (60, 52.4)
+            >>> m.close()
+
+            ```
+        - A great-circle path that crosses the 180th meridian is drawn in two parts:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.static import Map
+            >>> from digitalearth.static.builders.vector import draw_lines
+            >>> route = {
+            ...     "type": "Feature",
+            ...     "geometry": {"type": "LineString", "coordinates": [[139.78, 35.55], [-122.38, 37.62]]},
+            ...     "properties": {"route": "tokyo-san-francisco"},
+            ... }
+            >>> lines = FeatureCollection.from_features([route], crs=4326)
+            >>> m = Map(crs=4326)
+            >>> layer = LayerSpec("route", "lines", symbology=Symbology(props={"great_circle": True}))
+            >>> parts = draw_lines(m, lines, layer).artist.get_segments()
+            >>> len(parts), sorted(round(float(abs(part[:, 0]).max()), 1) for part in parts)
+            (2, [180.0, 180.0])
+            >>> m.close()
+
+            ```
+        - Data that is not a vector layer is refused by name, with or without the flag:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> import numpy as np
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.static import Map
+            >>> from digitalearth.static.builders.vector import draw_lines
+            >>> m = Map(crs=4326)
+            >>> layer = LayerSpec("route", "lines", symbology=Symbology(props={"great_circle": True}))
+            >>> draw_lines(m, np.zeros((2, 2)), layer)  # doctest: +ELLIPSIS
+            Traceback (most recent call last):
+                ...
+            TypeError: Map.lines() cannot draw a ndarray; it takes a pyramids FeatureCollection, ...
+            >>> m.close()
+
+            ```
     """
     props = dict(layer.symbology.props)
     opts = drawing_style(scene, layer)
+    if props.get("great_circle"):
+        # Before the reprojection: the geodesic is worked out where the coordinates are longitudes and
+        # latitudes, and the display CRS then places the densified line like any other. Data that is not a
+        # vector layer is refused by name first, in the words `_vector_input` would have used for it.
+        require_drawable(data, caller="Map.lines()", accepts=("vector",))
+        data = along_great_circle(data)
     gdf = scene._vector_input(
         data,
         geom_types=("LineString", "MultiLineString"),

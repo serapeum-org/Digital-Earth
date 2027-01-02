@@ -501,13 +501,16 @@ def _nothing(interactive_map: Any) -> Any:
     return gv.Points([], crs=gv.util.process_crs(interactive_map.crs))
 
 
-def _with_steady_colours(layer: LayerSpec, data: Any) -> LayerSpec:
+def _with_steady_colours(
+    interactive_map: Any, layer: LayerSpec, data: Any
+) -> LayerSpec:
     """Return a filtered layer's description with its colour limits measured over all its rows.
 
     Without them a ramp would run over the rows that are left, and a feature would change colour each time a viewer
     moved a slider.
 
     Args:
+        interactive_map: The map being drawn, which may hold limits of the caller's that the description lacks.
         layer: The layer.
         data: Its whole table.
 
@@ -515,11 +518,11 @@ def _with_steady_colours(layer: LayerSpec, data: Any) -> LayerSpec:
         The description, or the one given when its colours do not depend on the rows drawn.
     """
     from digitalearth.interactive.builders.colour import whole_range
+    from digitalearth.interactive.core.base import held_props
 
     encoding = layer.symbology.encodings.get("color")
-    props = dict(layer.symbology.props)
-    opts = dict(props.get("opts") or {})
-    styling = {**dict(props.get("common") or {}), **opts}
+    drawn = held_props(interactive_map, layer)
+    styling = {**dict(drawn.get("common") or {}), **dict(drawn.get("opts") or {})}
     if (
         encoding is None
         or encoding.field is None
@@ -530,7 +533,8 @@ def _with_steady_colours(layer: LayerSpec, data: Any) -> LayerSpec:
     limits = whole_range(data, {**styling, "color": encoding.field})
     if not limits:
         return layer
-    props["opts"] = {**opts, "clim": list(limits["clim"])}
+    props = dict(layer.symbology.props)
+    props["opts"] = {**dict(props.get("opts") or {}), "clim": list(limits["clim"])}
     return with_fields(layer, symbology=with_fields(layer.symbology, props=props))
 
 
@@ -776,7 +780,7 @@ class Renderer:
         if layer.filter is None:
             drawn: DrawnLayer | None = drawer_for(layer.kind)(self._map, data, layer)
         else:
-            layer = _with_steady_colours(layer, data)
+            layer = _with_steady_colours(self._map, layer, data)
             data = _filtered(layer, data)
             try:
                 if len(data) == 0:

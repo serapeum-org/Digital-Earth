@@ -11,7 +11,11 @@ import numpy as np
 from digitalearth.base.chartdata import SelectionSummary
 from digitalearth.base.spec import DEFAULT_BAND, LayerSpec
 from digitalearth.interactive.builders.mesh import is_mesh_dataset, values_on_faces
-from digitalearth.interactive.core.base import _require_holoviz
+from digitalearth.interactive.core.base import (
+    _require_holoviz,
+    held_props,
+    joined_tools,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.interactive.core.base import InteractiveMapBase as _MixinBase
@@ -233,9 +237,9 @@ class SelectionMixin(_MixinBase):
     def selectable(self, layer: str, columns: list[str] | None = None) -> Self:
         """Let the viewer select features of a layer, to summarise and to download.
 
-        The layer gets a box and a lasso tool beside its own, and :attr:`selection_panel` shows how many features are
-        selected and what their numbers come to. Call this when the layer is complete: changing it later draws it
-        again, and the panel then listens to the old one.
+        The layer gets a box and a lasso tool beside its own, whether those are names or Bokeh objects, and
+        :attr:`selection_panel` shows how many features are selected and what their numbers come to. Call this when
+        the layer is complete: changing it later draws it again, and the panel then listens to the old one.
 
         Args:
             layer: The layer's id.
@@ -269,10 +273,17 @@ class SelectionMixin(_MixinBase):
             data, columns
         )  # called for its refusal of a column that is not there
         opts = dict(spec.symbology.props.get("opts") or {})
-        own = opts.get("tools") or []
-        own = [own] if isinstance(own, str) else list(own)
-        opts["tools"] = list(dict.fromkeys([*own, "tap", "box_select", "lasso_select"]))
-        self.replace_layer(_with_props(spec, opts=opts, selectable=True))
+        own = joined_tools(
+            None, dict(held_props(self, spec).get("opts") or {}).get("tools")
+        )
+        tools = joined_tools(own, ["tap", "box_select", "lasso_select"])
+        # A tool may be a Bokeh object, which no figure can carry: the description names the ones with a name.
+        opts["tools"] = [tool for tool in tools if isinstance(tool, str)]
+        described = _with_props(spec, opts=opts, selectable=True)
+        if len(opts["tools"]) == len(tools):
+            self.replace_layer(described)
+        else:
+            self._replace_holding(described, tools=tools)
         element = self.layers[self.layer_ids.index(layer)]
         picked = Selection1D(source=element)
 

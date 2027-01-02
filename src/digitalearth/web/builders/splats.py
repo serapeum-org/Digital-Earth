@@ -180,6 +180,9 @@ class SplatMixin(_MixinBase):
         Note:
             The page carries every splat, at about 43 characters each: a scan of 100,000 makes it 4 MB larger.
 
+            A map with no view of its own opens on the scan: the box around the splats, three standard
+            deviations out, is noted for this layer, and goes with it when the layer is removed.
+
         Examples:
             - Two blobs in Utrecht, the second three metres wide:
                 ```python
@@ -193,6 +196,26 @@ class SplatMixin(_MixinBase):
                 ... )
                 >>> m.layer_ids
                 ['scan']
+
+                ```
+            - The map frames on the scan, a little beyond its two blobs:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().gaussian_splats([[0, 0, 0], [100, 50, 10]], [1, 2], at=(5.12, 52.09))
+                >>> [round(edge, 4) for edge in m.set_bounds().viewport.bounds.as_bbox()]
+                [5.12, 52.09, 5.1215, 52.0905]
+
+                ```
+            - Once the scan is removed, the map frames on the layer that is left:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> wells = gpd.GeoDataFrame(geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+                >>> m = WebMap().gaussian_splats([[0, 0, 0], [100, 50, 10]], [1, 2], at=(5.12, 52.09), name="scan")
+                >>> m = m.points(wells, name="wells")
+                >>> m.remove_layer("scan").set_bounds().viewport.bounds.as_bbox()
+                [0.0, 0.0, 1.0, 1.0]
 
                 ```
 
@@ -239,5 +262,7 @@ class SplatMixin(_MixinBase):
                 ],
                 already_lonlat=True,
             )
+            # Noted once the layer is on the map, so it is filed here and not with the next layer's own notes.
+            self._file_extent(layer_id)
         self._last_layer_id = layer_id
         return self

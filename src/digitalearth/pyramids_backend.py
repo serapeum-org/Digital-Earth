@@ -1499,11 +1499,12 @@ def _classified(obj: Any, backend: str, draw: dict[str, Any]) -> None:
 
 
 def _render(obj: Any, backend: str, forwarded: Mapping[str, Any]) -> Any:
-    """Translate the facade's keywords and render ``obj`` on ``backend``.
+    """Translate the facade's keywords and render `obj` on `backend`.
 
     Args:
         obj: The pyramids object the facade was called on.
-        backend: The backend name the seam passed.
+        backend: The backend name the seam passed: a tier's own name, or an alias of one
+            (:data:`digitalearth.api.BACKEND_ALIASES`), which is resolved here before anything reads it.
         forwarded: The keywords pyramids forwarded.
 
     Returns:
@@ -1512,8 +1513,59 @@ def _render(obj: Any, backend: str, forwarded: Mapping[str, Any]) -> Any:
     Raises:
         ValueError: for a keyword this seam cannot serve, an animation the tier cannot drive, a
             still plot of a multi-member stack, which draws one field, or a label-valued
-            ``column`` on the tier with no categorical fill.
+            `column` on the tier with no categorical fill.
+
+    Examples:
+        - Under an alias of the matplotlib tier the facade's 0-based band is shifted and the title set,
+          exactly as under `static`:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.dataset import Dataset
+            >>> from digitalearth.pyramids_backend import _render
+            >>> ds = Dataset.read_file("examples/data/acc4000.tif")
+            >>> with _render(ds, "mpl", {"band": 0, "title": "Accumulation"}) as scene:
+            ...     scene.layer_ids
+            ...     scene.ax.get_title()
+            ['raster-1']
+            'Accumulation'
+
+            ```
+        - An alias is answered in the words of the tier it names: `pyvista` is refused an animation as
+          `3d` is, before any engine is imported:
+            ```python
+            >>> from digitalearth.pyramids_backend import _render
+            >>> try:
+            ...     _render("a-dataset", "pyvista", {"animate": True})
+            ... except ValueError as error:
+            ...     print(str(error).split(":")[0])
+            animate(backend='3d') is not served through the pyramids plot-backend seam
+
+            ```
+        - A title that is not text is refused before anything is drawn, under an alias as under the
+          tier's own name:
+            ```python
+            >>> from digitalearth.pyramids_backend import _render
+            >>> _render("a-dataset", "maplibre", {"title": 3})
+            Traceback (most recent call last):
+                ...
+            ValueError: title=3 is not a heading; pass a string
+
+            ```
+
+    See Also:
+        static: The callable registered for the matplotlib tier and its aliases.
+        interactive: The callable registered for the HoloViz tier and its aliases.
+        three_d: The callable registered for the PyVista tier and its aliases.
+        web: The callable registered for the MapLibre tier and its aliases.
+        digitalearth.api.BACKEND_ALIASES: The aliases, and the tier each one names.
     """
+    # Imported here, not at module scope, for the reason given below for `quickmap`. pyramids passes the
+    # name the caller wrote, so under a registered alias this is called with `backend="mpl"`; every table
+    # in this module is keyed on the tier's own name, so the alias is resolved once, before the first read.
+    from digitalearth.api import _canonical_backend
+
+    backend = _canonical_backend(backend)
     plan = _Forwarded.from_facade(backend, forwarded)
     if plan.animate:
         return _animated(obj, plan)

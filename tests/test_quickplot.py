@@ -216,6 +216,254 @@ def test_quickmap_rejects_empty_features():
         qp.quickmap(empty, crs=4326)
 
 
+def _drawn_kinds(scene):
+    """The kind of every layer on `scene`, in the order they were drawn.
+
+    Args:
+        scene: A built scene of any backend.
+
+    Returns:
+        The layer kinds, such as `["polygons"]`.
+    """
+    return [scene.get_layer(layer_id).kind for layer_id in scene.layer_ids]
+
+
+class TestRowsWithNothingToDraw:
+    """A row whose geometry is missing or empty is left out before the input is classified."""
+
+    def test_clean_polygons_are_drawn_as_polygons(
+        self, square_polygons, make_feature_collection
+    ):
+        """Two polygons and no column draw one outline layer.
+
+        Args:
+            square_polygons: Two disjoint square polygons.
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            The case with nothing to leave out, which has to come through the same code unchanged.
+        """
+        drawn = qp.quickmap(make_feature_collection(list(square_polygons)), crs=4326)
+        assert _drawn_kinds(drawn) == ["polygons"], _drawn_kinds(drawn)
+
+    def test_an_empty_polygon_row_leaves_the_rest_polygons(
+        self, square_polygons, make_feature_collection
+    ):
+        """`POLYGON EMPTY` beside a real polygon still draws a polygon layer.
+
+        Args:
+            square_polygons: Two disjoint square polygons.
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            An empty geometry has a real `geom_type`, so it never changed the family; it must not
+            start to.
+        """
+        from shapely import wkt
+
+        rows = [square_polygons[0], wkt.loads("POLYGON EMPTY")]
+        drawn = qp.quickmap(make_feature_collection(rows), crs=4326)
+        assert _drawn_kinds(drawn) == ["polygons"], _drawn_kinds(drawn)
+
+    def test_a_point_beside_a_polygon_is_still_drawn_as_markers(
+        self, square_polygons, make_feature_collection
+    ):
+        """A collection whose geometry types really disagree keeps its marker map.
+
+        Args:
+            square_polygons: Two disjoint square polygons.
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            Leaving out the rows with nothing to draw must not change what a truly mixed collection
+            draws: both rows here have a geometry, so nothing is left out.
+        """
+        from shapely.geometry import Point
+
+        rows = [Point(0, 0), square_polygons[0]]
+        drawn = qp.quickmap(make_feature_collection(rows), crs=4326)
+        assert _drawn_kinds(drawn) == ["points"], _drawn_kinds(drawn)
+
+    def test_a_null_row_among_polygons_leaves_them_polygons(
+        self, square_polygons, make_feature_collection
+    ):
+        """Two polygons and one missing geometry draw a polygon layer, not a marker map.
+
+        Args:
+            square_polygons: Two disjoint square polygons.
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            A missing geometry has no `geom_type`, so the collection read as mixed and was handed
+            to `Map.points`, which drew the polygons as markers. The row is left out first, as the
+            interactive and 3-D backends already do.
+        """
+        rows = [*square_polygons, None]
+        drawn = qp.quickmap(make_feature_collection(rows), crs=4326)
+        assert _drawn_kinds(drawn) == ["polygons"], _drawn_kinds(drawn)
+
+    def test_a_null_row_does_not_turn_a_fill_column_into_a_point_refusal(
+        self, square_polygons, make_feature_collection
+    ):
+        """A fill column on polygons with one missing geometry draws a choropleth.
+
+        Args:
+            square_polygons: Two disjoint square polygons.
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            Read as mixed, the collection took the marker branch, which refuses `column=` as having
+            "no meaning for point input" — about a collection holding no point at all.
+        """
+        rows = [*square_polygons, None]
+        drawn = qp.quickmap(
+            make_feature_collection(rows),
+            crs=4326,
+            column="name",
+            scheme="categorical",
+        )
+        assert _drawn_kinds(drawn) == ["choropleth"], _drawn_kinds(drawn)
+
+    def test_a_collection_of_only_null_rows_is_refused_as_empty(
+        self, make_feature_collection
+    ):
+        """When no row has a geometry there is nothing to draw, and the call says so.
+
+        Args:
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            Leaving out every row leaves an empty collection, which is refused by name. Before, the
+            call returned a map with one marker layer and nothing on it.
+        """
+        nothing = make_feature_collection([None, None])
+        with pytest.raises(ValueError, match="quickmap got an empty FeatureCollection"):
+            qp.quickmap(nothing, crs=4326)
+
+
+class TestLineFeaturesAreDrawnAsLines:
+    """A line `FeatureCollection` reaches `Map.lines`; points and mixed input keep the marker map."""
+
+    @pytest.fixture
+    def reaches(self, make_feature_collection):
+        """Two line features carrying a numeric `flow` column.
+
+        Args:
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Returns:
+            The line `FeatureCollection`.
+        """
+        from shapely.geometry import LineString
+
+        return make_feature_collection(
+            [LineString([(0, 0), (5, 5)]), LineString([(1, 0), (6, 2)])],
+            columns={"flow": [1.0, 2.0]},
+        )
+
+    def test_points_are_still_drawn_as_markers(self, make_feature_collection):
+        """A point collection keeps its marker layer.
+
+        Args:
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            Routing lines to their own builder must leave the family next to them where it was.
+        """
+        from shapely.geometry import Point
+
+        markers = make_feature_collection([Point(0, 0), Point(1, 1)])
+        drawn = qp.quickmap(markers, crs=4326)
+        assert _drawn_kinds(drawn) == ["points"], _drawn_kinds(drawn)
+
+    def test_a_line_beside_a_point_is_still_drawn_as_markers(
+        self, make_feature_collection
+    ):
+        """A collection holding a line and a point keeps the marker map it has always drawn.
+
+        Args:
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            Only a collection of nothing but lines is a line layer; a mixed one is not split.
+        """
+        from shapely.geometry import LineString, Point
+
+        mixed = make_feature_collection([LineString([(0, 0), (5, 5)]), Point(1, 1)])
+        drawn = qp.quickmap(mixed, crs=4326)
+        assert _drawn_kinds(drawn) == ["points"], _drawn_kinds(drawn)
+
+    def test_lines_are_drawn_as_one_line_layer(self, reaches):
+        """Two line features draw one `lines` layer, not a scatter of their vertices.
+
+        Args:
+            reaches: The line fixture.
+
+        Test scenario:
+            The line family used to share the marker branch with points, so a river network came
+            out as dots. The artist is checked as well as the recorded kind, because the kind alone
+            would not show what reached the axes.
+        """
+        from matplotlib.collections import LineCollection
+
+        drawn = qp.quickmap(reaches, crs=4326)
+        assert _drawn_kinds(drawn) == ["lines"], _drawn_kinds(drawn)
+        assert isinstance(drawn.artist(), LineCollection), (
+            f"lines should draw a LineCollection, got {type(drawn.artist()).__name__}"
+        )
+
+    def test_a_column_colours_the_lines_and_brings_a_colorbar(self, reaches):
+        """`column=` on line input colours the lines by it and keys them.
+
+        Args:
+            reaches: The line fixture.
+
+        Test scenario:
+            On the marker branch a column was refused as having "no meaning for point input".
+            `Map.lines` takes one, so it is forwarded, and the layer then has a colour to explain:
+            the figure gains the colorbar axes beside the map's own.
+        """
+        drawn = qp.quickmap(reaches, crs=4326, column="flow")
+        assert _drawn_kinds(drawn) == ["lines"], _drawn_kinds(drawn)
+        assert drawn.artist().get_array().tolist() == [1.0, 2.0], (
+            f"the lines should carry the column's values: {drawn.artist().get_array()}"
+        )
+        assert len(drawn.fig.axes) == 2, (
+            f"expected the map and its colorbar, got {len(drawn.fig.axes)} axes"
+        )
+
+    def test_lines_in_one_colour_get_no_colorbar(self, reaches):
+        """Lines drawn without a column have nothing for a key to explain.
+
+        Args:
+            reaches: The line fixture.
+
+        Test scenario:
+            The default `colorbar=True` adds a key only where a layer is coloured by a value, so a
+            plain line layer leaves the figure with its one axes and raises nothing.
+        """
+        drawn = qp.quickmap(reaches, crs=4326)
+        assert len(drawn.fig.axes) == 1, (
+            f"expected the map alone, got {len(drawn.fig.axes)} axes"
+        )
+
+    def test_a_null_row_among_lines_leaves_them_lines(self, make_feature_collection):
+        """Lines with one missing geometry draw a line layer.
+
+        Args:
+            make_feature_collection: Factory building a FeatureCollection from a geometry list.
+
+        Test scenario:
+            The two rules meet here: the row with nothing to draw is left out, and what remains is
+            a uniform line collection.
+        """
+        from shapely.geometry import LineString
+
+        rows = [LineString([(0, 0), (5, 5)]), LineString([(1, 0), (6, 2)]), None]
+        drawn = qp.quickmap(make_feature_collection(rows), crs=4326)
+        assert _drawn_kinds(drawn) == ["lines"], _drawn_kinds(drawn)
+
+
 def test_module_function_filled_contours(dataset):
     """The module-level contours builds a finished Map via the contourf kind."""
     m = qp.contours(dataset, crs=dataset.epsg, filled=True)
@@ -1630,29 +1878,28 @@ class TestBackendAliases:
             f"{alias!r} must be an alias, not a capability row of its own"
         )
 
-    @pytest.mark.parametrize("alias", sorted(qp.BACKEND_ALIASES))
-    def test_every_alias_is_accepted_by_quickmap(self, alias, dem, mocker):
-        """Asking for a tier by its engine name builds that tier's scene.
+    @pytest.mark.parametrize(
+        "alias",
+        sorted(alias for alias, tier in qp.BACKEND_ALIASES.items() if tier == "static"),
+    )
+    def test_every_static_alias_is_accepted_by_quickmap(self, alias, dem):
+        """Asking for the static tier by an alias builds this package's `Map`.
 
         Args:
-            alias: One key of `BACKEND_ALIASES`.
+            alias: One key of `BACKEND_ALIASES` that names the static tier.
             dem: The raster fixture.
-            mocker: pytest-mock fixture, used to stub the builder so no engine is needed.
 
         Test scenario:
             Resolving in `_canonical_backend` is not the same as being usable: the name has to pass
-            `quickmap`'s own validation and reach the tier helper. The builders are stubbed because
-            three of the four tiers need an extra this environment does not have — what is asserted
-            is that the call is *dispatched*, not what it draws.
+            `quickmap`'s own validation and reach the tier's builder. Nothing is stubbed, because
+            this tier needs no extra and the scene is really built. The aliases of the other three
+            tiers need an engine this environment does not have, so each set is checked in that
+            tier's own folder, `tests/<tier>/test_dispatch_aliases.py`, which its test job collects.
         """
-        target = qp.BACKEND_ALIASES[alias]
-        if target != "static":
-            pytest.importorskip(
-                {"interactive": "holoviews", "web": "maplibre", "3d": "pyvista"}[target]
-            )
-
         with qp.quickmap(dem, band=1, backend=alias) as built:
-            assert built is not None, f"backend={alias!r} should have built a scene"
+            assert isinstance(built, Map), (
+                f"backend={alias!r} should have built a Map, got {type(built).__name__}"
+            )
 
     def test_the_alias_resolves_before_the_capability_table_is_read(self):
         """The alias is canonicalised, so the capability table needs no row of its own.

@@ -1,10 +1,10 @@
-"""The web tier draws a UGRID mesh's faces as a deck.gl ``PolygonLayer`` (#547).
+"""The web tier draws a UGRID mesh's faces as a deck.gl `PolygonLayer` (#547).
 
-``quickmap(mesh, backend="web")`` classifies a ``MeshDataset`` as the ``mesh`` family, unwraps it to its bare
-``Mesh2d`` (``api._mesh_of``) and routes it to ``WebMap.trimesh``, which fan-cuts the faces into triangles
+`quickmap(mesh, backend="web")` classifies a `MeshDataset` as the `mesh` family and hands the dataset over
+whole, with the CRS it declares, to `WebMap.trimesh`, which fan-cuts the faces into triangles
 (pyramids' own connectivity), reprojects the nodes to the tier's only CRS (EPSG:4326) and draws each triangle
-as one polygon on the page's one GPU deck overlay — the web sibling of the static ``tripcolor`` and interactive
-``trimesh`` renders. Runs in the ``web`` pixi env; every test ``importorskip``s maplibre.
+as one polygon on the page's one GPU deck overlay — the web sibling of the static `tripcolor` and interactive
+`trimesh` renders. Runs in the `web` pixi env; every test `importorskip`s maplibre.
 """
 
 import math

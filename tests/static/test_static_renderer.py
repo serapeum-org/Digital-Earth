@@ -567,6 +567,61 @@ class TestARefusalLeavesTheAxesAsItFoundThem:
             drawn_map._renderer.drawn
         )
 
+    def test_a_refused_apply_calls_back_once_before_it_draws_the_old_layers(
+        self, drawn_map
+    ):
+        """`on_refusal` runs between the refusal and the rollback, and only once.
+
+        Args:
+            drawn_map: A map with one drawn layer.
+
+        Test scenario:
+            The callback writes down what the renderer holds at the moment it is called. The refused
+            figure's drawable label is still there, so the rollback has not run yet, and it is gone
+            afterwards, so the rollback ran after the callback. A caller that has to put the scene's
+            own state back for the old layers to draw as they did depends on exactly that order.
+        """
+        seen = []
+
+        def note():
+            """Write down which layers the renderer holds at the moment it is called."""
+            seen.append(sorted(drawn_map._renderer.drawn))
+
+        held = _artist_ids(drawn_map)
+        figure = drawn_map.figure_spec
+        refused = _refused_figure(drawn_map)
+        with pytest.raises(KeyError):
+            drawn_map._renderer.apply(figure, refused, on_refusal=note)
+        assert seen == [["also-drawn", "raster-1"]], seen
+        assert _artist_ids(drawn_map) == held, sorted(_artist_ids(drawn_map))
+
+    def test_a_change_that_draws_does_not_call_back(self, drawn_map):
+        """`on_refusal` is for a refusal: a figure the renderer draws leaves it uncalled.
+
+        Args:
+            drawn_map: A map with one drawn layer.
+
+        Test scenario:
+            The figure adds one drawable label. It is drawn, and the callback, which would undo what
+            its caller changed for this very figure, is never run.
+        """
+        seen = []
+
+        def note():
+            """Write down that it was called."""
+            seen.append("called")
+
+        figure = drawn_map.figure_spec
+        added = with_fields(
+            figure,
+            layers=figure.layers.add(_text_layer("also-drawn", drawn_map.crs)),
+        )
+        drawn_map._renderer.apply(figure, added, on_refusal=note)
+        assert seen == [], seen
+        assert "also-drawn" in drawn_map._renderer.drawn, sorted(
+            drawn_map._renderer.drawn
+        )
+
     def test_a_restored_layer_is_drawn_again_rather_than_re_attached(self, drawn_map):
         """Matplotlib unlinks a removed artist, so a rollback of a *removal* has to redraw it.
 

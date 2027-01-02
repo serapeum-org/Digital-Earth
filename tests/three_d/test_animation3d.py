@@ -849,6 +849,72 @@ def test_checked_clim_passes_none_and_a_good_pair_through():
     assert _checked_clim((0, 10)) == (0.0, 10.0)
 
 
+@pytest.mark.parametrize(
+    ("given", "pair"),
+    [
+        ([0, 1000], (0.0, 1000.0)),
+        (np.array([0.0, 1000.0]), (0.0, 1000.0)),
+        (range(0, 2), (0.0, 1.0)),
+        (iter((0, 1000)), (0.0, 1000.0)),
+        (("1", "900"), (1.0, 900.0)),
+        ((True, 900), (1.0, 900.0)),
+    ],
+)
+def test_checked_clim_reads_two_numbers_from_anything_that_yields_them(given, pair):
+    """The range need not be a tuple: two values that read as numbers, low first, are taken in order.
+
+    Args:
+        given: What the caller passed as `clim`.
+        pair: The range it is read as.
+
+    Test scenario:
+        A list, an array, a range and a one-shot iterator are all read, and so are numbers written as
+        strings and a boolean, which `float()` reads. This is the set of inputs the check accepts today.
+    """
+    assert _checked_clim(given) == pair, f"{given!r} was not read as {pair}"
+
+
+@pytest.mark.parametrize(
+    ("bad", "said"),
+    [
+        ((500, 1), "low < high and both finite"),
+        ((1, 1), "low < high and both finite"),
+        ((float("inf"), 1.0), "low < high and both finite"),
+        ((1.0, float("inf")), "low < high and both finite"),
+        ((None, 500), "two numbers"),
+        ((5, None), "two numbers"),
+        (("a", "b"), "two numbers"),
+        (10.0, "two numbers"),
+    ],
+)
+def test_checked_clim_says_which_of_its_two_rules_a_range_breaks(bad, said):
+    """A range whose ends are the wrong way round is refused as one, not redrawn or widened.
+
+    Args:
+        bad: What the caller passed as `clim`.
+        said: The words of the refusal that tell the two rules apart.
+
+    Test scenario:
+        Two numbers that are reversed, equal or not finite break the range rule; an open end, a single
+        number and text break the two-numbers rule. Both name `record()` and `clim`.
+    """
+    with pytest.raises(ValueError, match=rf"record\(\) needs clim=.*{said}"):
+        _checked_clim(bad)
+
+
+def test_record_refuses_a_reversed_range_before_it_writes_anything(tmp_path):
+    """`record(clim=(high, low))` stops at the call: no frame is drawn and no file is opened."""
+    scene = _terrain_scene()
+    out = tmp_path / "reversed.gif"
+    path = str(out)
+    try:
+        with pytest.raises(ValueError, match="low < high"):
+            scene.record([0, 1], path, lambda _scene, _frame: None, clim=(500, 1))
+    finally:
+        scene.close()
+    assert not out.exists(), "a clip was started for a range that was refused"
+
+
 def test_freeze_colour_range_leaves_a_volume_to_its_own_clim():
     """#210: a ray-cast volume's range is `volume(clim=)`'s job, so the freeze must skip it, not force-pin it.
 

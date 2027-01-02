@@ -21,6 +21,7 @@ import html
 import re
 from collections.abc import Callable, Mapping
 from copy import copy
+from dataclasses import dataclass
 from dataclasses import replace as replace_fields
 from functools import reduce, wraps
 from operator import mul
@@ -41,6 +42,7 @@ from digitalearth.base.display import (
     to_display_source,
 )
 from digitalearth.base.registry import (
+    OBJECT_SCHEME,
     forget_namespace,
     forget_object,
     kind_info,
@@ -562,29 +564,188 @@ def describe(held: dict[str, Any], name: str, value: Any, spelling: Any = None) 
     return spelling
 
 
+#: Stands for a property a description does not have, which differs from one it has as `None`.
+_NOT_DESCRIBED: Any = object()
+
+
+def _described_as(props: Mapping[str, Any], name: str) -> tuple[Any, ...]:
+    """Return what a description says of one property, in each of the three places it may say it.
+
+    Args:
+        props: The properties a layer's symbology records.
+        name: The property, such as `"cmap"`.
+
+    Returns:
+        The value recorded beside the style, the one in the style (:data:`STYLE_KEY`) and the one among the
+        caller's own keywords (:data:`OPTS_KEY`), each :data:`_NOT_DESCRIBED` where there is none.
+
+    Examples:
+        - A colormap described in two places:
+            ```python
+            >>> from digitalearth.interactive.core.base import _described_as
+            >>> props = {"cmap": None, "common": {"cmap": "magma"}, "opts": {}}
+            >>> _described_as(props, "cmap")[:2]
+            (None, 'magma')
+
+            ```
+        - Not described is not the same as described as `None`:
+            ```python
+            >>> from digitalearth.interactive.core.base import _described_as
+            >>> _described_as({"cmap": None}, "cmap") == _described_as({}, "cmap")
+            False
+
+            ```
+    """
+    places = (props, props.get(STYLE_KEY) or {}, props.get(OPTS_KEY) or {})
+    return tuple(place.get(name, _NOT_DESCRIBED) for place in places)
+
+
+@dataclass(frozen=True)
+class HeldValues:
+    """The engine values held beside one layer, and the description they were held beside.
+
+    A figure cannot carry a colormap object, a tuple or a callable, so the map keeps it here and lays it over
+    the description when the layer is drawn (:func:`held_props`). It stands for what the description says of
+    that property: a registered name, a list, or nothing at all. So it is laid over a description that still
+    says the same, and not over one that gives the property another value.
+
+    Attributes:
+        values: The values, as :func:`describe`, :func:`describe_style` and :func:`describe_opts` file them:
+            by property name, and nested under :data:`STYLE_KEY` and :data:`OPTS_KEY`.
+        described: The properties the layer was described with when the values were held.
+
+    Examples:
+        - A colormap object is described as `None`. It is used until the description names another one, and
+          again when the first description comes back:
+            ```python
+            >>> from digitalearth.interactive.core.base import HeldValues
+            >>> held = HeldValues({"cmap": "<my ramp>"}, {"cmap": None, "alpha": 1.0})
+            >>> held.under({"cmap": None, "alpha": 0.5})
+            {'cmap': '<my ramp>'}
+            >>> held.under({"cmap": "magma", "alpha": 1.0})
+            {}
+
+            ```
+        - Each property is judged by itself, and wherever the new value is written. Here the caller's limits
+          are replaced and the caller's hooks are not:
+            ```python
+            >>> from digitalearth.interactive.core.base import HeldValues
+            >>> held = HeldValues({"opts": {"clim": (0, 5), "hooks": ["<a hook>"]}}, {"opts": {}})
+            >>> held.under({"common": {"clim": [0, 9]}, "opts": {}})
+            {'opts': {'hooks': ['<a hook>']}}
+
+            ```
+    """
+
+    values: Mapping[str, Any]
+    described: Mapping[str, Any]
+
+    def under(self, props: Mapping[str, Any]) -> dict[str, Any]:
+        """Return the values a description leaves standing.
+
+        Args:
+            props: The properties the layer is described with now.
+
+        Returns:
+            The values whose property `props` describes as it was described when they were held, nested as
+            they were filed.
+
+        Examples:
+            - Tuples are held, and described as lists. The same list leaves the tuple standing, and another
+              one does not:
+                ```python
+                >>> from digitalearth.interactive.core.base import HeldValues
+                >>> held = HeldValues({"opts": {"clim": (0, 5)}}, {"opts": {"clim": [0, 5]}})
+                >>> held.under({"opts": {"clim": [0, 5]}, "alpha": 0.5})
+                {'opts': {'clim': (0, 5)}}
+                >>> held.under({"opts": {"clim": [0, 9]}})
+                {'opts': {}}
+
+                ```
+            - A description without the property does not leave its value standing either:
+                ```python
+                >>> from digitalearth.interactive.core.base import HeldValues
+                >>> HeldValues({"cmap": "<my ramp>"}, {"cmap": None}).under({"alpha": 0.5})
+                {}
+
+                ```
+        """
+        standing: dict[str, Any] = {}
+        for key, value in self.values.items():
+            if key in (STYLE_KEY, OPTS_KEY):
+                standing[key] = {
+                    name: each
+                    for name, each in value.items()
+                    if self._still_described(name, props)
+                }
+            elif self._still_described(key, props):
+                standing[key] = value
+        return standing
+
+    def _still_described(self, name: str, props: Mapping[str, Any]) -> bool:
+        """Whether a description says of one property what it said when the values were held.
+
+        Args:
+            name: The property.
+            props: The properties the layer is described with now.
+
+        Returns:
+            `True` when it is described alike in every place (:func:`_described_as`).
+        """
+        return _described_as(props, name) == _described_as(self.described, name)
+
+
+def _drawn_without_data(layer: LayerSpec) -> dict[str, Any]:
+    """Return what a layer that reads no data says it draws.
+
+    Args:
+        layer: The layer's description.
+
+    Returns:
+        Its properties without the two that say how it is drawn, :data:`STYLE_KEY` and :data:`OPTS_KEY`.
+
+    Examples:
+        - Of a label, the text and its place, and not its colour:
+            ```python
+            >>> from digitalearth.interactive import InteractiveMap
+            >>> from digitalearth.interactive.core.base import _drawn_without_data
+            >>> m = InteractiveMap(crs=4326).text(4.9, 52.4, "Delft", name="city", text_color="red")
+            >>> drawn = _drawn_without_data(m.get_layer("city"))
+            >>> drawn["s"], drawn["lon"], drawn["lat"], "opts" in drawn
+            ('Delft', 4.9, 52.4, False)
+
+            ```
+    """
+    props = layer.symbology.props
+    return {
+        key: value for key, value in props.items() if key not in (STYLE_KEY, OPTS_KEY)
+    }
+
+
 def held_props(interactive_map: Any, layer: Any) -> dict[str, Any]:
     """Return a layer's recorded properties with the values held beside it merged back in.
 
     What every drawer reads instead of `layer.symbology.props`: the description carries the half that
     travels, the map carries what :func:`describe` kept out of it, and a drawer wants both. A
     figure loaded from disk — or drawn on another map — has nothing held, so the drawer sees the
-    description alone and draws the layer with what it can.
+    description alone and draws the layer with what it can. A held value whose property `layer` describes
+    otherwise than it did is left out (:meth:`HeldValues.under`).
 
     This is also **the tier's one read boundary**, so it is where the described half is thawed. A spec
     freezes every list to a tuple so it still hashes, and HoloViews reads the two spellings as two
-    different requests — a tuple of dimensions is a ``(name, label)`` pair, and `color_levels` is a
-    `ClassSelector` of ``(int, list, range)`` that refuses a tuple outright. Each drawer used to thaw the
+    different requests — a tuple of dimensions is a `(name, label)` pair, and `color_levels` is a
+    `ClassSelector` of `(int, list, range)` that refuses a tuple outright. Each drawer used to thaw the
     keys it happened to know about (`vdims` here, `cmap`/`color_levels` in the vector drawer, `levels` in
     the contour one), so a newly described list reached the engine as a tuple until someone added it to a
     list of names. Thawing once covers every key, present and future.
 
     Only the described half is thawed. A **tuple** is exactly what the shared rule refuses to describe, so
-    a genuine tuple is always in the held half — a caller's ``line_dash=(0, (5, 5))``, a ``clim`` pair —
+    a genuine tuple is always in the held half — a caller's `line_dash=(0, (5, 5))`, a `clim` pair —
     and that half is merged on afterwards, untouched, as the caller's own object.
 
     Args:
         interactive_map: The map being drawn, which holds the engine values.
-        layer: The layer's description.
+        layer: The layer's description, as the map reports it or as a viewer's choice changes it.
 
     Returns:
         The merged properties, the described half thawed. A held value replaces the described one under the
@@ -592,9 +753,34 @@ def held_props(interactive_map: Any, layer: Any) -> dict[str, Any]:
         a held style value joins the ones the builder described rather than replacing the whole dict they
         sit in. Nesting deeper than one level is not merged — the inner mapping is taken from the held side
         whole.
+
+    Examples:
+        - A hook is held, and joins the colour the figure describes:
+            ```python
+            >>> from digitalearth.interactive import InteractiveMap
+            >>> from digitalearth.interactive.core.base import held_props
+            >>> m = InteractiveMap(crs=4326)
+            >>> m = m.text(4.9, 52.4, "Delft", name="city", text_color="red", hooks=[print])
+            >>> layer = m.get_layer("city")
+            >>> dict(layer.symbology.props["opts"])
+            {'text_color': 'red'}
+            >>> held_props(m, layer)["opts"]
+            {'text_color': 'red', 'hooks': [<built-in function print>]}
+
+            ```
+        - On another map nothing is held, so the description is all there is:
+            ```python
+            >>> from digitalearth.interactive import InteractiveMap
+            >>> from digitalearth.interactive.core.base import held_props
+            >>> m = InteractiveMap(crs=4326).text(4.9, 52.4, "Delft", name="city", hooks=[print])
+            >>> held_props(InteractiveMap(crs=4326), m.get_layer("city"))["opts"]
+            {}
+
+            ```
     """
     props = thawed_value(dict(layer.symbology.props))
-    for key, value in interactive_map._held_for(layer.id).items():
+    held = interactive_map._held_for(layer.id, layer.symbology.props)
+    for key, value in held.items():
         described = props.get(key)
         if isinstance(value, Mapping) and isinstance(described, Mapping):
             # One level deep, so a held style value joins the described ones under the same key rather
@@ -772,7 +958,10 @@ class InteractiveMapBase:
         self._built_quadmesh: tuple | None = None
         # Class breaks / categories from the most recent choropleth, for building a legend out-of-band
         # (web-tier parity). None until a categorical choropleth runs; the continuous ramp resets it to None.
+        # When the layer they were drawn with is taken away, `_follow_what_is_left` moves it on.
         self.last_breaks: list[Any] | None = None
+        # The breaks each classified layer put in `last_breaks`, by layer id, in the order they were drawn.
+        self._layer_breaks: dict[str, list[Any]] = {}
         self.layers: list[Any] = []
         # Style record written by `_styled`, keyed by `id()` of the element it returned (the object the
         # builders register, so the key stays alive for as long as the layer does). Read back through the
@@ -798,8 +987,9 @@ class InteractiveMapBase:
         # The engine values a layer's drawer needs that a description cannot carry, by layer id: the
         # caller's raw HoloViews keywords, a colormap object, a tile provider, a Datashader reduction
         # (review R-C1/R-H2/R-H3/R-M9). Held here for the same reason the credentials are — a figure written to
-        # JSON holds plain values — and let go with the layer and on `close()`.
-        self._layer_held: dict[str, dict[str, Any]] = {}
+        # JSON holds plain values — and let go with the layer and on `close()`. Each is kept with the
+        # description it was held beside, which is what says whether it still stands.
+        self._layer_held: dict[str, HeldValues] = {}
         # What is fixed to the frame rather than drawn in map coordinates: the scale bar, the fullscreen button.
         self._furniture: list[Furniture] = []
         # Furniture that needs something a figure must not hold, such as a key, by its kind.
@@ -972,28 +1162,106 @@ class InteractiveMapBase:
                 blank name means no name (review R2-H4).
 
         Returns:
-            The id. A caller's name that is already issued is suffixed ``-2``, ``-3``, … by
-            :func:`~digitalearth.base.spec.layer.free_layer_id` — the rule all four tiers share (#321) —
+            The id. A caller's name that is already taken (:meth:`_id_is_taken`) is suffixed `-2`, `-3`, …
+            by :func:`~digitalearth.base.spec.layer.free_layer_id` — the rule all four tiers share (#321) —
             because two layers sharing an id makes the second unaddressable. An unnamed layer is numbered
-            **within its kind**, so two kinds interleaved give ``points-1``, ``text-1``, ``points-2``,
-            ``text-2`` (review R2-M10).
+            **within its kind**, so two kinds interleaved give `points-1`, `text-1`, `points-2`,
+            `text-2` (review R2-M10).
 
         Raises:
             TypeError: if `name` is neither a string nor `None`.
+
+        Examples:
+            - Unnamed layers are numbered within their kind:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap()
+                >>> m._layer_id("points"), m._layer_id("points"), m._layer_id("text")
+                ('points-1', 'points-2', 'text-1')
+
+                ```
+            - A name is used as given, less its surrounding whitespace, and suffixed when a layer on the map
+              already holds it:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("mine", name="obs")
+                >>> m._layer_id("points", name=" wells "), m._layer_id("points", name="obs")
+                ('wells', 'obs-2')
+
+                ```
+            - A name that is not text is refused:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> InteractiveMap()._layer_id("points", name=3)
+                Traceback (most recent call last):
+                    ...
+                TypeError: a layer name must be a string; got int (3)
+
+                ```
         """
         asked = layer_name(name)
         if asked is not None:
-            candidate = free_layer_id(asked, self._issued_ids.__contains__)
+            candidate = free_layer_id(asked, self._id_is_taken)
         else:
             candidate = self._generated_id(prefix)
         self._issued_ids.add(candidate)
         return candidate
 
+    def _id_is_taken(self, candidate: str) -> bool:
+        """Whether a new layer may not be given this id.
+
+        Two records answer, because neither knows everything. `_issued_ids` holds what this map's own
+        builders minted, including an id minted for a layer that is still being described. The layer tree
+        holds what the figure draws, and that includes layers no builder here minted: a figure drawn in
+        through :meth:`draw_figure` installs its layers whole, under the ids they already carry. Asking only
+        the first let a builder on a replayed map mint `points-1` a second time, which the tree then
+        refused.
+
+        The key of a source counts too. A builder files its layer's data under the layer's id, so a new
+        layer named after a source some other layer reads (:meth:`_sources_of`) would file its own data
+        over it. On a map that built its own layers every source key is a layer id already, so this asks
+        nothing the tree did not answer.
+
+        Args:
+            candidate: The id a new layer would take.
+
+        Returns:
+            `True` when the id was issued by this map, is held by a layer on the figure, or is the key one
+            of the figure's sources is filed under.
+
+        Examples:
+            - The id of a layer on the map is taken, and one that nothing holds is free:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("mine", name="obs")
+                >>> m._id_is_taken("obs"), m._id_is_taken("wells")
+                (True, False)
+
+                ```
+            - A layer drawn in from another map's figure was minted by no builder here. Its id is taken all
+              the same, so the next label steps over it:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> first = InteractiveMap(crs=4326).text(4.9, 52.4, "Amsterdam")
+                >>> second = InteractiveMap.from_figure(first.figure_spec)
+                >>> second._id_is_taken("text-1")
+                True
+                >>> second.text(5.1, 52.1, "Utrecht").layer_ids
+                ['text-1', 'text-2']
+
+                ```
+        """
+        return (
+            candidate in self._issued_ids
+            or candidate in self._layer_tree
+            or candidate in self._sources
+        )
+
     def _generated_id(self, prefix: str) -> str:
         """Return the next generated id for one kind, stepping over any a caller already holds.
 
         One counter per prefix, not one per map (review R2-M10). A single map-wide counter numbered the
-        *figure*: ``points, text, points, text`` came back as ``points-1, text-2, points-3, text-4``, which
+        *figure*: `points, text, points, text` came back as `points-1, text-2, points-3, text-4`, which
         reads as if two layers had gone missing — and disagreed with the 3-D tier, which has always counted
         within the kind, and with what this tier's own :attr:`layer_ids` docstring claimed (review R2-L2).
 
@@ -1001,14 +1269,33 @@ class InteractiveMapBase:
             prefix: What the id counts — the kind, with any engine namespace already removed.
 
         Returns:
-            ``f"{prefix}-{n}"`` with the lowest ``n`` this map has not issued. The counter stays where the
-            search ended, so the next layer of the same kind does not re-walk the ids it stepped over.
+            `f"{prefix}-{n}"` with the lowest `n` above the counter that is not taken
+            (:meth:`_id_is_taken`). The counter stays where the search ended, so the next layer of the same
+            kind does not re-walk the ids it stepped over.
+
+        Examples:
+            - Each kind counts for itself:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap()
+                >>> m._generated_id("points"), m._generated_id("text"), m._generated_id("points")
+                ('points-1', 'text-1', 'points-2')
+
+                ```
+            - A caller's name that looks generated is stepped over:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("mine", name="holoviews-1")
+                >>> m._generated_id("holoviews")
+                'holoviews-2'
+
+                ```
         """
         number = self._id_counters.get(prefix, 0)
         while True:
             number += 1
             candidate = f"{prefix}-{number}"
-            if candidate not in self._issued_ids:
+            if not self._id_is_taken(candidate):
                 self._id_counters[prefix] = number
                 return candidate
 
@@ -1166,7 +1453,37 @@ class InteractiveMapBase:
             tree: The layers the figure describes.
 
         Returns:
-            The figure, with the sources of exactly those layers.
+            The figure, with the sources those layers need (:meth:`_sources_of`).
+
+        Examples:
+            - The figure of a tree with one layer fewer does not name that layer, and the map itself is not
+              changed:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("a", name="first").add_layer("b", name="second")
+                >>> figure = m._figure_with(m._layer_tree.remove("first"))
+                >>> figure.panels[0].layers, m.layer_ids
+                (('second',), ['first', 'second'])
+
+                ```
+            - The sources follow the layers: without the one layer that has data, the figure carries none:
+                ```python
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> well = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {},
+                ... }
+                >>> wells = FeatureCollection.from_features([well], crs=4326)
+                >>> m = InteractiveMap(crs=4326).points(wells, name="wells")
+                >>> m = m.text(4.9, 52.4, "Amsterdam", name="label")
+                >>> sorted(m._figure_with(m._layer_tree).sources)
+                ['wells']
+                >>> sorted(m._figure_with(m._layer_tree.remove("wells")).sources)
+                []
+
+                ```
         """
         panel = PanelSpec(
             PANEL_ID,
@@ -1177,12 +1494,83 @@ class InteractiveMapBase:
         return FigureSpec(
             panels=(panel,),
             layers=tree,
-            sources={
-                key: ref for key, ref in self._sources.items() if key in set(tree.ids)
-            },
+            sources=self._sources_of(tree),
         )
 
-    def _change(self, figure: FigureSpec) -> None:
+    def _sources_of(self, tree: LayerTree) -> dict[str, DataRef]:
+        """Return the sources this map holds that a figure of these layers carries.
+
+        A source is carried for either of two reasons. It is filed under the id of a layer in the tree,
+        which is where every builder on this tier files the data of the layer it draws. Or a layer in the
+        tree **reads** it, as its data or as its elevation, under whatever key the figure that brought it
+        chose. The second is what a figure drawn in from elsewhere may need: two layers reading one
+        source, or a layer reading a source named after the dataset rather than after the layer. Keeping
+        only the first dropped such a source, and `FigureSpec` then refused the layer for naming a source
+        that was not in the figure.
+
+        Args:
+            tree: The layers the figure describes.
+
+        Returns:
+            The entries of `_sources` keyed by a layer id of `tree` or named by one of its layers as
+            `source_id`, or as a `z_source` that is a source and not another layer. In the order they are
+            held.
+
+        Examples:
+            - On a map that built its own layers, each layer with data has one source, under its own id. A
+              label has none:
+                ```python
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> well = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {},
+                ... }
+                >>> wells = FeatureCollection.from_features([well], crs=4326)
+                >>> m = InteractiveMap(crs=4326).points(wells, name="wells")
+                >>> m = m.text(4.9, 52.4, "Amsterdam", name="label")
+                >>> list(m._sources_of(m._layer_tree))
+                ['wells']
+
+                ```
+            - A source is carried while a layer reads it, whatever key it is filed under. Two layers that
+              read the source `wells`, neither of them called that, bring it with them:
+                ```python
+                >>> from dataclasses import replace
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.base.spec import LayerTree
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> well = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {},
+                ... }
+                >>> wells = FeatureCollection.from_features([well], crs=4326)
+                >>> m = InteractiveMap(crs=4326).points(wells, name="wells")
+                >>> layer = m.get_layer("wells")
+                >>> tree = LayerTree().add(replace(layer, id="north")).add(replace(layer, id="south"))
+                >>> tree.ids, list(m._sources_of(tree))
+                (('north', 'south'), ['wells'])
+
+                ```
+            - A tree without layers carries nothing:
+                ```python
+                >>> from digitalearth.base.spec import LayerTree
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> InteractiveMap()._sources_of(LayerTree())
+                {}
+
+                ```
+        """
+        wanted: set[str | None] = set(tree.ids)
+        for layer in tree:
+            wanted.add(layer.source_id)
+            if layer.z_layer is None:
+                wanted.add(layer.z_source)
+        return {key: ref for key, ref in self._sources.items() if key in wanted}
+
+    def _change(self, figure: FigureSpec, *, before: FigureSpec | None = None) -> None:
         """Move the map to another figure: reconcile the drawing, then install the description.
 
         The one path every layer-management method goes through, and the 3-D scene's `_change` in this tier's
@@ -1203,14 +1591,43 @@ class InteractiveMapBase:
         Args:
             figure: The figure the map should draw. Its panel is ignored — :meth:`_figure_with` derives one
                 from the tree — so a caller may hand in a tree wrapped by either.
+            before: The figure the map shows now, for a caller that has already replaced `_sources` and so
+                read it first: :meth:`draw_figure` is the one. `None` (the default) reads
+                :attr:`figure_spec`, which is right whenever the sources are still the ones the layers on
+                the map were drawn from.
 
         Raises:
             CapabilityError: when the change would have to build a layer of a kind this tier keeps rather
                 than draws (:data:`~digitalearth.interactive.render.renderer.KEPT_KINDS`).
             KeyError: when a layer names a kind this tier does not draw.
+
+        Examples:
+            - Moving the map to a figure with one layer fewer takes that layer off the picture as well as
+              out of the description:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("a", name="first").add_layer("b", name="second")
+                >>> m._change(m._figure_with(m._layer_tree.remove("first")))
+                >>> m.layer_ids, len(m.layers)
+                (['second'], 1)
+
+                ```
+            - A figure that cannot be drawn is refused, and the map goes on describing what it showed:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("a", name="first")
+                >>> other = InteractiveMap().add_layer("b", name="second")
+                >>> m._change(other.figure_spec)  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                digitalearth.base.capabilities.CapabilityError: ...keeps 'custom:holoviews' layers...
+                >>> m.layer_ids
+                ['first']
+
+                ```
         """
         candidate = self._figure_with(figure.layers)
-        self._renderer.apply(self.figure_spec, candidate)
+        self._renderer.apply(self.figure_spec if before is None else before, candidate)
         self._layer_tree = candidate.layers
         # remove/reorder/visibility/replace funnel through here, so this is the one place the dashboard render
         # memo's generation key is bumped — a changed figure re-keys the memo rather than serving a stale
@@ -1220,43 +1637,196 @@ class InteractiveMapBase:
         self._figure_generation += 1
         # The reference goes out of this map's figure and the object stays registered: a `figure_spec`
         # captured before the change still names it, and `close()` is where a map lets its data go — the
-        # policy the static and web tiers settled on for the same reason.
+        # policy the static and web tiers settled on for the same reason. By the same rule the figure is
+        # described with, so a source a layer still reads is not pruned for being filed under a key that is
+        # not a layer id.
+        self._sources = self._sources_of(candidate.layers)
         kept = set(candidate.layers.ids)
-        self._sources = {key: ref for key, ref in self._sources.items() if key in kept}
         # Reconcile the per-layer side tables to the surviving ids, here — the one path every tree mutation
         # shares — so a layer dropped by `draw_figure`/`replace_layer` cannot leave a stale credential, held
         # value or live stream behind (review round-2 M1). Done after `apply`, which reads the held/keys of
-        # the layers it draws, exactly as `remove_layer` pops them after the change for the same reason.
+        # the layers it draws, and so that a change it refuses leaves them as they were.
         self._layer_keys = {
             key: value for key, value in self._layer_keys.items() if key in kept
         }
         self._layer_held = {
             key: value for key, value in self._layer_held.items() if key in kept
         }
+        # A live layer is an object of the caller's own, which no drawer can build again. So a layer of that
+        # name which a drawer did build is another one, and pushing to it would reach nothing on the map.
+        live = custom_kind("holoviews")
         self._live_streams = {
-            key: value for key, value in self._live_streams.items() if key in kept
+            key: value
+            for key, value in self._live_streams.items()
+            if key in kept and candidate.layers.get(key).kind == live
         }
+        self._follow_what_is_left()
+
+    def _follow_what_is_left(self) -> None:
+        """Move what stands for "the last one" off a layer that is no longer on the map.
+
+        Two things name a layer that way. The layer added last is what :meth:`hover`, :meth:`on_tap`,
+        :meth:`probe` and :meth:`popup` act on when no layer is named. :attr:`last_breaks` gives the class
+        edges of the layer classified last. Both move only when the layer they stand for has gone: the first
+        to the layer drawn on top, and the second to the layer classified before. On a map with nothing left
+        both are `None`, so those methods refuse in their own words.
+
+        Examples:
+            - The layer added last is removed, and the one drawn on top of those left takes over:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("a", name="first").add_layer("b", name="second")
+                >>> m._last_layer_id, m.remove_layer("second")._last_layer_id
+                ('second', 'first')
+
+                ```
+            - With no layer left, a method that needs one says so:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("a", name="only").remove_layer("only")
+                >>> m.on_tap(print)
+                Traceback (most recent call last):
+                    ...
+                ValueError: on_tap() needs a source layer — add a builder call or pass source=
+
+                ```
+        """
+        ids = self._layer_tree.ids
+        if self._last_layer_id is not None and self._last_layer_id not in ids:
+            self._last_layer_id = ids[-1] if ids else None
+        self._layer_breaks = {
+            key: value for key, value in self._layer_breaks.items() if key in ids
+        }
+        if self._unfiled_breaks() is not None:
+            left = list(self._layer_breaks.values())
+            self.last_breaks = left[-1] if left else None
+
+    def _unfiled_breaks(self) -> list[Any] | None:
+        """Return what :attr:`last_breaks` holds when it belongs to no layer on the map, else `None`.
+
+        Asked by identity, because two layers classified alike have equal breaks and are two layers.
+
+        Returns:
+            The breaks, while the layer a builder has just classified is not on the map yet, and after the
+            layer they belong to has gone. `None` when a layer on the map has them, or there are none.
+
+        Examples:
+            - The breaks of a classified layer belong to it once it is on the map, and equal ones do not:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap()
+                >>> m.last_breaks = [0.0, 5.0, 9.0]  # as a builder does before it adds its layer
+                >>> m._unfiled_breaks()
+                [0.0, 5.0, 9.0]
+                >>> m = m.add_layer("classified", name="c")
+                >>> m._unfiled_breaks() is None
+                True
+                >>> m.last_breaks = [0.0, 5.0, 9.0]
+                >>> m._unfiled_breaks()
+                [0.0, 5.0, 9.0]
+
+                ```
+        """
+        for filed in self._layer_breaks.values():
+            if filed is self.last_breaks:
+                return None
+        return self.last_breaks
 
     def draw_figure(self, figure: FigureSpec) -> Self:
         """Draw a figure into this map, bringing it from whatever it showed before.
 
-        This tier's counterpart of the 3-D scene's ``draw_figure``, with the same plumbing difference the
-        static tier has: :meth:`_change` derives a candidate's sources from ``self._sources`` (filtered to the
+        This tier's counterpart of the 3-D scene's `draw_figure`, with the same plumbing difference the
+        static tier has: :meth:`_change` derives a candidate's sources from `self._sources` (filtered to the
         tree), not from the incoming figure, so the figure's own sources are installed here first — otherwise
         :meth:`~digitalearth.interactive.render.renderer.Renderer.apply` would have nothing to open.
 
+        A layer the map and the figure both hold is still this map's own, so it is drawn with what its builder
+        was given and no figure can carry, such as a colormap object, wherever the figure describes that
+        property as the map does. A layer of the figure that only has the name of one on the map is drawn from
+        its description alone, as it would be on an empty map, and what was held for the old one is let go.
+        :meth:`_keeps` tells the two apart, and says when it cannot.
+
         Args:
             figure: The figure to draw. Its panel's :class:`~digitalearth.base.spec.Viewport` set the display
-                CRS at construction; here its layers are drawn in order and its title and any ``set_bounds``
-                framing reapplied. An ``object:`` (in-memory) source is replayed in process, so the scene that
+                CRS at construction; here its layers are drawn in order and its title and any `set_bounds`
+                framing reapplied. An `object:` (in-memory) source is replayed in process, so the scene that
                 registered it must stay alive until this returns; a path or URL source has no such constraint.
 
         Returns:
-            This map (chainable).
+            This map (chainable). A figure that is refused leaves the map showing, and describing, what it
+            did before the call.
 
         Raises:
             CapabilityError: when a layer is of a kind this tier keeps rather than draws.
             KeyError: when a layer names a kind this tier does not draw.
+            ValueError: when the figure is framed on a region that this map's CRS cannot show.
+
+        Examples:
+            - A figure drawn into an empty map reads back as the figure that described it:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> first = InteractiveMap(crs=4326).text(4.9, 52.4, "Amsterdam", name="city")
+                >>> second = InteractiveMap(crs=4326).draw_figure(first.figure_spec)
+                >>> second.layer_ids
+                ['city']
+                >>> second.figure_spec.to_dict() == first.figure_spec.to_dict()
+                True
+
+                ```
+            - A map that already shows something is brought to the figure: its own layers go, and the
+              figure's layers come with their data:
+                ```python
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> well = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {},
+                ... }
+                >>> wells = FeatureCollection.from_features([well], crs=4326)
+                >>> source = InteractiveMap(crs=4326).points(wells, name="wells")
+                >>> m = InteractiveMap(crs=4326).text(4.9, 52.4, "Amsterdam", name="city")
+                >>> m.draw_figure(source.figure_spec).layer_ids
+                ['wells']
+                >>> sorted(m.figure_spec.sources), len(m.layers)
+                (['wells'], 1)
+
+                ```
+            - The map's own label, edited in its figure, keeps the hook its builder was given. A label of
+              another map has the same generated id and does not get it:
+                ```python
+                >>> from dataclasses import replace
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap(crs=4326).text(4.9, 52.4, "Delft", hooks=[print])
+                >>> figure, label = m.figure_spec, m.get_layer("text-1")
+                >>> props = {**label.symbology.props, "opts": {"text_color": "red"}}
+                >>> label = replace(label, symbology=replace(label.symbology, props=props))
+                >>> _ = m.draw_figure(replace(figure, layers=figure.layers.replace(label)))
+                >>> m._held_for("text-1")
+                {'opts': {'hooks': [<built-in function print>]}}
+                >>> other = InteractiveMap(crs=4326).text(4.5, 52.2, "Leiden")
+                >>> m.draw_figure(other.figure_spec)._held_for("text-1")
+                {}
+
+                ```
+            - A figure holding a caller's own object cannot be drawn from its description. It is refused,
+              and the map still shows what it did:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> kept = InteractiveMap().add_layer("a caller's own object", name="obs").figure_spec
+                >>> m = InteractiveMap().text(0.0, 0.0, "a", name="note")
+                >>> m.draw_figure(kept)  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                digitalearth.base.capabilities.CapabilityError: ...keeps 'custom:holoviews' layers...
+                >>> m.layer_ids
+                ['note']
+
+                ```
+
+        See Also:
+            from_figure: Builds the map as well, in the CRS the figure's viewport carries.
+            figure_spec: The description this draws.
         """
         # Translate any recipe recorded by another tier to this tier's own before drawing, so a figure that
         # crossed from the web or static tier draws here instead of being refused for an unknown `via`. A
@@ -1265,22 +1835,125 @@ class InteractiveMapBase:
         from digitalearth.interactive.render.renderer import retarget_via
 
         figure = retarget_via(filled_polygons(figure, own="common"))
+        # Any `set_bounds` framing the viewport carries: a map framed on a subregion would otherwise replay fit
+        # to the full data extent. Reprojected here, before anything is drawn, because a region this map's CRS
+        # cannot show is a refusal; a figure another tier described may carry one in any CRS.
+        bounds = getattr(figure.panels[0].view, "bounds", None)
+        if bounds is not None:
+            bounds = bounds.to_crs(self.crs)
+        # Read before the sources are replaced. The figure the map shows now is what the renderer reconciles
+        # from, so it has to name the data the layers on the map were drawn from. Read afterwards, a layer
+        # of this map's own named a source the incoming figure does not hold and the read itself raised; a
+        # layer both figures hold named the incoming data on both sides, so it compared equal and was left
+        # showing the old data.
+        shown = self.figure_spec
+        staying = {
+            layer_id
+            for layer_id in shown.layers.ids
+            if self._keeps(shown, figure, layer_id)
+        }
+        own = (self._sources, self._furniture)
+        beside = (self._layer_held, self._layer_keys, self._layer_breaks)
         self._sources = dict(figure.sources)
         self._furniture = list(figure.panels[0].furniture)
-        self._change(figure)
+        # Before the change, because a drawer reads the first two. New tables rather than these with entries
+        # taken out, so that a refusal can put these back.
+        held, keys, breaks = beside
+        self._layer_held = {key: held[key] for key in held if key in staying}
+        self._layer_keys = {key: keys[key] for key in keys if key in staying}
+        self._layer_breaks = {key: breaks[key] for key in breaks if key in staying}
+        try:
+            self._change(figure, before=shown)
+        except BaseException:
+            # The description was not installed, so the sources and the furniture go back with it: left
+            # replaced, the map's own layers read sources that are gone and the map can no longer describe
+            # itself. What was held beside its layers goes back for the same reason.
+            self._sources, self._furniture = own
+            self._layer_held, self._layer_keys, self._layer_breaks = beside
+            raise
         # This tier's figure_spec does not carry a title, so a same-tier round trip has nothing to restore;
         # a title carried across from a tier whose figure records one is set best-effort. `self.title` is the
         # plain attribute `render()` reads.
         title = figure.title or figure.panels[0].title
         if title:
             self.title = title
-        # Restore any `set_bounds` framing the viewport carries — `_change` draws layers, not the view, so a
-        # map framed on a subregion would otherwise replay fit to the full data extent. `set_bounds`
-        # reprojects a `Bounds` in any CRS, so a figure another tier described frames correctly too.
-        bounds = getattr(figure.panels[0].view, "bounds", None)
         if bounds is not None:
             self.set_bounds(bounds)
         return self
+
+    def _keeps(self, shown: FigureSpec, figure: FigureSpec, layer_id: str) -> bool:
+        """Whether a layer on the map is still there in a figure, edited or not, or has given up its name.
+
+        Generated ids make the second usual: the first raster of any map is `raster-1`. A layer that only has
+        the name must not be drawn with what the old one held, so the two are told apart by what they draw.
+
+        - A layer that reads data this map registered, under whichever of its sources, is the map's own. No
+          other map registers under this map's namespace.
+        - A layer that reads anything else, such as a file, is the same one when its kind and its source are.
+        - A layer that reads no data, such as a label or a basemap, is the same one when its kind is and it
+          describes the same thing to draw: everything but its style and the caller's own keywords.
+
+        Two cases cannot be told apart, because nothing in a description separates them. A layer of another
+        map that reads the same file as the same kind is taken for this map's own, edited. A label whose text
+        or place was edited in a figure, or a layer pointed at another file there, is taken for another layer;
+        :meth:`replace_layer` says it is the same one.
+
+        Args:
+            shown: The figure on the map.
+            figure: The figure it is brought to.
+            layer_id: The layer, which `shown` holds.
+
+        Returns:
+            `True` for the same layer. `False` for another one of that name, and when `figure` has none.
+
+        Examples:
+            - A label in another colour is the same label, and one that says something else is not:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> def label(text, **style):
+                ...     return InteractiveMap(crs=4326).text(4.9, 52.4, text, **style).figure_spec
+                >>> m = InteractiveMap()
+                >>> m._keeps(label("Delft"), label("Delft", text_color="red"), "text-1")
+                True
+                >>> m._keeps(label("Delft"), label("Leiden"), "text-1")
+                False
+
+                ```
+            - Two maps number their layers alike, and each registers its own data:
+                ```python
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> well = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {},
+                ... }
+                >>> wells = FeatureCollection.from_features([well], crs=4326)
+                >>> mine = InteractiveMap(crs=4326).points(wells)
+                >>> theirs = InteractiveMap(crs=4326).points(wells)
+                >>> mine.layer_ids == theirs.layer_ids
+                True
+                >>> shown = mine.figure_spec
+                >>> mine._keeps(shown, shown, "points-1")
+                True
+                >>> mine._keeps(shown, theirs.figure_spec, "points-1")
+                False
+
+                ```
+        """
+        if layer_id not in figure.layers:
+            return False
+        was, now = shown.layers.get(layer_id), figure.layers.get(layer_id)
+        if now.source_id is None or was.source_id is None:
+            return (was.kind, was.source_id, _drawn_without_data(was)) == (
+                now.kind,
+                now.source_id,
+                _drawn_without_data(now),
+            )
+        source = figure.sources[now.source_id]
+        if source.uri.startswith(f"{OBJECT_SCHEME}:{self._objects_ns}:"):
+            return True
+        return was.kind == now.kind and shown.sources.get(was.source_id) == source
 
     @classmethod
     def from_figure(cls, figure: FigureSpec, **scene_kwargs: Any) -> Self:
@@ -1422,15 +2095,8 @@ class InteractiveMapBase:
         """
         self._require_layer(layer_id)
         self._change(self._figure_with(self._layer_tree.remove(layer_id)))
-        # After the change, not before: a drawer reads the credential and the engine values out of these,
-        # so dropping them first would leave the reconcile unable to draw the layer it is taking off.
-        self._layer_keys.pop(layer_id, None)
-        self._layer_held.pop(layer_id, None)
-        self._live_streams.pop(layer_id, None)
+        # What the map kept beside the layer went with the change; only the id is given back here.
         self._issued_ids.discard(layer_id)
-        if self._last_layer_id == layer_id:
-            remaining = self._layer_tree.ids
-            self._last_layer_id = remaining[-1] if remaining else None
         return self
 
     def set_visible(self, layer_id: str, visible: bool = True) -> Self:
@@ -1584,6 +2250,11 @@ class InteractiveMapBase:
         This is how a layer is restyled or re-pointed after it has been drawn: the drawer builds the element
         again from the new description, since a HoloViews element carries the options it was built with.
 
+        What the builder was given and a description cannot carry — a colormap object, a tuple, a callable — is
+        still drawn with, for each property the replacement describes as it was described before. A property
+        given another value is drawn with that value. The object is kept, so the first description brings it
+        back (:class:`HeldValues`).
+
         **A layer of the caller's own is the exception**, because there is no description to build it from. A
         replacement that changes only what the figure *says* about such a layer — its label, its band,
         whether it is drawn — is honoured, and one that changes what the element *is* is refused: its kind,
@@ -1599,7 +2270,7 @@ class InteractiveMapBase:
         Raises:
             CapabilityError: if the replacement names a kind this tier does not draw, naming the kind and the
                 backend that has no drawer for it. Raised off the declaration, before a description is built
-                or the engine is touched. It subclasses ``ValueError``, so a caller catching that catches this.
+                or the engine is touched. It subclasses `ValueError`, so a caller catching that catches this.
                 Also for a layer this tier *keeps* rather than draws, as above — refused before the first
                 layer is drawn, so a refused replacement leaves the map exactly as it was.
             KeyError: if no layer has that id, naming the ids that do.
@@ -1616,6 +2287,30 @@ class InteractiveMapBase:
                 >>> _ = m.replace_layer(replace(m.get_layer("obs"), label="Observations"))
                 >>> m.get_layer("obs").label
                 'Observations'
+
+                ```
+            - A dash pattern is a tuple, which is held beside the layer. The replacement names another one,
+              and the line is drawn with that:
+                ```python
+                >>> from dataclasses import replace
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> road = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "LineString", "coordinates": [[4.9, 52.4], [5.1, 52.1]]},
+                ...     "properties": {},
+                ... }
+                >>> roads = FeatureCollection.from_features([road], crs=4326)
+                >>> m = InteractiveMap(crs=4326).lines(roads, name="road", line_dash=(4, 2, 1))
+                >>> m.style_of(0)["common"]["line_dash"]
+                (4, 2, 1)
+                >>> layer = m.get_layer("road")
+                >>> props = {**layer.symbology.props, "opts": {"line_dash": "dotted"}}
+                >>> new = replace(layer, symbology=replace(layer.symbology, props=props))
+                >>> m.replace_layer(new).style_of(0)["common"]["line_dash"]
+                'dotted'
+                >>> m.replace_layer(layer).style_of(0)["common"]["line_dash"]
+                (4, 2, 1)
 
                 ```
         """
@@ -1641,6 +2336,49 @@ class InteractiveMapBase:
             )
         self._change(self._figure_with(self._layer_tree.replace(layer)))
         return self
+
+    def _replace_holding(self, layer: LayerSpec, **keywords: Any) -> Self:
+        """Replace a layer's description, and hold some of the caller's keywords beside the new one.
+
+        For a change that adds to a keyword a figure cannot carry, as :meth:`selectable` adds its tools to
+        the caller's own tool objects. :meth:`replace_layer` alone would let go of those objects, because the
+        new description gives the keyword another value.
+
+        Args:
+            layer: The new description, as :meth:`replace_layer` takes it.
+            **keywords: The engine keywords to draw it with in place of what it describes, by name.
+
+        Returns:
+            This map (chainable). When the replacement is refused, what the map held is put back.
+
+        Raises:
+            CapabilityError: as :meth:`replace_layer` raises it.
+            KeyError: as :meth:`replace_layer` raises it.
+            ValueError: as :meth:`replace_layer` raises it, and for a keyword the engine refuses.
+
+        Examples:
+            - One hook becomes two, which no figure can say:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap(crs=4326).text(4.9, 52.4, "Delft", name="city", hooks=[print])
+                >>> _ = m._replace_holding(m.get_layer("city"), hooks=[print, repr])
+                >>> m._held_for("city")
+                {'opts': {'hooks': [<built-in function print>, <built-in function repr>]}}
+
+                ```
+        """
+        before = self._layer_held
+        held = self._held_for(layer.id)
+        held[OPTS_KEY] = {**held.get(OPTS_KEY, {}), **keywords}
+        self._layer_held = {
+            **before,
+            layer.id: HeldValues(held, layer.symbology.props),
+        }
+        try:
+            return self.replace_layer(layer)
+        except BaseException:
+            self._layer_held = before
+            raise
 
     def _require_layer(self, layer_id: Any) -> None:
         """Refuse an id this map does not draw, naming the ids it does.
@@ -1824,8 +2562,6 @@ class InteractiveMapBase:
         try:
             if key is not None:
                 self._layer_keys[layer_id] = key
-            if held:
-                self._layer_held[layer_id] = dict(held)
             self._index_layer(
                 layer_id,
                 name,
@@ -1835,6 +2571,9 @@ class InteractiveMapBase:
                 source=source,
                 symbology=symbology,
             )
+            if held:
+                recorded = self._layer_tree.get(layer_id).symbology.props
+                self._layer_held[layer_id] = HeldValues(dict(held), recorded)
             if resolved in DRAWN_KINDS:
                 # The element is built from the description rather than handed in: the builder passed `None`
                 # and its drawer makes the real one, which is what "render from the description" means.
@@ -1852,6 +2591,9 @@ class InteractiveMapBase:
         # reports, which is what it did when a builder had to remember to insert at the front itself.
         self.layers.insert(self._layer_tree.ids.index(layer_id), layer)
         self._note_last_layer(layer_id)
+        breaks = self._unfiled_breaks()
+        if breaks is not None:
+            self._layer_breaks[layer_id] = breaks
         return self
 
     def _note_last_layer(self, layer_id: str) -> None:
@@ -1934,45 +2676,164 @@ class InteractiveMapBase:
 
         What :meth:`add_layer` calls for a layer its drawer declined or refused. Taking the entry out of the tree is
         not enough on its own: the source sits in the process-global object table, which holds a strong
-        reference for the life of the process, and `figure_spec.sources` is filtered to the tree's ids, so
+        reference for the life of the process, and `figure_spec.sources` is filtered to the tree's layers, so
         nothing a caller reads would show it was still there. The id goes back to the pool too, so a caller
         who names a layer, watches it decline, and names it again gets the name they asked for; and a
         credential held for a layer nothing draws is a secret held for nothing.
+
+        Only an object this map registered is taken out of that table. :meth:`_index_layer` registers an
+        in-memory object under the map's namespace and the layer's id, and that registration is the only
+        one this may undo. The reference a source holds is not always that one: a caller may hand a builder
+        a `DataRef` they registered themselves, and a figure drawn in from another map brings that map's
+        references with it. Forgetting whatever the reference named unregistered those too, under a caller
+        who was still drawing the object elsewhere and under a map that was still showing it.
 
         The pointer :meth:`_note_last_layer` keeps goes too, when it named this layer. It is resolved by
         looking the id up in the tree, so leaving it behind made the next :meth:`colorbar` or
         :meth:`legend` answer `ValueError: tuple.index(x): x not in tuple` where those methods document a
         refusal naming themselves (review N8). It moves to the layer still drawn last rather than being
         cleared, because a map with layers left has a layer to toggle; only a map left with none refuses.
+        The class edges its builder put in :attr:`last_breaks` go in the same way
+        (:meth:`_follow_what_is_left`).
 
         Args:
             layer_id: The layer to forget. A layer the tree no longer holds is ignored, so a caller can
                 forget one whose description was never finished.
+
+        Examples:
+            - Forgetting a layer whose data this map registered lets that data go, so a reference captured
+              before no longer opens:
+                ```python
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> well = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {},
+                ... }
+                >>> wells = FeatureCollection.from_features([well], crs=4326)
+                >>> m = InteractiveMap(crs=4326).points(wells, name="wells")
+                >>> ref = m.figure_spec.sources["wells"]
+                >>> m._forget_layer("wells")
+                >>> m.layer_ids
+                []
+                >>> ref.open()  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                KeyError: "no object is registered as '...:wells'. ..."
+
+                ```
+            - A layer that a figure brought from another map is forgotten here, and its data stays with the
+              map that registered it:
+                ```python
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> well = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {},
+                ... }
+                >>> wells = FeatureCollection.from_features([well], crs=4326)
+                >>> first = InteractiveMap(crs=4326).points(wells, name="wells")
+                >>> second = InteractiveMap.from_figure(first.figure_spec)
+                >>> second._forget_layer("wells")
+                >>> second.layer_ids, len(first.figure_spec.sources["wells"].open())
+                ([], 1)
+
+                ```
+            - The name goes back to the pool, so it can be asked for again and comes back unsuffixed:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("mine", name="obs")
+                >>> m._forget_layer("obs")
+                >>> m.add_layer("mine again", name="obs").layer_ids
+                ['obs']
+
+                ```
         """
         if layer_id in self._layer_tree:
             self._layer_tree = self._layer_tree.remove(layer_id)
         self._issued_ids.discard(layer_id)
         ref = self._sources.pop(layer_id, None)
-        if ref is not None:
+        own = f"{OBJECT_SCHEME}:{self._objects_ns}:{layer_id}"
+        if ref is not None and ref.uri == own:
             forget_object(ref.uri)
         self._layer_keys.pop(layer_id, None)
         self._layer_held.pop(layer_id, None)
         self._live_streams.pop(layer_id, None)
-        if self._last_layer_id == layer_id:
-            remaining = self._layer_tree.ids
-            self._last_layer_id = remaining[-1] if remaining else None
+        self._follow_what_is_left()
 
-    def _held_for(self, layer_id: str) -> dict[str, Any]:
-        """Return the engine values held beside one layer.
+    def _held_for(
+        self, layer_id: str, props: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Return the engine values one layer is drawn with.
 
         Args:
             layer_id: The layer being drawn.
+            props: The properties it is described with. `None` reads them off the layer on the map.
 
         Returns:
-            A copy of what its builder handed over, or an empty dict — which is what a figure read from
-            disk, or drawn on another map, gives every layer.
+            Those of the values its builder handed over that the description leaves standing
+            (:meth:`HeldValues.under`), or an empty dict — which is what a figure read from disk, or drawn
+            on another map, gives every layer.
+
+        Examples:
+            - What a label holds, as the map describes it and under a description with other hooks:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap(crs=4326).text(4.9, 52.4, "Delft", name="city", hooks=[print])
+                >>> m._held_for("city")
+                {'opts': {'hooks': [<built-in function print>]}}
+                >>> m._held_for("city", {"opts": {"hooks": []}})
+                {'opts': {}}
+
+                ```
+            - A layer whose description says everything holds nothing:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> InteractiveMap().add_layer("mine", name="obs")._held_for("obs")
+                {}
+
+                ```
         """
-        return dict(self._layer_held.get(layer_id) or {})
+        held = self._layer_held.get(layer_id)
+        if held is None:
+            return {}
+        if props is None:
+            props = self._layer_tree.get(layer_id).symbology.props
+        return held.under(props)
+
+    def _key_for(self, layer: LayerSpec) -> Any:
+        """Return the credential a tile layer is drawn with.
+
+        Args:
+            layer: The layer's description.
+
+        Returns:
+            The key its builder was given, or `None` when there was none, and when the description names
+            another provider by now: a key for one service is not sent to another. That includes another
+            style of the same service, which has to be added with its key.
+
+        Examples:
+            - The key is used for the provider it was given for:
+                ```python
+                >>> from dataclasses import replace
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().basemap("HERE.exploreDay", name="tiles", api_key="my-key")
+                >>> layer = m.get_layer("tiles")
+                >>> m._key_for(layer)
+                'my-key'
+                >>> props = {**layer.symbology.props, "provider": "MapTiler.Streets"}
+                >>> other = replace(layer, symbology=replace(layer.symbology, props=props))
+                >>> m._key_for(other) is None
+                True
+
+                ```
+        """
+        held = self._layer_held.get(layer.id)
+        if held is not None and "provider" not in held.under(layer.symbology.props):
+            return None
+        return self._layer_keys.get(layer.id)
 
     def _guard_element_crs(self, element: Any, *, caller: str) -> None:
         """Refuse an element handed in directly whose CRS is not this map's display CRS (IN-16).

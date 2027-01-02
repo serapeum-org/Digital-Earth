@@ -7,6 +7,7 @@ addressed by id, a camera as a value, and the tier's capability declaration.
 """
 
 import json
+from contextlib import nullcontext
 
 import numpy as np
 import pytest
@@ -18,6 +19,7 @@ from digitalearth.base.sources import get_source  # noqa: E402
 from digitalearth.base.spec import Camera, FigureSpec, LayerSpec  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
 from digitalearth.three_d.capabilities import CAPABILITIES  # noqa: E402
+from digitalearth.three_d.core.layer import resolved, stored_props  # noqa: E402
 from digitalearth.three_d.render.renderer import drawer_for  # noqa: E402
 
 DEM_PATH = "examples/data/acc4000.tif"
@@ -258,6 +260,60 @@ class TestAddressingLayers:
         scene.set_visible("terrain-1", False)
         assert scene.figure_spec.layers.is_visible("terrain-1") is False, "recorded"
 
+    def test_hiding_then_showing_writes_the_description_it_started_from(self, scene):
+        """`False` is written as `"visible": false`, and `True` takes the entry away again.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            The description a `True`/`False` toggle writes is what a stored figure holds, so it is pinned
+            here as the written form: hidden adds one key, shown leaves the layer as the builder wrote it.
+        """
+        scene.terrain(DEM_PATH)
+        built = scene.figure_spec.to_dict()["layers"]
+        hidden = scene.set_visible("terrain-1", False).figure_spec.to_dict()["layers"]
+        shown = scene.set_visible("terrain-1", True).figure_spec.to_dict()["layers"]
+        assert (hidden["layers"][0]["visible"], shown) == (False, built), (
+            f"hidden wrote {hidden}, shown wrote {shown}"
+        )
+
+    @pytest.mark.parametrize(
+        ("flag", "drawn"),
+        [(0, False), (1, True), ("", False), ("yes", True), (None, False)],
+    )
+    def test_a_flag_that_is_not_a_bool_is_read_for_its_truth(self, scene, flag, drawn):
+        """`set_visible(id, 0)` hides the layer, as `False` does, rather than raising.
+
+        Args:
+            scene: The scene under test.
+            flag: What the caller passed as `visible`.
+            drawn: Whether the layer is drawn afterwards.
+
+        Test scenario:
+            The flag went to the description as it was given, and the description holds a boolean only, so
+            `0` and `1` were refused with `LayerSpec visible must be True or False; got 0`. The layer is
+            put in the opposite state first, so a call that did nothing would fail too.
+        """
+        scene.terrain(get_source(_dem()))
+        scene.set_visible("terrain-1", not drawn)
+        scene.set_visible("terrain-1", flag)
+        assert (
+            scene.figure_spec.layers.is_visible("terrain-1"),
+            bool(scene.actor_of("terrain-1").visibility),
+        ) == (drawn, drawn), f"visible={flag!r} left the layer drawn={not drawn}"
+
+    def test_a_truthy_flag_is_described_as_a_boolean(self, scene):
+        """What the figure stores for `visible=0` is `false`, the value a `False` writes.
+
+        Args:
+            scene: The scene under test.
+        """
+        scene.terrain(DEM_PATH)
+        scene.set_visible("terrain-1", 0)
+        stored = scene.figure_spec.to_dict()["layers"]["layers"][0]["visible"]
+        assert stored is False, f"the figure stored {stored!r}"
+
     def test_layers_are_reordered_by_id(self, scene):
         """Draw order is part of the description, even where VTK composites by depth."""
         scene.terrain(get_source(_dem()), name="a")
@@ -458,6 +514,36 @@ class TestTheDeclaration:
         with pytest.raises(ValueError, match="a surface, a volume or a globe"):
             quickmap(zeros, backend="3d", kind="imshow")
 
+    def test_the_coastline_keyword_is_refused_by_name(self):
+        """`quickmap(coastlines=True)` is not drawn on this tier, and says so rather than dropping it."""
+        from digitalearth import quickmap
+
+        zeros = np.zeros((4, 4))
+        with pytest.raises(
+            ValueError, match="coastlines= is not supported by backend='3d'"
+        ):
+            quickmap(zeros, backend="3d", coastlines=True)
+
+    def test_the_coastline_refusal_says_what_to_call_instead(self):
+        """The refusal carries the tier's reason: the scene draws coastlines, through its own method.
+
+        Test scenario:
+            The overlay was in neither half of the declaration, so the refusal had nothing to quote and
+            read `coastlines= is not supported by backend='3d'; It is honoured by ...`, which tells a
+            caller to change backend for something this one draws.
+        """
+        from digitalearth import quickmap
+
+        zeros = np.zeros((4, 4))
+        with pytest.raises(ValueError) as refused:
+            quickmap(zeros, backend="3d", coastlines=True)
+        reason = CAPABILITIES.reason("coastline_overlay")
+        assert reason is not None, "the tier declares no reason"
+        assert "coastlines()" in reason, f"the reason names no method: {reason!r}"
+        assert f"backend='3d'; {reason}. It is honoured by" in str(refused.value), (
+            f"the refusal does not quote the declared reason: {refused.value}"
+        )
+
     def test_the_declaration_is_a_capabilities_value(self):
         """It is the shared type, so the support matrix can be built from every tier's row the same way."""
         assert isinstance(CAPABILITIES, Capabilities), type(CAPABILITIES)
@@ -486,6 +572,72 @@ class TestTheLayerSpecTheSceneWrites:
         scene.point_cloud(np.zeros((3, 3)), values=values)
         stored = scene.figure_spec.layers.get("point_cloud-1").symbology.props["values"]
         assert sorted(stored) == ["$ref"], stored
+
+
+class TestStoredProps:
+    """`stored_props` writes a builder's keywords down, holding each array under its owner's name."""
+
+    def test_a_keyword_called_owner_is_stored_like_any_other(self):
+        """The owner is positional only, so a builder's own `owner=` keyword is not taken for it.
+
+        Test scenario:
+            `stored_props("scene:layer", owner="me")` names the owner once by position and once as a
+            keyword. Both are kept apart: the keyword is stored, and nothing is refused for being given
+            twice.
+        """
+        stored = stored_props("seam3d-owner:layer", owner="me", cmap="terrain")
+        assert stored == {"owner": "me", "cmap": "terrain"}, (
+            f"the owner keyword was not stored as a keyword: {stored}"
+        )
+
+    def test_each_array_is_held_under_its_owner_and_its_own_keyword(self):
+        """Two arrays of one layer get a key each inside the owner's name; other values are stored as given.
+
+        Test scenario:
+            The key reads `<owner>:<keyword>:<unique part>`, so forgetting the owner's namespace releases
+            both arrays. A list is a value, not an array, and is stored as the object it is.
+        """
+        from digitalearth.base.registry import forget_namespace
+
+        values, arrows, levels = np.array([1.0, 2.0]), np.ones((2, 3)), [0.5]
+        stored = stored_props(
+            "seam3d-owner:layer", values=values, arrows=arrows, levels=levels
+        )
+        try:
+            keys = {name: stored[name]["$ref"] for name in ("values", "arrows")}
+            held = (
+                resolved(stored["values"]) is values,
+                resolved(stored["arrows"]) is arrows,
+            )
+        finally:
+            forget_namespace("seam3d-owner")
+        assert all(
+            key.startswith(f"object:seam3d-owner:layer:{name}:")
+            for name, key in keys.items()
+        ), f"the arrays are not held under their owner and keyword: {keys}"
+        assert (held, stored["levels"] is levels) == ((True, True), True), (
+            f"the stored keywords do not reach what was passed: {stored}"
+        )
+
+    def test_without_an_owner_an_array_is_held_outside_every_namespace(self):
+        """Left out, the owner leaves the key to the registry: one generated name, with no namespace in it.
+
+        Test scenario:
+            The form the function had before it took an owner still works. The key holds no colon, so no
+            `forget_namespace` reaches the array and it is released by its own reference.
+        """
+        from digitalearth.base.registry import forget_object
+
+        values = np.array([1.0, 2.0])
+        stored = stored_props(values=values)
+        reference = stored["values"]["$ref"]
+        try:
+            found = resolved(stored["values"])
+        finally:
+            forget_object(reference)
+        assert (found is values, reference.count(":")) == (True, 1), (
+            f"the array is held as {reference}"
+        )
 
 
 class TestTheRemainingArms:
@@ -756,6 +908,269 @@ class TestTheRemainingArms:
         scene.close()
         assert (held, len(_OBJECTS) - before) == (1, 0), (
             f"the removal held {held} entries and closing left {len(_OBJECTS) - before}"
+        )
+
+    def test_a_removed_layer_keeps_its_array_keyword_registered(self, scene):
+        """A figure captured before the removal still reaches the array a keyword passed.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            The policy `remove_layer` states for a layer's source holds for the arrays among its keywords
+            too: the reference leaves this scene's figure, and the array stays until the scene is closed.
+        """
+        values = np.array([1.0, 2.0, 3.0])
+        scene.point_cloud(np.zeros((3, 3)), values=values, name="cloud")
+        captured = scene.figure_spec.layers.get("cloud").symbology.props["values"]
+        scene.remove_layer("cloud")
+        assert resolved(captured) is values, "the removal forgot the layer's array"
+
+    def test_a_name_used_twice_keeps_each_layer_s_own_array(self, scene):
+        """An array is held under a key of its own, not under the layer's id.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            A layer removed and drawn again under the same name writes a second reference. Were the key
+            the layer's id alone, the second array would replace the first and a figure captured before the
+            removal would draw the new values.
+        """
+        first, second = np.array([1.0, 2.0, 3.0]), np.array([7.0, 8.0, 9.0])
+        scene.point_cloud(np.zeros((3, 3)), values=first, name="cloud")
+        captured = scene.figure_spec.layers.get("cloud").symbology.props["values"]
+        scene.remove_layer("cloud")
+        scene.point_cloud(np.zeros((3, 3)), values=second, name="cloud")
+        current = scene.figure_spec.layers.get("cloud").symbology.props["values"]
+        assert (resolved(captured) is first, resolved(current) is second) == (
+            True,
+            True,
+        ), f"{captured} and {current} do not each reach their own array"
+
+    def test_closing_the_scene_lets_an_array_keyword_go(self, scene):
+        """`close()` releases the arrays a builder was given as keywords, with the layer's source.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            One `point_cloud(xyz, values=array)` registers two objects: the points and the values. The
+            values were held under a key outside the scene's namespace, which `close()` never reached, so
+            every array-valued keyword of every layer stayed registered for the life of the process.
+        """
+        from digitalearth.base.registry import _OBJECTS
+
+        before = set(_OBJECTS)
+        scene.point_cloud(np.zeros((3, 3)), values=np.linspace(0.0, 1.0, 3))
+        registered = set(_OBJECTS) - before
+        scene.close()
+        left = set(_OBJECTS) & registered
+        assert (len(registered), left) == (2, set()), (
+            f"the builder registered {sorted(registered)} and closing left {sorted(left)}"
+        )
+
+    @pytest.mark.parametrize(
+        "draw",
+        [
+            lambda scene: scene.terrain(get_source(_dem()), name="held"),
+            lambda scene: scene.curtain(
+                [(0, 0), (2000, 0)], np.zeros((4, 8)), top=0, bottom=-100, name="held"
+            ),
+        ],
+        ids=["object", "array-keywords"],
+    )
+    def test_a_figure_over_memory_is_drawn_only_while_its_scene_is_open(
+        self, scene, draw
+    ):
+        """A figure is drawn again while the scene that holds its data is open, and refused once it is closed.
+
+        Args:
+            scene: The scene under test.
+            draw: Adds a layer named `held`, over an object in memory or with arrays as keywords.
+
+        Test scenario:
+            The figure names the data and does not hold it. A scene built from it before the close keeps its
+            layer and can hide it afterwards; building another is refused with the name that is gone.
+        """
+        draw(scene)
+        described = scene.figure_spec
+        again = Scene3D.from_figure(described, off_screen=True)
+        scene.close()
+        try:
+            assert again.set_visible("held", False).layer_ids == ["held"]
+            assert again.actor_of("held") is not None, "the drawn layer went too"
+            with pytest.raises(KeyError, match="no object is registered as '.*:held"):
+                Scene3D.from_figure(described, off_screen=True)
+        finally:
+            again.close()
+
+    def test_an_array_keyword_is_held_in_the_scene_s_own_namespace(self, scene):
+        """The reference a layer stores for an array names the scene that holds it.
+
+        Args:
+            scene: The scene under test.
+        """
+        scene.point_cloud(np.zeros((3, 3)), values=np.linspace(0.0, 1.0, 3))
+        stored = scene.figure_spec.layers.get("point_cloud-1").symbology.props["values"]
+        assert stored["$ref"].startswith(f"object:{scene._objects_ns}:"), stored
+
+    def test_a_skipped_layer_leaves_the_layers_before_it_as_they_were(self, scene):
+        """A layer with nothing to draw is not added, and what the scene already held is untouched.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            The layer drawn first keeps its id, its place in the figure and its registered source when the
+            next one is skipped.
+        """
+        kept = get_source(_dem())
+        scene.terrain(kept, name="kept")
+        held = scene.figure_spec
+        skipped = scene.terrain(get_source(np.full((4, 4), np.nan)), name="gone")
+        assert (
+            skipped,
+            scene.figure_spec == held,
+            scene.figure_spec.sources["kept"].open() is kept,
+        ) == (None, True, True), (
+            f"the skipped layer changed the scene: {scene.layer_ids}"
+        )
+
+    def test_a_skipped_layer_leaves_nothing_registered(self, scene):
+        """The data of a layer that was not added is let go at once, not at `close()`.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            The source was registered before the drawer ran, and a drawer that had nothing to draw made
+            the builder return with the object still registered under an id no layer owned.
+        """
+        from digitalearth.base.registry import _OBJECTS
+
+        before = set(_OBJECTS)
+        scene.terrain(get_source(np.full((4, 4), np.nan)), name="gone")
+        left = set(_OBJECTS) - before
+        assert left == set(), f"the skipped layer left {sorted(left)} registered"
+
+    @pytest.mark.parametrize("outcome", ["declines", "raises"])
+    def test_a_layer_the_drawer_turns_down_leaves_nothing_registered(
+        self, scene, monkeypatch, outcome
+    ):
+        """Neither the source nor an array keyword stays registered when the draw declines or raises.
+
+        Args:
+            scene: The scene under test.
+            monkeypatch: Replaces the renderer's `draw_layer` for the one call.
+            outcome: Whether the drawer returns `None` or raises.
+
+        Test scenario:
+            A point cloud with `values=` registers two objects. The drawer is replaced so the outcome does
+            not depend on what PyVista makes of the data.
+        """
+        from digitalearth.base.registry import _OBJECTS
+
+        def turned_down(*_args, **_kwargs):
+            if outcome == "raises":
+                raise RuntimeError("the drawer refused")
+
+        points, values = np.zeros((3, 3)), np.linspace(0.0, 1.0, 3)
+        before = set(_OBJECTS)
+        monkeypatch.setattr(scene._renderer, "draw_layer", turned_down)
+        expected = pytest.raises(RuntimeError) if outcome == "raises" else nullcontext()
+        with expected:
+            scene.point_cloud(points, values=values)
+        left = set(_OBJECTS) - before
+        assert (scene.layer_ids, left) == ([], set()), (
+            f"a draw that {outcome} left {sorted(left)} registered"
+        )
+
+    def test_a_description_that_is_refused_leaves_nothing_registered(self, scene):
+        """A layer refused before the drawer runs gives its data back too.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            The data is registered first and the description is built from it, so a description that is
+            refused, here for a band no layer can be drawn in, stops with the data already registered.
+        """
+        from digitalearth.base.registry import _OBJECTS
+
+        relief, values = get_source(_dem()), np.linspace(0.0, 1.0, 3)
+        before = set(_OBJECTS)
+        with pytest.raises(ValueError, match="band"):
+            scene._add_described_layer(
+                kind="terrain", data=relief, band="no-such-band", values=values
+            )
+        left = set(_OBJECTS) - before
+        assert left == set(), f"the refused layer left {sorted(left)} registered"
+
+    def test_a_skipped_layer_keeps_the_callers_own_reference(self, scene):
+        """A `DataRef` the caller registered is the caller's, and a skipped layer does not forget it.
+
+        Args:
+            scene: The scene under test.
+        """
+        from digitalearth.base.registry import forget_object
+        from digitalearth.base.spec import DataRef
+
+        empty = get_source(np.full((4, 4), np.nan))
+        mine = DataRef.to_object(empty, name="seam3d-callers-own")
+        try:
+            skipped = scene.terrain(mine)
+            assert (skipped, mine.open() is empty) == (None, True), (
+                "the skipped layer forgot an object the caller registered"
+            )
+        finally:
+            forget_object(mine.uri)
+
+    def test_a_skipped_layer_keeps_the_array_a_removed_layer_left_behind(
+        self, scene, monkeypatch
+    ):
+        """Only what the skipped call registered is forgotten, not a removed layer's array under that id.
+
+        Args:
+            scene: The scene under test.
+            monkeypatch: Replaces the renderer's `draw_layer` so the second layer is skipped.
+
+        Test scenario:
+            `remove_layer` keeps a layer's data registered for the figures captured before it. A later
+            layer of the same name that is skipped must forget its own arrays and leave those.
+        """
+        values = np.array([1.0, 2.0, 3.0])
+        scene.point_cloud(np.zeros((3, 3)), values=values, name="cloud")
+        captured = scene.figure_spec.layers.get("cloud").symbology.props["values"]
+        scene.remove_layer("cloud")
+        monkeypatch.setattr(scene._renderer, "draw_layer", lambda *_a, **_k: None)
+        scene.point_cloud(np.zeros((3, 3)), values=np.zeros(3), name="cloud")
+        assert resolved(captured) is values, "the skipped layer forgot another's array"
+
+    def test_a_layer_added_hidden_keeps_what_it_registered(self, scene):
+        """A layer added with `visible=False` is kept, so its source and its array keyword stay registered.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            Only a layer that is not added gives its data back. A hidden one has an actor and a place in
+            the figure, so both objects the builder registered still resolve, and showing the layer later
+            needs nothing but the flag.
+        """
+        points, values = np.zeros((3, 3)), np.linspace(0.0, 1.0, 3)
+        actor = scene.point_cloud(points, values=values, name="cloud", visible=False)
+        layer = scene.figure_spec.layers.get("cloud")
+        held = (
+            scene.figure_spec.sources["cloud"].open() is points,
+            resolved(layer.symbology.props["values"]) is values,
+        )
+        assert (actor is None, layer.visible, held) == (False, False, (True, True)), (
+            f"the hidden layer was described as visible={layer.visible} and held {held}"
+        )
+        scene.set_visible("cloud", True)
+        assert bool(scene.actor_of("cloud").visibility), (
+            "the hidden layer was not shown"
         )
 
     def test_a_second_scene_leaves_the_first_scene_s_sources_alone(self, scene):

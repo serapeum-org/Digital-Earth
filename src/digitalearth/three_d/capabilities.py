@@ -108,9 +108,17 @@ CAPABILITIES = Capabilities(
             "a raster becomes a surface, a volume or a globe here — which one is the builder that was called, "
             "not a rendering choice on top of one"
         ),
-        # `coastline_overlay` used to be declared absent ("a flat scene has none to trace"); TD-5b built it.
-        # `coastlines()`/`borders()` now draw Natural-Earth reference lines in a non-globe scene (the
-        # `reference_lines` kind above), so the overlay is a feature of the tier rather than a gap.
+        # The scene draws the lines: `coastlines()`/`borders()` add Natural-Earth reference lines to a
+        # non-globe scene (the `reference_lines` kind above, TD-5b), and a globe traces its own. What this
+        # entry answers for is the `coastlines=True` keyword of `quickmap`, which is the one thing that asks
+        # for `coastline_overlay` and which is not wired to either. Listed in neither half, the keyword was
+        # refused with no reason at all; declared as a feature it would be accepted and then dropped, since
+        # nothing passes it on. So it is absent, and the reason says what to call.
+        "coastline_overlay": (
+            "a scene draws coastlines and borders as Natural-Earth reference lines through coastlines() and "
+            "borders(), and a globe traces its own shoreline. What is absent is the quickmap(coastlines=True) "
+            "keyword, which is wired to neither: call coastlines() on the scene quickmap returns"
+        ),
         # `domain`, `basemap`, `scale_bar`, `north_arrow` and `attribution` were all declared absent until the
         # #294 follow-up built them; they are declared above now (the first four as features, `basemap` as a
         # kind) and so are gone from here — "we decided against it" became "the tier does it".

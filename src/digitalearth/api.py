@@ -87,9 +87,10 @@ _KEYWORD_CAPABILITIES: dict[str, tuple[str, ...]] = {
     "kind": ("raster_renderer",),
     "domain": ("domain",),
     "basemap": ("basemap",),
-    # The *overlay*, not the kind: the 3-D tier draws a `coastlines` layer — a globe puts its own shoreline
-    # on the sphere — while having no builder to add one to a scene, and `quickmap(coastlines=True)` asks for
-    # the second. One name answering both questions accepted a request the tier cannot honour (review M6).
+    # The *keyword*, not the kind: the 3-D scene draws coastlines through its own `coastlines()` builder, and
+    # a globe traces its own shoreline on the sphere, but `quickmap(coastlines=True)` is wired to neither, and
+    # that keyword is what asks for this capability. One name answering both questions accepted a request
+    # `quickmap` then dropped (review M6).
     "coastlines": ("coastline_overlay",),
     "colorbar": ("colorbar", "legend"),
 }
@@ -225,24 +226,26 @@ def _refusal_reason(backend: str, keyword: str) -> str:
     return next((reason for reason in reasons if reason), "")
 
 
-#: Which of ``quickmap``'s map-shaped parameters each backend can actually honour. Anything a caller passes
+#: Which of `quickmap`'s map-shaped parameters each backend can actually honour. Anything a caller passes
 #: that is not listed for their backend is refused by name rather than dropped (:func:`_reject_unsupported`).
 #: Every row is **derived** from that tier's own :class:`~digitalearth.base.capabilities.Capabilities`
 #: (#294): the rows are read here, and decided there.
 #:
-#: * ``matplotlib`` is the only tier with an extent setter, so it is the only one that takes ``domain``.
-#: * ``interactive`` pans and zooms, so it has no fixed extent; it does have a display CRS, coastlines and a
+#: * `matplotlib` is the only tier with an extent setter, so it is the only one that takes `domain`.
+#: * `interactive` pans and zooms, so it has no fixed extent; it does have a display CRS, coastlines and a
 #:   colorbar toggle.
-#: * ``3d`` draws every layer in one display CRS, given as ``crs`` or taken from the first layer
-#:   (:attr:`digitalearth.three_d.core.base.Scene3DBase.display_crs`); it has no coastline or extent concept. Its
-#:   ``colorbar`` toggle reaches the tier's own `colorbar`/`legend` through :func:`_add_3d_key` (order 24):
-#:   PyVista's scalar bar for a layer coloured by a ramp, its keyed legend for one coloured by classes, and
-#:   nothing at all — without an error — for a layer whose colour is flat.
-#: * ``web`` places inline data in lon/lat and carries a ``crs`` of its own, which it validates. It draws
-#:   coastlines and borders as Natural-Earth overlay layers through ``WebMap.coastlines``/``WebMap.borders``;
-#:   what it does not yet take is the ``quickmap(coastlines=True)`` overlay kwarg, whose cross-tier wiring is
-#:   deferred to #398. Its colour key is ``WebMap.legend``, which is a builder rather than a toggle, so
-#:   ``colorbar=`` is translated here rather than forwarded: ``True`` builds the key only when a layer
+#: * `3d` draws every layer in one display CRS, given as `crs` or taken from the first layer
+#:   (:attr:`digitalearth.three_d.core.base.Scene3DBase.display_crs`). Its scene draws coastlines and borders
+#:   through its own `coastlines()`/`borders()` builders; what it does not take is the
+#:   `quickmap(coastlines=True)` keyword, which is not wired to them, so the keyword is refused with the
+#:   builder to call named. Its `colorbar` toggle reaches the tier's own `colorbar`/`legend` through
+#:   :func:`_add_3d_key` (order 24): PyVista's scalar bar for a layer coloured by a ramp, its keyed legend for
+#:   one coloured by classes, and nothing at all — without an error — for a layer whose colour is flat.
+#: * `web` places inline data in lon/lat and carries a `crs` of its own, which it validates. It draws
+#:   coastlines and borders as Natural-Earth overlay layers through `WebMap.coastlines`/`WebMap.borders`;
+#:   what it does not yet take is the `quickmap(coastlines=True)` overlay kwarg, whose cross-tier wiring is
+#:   deferred to #398. Its colour key is `WebMap.legend`, which is a builder rather than a toggle, so
+#:   `colorbar=` is translated here rather than forwarded: `True` builds the key only when a layer
 #:   recorded a classification, and nothing is tolerated once the builder is reached (#254). Renaming the
 #:   tier methods themselves — a builder that takes content vs a visibility flag — is Core-contract work
 #:   and stays with U-3.
@@ -258,17 +261,19 @@ BACKEND_CAPABILITIES: Mapping[str, frozenset[str]] = _LazyBackendMap(
 #: Alternative spellings accepted for a backend name, mapped to the canonical one.
 #:
 #: Each tier's canonical name is its subpackage (:mod:`digitalearth.static`,
-#: :mod:`digitalearth.interactive`, :mod:`digitalearth.web`; the 3-D tier is ``"3d"``, since
-#: ``three_d`` is only a module name because an identifier cannot start with a digit). The aliases are
-#: the **engines** those tiers draw with, which is how ``matplotlib`` came to be one: it was this
+#: :mod:`digitalearth.interactive`, :mod:`digitalearth.web`; the 3-D tier is `"3d"`, since
+#: `three_d` is only a module name because an identifier cannot start with a digit). The aliases are
+#: the **engines** those tiers draw with, which is how `matplotlib` came to be one: it was this
 #: package's canonical name for the static tier until the two were swapped, and it is kept because
 #: four releases of callers pass it.
 #:
-#: ``"matplotlib"`` is the one name that could not be registered with pyramids:
-#: :meth:`pyramids.dataset.Dataset.plot` branches on ``if backend != "matplotlib"`` and takes its own
+#: `"matplotlib"` is the one name that could not be registered with pyramids:
+#: :meth:`pyramids.dataset.Dataset.plot` branches on `if backend != "matplotlib"` and takes its own
 #: cleopatra path before it ever consults the registry, so an entry point under that name would never
-#: be reached — which is why the canonical name is ``static`` and the facade spells this tier
-#: ``plot(backend="static")``.
+#: be reached — which is why the canonical name is `static` and the facade spells this tier
+#: `plot(backend="static")`. Every other alias **is** registered, on its tier's callable, under
+#: `[project.entry-points."pyramids.plot_backends"]` in `pyproject.toml`: pyramids hands a name it
+#: does not find to `quickmap` untranslated, so an alias added here needs its line there as well.
 #:
 #: An alias resolves in :func:`_canonical_backend` before :data:`BACKEND_CAPABILITIES` is read, so no
 #: alias is a capability row of its own and none appears in the support matrix.
@@ -931,17 +936,62 @@ def _reject_mesh_backend(data: PlottableData, backend: str) -> None:
 
 
 def _mesh_of(data: Any) -> Any:
-    """Return the ``Mesh2d`` a ``MeshDataset`` wraps, for the engine tiers' mesh builders.
+    """Return the `Mesh2d` a `MeshDataset` wraps, for the 3-D tier's mesh builder.
 
-    The interactive, 3-D and web tiers draw a mesh from the bare ``Mesh2d`` — connectivity plus node
-    coordinates — rather than from the ``MeshDataset`` wrapper the static ``tripcolor`` path takes, so every
-    tier unwraps it the same way here (#544 / #546 / #547).
+    The 3-D tier draws a mesh from the bare `Mesh2d` — connectivity plus node coordinates — and is handed the
+    values and the CRS beside it (:func:`_draw_mesh_3d`, #546). The other three tiers take the `MeshDataset`
+    itself, which is where its CRS is declared.
 
     Args:
-        data: The normalised input — a ``MeshDataset`` on this path.
+        data: The normalised input — a `MeshDataset` on this path.
 
     Returns:
-        Its ``mesh`` (a ``pyramids.netcdf.ugrid.Mesh2d``).
+        Its `mesh` (a `pyramids.netcdf.ugrid.Mesh2d`).
+
+    Examples:
+        - The bare mesh holds the nodes and the faces of the dataset it was taken from:
+            ```python
+            >>> import numpy as np
+            >>> from pyramids.netcdf.ugrid import MeshDataset
+            >>> from digitalearth.api import _mesh_of
+            >>> dataset = MeshDataset.from_arrays(
+            ...     node_x=np.array([4.0, 5.0, 5.0, 4.0]),
+            ...     node_y=np.array([51.0, 51.0, 52.0, 52.0]),
+            ...     face_node_connectivity=np.array([[0, 1, 2, 3]]),
+            ...     data={"depth": np.array([1.5])},
+            ...     data_locations={"depth": "face"},
+            ...     epsg=4326,
+            ... )
+            >>> mesh = _mesh_of(dataset)
+            >>> mesh.n_node, mesh.n_face
+            (4, 1)
+            >>> mesh.node_x.tolist()
+            [4.0, 5.0, 5.0, 4.0]
+
+            ```
+        - The CRS stays behind on the dataset, which is why a tier that places the mesh by its CRS is
+          handed the dataset and not this:
+            ```python
+            >>> import numpy as np
+            >>> from pyramids.netcdf.ugrid import MeshDataset
+            >>> from digitalearth.api import _mesh_of
+            >>> from digitalearth.base.crs import declared_crs
+            >>> dataset = MeshDataset.from_arrays(
+            ...     node_x=np.array([155000.0, 156000.0, 156000.0, 155000.0]),
+            ...     node_y=np.array([463000.0, 463000.0, 464000.0, 464000.0]),
+            ...     face_node_connectivity=np.array([[0, 1, 2, 3]]),
+            ...     data={"depth": np.array([1.5])},
+            ...     data_locations={"depth": "face"},
+            ...     epsg=28992,
+            ... )
+            >>> declared_crs(dataset), declared_crs(_mesh_of(dataset))
+            (28992, None)
+
+            ```
+
+    See Also:
+        _draw_mesh_3d: The one caller, which passes the values and the CRS beside the bare mesh.
+        _mesh_values_of: Reads the values the 3-D surface is shaded by.
     """
     return data.mesh
 
@@ -1050,32 +1100,86 @@ def _draw_mesh_3d(scene: Any, data: Any, kwargs: dict[str, Any]) -> None:
 
 
 def _input_kind(data: PlottableData, caller: str) -> str:
-    """Classify a ``quickmap`` input into the base layer kind its geometry draws — the decision, made once.
+    """Classify a `quickmap` input into the base layer kind its geometry draws — the decision, made once.
 
-    This is the single input-type→kind decision every backend routes through (DE-24). The ``isinstance``
+    This is the single input-type→kind decision every backend routes through (DE-24). The `isinstance`
     ladder, the empty-collection guard and the geometry check used to be re-derived once per backend — four
     hand-written ladders that could drift apart; here they are one. Each family returned is a data family in
-    the shared kind registry's vocabulary (:data:`digitalearth.base.registry.KIND_TAKES`): a ``Dataset`` is
-    ``"raster"``, and a uniform ``FeatureCollection`` is ``"points"``, ``"lines"`` or ``"polygons"``.
+    the shared kind registry's vocabulary (:data:`digitalearth.base.registry.KIND_TAKES`): a `Dataset` is
+    `"raster"`, and a uniform `FeatureCollection` is `"points"`, `"lines"` or `"polygons"`.
 
-    A collection whose geometries disagree is ``"mixed"``. No tier draws one uniformly — the 2-D tiers drew
-    every non-polygon vector as a marker map, and the 3-D tier refuses anything that is not uniformly point,
-    polygon or raster — so ``"mixed"`` (and ``"lines"``) is *named* here and answered by each backend rather
-    than guessed once for all of them.
+    A collection whose geometries disagree is `"mixed"`. No tier draws one uniformly — the static and web
+    tiers draw it as a marker map, the interactive tier hands it to a marker builder that cannot read one,
+    and the 3-D tier refuses it by name — so `"mixed"` is *named* here and answered by each backend rather
+    than guessed once for all of them. `"lines"` is named apart from `"points"` so each backend can hand a
+    line collection to its own `lines` builder.
 
     Args:
-        data: A pyramids ``Dataset`` (raster) or ``FeatureCollection`` (vector), or an unsupported type.
-        caller: Public function name to blame in a refusal — ``"quickmap"`` or ``"quickplot"``.
+        data: A pyramids `Dataset` (raster), `MeshDataset` (unstructured mesh) or `FeatureCollection`
+            (vector), or an unsupported type.
+        caller: Public function name to blame in a refusal — `"quickmap"` or `"quickplot"`.
 
     Returns:
-        ``"raster"`` for a ``Dataset``; ``"mesh"`` for a ``MeshDataset``; ``"points"``, ``"lines"`` or
-        ``"polygons"`` for a uniform ``FeatureCollection``; ``"mixed"`` for one whose geometry types
+        `"raster"` for a `Dataset`; `"mesh"` for a `MeshDataset`; `"points"`, `"lines"` or
+        `"polygons"` for a uniform `FeatureCollection`; `"mixed"` for one whose geometry types
         disagree.
 
     Raises:
-        ValueError: when a ``FeatureCollection`` is empty. Without this guard the all-``True`` result of an
-            empty ``geom_type`` check reads as polygons and the map draws nothing, silently.
-        TypeError: when ``data`` is none of a ``Dataset``, a ``MeshDataset`` or a ``FeatureCollection``.
+        ValueError: when a `FeatureCollection` is empty. Without this guard the all-`True` result of an
+            empty `geom_type` check reads as polygons and the map draws nothing, silently.
+        TypeError: when `data` is none of a `Dataset`, a `MeshDataset` or a `FeatureCollection`.
+
+    Examples:
+        - A raster and a line collection are each named by the family their geometry draws:
+            ```python
+            >>> import geopandas as gpd
+            >>> from pyramids.dataset import Dataset
+            >>> from pyramids.feature import FeatureCollection
+            >>> from shapely.geometry import LineString
+            >>> from digitalearth.api import _input_kind
+            >>> _input_kind(Dataset.read_file("examples/data/acc4000.tif"), "quickmap")
+            'raster'
+            >>> reaches = [LineString([(0, 0), (5, 5)]), LineString([(1, 0), (6, 2)])]
+            >>> _input_kind(FeatureCollection(gpd.GeoDataFrame(geometry=reaches, crs=4326)), "quickmap")
+            'lines'
+
+            ```
+        - A point beside a polygon is neither family, and is named as that for the backend to answer:
+            ```python
+            >>> import geopandas as gpd
+            >>> from pyramids.feature import FeatureCollection
+            >>> from shapely.geometry import Point, box
+            >>> from digitalearth.api import _input_kind
+            >>> rows = [Point(0, 0), box(0, 0, 1, 1)]
+            >>> _input_kind(FeatureCollection(gpd.GeoDataFrame(geometry=rows, crs=4326)), "quickmap")
+            'mixed'
+
+            ```
+        - An empty collection is refused in the name of the function the caller called:
+            ```python
+            >>> import geopandas as gpd
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.api import _input_kind
+            >>> _input_kind(FeatureCollection(gpd.GeoDataFrame(geometry=[], crs=4326)), "quickplot")
+            Traceback (most recent call last):
+                ...
+            ValueError: quickplot got an empty FeatureCollection (nothing to draw)
+
+            ```
+        - So is an input that is none of the three types:
+            ```python
+            >>> from digitalearth.api import _input_kind
+            >>> _input_kind([1.0, 2.0], "quickmap")
+            Traceback (most recent call last):
+                ...
+            TypeError: quickmap cannot draw a list
+
+            ```
+
+    See Also:
+        _drop_undrawable_geometries: Runs before this on every backend's path, so a row with no geometry
+            does not make a uniform collection read as `"mixed"`.
+        digitalearth.base.registry.KIND_TAKES: The vocabulary the family names are taken from.
     """
     from pyramids.netcdf.ugrid.dataset import MeshDataset
 
@@ -1101,18 +1205,20 @@ def _input_kind(data: PlottableData, caller: str) -> str:
 
 
 def _drop_undrawable_geometries(data: PlottableData) -> PlottableData:
-    """Return ``data`` without its undrawable (null or empty) geometry rows, for the tiers that choke on them.
+    """Return `data` without its undrawable (null or empty) geometry rows, before any tier classifies it.
 
-    Only a ``FeatureCollection`` can carry such a row; a ``Dataset`` or ``MeshDataset`` has geometry for
-    every cell and is returned unchanged. Two kinds of row have nothing to draw and break the interactive
-    (geoviews) and 3-D (PyVista) tiers:
+    Only a `FeatureCollection` can carry such a row; a `Dataset` or `MeshDataset` has geometry for
+    every cell and is returned unchanged. Every backend's path calls this before :func:`_input_kind`, because
+    a null row has no `geom_type` and so makes a uniform collection read as `"mixed"` — on the matplotlib
+    and web tiers that sent polygons to the marker builder. Two kinds of row have nothing to draw, and they
+    also break the interactive (geoviews) and 3-D (PyVista) tiers outright:
 
-    - a **null** (missing) geometry — ``geom_type`` is ``None``/``NaN``, so geoviews' ``geom_length`` reads
-      ``geom_type`` off ``None`` at render time and the 3-D tier's rejection message sorts a mix of ``None``
+    - a **null** (missing) geometry — `geom_type` is `None`/`NaN`, so geoviews' `geom_length` reads
+      `geom_type` off `None` at render time and the 3-D tier's rejection message sorts a mix of `None`
       and strings; and
-    - an **empty** geometry (``POLYGON EMPTY`` …) — ``geom_type`` is a real string and ``isna()`` is
-      ``False``, so a null-only filter left it in, but it has no coordinates and the 3-D extrusion path
-      crashes on it (``TypeError: Indices must be either a mask or an integer array-like``).
+    - an **empty** geometry (`POLYGON EMPTY` …) — `geom_type` is a real string and `isna()` is
+      `False`, so a null-only filter left it in, but it has no coordinates and the 3-D extrusion path
+      crashes on it (`TypeError: Indices must be either a mask or an integer array-like`).
 
     Both are dropped before anything else looks at the geometry, the way a plotting library skips a row with
     nothing to draw. A collection whose rows are *all* undrawable filters to empty, which :func:`_input_kind`
@@ -1120,11 +1226,59 @@ def _drop_undrawable_geometries(data: PlottableData) -> PlottableData:
     downstream (#624).
 
     Args:
-        data: A pyramids ``Dataset``/``MeshDataset`` (returned unchanged) or a ``FeatureCollection``.
+        data: A pyramids `Dataset`/`MeshDataset` (returned unchanged) or a `FeatureCollection`.
 
     Returns:
-        ``data`` itself when every geometry is drawable (the common case, so no copy is made); otherwise a
-        new ``FeatureCollection`` with the null- and empty-geometry rows removed, carrying the same CRS.
+        `data` itself when every geometry is drawable (the common case, so no copy is made); otherwise a
+        new `FeatureCollection` with the null- and empty-geometry rows removed, carrying the same CRS.
+
+    Examples:
+        - A row with no geometry is left out, and what remains reads as the polygons it is:
+            ```python
+            >>> import geopandas as gpd
+            >>> from pyramids.feature import FeatureCollection
+            >>> from shapely.geometry import box
+            >>> from digitalearth.api import _drop_undrawable_geometries, _input_kind
+            >>> rows = [box(0, 0, 1, 1), None, box(2, 0, 3, 1)]
+            >>> areas = FeatureCollection(gpd.GeoDataFrame(geometry=rows, crs=4326))
+            >>> _input_kind(areas, "quickmap")
+            'mixed'
+            >>> kept = _drop_undrawable_geometries(areas)
+            >>> len(kept), kept.epsg, _input_kind(kept, "quickmap")
+            (2, 4326, 'polygons')
+
+            ```
+        - An empty geometry is left out as well, although it has a geometry type:
+            ```python
+            >>> import geopandas as gpd
+            >>> from pyramids.feature import FeatureCollection
+            >>> from shapely import wkt
+            >>> from shapely.geometry import box
+            >>> from digitalearth.api import _drop_undrawable_geometries
+            >>> rows = [box(0, 0, 1, 1), wkt.loads("POLYGON EMPTY")]
+            >>> areas = FeatureCollection(gpd.GeoDataFrame(geometry=rows, crs=4326))
+            >>> len(areas), len(_drop_undrawable_geometries(areas))
+            (2, 1)
+
+            ```
+        - A collection with nothing to leave out comes back as the same object, and so does a raster:
+            ```python
+            >>> import geopandas as gpd
+            >>> from pyramids.dataset import Dataset
+            >>> from pyramids.feature import FeatureCollection
+            >>> from shapely.geometry import box
+            >>> from digitalearth.api import _drop_undrawable_geometries
+            >>> areas = FeatureCollection(gpd.GeoDataFrame(geometry=[box(0, 0, 1, 1)], crs=4326))
+            >>> _drop_undrawable_geometries(areas) is areas
+            True
+            >>> raster = Dataset.read_file("examples/data/acc4000.tif")
+            >>> _drop_undrawable_geometries(raster) is raster
+            True
+
+            ```
+
+    See Also:
+        _input_kind: The classification this runs before, which refuses what is left when nothing is.
     """
     if not isinstance(data, FeatureCollection):
         return data
@@ -1155,26 +1309,96 @@ def _draw_polygons(scene: Any, data: FeatureCollection, kwargs: dict) -> None:
 
 
 def _draw(scene: Map, data: PlottableData, kind: str, **kwargs) -> None:
-    """Draw ``data`` on ``scene`` using the renderer implied by its type and ``kind``.
+    """Draw `data` on `scene` using the renderer implied by its type and `kind`.
 
-    Dispatch is by input type: a ``FeatureCollection`` of polygons becomes a ``choropleth`` (when a
-    ``column`` kwarg is given) or outline ``polygons``; any other geometry becomes ``points``; a
-    ``Dataset`` is rendered with the method the ``kind`` names (``field`` for ``"auto"``). An empty
-    ``FeatureCollection`` is rejected up front — without the guard its all-``True`` empty ``geom_type``
-    check would misclassify it as polygons and silently draw nothing.
+    Dispatch is by input type: a `FeatureCollection` of polygons becomes a `choropleth` (when a
+    `column` kwarg is given) or outline `polygons`; one of lines becomes `lines` (coloured by
+    `column` when given); points, and a collection whose geometry types disagree, become `points`; a
+    `Dataset` is rendered with the method the `kind` names (`field` for `"auto"`); and a `MeshDataset`
+    is shaded face by face with `tripcolor`. An empty `FeatureCollection` is rejected up front — without
+    the guard its all-`True` empty `geom_type` check would misclassify it as polygons and silently draw
+    nothing.
 
     Args:
         scene: The :class:`Map` to draw on.
-        data: A pyramids ``Dataset`` (raster) or ``FeatureCollection`` (vector).
-        kind: Raster renderer name (``"auto"`` → ``field``); ignored for vector input.
-        **kwargs: Forwarded to the chosen ``Map`` draw method (e.g. ``column``, ``cmap``, ``levels``).
+        data: A pyramids `Dataset` (raster), `MeshDataset` (unstructured mesh) or `FeatureCollection`
+            (vector).
+        kind: Raster renderer name (`"auto"` → `field`), or `"tripcolor"` for a mesh; ignored for vector
+            input.
+        **kwargs: Forwarded to the chosen `Map` draw method (e.g. `column`, `cmap`, `levels`).
 
     Raises:
-        ValueError: if ``data`` is an empty ``FeatureCollection`` (nothing to draw); if ``column`` was
-            given for point input — it names a polygon fill and ``Map.points`` has no such parameter, so
-            forwarding it produced an opaque cleopatra error instead of naming the keyword (review M19); or,
-            from :func:`_renderer_for`, if a keyword contradicts the ``kind`` that already settles it.
-        TypeError: if ``data`` is neither a ``Dataset`` nor a ``FeatureCollection``.
+        ValueError: if `data` is an empty `FeatureCollection` (nothing to draw); if `column` was
+            given for point input, or for a collection whose geometry types disagree — it names a polygon
+            fill and `Map.points` has no such parameter, so forwarding it produced an opaque cleopatra
+            error instead of naming the keyword (review M19); if `kind` names a renderer a mesh does not
+            have; or, from :func:`_renderer_for`, if a keyword contradicts the `kind` that already
+            settles it.
+        TypeError: if `data` is none of a `Dataset`, a `MeshDataset` or a `FeatureCollection`.
+
+    Examples:
+        - A line collection is drawn as one `lines` layer, which `column` colours:
+            ```python
+            >>> import geopandas as gpd
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.feature import FeatureCollection
+            >>> from shapely.geometry import LineString
+            >>> from digitalearth import Map
+            >>> from digitalearth.api import _draw
+            >>> reaches = [LineString([(0, 0), (5, 5)]), LineString([(1, 0), (6, 2)])]
+            >>> table = gpd.GeoDataFrame({"flow": [1.0, 2.0]}, geometry=reaches, crs=4326)
+            >>> with Map(crs=4326) as scene:
+            ...     _draw(scene, FeatureCollection(table), "auto", column="flow")
+            ...     [scene.get_layer(layer_id).kind for layer_id in scene.layer_ids]
+            ...     scene.artist().get_array().tolist()
+            ['lines']
+            [1.0, 2.0]
+
+            ```
+        - On polygons the same keyword picks the choropleth, and without it the outlines are drawn:
+            ```python
+            >>> import geopandas as gpd
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.feature import FeatureCollection
+            >>> from shapely.geometry import box
+            >>> from digitalearth import Map
+            >>> from digitalearth.api import _draw
+            >>> cells = [box(0, 0, 1, 1), box(2, 0, 3, 1)]
+            >>> areas = FeatureCollection(gpd.GeoDataFrame({"size": [1.0, 2.0]}, geometry=cells, crs=4326))
+            >>> with Map(crs=4326) as scene:
+            ...     _draw(scene, areas, "auto", column="size")
+            ...     _draw(scene, areas, "auto")
+            ...     [scene.get_layer(layer_id).kind for layer_id in scene.layer_ids]
+            ['choropleth', 'polygons']
+
+            ```
+        - On points it is refused by name, before anything is drawn:
+            ```python
+            >>> import geopandas as gpd
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.feature import FeatureCollection
+            >>> from shapely.geometry import Point
+            >>> from digitalearth import Map
+            >>> from digitalearth.api import _draw
+            >>> table = gpd.GeoDataFrame({"name": ["a", "b"]}, geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+            >>> with Map(crs=4326) as scene:
+            ...     try:
+            ...         _draw(scene, FeatureCollection(table), "auto", column="name")
+            ...     except ValueError as error:
+            ...         print(str(error).split(";")[0])
+            ...     scene.layer_ids
+            column='name' fills polygons and has no meaning for point input
+            []
+
+            ```
+
+    See Also:
+        _input_kind: Names the family each branch here answers.
+        _draw_polygons: The polygon branch, shared with the interactive and web paths.
+        _quickmap_matplotlib: The caller, which leaves out the rows with nothing to draw first.
     """
     family = _input_kind(data, "quickmap")
     if family == "raster":
@@ -1194,7 +1418,12 @@ def _draw(scene: Map, data: PlottableData, kind: str, **kwargs) -> None:
     if family == "polygons":
         _draw_polygons(scene, data, kwargs)
         return
-    # points / lines / mixed → a marker map, as this tier has always drawn every non-polygon vector.
+    if family == "lines":
+        # Lines have their own builder, which takes `column` to colour them; on the marker branch below a
+        # river network came out as a scatter of its vertices and a column was refused as a polygon fill.
+        scene.lines(data, **kwargs)
+        return
+    # points / mixed → a marker map, as this tier has always drawn a vector with no builder of its own.
     if "column" in kwargs:
         # `Map.points` has no fill column: it sizes markers by `size_column` and colours them from
         # the collection's own value column. Forwarding `column` reached cleopatra, which answered
@@ -1225,113 +1454,119 @@ def quickmap(
     """Build a finished map from a single pyramids object in one call.
 
     Args:
-        data: A pyramids ``Dataset`` (raster), ``FeatureCollection`` (points/polygons) or
-            ``MeshDataset`` (an unstructured mesh, drawn on ``backend="static"`` only).
+        data: A pyramids `Dataset` (raster), `FeatureCollection` (points, lines or polygons) or
+            `MeshDataset` (an unstructured mesh, drawn on the backends :data:`MESH_BACKENDS` lists). A
+            row of a `FeatureCollection` whose geometry is missing or empty is left out before the input
+            is classified, on every backend.
         crs: Display CRS for the map (`backend="static"`/`"interactive"`, where it defaults to `3857`, and
             `"web"`, which accepts only `4326`). With `backend="3d"` the scene is drawn in it; left out, the 3-D
             scene takes the data's own CRS.
-        kind: Renderer for raster input (``"auto"`` → ``imshow``, which the ``field`` method draws; or
-            ``contourf``/``contour``/``pcolormesh``).
-            ``backend="static"``/``"interactive"`` only — the web tier picks its own renderer and the 3-D
-            tier has no 2-D analogue — so naming a renderer on those is refused, while ``"auto"`` (asking for
+        kind: Renderer for raster input (`"auto"` → `imshow`, which the `field` method draws; or
+            `contourf`/`contour`/`pcolormesh`).
+            `backend="static"`/`"interactive"` only — the web tier picks its own renderer and the 3-D
+            tier has no 2-D analogue — so naming a renderer on those is refused, while `"auto"` (asking for
             nothing) is accepted anywhere.
         variable: Which variable to draw from a NetCDF container or a UGRID mesh, either of which
             otherwise draws its **first**.
             Every backend honours it, because it selects the input rather than asking anything of a
             renderer. Naming one for a non-NetCDF input, or one the container does not carry, is refused by
-            name. To choose a slice of a variable that carries a band/time dimension, pass ``band=`` (1-based)
+            name. To choose a slice of a variable that carries a band/time dimension, pass `band=` (1-based)
             alongside it; without one, the first slice is drawn and a warning names how many there were.
-        domain: Optional named region / bbox to set the extent. Honoured by ``backend="static"`` (its fixed
-            extent) and by ``backend="3d"`` (it frames the camera on the region); the ``"interactive"`` and
-            ``"web"`` tiers pan and zoom instead, so passing it to those is refused by name.
-        basemap: The basemap to draw beneath the data: ``False`` for none, ``True`` for the backend's
-            default source, or the source itself — a cleopatra provider name, an ``xyzservices``
-            ``TileProvider``, or a **keyed** preset name such as ``"Planet.NICFI"`` — forwarded to the
+        domain: Optional named region / bbox to set the extent. Honoured by `backend="static"` (its fixed
+            extent) and by `backend="3d"` (it frames the camera on the region); the `"interactive"` and
+            `"web"` tiers pan and zoom instead, so passing it to those is refused by name.
+        basemap: The basemap to draw beneath the data: `False` for none, `True` for the backend's
+            default source, or the source itself — a cleopatra provider name, an `xyzservices`
+            `TileProvider`, or a **keyed** preset name such as `"Planet.NICFI"` — forwarded to the
             backend's basemap method. Unreachable tiles are tolerated and warned about; a request the
             backend cannot satisfy (an unknown preset, a missing credential) is raised. Honoured by
-            ``"matplotlib"``, ``"interactive"``, ``"web"`` and ``"3d"``; on ``"3d"`` the tiles are EPSG:3857, so
-            the automatic ``basemap=`` is applied only when the scene is built in EPSG:3857 and skipped with a
-            warning otherwise (place tiles over other CRSes with ``Scene3D.basemap`` directly). ``basemap=False``
+            `"matplotlib"`, `"interactive"`, `"web"` and `"3d"`; on `"3d"` the tiles are EPSG:3857, so
+            the automatic `basemap=` is applied only when the scene is built in EPSG:3857 and skipped with a
+            warning otherwise (place tiles over other CRSes with `Scene3D.basemap` directly). `basemap=False`
             is accepted anywhere.
         coastlines: When True, overlay coastlines (tolerated and warned about if the assets are
-            unreachable). ``backend="static"``/``"interactive"`` only; ``coastlines=True`` on another
-            backend is refused, while ``coastlines=False`` — which asks for nothing — is accepted anywhere.
-        colorbar: Whether the map carries a colour key for the drawn layer. ``True`` is the default and
-            adds one **if there is one to draw**; ``False`` draws none. Every backend accepts it, so the
-            same call is valid everywhere (#254), but each reaches its own mechanism: ``matplotlib`` builds
-            a colorbar, ``interactive`` toggles one, ``3d`` shows or hides the scalar bar, and ``web``
+            unreachable). `backend="static"`/`"interactive"` only. `coastlines=True` on another backend is
+            refused: the 3-D scene and the web map draw coastlines through their own `coastlines()` method,
+            which this keyword is not wired to, so call that on the scene this returns.
+            `coastlines=False` — which asks for nothing — is accepted anywhere.
+        colorbar: Whether the map carries a colour key for the drawn layer. `True` is the default and
+            adds one **if there is one to draw**; `False` draws none. Every backend accepts it, so the
+            same call is valid everywhere (#254), but each reaches its own mechanism: `matplotlib` builds
+            a colorbar, `interactive` toggles one, `3d` shows or hides the scalar bar, and `web`
             builds :meth:`~digitalearth.web.legends.legend.LegendMixin.legend`.
 
-            ``False`` is the half that is genuinely uniform: it reliably means "no key" on all four.
-            ``True`` is not one behaviour but two. On ``matplotlib`` and ``web`` it **actively builds** a
-            key; on ``interactive`` and ``3d`` it is **passive** — it leaves the builder's or engine's own
+            `False` is the half that is genuinely uniform: it reliably means "no key" on all four.
+            `True` is not one behaviour but two. On `matplotlib` and `web` it **actively builds** a
+            key; on `interactive` and `3d` it is **passive** — it leaves the builder's or engine's own
             default in place, which for PyVista means a scalar bar iff the layer carries scalars. Only
-            ``False`` acts on those two.
+            `False` acts on those two.
 
             What "nothing to draw" means also differs, and both active tiers skip **silently** rather than
-            warning. ``matplotlib`` builds a colorbar for almost any mappable layer, and skips when the last
-            layer has no mappable or is categorical. ``web`` keys only a **classification** — what a builder
+            warning. `matplotlib` builds a colorbar for almost any mappable layer, and skips when the last
+            layer has no mappable or is categorical. `web` keys only a **classification** — what a builder
             recorded in :attr:`~digitalearth.web.core.base.WebMapBase.last_legend` — so an unclassified layer gets
             nothing. The split is not raster-vs-vector: the same unclassified polygon layer gets a colorbar
-            on ``matplotlib`` and no key on ``web``, and every raster falls on the empty side there because
-            ``field`` records no classification. Giving the web tier a continuous ramp key for a raster
+            on `matplotlib` and no key on `web`, and every raster falls on the empty side there because
+            `field` records no classification. Giving the web tier a continuous ramp key for a raster
             is tier work, not part of this argument's contract. Neither active tier logs when it skips: the
-            ``matplotlib`` path warns only if its builder refuses, and the ``web`` path lets a refusal
+            `matplotlib` path warns only if its builder refuses, and the `web` path lets a refusal
             surface, since past the guard only a malformed classification can raise.
 
             The *tier methods* also still differ in shape — a builder that takes content on
-            ``matplotlib``/``web``, a visibility flag on ``interactive`` — and unifying those names is
+            `matplotlib`/`web`, a visibility flag on `interactive` — and unifying those names is
             Core-contract work (U-3).
-        backend: ``"matplotlib"`` (default, and also accepted as ``"static"``) returns a static
-            :class:`Map`; ``"interactive"`` returns a
-            pan/zoom :class:`~digitalearth.interactive.map.InteractiveMap` (needs the ``interactive``
-            extra); ``"3d"`` returns a :class:`~digitalearth.three_d.scene3d.Scene3D` (needs the ``3d``
-            extra); ``"web"`` returns a :class:`~digitalearth.web.map.WebMap` (MapLibre + deck.gl; needs the
-            ``web`` extra) — all fed from the same input-type dispatch. Which of the arguments above each one
+        backend: `"matplotlib"` (default, and also accepted as `"static"`) returns a static
+            :class:`Map`; `"interactive"` returns a
+            pan/zoom :class:`~digitalearth.interactive.map.InteractiveMap` (needs the `interactive`
+            extra); `"3d"` returns a :class:`~digitalearth.three_d.scene3d.Scene3D` (needs the `3d`
+            extra); `"web"` returns a :class:`~digitalearth.web.map.WebMap` (MapLibre + deck.gl; needs the
+            `web` extra) — all fed from the same input-type dispatch. Which of the arguments above each one
             honours is :data:`BACKEND_CAPABILITIES`; anything else you pass it is refused, not dropped.
         scene_kw: Settings for the scene itself, as opposed to the render — the HoloViz tier's
-            ``width``/``height``/``tiles``, the web tier's ``center``/``zoom``/``style``, the
-            matplotlib tier's ``figsize``. A tier reads these only while the scene is built, and
+            `width`/`height`/`tiles`, the web tier's `center`/`zoom`/`style`, the
+            matplotlib tier's `figsize`. A tier reads these only while the scene is built, and
             this call builds it, so they are unreachable otherwise. They live in their own mapping
-            because a name alone cannot say which object it is for: ``height`` is the web map's
+            because a name alone cannot say which object it is for: `height` is the web map's
             pixel height *and* an extrusion height, and the HoloViz tier sizes a Datashader canvas
-            from ``width``/``height`` taken out of a builder's ``**opts``. Anything outside this
+            from `width`/`height` taken out of a builder's `**opts`. Anything outside this
             mapping is the render's.
-        off_screen: First-class ``backend="3d"`` setting (#583): render without opening a window.
-            ``None`` (default) follows the ``three_d.off_screen`` option; ``True``/``False`` overrides it for
-            this call. Refused on any other backend. Equivalent to ``scene_kw={"off_screen": …}``, promoted so
+        off_screen: First-class `backend="3d"` setting (#583): render without opening a window.
+            `None` (default) follows the `three_d.off_screen` option; `True`/`False` overrides it for
+            this call. Refused on any other backend. Equivalent to `scene_kw={"off_screen": …}`, promoted so
             a seam-only caller can pass it as a plain keyword — giving it **both** ways at once is refused rather
             than one silently winning.
-        inline: First-class setting honoured by ``backend="web"`` (#583) and ``backend="interactive"`` (#634):
-            how the map renders inline — ``"static"`` serves a self-contained HTML map (no live widget/kernel
-            needed, so a saved/exported notebook still renders), ``"widget"`` the live widget, ``"auto"``
-            decides per the stack (``"auto"`` resolves to ``"widget"`` on the interactive tier). ``None``
-            (default) follows that tier's ``inline`` option (``web.inline`` / ``interactive.inline``). Refused
-            on ``backend="static"`` and ``backend="3d"``.
-        **kwargs: Forwarded to the underlying draw method (e.g. ``cmap``, ``levels``, ``column``;
-            ``z_exaggeration``/``height``/``size`` for ``backend="3d"``). ``column`` names a **polygon**
-            fill on ``backend="static"``: point input there is a ``Map.points``, which sizes markers
-            by ``size_column`` instead, so ``column`` on points is refused by name rather than forwarded.
+        inline: First-class setting honoured by `backend="web"` (#583) and `backend="interactive"` (#634):
+            how the map renders inline — `"static"` serves a self-contained HTML map (no live widget/kernel
+            needed, so a saved/exported notebook still renders), `"widget"` the live widget, `"auto"`
+            decides per the stack (`"auto"` resolves to `"widget"` on the interactive tier). `None`
+            (default) follows that tier's `inline` option (`web.inline` / `interactive.inline`). Refused
+            on `backend="static"` and `backend="3d"`.
+        **kwargs: Forwarded to the underlying draw method (e.g. `cmap`, `levels`, `column`;
+            `z_exaggeration`/`height`/`size` for `backend="3d"`). On `backend="static"`, `column`
+            fills polygons and colours lines. Points, and a collection of mixed geometry, are drawn there
+            by `Map.points`, which sizes markers by `size_column` instead, so `column` on those is refused
+            by name rather than forwarded.
 
     Returns:
-        The decorated :class:`Map`, an :class:`InteractiveMap` when ``backend="interactive"``, a
-        :class:`Scene3D` when ``backend="3d"``, or a :class:`WebMap` when ``backend="web"``.
+        The decorated :class:`Map`, an :class:`InteractiveMap` when `backend="interactive"`, a
+        :class:`Scene3D` when `backend="3d"`, or a :class:`WebMap` when `backend="web"`.
 
     Raises:
-        CapabilityError: for a ``crs``/``domain``/``basemap``/``coastlines``/``kind`` the chosen backend
+        CapabilityError: for a `crs`/`domain`/`basemap`/`coastlines`/`kind` the chosen backend
             cannot honour — the message names both the parameter and the backend, and adds the reason that
-            tier's own declaration gave. It subclasses ``ValueError``, so existing handlers still catch it.
-        ValueError: for an unknown ``backend``, for ``column`` on point input, for an empty
-            ``FeatureCollection``, which would otherwise draw nothing in silence, and for a keyword that
-            contradicts the ``kind`` it was written beside — ``kind="contourf"`` *is* ``filled=True``, so
-            naming both says one thing twice and disagrees. ``colorbar`` is never refused, since every
-            backend honours it. Also for a ``variable`` the input does not carry (or names on an input
-            with no variables to choose from), and for a ``kind`` other than ``"tripcolor"`` on a mesh,
+            tier's own declaration gave. It subclasses `ValueError`, so existing handlers still catch it.
+        ValueError: for an unknown `backend`, for `column` on point input to the static backend, for an empty
+            `FeatureCollection` — or one whose every row has a null or empty geometry, since those rows
+            are left out first — which would otherwise draw nothing in silence, and for a keyword that
+            contradicts the `kind` it was written beside — `kind="contourf"` *is* `filled=True`, so
+            naming both says one thing twice and disagrees. `colorbar` is never refused, since every
+            backend honours it. Also for a `variable` the input does not carry (or names on an input
+            with no variables to choose from), and for a `kind` other than `"tripcolor"` on a mesh,
             which has only the one render.
-        TypeError: if ``data`` is none of a ``Dataset``, a ``FeatureCollection`` or a ``MeshDataset``;
-            for a ``MeshDataset`` on a backend that declares no mesh render (:data:`MESH_BACKENDS` lists
-            the tiers that do); and, on ``backend="3d"``, for a line
-            ``FeatureCollection`` too, which has no 3-D builder.
+        TypeError: if `data` is none of a `Dataset`, a `FeatureCollection` or a `MeshDataset`;
+            for a `MeshDataset` on a backend that declares no mesh render (:data:`MESH_BACKENDS` lists
+            the tiers that do); and, on `backend="3d"`, for a `FeatureCollection` whose geometry
+            types disagree, which no 3-D builder draws.
 
     Examples:
         - One call turns a raster into a finished map with a colorbar:
@@ -1372,6 +1607,60 @@ def quickmap(
             kind= is not supported by backend='3d'
 
             ```
+        - A line collection is drawn as lines, and a column colours them and brings the colorbar:
+            ```python
+            >>> import geopandas as gpd
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.feature import FeatureCollection
+            >>> from shapely.geometry import LineString
+            >>> from digitalearth.api import quickmap
+            >>> reaches = [LineString([(0, 0), (5, 5)]), LineString([(1, 0), (6, 2)])]
+            >>> table = gpd.GeoDataFrame({"flow": [1.0, 2.0]}, geometry=reaches, crs=4326)
+            >>> with quickmap(FeatureCollection(table), crs=4326, column="flow") as m:
+            ...     [m.get_layer(layer_id).kind for layer_id in m.layer_ids]
+            ...     len(m.fig.axes)
+            ['lines']
+            2
+
+            ```
+        - A row with no geometry is left out first, so the polygons beside it are still drawn as polygons
+          and not as the markers a collection of mixed geometry gets:
+            ```python
+            >>> import geopandas as gpd
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.feature import FeatureCollection
+            >>> from shapely.geometry import box
+            >>> from digitalearth.api import quickmap
+            >>> rows = [box(0, 0, 1, 1), None, box(2, 0, 3, 1)]
+            >>> areas = FeatureCollection(gpd.GeoDataFrame(geometry=rows, crs=4326))
+            >>> with quickmap(areas, crs=4326) as m:
+            ...     [m.get_layer(layer_id).kind for layer_id in m.layer_ids]
+            ['polygons']
+
+            ```
+        - A backend answers to the name of the engine it draws with as well as to its own:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.dataset import Dataset
+            >>> from digitalearth.api import BACKEND_ALIASES, quickmap
+            >>> BACKEND_ALIASES["mpl"]
+            'static'
+            >>> ds = Dataset.read_file("examples/data/acc4000.tif")
+            >>> with quickmap(ds, crs=ds.epsg, backend="mpl") as m:
+            ...     m.layer_ids
+            ['raster-1']
+
+            ```
+
+    See Also:
+        quickplot: The same call under its other name.
+        to_backend: Draws the figure one backend described on another.
+        BACKEND_CAPABILITIES: Which of the arguments above each backend honours.
+        BACKEND_ALIASES: The other names a backend answers to.
+        MESH_BACKENDS: The backends that draw a `MeshDataset`.
     """
     backend = _canonical_backend(backend)
     if backend not in BACKEND_CAPABILITIES:
@@ -1639,33 +1928,100 @@ def _quickmap_matplotlib(
     colorbar: bool,
     **kwargs,
 ) -> Map:
-    """Build a finished :class:`~digitalearth.static.map.Map` from ``data`` (the default backend's path).
+    """Build a finished :class:`~digitalearth.static.map.Map` from `data` (the default backend's path).
 
     The fourth of the per-tier builders, so `quickmap` itself is one dispatch table rather than a dispatch
-    table with one tier's assembly inlined after it. Nothing here is new: it is the steps the default path
-    always took, in the order it took them.
+    table with one tier's assembly inlined after it. The steps are the ones the default path always took, in
+    the order it took them, with one put in front: a row whose geometry is missing or empty is left out
+    before the input is classified (:func:`_drop_undrawable_geometries`), so such a row cannot make a
+    polygon collection read as mixed and be drawn as markers.
 
     Args:
-        data: A pyramids ``Dataset`` (raster) or ``FeatureCollection`` (vector).
+        data: A pyramids `Dataset` (raster), `MeshDataset` (unstructured mesh) or `FeatureCollection`
+            (vector).
         crs: Display CRS for the map.
-        scene_kw: Construction settings for the scene, kept out of ``**kwargs`` so no name has to
+        scene_kw: Construction settings for the scene, kept out of `**kwargs` so no name has to
             be guessed at (see :func:`_scene_of`).
-        kind: Raster renderer (``"auto"`` → ``imshow``, drawn by ``Map.field``).
+        kind: Raster renderer (`"auto"` → `imshow`, drawn by `Map.field`).
         domain: A named region / bbox to frame on, or `None` to leave the extent to the data.
-        basemap: ``True`` for the backend's default tile source, or the source itself.
+        basemap: `True` for the backend's default tile source, or the source itself.
         coastlines: When True, overlay coastlines.
-        colorbar: Whether the map carries a colour key, where the drawn layer has one to carry. ``False``
+        colorbar: Whether the map carries a colour key, where the drawn layer has one to carry. `False`
             records the key switched off and takes off the swatch legend a categorical fill's glyph drew of
             its own accord, rather than leaving a key the caller asked against — the same thing the
             interactive and 3-D paths mean by it.
-        **kwargs: Forwarded to the chosen builder (e.g. ``cmap``, ``column``).
+        **kwargs: Forwarded to the chosen builder (e.g. `cmap`, `column`).
 
     Returns:
         The decorated map.
+
+    Raises:
+        ValueError: if `data` is an empty `FeatureCollection`, or one in which no row has a geometry to
+            draw; if `column` is given for point input; or if a keyword contradicts the `kind` (all three
+            from :func:`_draw`).
+        TypeError: if `data` is none of a `Dataset`, a `MeshDataset` or a `FeatureCollection`.
+
+    Examples:
+        - A raster becomes a map of one layer, with the colorbar axes beside the map's own:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.dataset import Dataset
+            >>> from digitalearth.api import _quickmap_matplotlib
+            >>> ds = Dataset.read_file("examples/data/acc4000.tif")
+            >>> asked = {"kind": "auto", "domain": None, "basemap": False, "coastlines": False}
+            >>> with _quickmap_matplotlib(ds, crs=ds.epsg, colorbar=True, **asked) as m:
+            ...     m.layer_ids
+            ...     len(m.fig.axes)
+            ['raster-1']
+            2
+
+            ```
+        - A row with no geometry is left out, so the two polygons beside it are drawn as polygons:
+            ```python
+            >>> import geopandas as gpd
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.feature import FeatureCollection
+            >>> from shapely.geometry import box
+            >>> from digitalearth.api import _quickmap_matplotlib
+            >>> rows = [box(0, 0, 1, 1), None, box(2, 0, 3, 1)]
+            >>> areas = FeatureCollection(gpd.GeoDataFrame(geometry=rows, crs=4326))
+            >>> asked = {"kind": "auto", "domain": None, "basemap": False, "coastlines": False}
+            >>> with _quickmap_matplotlib(areas, crs=4326, colorbar=True, **asked) as m:
+            ...     [m.get_layer(layer_id).kind for layer_id in m.layer_ids]
+            ['polygons']
+
+            ```
+        - When no row has a geometry, nothing is left to draw and the call says so:
+            ```python
+            >>> import geopandas as gpd
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.api import _quickmap_matplotlib
+            >>> nothing = FeatureCollection(gpd.GeoDataFrame(geometry=[None, None], crs=4326))
+            >>> asked = {"kind": "auto", "domain": None, "basemap": False, "coastlines": False}
+            >>> _quickmap_matplotlib(nothing, crs=4326, colorbar=True, **asked)
+            Traceback (most recent call last):
+                ...
+            ValueError: quickmap got an empty FeatureCollection (nothing to draw)
+
+            ```
+
+    See Also:
+        quickmap: The public entry point, which refuses what this backend cannot honour before it calls
+            this.
+        _draw: Draws the input on the map this builds.
+        _drop_undrawable_geometries: Leaves out the rows with nothing to draw.
     """
     from digitalearth.static import Map
 
     scene = _scene_of(Map, scene_kw, crs=crs, domain=domain)
+    # A null or empty geometry row has nothing to draw and no family of its own: left in, one null row made
+    # a polygon collection read as "mixed" and reach `Map.points`. Dropped before the input is classified, as
+    # the interactive and 3-D paths do; a collection with no drawable row is then refused as empty.
+    data = _drop_undrawable_geometries(data)
     _draw(scene, data, kind, **kwargs)
     if coastlines:
         _best_effort("coastlines", scene.coastlines)
@@ -1819,45 +2175,95 @@ def _quickmap_interactive(
     inline: str | None = None,
     **kwargs,
 ) -> Any:
-    """Build a finished ``InteractiveMap`` from ``data`` (the ``backend="interactive"`` path, DX.1).
+    """Build a finished `InteractiveMap` from `data` (the `backend="interactive"` path, DX.1).
 
     Dispatches by input type as :func:`_draw` does, with **one deliberate difference in how point input
-    treats** ``column``: a polygon ``FeatureCollection`` with a ``column`` becomes a ``choropleth`` (else
-    ``polygons``); other vectors become ``points``; a raster is drawn with the ``kind`` method
-    (``"auto"`` → ``field``). Unlike the matplotlib path, ``column`` on **point** input is **not refused**
-    here — it is forwarded, because ``InteractiveMap.points`` takes a ``column`` and colours the markers by
-    it, whereas ``Map.points`` has no such parameter (it sizes by ``size_column``), which is why
-    :func:`_draw` raises for it (review L3). The ``InteractiveMap`` import is lazy so the core ``api`` works
-    without the ``interactive`` extra.
+    treats** `column`: a polygon `FeatureCollection` with a `column` becomes a `choropleth` (else
+    `polygons`); a line one becomes `lines`; points, and a collection whose geometry types disagree,
+    are handed to `points`; a raster is drawn with the `kind` method
+    (`"auto"` → `field`), and a `MeshDataset` with `trimesh`. Unlike the matplotlib path, `column` on
+    **point** input is **not refused** here — it is forwarded, because `InteractiveMap.points` takes a
+    `column` and colours the markers by it, whereas `Map.points` has no such parameter (it sizes by
+    `size_column`), which is why :func:`_draw` raises for it (review L3). The `InteractiveMap` import is
+    lazy so the core `api` works without the `interactive` extra.
+
+    A collection whose geometry types disagree is not drawn by this tier: HoloViews reads one geometry type
+    per element, so `InteractiveMap.points` answers it with a `DataError` of HoloViews' own, where the
+    matplotlib and web paths draw a marker map and the 3-D path refuses by name.
 
     Args:
-        data: A pyramids ``Dataset`` (raster) or ``FeatureCollection`` (vector).
+        data: A pyramids `Dataset` (raster), `MeshDataset` (unstructured mesh) or `FeatureCollection`
+            (vector). A row whose geometry is missing or empty is left out before the input is
+            classified.
         crs: Display CRS for the interactive map.
-        scene_kw: Construction settings for the scene, kept out of ``**kwargs`` so no name has to
+        scene_kw: Construction settings for the scene, kept out of `**kwargs` so no name has to
             be guessed at (see :func:`_scene_of`).
-        kind: Raster renderer (``"auto"`` → ``imshow``, drawn by ``InteractiveMap.field``; or
-            ``contourf``/``contour``/``pcolormesh``).
-        basemap: ``True`` for the backend's default tile source, or the source itself (provider name or
-            keyed preset), forwarded to ``InteractiveMap.tiles``.
+        kind: Raster renderer (`"auto"` → `imshow`, drawn by `InteractiveMap.field`; or
+            `contourf`/`contour`/`pcolormesh`).
+        basemap: `True` for the backend's default tile source, or the source itself (provider name or
+            keyed preset), forwarded to `InteractiveMap.tiles`.
         coastlines: When True, overlay a coastline.
         colorbar: Whether the map carries a colour key, where the drawn layer has one to carry. Routed
-            through the tier's own ``colorbar``/``legend`` (:func:`_add_interactive_key`) rather than left
+            through the tier's own `colorbar`/`legend` (:func:`_add_interactive_key`) rather than left
             to the builder's option, so the key is recorded on the layer it explains either way — and so a
             categorical fill, which Bokeh draws no colorbar for, is keyed by its legend instead of not at
             all.
-        inline: Per-call inline-display mode forwarded to ``InteractiveMap`` (#634): ``"static"`` renders the
+        inline: Per-call inline-display mode forwarded to `InteractiveMap` (#634): `"static"` renders the
             inline cell as a self-contained HTML page (so a saved/exported notebook renders without a live
-            kernel), ``"widget"``/``"auto"`` keep the live-widget path, and ``None`` (default) follows the
-            ``interactive.inline`` package option.
-        **kwargs: Forwarded to the chosen builder (e.g. ``cmap``, ``column``).
+            kernel), `"widget"`/`"auto"` keep the live-widget path, and `None` (default) follows the
+            `interactive.inline` package option.
+        **kwargs: Forwarded to the chosen builder (e.g. `cmap`, `column`).
 
     Returns:
         The decorated :class:`~digitalearth.interactive.map.InteractiveMap`.
 
     Raises:
-        ValueError: if ``data`` is an empty ``FeatureCollection``, or if ``kind`` names a renderer this
-            tier does not have — it is refused by name rather than quietly drawn with ``field``.
-        TypeError: if ``data`` is neither a ``Dataset`` nor a ``FeatureCollection``.
+        ValueError: if `data` is an empty `FeatureCollection`, or one in which no row has a geometry to
+            draw; if `kind` names a renderer this tier does not have — it is refused by name rather than
+            quietly drawn with `field`; or, as HoloViews' `DataError`, which is a `ValueError`, if the
+            geometry types of `data` disagree.
+        TypeError: if `data` is none of a `Dataset`, a `MeshDataset` or a `FeatureCollection`.
+        ImportError: if the `interactive` extra is not installed.
+
+    Examples:
+        - A line collection is drawn as one `lines` layer, coloured by the column (needs the
+          `interactive` extra, so this one is shown rather than run):
+            ```python
+            import geopandas as gpd
+            from pyramids.feature import FeatureCollection
+            from shapely.geometry import LineString
+
+            from digitalearth.api import _quickmap_interactive
+
+            reaches = [LineString([(0, 0), (5, 5)]), LineString([(1, 0), (6, 2)])]
+            table = gpd.GeoDataFrame({"flow": [1.0, 2.0]}, geometry=reaches, crs=4326)
+            asked = {"crs": 3857, "kind": "auto", "basemap": False, "coastlines": False}
+            scene = _quickmap_interactive(FeatureCollection(table), column="flow", **asked)
+            [scene.get_layer(layer_id).kind for layer_id in scene.layer_ids]  # ['lines']
+            scene.get_layer(scene.layer_ids[0]).symbology.encodings["color"].field  # 'flow'
+            ```
+        - On points the same keyword colours the markers, where the matplotlib path refuses it (shown
+          rather than run, for the same reason):
+            ```python
+            import geopandas as gpd
+            from pyramids.feature import FeatureCollection
+            from shapely.geometry import Point
+
+            from digitalearth.api import _quickmap_interactive
+
+            table = gpd.GeoDataFrame({"size": [1.0, 2.0]}, geometry=[Point(0, 0), Point(1, 1)], crs=4326)
+            asked = {"crs": 3857, "kind": "auto", "basemap": False, "coastlines": False}
+            scene = _quickmap_interactive(FeatureCollection(table), column="size", **asked)
+            [scene.get_layer(layer_id).kind for layer_id in scene.layer_ids]  # ['points']
+            scene.get_layer(scene.layer_ids[0]).symbology.encodings["color"].field  # 'size'
+            ```
+
+    See Also:
+        quickmap: The public entry point, which refuses what this backend cannot honour before it calls
+            this.
+        _draw: The matplotlib path's dispatch, which this mirrors.
+        _drop_undrawable_geometries: Leaves out the rows with nothing to draw.
+        _draw_interactive_raster: The raster branch.
     """
     from digitalearth.interactive import InteractiveMap
 
@@ -1879,7 +2285,9 @@ def _quickmap_interactive(
         _draw_interactive_raster(scene, data, kind, kwargs)
     elif family == "polygons":
         _draw_polygons(scene, data, kwargs)
-    else:  # points / lines / mixed → a marker map, as this tier draws every non-polygon vector
+    elif family == "lines":
+        scene.lines(data, **kwargs)
+    else:  # points / mixed → a marker map
         scene.points(data, **kwargs)
     _add_key("interactive", scene, visible=colorbar)
     _decorate_interactive(scene, basemap, coastlines)
@@ -2005,67 +2413,145 @@ def _quickmap_web(
     colorbar: bool = True,
     **kwargs,
 ) -> Any:
-    """Build a finished ``WebMap`` from ``data`` (the ``backend="web"`` path, DX.1).
+    """Build a finished `WebMap` from `data` (the `backend="web"` path, DX.1).
 
     Dispatches by input type as :func:`_draw` does, with **one deliberate difference in how point input
-    treats** ``column``: a polygon ``FeatureCollection`` with a ``column`` becomes a ``choropleth`` (else
-    outline ``polygons``); other vectors become ``points``; a raster ``Dataset`` becomes ``field``. Unlike
-    the matplotlib path, ``column`` on **point** input is **not refused** here — it is forwarded, because
-    ``WebMap.points`` takes a ``column`` and colours the markers by it, whereas ``Map.points`` has no such
-    parameter (it sizes by ``size_column``), which is why :func:`_draw` raises for it (review L3). The
-    ``WebMap`` import is lazy so the core ``api`` works without the
-    ``web`` extra. The web tier normalises data to lon/lat itself, so the matplotlib-oriented ``kind`` /
-    ``domain`` / ``coastlines`` kwargs have no counterpart here and :func:`_reject_unsupported` refuses them
-    upstream. ``crs`` **is** forwarded: ``WebMap`` carries one and validates it, so a CRS it cannot place
+    treats** `column`: a polygon `FeatureCollection` with a `column` becomes a `choropleth` (else
+    outline `polygons`); a line one becomes `lines`; points, and a collection whose geometry types
+    disagree, become `points`; a raster `Dataset` becomes `field`; and a `MeshDataset` becomes `trimesh`,
+    handed over whole so that the CRS it declares goes with it. Unlike
+    the matplotlib path, `column` on **point** input is **not refused** here — it is forwarded, because
+    `WebMap.points` takes a `column` and colours the markers by it, whereas `Map.points` has no such
+    parameter (it sizes by `size_column`), which is why :func:`_draw` raises for it (review L3). The
+    `WebMap` import is lazy so the core `api` works without the
+    `web` extra. The web tier normalises data to lon/lat itself, so the matplotlib-oriented `kind` /
+    `domain` / `coastlines` kwargs have no counterpart here and :func:`_reject_unsupported` refuses them
+    upstream. `crs` **is** forwarded: `WebMap` carries one and validates it, so a CRS it cannot place
     inline is reported by the tier that knows why, rather than dropped here.
 
     Args:
-        data: A pyramids ``Dataset`` (raster) or ``FeatureCollection`` (points/polygons).
-        crs: Display CRS, forwarded to ``WebMap``; :data:`_UNSET` leaves the web tier's own default.
-        scene_kw: Construction settings for the scene, kept out of ``**kwargs`` so no name has to
+        data: A pyramids `Dataset` (raster), `MeshDataset` (unstructured mesh) or `FeatureCollection`
+            (points, lines or polygons). A row whose geometry is missing or empty is left out before the
+            input is classified.
+        inline: How the map renders inline, forwarded to `WebMap`: `"static"`, `"widget"` or `"auto"`;
+            `None` (the default) follows the `web.inline` option.
+        crs: Display CRS, forwarded to `WebMap`; :data:`_UNSET` leaves the web tier's own default.
+        scene_kw: Construction settings for the scene, kept out of `**kwargs` so no name has to
             be guessed at (see :func:`_scene_of`). This is the tier where that matters most:
-            ``height`` is both the map's pixel height, declared by the constructor, and the
-            extrusion height ``WebMap.extrusion`` reads, so only the caller can say which one a
+            `height` is both the map's pixel height, declared by the constructor, and the
+            extrusion height `WebMap.extrusion` reads, so only the caller can say which one a
             given call means.
-        basemap: ``True`` for the web tier's default dark tile basemap, or the source itself (provider name
-            or keyed preset), forwarded to ``WebMap.basemap``.
+        basemap: `True` for the web tier's default dark tile basemap, or the source itself (provider name
+            or keyed preset), forwarded to `WebMap.basemap`.
         colorbar: Whether this tier's colour key is drawn, carried through :func:`_add_web_legend` rather
-            than read as "skip the call": ``True`` (the default) draws it and ``False`` records the guide
+            than read as "skip the call": `True` (the default) draws it and `False` records the guide
             switched **off**, so the figure says either way that the key was decided. The helper checks
             before it builds rather than catching afterwards, so a map with no classified layer to describe
             gets no key and no error, while a failure inside the builder still surfaces.
-        **kwargs: Forwarded to the chosen ``WebMap`` builder (e.g. ``cmap``, ``column``, ``scheme``, ``k``).
+        **kwargs: Forwarded to the chosen `WebMap` builder (e.g. `cmap`, `column`, `scheme`, `k`).
 
     Returns:
         The built :class:`~digitalearth.web.map.WebMap`.
 
     Raises:
-        ValueError: if ``data`` is an empty ``FeatureCollection``, or if ``WebMap`` refuses ``crs``.
-        TypeError: if ``data`` is neither a ``Dataset`` nor a ``FeatureCollection``.
+        ValueError: if `data` is an empty `FeatureCollection`, or one in which no row has a geometry to
+            draw; if `WebMap` refuses `crs`; or if a `kind` other than `"auto"` or `"trimesh"` is given
+            for a mesh.
+        TypeError: if `data` is none of a `Dataset`, a `MeshDataset` or a `FeatureCollection`.
+        ImportError: if the `web` extra is not installed.
+
+    Examples:
+        - A line collection is drawn as one `lines` layer, a MapLibre `line` coloured by the column
+          (needs the `web` extra, so this one is shown rather than run):
+            ```python
+            import geopandas as gpd
+            from pyramids.feature import FeatureCollection
+            from shapely.geometry import LineString
+
+            from digitalearth.api import _quickmap_web
+
+            reaches = [LineString([(0, 0), (5, 5)]), LineString([(1, 0), (6, 2)])]
+            table = gpd.GeoDataFrame({"flow": [1.0, 2.0]}, geometry=reaches, crs=4326)
+            scene = _quickmap_web(FeatureCollection(table), column="flow")
+            [scene.get_layer(layer_id).kind for layer_id in scene.layer_ids]  # ['lines']
+            layer = scene.get_layer(scene.layer_ids[0])
+            layer.symbology.props["maplibre_type"]  # 'line'
+            layer.symbology.encodings["color"].field  # 'flow'
+            ```
+        - A row with no geometry is left out, so the polygons beside it are drawn as polygons (shown
+          rather than run, for the same reason):
+            ```python
+            import geopandas as gpd
+            from pyramids.feature import FeatureCollection
+            from shapely.geometry import box
+
+            from digitalearth.api import _quickmap_web
+
+            rows = [box(0, 0, 1, 1), None, box(2, 0, 3, 1)]
+            scene = _quickmap_web(FeatureCollection(gpd.GeoDataFrame(geometry=rows, crs=4326)))
+            [scene.get_layer(layer_id).kind for layer_id in scene.layer_ids]  # ['polygons']
+            ```
+        - A mesh dataset in metres reaches the page in longitude and latitude, because the dataset is
+          handed over with the CRS it declares (shown rather than run, for the same reason):
+            ```python
+            import numpy as np
+            from pyramids.netcdf.ugrid import MeshDataset
+
+            from digitalearth.api import _quickmap_web
+
+            dataset = MeshDataset.from_arrays(
+                node_x=np.array([155000.0, 156000.0, 156000.0, 155000.0]),
+                node_y=np.array([463000.0, 463000.0, 464000.0, 464000.0]),
+                face_node_connectivity=np.array([[0, 1, 2, 3]]),
+                data={"depth": np.array([1.5])},
+                data_locations={"depth": "face"},
+                epsg=28992,
+            )
+            scene = _quickmap_web(dataset)
+            layer = scene.get_layer(scene.layer_ids[0])
+            layer.kind  # 'mesh'
+            np.round(layer.symbology.props["polygons"][0], 3).tolist()
+            # [[5.387, 52.155], [5.402, 52.155], [5.402, 52.164]]
+            ```
+
+    See Also:
+        quickmap: The public entry point, which refuses what this backend cannot honour before it calls
+            this.
+        _draw: The matplotlib path's dispatch, which this mirrors.
+        _drop_undrawable_geometries: Leaves out the rows with nothing to draw.
+        _add_web_legend: Adds the colour key once the layer is drawn.
     """
     from digitalearth.web import WebMap
 
     seeded = {} if crs is _UNSET else {"crs": crs}
     seeded["inline"] = inline
     scene = _scene_of(WebMap, scene_kw, **seeded)
+    # A null or empty geometry row has nothing to draw and no family of its own: left in, one null row made
+    # a polygon collection read as "mixed" and reach `WebMap.points`. Dropped before the input is classified,
+    # as the interactive and 3-D paths do; a collection with no drawable row is then refused as empty.
+    data = _drop_undrawable_geometries(data)
     family = _input_kind(data, "quickplot")
     if family == "mesh":
         # The `trimesh` builder (and the tier's declared `mesh` kind) route a MeshDataset to the web mesh
-        # render, unwrapped to its `Mesh2d`, closing #547. `kind` is forwarded through **kwargs only on a
-        # direct call; `quickmap` refuses a non-auto `kind` on this tier upstream (no `raster_renderer`), so
-        # this guard is the belt-and-braces for both paths and mirrors the interactive mesh branch.
+        # render, closing #547. `kind` is forwarded through **kwargs only on a direct call; `quickmap`
+        # refuses a non-auto `kind` on this tier upstream (no `raster_renderer`), so this guard is the
+        # belt-and-braces for both paths and mirrors the interactive mesh branch.
         kind = kwargs.pop("kind", "auto")
         if kind not in ("auto", "trimesh"):
             raise ValueError(
                 f"kind={kind!r} is not a renderer for a mesh on backend='web'; it draws a mesh with "
                 f"'trimesh', which shades each face as a deck.gl polygon"
             )
-        scene.trimesh(_mesh_of(data), **kwargs)
+        # Handed over whole, not unwrapped to its `Mesh2d`: the CRS is declared on the dataset, and the mesh
+        # it wraps may carry none, so the bare mesh of a projected dataset had its metres read as degrees.
+        scene.trimesh(data, **kwargs)
     elif family == "raster":
         scene.field(data, **kwargs)
     elif family == "polygons":
         _draw_polygons(scene, data, kwargs)
-    else:  # points / lines / mixed → a marker map
+    elif family == "lines":
+        scene.lines(data, **kwargs)
+    else:  # points / mixed → a marker map
         scene.points(data, **kwargs)
     if basemap:
         source = _basemap_source(basemap)
@@ -2169,41 +2655,113 @@ def _quickmap_3d(
     basemap: Any = None,
     **kwargs,
 ) -> Any:
-    """Build a finished ``Scene3D`` from ``data`` (the ``backend="3d"`` path, DX.1).
+    """Build a finished `Scene3D` from `data` (the `backend="3d"` path, DX.1).
 
-    Dispatches by input type, mirroring :func:`_draw`: a raster ``Dataset`` becomes 3-D relief
-    (``terrain``); a point ``FeatureCollection`` becomes a ``point_cloud`` (coloured by ``column`` when
-    given); a polygon ``FeatureCollection`` becomes ``extruded_polygons`` (extruded by, and coloured by,
-    ``column``). The ``Scene3D`` import is lazy so the core ``api`` works without the ``3d`` extra. ``crs``
-    becomes the scene's display CRS. ``domain`` frames the camera on a named region or box
-    (:meth:`~digitalearth.three_d.core.base.Scene3DBase.domain`) and a truthy ``basemap`` drapes web-map tiles
-    over the data's extent (:meth:`~digitalearth.three_d.decoration.decoration.DecorationMixin.basemap`); the
-    remaining map-only kwargs (``kind``/``coastlines``) have no 3-D analogue and are refused by name in
-    :func:`quickmap` before this is reached.
+    Dispatches by input type, mirroring :func:`_draw`: a raster `Dataset` becomes 3-D relief
+    (`terrain`); a point `FeatureCollection` becomes a `point_cloud` (coloured by `column` when
+    given); a polygon `FeatureCollection` becomes `extruded_polygons` (extruded by, and coloured by,
+    `column`), or `buildings` when its surfaces are already 3-D; a line `FeatureCollection` becomes
+    `lines` (coloured by `column` when given); and a `MeshDataset` becomes `trimesh`. The
+    `Scene3D` import is lazy so the core `api` works without the `3d` extra. `crs`
+    becomes the scene's display CRS. `domain` frames the camera on a named region or box
+    (:meth:`~digitalearth.three_d.core.base.Scene3DBase.domain`) and a truthy `basemap` drapes web-map tiles
+    over the data's extent (:meth:`~digitalearth.three_d.decoration.decoration.DecorationMixin.basemap`). Of
+    the two remaining map-only keywords, `kind` has no 3-D analogue, and `coastlines` is not wired to the
+    scene's own `coastlines()` builder, which does draw them; both are refused by name in :func:`quickmap`
+    before this is reached.
+
+    The input is classified before the scene is built, so a refusal leaves no open plotter behind.
 
     Args:
-        data: A pyramids ``Dataset`` (raster) or ``FeatureCollection`` (points/polygons).
+        data: A pyramids `Dataset` (raster), `MeshDataset` (unstructured mesh) or `FeatureCollection`
+            (points, lines or polygons). A row whose geometry is missing or empty is left out before the
+            input is classified.
+        off_screen: Whether to render without opening a window; `None` (the default) follows the
+            `three_d.off_screen` option.
         colorbar: Whether the scene carries a colour key, routed through the tier's own
             :meth:`~digitalearth.three_d.legends.legend.GuideMixin.colorbar` /
             :meth:`~digitalearth.three_d.legends.legend.GuideMixin.legend` rather than through a PyVista keyword
-            (order 24), so the key is recorded on the layer it explains. ``True`` (the default) keys the
+            (order 24), so the key is recorded on the layer it explains. `True` (the default) keys the
             layer that was drawn, where its colour comes from data: a ramp gets PyVista's scalar bar, which
             is the bar the engine already drew, and a **classified** fill gets the keyed list instead of a
-            scalar bar reading `0, 1, 2 …` over its class indices. ``False`` takes the bar off. Either way a
+            scalar bar reading `0, 1, 2 …` over its class indices. `False` takes the bar off. Either way a
             layer whose colour is flat gets no key and no error, as on the matplotlib and web paths.
-        crs: The scene's display CRS; ``None`` takes the data's own.
-        scene_kw: Construction settings for the scene, kept out of ``**kwargs`` so no name has to
-            be guessed at (see :func:`_scene_of`) — ``window_size``, ``off_screen``, ``theme`` and
-            the rest of what ``Scene3D`` reads only while it is built.
-        **kwargs: Forwarded to the chosen ``Scene3D`` builder (e.g. ``cmap``, ``z_exaggeration``,
-            ``column``, ``height``, ``size``).
+        crs: The scene's display CRS; `None` takes the data's own.
+        domain: A named region or a box to frame the camera on once the layer is drawn; `None` (the
+            default) leaves the view to the data.
+        basemap: The basemap to drape beneath the data: `True` for the default tile source, or the source
+            itself; `None` or `False` for none.
+        scene_kw: Construction settings for the scene, kept out of `**kwargs` so no name has to
+            be guessed at (see :func:`_scene_of`) — `window_size`, `off_screen`, `theme` and
+            the rest of what `Scene3D` reads only while it is built.
+        **kwargs: Forwarded to the chosen `Scene3D` builder (e.g. `cmap`, `z_exaggeration`,
+            `column`, `height`, `size`).
 
     Returns:
         The built :class:`~digitalearth.three_d.scene3d.Scene3D`.
 
     Raises:
-        ValueError: if ``data`` is an empty ``FeatureCollection``.
-        TypeError: for a line ``FeatureCollection`` (no 3-D builder) or a non-raster/vector input.
+        ValueError: if `data` is an empty `FeatureCollection`, or one in which no row has a geometry to
+            draw; or if a `kind` other than `"auto"` or `"trimesh"` is given for a mesh.
+        TypeError: for a `FeatureCollection` whose geometry types disagree (no 3-D builder draws one) or a
+            non-raster/vector input.
+        ImportError: if the `3d` extra is not installed.
+
+    Examples:
+        - A collection whose geometry types disagree is refused before any scene is built, so this runs
+          without the `3d` extra. The refusal lists what it was given:
+            ```python
+            >>> import geopandas as gpd
+            >>> from pyramids.feature import FeatureCollection
+            >>> from shapely.geometry import Point, box
+            >>> from digitalearth.api import _quickmap_3d
+            >>> rows = [Point(0, 0), box(0, 0, 1, 1)]
+            >>> try:
+            ...     _quickmap_3d(FeatureCollection(gpd.GeoDataFrame(geometry=rows, crs=4326)))
+            ... except TypeError as error:
+            ...     print(str(error).split("; ")[1])
+            got geometry types ['Point', 'Polygon']
+
+            ```
+        - The same refusal lists the inputs this backend does draw, with line input the last of them:
+            ```python
+            >>> import geopandas as gpd
+            >>> from pyramids.feature import FeatureCollection
+            >>> from shapely.geometry import LineString, Point
+            >>> from digitalearth.api import _quickmap_3d
+            >>> rows = [Point(0, 0), LineString([(0, 0), (5, 5)])]
+            >>> try:
+            ...     _quickmap_3d(FeatureCollection(gpd.GeoDataFrame(geometry=rows, crs=4326)))
+            ... except TypeError as error:
+            ...     print(str(error).split("; ")[0].split(", or ")[-1])
+            uniformly line input (lines)
+
+            ```
+        - A line collection is drawn as one `lines` layer of two polylines, coloured by the column
+          (needs the `3d` extra, so this one is shown rather than run):
+            ```python
+            import geopandas as gpd
+            from pyramids.feature import FeatureCollection
+            from shapely.geometry import LineString
+
+            from digitalearth.api import _quickmap_3d
+
+            reaches = [LineString([(0, 0), (5, 5)]), LineString([(1, 0), (6, 2)])]
+            table = gpd.GeoDataFrame({"flow": [1.0, 2.0]}, geometry=reaches, crs=4326)
+            scene = _quickmap_3d(FeatureCollection(table), off_screen=True, column="flow")
+            [scene.get_layer(layer_id).kind for layer_id in scene.layer_ids]  # ['lines']
+            scene.layers[0][0].n_cells  # 2
+            scene.get_layer(scene.layer_ids[0]).symbology.encodings["color"].field  # 'flow'
+            scene.close()
+            ```
+
+    See Also:
+        quickmap: The public entry point, which refuses what this backend cannot honour before it calls
+            this.
+        _draw: The matplotlib path's dispatch, which this mirrors.
+        _drop_undrawable_geometries: Leaves out the rows with nothing to draw.
+        _draw_mesh_3d: The mesh branch.
+        _add_3d_key: Adds the colour key once the layer is drawn.
     """
     from digitalearth.three_d import Scene3D
 
@@ -2214,16 +2772,16 @@ def _quickmap_3d(
     data = _drop_undrawable_geometries(data)
     # Classify the input up front, through the same decision the other three backends make (DE-24): a bad
     # type, an empty collection or a geometry this tier has no builder for must raise BEFORE a Scene3D
-    # (which opens a VTK plotter) is constructed, or every error path leaks an open plotter. The families
-    # this tier cannot draw — lines and mixed — are refused here, in this tier's own words.
+    # (which opens a VTK plotter) is constructed, or every error path leaks an open plotter. The one family
+    # this tier cannot draw — mixed — is refused here, in this tier's own words.
     family = _input_kind(data, "quickplot")
-    if isinstance(data, FeatureCollection) and family in ("lines", "mixed"):
-        # Only a FeatureCollection yields the `lines`/`mixed` families, so this is the geometry this tier has
-        # no builder for; the isinstance also narrows `data` for the geom-type read in the message.
+    if isinstance(data, FeatureCollection) and family == "mixed":
+        # Only a FeatureCollection yields the `mixed` family, so this is the geometry this tier has no
+        # builder for; the isinstance also narrows `data` for the geom-type read in the message.
         raise TypeError(
             "backend='3d' needs a uniformly point, polygon, or raster input "
-            "(point_cloud / extruded_polygons / terrain); got geometry types "
-            f"{sorted(data.geometry.geom_type.unique())}"
+            "(point_cloud / extruded_polygons / terrain), or uniformly line input (lines); "
+            f"got geometry types {sorted(data.geometry.geom_type.unique())}"
         )
 
     # A basemap needs an EPSG:3857 scene to align its tiles. When the caller asks for one over a mesh that
@@ -2251,6 +2809,8 @@ def _quickmap_3d(
             column = kwargs.pop("column", None)
             height = kwargs.pop("height", column if column is not None else 1.0)
             scene.extruded_polygons(data, height=height, column=column, **kwargs)
+    elif family == "lines":
+        scene.lines(data, **kwargs)
     else:  # points
         scene.point_cloud(data, value_column=kwargs.pop("column", None), **kwargs)
     # After the layer, not before it as a `show_scalar_bar=` among its keywords: the key is a guide on that
@@ -2484,20 +3044,21 @@ def contours(data: PlottableData, *, filled: bool = False, **kwargs) -> Map:
 def points(data: PlottableData, **kwargs) -> Map:
     """Quick-draw a FeatureCollection of points as a marker map; returns the finished Map.
 
-    Point input is what makes it a marker map: this adds no ``kind``, so :func:`quickmap`'s own
-    input-type dispatch chooses the builder. Sizing by an attribute is ``size_column``, not
-    ``column`` — the latter names a polygon fill and is refused on points by name.
+    Point input is what makes it a marker map: this adds no `kind`, so :func:`quickmap`'s own
+    input-type dispatch chooses the builder. Sizing by an attribute is `size_column`, not
+    `column` — the latter fills polygons and colours lines, and the static backend refuses it on points by
+    name.
 
     Args:
-        data: A pyramids ``FeatureCollection`` of point geometries.
-        **kwargs: Forwarded to :func:`quickmap` (``crs``, ``domain``, ``basemap``, ``coastlines``,
-            ``colorbar``, ``backend``, plus the styling kwargs ``Map.points`` takes).
+        data: A pyramids `FeatureCollection` of point geometries.
+        **kwargs: Forwarded to :func:`quickmap` (`crs`, `domain`, `basemap`, `coastlines`,
+            `colorbar`, `backend`, plus the styling kwargs `Map.points` takes).
 
     Returns:
-        The finished :class:`Map` — or the other tier's map when ``backend=`` names one.
+        The finished :class:`Map` — or the other tier's map when `backend=` names one.
 
     Raises:
-        ValueError: as :func:`quickmap` raises it, including for ``column`` on point input and for an
+        ValueError: as :func:`quickmap` raises it, including for `column` on point input and for an
             empty collection.
         CapabilityError: as :func:`quickmap` raises it, for an argument the chosen backend cannot honour.
     """

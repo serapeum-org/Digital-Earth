@@ -141,7 +141,8 @@ class InteractionMixin(_MixinBase):
         """Read a raster layer's value at a position.
 
         The value comes from the raster itself, at its own resolution and in its own units, and not from the picture on
-        the map. Only the cell at the position is read.
+        the map. Only the cell at the position is read. The raster is the source the layer names: a builder files it
+        under the layer's id, and a figure may file it under any key.
 
         Args:
             lon: Longitude, in degrees. A whole turn more or less is the same place.
@@ -169,6 +170,30 @@ class InteractionMixin(_MixinBase):
                 True
 
                 ```
+            - A layer a figure brought is read from the source it names, here one filed under `dem`:
+                ```python
+                >>> from dataclasses import replace
+                >>> from pyramids.dataset import Dataset
+                >>> from digitalearth.base.spec import DataRef
+                >>> from digitalearth.web import WebMap
+                >>> band = Dataset.read_file("examples/data/acc4000.tif")
+                >>> figure = WebMap().field(band, name="flow").figure_spec
+                >>> layers = figure.layers.replace(replace(figure.layers.get("flow"), source_id="dem"))
+                >>> m = WebMap.from_figure(replace(figure, layers=layers, sources={"dem": DataRef.of(band)}))
+                >>> m.value_at(-75.1174, 4.3246, layer_id="flow")
+                88.0
+
+                ```
+            - A layer that holds no raster is refused, naming the ones that can be read:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> m = WebMap().text(4.9, 52.4, "Amsterdam", name="amsterdam")
+                >>> m.value_at(4.9, 52.4, layer_id="amsterdam")  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: WebMap.value_at() cannot read layer 'amsterdam': this map holds no raster for ...
+
+                ```
 
         See Also:
             on_click: hands the clicked position to a function.
@@ -179,7 +204,7 @@ class InteractionMixin(_MixinBase):
         layer = self.get_layer(layer_id)
         bands = layer.symbology.props.get("bands") or layer.symbology.props["band"]
         listed = bands if isinstance(bands, tuple) else (bands,)
-        dataset = self._sources[layer_id].open()
+        dataset = self._sources[str(layer.source_id)].open()
         # The map draws a raster in every copy of the world, and a raster may count its longitudes from 0 to 360, so the
         # place is looked for as it was given, then between -180 and 180, then a turn to either side.
         east, north = position

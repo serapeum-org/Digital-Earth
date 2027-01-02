@@ -291,7 +291,7 @@ def draw_tiles(interactive_map: Any, _data: Any, layer: LayerSpec) -> Any:
         props.get("provider") or DEFAULT_BASEMAP_PROVIDER,
         # The credential is the map's, not the figure's: a description that carried it would write it
         # out with the figure.
-        interactive_map._layer_keys.get(layer.id),
+        interactive_map._key_for(layer),
         **dict(props.get("preset") or {}),
     )
     opts = dict(props.get("opts") or {})

@@ -341,6 +341,10 @@ class SectionMixin(_MixinBase):
     ) -> Self:
         """Hang a section along a path, like a curtain: a radar or seismic profile, or a scanned geological section.
 
+        The line, the heights and a section given as an array are kept by this scene until it is closed. So
+        another scene can draw this scene's `figure_spec` only while this one is open, also when the section is
+        a picture file.
+
         Args:
             path: Where it hangs: `(N, 2)` coordinates or a `FeatureCollection` whose first feature is the line.
             section: What hangs there. A 2-D array of values, whose first row is the top and whose first column is the
@@ -372,6 +376,22 @@ class SectionMixin(_MixinBase):
                 >>> scene.close()
 
                 ```
+            - The figure is drawn by another scene while the first is open:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.three_d import Scene3D
+                >>> first = Scene3D(off_screen=True)
+                >>> _ = first.curtain([(0, 0), (2000, 0)], np.zeros((10, 40)), top=0, bottom=-100, name="radar")
+                >>> second = Scene3D.from_figure(first.figure_spec, off_screen=True)
+                >>> second.mesh_of("radar").bounds[:2]
+                (0.0, 2000.0)
+                >>> first.close()
+                >>> second.close()
+
+                ```
+
+        See Also:
+            from_figure: draws a figure into a new scene, and says what that needs.
         """
         coords, crs = _transect_coords(path, path_crs, "curtain")
         picture = _is_picture(section)

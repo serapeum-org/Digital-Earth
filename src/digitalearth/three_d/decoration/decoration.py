@@ -56,6 +56,13 @@ from digitalearth.base.profile import Profile
 from digitalearth.base.spec import LayerSpec
 from digitalearth.base.spec._serial import crs_to_json
 from digitalearth.base.spec.bounds import same_crs
+from digitalearth.base.symbology import DEFAULT_LABEL_COLOR
+from digitalearth.base.textlayers import (
+    drawn_style,
+    needed_props,
+    readable_color,
+    text_style,
+)
 from digitalearth.three_d.core.layer import drawing_props
 from digitalearth.three_d.core.placement import (
     Placement,
@@ -999,6 +1006,114 @@ def _add_labels(
     return plotter.add_point_labels(hung, texts, **style)
 
 
+#: What a 2-D map writes into a `text` layer that a label has no keyword for here: the builder that wrote the
+#: layer, the engine keywords of the map that drew it, and a halo, which PyVista's labels do not draw.
+_FLAT_TEXT_ONLY = frozenset({"via", "opts", "halo_color", "halo_width"})
+
+
+def _text_in_three_dimensions(
+    layer: LayerSpec, props: dict[str, Any]
+) -> dict[str, Any]:
+    """Return a `text` layer's keywords as this tier records them, when a 2-D map described the layer.
+
+    This tier writes the anchor as `x`, `y` and `z` with the `crs` they are in, and always a `text_size`. A 2-D
+    map writes `lon` and `lat` with their `crs`, no height, and a size and a colour only where its own engine
+    does not hold them. Reading that second form is what lets a figure with a label in it be drawn here; what
+    this tier records is unchanged, and so is the way it reads its own.
+
+    Args:
+        layer: The layer, for the message.
+        props: Its keywords, as :func:`~digitalearth.three_d.core.layer.drawing_props` returns them.
+
+    Returns:
+        `props` itself when it holds an `x`. Otherwise a new dict in this tier's names: the place at height
+        `0.0`, in longitude and latitude when the description names no CRS; the size the description says, else
+        the shared default; and the colour it says, else none, which leaves the colour to the scene as `text()`
+        does. What only a 2-D engine reads is left out.
+
+    Raises:
+        ValueError: when the description says no `x` and lacks a `lon` or a `lat`, naming the layer and what
+            is missing.
+
+    Examples:
+        - A label a web map described, in this tier's names:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec
+            >>> from digitalearth.three_d.decoration.decoration import _text_in_three_dimensions
+            >>> flat = {"lon": 5.0, "lat": 52.0, "s": "Delft", "text_size": 16.0, "color": "#cc0000",
+            ...         "halo_color": "#000000", "halo_width": 1.0}
+            >>> _text_in_three_dimensions(LayerSpec("town", "text"), flat)
+            {'s': 'Delft', 'text_size': 16.0, 'color': '#cc0000', 'x': 5.0, 'y': 52.0, 'z': 0.0, 'crs': 4326}
+
+            ```
+        - A label this tier described is handed back as it is:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec
+            >>> from digitalearth.three_d.decoration.decoration import _text_in_three_dimensions
+            >>> own = {"s": "Delft", "x": 5.0, "y": 52.0, "z": 9.0, "crs": 4326, "text_size": 14.0}
+            >>> _text_in_three_dimensions(LayerSpec("town", "text"), own) is own
+            True
+
+            ```
+        - A static map's size and colour are read out of the engine keywords it recorded:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec
+            >>> from digitalearth.three_d.decoration.decoration import _text_in_three_dimensions
+            >>> flat = {"via": "text", "lon": 5.0, "lat": 52.0, "s": "Delft", "crs": 4326,
+            ...         "opts": {"fontsize": 20, "color": "red"}}
+            >>> _text_in_three_dimensions(LayerSpec("town", "text"), flat)
+            {'s': 'Delft', 'crs': 4326, 'x': 5.0, 'y': 52.0, 'z': 0.0, 'text_size': 20.0, 'color': '#ff0000'}
+
+            ```
+        - A `lon` with no `lat` beside it is refused by the layer's name:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec
+            >>> from digitalearth.three_d.decoration.decoration import _text_in_three_dimensions
+            >>> _text_in_three_dimensions(LayerSpec("town", "text"), {"lon": 5.0, "s": "Delft"})
+            Traceback (most recent call last):
+                ...
+            ValueError: layer 'town' (text) cannot be drawn: its description does not say 'lat'
+
+            ```
+        - A description with no place in it is refused too, and the message lists both parts:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec
+            >>> from digitalearth.three_d.decoration.decoration import _text_in_three_dimensions
+            >>> _text_in_three_dimensions(LayerSpec("town", "text"), {"s": "Delft"})
+            Traceback (most recent call last):
+                ...
+            ValueError: layer 'town' (text) cannot be drawn: its description does not say 'lon', 'lat'
+
+            ```
+
+    See Also:
+        draw_text: the drawer that reads a `text` layer's keywords through this.
+    """
+    if "x" in props:
+        return props
+    needed_props(layer, props, "lon", "lat")
+    # A static map holds its size and its colour among matplotlib's keywords; they are read out of there
+    # under the names every tier uses, and anything the description says under those names itself wins.
+    said = {**drawn_style(props), **props}
+    colour = said.get("color")
+    own = {
+        key: value
+        for key, value in props.items()
+        if key not in _FLAT_TEXT_ONLY | {"lon", "lat"}
+    }
+    own.update(
+        x=props["lon"],
+        y=props["lat"],
+        z=0.0,
+        crs=props.get("crs") or 4326,
+        text_size=text_style(said)["text_size"],
+        # The shared default colour is white, which a 2-D map writes with a dark halo around it. There is no
+        # halo here, so a colour nobody recorded is the scene's own rather than white on whatever is behind.
+        color=None if colour is None else readable_color(colour, DEFAULT_LABEL_COLOR),
+    )
+    return own
+
+
 def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
     """Draw the label a `text` layer describes, anchored in the scene's coordinates.
 
@@ -1006,7 +1121,8 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | Non
         scene: The scene being drawn into.
         _data: The source slot every drawer takes, unread here — a label carries its own anchor and points at
             no source, so a figure holding one is storable even when every other layer was built in memory.
-        layer: The layer's description, whose props carry the anchor, the string and the text style.
+        layer: The layer's description, whose props carry the anchor, the string and the text style, in this
+            tier's names or as a 2-D map wrote them (:func:`_text_in_three_dimensions`).
 
     Returns:
         The `(anchor, actor)` pair — the anchor is the one-point `PolyData` the label hangs off, so
@@ -1015,8 +1131,55 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | Non
 
     Raises:
         OffLimbError: when the anchor cannot be placed and the scene is `strict`.
+        ValueError: when the description says no `x` and lacks a `lon` or a `lat`, naming the layer and what
+            is missing.
+
+    Examples:
+        - A label this tier described is anchored at its `x`, `y` and `z`:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.three_d import Scene3D
+            >>> from digitalearth.three_d.decoration.decoration import draw_text
+            >>> scene = Scene3D(off_screen=True)
+            >>> own = {"s": "Delft", "x": 5.0, "y": 52.0, "z": 9.0, "crs": 4326, "text_size": 14.0}
+            >>> anchor, _ = draw_text(scene, None, LayerSpec("town", "text", symbology=Symbology(props=own)))
+            >>> anchor.points.tolist()
+            [[5.0, 52.0, 9.0]]
+            >>> scene.close()
+
+            ```
+        - A label a 2-D map described stands at its `lon` and `lat`, on the ground:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.three_d import Scene3D
+            >>> from digitalearth.three_d.decoration.decoration import draw_text
+            >>> scene = Scene3D(off_screen=True)
+            >>> flat = {"lon": 5.0, "lat": 52.0, "s": "Delft", "text_size": 16.0, "color": "#cc0000"}
+            >>> anchor, _ = draw_text(scene, None, LayerSpec("town", "text", symbology=Symbology(props=flat)))
+            >>> anchor.points.tolist()
+            [[5.0, 52.0, 0.0]]
+            >>> scene.close()
+
+            ```
+        - A 2-D description with half a place, here a `lat` and no `lon`, is refused by the layer's name:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.three_d import Scene3D
+            >>> from digitalearth.three_d.decoration.decoration import draw_text
+            >>> scene = Scene3D(off_screen=True)
+            >>> half = LayerSpec("town", "text", symbology=Symbology(props={"lat": 52.0, "s": "Delft"}))
+            >>> draw_text(scene, None, half)
+            Traceback (most recent call last):
+                ...
+            ValueError: layer 'town' (text) cannot be drawn: its description does not say 'lon'
+            >>> scene.close()
+
+            ```
+
+    See Also:
+        _text_in_three_dimensions: reads a 2-D map's keywords into the names this drawer pops.
     """
-    props = drawing_props(layer.symbology.props)
+    props = _text_in_three_dimensions(layer, drawing_props(layer.symbology.props))
     label = props.pop("s")
     anchor_x = props.pop("x")
     anchor_y = props.pop("y")

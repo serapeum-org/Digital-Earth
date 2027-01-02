@@ -1,22 +1,23 @@
 """MeshMixin — the web tier's unstructured-mesh builder (#547).
 
-``trimesh`` draws a UGRID ``pyramids.netcdf.ugrid.mesh.Mesh2d`` — connectivity plus node coordinates — as a
-deck.gl ``PolygonLayer``: every face is fan-cut into triangles by pyramids (``Mesh2d.fan_triangles``), and each
-triangle becomes one polygon on a GPU overlay. It is the web sibling of the static ``tripcolor`` and the
-interactive ``trimesh`` renders, and like them it consumes the mesh pyramids hands over rather than
+`trimesh` draws a UGRID `pyramids.netcdf.ugrid.mesh.Mesh2d` — connectivity plus node coordinates — as a
+deck.gl `PolygonLayer`: every face is fan-cut into triangles by pyramids (`Mesh2d.fan_triangles`), and each
+triangle becomes one polygon on a GPU overlay. It is the web sibling of the static `tripcolor` and the
+interactive `trimesh` renders, and like them it consumes the mesh pyramids hands over rather than
 re-triangulating anything itself.
 
 **The tier is EPSG:4326-only, so the mesh is reprojected first.** A mesh that declares a CRS of its own has its
-node coordinates warped to lon/lat through pyramids (``pyramids.base.crs.reproject_coordinates``, the same
+node coordinates warped to lon/lat through pyramids (`pyramids.base.crs.reproject_coordinates`, the same
 helper the raster-framing path uses) before the triangles are built; a mesh with no declared CRS is drawn in
-its own coordinates, read as lon/lat — the bargain the static tier strikes for an unreferenced mesh too.
+its own coordinates, read as lon/lat — the bargain the static tier strikes for an unreferenced mesh too. A
+`MeshDataset` is read in the CRS the dataset declares, because the `Mesh2d` it wraps may carry none.
 
-**A bare ``Mesh2d`` carries geometry, not a value table**, so the faces take one flat colour rather than being
+**A bare `Mesh2d` carries geometry, not a value table**, so the faces take one flat colour rather than being
 shaded by a per-element variable — exactly as the interactive tier draws a UGRID mesh. The colouring kwargs are
-deck.gl RGBA, matching ``deck_scatter`` / ``deck_polygons``.
+deck.gl RGBA, matching `deck_scatter` / `deck_polygons`.
 
 The layer is described as values (the triangle rings and the two colours) and rebuilt by :func:`draw_trimesh`,
-so it owns a ``LayerSpec`` and a queue slot like every other web layer: it is in ``layer_ids``, and is
+so it owns a `LayerSpec` and a queue slot like every other web layer: it is in `layer_ids`, and is
 removable, hideable and reorderable by id. numpy and maplibre are imported lazily; importing the tier needs
 neither.
 """
@@ -25,6 +26,7 @@ import math
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Self
 
+from digitalearth.base.crs import declared_crs
 from digitalearth.base.spec import LayerSpec, Symbology
 from digitalearth.base.spec.bounds import same_crs
 from digitalearth.web.builders.bigdata import DECK_TYPE_KEY
@@ -116,28 +118,132 @@ class MeshMixin(_MixinBase):
             output is drawn beside, on the same deck.gl overlay.
     """
 
+    @staticmethod
+    def _mesh_and_crs(mesh: Any) -> tuple[Any, Any]:
+        """Return the mesh that holds the nodes, and the CRS their coordinates are in.
+
+        A `MeshDataset` owns its coordinate system, and the `Mesh2d` it wraps may carry none: a dataset built
+        from arrays declares its CRS on the wrapper alone. Read off the bare mesh, that CRS was lost, and the
+        nodes of a dataset in a projected CRS were recorded as if their metres were degrees.
+
+        Args:
+            mesh: A pyramids `Mesh2d`, or the `MeshDataset` that wraps one.
+
+        Returns:
+            The bare mesh, and the CRS the dataset declares, else the one the mesh carries, else `None`.
+            Something that is neither a mesh nor a dataset comes back as it is, and is refused where its nodes
+            are read.
+
+        Examples:
+            - A dataset built from arrays in the Dutch grid hands back the mesh inside it, with the EPSG code the
+              dataset declares:
+                ```python
+                >>> import numpy as np
+                >>> from pyramids.netcdf.ugrid import MeshDataset
+                >>> from digitalearth.web.builders.mesh import MeshMixin
+                >>> dataset = MeshDataset.from_arrays(
+                ...     node_x=np.array([155000.0, 156000.0, 156000.0]),
+                ...     node_y=np.array([463000.0, 463000.0, 464000.0]),
+                ...     face_node_connectivity=np.array([[0, 1, 2]]),
+                ...     epsg=28992,
+                ... )
+                >>> bare, held = MeshMixin._mesh_and_crs(dataset)
+                >>> len(bare.node_x), held
+                (3, 28992)
+
+                ```
+            - The mesh inside that dataset carries no CRS of its own, so on its own it reports none:
+                ```python
+                >>> import numpy as np
+                >>> from pyramids.netcdf.ugrid import MeshDataset
+                >>> from digitalearth.web.builders.mesh import MeshMixin
+                >>> dataset = MeshDataset.from_arrays(
+                ...     node_x=np.array([155000.0, 156000.0, 156000.0]),
+                ...     node_y=np.array([463000.0, 463000.0, 464000.0]),
+                ...     face_node_connectivity=np.array([[0, 1, 2]]),
+                ...     epsg=28992,
+                ... )
+                >>> bare, held = MeshMixin._mesh_and_crs(dataset.mesh)
+                >>> len(bare.node_x), held
+                (3, None)
+
+                ```
+
+        See Also:
+            digitalearth.base.crs.declared_crs: reads the CRS a dataset declares, by EPSG code or definition.
+        """
+        if hasattr(mesh, "fan_triangles"):
+            return mesh, getattr(mesh, "crs", None)
+        bare = getattr(mesh, "mesh", mesh)
+        declared = declared_crs(mesh)
+        return bare, getattr(bare, "crs", None) if declared is None else declared
+
     def _mesh_rings(self, mesh: Any) -> list:
         """Reproject a mesh's nodes to EPSG:4326 and return its fan triangles as closed lon/lat rings.
 
-        The connectivity is pyramids' (``Mesh2d.fan_triangles`` cuts every face — triangle, quad or larger —
+        The connectivity is pyramids' (`Mesh2d.fan_triangles` cuts every face — triangle, quad or larger —
         into triangles with pure numpy); this only warps the node coordinates to the tier's display CRS and
         reads the triangles off them. A triangle any of whose nodes warped to a non-finite coordinate — the far
         side of a globe, a point outside the projection's domain — is dropped, which is how a partly off-view
         mesh still draws the part that is on it.
 
         Args:
-            mesh: A pyramids ``Mesh2d`` (``node_x`` / ``node_y`` / ``fan_triangles``, and an optional ``crs``).
+            mesh: A pyramids `Mesh2d` (`node_x` / `node_y` / `fan_triangles`, and an optional `crs`), or the
+                `MeshDataset` that wraps one.
 
         Returns:
-            One ``[[lon, lat], [lon, lat], [lon, lat]]`` ring per drawable triangle, in lon/lat degrees. Empty
+            One `[[lon, lat], [lon, lat], [lon, lat]]` ring per drawable triangle, in lon/lat degrees. Empty
             when no triangle keeps all three nodes on the EPSG:4326 view.
+
+        Raises:
+            AttributeError: when `mesh` is neither a mesh nor a dataset that wraps one, so it has no `node_x`
+                to read.
+
+        Examples:
+            - The nodes of a dataset in the Dutch grid, which are metres, come back in degrees:
+                ```python
+                >>> import numpy as np
+                >>> from pyramids.netcdf.ugrid import MeshDataset
+                >>> from digitalearth.web import WebMap
+                >>> dataset = MeshDataset.from_arrays(
+                ...     node_x=np.array([155000.0, 156000.0, 156000.0]),
+                ...     node_y=np.array([463000.0, 463000.0, 464000.0]),
+                ...     face_node_connectivity=np.array([[0, 1, 2]]),
+                ...     epsg=28992,
+                ... )
+                >>> rings = WebMap()._mesh_rings(dataset)
+                >>> len(rings)
+                1
+                >>> [[round(lon, 3), round(lat, 3)] for lon, lat in rings[0]]
+                [[5.387, 52.155], [5.402, 52.155], [5.402, 52.164]]
+
+                ```
+            - The mesh inside that dataset carries no CRS, so its nodes are read as lon/lat and come back as they
+              are:
+                ```python
+                >>> import numpy as np
+                >>> from pyramids.netcdf.ugrid import MeshDataset
+                >>> from digitalearth.web import WebMap
+                >>> dataset = MeshDataset.from_arrays(
+                ...     node_x=np.array([155000.0, 156000.0, 156000.0]),
+                ...     node_y=np.array([463000.0, 463000.0, 464000.0]),
+                ...     face_node_connectivity=np.array([[0, 1, 2]]),
+                ...     epsg=28992,
+                ... )
+                >>> WebMap()._mesh_rings(dataset.mesh)
+                [[[155000.0, 463000.0], [156000.0, 463000.0], [156000.0, 464000.0]]]
+
+                ```
+
+        See Also:
+            trimesh: the public builder that records these rings as a layer.
         """
         import numpy as np
         from pyramids.base.crs import reproject_coordinates
 
+        mesh, held = self._mesh_and_crs(mesh)
         x = np.asarray(mesh.node_x, dtype="float64")
         y = np.asarray(mesh.node_y, dtype="float64")
-        held = getattr(mesh, "crs", None)
         # A mesh with no declared CRS is drawn in its own coordinates, read as lon/lat — the same bargain the
         # static tier strikes for an unreferenced mesh. One that declares another CRS is warped through
         # pyramids, because MapLibre and deck.gl place coordinates as lon/lat degrees and reproject nothing.
@@ -162,51 +268,52 @@ class MeshMixin(_MixinBase):
         name: str | None = None,
         visible: bool = True,
     ) -> Self:
-        """Draw a UGRID mesh's triangulated faces as a deck.gl ``PolygonLayer`` (#547).
+        """Draw a UGRID mesh's triangulated faces as a deck.gl `PolygonLayer` (#547).
 
-        The web sibling of the static ``tripcolor`` and the interactive ``trimesh`` renders. The connectivity
+        The web sibling of the static `tripcolor` and the interactive `trimesh` renders. The connectivity
         is the mesh's own — pyramids fan-cuts every face into triangles — so nothing is re-triangulated here;
         the nodes are reprojected to the tier's only CRS (EPSG:4326) through pyramids first (see
         :meth:`_mesh_rings`), and each triangle becomes one polygon on the page's one GPU deck overlay.
 
-        A bare ``Mesh2d`` carries geometry, not a per-element value table, so the faces take one flat
-        ``fill_color`` rather than being shaded by a node or face variable — exactly as the interactive tier
-        draws a UGRID mesh. To shade a mesh by a variable, draw the ``MeshDataset`` on the static tier, whose
-        ``tripcolor`` colours each face through cleopatra.
+        A bare `Mesh2d` carries geometry, not a per-element value table, so the faces take one flat
+        `fill_color` rather than being shaded by a node or face variable — exactly as the interactive tier
+        draws a UGRID mesh. To shade a mesh by a variable, draw the `MeshDataset` on the static tier, whose
+        `tripcolor` colours each face through cleopatra.
 
         Args:
-            mesh: A pyramids ``Mesh2d`` — anything exposing ``node_x`` / ``node_y`` / ``fan_triangles``, and
-                optionally a ``crs`` to reproject from. This is what
-                :func:`~digitalearth.api._mesh_of` hands over when ``quickmap`` routes a ``MeshDataset`` here.
+            mesh: A pyramids `Mesh2d` — anything exposing `node_x` / `node_y` / `fan_triangles`, and
+                optionally a `crs` to reproject from — or the `MeshDataset` that wraps one. A dataset's own
+                CRS is the one its nodes are read in, since the mesh it wraps may carry none; a bare mesh is
+                read in the CRS it carries, and as lon/lat when it carries none.
             fill_color: deck.gl RGBA (0-255 per channel) the faces are filled with; defaults to
                 :data:`MESH_FILL_COLOR`, a translucent blue.
             line_color: deck.gl RGBA the triangle edges are stroked with; defaults to
                 :data:`MESH_LINE_COLOR`, so the connectivity reads over the fill.
-            name: What the layer is addressed by — ``set_visible``, ``move_layer``, ``replace_layer`` and
-                ``remove_layer`` all take it. ``None`` generates ``trimesh-1``, ``trimesh-2``, … as every
+            name: What the layer is addressed by — `set_visible`, `move_layer`, `replace_layer` and
+                `remove_layer` all take it. `None` generates `trimesh-1`, `trimesh-2`, … as every
                 other unnamed layer is numbered.
             visible: Whether the layer starts drawn. As for the other deck kinds, the live layer-switcher
-                toggle does not reach a deck.gl overlay; use ``set_visible`` from Python to change it after
+                toggle does not reach a deck.gl overlay; use `set_visible` from Python to change it after
                 the fact.
 
         Returns:
             The same map instance, so builder calls chain.
 
         Raises:
-            AttributeError: when ``mesh`` is not a UGRID mesh — a plain array or a ``FeatureCollection`` has no
-                ``fan_triangles`` to read, and is turned away rather than drawn as an empty overlay.
-            OffLimbError: when the map is ``strict`` and no triangle of the mesh keeps all three nodes on the
-                EPSG:4326 view; without ``strict`` the layer is skipped with a warning instead.
+            AttributeError: when `mesh` is not a UGRID mesh — a plain array or a `FeatureCollection` has no
+                `node_x` to read, and is turned away rather than drawn as an empty overlay.
+            OffLimbError: when the map is `strict` and no triangle of the mesh keeps all three nodes on the
+                EPSG:4326 view; without `strict` the layer is skipped with a warning instead.
 
         Examples:
-            - Draw a two-face mesh and read back the GPU layer it built (needs the ``web`` extra, so the
-              block is skipped without it):
+            - Draw a two-face mesh and read back the GPU layer it built. The quad is cut into two triangles,
+              so the layer holds three:
                 ```python
-                >>> import numpy as np                                            # doctest: +SKIP
-                >>> from pyramids.netcdf.ugrid.connectivity import Connectivity    # doctest: +SKIP
-                >>> from pyramids.netcdf.ugrid.mesh import Mesh2d                   # doctest: +SKIP
-                >>> from digitalearth.web import WebMap                            # doctest: +SKIP
-                >>> mesh = Mesh2d(                                                 # doctest: +SKIP
+                >>> import numpy as np
+                >>> from pyramids.netcdf.ugrid.connectivity import Connectivity
+                >>> from pyramids.netcdf.ugrid.mesh import Mesh2d
+                >>> from digitalearth.web import WebMap
+                >>> mesh = Mesh2d(
                 ...     node_x=np.array([0.0, 1.0, 1.0, 0.0, 2.0]),
                 ...     node_y=np.array([0.0, 0.0, 1.0, 1.0, 0.5]),
                 ...     face_node_connectivity=Connectivity(
@@ -216,9 +323,41 @@ class MeshMixin(_MixinBase):
                 ...         original_start_index=0,
                 ...     ),
                 ... )
-                >>> m = WebMap().trimesh(mesh, name="bed")                         # doctest: +SKIP
-                >>> m.layers[0]["@@type"], m.layer_ids                             # doctest: +SKIP
+                >>> m = WebMap().trimesh(mesh, name="bed")
+                >>> m.layers[0]["@@type"], m.layer_ids
                 ('PolygonLayer', ['bed'])
+                >>> len(m.get_layer("bed").symbology.props["polygons"])
+                3
+
+                ```
+            - Draw a `MeshDataset` whose nodes are metres in the Dutch grid. The dataset's own CRS brings them to
+              lon/lat, though the mesh it wraps carries none:
+                ```python
+                >>> import numpy as np
+                >>> from pyramids.netcdf.ugrid import MeshDataset
+                >>> from digitalearth.web import WebMap
+                >>> dataset = MeshDataset.from_arrays(
+                ...     node_x=np.array([155000.0, 156000.0, 156000.0]),
+                ...     node_y=np.array([463000.0, 463000.0, 464000.0]),
+                ...     face_node_connectivity=np.array([[0, 1, 2]]),
+                ...     epsg=28992,
+                ... )
+                >>> dataset.mesh.crs is None
+                True
+                >>> m = WebMap().trimesh(dataset, name="bed")
+                >>> ring = m.get_layer("bed").symbology.props["polygons"][0]
+                >>> [[round(lon, 3), round(lat, 3)] for lon, lat in ring]
+                [[5.387, 52.155], [5.402, 52.155], [5.402, 52.164]]
+
+                ```
+            - Something that is not a mesh has no nodes to read, and is refused:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.web import WebMap
+                >>> WebMap().trimesh(np.zeros((2, 2)))
+                Traceback (most recent call last):
+                    ...
+                AttributeError: 'numpy.ndarray' object has no attribute 'node_x'
 
                 ```
 

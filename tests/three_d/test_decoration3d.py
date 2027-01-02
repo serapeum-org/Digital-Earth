@@ -22,12 +22,21 @@ import pytest
 
 pv = pytest.importorskip("pyvista")
 
-from digitalearth.base.spec import FigureSpec  # noqa: E402
+from digitalearth.base.spec import (  # noqa: E402
+    FigureSpec,
+    LayerSpec,
+    LayerTree,
+    PanelSpec,
+    Symbology,
+    Viewport,
+)
+from digitalearth.base.symbology import DEFAULT_LABEL_COLOR  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
 from digitalearth.three_d.capabilities import CAPABILITIES  # noqa: E402
 from digitalearth.three_d.decoration.decoration import (  # noqa: E402
     SUBTITLE_ACTOR,
     TITLE_SLOT,
+    _text_in_three_dimensions,
     axis_labels,
     axis_titles,
 )
@@ -348,6 +357,283 @@ class TestTextIsALayer:
         nowhere = float("nan")
         with pytest.raises(ValueError, match="must be a finite number"):
             scene.text(nowhere, 0.0, "nowhere")
+
+    def test_the_description_holds_the_anchor_the_style_and_nothing_else(self, scene):
+        """What `text()` writes into a figure: the string, the place in three dimensions, its CRS, the look.
+
+        Args:
+            scene: The scene under test.
+        """
+        scene.text(5.0, 52.0, "Delft", name="town")
+        props = dict(scene.figure_spec.layers.get("town").symbology.props)
+        assert props == {
+            "s": "Delft",
+            "x": 5.0,
+            "y": 52.0,
+            "z": 0.0,
+            "crs": 4326,
+            "text_size": 14.0,
+            "color": None,
+        }, props
+
+
+def _flat_text_figure(props: dict, crs: int = 3857) -> FigureSpec:
+    """Return a figure holding one `text` layer as a 2-D map describes it, in a view of `crs`.
+
+    Args:
+        props: The layer's recorded properties.
+        crs: The display CRS of the map that wrote the figure.
+
+    Returns:
+        The figure, with the layer filed as `town`.
+    """
+    layer = LayerSpec("town", "text", symbology=Symbology(props=props))
+    panel = PanelSpec("main", Viewport(crs), layers=("town",))
+    return FigureSpec(panels=(panel,), layers=LayerTree().add(layer))
+
+
+#: One place, as each of the 2-D maps writes a `text` layer down. None of them records a height, and only the
+#: last records how large and in what colour the text is.
+FLAT_TEXTS = {
+    "static": {"via": "text", "lon": 5.0, "lat": 52.0, "s": "Delft", "crs": 4326},
+    "interactive": {
+        "via": "text",
+        "lon": 5.0,
+        "lat": 52.0,
+        "s": "Delft",
+        "crs": 4326,
+        "opts": {},
+    },
+    "web": {
+        "lon": 5.0,
+        "lat": 52.0,
+        "s": "Delft",
+        "text_size": 16.0,
+        "color": "#cc0000",
+        "halo_color": "#000000",
+        "halo_width": 1.0,
+    },
+}
+
+
+@pytest.fixture
+def labelled(monkeypatch):
+    """Return the keywords each label reaches PyVista with, newest last.
+
+    Args:
+        monkeypatch: Wraps `Plotter.add_point_labels` for the test.
+
+    Returns:
+        The list the keyword dicts are appended to.
+    """
+    calls: list[dict] = []
+    add_point_labels = pv.Plotter.add_point_labels
+
+    def noting(plotter, points, labels, **kwargs):
+        calls.append(kwargs)
+        return add_point_labels(plotter, points, labels, **kwargs)
+
+    monkeypatch.setattr(pv.Plotter, "add_point_labels", noting)
+    return calls
+
+
+class TestATextWrittenInTwoDimensions:
+    """A `text` layer a 2-D map described is drawn here, where it stands, without its description changing."""
+
+    @pytest.mark.parametrize("written_by", sorted(FLAT_TEXTS))
+    def test_the_label_stands_where_this_tier_s_own_would(self, written_by):
+        """A `lon`/`lat` pair and its CRS place the label where `text(lon, lat)` places one here.
+
+        Args:
+            written_by: The 2-D map whose form of the layer is drawn.
+
+        Test scenario:
+            The drawer read `x`, `y` and `z` and nothing else, so a figure with a label in it could not be
+            drawn by this tier at all: `KeyError: 'x'`. The place is compared with the one this tier's own
+            builder reaches for the same point, in a scene of the same display CRS.
+        """
+        own = Scene3D(off_screen=True, crs=3857)
+        own.text(5.0, 52.0, "Delft", name="town")
+        expected = own.mesh_of("town").points.tolist()
+        own.close()
+        scene = Scene3D.from_figure(
+            _flat_text_figure(FLAT_TEXTS[written_by]), off_screen=True
+        )
+        drawn = scene.mesh_of("town").points.tolist()
+        scene.close()
+        assert drawn == expected, f"the {written_by} label was drawn at {drawn}"
+
+    @pytest.mark.parametrize(
+        ("props", "look"),
+        [
+            (FLAT_TEXTS["static"], {"font_size": 12}),
+            (FLAT_TEXTS["interactive"], {"font_size": 12}),
+            (FLAT_TEXTS["web"], {"font_size": 16, "text_color": "#cc0000"}),
+            (
+                {**FLAT_TEXTS["static"], "opts": {"color": "red", "fontsize": 20}},
+                {"font_size": 20, "text_color": "#ff0000"},
+            ),
+            (
+                {**FLAT_TEXTS["web"], "color": "rgb(255, 0, 0)"},
+                {"font_size": 16, "text_color": "#ff0000"},
+            ),
+        ],
+    )
+    def test_the_label_is_written_as_large_and_in_the_colour_it_records(
+        self, labelled, props, look
+    ):
+        """The size and the colour a description says are the ones PyVista is given, and nothing else of it.
+
+        Args:
+            labelled: The keywords each label reaches PyVista with.
+            props: The layer's recorded properties.
+            look: The size and the colour PyVista should be given.
+
+        Test scenario:
+            A 2-D description also says which builder wrote it, holds the engine keywords of the map that
+            did, and may say a halo. PyVista's labels take none of them, so they must not reach it. A size
+            nobody recorded is the shared default, and a colour nobody recorded is left to the scene.
+        """
+        scene = Scene3D.from_figure(_flat_text_figure(props), off_screen=True)
+        scene.close()
+        given = {
+            key: value
+            for key, value in labelled[-1].items()
+            if key not in ("show_points", "tolerance")
+        }
+        assert given == look, f"PyVista was handed {labelled[-1]}"
+
+    def test_this_tier_s_own_label_reaches_pyvista_as_before(self, scene, labelled):
+        """A label this tier described is read as it was: its own size, and the keywords the caller added.
+
+        Args:
+            scene: The scene under test.
+            labelled: The keywords each label reaches PyVista with.
+        """
+        scene.text(5.0, 52.0, "Delft", color="red", shape_opacity=0.5)
+        given = {key: labelled[-1][key] for key in sorted(labelled[-1])}
+        assert given == {
+            "font_size": 14,
+            "shape_opacity": 0.5,
+            "show_points": False,
+            "text_color": "red",
+            "tolerance": 0.006,
+        }, given
+
+    def test_drawing_the_label_leaves_its_description_as_it_was_written(self):
+        """The figure a 2-D map wrote is the figure this scene describes: the layer is read, not rewritten."""
+        figure = _flat_text_figure(FLAT_TEXTS["web"])
+        scene = Scene3D.from_figure(figure, off_screen=True)
+        described = dict(scene.figure_spec.layers.get("town").symbology.props)
+        scene.close()
+        assert described == FLAT_TEXTS["web"], described
+
+    def test_a_label_a_static_map_drew_is_drawn_here_from_its_figure(self):
+        """The figure of a real static map with one label in it is drawn, and the label is where it stands.
+
+        Test scenario:
+            The forms above are written out by hand; this one comes from the static map itself, so the two
+            cannot drift apart unnoticed.
+        """
+        from digitalearth.static import Map
+
+        with Map(crs=3857) as flat:
+            flat.text(5.0, 52.0, "Delft", name="town")
+            figure = flat.figure_spec
+        scene = Scene3D.from_figure(figure, off_screen=True)
+        drawn = scene.mesh_of("town").points[0].tolist()
+        scene.close()
+        assert drawn == pytest.approx([556597.45, 6800125.45, 0.0], abs=0.01), drawn
+
+    @pytest.mark.parametrize(
+        ("place", "missing"),
+        [
+            ({"lon": 5.0}, "'lat'"),
+            ({"lat": 52.0}, "'lon'"),
+            ({}, "'lon', 'lat'"),
+        ],
+        ids=["no-latitude", "no-longitude", "no-place"],
+    )
+    def test_an_incomplete_place_is_refused_by_the_layer_s_name(self, place, missing):
+        """A figure whose label lacks a part of its place is refused, and the refusal lists every part it lacks.
+
+        Args:
+            place: What the description says of where the label stands.
+            missing: What the refusal says it does not say.
+
+        Test scenario:
+            The refusal is the one the 2-D maps make. Without a longitude the drawer used to fail with a bare
+            `KeyError: 'x'`, which names neither the layer nor what its figure lacks.
+        """
+        figure = _flat_text_figure({**place, "s": "Delft"})
+        with pytest.raises(ValueError) as refused:
+            Scene3D.from_figure(figure, off_screen=True)
+        assert str(refused.value) == (
+            f"layer 'town' (text) cannot be drawn: its description does not say {missing}"
+        )
+
+
+class TestTextInThreeDimensions:
+    """`_text_in_three_dimensions` reads a 2-D map's `text` keywords into this tier's names."""
+
+    @pytest.mark.parametrize(
+        "props",
+        [
+            {"s": "Delft"},
+            {"lat": 52.0, "s": "Delft"},
+            {"lon": None, "lat": 52.0, "s": "Delft"},
+        ],
+        ids=["no-place", "no-lon", "lon-is-none"],
+    )
+    def test_keywords_with_no_lon_are_refused_by_name(self, props):
+        """With no `x` and no `lon` the label has no place, and the refusal says which value is missing.
+
+        Args:
+            props: The layer's keywords.
+
+        Test scenario:
+            A `lon` that is absent and one recorded as `None` are the same to the reader. Before, the keywords
+            were handed on and the drawer failed with a bare `KeyError: 'x'`.
+        """
+        layer = LayerSpec("town", "text")
+        with pytest.raises(ValueError, match="layer 'town' .* does not say 'lon'"):
+            _text_in_three_dimensions(layer, props)
+
+    @pytest.mark.parametrize(
+        ("said", "read"),
+        [
+            ({"crs": 3857}, {"crs": 3857, "x": 5.0, "y": 52.0, "z": 0.0}),
+            ({"crs": None}, {"crs": 4326}),
+            (
+                {"text_size": 16.0, "color": "blue", "opts": {"fontsize": 20}},
+                {"text_size": 16.0, "color": "blue"},
+            ),
+            ({"color": "no-such-colour"}, {"color": DEFAULT_LABEL_COLOR}),
+        ],
+        ids=["own-crs", "no-crs", "description-over-engine", "unreadable-colour"],
+    )
+    def test_the_place_and_the_look_are_read_from_what_the_description_says(
+        self, said, read
+    ):
+        """A recorded CRS, size and colour are the ones read, and the keywords given are left as they were.
+
+        Args:
+            said: What the description says beside the place and the string.
+            read: The keywords that must come out of it, in this tier's names.
+
+        Test scenario:
+            The place keeps the CRS recorded beside it and falls back to longitude and latitude only when
+            none is. A size and a colour the description says under the shared names win over a static
+            map's engine keywords. A colour nothing here can read becomes the shared default rather than
+            reaching PyVista. The dict passed in is not the one written to.
+        """
+        props = {"lon": 5.0, "lat": 52.0, "s": "Delft", **said}
+        given = dict(props)
+        own = _text_in_three_dimensions(LayerSpec("town", "text"), props)
+        assert {key: own.get(key) for key in read} == read, f"{said} was read as {own}"
+        assert (props == given, "opts" in own, "lon" in own) == (True, False, False), (
+            f"the keywords were left as {props} and read as {own}"
+        )
 
 
 class TestTheSurfaceExists:

@@ -7,7 +7,7 @@ apply the frame before output.
 
 import os
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import replace as with_fields
 from math import isfinite
@@ -25,7 +25,9 @@ import numpy as np
 from cleopatra.basemap.projection import apply_projection_frame
 from cleopatra.styling.graticule import LonLatFormatter
 from matplotlib.collections import LineCollection
+from matplotlib.image import AxesImage
 from matplotlib.text import Text
+from matplotlib.transforms import Bbox
 from pyramids.base.crs import reproject_coordinates
 
 from digitalearth.base.crs import clamp_bounds_to_web_mercator, is_web_mercator
@@ -1515,6 +1517,128 @@ class ProjectionMixin(_MixinBase):
         return Bounds(
             min(left, right), min(bottom, top), max(left, right), max(bottom, top), crs
         )
+
+    def _hold_view(self) -> Callable[[], None]:
+        """Note how the axes is framed and titled, for a figure that is refused after it moved them.
+
+        Returns:
+            A call that puts back the limits, whether they follow the data, the limits of the data itself, the
+            aspect, the region :attr:`viewport` reports, and the words and font of the title. It may be called
+            more than once.
+
+        Examples:
+            - A frame and a title set since are taken back:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326).set_title("mine")
+                >>> put_back = m._hold_view()
+                >>> _ = m.set_bounds((0.0, 0.0, 10.0, 5.0)).set_title("theirs")
+                >>> put_back()
+                >>> [float(edge) for edge in m.ax.get_xlim()], m.viewport.bounds, m.ax.get_title()
+                ([0.0, 1.0], None, 'mine')
+                >>> m.close()
+
+                ```
+        """
+        axes, framed = self.ax, self._frame_bounds
+        xlim, ylim = axes.get_xlim(), axes.get_ylim()
+        follows_x, follows_y = axes.get_autoscalex_on(), axes.get_autoscaley_on()
+        aspect, covered = axes.get_aspect(), axes.dataLim.frozen()
+        title, font = axes.get_title(), axes.title.get_fontproperties().copy()
+
+        def put_back() -> None:
+            """Frame and title the axes as it was."""
+            axes.dataLim = covered
+            axes.set_aspect(aspect)
+            axes.set_xlim(*xlim, auto=follows_x)
+            axes.set_ylim(*ylim, auto=follows_y)
+            self._frame_bounds = framed
+            axes.title.set_text(title)
+            axes.title.set_fontproperties(font)
+
+        return put_back
+
+    def _leave_view_of(self, gone: Collection[str]) -> None:
+        """Fit the view to the data layers that stay, as if the others had never been drawn.
+
+        matplotlib goes on counting an artist it no longer shows, so the view would hold the old place as well
+        as the new one. With nothing left to fit, the axes is unframed again, as a new one is. The equal aspect
+        a raster gives the axes goes with the last raster.
+
+        Args:
+            gone: The ids of the layers about to be taken off or drawn from other data.
+
+        Examples:
+            - Without its one raster, the map looks at nothing and has no shape of its own:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326).field("examples/data/acc4000.tif", name="dem")
+                >>> [round(float(edge), 1) for edge in m.ax.get_xlim()], m.ax.get_aspect()
+                ([-75.6, -75.1], 1.0)
+                >>> m._leave_view_of({"dem"})
+                >>> [round(float(edge), 1) for edge in m.ax.get_xlim()], m.ax.get_aspect()
+                ([0.0, 1.0], 'auto')
+                >>> m.close()
+
+                ```
+        """
+        axes, stays = self.ax, self._data_extents()
+        images = {
+            layer_id
+            for layer_id, drawn in self._renderer.drawn.items()
+            if isinstance(drawn.artist, AxesImage)
+        }
+        if images and images.issubset(gone):
+            axes.set_aspect("auto")
+        left, right, bottom, top = _UNFRAMED_LIMITS
+        axes.dataLim = Bbox.null()
+        axes.set_xlim(left, right, auto=True)
+        axes.set_ylim(bottom, top, auto=True)
+        for layer_id in stays.keys() - set(gone):
+            west, south, east, north = stays[layer_id].as_bbox()
+            axes.update_datalim([(west, south), (east, north)])
+            axes.autoscale_view()
+
+    def _fit_view(self) -> None:
+        """Fit the view to the data layers the map shows, as drawing the last of them leaves it.
+
+        Drawing a layer fits the view, so this is for the layers a figure leaves on the axes, which are not
+        drawn again. A raster frames the axes on itself, and any other layer on all the data. A view that a
+        coastline or a basemap holds still is left alone, unless it is that of an axes nothing has framed: then
+        it is fitted to everything on the axes. A flat graticule is cut to the view again.
+
+        Examples:
+            - A raster still on the axes is looked at again:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326).field("examples/data/acc4000.tif", name="dem")
+                >>> _ = m.ax.set_xlim(0.0, 1.0, auto=True)
+                >>> m._fit_view()
+                >>> [round(float(edge), 1) for edge in m.ax.get_xlim()]
+                [-75.6, -75.1]
+                >>> m.close()
+
+                ```
+        """
+        axes = self.ax
+        shown = [
+            self._renderer.drawn[layer_id].artist for layer_id in self._data_extents()
+        ]
+        unframed = (*axes.get_xlim(), *axes.get_ylim()) == _UNFRAMED_LIMITS
+        if unframed and axes.has_data():
+            axes.relim()
+            axes.autoscale()
+        elif shown and isinstance(shown[-1], AxesImage):
+            shown[-1].set_extent(shown[-1].get_extent())
+        elif shown:
+            axes.autoscale_view()
+        self._relabel_graticule()
 
     def _frame_asked(
         self,

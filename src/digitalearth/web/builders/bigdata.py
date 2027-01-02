@@ -1090,7 +1090,7 @@ class BigDataMixin(_MixinBase):
         name: str | None = None,
         visible: bool = True,
     ) -> Self:
-        """Bin points into hexagons on the GPU as a deck.gl ``HexagonLayer``.
+        """Bin points into hexagons on the GPU as a deck.gl `HexagonLayer`.
 
         The aggregation between point clustering (:meth:`cluster`, count bubbles) and a density raster
         (:meth:`heatmap`): points are binned into hexagons of a ground `radius`, each coloured by an aggregate
@@ -1098,16 +1098,72 @@ class BigDataMixin(_MixinBase):
         :func:`draw_deck_aggregate` rebuilds the layer.
 
         Args:
-            features: A point ``FeatureCollection`` / GeoDataFrame (or a path/URL to one).
+            features: A point `FeatureCollection` / GeoDataFrame (or a path/URL to one).
             radius: Hexagon radius in metres.
-            aggregate: How to combine a bin's weights — ``"count"`` / ``"sum"`` / ``"mean"`` / ``"max"`` /
-                ``"min"``.
-            weight: The column whose values are aggregated; ``None`` aggregates the bin count.
-            name: The layer id; ``None`` numbers it ``hexbin-1``, ``hexbin-2``, …
+            aggregate: How to combine a bin's weights — `"count"` / `"sum"` / `"mean"` / `"max"` /
+                `"min"`, in any case.
+            weight: The column whose values are aggregated; `None` aggregates the bin count.
+            name: The layer id; `None` numbers it `hexbin-1`, `hexbin-2`, …
             visible: Whether the layer starts drawn.
 
         Returns:
             This map (chainable).
+
+        Raises:
+            ValueError: when `aggregate` is not one of those names.
+
+        Examples:
+            - Count the shops in each hexagon of 500 m. deck.gl counts by default, so the layer names no
+              aggregation:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> shops = gpd.GeoDataFrame(
+                ...     {"sales": [10.0, 30.0]}, geometry=[Point(4.90, 52.37), Point(4.91, 52.37)], crs=4326
+                ... )
+                >>> m = WebMap().hexbin(shops, radius=500)
+                >>> m.layer_ids
+                ['hexbin-1']
+                >>> deck = m.get_layer("hexbin-1").symbology.props["deck"]
+                >>> deck["radius"], deck.get("colorAggregation")
+                (500.0, None)
+
+                ```
+            - Colour each hexagon by its mean sales. The name is read in any case, and reaches deck.gl in the
+              capitals its enum has:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> shops = gpd.GeoDataFrame(
+                ...     {"sales": [10.0, 30.0]}, geometry=[Point(4.90, 52.37), Point(4.91, 52.37)], crs=4326
+                ... )
+                >>> m = WebMap().hexbin(shops, aggregate="Mean", weight="sales", name="takings")
+                >>> deck = m.get_layer("takings").symbology.props["deck"]
+                >>> deck["colorAggregation"], deck["getColorWeight"]
+                ('MEAN', '@@=sales')
+
+                ```
+            - A name deck.gl does not have is refused when the layer is built, not in the browser:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> shops = gpd.GeoDataFrame(
+                ...     {"sales": [10.0, 30.0]}, geometry=[Point(4.90, 52.37), Point(4.91, 52.37)], crs=4326
+                ... )
+                >>> WebMap().hexbin(shops, aggregate="median")  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: WebMap.hexbin() combines with one of ['count', 'sum', 'mean', 'max', 'min']; ...
+
+                ```
+
+        See Also:
+            gridbin: the same aggregation over square cells.
+            cluster: groups points into count bubbles instead of cells of a fixed size.
+            heatmap: draws the density of the points as a smooth surface.
         """
         return self._binned(
             features,
@@ -1138,13 +1194,16 @@ class BigDataMixin(_MixinBase):
             features: A point `FeatureCollection` / GeoDataFrame (or a path/URL to one).
             cell_size: The side of a cell, in metres.
             aggregate: How to combine a cell's weights — `"count"` / `"sum"` / `"mean"` / `"max"` /
-                `"min"`.
+                `"min"`, in any case.
             weight: The column whose values are aggregated; `None` counts the points.
             name: The layer id; `None` numbers it `gridbin-1`, `gridbin-2`, …
             visible: Whether the layer starts drawn.
 
         Returns:
             This map (chainable).
+
+        Raises:
+            ValueError: when `aggregate` is not one of those names.
 
         Examples:
             - Mean rainfall per 5 km square:
@@ -1160,6 +1219,38 @@ class BigDataMixin(_MixinBase):
                 ['gridbin-1']
 
                 ```
+            - Count the gauges in each square. The aggregate is read in any case, and a count names no aggregation,
+              because deck.gl counts by default:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> gauges = gpd.GeoDataFrame(
+                ...     {"rain": [3.0, 5.0]}, geometry=[Point(4.90, 52.37), Point(4.91, 52.37)], crs=4326
+                ... )
+                >>> m = WebMap().gridbin(gauges, cell_size=5000, aggregate="COUNT", name="gauges")
+                >>> deck = m.get_layer("gauges").symbology.props["deck"]
+                >>> deck["cellSize"], deck.get("colorAggregation")
+                (5000.0, None)
+
+                ```
+            - A name deck.gl does not have is refused when the layer is built, not in the browser:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> gauges = gpd.GeoDataFrame(
+                ...     {"rain": [3.0, 5.0]}, geometry=[Point(4.90, 52.37), Point(4.91, 52.37)], crs=4326
+                ... )
+                >>> WebMap().gridbin(gauges, aggregate="median")  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: WebMap.gridbin() combines with one of ['count', 'sum', 'mean', 'max', 'min']; ...
+
+                ```
+
+        See Also:
+            hexbin: the same aggregation over hexagons.
         """
         return self._binned(
             features,
@@ -1362,8 +1453,62 @@ class BigDataMixin(_MixinBase):
 
         Returns:
             This map (chainable).
+
+        Raises:
+            ValueError: when `aggregate` is not one of :data:`CELL_AGGREGATES`, in any case. The name is written
+                into the deck.gl layer, and one deck.gl does not have fails in the browser, not here.
+
+        Examples:
+            - The largest sale in each hexagon, asked for in capitals. The name is lowered once, and the lowered
+              name is what is checked and what decides the layer's `colorAggregation`:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> shops = gpd.GeoDataFrame(
+                ...     {"sales": [10.0, 30.0]}, geometry=[Point(4.90, 52.37), Point(4.91, 52.37)], crs=4326
+                ... )
+                >>> cell = {"@@type": "HexagonLayer", "radius": 500.0}
+                >>> m = WebMap()._binned(
+                ...     shops, "hexbin", "deck_hexbin", cell, aggregate="MAX", weight="sales", name=None, visible=True
+                ... )
+                >>> m.layer_ids
+                ['hexbin-1']
+                >>> m.get_layer("hexbin-1").symbology.props["deck"]["colorAggregation"]
+                'MAX'
+
+                ```
+            - The refusal names the public method the layer was asked of, and leaves the map as it was:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.web import WebMap
+                >>> shops = gpd.GeoDataFrame(
+                ...     {"sales": [10.0, 30.0]}, geometry=[Point(4.90, 52.37), Point(4.91, 52.37)], crs=4326
+                ... )
+                >>> m = WebMap()
+                >>> m._binned(
+                ...     shops, "gridbin", "deck_grid", {"@@type": "GridLayer"}, aggregate=None, weight=None,
+                ...     name=None, visible=True,
+                ... )  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: WebMap.gridbin() combines with one of [...]; got aggregate=None
+                >>> m.layer_ids
+                []
+
+                ```
+
+        See Also:
+            hexbin: the public builder for hexagonal cells.
+            gridbin: the public builder for square cells.
         """
         _require_layer_api()
+        if not isinstance(aggregate, str) or aggregate.lower() not in CELL_AGGREGATES:
+            raise ValueError(
+                f"WebMap.{method}() combines with one of {list(CELL_AGGREGATES)}; got aggregate={aggregate!r}"
+            )
+        known = aggregate.lower()
         gdf = self._display_gdf(features, method=method)
         self._require_points(gdf, method)
         template: dict[str, Any] = {
@@ -1374,8 +1519,8 @@ class BigDataMixin(_MixinBase):
         }
         # deck.gl's colorAggregation enum is SUM / MEAN / MIN / MAX; a plain count is its default (unit weights
         # summed), so "count" sets no aggregation rather than an invalid "COUNT".
-        if aggregate.lower() != "count":
-            template["colorAggregation"] = aggregate.upper()
+        if known != "count":
+            template["colorAggregation"] = known.upper()
         if weight is not None:
             template["getColorWeight"] = f"@@={weight}"
         self._index_layer(

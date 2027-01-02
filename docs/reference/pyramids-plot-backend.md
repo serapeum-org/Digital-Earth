@@ -16,8 +16,10 @@ ds.plot(backend="web")           # a digitalearth WebMap
 ```
 
 digitalearth registers itself for those four names in the `pyramids.plot_backends` entry-point
-group, so pyramids *discovers* it rather than importing it by name. The dependency stays one-way —
-digitalearth depends on pyramids-core; pyramids never names digitalearth in its own code.
+group, and for every alias of them but `matplotlib` — `mpl`, `holoviews`, `geoviews`, `holoviz`,
+`bokeh`, `pyvista`, `three_d`, `vtk`, `maplibre`, `deck` and `deckgl` — each on the callable of the
+tier it names, so pyramids *discovers* it rather than importing it by name. The dependency stays
+one-way — digitalearth depends on pyramids-core; pyramids never names digitalearth in its own code.
 
 The matplotlib tier is named `static`, after the subpackage that implements it. That is its
 canonical name throughout this package — the key `BACKEND_CAPABILITIES` is built on, the column the

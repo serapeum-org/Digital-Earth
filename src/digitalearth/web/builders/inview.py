@@ -716,7 +716,7 @@ class InViewMixin(_MixinBase):
             FileNotFoundError: when there is no such folder.
             ValueError: when the store has no such variable, or several and none was named; when it has no such band;
                 when its cells are not evenly spaced, or its CRS is not known; when `opacity` is not a finite number;
-                and when the band has no value to draw.
+                when `limits` is not two finite numbers; and when the band has no value to draw.
 
         Examples:
             - The temperature of the sea in July 2021, the seventh month of a store of twelve:
@@ -735,6 +735,19 @@ class InViewMixin(_MixinBase):
                 >>> m = WebMap().zarr(store, "sst", band=1, limits=(0, 30))
                 >>> m.last_legend["values"]
                 [0.0, 7.5, 15.0, 22.5, 30.0]
+
+                ```
+            - A range that is not two values is refused by name, and nothing is drawn:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> store = "examples/data/sea_surface_temperature.zarr"
+                >>> m = WebMap()
+                >>> m.zarr(store, "sst", band=1, limits=(0,))
+                Traceback (most recent call last):
+                    ...
+                ValueError: WebMap.zarr() needs limits= as two finite numbers, the low and the high; got (0,)
+                >>> m.layer_ids
+                []
 
                 ```
 
@@ -766,6 +779,8 @@ class InViewMixin(_MixinBase):
                     f"{call}: band {band} of {title!r} has no value to draw"
                 )
             limits = float(np.nanmin(values)), float(np.nanmax(values))
+        else:
+            limits = self._two_limits(limits, call)
         scale = Scale.from_limits(*(as_finite(edge, "limits", call) for edge in limits))
         self.last_legend = self._band_key(title, scale, ramp, None)
         self.last_breaks = list(self.last_legend["values"])
@@ -793,6 +808,68 @@ class InViewMixin(_MixinBase):
         ):
             self._last_layer_id = layer_id
         return self
+
+    @staticmethod
+    def _two_limits(limits: Any, call: str) -> tuple[Any, Any]:
+        """Return the two values a caller's `limits=` holds, or refuse what is not two values.
+
+        The values were unpacked straight into `Scale.from_limits`, so one value or three raised Python's
+        message about that function's arguments, a single number raised `'float' object is not iterable`, and
+        `b"ab"` was read as the numbers 97 and 98.
+
+        Args:
+            limits: The caller's `limits=`.
+            call: The public method, for the message.
+
+        Returns:
+            The low and the high value, as they were given. Whether each is a finite number is the caller's
+            next check.
+
+        Raises:
+            ValueError: when `limits` is text, or does not hold exactly two values.
+
+        Examples:
+            - Two values come back as they were given, whatever holds them. Text that reads as a number is
+              left as text for the caller's check of each end:
+                ```python
+                >>> from digitalearth.web.builders.inview import InViewMixin
+                >>> InViewMixin._two_limits([0, 30], "WebMap.zarr()")
+                (0, 30)
+                >>> InViewMixin._two_limits(("1", "900"), "WebMap.zarr()")
+                ('1', '900')
+
+                ```
+            - Three values are one too many, and the refusal names the method it was called for:
+                ```python
+                >>> from digitalearth.web.builders.inview import InViewMixin
+                >>> InViewMixin._two_limits((0, 15, 30), "WebMap.zarr()")
+                Traceback (most recent call last):
+                    ...
+                ValueError: WebMap.zarr() needs limits= as two finite numbers, the low and the high; got (0, 15, 30)
+
+                ```
+            - Two characters of text are not two values, though they could be read as the numbers 97 and 98:
+                ```python
+                >>> from digitalearth.web.builders.inview import InViewMixin
+                >>> InViewMixin._two_limits(b"ab", "WebMap.zarr()")
+                Traceback (most recent call last):
+                    ...
+                ValueError: WebMap.zarr() needs limits= as two finite numbers, the low and the high; got b'ab'
+
+                ```
+
+        See Also:
+            zarr: the builder whose `limits=` this reads.
+        """
+        try:
+            edges = () if isinstance(limits, (str, bytes)) else tuple(limits)
+        except TypeError:
+            edges = ()
+        if len(edges) != 2:
+            raise ValueError(
+                f"{call} needs limits= as two finite numbers, the low and the high; got {limits!r}"
+            )
+        return edges[0], edges[1]
 
     def _raster_in_view(self, held: Mapping[str, Any]) -> tuple[RasterInView, str]:
         """Return the open store a layer is drawn from.
@@ -893,20 +970,65 @@ class InViewMixin(_MixinBase):
     ) -> None:
         """Send the part of a raster that is in view.
 
+        The part is drawn by the drawer of a whole raster, which notes where its picture stands. The map keeps
+        two records of that, and both are put back once the part is drawn: the extent the map frames on, and
+        what has been noted and is not yet filed under a layer. Left as the drawer set them, the map would open
+        on the part this viewer looked at, and the next layer added would be filed with that part as well as
+        its own data, so that the map still framed the part once the store was removed.
+
+        Nothing is sent when the store has no cell in view, or none with a value.
+
         Args:
-            layer: The layer's description.
-            bounds: What the viewer sees.
-            screen: How many pixels wide the map is.
+            layer: The layer's description, whose `store` says which variable and band to read.
+            bounds: What the viewer sees, in degrees; `None` for the whole store.
+            screen: How many pixels wide the map is, to read no more cells than it shows; `None` reads up to as
+                many cells as the coarse copy may hold.
+
+        Examples:
+            - A look at the North Atlantic sends one picture of that part, and the map still frames the whole
+              store:
+                ```python
+                >>> from digitalearth.base.spec import Bounds
+                >>> from digitalearth.web import WebMap
+                >>> store = "examples/data/sea_surface_temperature.zarr"
+                >>> m = WebMap().zarr(store, "sst", band=1, name="sea")
+                >>> widget = m.render()
+                >>> m._show_part(m.get_layer("sea"), Bounds(-40, 30, -30, 40, crs=4326), 512.0)
+                >>> name, (source, _, corners) = widget.to_dict()["calls"][-1]
+                >>> name, source, corners[0], corners[2]
+                ('showImage', 'sea-src', [-43.0, 43.0], [-27.0, 27.0])
+                >>> m._data_bounds
+                [-181.0, -89.0, 179.0, 89.0]
+
+                ```
+            - Nothing is left noted after the look, so a layer added next is filed with its own extent only:
+                ```python
+                >>> import geopandas as gpd
+                >>> from shapely.geometry import Point
+                >>> from digitalearth.base.spec import Bounds
+                >>> from digitalearth.web import WebMap
+                >>> store = "examples/data/sea_surface_temperature.zarr"
+                >>> m = WebMap().zarr(store, "sst", band=1, name="sea")
+                >>> widget = m.render()
+                >>> m._show_part(m.get_layer("sea"), Bounds(-40, 30, -30, 40, crs=4326), 512.0)
+                >>> ports = gpd.GeoDataFrame(geometry=[Point(0.0, 0.0), Point(1.0, 1.0)], crs=4326)
+                >>> m.points(ports, name="ports").remove_layer("sea")._data_bounds
+                [0.0, 0.0, 1.0, 1.0]
+
+                ```
+
+        See Also:
+            _show_detail: calls this for every visible layer that is read by view, each time the map comes to rest.
         """
         view, _ = self._raster_in_view(layer.symbology.props["store"])
         part = view.at(bounds, screen)
         # A part of the sea, for a variable of the land, has nothing to colour.
         if part is None or not np.isfinite(read_masked_band(part)).any():
             return
-        opened = self._data_bounds
+        opened, noted = self._data_bounds, self._noted_extent
         source = draw_field(self, part, layer).source_spec
         # The map opens on all of the store the next time, wherever this viewer looked.
-        self._data_bounds = opened
+        self._data_bounds, self._noted_extent = opened, noted
         self._widget.add_call(
             "showImage", f"{layer.id}-src", source["url"], source["coordinates"]
         )

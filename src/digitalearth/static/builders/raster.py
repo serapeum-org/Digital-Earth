@@ -1465,6 +1465,84 @@ class RasterMixin(_MixinBase):
             self._skipped_off_limb(_FIELD_METHODS[kind])
             return None
 
+    def _limits_pair(self, limits: Any) -> tuple[Any, Any]:
+        """Return a caller's `limits=` as its two ends, refusing a value that is not a pair.
+
+        The ends are handed on exactly as given. Either may be `None`, which leaves that end to autoscale,
+        and a number is not converted, so the figure records `0` where the caller wrote `0`. What is
+        checked is only that there *are* two ends and that neither is text, because those are the two
+        mistakes unpacking cannot see: a two-character string unpacks into two one-character "ends" as
+        happily as a pair does, and fails later inside numpy in words about a ufunc.
+
+        Whether the two numbers make a usable domain is not decided here. A reversed pair, an equal
+        pair and a non-finite end go on to the colour scale as they always did.
+
+        Args:
+            limits: What the caller passed as `limits=`, already known not to be `None`.
+
+        Returns:
+            The `(vmin, vmax)` ends, as the objects the caller gave.
+
+        Raises:
+            ValueError: naming `limits`, when it is text, is not iterable, does not hold exactly two
+                values, or holds an end that is text.
+
+        Examples:
+            - A pair comes back as its two ends, each the object that was given, `None` included:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> with Map() as m:
+                ...     m._limits_pair((0, 1000))
+                ...     m._limits_pair([None, 500.0])
+                (0, 1000)
+                (None, 500.0)
+
+                ```
+            - Text is refused although two characters would unpack as two ends:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> with Map() as m:
+                ...     m._limits_pair("ab")  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: Map.field limits must be a (vmin, vmax) pair ...; got 'ab'
+
+                ```
+            - A value that holds the wrong number of ends is refused with the count:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> with Map() as m:
+                ...     m._limits_pair((1,))  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: Map.field limits must be a (vmin, vmax) pair ...; got 1 value: (1,)
+
+                ```
+        """
+        wanted = (
+            f"{type(self).__name__}.field limits must be a (vmin, vmax) pair of numbers, either of which "
+            "may be None"
+        )
+        if isinstance(limits, (str, bytes)):
+            raise ValueError(f"{wanted}; got {limits!r}")
+        try:
+            # Read once into a tuple: an iterator is a pair too, and counting it uses it up.
+            ends = tuple(limits)
+        except TypeError:
+            raise ValueError(f"{wanted}; got {limits!r}") from None
+        if len(ends) != 2:
+            count = "1 value" if len(ends) == 1 else f"{len(ends)} values"
+            raise ValueError(f"{wanted}; got {count}: {ends!r}")
+        if any(isinstance(end, (str, bytes)) for end in ends):
+            raise ValueError(f"{wanted}; got {ends!r}")
+        return ends[0], ends[1]
+
     def field(
         self,
         data: Any,
@@ -1479,81 +1557,82 @@ class RasterMixin(_MixinBase):
         visible: bool = True,
         **kwargs: Any,
     ) -> Self:
-        """Render a raster band as a coloured field — a pixel grid (``ArrayGlyph`` ``kind="imshow"``).
+        """Render a raster band as a coloured field — a pixel grid (`ArrayGlyph` `kind="imshow"`).
 
         **A bare 2-D numpy array is drawn too** — the "just show me this grid" case, which was
-        ``StaticGlyph.plot(arr)`` until that class was deleted and which nothing took over (#343). Such a
+        `StaticGlyph.plot(arr)` until that class was deleted and which nothing took over (#343). Such a
         layer is **not georeferenced**, and that is not a detail:
 
         * its coordinates are its **own indices** — the column index on x, the row index on y, cell centres
-          on the integers and the image covering ``[-0.5, cols - 0.5] x [-0.5, rows - 0.5]``, with the first
+          on the integers and the image covering `[-0.5, cols - 0.5] x [-0.5, rows - 0.5]`, with the first
           row drawn at the **top** as matplotlib draws every array;
         * **nothing is reprojected.** An array declares no CRS, so :attr:`crs` says nothing about where it
           is and no warp is attempted — :meth:`~digitalearth.static.builders.base.GeoLayerBase._reproject` hands
-          it straight back and the layer's `Source` carries ``crs=None``;
+          it straight back and the layer's `Source` carries `crs=None`;
         * **no georeferenced layer may share the figure.** A basemap, a coastline, a graticule and a
           reprojected raster are all placed in the display CRS, so mixing one in is refused by
           :meth:`~digitalearth.static.core.scene.Scene._require_one_placement` rather than drawn with the array
           as an invisible speck beside it;
         * **a globe frame is refused** for the same reason, at this call;
         * :meth:`~digitalearth.static.builders.projection.ProjectionMixin.set_bounds` still frames the figure,
-          and its ``bounds`` are read in the display CRS — which for such a figure means *array indices*.
-          ``set_bounds(None)`` fits the array, and ``set_bounds((0, 0, 4, 3))`` frames columns 0-4 and rows
+          and its `bounds` are read in the display CRS — which for such a figure means *array indices*.
+          `set_bounds(None)` fits the array, and `set_bounds((0, 0, 4, 3))` frames columns 0-4 and rows
           0-3. Geographic bounds would frame empty axes, and there is nothing to tell them apart by.
 
-        **Nodata in a bare array is a masked array.** There is no sidecar to carry a ``no_data_value``, so
-        ``np.ma.masked_equal(grid, -9999)`` (or ``NaN`` in the values) is how a cell says it has none, and
+        **Nodata in a bare array is a masked array.** There is no sidecar to carry a `no_data_value`, so
+        `np.ma.masked_equal(grid, -9999)` (or `NaN` in the values) is how a cell says it has none, and
         those cells are left blank.
 
         Args:
-            data: A pyramids ``Dataset``, a bare 2-D numpy array, or a path or URL to a raster
+            data: A pyramids `Dataset`, a bare 2-D numpy array, or a path or URL to a raster
                 (reprojected to :attr:`crs` first, except for the array — see above). Only a path-backed
                 layer can be written down.
             band: 1-based band index to draw — the Core keyword, named here rather than reached through
-                ``**kwargs`` so it is written down (#324, #332).
-            cmap: Colormap name, or ``None`` (default) to resolve one from the variable via ``auto_style``.
-                The Core keyword, named here rather than reached through ``**kwargs`` (#324, #332).
-            limits: The colour domain as ``(vmin, vmax)``; ``None`` (default) auto-scales. The spelling
-                :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use, so the same
-                channel is written the same way on every tier (#332); it reaches ``ArrayGlyph`` as its own
-                ``vmin``/``vmax``.
-            opacity: How opaque the field is, in ``[0, 1]``. The Core spelling; ``None`` (default) sets no
-                opacity at all, which is not the same as ``1.0``. matplotlib's own ``alpha`` is what it
+                `**kwargs` so it is written down (#324, #332).
+            cmap: Colormap name, or `None` (default) to resolve one from the variable via `auto_style`.
+                The Core keyword, named here rather than reached through `**kwargs` (#324, #332).
+            limits: The colour domain as `(vmin, vmax)`; `None` (default) auto-scales, and so does
+                either end given as `None` — `(None, 500)` fixes the top of the ramp and leaves the
+                bottom to the data. The spelling :data:`~digitalearth.base.spec.encoding.CHANNELS` and the
+                Core contract use, so the same channel is written the same way on every tier (#332); it
+                reaches `ArrayGlyph` as its own `vmin`/`vmax`.
+            opacity: How opaque the field is, in `[0, 1]`. The Core spelling; `None` (default) sets no
+                opacity at all, which is not the same as `1.0`. matplotlib's own `alpha` is what it
                 arrives as (#332).
-            scale: A named non-linear colour scale — ``"log"`` or ``"symlog"`` — or ``None`` (default) for a
-                linear one. It builds the matplotlib norm itself (a ``LogNorm`` / ``SymLogNorm`` over
-                ``limits`` when given, else autoscaled) and is recorded as a plain string, so it survives a
-                figure round trip where a ``Normalize`` object could not. ``"log"`` needs strictly-positive
-                data. Refused together with ``color_scale=``/``norm=`` (it would override them) or
-                ``scheme=`` (a classification replaces the continuous scale).
-            rasterized: When ``True`` the field is drawn as a rasterised artist, so a vector export (PDF / SVG
+            scale: A named non-linear colour scale — `"log"` or `"symlog"` — or `None` (default) for a
+                linear one. It builds the matplotlib norm itself (a `LogNorm` / `SymLogNorm` over
+                `limits` when given, else autoscaled) and is recorded as a plain string, so it survives a
+                figure round trip where a `Normalize` object could not. `"log"` needs strictly-positive
+                data. Refused together with `color_scale=`/`norm=` (it would override them) or
+                `scheme=` (a classification replaces the continuous scale).
+            rasterized: When `True` the field is drawn as a rasterised artist, so a vector export (PDF / SVG
                 / EPS) embeds it as an image rather than as per-cell geometry — a far smaller, faster file for
                 a dense raster, while axes, text and furniture stay vector. Recorded, so a redrawn figure
-                rasterises it again. Defaults to ``False``.
-            name: The caller's own name for the layer, used as its id and its label; ``None``
+                rasterises it again. Defaults to `False`.
+            name: The caller's own name for the layer, used as its id and its label; `None`
                 (default) generates one from the kind, and a name already on the figure is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
+                `-2`, `-3`, … (#321).
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it
                 hidden, so a switcher reading the figure agrees with the drawing (#327).
-            **kwargs: Forwarded to :meth:`_field`, which documents the named ones (``levels``,
-                ``add_colorbar``, ``default_cmap``, ``draw_band``, ``zorder``). Anything
+            **kwargs: Forwarded to :meth:`_field`, which documents the named ones (`levels`,
+                `add_colorbar`, `default_cmap`, `draw_band`, `zorder`). Anything
                 left over is the caller's own engine styling, split between the layer's description and
-                the scene (see the class docstring). ``scheme`` and ``k`` classify the band into discrete
-                classes, as on the vector layers: a named scheme (``"quantiles"``, ``"equal_interval"``,
-                ``"fisher_jenks"``, …) cut into ``k`` classes, or a list of explicit class edges. The
+                the scene (see the class docstring). `scheme` and `k` classify the band into discrete
+                classes, as on the vector layers: a named scheme (`"quantiles"`, `"equal_interval"`,
+                `"fisher_jenks"`, …) cut into `k` classes, or a list of explicit class edges. The
                 classes are drawn as steps, published as :attr:`last_breaks` and on the layer's colour
                 encoding, and keyed by :meth:`colorbar` (ticks on the edges) or :meth:`legend` (one swatch
-                per class). Cut points that coincide — tied values under ``"quantiles"`` — merge, so fewer
-                than ``k`` classes can be drawn; nodata cells fall in no class and stay blank. Explicit edges
+                per class). Cut points that coincide — tied values under `"quantiles"` — merge, so fewer
+                than `k` classes can be drawn; nodata cells fall in no class and stay blank. Explicit edges
                 narrower than the data leave cells outside them, and those are painted the colormap's end
                 colours — the first and last classes' colours when there are two or more classes — while
                 the key lists only the given ranges, so span the data's range when that matters. Without
-                ``scheme`` the field is a continuous ramp, and ``k`` alone is ignored — it counts the classes
-                a named scheme cuts, so it does nothing without one. ``scheme="categorical"`` is for a band of
+                `scheme` the field is a continuous ramp, and `k` alone is ignored — it counts the classes
+                a named scheme cuts, so it does nothing without one. `scheme="categorical"` is for a band of
                 integer class codes (land cover, zone ids): each distinct code becomes its own class,
-                coloured from the same categorical palette the vector layers use (``cmap`` picks the
+                coloured from the same categorical palette the vector layers use (`cmap` picks the
                 palette), keyed by :meth:`legend` with one swatch per code and published as the layer's
-                categories rather than class edges — so :attr:`last_breaks` stays ``None`` and a
+                categories rather than class edges — so :attr:`last_breaks` stays `None` and a
                 colorbar is refused in favour of the legend.
 
                 Five more of those keywords decide the **colour domain** and what falls outside it, and
@@ -1561,22 +1640,22 @@ class RasterMixin(_MixinBase):
                 signature. Measured, `STATIC_STYLE_SCHEMA` carries all five while
                 `INTERACTIVE_STYLE_SCHEMA` carries none of them:
 
-                * ``robust=True`` takes the limits from the band's 2nd and 98th percentile instead of its
+                * `robust=True` takes the limits from the band's 2nd and 98th percentile instead of its
                   min and max, so one outlier stops flattening the rest of the field — xarray's spelling,
                   honoured by cleopatra. How much it helps depends on how large a share of the band the
                   outliers are, so the figure it reaches is grid-dependent: measured on a **10x10** grid
-                  of zeros with two cells at 1000, the upper limit comes out at about ``20`` rather than
-                  ``1000``, while on a 5x5 grid the same two cells are 8% of the band — past the 2% tail
-                  — and the limits stay ``(0.0, 1000.0)``. An explicit ``vmin``/``vmax`` wins over it.
-                * ``center=`` is the value a diverging scale is built around. cleopatra symmetrises the
+                  of zeros with two cells at 1000, the upper limit comes out at about `20` rather than
+                  `1000`, while on a 5x5 grid the same two cells are 8% of the band — past the 2% tail
+                  — and the limits stay `(0.0, 1000.0)`. An explicit `vmin`/`vmax` wins over it.
+                * `center=` is the value a diverging scale is built around. cleopatra symmetrises the
                   limits on it, and this tier supplies the diverging **ramp** — built from the resolved
-                  colormap's own two ends — but only when the caller named no ``cmap`` of their own and
+                  colormap's own two ends — but only when the caller named no `cmap` of their own and
                   the band straddles the centre. A centre outside the band keeps the sequential ramp and
-                  says so at ``WARNING``, because one arm would otherwise hold every value — the *ramp* is
+                  says so at `WARNING`, because one arm would otherwise hold every value — the *ramp* is
                   what is declined there, not the centre: cleopatra symmetrises the limits either way, so an
-                  off-band centre also widens the domain to reach it (measured: a band running ``12`` to
-                  ``88`` with ``center=0`` draws through ``(-88.0, 88.0)``).
-                * ``missing=``, ``over=`` and ``under=`` colour what the ramp cannot place: a nodata cell,
+                  off-band centre also widens the domain to reach it (measured: a band running `12` to
+                  `88` with `center=0` draws through `(-88.0, 88.0)`).
+                * `missing=`, `over=` and `under=` colour what the ramp cannot place: a nodata cell,
                   a value above the upper limit and one below the lower. They are this tier's own keywords
                   (:class:`FieldColors`), folded onto the drawn colormap *and* onto the scale the layer
                   publishes, so they survive into the figure's description and come back on a re-read.
@@ -1586,7 +1665,7 @@ class RasterMixin(_MixinBase):
 
         Returns:
             This map, so a figure reads as one expression — measured:
-            ``type(m.field(ds).set_title("Flow").colorbar()).__name__`` is ``'Map'`` (ST-20). **This is the
+            `type(m.field(ds).set_title("Flow").colorbar()).__name__` is `'Map'` (ST-20). **This is the
             canonical note the other builders point at.**
 
             **The decoration methods chain too**, as of round 1's L6: `coastlines`, `borders`, `land`,
@@ -1595,36 +1674,36 @@ class RasterMixin(_MixinBase):
             (measured). **The deliberate `-> Any` carve-outs are enumerated here**, and a new one belongs
             in this list rather than beside its own method: `stock_img` hands back its backdrop artist, and
             :meth:`~digitalearth.static.builders.vector.VectorMixin.quiverkey` hands back matplotlib's
-            ``QuiverKey``. For both, the return *is* the point of the call. `quiverkey` is the further case:
+            `QuiverKey`. For both, the return *is* the point of the call. `quiverkey` is the further case:
             it draws onto the axes while registering **no layer**, so — measured on a map carrying one
-            ``quiver`` layer — `layer_ids` is `['vectors-1']` either side of it and
-            ``m.artist("quiverkey")`` raises `KeyError`, the reference arrow being furniture that explains a
+            `quiver` layer — `layer_ids` is `['vectors-1']` either side of it and
+            `m.artist("quiverkey")` raises `KeyError`, the reference arrow being furniture that explains a
             layer rather than a layer of its own.
 
-            It returned the ``AxesImage`` until ST-20, and that was a silent divergence from this
+            It returned the `AxesImage` until ST-20, and that was a silent divergence from this
             package's own contract: `Method` (in `digitalearth.base.contract`) declares
-            ``returns = "self"`` as its *default*, so every builder the Core names has always been
+            `returns = "self"` as its *default*, so every builder the Core names has always been
             declared chainable — and this tier handed back the engine's object instead. That contract,
             not the other tiers, is what the change answers to: the web and interactive builders do
-            answer that way (``field``, ``points``, ``choropleth`` and ``lines`` are annotated
-            ``-> Self`` on both), but the **3-D tier does not** — measured by an AST scan of
+            answer that way (`field`, `points`, `choropleth` and `lines` are annotated
+            `-> Self` on both), but the **3-D tier does not** — measured by an AST scan of
             `src/digitalearth/three_d/`, all **seven** of its data builders are annotated `-> Any`:
             `terrain`, `volume`, `isosurface`, `point_cloud`, `vectors`, `extruded_polygons` and `globe`.
-            Each hands back the ``pyvista.Actor`` its drawer produced, or ``None`` when the drawer declined
+            Each hands back the `pyvista.Actor` its drawer produced, or `None` when the drawer declined
             the layer. So this tier was not the only one returning the engine's object, and the 3-D row is
             still open.
-            ``tests/test_contract_names.py`` holds the tiers to the Core's keywords and call shape and
+            `tests/test_contract_names.py` holds the tiers to the Core's keywords and call shape and
             does not measure return values, which is why the divergence went unnoticed: the same line
-            chained on two tiers and raised ``AttributeError`` on this one. The ``-> Self`` promise is
-            checked by ``tests/test_mixin_contract.py`` instead, which requires both halves — the
-            annotation, and a body that really hands back ``self``.
+            chained on two tiers and raised `AttributeError` on this one. The `-> Self` promise is
+            checked by `tests/test_mixin_contract.py` instead, which requires both halves — the
+            annotation, and a body that really hands back `self`.
 
             **The artist is still reachable**, through
-            :meth:`~digitalearth.static.core.scene.Scene.artist`: ``m.artist()`` hands back what this call used
-            to return — the layer drawn last — and ``m.artist(layer_id)`` names one, so ``name=`` is the way
+            :meth:`~digitalearth.static.core.scene.Scene.artist`: `m.artist()` hands back what this call used
+            to return — the layer drawn last — and `m.artist(layer_id)` names one, so `name=` is the way
             to keep a stable handle on a layer's artist in a figure of several.
 
-            **An off-limb layer is now read from the figure rather than from a ``None``.** A layer whose
+            **An off-limb layer is now read from the figure rather than from a `None`.** A layer whose
             data lies entirely outside what the display CRS shows draws nothing and is **absent from**
             :attr:`~digitalearth.static.core.scene.Scene.layer_ids`, so
             :meth:`~digitalearth.static.core.scene.Scene.artist` refuses it by name — the same answer every other
@@ -1635,13 +1714,40 @@ class RasterMixin(_MixinBase):
             TypeError: when `data` is neither a raster, an array nor a reference to one — refused by name
                 (see :meth:`_field`).
             ValueError: when `data` is an array and the map is drawn on a globe frame, or when it is an
-                array of any rank but two; or from ``ArrayGlyph`` for a styling keyword it does not accept;
-                or for a ``scheme`` that cannot classify the band — an unknown
-                name, ``k`` below one, or, under ``scheme="categorical"``, a band holding non-integer values,
+                array of any rank but two; or from `ArrayGlyph` for a styling keyword it does not accept;
+                or for a `scheme` that cannot classify the band — an unknown
+                name, `k` below one, or, under `scheme="categorical"`, a band holding non-integer values,
                 more than :data:`~digitalearth.base.raster_classes.MAX_RASTER_CATEGORIES` distinct codes, or
-                no valid cell.
+                no valid cell; or when `limits` is not a pair — text, a single number, any count of
+                values but two, or a pair with a text end. That one is raised at the call, before a layer
+                is described, and names `limits`.
 
         Examples:
+            - Limits that are not a pair are refused by name, before anything is drawn:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> import numpy as np
+                >>> from digitalearth.static import Map
+                >>> with Map() as m:
+                ...     m.field(np.arange(12.0).reshape(3, 4), limits=(0, 1, 2))  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: Map.field limits must be a (vmin, vmax) pair ...; got 3 values: (0, 1, 2)
+
+                ```
+            - Either end of the limits may be `None`, which leaves that end of the ramp to the data:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> import numpy as np
+                >>> from digitalearth.static import Map
+                >>> with Map() as m:
+                ...     _ = m.field(np.arange(12.0).reshape(3, 4), name="grid", limits=(None, 5))
+                ...     tuple(float(end) for end in m.artist("grid").get_clim())
+                (0.0, 5.0)
+
+                ```
             - Draw a bare grid, and read back where its image was placed:
                 ```python
                 >>> import matplotlib
@@ -1731,7 +1837,7 @@ class RasterMixin(_MixinBase):
         if limits is not None:
             # The Core channel is `limits`; ArrayGlyph reads its two ends as `vmin`/`vmax`, so it travels
             # on under the engine's own spelling — exactly where a caller's `vmin=`/`vmax=` always went.
-            kwargs["vmin"], kwargs["vmax"] = limits
+            kwargs["vmin"], kwargs["vmax"] = self._limits_pair(limits)
         if opacity is not None:
             # Named `opacity` here and `alpha` where it reaches matplotlib, as on the vector builders.
             kwargs["alpha"] = opacity

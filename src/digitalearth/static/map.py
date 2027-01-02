@@ -16,6 +16,7 @@ file.
 from __future__ import annotations
 
 import warnings
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Self
 
 from loguru import logger
@@ -25,7 +26,6 @@ from digitalearth.static.builders.animation import AnimationMixin
 from digitalearth.static.builders.base import GeoLayerBase
 from digitalearth.static.builders.decoration import (
     DecorationMixin,
-    draw_furniture,
     draws_furniture,
 )
 from digitalearth.static.builders.inset import InsetMixin
@@ -34,7 +34,7 @@ from digitalearth.static.builders.raster import RasterMixin
 from digitalearth.static.builders.vector import VectorMixin
 
 if TYPE_CHECKING:
-    from digitalearth.base.spec import FigureSpec
+    from digitalearth.base.spec import FigureSpec, Furniture
 
 __all__ = ["Map"]
 
@@ -132,11 +132,47 @@ class Map(
     def draw_figure(self, figure: FigureSpec) -> Self:
         """Draw a figure into this map, bringing it from whatever it showed before.
 
-        The 2-D counterpart of the 3-D tier's ``draw_figure``, with one difference in the plumbing: this
+        The 2-D counterpart of the 3-D tier's `draw_figure`, with one difference in the plumbing: this
         tier's :meth:`~digitalearth.static.core.scene.Scene._change` derives a candidate's sources from
-        ``self._sources`` (filtered to the tree), not from the incoming figure, so the figure's own sources
+        `self._sources` (filtered to the tree), not from the incoming figure, so the figure's own sources
         are installed here first — otherwise :meth:`~digitalearth.static.render.renderer.Renderer.apply` would have
         nothing to open. The 3-D tier replays its incoming figure's sources directly and needs no such step.
+
+        **A map that already shows layers is brought from them to the figure's.** The figure the map shows
+        is read before the incoming sources are installed: it is what the renderer reconciles from, and
+        what it draws again if the incoming figure is refused, so it has to name the data the layers on the
+        axes were drawn from. A layer only the map holds is taken off, a layer only the figure holds is
+        drawn, and a layer both hold under one id is drawn again when the data behind that id differs. A
+        figure that is refused leaves the map as it was — its layers, its sources, what it holds beside
+        them, its furniture, its title, its view and its picture — so the map still describes itself and can
+        be drawn into again. A figure framed on a region this map's CRS cannot show is refused before anything
+        is replaced.
+
+        **The furniture is replaced with the layers.** The map's own scale bar and north arrow come off the
+        axes and the figure's go on, or nothing when it carries none. They go on after the map is framed as the
+        figure is, so a scale bar covers the length it names. A bar the axes has no room for refuses the whole
+        figure.
+
+        **The view follows the data.** A figure framed on a region frames this map on it, and without one a map
+        framed with :meth:`~digitalearth.static.builders.projection.ProjectionMixin.set_bounds` keeps its own
+        frame. Neither given, the map is fitted to the figure's data once a layer it showed has gone, as a map
+        built from the figure is, and a layer added later widens the view again. Limits set on the axes itself
+        are not a frame the map knows about, so they go with the old data.
+
+        **A layer is drawn as the figure describes it, whatever the map held under that id.** A map keeps
+        what a figure cannot carry beside each layer it built: a `Normalize`, a colormap object, a path
+        effect, an artist of the caller's own. Redrawing the map's own figure, or that figure with a layer
+        restyled, goes on using them. A layer over other data, a label with other words, or a layer that
+        was coloured on another scale came from somewhere else, and nothing the map held is laid over it.
+        A layer the figure leaves out takes what was held for it along, so a later figure that uses the id
+        again is drawn from its own description. One case cannot be told apart: another map's layer over
+        the same file, of the same kind and on the same colour scale, is read as this map's own. The rule
+        is :meth:`~digitalearth.static.core.scene.Scene._let_go_of_replaced`.
+
+        **What may be drawn on top afterwards follows from the layers the figure brought.** A bare numpy
+        array is placed at its own indices and cannot share an axes with a georeferenced layer, so a map
+        drawn over with a georeferenced figure takes georeferenced layers again, and one that was handed an
+        array refuses them as the map that drew the array does.
 
         **The two titles land in their own slots, and the round trip is idempotent.** This tier describes a
         heading in two places — the panel's title, which `set_title` paints on the axes, and the figure's
@@ -148,12 +184,12 @@ class Map(
 
         **The heading is figure-wide, so it is restored only onto a figure this map owns.** A `grid` panel
         is built on an axes :func:`~digitalearth.static.panels.figure.grid` laid out, and every panel of that grid
-        shares one figure — so writing the described heading through ``Figure.suptitle`` from one panel
+        shares one figure — so writing the described heading through `Figure.suptitle` from one panel
         reaches the whole figure and its siblings, which then describe the incoming heading as their own.
         Measured on a two-panel grid headed `'grid heading'`, drawing a description headed `'INCOMING'`
         into `maps[1]`: before the guard `fig.get_suptitle()` became `'INCOMING'` and `maps[0]` described
         `'INCOMING'`; now both still read `'grid heading'` and the declined heading is named in a
-        ``UserWarning``. A map that made its own figure — `Map(crs=4326)`, and so every
+        `UserWarning`. A map that made its own figure — `Map(crs=4326)`, and so every
         :meth:`from_figure` round trip — restores it as before. The panel's title is not guarded, because
         `set_title` paints the axes and that is panel-local.
 
@@ -162,8 +198,9 @@ class Map(
         :meth:`~digitalearth.static.core.scene.Scene._recorded_title`, the same normaliser `set_title` and
         `grid(suptitle=)` use: a `FigureSpec` refuses `""` but accepts `"   "`, and a whitespace heading is
         the request "no heading" rather than a heading made of spaces. It used to be painted and then
-        described as none, so a figure written down and read back drew a different picture (R2-L5). The layers are reconciled, not merely added — that part
-        really does bring the map from whatever it showed before.
+        described as none, so a figure written down and read back drew a different picture (R2-L5). The
+        layers are reconciled, not merely added — that part really does bring the map from whatever it
+        showed before.
 
         One asymmetry is worth knowing, because the two titles live in different places. The figure's
         heading is on the figure and always survives. The panel's title is painted on the **axes**, and a
@@ -179,7 +216,7 @@ class Map(
             figure: The figure to draw. Its one panel's :class:`~digitalearth.base.spec.Viewport` set the
                 display CRS/domain/globe at construction; here its layers are drawn in order, each title it
                 carries is restored to its own slot, and any `set_bounds` framing on the panel's view is
-                reapplied (a fit-to-data view carries no bounds and is left to re-fit). An ``object:``
+                reapplied (a fit-to-data view carries no bounds and is fitted again). An `object:`
                 (in-memory) source is replayed in process, so the scene that registered it must stay alive
                 until this returns; a path or URL source has no such constraint.
 
@@ -189,12 +226,14 @@ class Map(
         Raises:
             KeyError: when a layer names a kind this tier does not draw, or a recipe it does not know —
                 `"the static tier does not draw 'terrain' layers; it draws [...]"`.
-            ValueError: when a choropleth does not say which column colours it, or its data has no such column.
-            OffLimbError: when a layer's data cannot be placed and the map is ``strict``.
+            ValueError: when a choropleth does not say which column colours it, or its data has no such column,
+                when the figure's scale bar does not fit on the axes, or when the figure is framed on a region
+                that this map's CRS cannot show.
+            OffLimbError: when a layer's data cannot be placed and the map is `strict`.
 
         Warns:
             UserWarning: when the incoming figure carries a heading and this map does not own its figure —
-                naming the heading that was not drawn, and the ``fig.suptitle`` call that would draw it.
+                naming the heading that was not drawn, and the `fig.suptitle` call that would draw it.
 
         Examples:
             - A figure drawn into a fresh map comes back describing exactly what it described, each title
@@ -281,6 +320,139 @@ class Map(
                 >>> m.close()
 
                 ```
+            - A map that holds a layer of its own is brought to the figure's layers and sources:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.base.spec import FigureSpec
+                >>> from digitalearth.static import Map
+                >>> source = Map(crs=4326)
+                >>> _ = source.field("examples/data/acc4000.tif", name="theirs")
+                >>> stored = source.figure_spec.to_dict()
+                >>> source.close()
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif", name="mine")
+                >>> _ = m.draw_figure(FigureSpec.from_dict(stored))
+                >>> m.layer_ids, sorted(m.figure_spec.sources)
+                (['theirs'], ['theirs'])
+                >>> m.close()
+
+                ```
+            - A refused figure leaves such a map with the layer, the source and the picture it had:
+                ```python
+                >>> import copy
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.base.spec import FigureSpec
+                >>> from digitalearth.static import Map
+                >>> source = Map(crs=4326)
+                >>> _ = source.field("examples/data/acc4000.tif", name="theirs")
+                >>> stored = copy.deepcopy(source.figure_spec.to_dict())
+                >>> source.close()
+                >>> stored["layers"]["layers"][0]["kind"] = "terrain"
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif", name="mine")
+                >>> try:
+                ...     m.draw_figure(FigureSpec.from_dict(stored))
+                ... except KeyError as error:
+                ...     print(str(error).split(";")[0].strip('"'))
+                the static tier does not draw 'terrain' layers
+                >>> m.layer_ids, sorted(m.figure_spec.sources), len(m.ax.images)
+                (['mine'], ['mine'], 1)
+                >>> m.close()
+
+                ```
+            - A figure framed on a region this map's CRS cannot show is refused before anything is replaced:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> world = Map(crs="ESRI:54009").text(4.9, 52.4, "Amsterdam", name="theirs")
+                >>> _ = world.set_bounds((-2.0e7, -1.0e7, 2.0e7, 1.0e7))
+                >>> m = Map(crs=4326).text(2.35, 48.86, "Paris", name="mine")
+                >>> try:
+                ...     m.draw_figure(world.figure_spec)
+                ... except ValueError as error:
+                ...     print("cannot be reprojected into 4326" in str(error))
+                True
+                >>> m.layer_ids
+                ['mine']
+                >>> m.close()
+                >>> world.close()
+
+                ```
+            - The figure's scale bar replaces the map's own, on the axes as in the description:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> theirs = Map(crs=4326)
+                >>> _ = theirs.field("examples/data/acc4000.tif").scale_bar(0.1)
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif").scale_bar(0.2)
+                >>> _ = m.draw_figure(theirs.figure_spec)
+                >>> [text.get_text() for text in m.ax.texts], len(m.ax.child_axes)
+                (['0', '0.05', '0.1', '0.1'], 1)
+                >>> m.close()
+                >>> theirs.close()
+
+                ```
+            - The map looks at the figure's data, and no longer at its own:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.static import Map
+                >>> def towns(west):
+                ...     return FeatureCollection.from_features(
+                ...         [
+                ...             {
+                ...                 "type": "Feature",
+                ...                 "geometry": {"type": "Point", "coordinates": [lon, 50.0]},
+                ...                 "properties": {},
+                ...             }
+                ...             for lon in (west, west + 10.0)
+                ...         ],
+                ...         crs=4326,
+                ...     )
+                >>> theirs = Map(crs=4326).points(towns(100.0))
+                >>> m = Map(crs=4326).points(towns(0.0))
+                >>> [round(float(edge), 1) for edge in m.draw_figure(theirs.figure_spec).ax.get_xlim()]
+                [99.5, 110.5]
+                >>> m.close()
+                >>> theirs.close()
+
+                ```
+            - Two maps whose first raster is `raster-1`: the figure's limits are drawn, not the ones the
+                map was given for the layer that went:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> theirs = Map(crs=4326)
+                >>> _ = theirs.field("examples/data/acc4000.tif", limits=(0, 10))
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif", limits=(0, 1000))
+                >>> [float(limit) for limit in m.draw_figure(theirs.figure_spec).artist("raster-1").get_clim()]
+                [0.0, 10.0]
+                >>> m.close()
+                >>> theirs.close()
+
+                ```
+            - The map's own figure is drawn with the object the caller passed, which no figure carries:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from matplotlib.colors import Normalize
+                >>> from digitalearth.static import Map
+                >>> norm = Normalize(0, 50)
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif", name="dem", norm=norm)
+                >>> m.draw_figure(m.figure_spec).artist("dem").norm is norm
+                True
+                >>> m.close()
+
+                ```
         """
         # Normalise recipe names before drawing, so a figure the web or interactive tier described draws here:
         # a foreign recipe is retargeted to this tier's own, and the field drawer fills the style a portable
@@ -288,22 +460,76 @@ class Map(
         from digitalearth.static.render.renderer import retarget_via
 
         figure = measure_ramps(retarget_via(filled_polygons(figure)))
+        # The region the figure is framed on. Brought to this map's CRS before anything is replaced, because a
+        # region that CRS cannot show is a refusal.
+        bounds = getattr(figure.panels[0].view, "bounds", None)
+        if bounds is not None:
+            bounds = bounds.to_crs(self.crs)
+        # Read before the sources are replaced. The figure the map shows now is what the renderer reconciles
+        # from, and what it draws again if the incoming one is refused, so it has to name the data the
+        # layers on the axes were drawn from. Read afterwards, a layer of this map's own named a source the
+        # incoming figure does not hold and the read itself raised; a layer both figures hold named the
+        # incoming data on both sides, so it compared equal and was left showing the old data.
+        shown = self.figure_spec
+        own_sources = self._sources
         self._sources = dict(figure.sources)
-        self._change(figure)
+        hold_again = self._let_go_of_replaced(shown, figure)
+        view_again = self._hold_view()
+        # The view follows the data, unless the figure or this map asks for a region, or the frame of a globe
+        # or of a `set_boundary` ring is already on the axes. So it lets go of the layers that go.
+        change = shown.diff(figure)
+        gone = {*change.removed, *change.rebuilt}
+        # A figure with a region of its own is drawn the same way and framed after its layers, or a basemap in
+        # it would be fetched for the place of the old data.
+        own_frame = self.viewport.bounds is not None and bounds is None
+        leaves = bool(gone) and not own_frame and not self._framed
+        refit = leaves and bounds is None
+
+        def put_back() -> None:
+            """Hold what the map held, over the view and under the title it had."""
+            self._sources = own_sources
+            hold_again()
+            view_again()
+
+        try:
+            if leaves:
+                self._leave_view_of(gone)
+            self._change(figure, before=shown, on_refusal=put_back)
+        except BaseException:
+            # The renderer calls `put_back` before it draws the old layers again, because they are drawn from
+            # what the map holds. Called again here for what that drawing moved, and for a change stopped
+            # before the renderer was asked.
+            put_back()
+            raise
+        # After the change, when the tree and the sources are the figure's: a layer that came in with it
+        # passed no builder, so nothing has said yet whether it is placed on the map or at array indices.
+        self._claim_placements()
         # Frame furniture (scale bar, north arrow) is anchored to the panel, not drawn in map coordinates, so
         # `_change` — which reconciles the layer tree — does not carry it. Replay it from the panel here, after
         # the layers are drawn (a cleopatra glyph clears the axes on its first render, so furniture must go on
-        # after), so a stored figure reproduces its furniture. The scene's own furniture is reset first, so a
-        # map drawn into twice does not keep the first figure's furniture.
-        self._furniture = []
-        self._furniture_artists = {}
-        for item in figure.panels[0].furniture:
-            if not draws_furniture(item):
-                # Another tier's control, or its scale bar, which measures itself in the page: this tier's needs a
-                # length. The map is still worth drawing without it.
-                logger.warning(f"the static tier leaves out the figure's {item.kind!r}")
-                continue
-            self._record_furniture(item, draw_furniture(self.ax, item))
+        # after), so a stored figure reproduces its furniture. It takes the place of the map's own, which
+        # comes off the axes last: a figure is refused over its furniture too, and then nothing has gone.
+        furniture = self._furniture_drawn_here(figure.panels[0].furniture)
+        try:
+            # The view's explicit framing is not a layer, so `_change` does not carry it: restore any
+            # `set_bounds` region from the panel's viewport, or a map framed on a subregion replays showing the
+            # full data extent. Before the furniture, because a scale bar is sized as a share of the view it
+            # is drawn on.
+            if bounds is not None:
+                self.set_bounds(bounds)
+            elif refit:
+                self._fit_view()
+            self._replace_furniture(furniture)
+        except BaseException:
+            # The layers are on the axes and installed by now, so they are brought back the way they came:
+            # from the figure the map shows to the one it showed, with its own sources and keywords. A
+            # graticule both figures hold was cut to the refused frame, so it is cut to the old view again.
+            drawn = self.figure_spec
+            put_back()
+            self._change(shown, before=drawn)
+            put_back()
+            self._relabel_graticule()
+            raise
         # The layer diff does not re-read either title, so both are set here — each into the slot it was
         # described from. This tier describes two: the **panel's** title, which `set_title` paints on the
         # axes (ST-18), and the **figure's** heading, which is its `suptitle` (M4). Restoring them through
@@ -336,14 +562,39 @@ class Map(
                     UserWarning,
                     stacklevel=2,
                 )
-        # The view's explicit framing is not a layer, so `_change` does not carry it: restore any `set_bounds`
-        # region from the panel's viewport, or a map framed on a subregion replays showing the full data
-        # extent. `set_bounds` reprojects a `Bounds` in any CRS, so a figure another tier described frames
-        # correctly too. A fit-to-data view (no bounds) is left to re-fit.
-        bounds = getattr(figure.panels[0].view, "bounds", None)
-        if bounds is not None:
-            self.set_bounds(bounds)
         return self
+
+    @staticmethod
+    def _furniture_drawn_here(items: Iterable[Furniture]) -> list[Furniture]:
+        """Return the furniture of a figure that this tier draws, with a warning for each item it leaves out.
+
+        Another tier's control has no counterpart here, and its scale bar measures itself in the page, where this
+        tier's needs a length. The map is still worth drawing without them.
+
+        Args:
+            items: The furniture the figure's panel describes.
+
+        Returns:
+            The items this tier draws, in the same order.
+
+        Examples:
+            - A scale bar without a length is left out:
+                ```python
+                >>> from digitalearth.base.spec import Furniture
+                >>> from digitalearth.static import Map
+                >>> bar, arrow = Furniture("scale_bar"), Furniture("north_arrow")
+                >>> [item.kind for item in Map._furniture_drawn_here((bar, arrow))]
+                ['north_arrow']
+
+                ```
+        """
+        drawn = []
+        for item in items:
+            if draws_furniture(item):
+                drawn.append(item)
+            else:
+                logger.warning(f"the static tier leaves out the figure's {item.kind!r}")
+        return drawn
 
     @classmethod
     def from_figure(cls, figure: FigureSpec, **scene_kwargs: Any) -> Self:

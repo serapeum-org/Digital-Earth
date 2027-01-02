@@ -3,7 +3,7 @@
 import pandas as pd
 import pytest
 
-from digitalearth.base.areafills import AreaFill, filled_polygons
+from digitalearth.base.areafills import AreaFill, filled_polygons, refuse_worked_out
 from digitalearth.base.spec import (
     Encoding,
     FigureSpec,
@@ -110,6 +110,46 @@ class TestWhatIsRefused:
         fill, table = AreaFill.of(layer), pd.DataFrame({"size": [1]})
         with pytest.raises(ValueError, match="'states'.*'count'.*no such column"):
             fill.values(layer, table)
+
+    def test_areas_worked_out_while_drawn(self):
+        """Cells around points are refused by the method that made them."""
+        cells = LayerSpec(
+            "cells", "choropleth", symbology=Symbology(props={"via": "voronoi"})
+        )
+        with pytest.raises(ValueError, match=r"'cells'.*voronoi\(\) works out"):
+            refuse_worked_out(cells)
+
+    def test_a_fill_by_a_column_is_not_refused(self):
+        """A layer coloured by a column is one any backend can draw, whichever recipe drew it."""
+        assert refuse_worked_out(_layer({"via": "choropleth"})) is None
+        assert AreaFill.of(_layer({"via": "choropleth"})).column == "size"
+
+    def test_greedy_colours(self):
+        """A fill that keeps neighbours apart is refused as that, and says which backend draws it.
+
+        Test scenario:
+            The static backend records such a layer with no column, because none colours it. It
+            was refused as not saying "which column colours it", which reads as a broken figure
+            rather than as a fill only one backend has.
+        """
+        greedy = LayerSpec(
+            "areas", "choropleth", symbology=Symbology(props={"via": "greedy"})
+        )
+        with pytest.raises(ValueError) as refusal:
+            refuse_worked_out(greedy)
+        message = str(refusal.value)
+        assert message.startswith("layer 'areas' (choropleth) cannot be drawn"), message
+        assert "greedy" in message, message
+        assert "only the static backend" in message, message
+
+    def test_greedy_colours_are_named_before_the_missing_column(self):
+        """Reading the fill of a greedy layer gives the greedy refusal, not the one about a column."""
+        greedy = LayerSpec(
+            "areas", "choropleth", symbology=Symbology(props={"via": "greedy"})
+        )
+        with pytest.raises(ValueError, match="only the static backend") as refusal:
+            AreaFill.of(greedy)
+        assert "which column" not in str(refusal.value), refusal.value
 
 
 class TestFilledPolygons:

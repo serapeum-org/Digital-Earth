@@ -199,7 +199,7 @@ digitalearth = "digitalearth.ops.cli:main"
 
 # The one entry-point group digitalearth *provides* rather than consumes. pyramids-core resolves
 # `plot(backend=…)` through `pyramids.plot_backends`, so registering here is what makes this package
-# the renderer for these four names. `matplotlib` is deliberately not among them: `Dataset.plot`
+# the renderer for the four tier names. `matplotlib` is deliberately not among them: `Dataset.plot`
 # branches on `if backend != "matplotlib"` and takes its own cleopatra path before it consults the
 # registry, so an entry point under that name could never be resolved — this tier is served as
 # `static`, after the subpackage that implements it. The seam first shipped in pyramids-core 0.73.0 —
@@ -211,11 +211,28 @@ digitalearth = "digitalearth.ops.cli:main"
 # two vocabularies (notably the 0-based `band` the facade sends against the 1-based one `quickmap` takes).
 # The names are the values a caller passes as `backend=`, and the module stays import-light because
 # discovery imports it.
+#
+# The fallback takes every name that is not registered, so each alias `quickmap` accepts
+# (`digitalearth.api.BACKEND_ALIASES`) is registered too, on the callable of the tier it is an alias of:
+# left out, `plot(backend="mpl", band=0)` skipped the translation and was refused as band -1. All of
+# them but `matplotlib`, for the reason above. An alias added to that table needs a line here, which
+# `tests/test_pyramids_backend.py` checks against this file.
 [project.entry-points."pyramids.plot_backends"]
 static = "digitalearth.pyramids_backend:static"
 interactive = "digitalearth.pyramids_backend:interactive"
 "3d" = "digitalearth.pyramids_backend:three_d"
 web = "digitalearth.pyramids_backend:web"
+mpl = "digitalearth.pyramids_backend:static"
+holoviews = "digitalearth.pyramids_backend:interactive"
+geoviews = "digitalearth.pyramids_backend:interactive"
+holoviz = "digitalearth.pyramids_backend:interactive"
+bokeh = "digitalearth.pyramids_backend:interactive"
+pyvista = "digitalearth.pyramids_backend:three_d"
+three_d = "digitalearth.pyramids_backend:three_d"
+vtk = "digitalearth.pyramids_backend:three_d"
+maplibre = "digitalearth.pyramids_backend:web"
+deck = "digitalearth.pyramids_backend:web"
+deckgl = "digitalearth.pyramids_backend:web"
 
 [dependency-groups]
 dev = [

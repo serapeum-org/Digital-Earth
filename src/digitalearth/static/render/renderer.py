@@ -65,7 +65,7 @@ share a word only in `Map.animate`'s own `kind=` vocabulary, which is a list of 
 """
 
 import logging
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from dataclasses import replace as with_fields
@@ -1279,7 +1279,13 @@ class Renderer:
             return None
         return figure.sources[layer.source_id].open()
 
-    def apply(self, before: FigureSpec, after: FigureSpec) -> None:
+    def apply(
+        self,
+        before: FigureSpec,
+        after: FigureSpec,
+        *,
+        on_refusal: Callable[[], None] | None = None,
+    ) -> None:
         """Bring what the axes shows from one figure to another.
 
         **This is the picture, not the description.** It reconciles the artists on the axes and this
@@ -1290,13 +1296,13 @@ class Renderer:
 
         **A restyle expressed only in a value the description does not carry is invisible to this path.**
         The difference between two figures is read off their descriptions, and of a caller's engine
-        keywords only the plain half is described — a string, a boolean, a finite number or ``None``
+        keywords only the plain half is described — a string, a boolean, a finite number or `None`
         (:func:`~digitalearth.base.spec._serial.travels_in_a_figure`). A colormap built on the spot, a
-        ``Normalize``, a dash tuple, a per-pixel ``alpha`` array: each is held on the scene beside the
+        `Normalize`, a dash tuple, a per-pixel `alpha` array: each is held on the scene beside the
         layer instead (:func:`drawing_opts`), and two layers differing only in one of them compare
-        **equal** — ``diff`` reports no restyle and nothing is redrawn, although the two draw different
+        **equal** — `diff` reports no restyle and nothing is redrawn, although the two draw different
         pictures. The plain half is described and does reach here, which is the narrowing review M3 made.
-        What is left is still wider than what the writer itself refuses: ``to_json_value`` accepts a tuple
+        What is left is still wider than what the writer itself refuses: `to_json_value` accepts a tuple
         (as a list) and an array (as nested lists), and both are kept out of the description deliberately —
         the first because matplotlib refuses what comes back, the second because it is the layer's data
         (review M5).
@@ -1304,20 +1310,82 @@ class Renderer:
         Args:
             before: The figure the axes currently shows.
             after: The figure it should show.
+            on_refusal: Called once when the change is refused, **before** the old layers are drawn back.
+                For a caller that changed what the scene holds beside a layer so that `after` would draw,
+                and has to put it back for `before` to draw as it did: the drawers read the scene as well
+                as the figure, so a rollback that ran first would draw the old layers from the new state.
+                `None` (the default) for a caller that changed nothing.
 
         Raises:
             KeyError: when a layer names a kind this tier does not draw, or a recipe it does not know.
             ValueError: when a layer's description does not carry what its drawer needs.
-            OffLimbError: when a layer's data cannot be placed and the scene is ``strict`` — one of the
+            OffLimbError: when a layer's data cannot be placed and the scene is `strict` — one of the
                 drawers' own refusals, re-raised by the rollback rather than swallowed.
 
         Note:
-            ``apply`` is **not atomic**: it draws layer by layer, so a refusal on the third layer has
+            `apply` is **not atomic**: it draws layer by layer, so a refusal on the third layer has
             already drawn the first two. Rolling back only this record would leave artists on the axes that
             no layer owns, and rolling back only the caller's description would leave the record holding
             layers no figure owns — the defect the shared conformance contract states, and which every
             earlier tier hit. Both go back together, which for this tier means taking the new artists off
             the axes and drawing the old ones again.
+
+        Examples:
+            - The picture is brought to another figure and back, and the scene's description is not touched:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams")
+                >>> _ = m.text(2.35, 48.86, "Paris", name="par")
+                >>> shown = m.figure_spec
+                >>> without = m._figure_with(shown.layers.remove("ams"))
+                >>> m._renderer.apply(shown, without)
+                >>> sorted(m._renderer.drawn), m.layer_ids
+                (['par'], ['ams', 'par'])
+                >>> m._renderer.apply(without, shown)
+                >>> sorted(m._renderer.drawn)
+                ['ams', 'par']
+                >>> m.close()
+
+                ```
+            - A refused change calls `on_refusal` once and leaves the axes showing what it showed:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.base.spec import LayerSpec
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams")
+                >>> shown = m.figure_spec
+                >>> refused = m._figure_with(shown.layers.add(LayerSpec("relief", "terrain")))
+                >>> called = []
+                >>> try:
+                ...     m._renderer.apply(shown, refused, on_refusal=lambda: called.append("put back"))
+                ... except KeyError as error:
+                ...     print(str(error).split(";")[0].strip('"'))
+                the static tier does not draw 'terrain' layers
+                >>> called, sorted(m._renderer.drawn), len(m.ax.texts)
+                (['put back'], ['ams'], 1)
+                >>> m.close()
+
+                ```
+            - A change that is drawn leaves `on_refusal` uncalled:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams")
+                >>> shown = m.figure_spec
+                >>> called = []
+                >>> m._renderer.apply(shown, shown, on_refusal=lambda: called.append("put back"))
+                >>> called
+                []
+                >>> m.close()
+
+                ```
         """
         held = _Held(
             drawn=dict(self._drawn),
@@ -1327,6 +1395,8 @@ class Renderer:
         try:
             self._reconcile(before, after)
         except BaseException:
+            if on_refusal is not None:
+                on_refusal()
             self._rollback(held, before)
             raise
         # A removed layer's data is deliberately *not* forgotten here: `before` — and any figure captured
@@ -1335,7 +1405,7 @@ class Renderer:
         # caller saying they are finished with every figure it produced; the web tier settled on the same.
 
     def _reconcile(self, before: FigureSpec, after: FigureSpec) -> None:
-        """Draw the difference between two figures, layer by layer.
+        """Draw the difference between two figures, layer by layer and in the new figure's order.
 
         Args:
             before: The figure the axes currently shows.
@@ -1352,18 +1422,18 @@ class Renderer:
         # source id — and every one of those means new artists. Only a restyle is worth asking about,
         # because `diff` groups a change of `label` with a change of colormap and one of those never reaches
         # matplotlib.
-        for layer_id in change.rebuilt:
-            self.remove(layer_id)
-            self.draw_layer(after, layer_id)
+        # A cleopatra glyph bakes its colormap and its class breaks into the artist it built, so a restyle is
+        # the layer drawn again from its description rather than a property set on it.
+        drawn = {*change.rebuilt, *change.added}
         for layer_id in change.restyled:
-            if not self._reaches_matplotlib(before, after, layer_id):
-                continue
-            # A cleopatra glyph bakes its colormap and its class breaks into the artist it built, so a
-            # restyle is the layer drawn again from its description rather than a property set on it.
-            self.remove(layer_id)
-            self.draw_layer(after, layer_id)
-        for layer_id in change.added:
-            self.draw_layer(after, layer_id)
+            if self._reaches_matplotlib(before, after, layer_id):
+                drawn.add(layer_id)
+        # In the figure's order, whatever brought each layer here, because the view depends on it: a raster
+        # frames the axes on itself, and a coastline holds still whatever view it finds.
+        for layer_id in after.layers.ids:
+            if layer_id in drawn:
+                self.remove(layer_id)
+                self.draw_layer(after, layer_id)
         for layer_id in change.shown:
             self.set_visible(layer_id, True)
         for layer_id in change.hidden:
@@ -1425,6 +1495,9 @@ class Renderer:
         if previous:
             was: dict[str, list[str]] = {}
             for layer_id in previous:
+                if layers is not None and layer_id not in layers:
+                    # A layer that went has no place in the new order to compare with.
+                    continue
                 was.setdefault(_band_of_layer(layers, layer_id), []).append(layer_id)
             now: dict[str, list[str]] = {}
             for layer_id in order:

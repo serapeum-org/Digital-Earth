@@ -99,6 +99,7 @@ from digitalearth.base.textlayers import (
 )
 from digitalearth.static.core.scene import LayerRecord, drawing_style
 from digitalearth.static.render.renderer import DrawnLayer, artists_added
+from digitalearth.static.render.renderer import _detach as detach_artist
 from digitalearth.static.view import projections
 
 logger = logging.getLogger(__name__)
@@ -4337,14 +4338,17 @@ class DecorationMixin(_MixinBase):
     ) -> Self:
         """Draw a scale bar, recorded as panel furniture so it survives a figure round trip.
 
-        A thin wrapper over cleopatra's ``add_scale_bar`` (cleopatra 0.46 exposes it on ``GeoMixin`` and as a
-        free function). ``length`` is the bar length in the axes' **x data units** — the display CRS's units, so
+        A thin wrapper over cleopatra's `add_scale_bar` (cleopatra 0.46 exposes it on `GeoMixin` and as a
+        free function). `length` is the bar length in the axes' **x data units** — the display CRS's units, so
         metres in a projected CRS — and cleopatra draws exactly that; choosing a round ground distance for it is
         the caller's job, as it is cleopatra's contract. The bar is **frame furniture**, not a layer: it is
         anchored to a corner and does not move when the map is reframed, so it is reached through
         :meth:`~digitalearth.static.core.scene.Scene.furniture_artist` rather than
         :meth:`~digitalearth.static.core.scene.Scene.artist`, and recorded on the panel so
         :meth:`~digitalearth.static.map.Map.draw_figure` reproduces it from a stored figure.
+
+        A map carries one scale bar: a second call takes the first bar off the axes and draws its own. One
+        that is refused leaves the first as it was.
 
         Draw the bar **after** the data layers: a cleopatra glyph clears the axes on a scene's first render, so a
         bar drawn before the first field would be wiped — the same ordering :meth:`stamp` documents.
@@ -4353,12 +4357,12 @@ class DecorationMixin(_MixinBase):
             length: The bar length in the axes' x data units (the display CRS's units).
             anchor: The corner the bar sits in, one of
                 :data:`~digitalearth.base.registry.FURNITURE_ANCHORS`. It both records the corner on the panel
-                **and** positions the drawn bar: when given without a ``location`` in ``**spec`` it derives
-                cleopatra's matching ``location``, so the record and the drawing agree. An explicit
-                ``location`` in ``**spec`` wins and ``anchor`` is derived from it instead. ``None`` (default)
-                takes the registered default (``"bottom-left"``).
-            **spec: Presentation options forwarded to cleopatra's ``ScaleBar`` — ``label``, ``location``,
-                ``segments``, ``ticks``, ``color``, ``edge_color``, ``height``, ``pad``, ``label_location``.
+                **and** positions the drawn bar: when given without a `location` in `**spec` it derives
+                cleopatra's matching `location`, so the record and the drawing agree. An explicit
+                `location` in `**spec` wins and `anchor` is derived from it instead. `None` (default)
+                takes the registered default (`"bottom-left"`).
+            **spec: Presentation options forwarded to cleopatra's `ScaleBar` — `label`, `location`,
+                `segments`, `ticks`, `color`, `edge_color`, `height`, `pad`, `label_location`.
                 `units="metric"` (or `"imperial"` / `"astro"`) rounds the bar down to a readable ground
                 length and captions it in that system, with `metres_per_unit` giving the ground distance one x
                 data unit covers (`1.0` suits a projected CRS in metres; pass e.g. the metres-per-degree at the
@@ -4367,8 +4371,13 @@ class DecorationMixin(_MixinBase):
                 redraws identically from a stored figure.
 
         Returns:
-            This map, so the call chains. The drawn inset ``Axes`` is reached through
-            :meth:`~digitalearth.static.core.scene.Scene.furniture_artist` as ``furniture_artist("scale_bar")``.
+            This map, so the call chains. The drawn inset `Axes` is reached through
+            :meth:`~digitalearth.static.core.scene.Scene.furniture_artist` as `furniture_artist("scale_bar")`.
+
+        Raises:
+            ValueError: from cleopatra, when `length` is not a positive number, or is more than the axes has room
+                for.
+            TypeError: from cleopatra, for a `**spec` keyword its `ScaleBar` does not have.
 
         Examples:
             - A 2-km bar on a Web-Mercator map, reached back as its inset axes on the figure:
@@ -4391,12 +4400,26 @@ class DecorationMixin(_MixinBase):
                 >>> m.close()
 
                 ```
+            - A second bar replaces the first, on the axes as in the description:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif").scale_bar(0.1).scale_bar(0.2)
+                >>> [text.get_text() for text in m.ax.texts]
+                ['0', '0.1', '0.2', '0.2']
+                >>> [item.options["length"] for item in m.figure_spec.panels[0].furniture]
+                [0.2]
+                >>> m.close()
+
+                ```
         """
         spec, resolved_anchor = _furniture_placement("scale_bar", anchor, spec)
         item = Furniture(
             "scale_bar", anchor=resolved_anchor, options={"length": length, **spec}
         )
-        self._record_furniture(item, draw_furniture(self.ax, item))
+        self._record_furniture(item, self._drawn_furniture(item))
         return self
 
     def north_arrow(
@@ -4404,31 +4427,31 @@ class DecorationMixin(_MixinBase):
     ) -> Self:
         """Draw a north arrow, recorded as panel furniture so it survives a figure round trip.
 
-        A thin wrapper over cleopatra's ``add_north_arrow``. ``rotation`` is the grid convergence in degrees
+        A thin wrapper over cleopatra's `add_north_arrow`. `rotation` is the grid convergence in degrees
         (clockwise from up) — cleopatra owns no CRS and never derives it, so a map whose north is not up needs
-        the convergence. ``rotation=None`` (the default) computes it automatically as the **true-north**
+        the convergence. `rotation=None` (the default) computes it automatically as the **true-north**
         convergence of the display CRS at the frame centre (PAR-F1), via
-        :func:`~digitalearth.static.view.projections.true_north_rotation`; pass an explicit ``rotation`` to
-        override it (``0`` keeps the arrow straight up). The resolved number is what travels, so a stored
+        :func:`~digitalearth.static.view.projections.true_north_rotation`; pass an explicit `rotation` to
+        override it (`0` keeps the arrow straight up). The resolved number is what travels, so a stored
         figure redraws the same arrow. Like :meth:`scale_bar` the arrow is **frame furniture**: reached through
-        :meth:`~digitalearth.static.core.scene.Scene.furniture_artist`, recorded on the panel, and best drawn
-        after the data layers.
+        :meth:`~digitalearth.static.core.scene.Scene.furniture_artist`, recorded on the panel, replaced by a
+        second call, and best drawn after the data layers.
 
         Args:
-            rotation: Degrees clockwise from up to rotate the arrow. ``None`` (default) auto-computes the
+            rotation: Degrees clockwise from up to rotate the arrow. `None` (default) auto-computes the
                 true-north convergence from the display CRS at the frame centre; a number overrides it.
             anchor: The corner the arrow sits in, one of
                 :data:`~digitalearth.base.registry.FURNITURE_ANCHORS`. It both records the corner on the panel
-                **and** positions the drawn arrow: when given without a ``location`` in ``**spec`` it derives
-                cleopatra's matching ``location``, so the record and the drawing agree. An explicit
-                ``location`` in ``**spec`` wins and ``anchor`` is derived from it instead. ``None`` (default)
-                takes the registered default (``"top-right"``).
-            **spec: Presentation options forwarded to cleopatra's ``NorthArrow`` — ``location``, ``size``,
-                ``style``, ``label``, ``box`` ….
+                **and** positions the drawn arrow: when given without a `location` in `**spec` it derives
+                cleopatra's matching `location`, so the record and the drawing agree. An explicit
+                `location` in `**spec` wins and `anchor` is derived from it instead. `None` (default)
+                takes the registered default (`"top-right"`).
+            **spec: Presentation options forwarded to cleopatra's `NorthArrow` — `location`, `size`,
+                `style`, `label`, `box` ….
 
         Returns:
-            This map, so the call chains. The drawn inset ``Axes`` is reached through
-            :meth:`~digitalearth.static.core.scene.Scene.furniture_artist` as ``furniture_artist("north_arrow")``.
+            This map, so the call chains. The drawn inset `Axes` is reached through
+            :meth:`~digitalearth.static.core.scene.Scene.furniture_artist` as `furniture_artist("north_arrow")`.
 
         Examples:
             - A north arrow, reached back as its inset axes on the figure:
@@ -4460,8 +4483,122 @@ class DecorationMixin(_MixinBase):
             anchor=resolved_anchor,
             options={"rotation": rotation, **spec},
         )
-        self._record_furniture(item, draw_furniture(self.ax, item))
+        self._record_furniture(item, self._drawn_furniture(item))
         return self
+
+    def _drawn_furniture(self, item: Furniture) -> DrawnLayer:
+        """Draw one furniture item on the axes and return everything that came with it.
+
+        :func:`draw_furniture` hands back the inset axes alone, while a scale bar also puts its numbers and
+        its backing box on the map's own axes. They are found by what the axes holds before and after.
+
+        Args:
+            item: The furniture to draw.
+
+        Returns:
+            The inset `Axes` as `artist`, and every artist the item added to the axes as `artists`.
+
+        Raises:
+            Exception: whatever the drawer raises, after anything it had already put on the axes has been
+                taken off again.
+
+        Examples:
+            - A scale bar is an inset axes and the numbers written beside it:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.base.spec import Furniture
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif")
+                >>> drawn = m._drawn_furniture(Furniture("scale_bar", options={"length": 0.1}))
+                >>> drawn.artist in drawn.artists, drawn.artist in m.ax.child_axes
+                (True, True)
+                >>> [text.get_text() for text in m.ax.texts if text in drawn.artists]
+                ['0', '0.05', '0.1', '0.1']
+                >>> m.close()
+
+                ```
+        """
+        standing = {id(artist) for artist in self.ax.get_children()}
+
+        def added() -> tuple[Any, ...]:
+            """Return the artists on the axes that were not there before."""
+            return tuple(
+                artist
+                for artist in self.ax.get_children()
+                if id(artist) not in standing
+            )
+
+        try:
+            inset = draw_furniture(self.ax, item)
+        except BaseException:
+            for artist in added():
+                detach_artist(artist, self.ax)
+            raise
+        return DrawnLayer(artist=inset, artists=added())
+
+    def _replace_furniture(self, items: Sequence[Furniture]) -> None:
+        """Bring the panel from the furniture it carries to the furniture of a figure.
+
+        The new items are drawn before the old ones come off, so a refusal leaves the map's own on the axes
+        and in the description.
+
+        Args:
+            items: The furniture to show, each of a kind this tier draws (:func:`draws_furniture`).
+
+        Raises:
+            ValueError: from cleopatra, for an item the axes has no room for, such as a scale bar longer than
+                the axes is wide.
+            TypeError: from cleopatra, for an option its `ScaleBar` or `NorthArrow` does not have.
+
+        Examples:
+            - A figure without furniture takes the map's own off:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif").scale_bar(0.1)
+                >>> m._replace_furniture(())
+                >>> m.figure_spec.panels[0].furniture, m.ax.child_axes
+                ((), [])
+                >>> m.close()
+
+                ```
+            - One that cannot be drawn leaves it alone:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.base.spec import Furniture
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif").scale_bar(0.1)
+                >>> placed = m.furniture_artist("scale_bar")
+                >>> try:
+                ...     m._replace_furniture([Furniture("scale_bar", options={"length": 90})])
+                ... except ValueError as error:
+                ...     print("does not fit" in str(error))
+                True
+                >>> m.furniture_artist("scale_bar") is placed
+                True
+                >>> m.close()
+
+                ```
+        """
+        placed: list[tuple[Furniture, DrawnLayer]] = []
+        try:
+            for item in items:
+                placed.append((item, self._drawn_furniture(item)))
+        except BaseException:
+            for _, drawn in placed:
+                for artist in drawn.artists:
+                    detach_artist(artist, self.ax)
+            raise
+        for kind in tuple(self._furniture_drawn):
+            self._remove_furniture(kind)
+        for item, drawn in placed:
+            self._record_furniture(item, drawn)
 
     def _auto_true_north(self) -> float:
         """The display CRS's grid convergence at the frame centre, degrees clockwise from up (PAR-F1).
