@@ -31,6 +31,7 @@ from digitalearth.base.raster_classes import (
     asks_categorical,
     classes_of,
     classify_band,
+    recorded_scheme,
 )
 from digitalearth.base.sources import band_field_name
 from digitalearth.base.sources.view import SourceView
@@ -912,9 +913,7 @@ class RasterMixin(_MixinBase):
                     "band": band,
                     "cmap": describe(held, "cmap", cmap, cmap_name(cmap)),
                     "clim": describe(held, "clim", _travelling_pair(limits)),
-                    "scheme": scheme
-                    if scheme is None or isinstance(scheme, str)
-                    else list(scheme),
+                    "scheme": recorded_scheme(scheme),
                     "k": k,
                     "alpha": ask("alpha", opacity, FIELD_ALPHA),
                     "colorbar": colorbar,
