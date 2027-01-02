@@ -427,6 +427,37 @@ class LayerSpec:
         """
         return self.label if self.label is not None else self.id
 
+    @property
+    def coloured_by_a_field(self) -> bool:
+        """Whether the data varies the colour of this layer.
+
+        Returns:
+            `True` when a field drives the `color` channel. `False` when one constant colour does, and when nothing
+            does: such a layer has no values a colour key could explain.
+
+        Examples:
+            - A colour that follows a column, and one flat colour:
+                ```python
+                >>> from digitalearth.base.spec import Encoding, LayerSpec, Symbology
+                >>> ramp = Symbology(encodings={"color": Encoding.by_field("color", "pop")})
+                >>> LayerSpec("states", "polygons", symbology=ramp).coloured_by_a_field
+                True
+                >>> LayerSpec("roads", "lines", symbology=Symbology.of(color="#f00")).coloured_by_a_field
+                False
+
+                ```
+            - A field that drives another channel does not colour the layer:
+                ```python
+                >>> from digitalearth.base.spec import Encoding, LayerSpec, Symbology
+                >>> sized = Symbology(encodings={"size": Encoding.by_field("size", "pop")})
+                >>> LayerSpec("towns", "points", symbology=sized).coloured_by_a_field
+                False
+
+                ```
+        """
+        encoding = self.symbology.encoding("color")
+        return encoding is not None and not encoding.is_constant
+
     def to_dict(self) -> dict[str, Any]:
         """Return the plain-dict form a figure stores.
 
