@@ -261,6 +261,9 @@ omissions with no positive counterpart on any backend, so they appear only in th
 
 ### 3d
 
+- **`coastline_overlay`** — a scene draws coastlines and borders as Natural-Earth reference lines through
+  coastlines() and borders(), and a globe traces its own shoreline. What is absent is the
+  quickmap(coastlines=True) keyword, which is wired to neither: call coastlines() on the scene quickmap returns
 - **`fullscreen`** — the render window is resized by the window manager, not by a control in the scene
 - **`layer_switcher`** — layers are switched by id through the scene's own API rather than from a panel
 - **`navigation`** — the render window pans, zooms and rotates with the mouse rather than with buttons

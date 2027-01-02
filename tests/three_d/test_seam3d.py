@@ -514,6 +514,35 @@ class TestTheDeclaration:
         with pytest.raises(ValueError, match="a surface, a volume or a globe"):
             quickmap(zeros, backend="3d", kind="imshow")
 
+    def test_the_coastline_keyword_is_refused_by_name(self):
+        """`quickmap(coastlines=True)` is not drawn on this tier, and says so rather than dropping it."""
+        from digitalearth import quickmap
+
+        with pytest.raises(
+            ValueError, match="coastlines= is not supported by backend='3d'"
+        ):
+            quickmap(np.zeros((4, 4)), backend="3d", coastlines=True)
+
+    def test_the_coastline_refusal_says_what_to_call_instead(self):
+        """The refusal carries the tier's reason: the scene draws coastlines, through its own method.
+
+        Test scenario:
+            The overlay was in neither half of the declaration, so the refusal had nothing to quote and
+            read `coastlines= is not supported by backend='3d'; It is honoured by ...`, which tells a
+            caller to change backend for something this one draws.
+        """
+        from digitalearth import quickmap
+
+        with pytest.raises(ValueError) as refused:
+            quickmap(np.zeros((4, 4)), backend="3d", coastlines=True)
+        reason = CAPABILITIES.reason("coastline_overlay")
+        assert reason is not None and "coastlines()" in reason, (
+            f"the tier declares no reason that names its own method: {reason!r}"
+        )
+        assert f"backend='3d'; {reason}. It is honoured by" in str(refused.value), (
+            f"the refusal does not quote the declared reason: {refused.value}"
+        )
+
     def test_the_declaration_is_a_capabilities_value(self):
         """It is the shared type, so the support matrix can be built from every tier's row the same way."""
         assert isinstance(CAPABILITIES, Capabilities), type(CAPABILITIES)
