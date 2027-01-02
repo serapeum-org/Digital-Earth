@@ -158,6 +158,23 @@ class TestAMapThatOnlyAddsLayers:
             web_map.set_bounds()
 
 
+class TestAFigureDrawnOverALayerOfTheSameId:
+    """A figure replaces what the map showed, so the map frames on the figure's layers only."""
+
+    def test_the_old_data_no_longer_widens_the_frame(self):
+        """Both maps name their layer `same`, over different data.
+
+        Test scenario:
+            No layer id goes away, so the extent was left as the union of the old data and the new:
+            `[0.0, 0.0, 101.0, 41.0]`, while the map drew points at 100 to 101 E only.
+        """
+        web_map = WebMap().points(_points(NEAR), name="same")
+        other = WebMap().points(_points(FAR), name="same")
+        web_map.draw_figure(other.figure_spec)
+        assert web_map.layer_ids == ["same"]
+        assert web_map._data_bounds == FAR_BOX
+
+
 class TestAfterALayerIsRemoved:
     """The extent is the union of the layers that are left."""
 

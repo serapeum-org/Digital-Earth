@@ -2137,6 +2137,9 @@ class WebMapBase:
             # The renderer has put its record and the queue back; the description goes back with them.
             self._sources, self._title, self._furniture, self._data_bounds = held
             raise
+        # The figure replaced what the map showed, so the map frames on the figure's layers alone. A layer
+        # drawn again under the id it had drops no layer, and its old data stayed in the frame.
+        self._data_bounds = self._layers_extent()
         # The view's framing is not a layer, so `_change` does not carry it: restore the projection and any
         # fitted bounds from the panel's viewport, or a `set_bounds`/globe map loses its framing on a round
         # trip (the constructor takes neither `bounds` nor a projection). Centre/zoom came in via `from_figure`.
