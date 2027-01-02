@@ -2,8 +2,8 @@
 
 Both have a `retarget_via` over the recipes and the canonical recipes of their kind table, `TABLE.recipes` and
 `TABLE.canonical`, so their test logic is the same and only the table and the scenes differ. These helpers hold that
-logic once, and each `test_retarget_via` passes in its own objects. This is no test module itself (no `test_` names), and
-it needs no engine: it only changes a `FigureSpec` handed to it.
+logic once, and each `test_retarget_via` passes in its own objects. This is no test module itself (no `test_` names),
+and it needs no engine: it only changes a `FigureSpec` handed to it.
 """
 
 from collections.abc import Callable, Mapping
