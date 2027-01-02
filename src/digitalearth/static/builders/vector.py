@@ -10,7 +10,6 @@ import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import wraps
-from math import isfinite
 from numbers import Integral
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self, cast
@@ -44,6 +43,7 @@ from digitalearth.base.arrays import NAN_REDUCERS, component_bands, read_masked_
 from digitalearth.base.crs import declared_crs, reproject
 from digitalearth.base.geodesic import along_great_circle
 from digitalearth.base.ground import FOOTPRINT, GroundRadius, GroundSize, ground_size
+from digitalearth.base.guards import as_finite
 from digitalearth.base.points import PointArrays
 from digitalearth.base.sources import MeshSource, get_source, require_drawable
 from digitalearth.base.spec import (
@@ -179,55 +179,15 @@ def _label_offset(offset: Any) -> list[float] | None:
             f"{_LABELS_CALLER} needs offset= as two numbers in ems, (x, y); got {len(pair)} of them "
             f"({offset!r})"
         )
-    return [_as_finite(value, "offset", _LABELS_CALLER) for value in pair]
-
-
-def _as_finite(value: Any, argument: str, caller: str) -> float:
-    """Return a builder's numeric keyword as a plain float, refusing one a figure could not be written with.
-
-    A label records its text size and halo width in the layer's description, and a description holding NaN or
-    infinity cannot be written at all — ``FigureSpec.to_dict`` refuses the whole figure. Left to be caught
-    there, the refusal names a property path long after the call, for an argument the caller wrote as
-    ``text_size=``.
-
-    Args:
-        value: The keyword's value, as given.
-        argument: The keyword's name, as the caller spells it.
-        caller: The public call, for the message.
-
-    Returns:
-        The value as a `float`.
-
-    Raises:
-        ValueError: when `value` is NaN, infinite, or not a number at all — the conversion's own failure
-            re-raised in the builder's words, since an argument named in the signature should not surface as a
-            bare ``float()`` error several frames down.
-
-    Note:
-        ``digitalearth.web.core.base.as_finite`` is the same helper for the same reason. The two are not shared
-        because ``base/`` has no such home yet and a tier may not import another tier; giving them one is the
-        obvious follow-up, and until then this docstring is the pointer between them.
-    """
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        raise ValueError(
-            f"{caller} needs {argument}= as a finite number; got {value!r}"
-        ) from None
-    if not isfinite(number):
-        raise ValueError(
-            f"{caller} needs {argument}= as a finite number; got {value!r}. A figure holding it could not be "
-            "written down: JSON has no spelling for NaN or infinity"
-        )
-    return number
+    return [as_finite(value, "offset", _LABELS_CALLER) for value in pair]
 
 
 def _as_count(value: Any, argument: str, caller: str, *, minimum: int = 1) -> int:
     """Return a builder's whole-number keyword as a plain int, refusing one the engine would fail on.
 
-    The counterpart of :func:`_as_finite` for an argument that counts things rather than measures them — a
-    lattice's cells across, a floor on the points in a cell. Left unchecked these reach matplotlib's
-    ``hexbin`` and come back as arithmetic: ``gridsize=0`` as ``ZeroDivisionError: float division by
+    The counterpart of :func:`~digitalearth.base.guards.as_finite` for an argument that counts things rather
+    than measures them — a lattice's cells across, a floor on the points in a cell. Left unchecked these reach
+    matplotlib's ``hexbin`` and come back as arithmetic: ``gridsize=0`` as ``ZeroDivisionError: float division by
     zero``, ``gridsize=None`` as ``unsupported operand type(s) for /: 'NoneType' and 'float'``,
     ``gridsize=-5`` as ``could not broadcast input array from shape (0,) into shape (4,)`` — none of which
     names the method or the argument the caller actually wrote.
@@ -3300,8 +3260,8 @@ class VectorMixin(_MixinBase):
                 f"{_LABELS_CALLER} needs column= as the name of an attribute to read the text from; "
                 f"got {column!r}"
             )
-        text_size = _as_finite(text_size, "text_size", _LABELS_CALLER)
-        halo_width = _as_finite(halo_width, "halo_width", _LABELS_CALLER)
+        text_size = as_finite(text_size, "text_size", _LABELS_CALLER)
+        halo_width = as_finite(halo_width, "halo_width", _LABELS_CALLER)
         if halo_width < 0:
             raise ValueError(
                 f"{_LABELS_CALLER} needs halo_width= as a width, so zero or more; got {halo_width!r}"
@@ -5235,7 +5195,7 @@ class VectorMixin(_MixinBase):
         if width is not None and not isinstance(width, str):
             # A scalar width reached the collection exactly as written, negatives included
             # (`get_linewidths() == [-2.0]`), and zero drew lines of no width at all (review L4).
-            if _as_finite(width, "width", _LINES_CALLER) <= 0.0:
+            if as_finite(width, "width", _LINES_CALLER) <= 0.0:
                 raise ValueError(
                     f"{_LINES_CALLER} needs width= as a positive number of points, or the name of a "
                     f"column to scale the widths by; got {width!r}"
