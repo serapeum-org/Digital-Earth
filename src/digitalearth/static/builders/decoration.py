@@ -99,6 +99,7 @@ from digitalearth.base.textlayers import (
 )
 from digitalearth.static.core.scene import LayerRecord, drawing_style
 from digitalearth.static.render.renderer import DrawnLayer, artists_added
+from digitalearth.static.render.renderer import _detach as detach_artist
 from digitalearth.static.view import projections
 
 logger = logging.getLogger(__name__)
@@ -4396,7 +4397,7 @@ class DecorationMixin(_MixinBase):
         item = Furniture(
             "scale_bar", anchor=resolved_anchor, options={"length": length, **spec}
         )
-        self._record_furniture(item, draw_furniture(self.ax, item))
+        self._record_furniture(item, self._drawn_furniture(item))
         return self
 
     def north_arrow(
@@ -4460,8 +4461,122 @@ class DecorationMixin(_MixinBase):
             anchor=resolved_anchor,
             options={"rotation": rotation, **spec},
         )
-        self._record_furniture(item, draw_furniture(self.ax, item))
+        self._record_furniture(item, self._drawn_furniture(item))
         return self
+
+    def _drawn_furniture(self, item: Furniture) -> DrawnLayer:
+        """Draw one furniture item on the axes and return everything that came with it.
+
+        :func:`draw_furniture` hands back the inset axes alone, while a scale bar also puts its numbers and
+        its backing box on the map's own axes. They are found by what the axes holds before and after.
+
+        Args:
+            item: The furniture to draw.
+
+        Returns:
+            The inset `Axes` as `artist`, and every artist the item added to the axes as `artists`.
+
+        Raises:
+            Exception: whatever the drawer raises, after anything it had already put on the axes has been
+                taken off again.
+
+        Examples:
+            - A scale bar is an inset axes and the numbers written beside it:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.base.spec import Furniture
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif")
+                >>> drawn = m._drawn_furniture(Furniture("scale_bar", options={"length": 0.1}))
+                >>> drawn.artist in drawn.artists, drawn.artist in m.ax.child_axes
+                (True, True)
+                >>> [text.get_text() for text in m.ax.texts if text in drawn.artists]
+                ['0', '0.05', '0.1', '0.1']
+                >>> m.close()
+
+                ```
+        """
+        standing = {id(artist) for artist in self.ax.get_children()}
+
+        def added() -> tuple[Any, ...]:
+            """Return the artists on the axes that were not there before."""
+            return tuple(
+                artist
+                for artist in self.ax.get_children()
+                if id(artist) not in standing
+            )
+
+        try:
+            inset = draw_furniture(self.ax, item)
+        except BaseException:
+            for artist in added():
+                detach_artist(artist, self.ax)
+            raise
+        return DrawnLayer(artist=inset, artists=added())
+
+    def _replace_furniture(self, items: Sequence[Furniture]) -> None:
+        """Bring the panel from the furniture it carries to the furniture of a figure.
+
+        The new items are drawn before the old ones come off, so a refusal leaves the map's own on the axes
+        and in the description.
+
+        Args:
+            items: The furniture to show, each of a kind this tier draws (:func:`draws_furniture`).
+
+        Raises:
+            ValueError: from cleopatra, for an item the axes has no room for, such as a scale bar longer than
+                the axes is wide.
+            TypeError: from cleopatra, for an option its `ScaleBar` or `NorthArrow` does not have.
+
+        Examples:
+            - A figure without furniture takes the map's own off:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif").scale_bar(0.1)
+                >>> m._replace_furniture(())
+                >>> m.figure_spec.panels[0].furniture, m.ax.child_axes
+                ((), [])
+                >>> m.close()
+
+                ```
+            - One that cannot be drawn leaves it alone:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.base.spec import Furniture
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif").scale_bar(0.1)
+                >>> placed = m.furniture_artist("scale_bar")
+                >>> try:
+                ...     m._replace_furniture([Furniture("scale_bar", options={"length": 90})])
+                ... except ValueError as error:
+                ...     print("does not fit" in str(error))
+                True
+                >>> m.furniture_artist("scale_bar") is placed
+                True
+                >>> m.close()
+
+                ```
+        """
+        placed: list[tuple[Furniture, DrawnLayer]] = []
+        try:
+            for item in items:
+                placed.append((item, self._drawn_furniture(item)))
+        except BaseException:
+            for _, drawn in placed:
+                for artist in drawn.artists:
+                    detach_artist(artist, self.ax)
+            raise
+        for kind in tuple(self._furniture_drawn):
+            self._remove_furniture(kind)
+        for item, drawn in placed:
+            self._record_furniture(item, drawn)
 
     def _auto_true_north(self) -> float:
         """The display CRS's grid convergence at the frame centre, degrees clockwise from up (PAR-F1).

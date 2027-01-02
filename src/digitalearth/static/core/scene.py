@@ -85,6 +85,7 @@ from digitalearth.static.render.renderer import (
     Renderer,
     drawing_opts,
 )
+from digitalearth.static.render.renderer import _detach as detach_artist
 from digitalearth.static.render.renderer import _detach_guide as detach_guide
 from digitalearth.static.render.renderer import _is_visible as artist_is_visible
 
@@ -615,10 +616,12 @@ class Scene(WatermarkMixin):
         # Frame furniture (a scale bar, a north arrow): fixed to the panel's frame rather than drawn in map
         # coordinates, so it is not a layer. Held here as an ordered list of `Furniture` descriptions — keyed
         # by kind, so re-placing a kind replaces it — and carried into the panel by `_figure_with`, so it is
-        # written to a figure and reproduced by `draw_figure`. The drawn artists (the frameless inset axes
-        # cleopatra returns) are kept beside it, reachable through `furniture_artist`.
+        # written to a figure and reproduced by `draw_figure`. What each was drawn as is kept beside it: the
+        # frameless inset axes cleopatra returns, which `furniture_artist` hands out, and every artist that
+        # came with it — a scale bar's numbers and its backing box are on the map's own axes — so the item
+        # can be taken off whole.
         self._furniture: list[Furniture] = []
-        self._furniture_artists: dict[str, Any] = {}
+        self._furniture_drawn: dict[str, DrawnLayer] = {}
         #: The renderer that turns this scene's description into artists on :attr:`ax`.
         self._renderer: Renderer = Renderer(self)
 
@@ -3837,22 +3840,64 @@ class Scene(WatermarkMixin):
         """
         return self.stamp_mark(mark, **kwargs)
 
-    def _record_furniture(self, item: Furniture, artist: Any) -> None:
-        """Hold a placed furniture description and the artist it drew, keyed by kind.
+    def _record_furniture(self, item: Furniture, drawn: DrawnLayer) -> None:
+        """Hold a placed furniture description and what it was drawn as, keyed by kind.
 
-        Re-placing a kind replaces it — a second ``scale_bar`` supersedes the first — so a panel carries one
-        of each and :meth:`furniture_artist` is unambiguous. Called by the furniture builders (``scale_bar``,
-        ``north_arrow``) and by :meth:`~digitalearth.static.map.Map.draw_figure` when it replays a figure's
-        furniture.
+        Re-placing a kind replaces it, on the axes and in the description: a second `scale_bar` takes the
+        first one off, so a panel carries one of each and :meth:`furniture_artist` is unambiguous. Called by
+        the furniture builders (`scale_bar`, `north_arrow`) and by
+        :meth:`~digitalearth.static.map.Map.draw_figure` when it replays a figure's furniture.
 
         Args:
             item: The furniture description to record on the panel.
-            artist: What the drawer handed back — the frameless inset ``Axes`` cleopatra drew it on.
+            drawn: What the drawer put on the axes: the frameless inset `Axes` cleopatra drew the item on as
+                its `artist`, and that with every text and box beside it as its `artists`.
+
+        Examples:
+            - The second bar replaces the first in the description and on the axes:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif").scale_bar(0.1)
+                >>> first = m.furniture_artist("scale_bar")
+                >>> _ = m.scale_bar(0.2)
+                >>> len(m.figure_spec.panels[0].furniture), first in m.ax.child_axes
+                (1, False)
+                >>> m.close()
+
+                ```
         """
-        self._furniture = [
-            held for held in self._furniture if held.kind != item.kind
-        ] + [item]
-        self._furniture_artists[item.kind] = artist
+        self._remove_furniture(item.kind)
+        self._furniture.append(item)
+        self._furniture_drawn[item.kind] = drawn
+
+    def _remove_furniture(self, kind: str) -> None:
+        """Take one kind of furniture off the axes and out of the description.
+
+        Args:
+            kind: The furniture kind. One that is not placed is ignored.
+
+        Examples:
+            - The bar goes, and the arrow beside it stays:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif").scale_bar(0.1).north_arrow()
+                >>> m._remove_furniture("scale_bar")
+                >>> [item.kind for item in m.figure_spec.panels[0].furniture], len(m.ax.child_axes)
+                (['north_arrow'], 1)
+                >>> m.close()
+
+                ```
+        """
+        self._furniture = [held for held in self._furniture if held.kind != kind]
+        drawn = self._furniture_drawn.pop(kind, None)
+        for artist in () if drawn is None else drawn.artists:
+            detach_artist(artist, self.ax)
 
     def furniture_artist(self, kind: str) -> Any:
         """Return the artist a placed furniture item drew — the inset ``Axes`` for a scale bar or north arrow.
@@ -3896,11 +3941,11 @@ class Scene(WatermarkMixin):
                 ```
         """
         try:
-            return self._furniture_artists[kind]
+            return self._furniture_drawn[kind].artist
         except KeyError:
             raise KeyError(
                 f"no {kind!r} furniture is placed on this scene; placed furniture is "
-                f"{sorted(self._furniture_artists)}"
+                f"{sorted(self._furniture_drawn)}"
             ) from None
 
     def save(self, path: str | os.PathLike[str], **kwargs: Any) -> Path:

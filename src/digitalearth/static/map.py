@@ -25,7 +25,6 @@ from digitalearth.static.builders.animation import AnimationMixin
 from digitalearth.static.builders.base import GeoLayerBase
 from digitalearth.static.builders.decoration import (
     DecorationMixin,
-    draw_furniture,
     draws_furniture,
 )
 from digitalearth.static.builders.inset import InsetMixin
@@ -144,7 +143,11 @@ class Map(
         axes were drawn from. A layer only the map holds is taken off, a layer only the figure holds is
         drawn, and a layer both hold under one id is drawn again when the data behind that id differs. A
         figure that is refused leaves the map as it was — its layers, its sources, what it holds beside
-        them and its picture — so the map still describes itself and can be drawn into again.
+        them, its furniture and its picture — so the map still describes itself and can be drawn into again.
+
+        **The furniture is replaced with the layers.** The map's own scale bar and north arrow come off the
+        axes and the figure's go on, or nothing when it carries none. A bar the axes has no room for refuses
+        the whole figure.
 
         **A layer is drawn as the figure describes it, whatever the map held under that id.** A map keeps
         what a figure cannot carry beside each layer it built: a `Normalize`, a colormap object, a path
@@ -213,7 +216,8 @@ class Map(
         Raises:
             KeyError: when a layer names a kind this tier does not draw, or a recipe it does not know —
                 `"the static tier does not draw 'terrain' layers; it draws [...]"`.
-            ValueError: when a choropleth does not say which column colours it, or its data has no such column.
+            ValueError: when a choropleth does not say which column colours it, or its data has no such column,
+                or when the figure's scale bar does not fit on the axes.
             OffLimbError: when a layer's data cannot be placed and the map is `strict`.
 
         Warns:
@@ -347,6 +351,22 @@ class Map(
                 >>> m.close()
 
                 ```
+            - The figure's scale bar replaces the map's own, on the axes as in the description:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> theirs = Map(crs=4326)
+                >>> _ = theirs.field("examples/data/acc4000.tif").scale_bar(0.1)
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif").scale_bar(0.2)
+                >>> _ = m.draw_figure(theirs.figure_spec)
+                >>> [text.get_text() for text in m.ax.texts], len(m.ax.child_axes)
+                (['0', '0.05', '0.1', '0.1'], 1)
+                >>> m.close()
+                >>> theirs.close()
+
+                ```
             - Two maps whose first raster is `raster-1`: the figure's limits are drawn, not the ones the
                 map was given for the layer that went:
                 ```python
@@ -412,17 +432,26 @@ class Map(
         # Frame furniture (scale bar, north arrow) is anchored to the panel, not drawn in map coordinates, so
         # `_change` — which reconciles the layer tree — does not carry it. Replay it from the panel here, after
         # the layers are drawn (a cleopatra glyph clears the axes on its first render, so furniture must go on
-        # after), so a stored figure reproduces its furniture. The scene's own furniture is reset first, so a
-        # map drawn into twice does not keep the first figure's furniture.
-        self._furniture = []
-        self._furniture_artists = {}
+        # after), so a stored figure reproduces its furniture. It takes the place of the map's own, which
+        # comes off the axes last: a figure is refused over its furniture too, and then nothing has gone.
+        furniture = []
         for item in figure.panels[0].furniture:
             if not draws_furniture(item):
                 # Another tier's control, or its scale bar, which measures itself in the page: this tier's needs a
                 # length. The map is still worth drawing without it.
                 logger.warning(f"the static tier leaves out the figure's {item.kind!r}")
                 continue
-            self._record_furniture(item, draw_furniture(self.ax, item))
+            furniture.append(item)
+        try:
+            self._replace_furniture(furniture)
+        except BaseException:
+            # The layers are on the axes and installed by now, so they are brought back the way they came:
+            # from the figure the map shows to the one it showed, with its own sources and keywords.
+            drawn = self.figure_spec
+            self._sources = own_sources
+            put_back()
+            self._change(shown, before=drawn)
+            raise
         # The layer diff does not re-read either title, so both are set here — each into the slot it was
         # described from. This tier describes two: the **panel's** title, which `set_title` paints on the
         # axes (ST-18), and the **figure's** heading, which is its `suptitle` (M4). Restoring them through

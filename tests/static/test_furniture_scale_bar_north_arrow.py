@@ -10,6 +10,8 @@ exposed no builder to place them. These tests pin the four halves of wiring them
 - the tier declares `scale_bar` / `north_arrow` as features it supports.
 """
 
+from dataclasses import replace
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -18,9 +20,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from matplotlib.axes import Axes
+from matplotlib.colors import Normalize
+from matplotlib.text import Text
 from pyramids.dataset import Dataset, GeoReference
 
-from digitalearth.base.spec import FigureSpec, Furniture
+from digitalearth.base.spec import FigureSpec, Furniture, LayerTree
 from digitalearth.static import Map
 from digitalearth.static.builders.decoration import (
     _anchor_from_location,
@@ -28,6 +32,27 @@ from digitalearth.static.builders.decoration import (
     draw_furniture,
 )
 from digitalearth.static.capabilities import CAPABILITIES
+
+
+def _on_the_axes(m: Map) -> list[str]:
+    """Return what a map's axes holds, as a reader of the picture would list it.
+
+    Args:
+        m: The map to read.
+
+    Returns:
+        The words of every non-empty text on the axes and its insets, and the class name of every other
+        artist, sorted. A scale bar is an inset axes, a backing box and several texts, so a bar left behind
+        shows up several times over.
+    """
+    found = []
+    for artist in m.ax.get_children():
+        inner = artist.texts if isinstance(artist, Axes) else []
+        for held in (artist, *inner):
+            words = held.get_text() if isinstance(held, Text) else type(held).__name__
+            if words:
+                found.append(words)
+    return sorted(found)
 
 
 @pytest.fixture
@@ -364,3 +389,151 @@ class TestCapabilitiesDeclareFurniture:
         assert "north_arrow" in CAPABILITIES.features, (
             "north_arrow must be declared as a supported feature"
         )
+
+
+class TestPlacingAKindAgain:
+    """A panel carries one item of each kind, and the axes shows the one it carries."""
+
+    def test_a_second_scale_bar_takes_the_first_off_the_axes(self, dem):
+        """Two calls leave what the second alone would have drawn.
+
+        Args:
+            dem: The synthetic metric raster fixture.
+
+        Test scenario:
+            The panel described the 2000 m bar and the axes showed both, one painted over the other.
+        """
+        with Map(crs=3857) as once, Map(crs=3857) as twice:
+            once.field(dem).north_arrow(rotation=0.0).scale_bar(2000)
+            twice.field(dem).scale_bar(1000).north_arrow(rotation=0.0).scale_bar(2000)
+            assert _on_the_axes(twice) == _on_the_axes(once)
+            lengths = [
+                item.options["length"]
+                for item in twice.figure_spec.panels[0].furniture
+                if item.kind == "scale_bar"
+            ]
+            assert lengths == [2000]
+
+    @pytest.mark.parametrize(
+        "asked",
+        [{"length": 90_000}, {"length": 1000, "color": "not-a-colour"}],
+        ids=["longer-than-the-axes", "a-colour-nobody-knows"],
+    )
+    def test_a_refused_second_bar_leaves_the_first_alone(self, dem, asked):
+        """A bar that cannot be drawn costs the map neither its own bar nor an unfinished one.
+
+        Args:
+            dem: The synthetic metric raster fixture.
+            asked: A bar cleopatra refuses, before it draws anything or after it has started.
+        """
+        with Map(crs=3857) as m:
+            m.field(dem).scale_bar(2000)
+            before, placed = _on_the_axes(m), m.furniture_artist("scale_bar")
+            with pytest.raises(ValueError):
+                m.scale_bar(**asked)
+            assert _on_the_axes(m) == before
+            assert m.furniture_artist("scale_bar") is placed
+
+
+class TestDrawingAFigureOverFurniture:
+    """`draw_figure` replaces a map's furniture as it replaces its layers."""
+
+    def test_the_maps_own_furniture_comes_off(self, dem):
+        """The axes ends up holding what a fresh map of the same figure holds.
+
+        Args:
+            dem: The synthetic metric raster fixture.
+
+        Test scenario:
+            Both maps carry a bar and an arrow. The map's own were dropped from its record and left on
+            the axes, so two bars with different labels were painted over each other.
+        """
+        with Map(crs=3857) as theirs, Map(crs=3857) as m:
+            theirs.field(dem, name="t").scale_bar(1000).north_arrow(rotation=0.0)
+            m.field(dem, name="m").scale_bar(2000).north_arrow(rotation=0.0)
+            figure = theirs.figure_spec
+            m.draw_figure(figure)
+            with Map.from_figure(figure) as fresh:
+                assert _on_the_axes(m) == _on_the_axes(fresh)
+            placed = m.furniture_artist("scale_bar")
+            assert placed in m.ax.child_axes
+
+    def test_a_figure_without_furniture_leaves_none(self, dem):
+        """Nothing is left on the axes that the figure does not describe.
+
+        Args:
+            dem: The synthetic metric raster fixture.
+        """
+        with Map(crs=3857) as theirs, Map(crs=3857) as m:
+            theirs.field(dem, name="t")
+            m.field(dem, name="m").scale_bar(2000).north_arrow(rotation=0.0)
+            m.draw_figure(theirs.figure_spec)
+            assert _on_the_axes(m) == _on_the_axes(theirs)
+            assert m.figure_spec.panels[0].furniture == ()
+            with pytest.raises(KeyError, match="placed furniture is"):
+                m.furniture_artist("scale_bar")
+
+    def test_the_maps_own_figure_leaves_one_of_each(self, dem):
+        """Redrawing what the map shows changes nothing on the axes.
+
+        Args:
+            dem: The synthetic metric raster fixture.
+        """
+        with Map(crs=3857) as m:
+            m.field(dem).scale_bar(2000).north_arrow(rotation=0.0)
+            before = _on_the_axes(m)
+            m.draw_figure(m.figure_spec).draw_figure(m.figure_spec)
+            assert _on_the_axes(m) == before
+
+    def test_a_refused_layer_leaves_the_furniture_on_the_axes(self, dem):
+        """The old bar comes off only once the new layers are drawn.
+
+        Args:
+            dem: The synthetic metric raster fixture.
+
+        Test scenario:
+            The figure's second layer is of a kind this backend has no drawer for.
+        """
+        with Map(crs=3857) as theirs, Map(crs=3857) as m:
+            theirs.field(dem, name="t").field(dem, name="top").scale_bar(1000)
+            figure = theirs.figure_spec
+            drawn, last = tuple(figure.layers)
+            refused = replace(
+                figure, layers=LayerTree((drawn, replace(last, kind="terrain")))
+            )
+            m.field(dem, name="m").scale_bar(2000)
+            before, placed = _on_the_axes(m), m.furniture_artist("scale_bar")
+            with pytest.raises(KeyError, match="does not draw 'terrain' layers"):
+                m.draw_figure(refused)
+            assert _on_the_axes(m) == before
+            assert m.furniture_artist("scale_bar") is placed
+
+    def test_a_refused_scale_bar_takes_the_layers_back_too(self, dem):
+        """A figure whose furniture cannot be drawn is refused whole.
+
+        Args:
+            dem: The synthetic metric raster fixture.
+
+        Test scenario:
+            The map is framed on 500 m and the figure carries a bar of 2000 m, which does not fit. The
+            arrow before it in the figure does, so there is something half-done to take off. The layers
+            were drawn by then, and stayed, while the map's own bar stayed on the axes described by
+            nothing.
+        """
+        with Map(crs=3857) as theirs, Map(crs=3857) as m:
+            theirs.field(dem, name="t").north_arrow(rotation=0.0).scale_bar(2000)
+            m.field(dem, name="m", norm=Normalize(0.0, 99.0))
+            m.set_bounds([0.0, -500.0, 500.0, 0.0]).scale_bar(100)
+            figure, own = theirs.figure_spec, m.figure_spec
+            before, placed = _on_the_axes(m), m.furniture_artist("scale_bar")
+            with pytest.raises(ValueError, match="does not fit"):
+                m.draw_figure(figure)
+            assert _on_the_axes(m) == before
+            assert m.furniture_artist("scale_bar") is placed
+            assert (m.figure_spec.layers, m.figure_spec.sources) == (
+                own.layers,
+                own.sources,
+            )
+            assert m.figure_spec.panels[0].furniture == own.panels[0].furniture
+            assert m.artist("m").get_clim() == (0.0, 99.0)
+            assert m._layer_placements == {"m": "in the display CRS"}
