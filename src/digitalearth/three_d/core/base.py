@@ -33,6 +33,7 @@ from digitalearth.base.engines import supports
 from digitalearth.base.guards import above_zero
 from digitalearth.base.options import get_option
 from digitalearth.base.raster_classes import (
+    check_color_count,
     class_index,
 )
 from digitalearth.base.registry import (
@@ -344,14 +345,10 @@ def classified_scalars(
     codes = class_index(np.nan_to_num(numbers, nan=np.nan), edges).astype("float64")
     codes[codes < 0] = np.nan
     colours = sample_cmap(cmap, n_classes)
-    if len(colours) != n_classes:
-        # A colormap *name* is sampled to fit; an explicit sequence is taken as given. `_discrete_style`
-        # then derives `clim`/`n_colors` from the sequence's length, so a short one clamped every class past
-        # its end onto the last colour — three of five classes vanished with no warning (review M5).
-        raise ValueError(
-            f"cannot classify values (scheme={scheme!r}, k={k}): cmap has {len(colours)} colours for "
-            f"{n_classes} classes; pass one colour per class, or a colormap name to sample"
-        )
+    # `_discrete_style` takes `clim` and `n_colors` from the number of colours, so there has to be one per class.
+    check_color_count(
+        colours, n_classes, prefix=f"cannot classify values (scheme={scheme!r}, k={k})"
+    )
     return _discrete_style(codes, colours)
 
 
