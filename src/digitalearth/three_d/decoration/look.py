@@ -439,8 +439,10 @@ def _leave_box_out(renderer: Any, out: bool) -> None:
     """Have the axes box of a renderer drawn after everything solid, or with it again.
 
     Its lines are actors inside the box, out of reach of :func:`_declare_place`, so most of them were not drawn while
-    the renderer had shadows, and its labels threw shadows on the scene (#973). VTK has no way to keep one thing out
-    of its shadow passes but for it to be see-through, so the box is made so by an amount that nobody sees.
+    the renderer had shadows, and its labels threw shadows on the scene (#973). What is see-through has no part in
+    VTK's shadow passes, so the box is made so, by an amount that nobody sees.
+
+    A line of the box that is behind a see-through layer then shows through it undimmed.
 
     Args:
         renderer: The renderer. One without an axes box is left alone.
