@@ -9,6 +9,8 @@ needs and pyramids leaves to the caller.
 
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from pyramids.feature import FeatureCollection
 
@@ -39,7 +41,9 @@ def along_great_circle(features: Any) -> "FeatureCollection":
 
     Returns:
         A pyramids `FeatureCollection`, the rows with a geometry densified along the geodesic (and cut at the
-        180th meridian when their longitudes cross it), the empty-geometry rows dropped.
+        180th meridian when their longitudes cross it), the empty-geometry rows dropped. It is in the CRS of
+        `features`, except that projected lines of which one was cut come back in longitude and latitude
+        (EPSG:4326), where the two sides of the meridian are told apart.
 
     Raises:
         pyramids.errors.InvalidGeometryError: when a row holds a geometry that is not a line, such as a
@@ -129,18 +133,23 @@ def along_great_circle(features: Any) -> "FeatureCollection":
         if isinstance(features, FeatureCollection)
         else FeatureCollection(features)
     )
-    # `geodesic_segmentize` refuses a null or empty geometry; drop those rows so the rest still densify.
-    present = fc[fc.geometry.notna() & ~fc.geometry.is_empty]
-    dense = FeatureCollection(present).geodesic_segmentize(_GREAT_CIRCLE_STEP_M)
-    if not getattr(dense.crs, "is_geographic", False):
-        # Only longitudes in degrees cross the 180th meridian; a projected line cannot, and testing its metre
-        # steps against 180 would cut it at every vertex.
-        return dense
-    geometry = dense.geometry
-    dense[geometry.name] = [
-        _split_at_antimeridian(geom, dense.crs, FeatureCollection) for geom in geometry
+    # `geodesic_segmentize` refuses a null or empty geometry; drop those rows so the rest still densify. Each
+    # geometry is asked itself, because asking the column makes geopandas warn about its own `notna()`.
+    present = np.array(
+        [geom is not None and not geom.is_empty for geom in fc.geometry], dtype=bool
+    )
+    dense = FeatureCollection(fc[present]).geodesic_segmentize(_GREAT_CIRCLE_STEP_M)
+    # The meridian is looked for in degrees: a step in metres says nothing about it, and a projected path that
+    # crosses it jumps from one edge of its map to the other all the same.
+    lonlat = dense if dense.crs.is_geographic else dense.to_crs(4326)
+    lines = list(lonlat.geometry)
+    cut = [
+        _split_at_antimeridian(geom, lonlat.crs, FeatureCollection) for geom in lines
     ]
-    return dense
+    if all(after is before for after, before in zip(cut, lines)):
+        return dense
+    lonlat[lonlat.geometry.name] = cut
+    return lonlat
 
 
 def _split_at_antimeridian(geom: Any, crs: Any, fc_type: Any) -> Any:

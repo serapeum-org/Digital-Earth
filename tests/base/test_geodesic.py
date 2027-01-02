@@ -114,11 +114,33 @@ class TestAlongGreatCircle:
         assert len(dense.geometry.iloc[0].coords) == 91
 
     def test_a_projected_multipart_layer_is_densified_without_splitting(self):
-        """A projected line cannot cross +-180, so it is densified but never cut (the Rhine, EPSG:3035)."""
+        """A projected line that stays clear of +-180 is densified in its own CRS (the Rhine, EPSG:3035)."""
         fc = FeatureCollection.read_file("examples/data/rhine_river_centerline.geojson")
         dense = along_great_circle(fc)
         assert len(dense) == len(fc)
         assert dense.epsg == 3035
+
+    def test_a_projected_line_over_the_meridian_is_cut_too(self):
+        """Tokyo to San Francisco stored in EPSG:3857 is cut like the same line stored in lon/lat.
+
+        Test scenario:
+            The path leaves the map at one edge and comes back at the other. Uncut, the step between the two
+            is 358.7 degrees of longitude, drawn as a line across the whole map.
+        """
+        route = gpd.GeoDataFrame(
+            {"route": ["tyo-sfo"]},
+            geometry=[LineString([(139.78, 35.55), (-122.38, 37.62)])],
+            crs=4326,
+        )
+        dense = along_great_circle(FeatureCollection(route.to_crs(3857)))
+        assert list(dense["route"]) == ["tyo-sfo"]
+        assert dense.epsg == 4326, "a line that was cut is handed back in lon/lat"
+        parts = [np.asarray(part.coords)[:, 0] for part in dense.geometry.iloc[0].geoms]
+        assert [(round(part[0]), round(part[-1])) for part in parts] == [
+            (140, 180),
+            (-180, -122),
+        ]
+        assert max(float(np.abs(np.diff(part)).max()) for part in parts) < 2.0
 
     def test_a_plain_frame_comes_back_as_a_feature_collection(self):
         """A GeoDataFrame is taken as it is, and the answer is pyramids' own type."""
@@ -149,14 +171,14 @@ class TestAlongGreatCircle:
             f"the second part should start on the meridian at {crossing}, got {enters}"
         )
 
-    @pytest.mark.filterwarnings("ignore:GeoSeries.notna:UserWarning")
+    @pytest.mark.filterwarnings("error::UserWarning")
     def test_a_row_with_an_empty_geometry_is_skipped_like_a_missing_one(self):
         """An empty line is not a line to densify, so its row is dropped and the rest densified.
 
         Test scenario:
-            `geodesic_segmentize` refuses an empty geometry as it refuses a missing one. geopandas warns
-            that `notna()` no longer counts an empty geometry as missing, which is why the two are asked
-            for separately; that warning is geopandas' own and is not what is under test.
+            `geodesic_segmentize` refuses an empty geometry as it refuses a missing one. Asking the column
+            which rows are missing made geopandas warn the caller about its own `notna()`, so a warning
+            fails this test.
         """
         fc = FeatureCollection(
             gpd.GeoDataFrame(
