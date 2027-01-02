@@ -57,7 +57,11 @@ from digitalearth.three_d.render.animated_page import write_animated_page
 from digitalearth.three_d.render.exporters import EXPORTERS, Exporter
 from digitalearth.three_d.render.kinds import KINDS
 from digitalearth.three_d.render.renderer import Renderer3D
-from digitalearth.three_d.view.views import keep_default_angle, named_view
+from digitalearth.three_d.view.views import (
+    camera_of,
+    keep_default_angle,
+    named_view,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     import pyvista as pv
@@ -1972,7 +1976,7 @@ class Scene3DBase:
         Returns:
             The live view, carrying the scene's vertical exaggeration and display CRS.
         """
-        live = self.plotter.camera
+        live = camera_of(self.plotter)
         parallel = bool(live.parallel_projection)
         return Camera(
             position=_vector3(live.position),

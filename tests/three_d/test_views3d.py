@@ -684,3 +684,63 @@ class TestAStretchedSceneIsSeenFromTheUsualAngle:
             camera = scene.plotter.camera
             assert tuple(camera.focal_point) == (0.0, 0.0, 0.0)
             assert _elevation(camera) == pytest.approx(ISOMETRIC)
+
+
+#: What reads the camera of a scene, each of them before anything is drawn.
+READS = {
+    "light": lambda scene: scene.light((300, 300, 500)),
+    "light with a cone": lambda scene: scene.light(
+        (300, 300, 500), (200, 200, 0), cone=30
+    ),
+    "camera": lambda scene: scene.camera,
+    "figure_spec": lambda scene: scene.figure_spec,
+    "inset": lambda scene: Scene3D(off_screen=True).inset(scene).close(),
+}
+
+
+def _block(scene):
+    """Add a block that is far larger than the view of an empty scene."""
+    scene.add_mesh(pv.Box((0, 400, 0, 400, 0, 100)), color="tan")
+
+
+def _tower(scene):
+    """Add a tower that stands far above the block."""
+    scene.add_mesh(pv.Box((0, 50, 0, 50, 0, 900)), color="tan")
+
+
+def _view_after(*steps):
+    """Return where a scene is looked at from, and where to, in its first picture after some steps."""
+    with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
+        scene.plotter
+        for step in steps:
+            step(scene)
+        scene.screenshot()
+        camera = scene.plotter.camera
+        return [*camera.position, *camera.focal_point]
+
+
+class TestReadingTheCameraLeavesItAlone:
+    """PyVista aims a camera when it is read, and marks it as set, so the first picture did not frame the scene."""
+
+    @pytest.mark.parametrize("read", READS.values(), ids=READS)
+    def test_what_is_drawn_after_it_is_framed(self, read):
+        """Before the first layer, and between two of them (#974)."""
+        assert _view_after(read, _block) == pytest.approx(_view_after(_block))
+        assert _view_after(_block, read, _tower) == pytest.approx(
+            _view_after(_block, _tower)
+        )
+
+    @pytest.mark.parametrize("read", READS.values(), ids=READS)
+    def test_a_camera_that_was_set_is_kept(self, read):
+        """On the scene, or on its plotter."""
+        where = Camera.look_at(
+            (0.0, 0.0, 0.0), azimuth=225.0, elevation=30.0, distance=10.0
+        )
+        on_the_scene = lambda scene: setattr(scene, "camera", where)
+        on_the_plotter = lambda scene: scene.plotter.view_xy()
+        assert _view_after(on_the_scene, read, _block)[:3] == pytest.approx(
+            where.position
+        )
+        assert _view_after(on_the_plotter, read, _block) == pytest.approx(
+            _view_after(on_the_plotter, _block)
+        )

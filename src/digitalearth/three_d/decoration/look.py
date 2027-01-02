@@ -13,6 +13,7 @@ from digitalearth.base.guards import above_zero, did_you_mean
 from digitalearth.three_d.core.actors import frozen, solid_parts
 from digitalearth.three_d.core.placement import vertical_unit_scale
 from digitalearth.three_d.core.spread import settle_spread
+from digitalearth.three_d.view.views import camera_of
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, never at runtime
     from digitalearth.three_d.core.base import Scene3DBase as _MixinBase
@@ -262,7 +263,7 @@ class _View:
         for lamp in renderer.lights:
             lights.append(lamp.NewInstance())
             lights[-1].DeepCopy(lamp)
-        camera = scene.plotter.camera
+        camera = camera_of(scene.plotter)
         kept = camera.NewInstance()
         kept.DeepCopy(camera)
         parts = tuple(frozen(part, matrix) for part, matrix in solid_parts(renderer))
