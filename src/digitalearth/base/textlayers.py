@@ -169,11 +169,16 @@ def text_place(
 ) -> tuple[float, float, Any]:
     """Return where a `text` layer stands, and the CRS that is measured in.
 
+    A figure holds the place in one of three forms. `lon` and `lat` with their `crs` is what the static, the
+    interactive and the web backend record. `x` and `y` with their `crs` is what the 3-D backend records, beside a
+    `z` this does not read. `x` and `y` alone is an interactive map's text in a figure saved by an earlier version:
+    coordinates of the map it was drawn on.
+
     Args:
         layer: The layer, for the message.
-        props: Its properties: `lon`, `lat` and their `crs`, which is longitude and latitude when it does not say.
-        drawn_in: The CRS of `x` and `y`. A figure saved by an earlier version holds an interactive map's text in the
-            coordinates of that map, under those names.
+        props: Its properties: `lon`, `lat` and their `crs`, which is longitude and latitude when it does not say; or
+            `x`, `y` and their `crs`.
+        drawn_in: The CRS of `x` and `y` when no `crs` is recorded beside them, or the recorded one is `None`.
 
     Returns:
         `(x, y, crs)`.
@@ -193,9 +198,25 @@ def text_place(
             (556597.0, 6800125.0, 3857)
 
             ```
+        - An `x` and a `y` are read in the CRS recorded beside them, whatever the map is drawn in:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec
+            >>> from digitalearth.base.textlayers import text_place
+            >>> layer = LayerSpec("town", "text")
+            >>> text_place(layer, {"x": 5.0, "y": 52.0, "z": 0.0, "crs": 4326}, drawn_in=3857)
+            (5.0, 52.0, 4326)
+
+            ```
     """
     if props.get("lon") is None and props.get("x") is not None:
         needed_props(layer, props, "x", "y")
-        return float(props["x"]), float(props["y"]), drawn_in
+        # Only a CRS that is recorded and is not `None` says what `x` and `y` are in. Without one they are the older
+        # interactive form, which holds the coordinates of the map itself and must stay where it was drawn.
+        recorded = props.get("crs")
+        return (
+            float(props["x"]),
+            float(props["y"]),
+            drawn_in if recorded is None else recorded,
+        )
     needed_props(layer, props, "lon", "lat")
     return float(props["lon"]), float(props["lat"]), props.get("crs") or 4326
