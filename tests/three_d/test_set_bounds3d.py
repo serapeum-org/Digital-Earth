@@ -152,7 +152,7 @@ def framed(scene, monkeypatch):
     reset_camera = scene.plotter.reset_camera
 
     def noting(*args, **kwargs):
-        if "bounds" in kwargs:
+        if kwargs.get("bounds") is not None:
             xmin, xmax, ymin, ymax = (float(edge) for edge in kwargs["bounds"][:4])
             boxes.append((xmin, ymin, xmax, ymax))
         return reset_camera(*args, **kwargs)
