@@ -1414,28 +1414,18 @@ class Renderer:
             ValueError: when a layer's description does not carry what its drawer needs.
         """
         change = before.diff(after)
-        for layer_id in change.removed:
-            self.remove(layer_id)
-        # A rebuilt layer is one whose *data* changed — its kind, source, slice, or the reference behind its
-        # source id — and every one of those means new artists. Only a restyle is worth asking about,
-        # because `diff` groups a change of `label` with a change of colormap and one of those never reaches
-        # matplotlib.
         # A cleopatra glyph bakes its colormap and its class breaks into the artist it built, so a restyle is
         # the layer drawn again from its description rather than a property set on it.
-        drawn = {*change.rebuilt, *change.added}
-        for layer_id in change.restyled:
-            if self._reaches_matplotlib(before, after, layer_id):
-                drawn.add(layer_id)
+        #
         # In the figure's order, whatever brought each layer here, because the view depends on it: a raster
         # frames the axes on itself, and a coastline holds still whatever view it finds.
-        for layer_id in after.layers.ids:
-            if layer_id in drawn:
+        for verb, layer_id in change.steps(order=after.layers.ids, clear_added=True):
+            if verb == "remove":
                 self.remove(layer_id)
+            elif verb == "draw":
                 self.draw_layer(after, layer_id)
-        for layer_id in change.shown:
-            self.set_visible(layer_id, True)
-        for layer_id in change.hidden:
-            self.set_visible(layer_id, False)
+            else:
+                self.set_visible(layer_id, verb == "show")
         if change.order is not None:
             # Last, so the layers a redraw or an add has just appended are in the arrangement too.
             self._repaint(change.order, after.layers, before.layers.ids)
@@ -1626,10 +1616,8 @@ class Renderer:
     ) -> bool:
         """Whether a restyle changes anything matplotlib draws.
 
-        ``diff`` groups a change to ``label`` — what a legend calls the layer — with a change to its
-        colormap, because both are "the description changed". Only one of them reaches the engine, and
-        answering both with a redraw meant renaming a layer re-opened its source, re-ran the reprojection
-        and built the whole glyph again.
+        `diff` groups a change to `label` — what a legend calls the layer — with a change to its
+        colormap, because both are "the description changed". Only one of them reaches the engine.
 
         Args:
             before: The figure drawn now.
@@ -1637,23 +1625,11 @@ class Renderer:
             layer_id: The layer whose restyle is in question.
 
         Returns:
-            ``True`` when the layer's symbology, filter or group differs — the parts a drawer reads — and
-            for a layer either figure does not hold, which is a question about the layer rather than about
-            its style. ``False`` for a change to ``label`` alone.
+            `False` for a change to `label` alone, which is
+            :attr:`~digitalearth.base.spec.figure.FigureDiff.relabelled`. `True` for any other restyle, and for a
+            layer only one of the figures holds, which is a question about the layer rather than about its style.
         """
-        try:
-            was = before.layers.get(layer_id)
-            now = after.layers.get(layer_id)
-        except KeyError:
-            # `restyled` only ever names ids both figures hold, so neither lookup raises on the path that
-            # calls this. Guarding both rather than the first is what makes that true of a direct call too,
-            # and the answer for a layer that is not in both is to draw it.
-            return True
-        return (was.symbology, was.filter, was.group) != (
-            now.symbology,
-            now.filter,
-            now.group,
-        )
+        return layer_id not in before.diff(after).relabelled
 
     def remove(self, layer_id: str) -> None:
         """Take a layer off the axes and forget what was drawn for it.
