@@ -142,6 +142,60 @@ class TestAlongGreatCircle:
         ]
         assert max(float(np.abs(np.diff(part)).max()) for part in parts) < 2.0
 
+    def test_projected_rows_of_which_one_crosses_come_back_together(self):
+        """One row that is cut moves every row to lon/lat, and only that row becomes a two-part line.
+
+        Test scenario:
+            A collection has one CRS, so the line that stays clear of the meridian is handed back in degrees
+            too. Both rows keep their place, their label and their columns, and the geometry column its name.
+        """
+        routes = gpd.GeoDataFrame(
+            {"route": ["ams-lax", "tyo-sfo"]},
+            geometry=[LineString([_AMS, _LAX]), LineString([_HND, _SFO])],
+            crs=4326,
+            index=[7, 9],
+        ).rename_geometry("path")
+        dense = along_great_circle(FeatureCollection(routes.to_crs(3857)))
+        assert dense.epsg == 4326, f"expected lon/lat, got EPSG:{dense.epsg}"
+        assert dict(dense["route"]) == {7: "ams-lax", 9: "tyo-sfo"}
+        assert list(dense.columns) == ["route", "path"], (
+            f"the geometry column should keep its name, got {list(dense.columns)}"
+        )
+        whole, cut = dense.geometry
+        assert whole.geom_type == "LineString", (
+            f"the row that does not cross should stay one line, got {whole.geom_type}"
+        )
+        assert whole.coords[0] == pytest.approx(_AMS)
+        assert whole.coords[-1] == pytest.approx(_LAX)
+        assert cut.geom_type == "MultiLineString"
+        assert len(cut.geoms) == 2
+
+    def test_a_line_cut_in_another_geographic_crs_keeps_that_crs(self):
+        """Lines already in degrees are cut where they are, so NAD83 is not exchanged for EPSG:4326."""
+        route = gpd.GeoDataFrame(
+            {"route": ["tyo-sfo"]}, geometry=[LineString([_HND, _SFO])], crs=4269
+        )
+        dense = along_great_circle(FeatureCollection(route))
+        assert dense.epsg == 4269, f"expected NAD83, got EPSG:{dense.epsg}"
+        assert len(dense.geometry.iloc[0].geoms) == 2
+
+    @pytest.mark.parametrize("geometry", [[], [None]], ids=["no-rows", "no-geometry"])
+    def test_a_projected_collection_with_nothing_to_draw_comes_back_empty(
+        self, geometry
+    ):
+        """With no line left there is nothing to densify or cut, and the answer is empty in its own CRS.
+
+        Args:
+            geometry: The geometry column, holding no line.
+        """
+        frame = gpd.GeoDataFrame(
+            {"route": ["r"] * len(geometry)}, geometry=geometry, crs=3857
+        )
+        dense = along_great_circle(FeatureCollection(frame))
+        assert len(dense) == 0, f"expected no rows, got {len(dense)}"
+        assert dense.epsg == 3857, f"expected EPSG:3857, got EPSG:{dense.epsg}"
+        assert list(dense.columns) == ["route", "geometry"]
+
     def test_a_plain_frame_comes_back_as_a_feature_collection(self):
         """A GeoDataFrame is taken as it is, and the answer is pyramids' own type."""
         frame = gpd.GeoDataFrame(
