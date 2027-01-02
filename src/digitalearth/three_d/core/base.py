@@ -33,7 +33,9 @@ from digitalearth.base.engines import supports
 from digitalearth.base.guards import above_zero
 from digitalearth.base.options import get_option
 from digitalearth.base.registry import (
+    OBJECT_SCHEME,
     forget_namespace,
+    forget_object,
     kind_info,
     object_namespace,
 )
@@ -51,7 +53,11 @@ from digitalearth.base.spec import (
 )
 from digitalearth.three_d.builders.bigdata import DEFAULT_CELL_BUDGET
 from digitalearth.three_d.capabilities import CAPABILITIES
-from digitalearth.three_d.core.layer import next_layer_id, stored_props
+from digitalearth.three_d.core.layer import (
+    REFERENCE_KEY,
+    next_layer_id,
+    stored_props,
+)
 from digitalearth.three_d.core.spread import settle_spread
 from digitalearth.three_d.render.animated_page import write_animated_page
 from digitalearth.three_d.render.exporters import EXPORTERS, Exporter
@@ -1842,42 +1848,63 @@ class Scene3DBase:
 
         Returns:
             The actor PyVista produced, or `None` when the layer had nothing to draw. A skipped layer is not
-            added to the figure, so the description lists what is actually there.
+            added to the figure, so the description lists what is actually there, and the data this call
+            registered for it is forgotten — as it is when the draw raises.
 
         Raises:
             OffLimbError: when the layer has nothing to draw and the scene is `strict`.
         """
         layer_id = next_layer_id(self._figure.layers, kind, name)
+        own = f"{self._objects_ns}:{layer_id}"
         sources = dict(self._figure.sources)
-        source_id = None
-        if data is not None:
-            source_id = layer_id
-            # Keyed by this scene's namespace and the layer's own id, not by its kind: the object registry
-            # is process-global, so `name=kind` made every terrain in every scene share one entry, last
-            # write winning — two terrains in one scene described the same data, and a second scene
-            # re-pointed the first scene's already-captured figure (review H1).
-            sources[source_id] = DataRef.of(data, name=f"{self._objects_ns}:{layer_id}")
-        spec = LayerSpec(
-            layer_id,
-            kind,
-            source_id=source_id,
-            band=band,
-            label=label,
-            selection=selection if selection is not None else Selection(),
-            symbology=Symbology(
-                encodings=dict(encodings or {}),
-                # An array among the keywords is registered under this scene's namespace, as the source
-                # above is, so `close()` releases it: under a key of no namespace it outlived the scene.
-                props=stored_props(f"{self._objects_ns}:{layer_id}", **props),
-            ),
-        )
-        layers = self._figure.layers.add(spec)
-        if not visible:
-            # Added hidden: the layer is described and keeps its id, and `draw_layer` reads the tree's
-            # visibility and draws the actor hidden — so `set_visible(id, True)` later reveals it with no rebuild.
-            layers = layers.set_visible(layer_id, False)
-        candidate = self._figure_with(layers=layers, sources=sources)
-        actor = self._renderer.draw_layer(candidate, layer_id)
+        # What this call puts in the object registry, so that a layer which is not added takes it back out.
+        # Only that: a path registers nothing, a `DataRef` is the caller's to forget, and a key an earlier
+        # layer of this id left behind is still named by the figures captured before it was removed.
+        registered: list[str] = []
+        actor = None
+        try:
+            source_id = None
+            if data is not None:
+                source_id = layer_id
+                # Keyed by this scene's namespace and the layer's own id, not by its kind: the object
+                # registry is process-global, so `name=kind` made every terrain in every scene share one
+                # entry, last write winning — two terrains in one scene described the same data, and a
+                # second scene re-pointed the first scene's already-captured figure (review H1).
+                source = DataRef.of(data, name=own)
+                if source is not data and source.uri == f"{OBJECT_SCHEME}:{own}":
+                    registered.append(source.uri)
+                sources[source_id] = source
+            # An array among the keywords is registered under this scene's namespace, as the source above
+            # is, so `close()` releases it: under a key of no namespace it outlived the scene.
+            stored = stored_props(own, **props)
+            registered += [
+                value[REFERENCE_KEY]
+                for key, value in stored.items()
+                if value is not props[key]
+            ]
+            spec = LayerSpec(
+                layer_id,
+                kind,
+                source_id=source_id,
+                band=band,
+                label=label,
+                selection=selection if selection is not None else Selection(),
+                symbology=Symbology(encodings=dict(encodings or {}), props=stored),
+            )
+            layers = self._figure.layers.add(spec)
+            if not visible:
+                # Added hidden: the layer is described and keeps its id, and `draw_layer` reads the tree's
+                # visibility and draws the actor hidden — so `set_visible(id, True)` later reveals it with
+                # no rebuild.
+                layers = layers.set_visible(layer_id, False)
+            candidate = self._figure_with(layers=layers, sources=sources)
+            actor = self._renderer.draw_layer(candidate, layer_id)
+        finally:
+            if actor is None:
+                # Declined, or stopped by an error on the way: the layer is in no figure, so nothing can
+                # reach its data again, and it would stay registered until `close()`.
+                for uri in registered:
+                    forget_object(uri)
         if actor is None:
             # A skipped layer is not kept: `layer_ids` lists what the scene actually draws, and a figure that
             # named a layer nothing was drawn for would draw nothing on the way back either.

@@ -7,6 +7,7 @@ addressed by id, a camera as a value, and the tier's capability declaration.
 """
 
 import json
+from contextlib import nullcontext
 
 import numpy as np
 import pytest
@@ -882,6 +883,139 @@ class TestTheRemainingArms:
         scene.point_cloud(np.zeros((3, 3)), values=np.linspace(0.0, 1.0, 3))
         stored = scene.figure_spec.layers.get("point_cloud-1").symbology.props["values"]
         assert stored["$ref"].startswith(f"object:{scene._objects_ns}:"), stored
+
+    def test_a_skipped_layer_leaves_the_layers_before_it_as_they_were(self, scene):
+        """A layer with nothing to draw is not added, and what the scene already held is untouched.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            The layer drawn first keeps its id, its place in the figure and its registered source when the
+            next one is skipped.
+        """
+        kept = get_source(_dem())
+        scene.terrain(kept, name="kept")
+        held = scene.figure_spec
+        skipped = scene.terrain(get_source(np.full((4, 4), np.nan)), name="gone")
+        assert (
+            skipped,
+            scene.figure_spec == held,
+            scene.figure_spec.sources["kept"].open() is kept,
+        ) == (None, True, True), (
+            f"the skipped layer changed the scene: {scene.layer_ids}"
+        )
+
+    def test_a_skipped_layer_leaves_nothing_registered(self, scene):
+        """The data of a layer that was not added is let go at once, not at `close()`.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            The source was registered before the drawer ran, and a drawer that had nothing to draw made
+            the builder return with the object still registered under an id no layer owned.
+        """
+        from digitalearth.base.registry import _OBJECTS
+
+        before = set(_OBJECTS)
+        scene.terrain(get_source(np.full((4, 4), np.nan)), name="gone")
+        left = set(_OBJECTS) - before
+        assert left == set(), f"the skipped layer left {sorted(left)} registered"
+
+    @pytest.mark.parametrize("outcome", ["declines", "raises"])
+    def test_a_layer_the_drawer_turns_down_leaves_nothing_registered(
+        self, scene, monkeypatch, outcome
+    ):
+        """Neither the source nor an array keyword stays registered when the draw declines or raises.
+
+        Args:
+            scene: The scene under test.
+            monkeypatch: Replaces the renderer's `draw_layer` for the one call.
+            outcome: Whether the drawer returns `None` or raises.
+
+        Test scenario:
+            A point cloud with `values=` registers two objects. The drawer is replaced so the outcome does
+            not depend on what PyVista makes of the data.
+        """
+        from digitalearth.base.registry import _OBJECTS
+
+        def turned_down(*_args, **_kwargs):
+            if outcome == "raises":
+                raise RuntimeError("the drawer refused")
+
+        before = set(_OBJECTS)
+        monkeypatch.setattr(scene._renderer, "draw_layer", turned_down)
+        expected = pytest.raises(RuntimeError) if outcome == "raises" else nullcontext()
+        with expected:
+            scene.point_cloud(np.zeros((3, 3)), values=np.linspace(0.0, 1.0, 3))
+        left = set(_OBJECTS) - before
+        assert (scene.layer_ids, left) == ([], set()), (
+            f"a draw that {outcome} left {sorted(left)} registered"
+        )
+
+    def test_a_description_that_is_refused_leaves_nothing_registered(self, scene):
+        """A layer refused before the drawer runs gives its data back too.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            The data is registered first and the description is built from it, so a description that is
+            refused, here for a band no layer can be drawn in, stops with the data already registered.
+        """
+        from digitalearth.base.registry import _OBJECTS
+
+        before = set(_OBJECTS)
+        with pytest.raises(ValueError, match="band"):
+            scene._add_described_layer(
+                kind="terrain",
+                data=get_source(_dem()),
+                band="no-such-band",
+                values=np.linspace(0.0, 1.0, 3),
+            )
+        left = set(_OBJECTS) - before
+        assert left == set(), f"the refused layer left {sorted(left)} registered"
+
+    def test_a_skipped_layer_keeps_the_callers_own_reference(self, scene):
+        """A `DataRef` the caller registered is the caller's, and a skipped layer does not forget it.
+
+        Args:
+            scene: The scene under test.
+        """
+        from digitalearth.base.registry import forget_object
+        from digitalearth.base.spec import DataRef
+
+        empty = get_source(np.full((4, 4), np.nan))
+        mine = DataRef.to_object(empty, name="seam3d-callers-own")
+        try:
+            skipped = scene.terrain(mine)
+            assert (skipped, mine.open() is empty) == (None, True), (
+                "the skipped layer forgot an object the caller registered"
+            )
+        finally:
+            forget_object(mine.uri)
+
+    def test_a_skipped_layer_keeps_the_array_a_removed_layer_left_behind(
+        self, scene, monkeypatch
+    ):
+        """Only what the skipped call registered is forgotten, not a removed layer's array under that id.
+
+        Args:
+            scene: The scene under test.
+            monkeypatch: Replaces the renderer's `draw_layer` so the second layer is skipped.
+
+        Test scenario:
+            `remove_layer` keeps a layer's data registered for the figures captured before it. A later
+            layer of the same name that is skipped must forget its own arrays and leave those.
+        """
+        values = np.array([1.0, 2.0, 3.0])
+        scene.point_cloud(np.zeros((3, 3)), values=values, name="cloud")
+        captured = scene.figure_spec.layers.get("cloud").symbology.props["values"]
+        scene.remove_layer("cloud")
+        monkeypatch.setattr(scene._renderer, "draw_layer", lambda *_a, **_k: None)
+        scene.point_cloud(np.zeros((3, 3)), values=np.zeros(3), name="cloud")
+        assert resolved(captured) is values, "the skipped layer forgot another's array"
 
     def test_a_second_scene_leaves_the_first_scene_s_sources_alone(self, scene):
         """Two scenes number their layers the same way; their data must not share an entry.
