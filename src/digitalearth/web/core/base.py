@@ -2284,14 +2284,14 @@ class WebMapBase:
         """
         candidate = self._figure_with(figure.layers)
         drawn = self.figure_spec if before is None else before
-        keys, aside = dict(self._legends), dict(self._keys_aside)
+        keys = dict(self._legends)
         # Before the layers are drawn, because a raster's drawer files a key only for a layer that has none.
         back = self._match_keys(drawn, candidate)
         given = self._given_other_data(drawn, candidate)
         try:
             self._renderer.apply(drawn, candidate, must_draw=must_draw)
         except BaseException:
-            self._legends, self._keys_aside = keys, aside
+            self._legends = keys
             raise
         dropped = set(self._layer_tree.ids) - set(candidate.layers.ids)
         self._layer_tree = candidate.layers
