@@ -332,11 +332,15 @@ class TestTheAxesBoxHasNoPartInShadows:
             built.sun(azimuth=135, elevation=45)
             yield built
 
-    @pytest.mark.parametrize("look", [{}, {"use_3d_text": False}])
-    def test_its_labels_throw_no_shadow(self, ground, look):
-        """Nothing is darker with the box than without it."""
+    @pytest.mark.parametrize(
+        "look", [{}, {"grid": "back"}, {"use_2d": True}, {"use_3d_text": False}]
+    )
+    def test_it_throws_no_shadow_and_no_shader_fails(self, ground, look):
+        """Nothing is darker with the box than without it, whatever is drawn of it."""
         without = ground.shadows().screenshot().astype(int)
-        with_it = ground.axes(color="red", **look).screenshot().astype(int)
+        with pv.VtkErrorCatcher() as caught:
+            with_it = ground.axes(color="red", **look).screenshot().astype(int)
+        assert caught.error_events == []
         assert ((with_it < without - 30).all(axis=-1)).sum() == 0
         assert ((with_it != without).any(axis=-1)).sum() > 200, "it is not drawn"
 
@@ -354,7 +358,7 @@ class TestTheAxesBoxHasNoPartInShadows:
         own, line, label = (
             box.GetZAxesGridlinesProperty(),
             box.GetXAxesLinesProperty(),
-            box.GetLabelTextProperty(0),
+            box.GetXAxesLabelProperty(),
         )
         own.SetOpacity(0.5)
         plotter.enable_shadows()

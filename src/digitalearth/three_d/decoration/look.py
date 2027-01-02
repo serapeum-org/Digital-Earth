@@ -3,7 +3,7 @@
 Both are held in the scene's decoration, like the sun and the title, and put on every plotter the scene is given.
 """
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Self
 
@@ -50,7 +50,7 @@ _GL_BLEND = 0x0BE2
 #: picture does not change in a single pixel for it.
 _NEARLY_SOLID = 0.999
 #: The parts of an axes box that have a look of their own, for each of its three directions.
-_BOX_PARTS = ("Lines", "Gridlines", "InnerGridlines", "Gridpolys", "Title", "Label")
+_BOX_PARTS = ("Lines", "Gridlines", "Title", "Label")
 
 
 class LookMixin(_MixinBase):
@@ -435,20 +435,6 @@ def _declare_place(renderer: Any) -> None:
             shader.AddFragmentShaderReplacement(_PLACE, True, _ANY_PLACE, False)
 
 
-def _looks_of(box: Any) -> Iterator[Any]:
-    """Yield what holds the look of each part of an axes box: its lines, its grid, and its text drawn either way.
-
-    Args:
-        box: The axes box of a renderer.
-    """
-    for axis in "XYZ":
-        for part in _BOX_PARTS:
-            yield getattr(box, f"Get{axis}Axes{part}Property")()
-    for axis in range(3):
-        yield box.GetTitleTextProperty(axis)
-        yield box.GetLabelTextProperty(axis)
-
-
 def _leave_box_out(renderer: Any, out: bool) -> None:
     """Have the axes box of a renderer drawn after everything solid, or with it again.
 
@@ -464,9 +450,11 @@ def _leave_box_out(renderer: Any, out: bool) -> None:
     if box is None:
         return
     held, wanted = (1.0, _NEARLY_SOLID) if out else (_NEARLY_SOLID, 1.0)
-    for look in _looks_of(box):
-        if look.GetOpacity() == held:
-            look.SetOpacity(wanted)
+    for axis in "XYZ":
+        for part in _BOX_PARTS:
+            look = getattr(box, f"Get{axis}Axes{part}Property")()
+            if look.GetOpacity() == held:
+                look.SetOpacity(wanted)
 
 
 @dataclass
