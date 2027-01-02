@@ -27,6 +27,7 @@ from digitalearth.base.areafills import (
     table_of,
 )
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
+from digitalearth.base.ground import FOOTPRINT, GroundRadius, ground_size
 from digitalearth.base.spec import (
     DEFAULT_BAND,
     DEFAULT_RAMP_STOPS,
@@ -397,6 +398,35 @@ def _dash_lengths(dash: Any) -> list[float]:
     return lengths
 
 
+def _refuse_ground_size(layer: LayerSpec) -> None:
+    """Refuse a points layer that records a size on the ground, which this tier does not draw.
+
+    A figure records `points(size=GroundRadius(500))` as a `points` layer with the recipe `footprint` and the
+    size in metres. This tier's markers have a size in pixels, so such a layer was drawn as circles of the
+    default size, and nothing said that the size it recorded was gone.
+
+    Args:
+        layer: The layer about to be drawn.
+
+    Raises:
+        ValueError: when the layer is drawn at a size on the ground, naming the layer, the size it records and
+            the maps that draw it; or when it says it is and records no size.
+    """
+    props = layer.symbology.props
+    if layer.kind != "points" or props.get("via") != FOOTPRINT:
+        return
+    size = ground_size(props)
+    drawn_by = (
+        "the static map and the interactive map draw it"
+        if isinstance(size, GroundRadius)
+        else "the static map draws it"
+    )
+    raise ValueError(
+        f"WebMap draws point markers at a size in pixels and does not draw a size on the ground, so it cannot "
+        f"draw layer {layer.id!r}, whose points are {size!r}; {drawn_by}"
+    )
+
+
 def draw_vector(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Build the MapLibre source and typed layer for any of the vector kinds.
 
@@ -417,7 +447,8 @@ def draw_vector(web_map: Any, data: Any, layer: LayerSpec) -> Any:
 
     Raises:
         ValueError: when the description records no MapLibre type or no paint for the layer, naming the
-            layer rather than the missing MapLibre key.
+            layer rather than the missing MapLibre key. Also when a `points` layer records a size on the ground
+            (see :func:`_refuse_ground_size`): this tier's markers have a size in pixels.
         TypeError: when the figure's source is not a vector layer, and OffLimbError when the warp
             places none of its geometry and the map is `strict` — both from :func:`placed_features`,
             which places the data when the drawer is handed nothing already placed.
@@ -425,6 +456,7 @@ def draw_vector(web_map: Any, data: Any, layer: LayerSpec) -> Any:
     from digitalearth.web.render.renderer import DrawnLayer, derived_ids, required_props
 
     layer_cls, _ = _require_layer_api()
+    _refuse_ground_size(layer)
     props = required_props(layer, "maplibre_type", "paint")
     spec_layout = dict(props.get("layout") or {})
     if not layer.visible:
