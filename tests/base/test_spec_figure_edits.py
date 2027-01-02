@@ -104,6 +104,18 @@ class TestWithLayers:
         changed = figure.with_layers(tree, sources={"roads": ROADS, "dem": DEM})
         assert dict(changed.sources) == {"roads": ROADS}
 
+    @pytest.mark.parametrize("sources", [{}, {"roads": ROADS}])
+    def test_given_sources_are_not_filled_up_from_the_figure(self, figure, sources):
+        """The layer `dem` would be drawn from data the caller left out.
+
+        Args:
+            figure: The test figure, which has the source `dem`.
+            sources: Sources without it.
+        """
+        layers = figure.layers
+        with pytest.raises(ValueError, match="layer 'dem' reads source 'dem'"):
+            figure.with_layers(layers, sources=sources)
+
     def test_a_layer_whose_source_is_missing_is_refused(self, figure):
         """As it is when a figure is built."""
         tree = LayerTree((LayerSpec("roads", "lines", source_id="roads"),))
@@ -253,7 +265,7 @@ class TestAFigureOfSeveralPanels:
         ],
     )
     def test_the_edit_is_refused(self, two_panels, name, argument):
-        """The panels it found are named.
+        """The edit and the panels it found are named.
 
         Args:
             two_panels: The figure.
@@ -261,7 +273,8 @@ class TestAFigureOfSeveralPanels:
             argument: What it is given.
         """
         edit = getattr(two_panels, name)
-        with pytest.raises(ValueError, match=r"needs a figure with one panel; .*right"):
+        said = rf"FigureSpec\.{name} needs a figure with one panel; .*right"
+        with pytest.raises(ValueError, match=said):
             edit(argument)
 
     def test_so_are_the_ones_that_take_a_name_or_a_keyword(self, two_panels):

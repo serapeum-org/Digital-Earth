@@ -24,6 +24,9 @@ RAMP = LayerSpec(
     ),
 )
 
+#: The colour of another column, and nothing else of `RAMP`.
+BY_AREA = {"color": Encoding.by_field("color", "area")}
+
 
 def _diff(before, after):
     """Return what turns a figure of the layer `before` into one of the layer `after`."""
@@ -73,10 +76,11 @@ class TestWhichRestylesReachAnEngine:
         [
             replace(RAMP, symbology=RAMP.symbology.with_props(k=7)),
             replace(RAMP, symbology=Symbology.of(color="#f00")),
+            replace(RAMP, symbology=Symbology(encodings=BY_AREA, props={"k": 5})),
             replace(RAMP, filter="pop > 100"),
             replace(RAMP, group="towns"),
         ],
-        ids=["property", "encoding", "filter", "group"],
+        ids=["property", "encoding and property", "encoding", "filter", "group"],
     )
     def test_any_other_restyle_is_neither(self, changed):
         """It is a restyle of what is drawn, with a key and a label changed beside it or not.
@@ -94,6 +98,20 @@ class TestWhichRestylesReachAnEngine:
         diff = _diff(RAMP, _keyed(replace(RAMP, kind="lines", label="Towns")))
         assert diff.rebuilt == ("a",)
         assert (diff.relabelled, diff.reguided) == ((), ())
+
+    def test_every_restyled_layer_is_sorted_in_draw_order(self):
+        """Each layer is judged by itself, and each sort keeps the order the layers are drawn in."""
+        old = [replace(RAMP, id=name) for name in "abcde"]
+        named = [replace(layer, label="Towns") for layer in old]
+        new = [named[0], _keyed(old[1]), named[2], _keyed(old[3]), old[4]]
+        before, after = (
+            FigureSpec(panels=(PanelSpec("p"),), layers=LayerTree(tuple(layers)))
+            for layers in (old, new)
+        )
+        diff = before.diff(after)
+        assert diff.restyled == ("a", "b", "c", "d")
+        assert diff.relabelled == ("a", "c")
+        assert diff.reguided == ("b", "d")
 
     def test_figures_that_do_not_differ_have_neither(self):
         """So a diff of two equal figures stays falsy."""
@@ -162,6 +180,12 @@ class TestTheSteps:
         """Left out, the layer would be missing from the map."""
         with pytest.raises(ValueError, match=r"order does not hold \['data', 'new'\]"):
             self.DIFF.steps(order=("style", "key", "label"))
+
+    def test_an_order_may_miss_a_layer_that_takes_no_step(self):
+        """A layer with only another label is not drawn, so the order need not say where."""
+        steps = self.DIFF.steps(order=("new", "key", "style", "data"))
+        drawn = [layer_id for verb, layer_id in steps if verb == "draw"]
+        assert drawn == ["new", "key", "style", "data"]
 
     def test_no_change_needs_no_steps(self):
         """And the steps can be read more than once."""

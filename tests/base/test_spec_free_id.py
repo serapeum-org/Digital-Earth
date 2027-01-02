@@ -34,6 +34,11 @@ class TestAnUnnamedLayer:
         """
         assert _tree("points-1").free_id("points", blank) == "points-2"
 
+    def test_the_stem_is_used_as_given(self):
+        """The namespace of an engine stays in the id, unless the caller cuts it off."""
+        found = _tree("custom-1").free_id("custom:pyvista")
+        assert found == "custom:pyvista-1"
+
     def test_a_reserved_number_is_stepped_over(self):
         """An id the caller holds back is taken, like one a layer has."""
         found = _tree("points-1").free_id("points", reserved={"points-2"})
@@ -57,6 +62,11 @@ class TestANamedLayer:
         """The first suffix that is free, counted from two."""
         assert _tree("wells").free_id("points", "wells") == "wells-2"
         assert _tree("wells", "wells-2").free_id("points", "wells") == "wells-3"
+
+    def test_the_label_of_another_layer_is_not_taken(self):
+        """Two layers can be called the same as long as their ids differ."""
+        tree = LayerTree((LayerSpec("points-1", "points", label="wells"),))
+        assert tree.free_id("points", "wells") == "wells"
 
     def test_a_reserved_name_is_suffixed(self):
         """Ids from the tree and reserved ones count together."""

@@ -88,3 +88,23 @@ class TestDrawnBand:
         tree = LayerTree().add(LayerSpec("dem", "raster"))
         ground = LayerSpec("tiles", "raster", band="underlay")
         assert tree.add(ground).ids == ("tiles", "dem")
+
+    def test_a_tree_reads_it_off_the_layers_it_holds(self):
+        """A new layer goes on top of the layers of its band, counting one that is there by its own choice."""
+        relief = LayerSpec("relief", "raster", band="underlay")
+        tree = LayerTree().add(relief).add(LayerSpec("dem", "raster"))
+        placed = tree.add(LayerSpec("tiles", "basemap"))
+        assert placed.ids == ("relief", "tiles", "dem")
+
+    def test_a_layer_is_moved_within_it(self):
+        """The band of the layer bounds the move, and not the one its kind declares."""
+        relief = LayerSpec("relief", "raster", band="underlay")
+        tree = LayerTree().add(relief).add(LayerSpec("dem", "raster"))
+        with pytest.raises(IndexError, match="underlay band"):
+            tree.move("relief", 1)
+
+    def test_a_replacement_in_another_band_is_placed_again(self):
+        """The kind is the same and the band is not, so the layer leaves its position."""
+        tree = LayerTree().add(LayerSpec("a", "raster")).add(LayerSpec("b", "raster"))
+        raised = tree.replace(LayerSpec("a", "raster", band="overlay"))
+        assert raised.ids == ("b", "a")
