@@ -932,6 +932,23 @@ class TestTheViewFollowsTheData:
         assert asked[-1] == pytest.approx((99.95, 101.05))
         assert shown == pytest.approx((95.0, 105.0))
 
+    def test_two_layers_change_places_while_a_third_goes(self):
+        """A figure may hold two of the map's ids in the other order and leave a third out.
+
+        Test scenario:
+            The draw order is compared with the one before, which names the layer that went. Looking it up
+            failed with `KeyError: "no layer 'graticule-1' in this tree"`.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            _add(theirs, "points", 0.0, 0.0)
+            _add(theirs, "raster", 0.0, 0.0)
+            _add(m, "raster", 0.0, 0.0)
+            _add(m, "points", 0.0, 0.0)
+            m.graticule()
+            m.draw_figure(theirs.figure_spec)
+            assert m.layer_ids == ["points-1", "raster-1"]
+            assert set(m._renderer.drawn) == {"points-1", "raster-1"}
+
     def test_a_map_the_caller_framed_keeps_its_frame(self):
         """`set_bounds` outlives a figure that is not framed itself."""
         with Map(crs=4326) as theirs, Map(crs=4326) as m:

@@ -1495,6 +1495,9 @@ class Renderer:
         if previous:
             was: dict[str, list[str]] = {}
             for layer_id in previous:
+                if layers is not None and layer_id not in layers:
+                    # A layer that went has no place in the new order to compare with.
+                    continue
                 was.setdefault(_band_of_layer(layers, layer_id), []).append(layer_id)
             now: dict[str, list[str]] = {}
             for layer_id in order:
