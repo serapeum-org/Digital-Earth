@@ -1275,38 +1275,42 @@ class WebMapBase:
         padding_px: Any = 20,
         animate: bool = False,
     ) -> Self:
-        """Frame the map on ``bounds``, or on everything added so far.
+        """Frame the map on `bounds`, or on everything added so far.
 
-        Without this the view comes only from the ``center``/``zoom`` given to the constructor, so a map of
+        Without this the view comes only from the `center`/`zoom` given to the constructor, so a map of
         one country opened on the whole world unless the caller worked out a centre themselves.
 
         Args:
-            bounds: ``(west, south, east, north)`` in lon/lat. ``None`` uses the extent of the data added
+            bounds: `(west, south, east, north)` in lon/lat. `None` uses the extent of the data added
                 so far, which is what most callers want and is applied automatically anyway (see
-                :meth:`_map_view`).
-            padding: Breathing room around the extent, **as a fraction of its own span** — ``0.05`` leaves a
+                :meth:`_map_view`). A `west` greater than `east` is a box across the 180th meridian:
+                `(170, -20, -170, 20)` runs from 170 E over the meridian to 170 W. :attr:`viewport` records
+                it with the eastern edge counted past 180 degrees, as `(170, -20, 190, 20)`.
+            padding: Breathing room around the extent, **as a fraction of its own span** — `0.05` leaves a
                 5% margin, exactly as it does on the 2-D tiers, so a call ports between tiers unchanged
                 (#340). It grows the framed rectangle itself, through the shared
-                :meth:`~digitalearth.base.spec.Bounds.padded`, before the view is fitted. ``0.0`` (default)
+                :meth:`~digitalearth.base.spec.Bounds.padded`, before the view is fitted. `0.0` (default)
                 leaves the extent as given. Was a number of screen pixels until #340; that control kept its
-                own honest name, ``padding_px``.
-            padding_px: MapLibre's own viewport padding passed to ``fitBounds`` — a number of pixels, or its
-                per-edge mapping (``{"top": 40, "bottom": 10, ...}``). This is the pixel breathing room the
+                own honest name, `padding_px`.
+            padding_px: MapLibre's own viewport padding passed to `fitBounds` — a number of pixels, or its
+                per-edge mapping (`{"top": 40, "bottom": 10, ...}`). This is the pixel breathing room the
                 engine leaves inside the viewport, which has no fraction-of-span equivalent, so it keeps a
-                name of its own rather than overloading ``padding``.
+                name of its own rather than overloading `padding`.
             animate: Whether the browser eases into the new view rather than jumping.
 
         Returns:
             The same map instance, so builder calls chain.
 
         Raises:
-            ValueError: when ``bounds`` is ``None`` and nothing with an extent has been added yet — there
+            ValueError: when `bounds` is `None` and nothing with an extent has been added yet — there
                 is nothing to frame on, and silently doing nothing would look like the call was ignored; or
-                when ``padding`` is a fraction that would invert the rectangle (below ``-0.5``), refused by
-                :meth:`~digitalearth.base.spec.Bounds.padded`. A **non-zero** ``padding`` also routes the
+                when `padding` is a fraction that would invert the rectangle (below `-0.5`), refused by
+                :meth:`~digitalearth.base.spec.Bounds.padded`. A **non-zero** `padding` also routes the
                 bounds through :class:`~digitalearth.base.spec.Bounds`, which refuses a non-finite edge or an
-                inverted (``west > east``) box — so an antimeridian-crossing frame must be requested with the
-                default ``padding=0.0`` (``padding_px`` still applies to it).
+                inverted (`west > east`) box — so an antimeridian-crossing frame must be requested with the
+                default `padding=0.0` (`padding_px` still applies to it). At the default `padding` the box
+                is refused when an edge is not finite, when `south` is above `north`, or when `west` is more
+                than 360 degrees past `east`. A refused call leaves the frame the map had.
 
         Examples:
             - Frame on an explicit box:
@@ -1339,6 +1343,11 @@ class WebMapBase:
         if padding:
             box = Bounds(west, south, east, north, 4326).padded(float(padding))
             west, south, east, north = box.xmin, box.ymin, box.xmax, box.ymax
+        else:
+            # Nothing has looked at the four numbers on this path, and `viewport` describes what is stored
+            # here. Stored unchecked, a box it cannot describe made `figure_spec` raise from then on, and
+            # with it `set_visible` and every builder called afterwards.
+            self._check_frame(west, south, east, north)
         self._fit = {
             "bounds": [west, south, east, north],
             # Not int(): MapLibre also accepts {top, bottom, left, right}, and casting turns that into a
@@ -1347,6 +1356,52 @@ class WebMapBase:
             "animate": bool(animate),
         }
         return self
+
+    @staticmethod
+    def _check_frame(west: float, south: float, east: float, north: float) -> None:
+        """Refuse a box that :attr:`viewport` could not describe.
+
+        Args:
+            west: The western edge, in degrees.
+            south: The southern edge.
+            east: The eastern edge. Less than `west` for a box across the 180th meridian.
+            north: The northern edge.
+
+        Raises:
+            ValueError: when an edge is not finite, when `south` is above `north`, or when `west` is more than
+                360 degrees past `east`, which no box across the meridian is.
+        """
+        box = [west, south, east, north]
+        if not all(math.isfinite(edge) for edge in box):
+            raise ValueError(
+                f"set_bounds(bounds=...) takes four finite numbers; got {box}"
+            )
+        if south > north:
+            raise ValueError(
+                f"set_bounds(bounds=...) takes (west, south, east, north), with south below north; got "
+                f"south={south}, north={north}"
+            )
+        if west - east > 360.0:
+            raise ValueError(
+                f"set_bounds(bounds=...) reads a west greater than east as a box across the 180th meridian, "
+                f"so the two can be at most 360 degrees apart; got west={west}, east={east}"
+            )
+
+    def _frame_bounds(self, box: Sequence[float]) -> Bounds:
+        """Return a fitted box as the `Bounds` a viewport records.
+
+        Args:
+            box: `(west, south, east, north)` in lon/lat, as :meth:`set_bounds` stored it.
+
+        Returns:
+            The box in the display CRS. One across the 180th meridian has its eastern edge counted past 180
+            degrees, so that west is below east: `(170, -20, -170, 20)` is `(170, -20, 190, 20)`. That is how
+            the running data extent already holds layers that lie around the date line.
+        """
+        west, south, east, north = box
+        if west > east:
+            east += 360.0
+        return Bounds(west, south, east, north, crs=self.crs)
 
     def _switcher_request(self) -> dict | None:
         """Return the layer switcher to add to the widget being built, or ``None`` for no switcher.
@@ -2016,14 +2071,17 @@ class WebMapBase:
                 [3.0, 50.0, 7.0, 54.0]
 
                 ```
+            - A box across the 180th meridian is recorded with its eastern edge counted past 180 degrees:
+                ```python
+                >>> from digitalearth.web import WebMap
+                >>> WebMap().set_bounds((170, -20, -170, 20)).viewport.bounds.as_bbox()
+                [170.0, -20.0, 190.0, 20.0]
+
+                ```
         """
         fitted = self._fit if isinstance(self._fit, dict) else {}
         box = fitted.get("bounds")
-        bounds = (
-            Bounds(box[0], box[1], box[2], box[3], crs=self.crs)
-            if box is not None
-            else None
-        )
+        bounds = self._frame_bounds(box) if box is not None else None
         return Viewport(
             self.crs,
             bounds=bounds,
