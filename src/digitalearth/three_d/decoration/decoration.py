@@ -1054,6 +1054,29 @@ def _text_in_three_dimensions(
             True
 
             ```
+        - A static map's size and colour are read out of the engine keywords it recorded:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec
+            >>> from digitalearth.three_d.decoration.decoration import _text_in_three_dimensions
+            >>> flat = {"via": "text", "lon": 5.0, "lat": 52.0, "s": "Delft", "crs": 4326,
+            ...         "opts": {"fontsize": 20, "color": "red"}}
+            >>> _text_in_three_dimensions(LayerSpec("town", "text"), flat)
+            {'s': 'Delft', 'crs': 4326, 'x': 5.0, 'y': 52.0, 'z': 0.0, 'text_size': 20.0, 'color': '#ff0000'}
+
+            ```
+        - A `lon` with no `lat` beside it is refused by the layer's name:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec
+            >>> from digitalearth.three_d.decoration.decoration import _text_in_three_dimensions
+            >>> _text_in_three_dimensions(LayerSpec("town", "text"), {"lon": 5.0, "s": "Delft"})
+            Traceback (most recent call last):
+                ...
+            ValueError: layer 'town' (text) cannot be drawn: its description does not say 'lat'
+
+            ```
+
+    See Also:
+        draw_text: the drawer that reads a `text` layer's keywords through this.
     """
     if "x" in props or props.get("lon") is None:
         return props
@@ -1098,6 +1121,51 @@ def draw_text(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | Non
     Raises:
         OffLimbError: when the anchor cannot be placed and the scene is `strict`.
         ValueError: when a 2-D description says a `lon` and no `lat`.
+
+    Examples:
+        - A label this tier described is anchored at its `x`, `y` and `z`:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.three_d import Scene3D
+            >>> from digitalearth.three_d.decoration.decoration import draw_text
+            >>> scene = Scene3D(off_screen=True)
+            >>> own = {"s": "Delft", "x": 5.0, "y": 52.0, "z": 9.0, "crs": 4326, "text_size": 14.0}
+            >>> anchor, _ = draw_text(scene, None, LayerSpec("town", "text", symbology=Symbology(props=own)))
+            >>> anchor.points.tolist()
+            [[5.0, 52.0, 9.0]]
+            >>> scene.close()
+
+            ```
+        - A label a 2-D map described stands at its `lon` and `lat`, on the ground:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.three_d import Scene3D
+            >>> from digitalearth.three_d.decoration.decoration import draw_text
+            >>> scene = Scene3D(off_screen=True)
+            >>> flat = {"lon": 5.0, "lat": 52.0, "s": "Delft", "text_size": 16.0, "color": "#cc0000"}
+            >>> anchor, _ = draw_text(scene, None, LayerSpec("town", "text", symbology=Symbology(props=flat)))
+            >>> anchor.points.tolist()
+            [[5.0, 52.0, 0.0]]
+            >>> scene.close()
+
+            ```
+        - A 2-D description with a `lon` and no `lat` is refused by the layer's name:
+            ```python
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.three_d import Scene3D
+            >>> from digitalearth.three_d.decoration.decoration import draw_text
+            >>> scene = Scene3D(off_screen=True)
+            >>> half = LayerSpec("town", "text", symbology=Symbology(props={"lon": 5.0, "s": "Delft"}))
+            >>> draw_text(scene, None, half)
+            Traceback (most recent call last):
+                ...
+            ValueError: layer 'town' (text) cannot be drawn: its description does not say 'lat'
+            >>> scene.close()
+
+            ```
+
+    See Also:
+        _text_in_three_dimensions: reads a 2-D map's keywords into the names this drawer pops.
     """
     props = _text_in_three_dimensions(layer, drawing_props(layer.symbology.props))
     label = props.pop("s")

@@ -94,12 +94,13 @@ def ref(obj: Any, *, name: str = "") -> dict[str, str]:
         name: The key the object is held under in the object registry. A scene passes one inside its own
             namespace, which is what lets `close()` release the object with the rest of the scene's data.
             Left out, a key is generated outside every namespace and the object is held until the registry
-            is cleared.
+            is cleared. A name already in use is taken over: it points at `obj` from then on.
 
     Returns:
-        `{"$ref": "object:<id>"}`, a JSON value a figure can store. The object stays in this process; a
-        figure written to disk carries the reference, and reading it back in another process finds nothing,
-        exactly as a custom layer's object does (:mod:`digitalearth.base.custom`).
+        `{"$ref": "object:<id>"}`, a JSON value a figure can store, where `<id>` is `name` when one was
+        given. The object stays in this process; a figure written to disk carries the reference, and reading
+        it back in another process finds nothing, exactly as a custom layer's object does
+        (:mod:`digitalearth.base.custom`).
 
     Examples:
         - An array is stored as a reference, and read back as itself:
@@ -124,6 +125,22 @@ def ref(obj: Any, *, name: str = "") -> dict[str, str]:
             >>> forget_object(stored["$ref"])
 
             ```
+        - A name used twice points at the newer object, which is why a scene gives every array a key of its own:
+            ```python
+            >>> import numpy as np
+            >>> from digitalearth.base.registry import forget_object
+            >>> from digitalearth.three_d.core.layer import ref, resolved
+            >>> first = ref(np.array([1.0]), name="demo-twice:values")
+            >>> second = ref(np.array([2.0]), name="demo-twice:values")
+            >>> resolved(first).tolist()
+            [2.0]
+            >>> forget_object(second["$ref"])
+
+            ```
+
+    See Also:
+        resolved: reads the object a reference points at.
+        stored_props: references every array among a builder's keywords, each under a name of its own.
     """
     return {REFERENCE_KEY: DataRef.to_object(obj, name=name).uri}
 
@@ -221,7 +238,9 @@ def stored_props(owner: str = "", /, **kwargs: Any) -> dict[str, Any]:
         **kwargs: The builder's own keywords.
 
     Returns:
-        A dict where every numpy array is a reference (:func:`ref`) and everything else is as given.
+        A new dict where every numpy array is a reference (:func:`ref`) and everything else is the object that
+        was given. With an owner, an array's key reads `<owner>:<keyword>:<unique part>`: the unique part is new
+        on every call, so storing a layer again never repoints a reference an earlier figure holds.
 
     Examples:
         - A colormap is stored as it is; an array of values is stored as a reference:
@@ -248,6 +267,17 @@ def stored_props(owner: str = "", /, **kwargs: Any) -> dict[str, Any]:
             KeyError: ...
 
             ```
+        - The owner is given by position, so a keyword called `owner` is stored like any other:
+            ```python
+            >>> from digitalearth.three_d.core.layer import stored_props
+            >>> stored_props("demo-owner:cloud", owner="survey", cmap="terrain")
+            {'owner': 'survey', 'cmap': 'terrain'}
+
+            ```
+
+    See Also:
+        ref: the reference one array is stored as.
+        drawing_props: the way back, from what a layer stores to the keywords its builder was given.
     """
     stored: dict[str, Any] = {}
     for key, value in kwargs.items():

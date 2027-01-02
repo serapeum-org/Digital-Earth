@@ -1581,7 +1581,8 @@ class Scene3DBase:
 
         Args:
             layer_id: The layer to toggle.
-            visible: Whether it is drawn. Read for its truth, so `0` hides the layer and `1` shows it.
+            visible: Whether it is drawn. Read for its truth, so `0` hides the layer and `1` shows it, and
+                the description holds a plain `True` or `False` whatever was passed.
 
         Returns:
             This scene (chainable).
@@ -1605,6 +1606,37 @@ class Scene3DBase:
                 >>> scene.close()
 
                 ```
+            - A flag that is not a boolean is read for its truth, and described as one:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(4.0), np.arange(5.0))))
+                >>> scene.set_visible("terrain-1", 0).get_layer("terrain-1").visible
+                False
+                >>> scene.set_visible("terrain-1", "yes").get_layer("terrain-1").visible
+                True
+                >>> scene.close()
+
+                ```
+            - An id no layer has is refused, and the refusal lists the ids the scene does have:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(4.0), np.arange(5.0))))
+                >>> scene.set_visible("relief", False)
+                Traceback (most recent call last):
+                    ...
+                KeyError: "no layer 'relief' in this scene; its layers are ['terrain-1']"
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            remove_layer: takes the layer out of the scene, where this only stops drawing it.
         """
         self._require_layer(layer_id)
         # The description holds a boolean and nothing else, so the flag is read for its truth here: `0` hides
@@ -1826,6 +1858,12 @@ class Scene3DBase:
         Every builder ends here. It is where a layer gets its id, its source and the keywords the renderer
         redraws it with — the description that used to be lost the moment PyVista had the mesh.
 
+        A layer that is not added leaves nothing behind. Whether the drawer declines it, the description is
+        refused or the draw raises, the source and the arrays this call registered are forgotten before the
+        call returns or the error leaves. What it did not register is left alone: a path registers nothing, a
+        `DataRef` is the caller's to forget, and the data of a removed layer of the same id is still named by
+        the figures captured before it was removed.
+
         Args:
             kind: The registered layer kind (#288) — `"terrain"`, `"point_cloud"`, `"extrusion"`, ….
             data: What the layer draws: a path or URL, a `DataRef`, or an object already in memory. `None` for
@@ -1853,6 +1891,65 @@ class Scene3DBase:
 
         Raises:
             OffLimbError: when the layer has nothing to draw and the scene is `strict`.
+            TypeError: when `name` is neither a string nor `None`.
+            ValueError: when the description is refused, such as a `band` no layer can be drawn in.
+            KeyError: when the tier has no drawer for `kind`.
+
+        Examples:
+            - A layer is described under its id, with its source and its keywords, and drawn:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> relief = get_source(np.add.outer(np.arange(4.0), np.arange(5.0)))
+                >>> _ = scene._add_described_layer(kind="terrain", data=relief, name="relief", cmap="terrain")
+                >>> layer = scene.get_layer("relief")
+                >>> layer.kind, layer.source_id, dict(layer.symbology.props)
+                ('terrain', 'relief', {'cmap': 'terrain'})
+                >>> scene.figure_spec.sources["relief"].open() is relief
+                True
+                >>> scene.close()
+
+                ```
+            - An array among the keywords is stored as a reference, held in the scene's own namespace:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.three_d import Scene3D
+                >>> from digitalearth.three_d.core.layer import resolved
+                >>> scene = Scene3D(off_screen=True)
+                >>> points, values = np.zeros((3, 3)), np.array([1.0, 2.0, 3.0])
+                >>> _ = scene._add_described_layer(kind="point_cloud", data=points, name="cloud", values=values)
+                >>> stored = scene.get_layer("cloud").symbology.props["values"]
+                >>> stored["$ref"].startswith(f"object:{scene._objects_ns}:cloud:values:")
+                True
+                >>> resolved(stored).tolist()
+                [1.0, 2.0, 3.0]
+                >>> scene.close()
+
+                ```
+            - A layer with nothing to draw is not added, and the source it registered is forgotten:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.registry import resolve_uri
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> empty = get_source(np.full((4, 4), np.nan))
+                >>> scene._add_described_layer(kind="terrain", data=empty, name="gone") is None
+                True
+                >>> scene.layer_ids
+                []
+                >>> resolve_uri(f"object:{scene._objects_ns}:gone")
+                Traceback (most recent call last):
+                    ...
+                KeyError: ...
+                >>> scene.close()
+
+                ```
+
+        See Also:
+            remove_layer: takes a layer out of the figure and keeps its data registered until `close()`.
         """
         layer_id = next_layer_id(self._figure.layers, kind, name)
         own = f"{self._objects_ns}:{layer_id}"
@@ -2304,8 +2401,9 @@ class Scene3DBase:
 
         Raises:
             ValueError: when `bounds` is a sequence that does not hold exactly four numbers, or when
-                `padding` around a box is not a finite number or is below `-0.5`, which would turn the box
-                inside out. The message names `padding`.
+                `padding` around a box is `nan` or infinite, or is below `-0.5`, which would turn the box
+                inside out. The padding is judged first, before the box is read, and its message opens with
+                `set_bounds(padding=...)`.
 
         Examples:
             - Draw a field, then frame the view on a box:
@@ -2317,6 +2415,61 @@ class Scene3DBase:
                 >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
                 >>> scene.set_bounds([0.0, 0.0, 5.0, 5.0]) is scene
                 True
+                >>> scene.close()
+
+                ```
+            - Look straight down, then frame a box, and the camera aims at the middle of it:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> framed = scene.view("top").set_bounds([0.0, 0.0, 4.0, 2.0])
+                >>> framed.camera.focal_point[:2]
+                (2.0, 1.0)
+                >>> scene.close()
+
+                ```
+            - A padding moves every side out by that share of the box's span, so the camera stands further back:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> tight = scene.view("top").set_bounds([0.0, 0.0, 4.0, 2.0]).camera.position[2]
+                >>> padded = scene.set_bounds([0.0, 0.0, 4.0, 2.0], padding=0.5).camera.position[2]
+                >>> padded > tight
+                True
+                >>> scene.close()
+
+                ```
+            - A `Bounds` says which CRS its edges are in, and is reprojected into the scene's:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.base.spec.bounds import Bounds
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True, crs=3857)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> box = Bounds.from_bbox([4.0, 51.0, 6.0, 53.0], 4326)
+                >>> [round(edge / 1000) for edge in scene.view("top").set_bounds(box).camera.focal_point[:2]]
+                [557, 6802]
+                >>> scene.close()
+
+                ```
+            - A padding that takes away more than the box has is refused before the camera moves:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> scene = Scene3D(off_screen=True)
+                >>> _ = scene.terrain(get_source(np.add.outer(np.arange(6.0), np.arange(6.0))))
+                >>> scene.set_bounds([0.0, 0.0, 5.0, 5.0], padding=-0.75)
+                Traceback (most recent call last):
+                    ...
+                ValueError: set_bounds(padding=-0.75): padded(-0.75) would invert this rectangle: ...
                 >>> scene.close()
 
                 ```
