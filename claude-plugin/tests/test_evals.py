@@ -12,6 +12,7 @@ import yaml
 
 _PLUGIN = Path(__file__).resolve().parents[1]
 _EVALS = _PLUGIN / "evals"
+_WORKFLOWS = _PLUGIN.parent / ".github" / "workflows"
 _SKILLS = {page.parent.name for page in _PLUGIN.glob("skills/*/SKILL.md")}
 _CASES = sorted(page.parent for page in _EVALS.glob("*/prompt.md"))
 _GRADERS = sorted(_EVALS.glob("*/graders/*.md"))
@@ -233,3 +234,51 @@ def test_every_skill_has_a_request():
 def test_a_check_finds_what_it_looks_for(case, grader, text, found):
     """A check of a command finds the right calls in the record of a run, and no other ones."""
     assert _finds(case, grader, text) is found
+
+
+def test_the_workflow_has_the_documented_options():
+    """The README lists the options of the workflow with their defaults, and every model."""
+    readme = (_EVALS / "README.md").read_text(encoding="utf-8")
+    section = readme.split("\n## On GitHub\n")[1].split("\n## ")[0]
+    documented = dict(re.findall(r"(?m)^\| `(\w+)` \| `?([^`|]+?)`? \|", section))
+    workflow = (_WORKFLOWS / "claude-plugin-evals.yml").read_text(encoding="utf-8")
+    # YAML reads the key `on` as `True`.
+    options = yaml.safe_load(workflow)[True]["workflow_dispatch"]["inputs"]
+    defaults = {
+        name: str(option.get("default", "main")) for name, option in options.items()
+    }
+    assert defaults == documented
+    assert all(f"`{model}`" in section for model in options["model"]["options"])
+    assert '--model "$MODEL"' in workflow
+
+
+def test_the_workflow_runs_the_documented_commands():
+    """The workflow has the cost limits and the servers of the README, and hides the token from pull requests."""
+    readme = (_EVALS / "README.md").read_text(encoding="utf-8")
+    workflow = (_WORKFLOWS / "claude-plugin-evals.yml").read_text(encoding="utf-8")
+    for option in (r"--max-cost-usd (\d+)", r"WebFetch\(domain:(.+?)\)"):
+        assert re.findall(option, workflow) == re.findall(option, readme) != []
+    assert (
+        "ref: ${{ inputs.branch && format('refs/heads/{0}', inputs.branch) }}"
+        in workflow
+    )
+    steps = yaml.safe_load(workflow)["jobs"]["evals"]["steps"]
+    with_secret = [step for step in steps if "secrets." in str(step)]
+    assert [step["if"] for step in with_secret] == [
+        "github.event_name == 'workflow_dispatch'"
+    ]
+    # The loop of the workflow looks for the tag at the start of a line, in exactly this form.
+    for case in _CASES:
+        assert re.search(
+            r"(?m)^tags: \[[\w-]+\]$", (case / "prompt.md").read_text(encoding="utf-8")
+        )
+
+
+def test_every_secret_is_documented():
+    """The README of the plugin has a row for each secret of the two workflows that need one."""
+    evals = (_WORKFLOWS / "claude-plugin-evals.yml").read_text(encoding="utf-8")
+    release = (_WORKFLOWS / "pypi-release.yml").read_text(encoding="utf-8")
+    used = re.findall(r"secrets\.(\w+)", evals + release.split("\n  marketplace:\n")[1])
+    readme = (_PLUGIN / "README.md").read_text(encoding="utf-8")
+    section = readme.split("\n## Secrets\n")[1].split("\n## ")[0]
+    assert set(used) == set(re.findall(r"(?m)^\| `(\w+)` \|", section)) != set()
