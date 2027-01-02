@@ -258,6 +258,60 @@ class TestAddressingLayers:
         scene.set_visible("terrain-1", False)
         assert scene.figure_spec.layers.is_visible("terrain-1") is False, "recorded"
 
+    def test_hiding_then_showing_writes_the_description_it_started_from(self, scene):
+        """`False` is written as `"visible": false`, and `True` takes the entry away again.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            The description a `True`/`False` toggle writes is what a stored figure holds, so it is pinned
+            here as the written form: hidden adds one key, shown leaves the layer as the builder wrote it.
+        """
+        scene.terrain(DEM_PATH)
+        built = scene.figure_spec.to_dict()["layers"]
+        hidden = scene.set_visible("terrain-1", False).figure_spec.to_dict()["layers"]
+        shown = scene.set_visible("terrain-1", True).figure_spec.to_dict()["layers"]
+        assert (hidden["layers"][0]["visible"], shown) == (False, built), (
+            f"hidden wrote {hidden}, shown wrote {shown}"
+        )
+
+    @pytest.mark.parametrize(
+        ("flag", "drawn"),
+        [(0, False), (1, True), ("", False), ("yes", True), (None, False)],
+    )
+    def test_a_flag_that_is_not_a_bool_is_read_for_its_truth(self, scene, flag, drawn):
+        """`set_visible(id, 0)` hides the layer, as `False` does, rather than raising.
+
+        Args:
+            scene: The scene under test.
+            flag: What the caller passed as `visible`.
+            drawn: Whether the layer is drawn afterwards.
+
+        Test scenario:
+            The flag went to the description as it was given, and the description holds a boolean only, so
+            `0` and `1` were refused with `LayerSpec visible must be True or False; got 0`. The layer is
+            put in the opposite state first, so a call that did nothing would fail too.
+        """
+        scene.terrain(get_source(_dem()))
+        scene.set_visible("terrain-1", not drawn)
+        scene.set_visible("terrain-1", flag)
+        assert (
+            scene.figure_spec.layers.is_visible("terrain-1"),
+            bool(scene.actor_of("terrain-1").visibility),
+        ) == (drawn, drawn), f"visible={flag!r} left the layer drawn={not drawn}"
+
+    def test_a_truthy_flag_is_described_as_a_boolean(self, scene):
+        """What the figure stores for `visible=0` is `false`, the value a `False` writes.
+
+        Args:
+            scene: The scene under test.
+        """
+        scene.terrain(DEM_PATH)
+        scene.set_visible("terrain-1", 0)
+        stored = scene.figure_spec.to_dict()["layers"]["layers"][0]["visible"]
+        assert stored is False, f"the figure stored {stored!r}"
+
     def test_layers_are_reordered_by_id(self, scene):
         """Draw order is part of the description, even where VTK composites by depth."""
         scene.terrain(get_source(_dem()), name="a")

@@ -1575,7 +1575,7 @@ class Scene3DBase:
 
         Args:
             layer_id: The layer to toggle.
-            visible: Whether it is drawn.
+            visible: Whether it is drawn. Read for its truth, so `0` hides the layer and `1` shows it.
 
         Returns:
             This scene (chainable).
@@ -1601,8 +1601,11 @@ class Scene3DBase:
                 ```
         """
         self._require_layer(layer_id)
+        # The description holds a boolean and nothing else, so the flag is read for its truth here: `0` hides
+        # the layer and `1` shows it, as `False` and `True` do.
+        shown = bool(visible)
         self._change(
-            self._figure_with(layers=self._figure.layers.set_visible(layer_id, visible))
+            self._figure_with(layers=self._figure.layers.set_visible(layer_id, shown))
         )
         return self
 
