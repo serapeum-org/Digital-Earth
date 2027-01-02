@@ -2313,6 +2313,92 @@ def draw_lines(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
         ValueError: when the collection is empty or holds non-line geometry.
         KeyError: when `column` or a column `width` names no feature attribute — naming
             `Map.lines()` and listing the columns the features do have (see :func:`_require_column`).
+
+    Examples:
+        - A described line is drawn through the points it was given, and no further north than its ends:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.static import Map
+            >>> from digitalearth.static.builders.vector import draw_lines
+            >>> route = {
+            ...     "type": "Feature",
+            ...     "geometry": {"type": "LineString", "coordinates": [[-74.0, 40.7], [2.3, 48.9]]},
+            ...     "properties": {"route": "new-york-paris"},
+            ... }
+            >>> lines = FeatureCollection.from_features([route], crs=4326)
+            >>> m = Map(crs=4326)
+            >>> layer = LayerSpec("route", "lines", symbology=Symbology(props={"color": "crimson"}))
+            >>> path = draw_lines(m, lines, layer).artist.get_segments()[0]
+            >>> len(path), round(float(path[:, 1].max()), 1)
+            (2, 48.9)
+            >>> m.close()
+
+            ```
+        - The same line described with `great_circle` gets the points between, and bows north of both
+            ends:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.static import Map
+            >>> from digitalearth.static.builders.vector import draw_lines
+            >>> route = {
+            ...     "type": "Feature",
+            ...     "geometry": {"type": "LineString", "coordinates": [[-74.0, 40.7], [2.3, 48.9]]},
+            ...     "properties": {"route": "new-york-paris"},
+            ... }
+            >>> lines = FeatureCollection.from_features([route], crs=4326)
+            >>> m = Map(crs=4326)
+            >>> layer = LayerSpec("route", "lines", symbology=Symbology(props={"great_circle": True}))
+            >>> path = draw_lines(m, lines, layer).artist.get_segments()[0]
+            >>> len(path), round(float(path[:, 1].max()), 1)
+            (60, 52.4)
+            >>> m.close()
+
+            ```
+        - A great-circle path that crosses the 180th meridian is drawn in two parts:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.static import Map
+            >>> from digitalearth.static.builders.vector import draw_lines
+            >>> route = {
+            ...     "type": "Feature",
+            ...     "geometry": {"type": "LineString", "coordinates": [[139.78, 35.55], [-122.38, 37.62]]},
+            ...     "properties": {"route": "tokyo-san-francisco"},
+            ... }
+            >>> lines = FeatureCollection.from_features([route], crs=4326)
+            >>> m = Map(crs=4326)
+            >>> layer = LayerSpec("route", "lines", symbology=Symbology(props={"great_circle": True}))
+            >>> parts = draw_lines(m, lines, layer).artist.get_segments()
+            >>> len(parts), sorted(round(float(abs(part[:, 0]).max()), 1) for part in parts)
+            (2, [180.0, 180.0])
+            >>> m.close()
+
+            ```
+        - Data that is not a vector layer is refused by name, with or without the flag:
+            ```python
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> import numpy as np
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> from digitalearth.static import Map
+            >>> from digitalearth.static.builders.vector import draw_lines
+            >>> m = Map(crs=4326)
+            >>> layer = LayerSpec("route", "lines", symbology=Symbology(props={"great_circle": True}))
+            >>> draw_lines(m, np.zeros((2, 2)), layer)  # doctest: +ELLIPSIS
+            Traceback (most recent call last):
+                ...
+            TypeError: Map.lines() cannot draw a ndarray; it takes a pyramids FeatureCollection, ...
+            >>> m.close()
+
+            ```
     """
     props = dict(layer.symbology.props)
     opts = drawing_style(scene, layer)

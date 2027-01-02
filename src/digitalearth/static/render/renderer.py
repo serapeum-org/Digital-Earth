@@ -1329,6 +1329,63 @@ class Renderer:
             layers no figure owns — the defect the shared conformance contract states, and which every
             earlier tier hit. Both go back together, which for this tier means taking the new artists off
             the axes and drawing the old ones again.
+
+        Examples:
+            - The picture is brought to another figure and back, and the scene's description is not touched:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams")
+                >>> _ = m.text(2.35, 48.86, "Paris", name="par")
+                >>> shown = m.figure_spec
+                >>> without = m._figure_with(shown.layers.remove("ams"))
+                >>> m._renderer.apply(shown, without)
+                >>> sorted(m._renderer.drawn), m.layer_ids
+                (['par'], ['ams', 'par'])
+                >>> m._renderer.apply(without, shown)
+                >>> sorted(m._renderer.drawn)
+                ['ams', 'par']
+                >>> m.close()
+
+                ```
+            - A refused change calls `on_refusal` once and leaves the axes showing what it showed:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.base.spec import LayerSpec
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams")
+                >>> shown = m.figure_spec
+                >>> refused = m._figure_with(shown.layers.add(LayerSpec("relief", "terrain")))
+                >>> called = []
+                >>> try:
+                ...     m._renderer.apply(shown, refused, on_refusal=lambda: called.append("put back"))
+                ... except KeyError as error:
+                ...     print(str(error).split(";")[0].strip('"'))
+                the static tier does not draw 'terrain' layers
+                >>> called, sorted(m._renderer.drawn), len(m.ax.texts)
+                (['put back'], ['ams'], 1)
+                >>> m.close()
+
+                ```
+            - A change that is drawn leaves `on_refusal` uncalled:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams")
+                >>> shown = m.figure_spec
+                >>> called = []
+                >>> m._renderer.apply(shown, shown, on_refusal=lambda: called.append("put back"))
+                >>> called
+                []
+                >>> m.close()
+
+                ```
         """
         held = _Held(
             drawn=dict(self._drawn),

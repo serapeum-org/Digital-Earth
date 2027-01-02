@@ -622,6 +622,43 @@ class Scene(WatermarkMixin):
 
         Raises:
             TypeError: if `name` is neither a string nor `None`.
+
+        Examples:
+            - A free name is used as given, and the same name asked for again is suffixed:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> m._layer_id("text", "label"), m._layer_id("text", "label")
+                ('label', 'label-2')
+                >>> m.close()
+
+                ```
+            - Unnamed layers are numbered within their kind:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> m._layer_id("points"), m._layer_id("text"), m._layer_id("points")
+                ('points-1', 'text-1', 'points-2')
+                >>> m.close()
+
+                ```
+            - A name that is not a string is refused:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> m._layer_id("text", 3)
+                Traceback (most recent call last):
+                    ...
+                TypeError: a layer name must be a string; got int (3)
+                >>> m.close()
+
+                ```
         """
         asked = layer_name(name)
         if asked is not None:
@@ -652,6 +689,34 @@ class Scene(WatermarkMixin):
         Returns:
             `True` when the id was issued by this scene, is held by a layer on the figure, or is the key
             one of the figure's sources is filed under.
+
+        Examples:
+            - The id of a layer on the figure is taken, and a name nothing holds is free:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams")
+                >>> m._id_is_taken("ams"), m._id_is_taken("par")
+                (True, False)
+                >>> m.close()
+
+                ```
+            - A layer a figure brought with it is taken too, although no builder on this map minted it:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> first = Map()
+                >>> _ = first.text(4.9, 52.4, "Amsterdam", name="ams")
+                >>> second = Map.from_figure(first.figure_spec)
+                >>> second._issued_ids, second._id_is_taken("ams")
+                (set(), True)
+                >>> second.close()
+                >>> first.close()
+
+                ```
         """
         return (
             candidate in self._issued_ids
@@ -674,6 +739,39 @@ class Scene(WatermarkMixin):
             `f"{prefix}-{n}"` with the lowest `n` above the counter that is not taken
             (:meth:`_id_is_taken`). The counter stays where the search ended, so the next layer of the
             same kind does not re-walk the ids it stepped over.
+
+        Examples:
+            - Each kind counts from one, and a number a caller's own name already holds is stepped over:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="text-1")
+                >>> m._generated_id("text"), m._generated_id("text"), m._generated_id("points")
+                ('text-2', 'text-3', 'points-1')
+                >>> m._id_counters
+                {'text': 3, 'points': 1}
+                >>> m.close()
+
+                ```
+            - An id a figure brought with it is stepped over too, on a map whose own counters are still
+                empty:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> first = Map()
+                >>> _ = first.text(4.9, 52.4, "Amsterdam")
+                >>> second = Map.from_figure(first.figure_spec)
+                >>> second.layer_ids, second._id_counters
+                (['text-1'], {})
+                >>> second._generated_id("text")
+                'text-2'
+                >>> second.close()
+                >>> first.close()
+
+                ```
         """
         number = self._id_counters.get(prefix, 0)
         while True:
@@ -980,6 +1078,56 @@ class Scene(WatermarkMixin):
         Args:
             layer_id: The layer whose source, key and keywords are dropped. A layer that registered none of
                 them — a graticule, a text label — is ignored.
+
+        Examples:
+            - The data a builder registered for a layer is forgotten with it, and so are its keywords:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.static import Map
+                >>> town = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {"name": "Amsterdam"},
+                ... }
+                >>> m = Map(crs=4326)
+                >>> _ = m.points(FeatureCollection.from_features([town], crs=4326), name="towns", size=30)
+                >>> held = m.figure_spec.sources["towns"]
+                >>> m._forget_layer_data("towns")
+                >>> sorted(m._sources), sorted(m._layer_opts)
+                ([], [])
+                >>> held.open()  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                KeyError: "no object is registered as '...:towns'..."
+                >>> m.close()
+
+                ```
+            - A reference the caller registered leaves the scene and still opens:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.base.registry import forget_object
+                >>> from digitalearth.base.spec import DataRef
+                >>> from digitalearth.static import Map
+                >>> town = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {"name": "Amsterdam"},
+                ... }
+                >>> towns = FeatureCollection.from_features([town], crs=4326)
+                >>> mine = DataRef.to_object(towns, name="docs-forget-layer-data:towns")
+                >>> m = Map(crs=4326)
+                >>> _ = m.points(mine, name="towns")
+                >>> m._forget_layer_data("towns")
+                >>> sorted(m._sources), len(mine.open())
+                ([], 1)
+                >>> m.close()
+                >>> forget_object(mine.uri)
+
+                ```
         """
         self._forget_registered(layer_id, self._sources.pop(layer_id, None))
         self._layer_keys.pop(layer_id, None)
@@ -1002,6 +1150,55 @@ class Scene(WatermarkMixin):
         Args:
             key: The key the source is, or was, filed under in `_sources`.
             ref: The reference filed there, or `None` for a key that held none.
+
+        Examples:
+            - The object a builder registered under a layer's id is forgotten, so its reference stops opening:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.static import Map
+                >>> town = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {"name": "Amsterdam"},
+                ... }
+                >>> m = Map(crs=4326)
+                >>> _ = m.points(FeatureCollection.from_features([town], crs=4326), name="towns")
+                >>> own = m._sources.pop("towns")
+                >>> m._forget_registered("towns", own)
+                >>> own.open()  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                KeyError: "no object is registered as '...:towns'..."
+                >>> m.close()
+
+                ```
+            - A reference the caller registered themselves is left registered, and a key that held none is
+                ignored:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.base.registry import forget_object
+                >>> from digitalearth.base.spec import DataRef
+                >>> from digitalearth.static import Map
+                >>> town = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {"name": "Amsterdam"},
+                ... }
+                >>> towns = FeatureCollection.from_features([town], crs=4326)
+                >>> mine = DataRef.to_object(towns, name="docs-forget-registered:towns")
+                >>> m = Map(crs=4326)
+                >>> m._forget_registered("towns", mine)
+                >>> m._forget_registered("towns", None)
+                >>> mine.open()["name"].tolist()
+                ['Amsterdam']
+                >>> m.close()
+                >>> forget_object(mine.uri)
+
+                ```
         """
         if ref is None:
             return
@@ -1072,6 +1269,46 @@ class Scene(WatermarkMixin):
             `(fig.get_suptitle(), ax.get_title())` and redescribes unchanged, with `to_dict()` equal across
             two further passes. Each is written **only when the incoming figure carries it**, so drawing an
             untitled figure does not blank a heading the map already has.
+
+        Examples:
+            - The figure of a tree the scene does not hold yet carries that tree's layers and only their
+                sources, and the scene is left as it was:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.static import Map
+                >>> town = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {"name": "Amsterdam"},
+                ... }
+                >>> m = Map(crs=4326)
+                >>> _ = m.points(FeatureCollection.from_features([town], crs=4326), name="towns")
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams")
+                >>> smaller = m._figure_with(m.figure_spec.layers.remove("towns"))
+                >>> smaller.panels[0].layers, sorted(smaller.sources)
+                (('ams',), [])
+                >>> m.layer_ids, sorted(m.figure_spec.sources)
+                (['towns', 'ams'], ['towns'])
+                >>> m.close()
+
+                ```
+            - The panel's title and the figure's heading are described in their own places:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams")
+                >>> _ = m.set_title("January")
+                >>> _ = m.fig.suptitle("rainfall, 2020")
+                >>> described = m._figure_with(m.figure_spec.layers)
+                >>> described.title, described.panels[0].title
+                ('rainfall, 2020', 'January')
+                >>> m.close()
+
+                ```
         """
         panel = PanelSpec(
             PANEL_ID,
@@ -1105,6 +1342,61 @@ class Scene(WatermarkMixin):
             The entries of `_sources` keyed by a layer id of `tree` or named by one of its layers as
             `source_id`, or as a `z_source` that is a source and not another layer. In the order they are
             held.
+
+        Examples:
+            - On a map that built its own layers, every layer with data files one source under its own id:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.static import Map
+                >>> town = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {"name": "Amsterdam"},
+                ... }
+                >>> m = Map(crs=4326)
+                >>> _ = m.points(FeatureCollection.from_features([town], crs=4326), name="towns")
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams")
+                >>> sorted(m._sources_of(m.figure_spec.layers))
+                ['towns']
+                >>> m.close()
+
+                ```
+            - A source two layers read under a key of its own is carried while either of them is in the
+                tree, and dropped once neither is:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from dataclasses import replace
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.base.spec import LayerTree
+                >>> from digitalearth.static import Map
+                >>> town = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {"name": "Amsterdam"},
+                ... }
+                >>> towns = FeatureCollection.from_features([town], crs=4326)
+                >>> first = Map(crs=4326)
+                >>> _ = first.points(towns, name="a")
+                >>> _ = first.points(towns, name="b")
+                >>> described = first.figure_spec
+                >>> readers = tuple(replace(layer, source_id="wells") for layer in described.layers)
+                >>> shared = replace(
+                ...     described,
+                ...     layers=LayerTree(readers),
+                ...     sources={"wells": described.sources["a"]},
+                ... )
+                >>> m = Map.from_figure(shared)
+                >>> sorted(m._sources_of(m.figure_spec.layers.remove("a")))
+                ['wells']
+                >>> sorted(m._sources_of(m.figure_spec.layers.remove("a").remove("b")))
+                []
+                >>> m.close()
+                >>> first.close()
+
+                ```
         """
         wanted: set[str | None] = set(tree.ids)
         for layer in tree:
@@ -1152,6 +1444,43 @@ class Scene(WatermarkMixin):
             KeyError: when a layer names a kind this tier does not draw, or a recipe it does not know.
             ValueError: when a layer's description does not carry what its drawer needs.
             OffLimbError: when a layer's data cannot be placed and the scene is `strict`.
+
+        Examples:
+            - A figure the tier can draw is drawn and then installed as the scene's description:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams")
+                >>> _ = m.text(2.35, 48.86, "Paris", name="par")
+                >>> m._change(m._figure_with(m.figure_spec.layers.remove("ams")))
+                >>> m.layer_ids, sorted(m._renderer.drawn)
+                (['par'], ['par'])
+                >>> m.close()
+
+                ```
+            - A figure it cannot draw is refused, `on_refusal` is called, and the scene goes on describing
+                what the axes shows:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.base.spec import LayerSpec
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams")
+                >>> undrawable = m.figure_spec.layers.add(LayerSpec("relief", "terrain"))
+                >>> called = []
+                >>> try:
+                ...     m._change(m._figure_with(undrawable), on_refusal=lambda: called.append("refused"))
+                ... except KeyError as error:
+                ...     print(str(error).split(";")[0].strip('"'))
+                the static tier does not draw 'terrain' layers
+                >>> m.layer_ids, called
+                (['ams'], ['refused'])
+                >>> m.close()
+
+                ```
         """
         candidate = self._figure_with(figure.layers)
         self._renderer.apply(
@@ -1621,6 +1950,41 @@ class Scene(WatermarkMixin):
                 >>> m.close()
 
                 ```
+            - A replacement the engine refuses leaves the layer drawn and described as it was:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from dataclasses import replace
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams", color="blue")
+                >>> held = m.get_layer("ams")
+                >>> props = {**held.symbology.props, "opts": {"color": "not-a-colour"}}
+                >>> try:
+                ...     m.replace_layer(replace(held, symbology=replace(held.symbology, props=props)))
+                ... except ValueError as error:
+                ...     print(str(error).split(":")[0])
+                'not-a-colour' is not a valid value for color
+                >>> m.artist("ams").get_color(), m.get_layer("ams") == held
+                ('blue', True)
+                >>> m.close()
+
+                ```
+            - An id the figure does not hold is refused, naming the ids it does:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from dataclasses import replace
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams")
+                >>> m.replace_layer(replace(m.get_layer("ams"), id="par"))
+                Traceback (most recent call last):
+                    ...
+                KeyError: "no layer 'par' on this figure; its layers are ['ams']"
+                >>> m.close()
+
+                ```
         """
         # By type before by id: `getattr(layer, "id", None)` made the id lookup fail first, so a caller who
         # passed the id where the description belongs was answered "no layer None on this figure" — an id
@@ -1681,6 +2045,42 @@ class Scene(WatermarkMixin):
             changed, present in only the new one, or present in only the old one. Empty when the two
             describe the same keywords, which is every replacement that re-labels, re-points or restyles
             through some other property.
+
+        Examples:
+            - A keyword whose value changed is named, and one that stayed the same is not:
+                ```python
+                >>> from digitalearth.base.spec import LayerSpec, Symbology
+                >>> from digitalearth.static import Scene
+                >>> was = LayerSpec(
+                ...     "ams", "text", symbology=Symbology(props={"opts": {"color": "blue", "fontsize": 14}})
+                ... )
+                >>> now = LayerSpec(
+                ...     "ams", "text", symbology=Symbology(props={"opts": {"color": "red", "fontsize": 14}})
+                ... )
+                >>> Scene._restyled_opts(was, now)
+                {'color'}
+
+                ```
+            - A keyword only one of the two describes is named as well:
+                ```python
+                >>> from digitalearth.base.spec import LayerSpec, Symbology
+                >>> from digitalearth.static import Scene
+                >>> was = LayerSpec("ams", "text", symbology=Symbology(props={"opts": {"color": "blue"}}))
+                >>> now = LayerSpec("ams", "text", symbology=Symbology(props={"opts": {"alpha": 0.5}}))
+                >>> sorted(Scene._restyled_opts(was, now))
+                ['alpha', 'color']
+
+                ```
+            - A replacement that only re-labels the layer names none:
+                ```python
+                >>> from dataclasses import replace
+                >>> from digitalearth.base.spec import LayerSpec, Symbology
+                >>> from digitalearth.static import Scene
+                >>> was = LayerSpec("ams", "text", symbology=Symbology(props={"opts": {"color": "blue"}}))
+                >>> Scene._restyled_opts(was, replace(was, label="Capital"))
+                set()
+
+                ```
         """
         before = dict(was.symbology.props.get(DRAWING_OPTS_KEY) or {})
         after = dict(now.symbology.props.get(DRAWING_OPTS_KEY) or {})
@@ -1851,6 +2251,50 @@ class Scene(WatermarkMixin):
         too, so a long run does not hold every frame's dataset alive through the process-wide object table.
         A source the scene holds and did not register — a caller's own `DataRef`, a source of a figure
         drawn in from another scene — only leaves this scene's tables (:meth:`_forget_registered`).
+
+        Examples:
+            - The layers and their counters go, so the next unnamed layer is the first of its kind again:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam")
+                >>> m.layer_ids
+                ['text-1']
+                >>> m._reset_layers()
+                >>> m.layer_ids
+                []
+                >>> _ = m.text(2.35, 48.86, "Paris")
+                >>> m.layer_ids
+                ['text-1']
+                >>> m.close()
+
+                ```
+            - A reference the caller registered leaves the scene's figure and still opens afterwards:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.base.registry import forget_object
+                >>> from digitalearth.base.spec import DataRef
+                >>> from digitalearth.static import Map
+                >>> town = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {"name": "Amsterdam"},
+                ... }
+                >>> towns = FeatureCollection.from_features([town], crs=4326)
+                >>> mine = DataRef.to_object(towns, name="docs-reset-layers:towns")
+                >>> m = Map(crs=4326)
+                >>> _ = m.points(mine, name="towns")
+                >>> m._reset_layers()
+                >>> m.figure_spec.sources, mine.open()["name"].tolist()
+                ({}, ['Amsterdam'])
+                >>> m.close()
+                >>> forget_object(mine.uri)
+
+                ```
         """
         # Every source goes and both tables are replaced below, so each object is forgotten directly rather
         # than popped one layer at a time — which is what made the loop need a copy of the table it emptied.

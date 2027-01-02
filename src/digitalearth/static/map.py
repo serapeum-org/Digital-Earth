@@ -132,11 +132,19 @@ class Map(
     def draw_figure(self, figure: FigureSpec) -> Self:
         """Draw a figure into this map, bringing it from whatever it showed before.
 
-        The 2-D counterpart of the 3-D tier's ``draw_figure``, with one difference in the plumbing: this
+        The 2-D counterpart of the 3-D tier's `draw_figure`, with one difference in the plumbing: this
         tier's :meth:`~digitalearth.static.core.scene.Scene._change` derives a candidate's sources from
-        ``self._sources`` (filtered to the tree), not from the incoming figure, so the figure's own sources
+        `self._sources` (filtered to the tree), not from the incoming figure, so the figure's own sources
         are installed here first — otherwise :meth:`~digitalearth.static.render.renderer.Renderer.apply` would have
         nothing to open. The 3-D tier replays its incoming figure's sources directly and needs no such step.
+
+        **A map that already shows layers is brought from them to the figure's.** The figure the map shows
+        is read before the incoming sources are installed: it is what the renderer reconciles from, and
+        what it draws again if the incoming figure is refused, so it has to name the data the layers on the
+        axes were drawn from. A layer only the map holds is taken off, a layer only the figure holds is
+        drawn, and a layer both hold under one id is drawn again when the data behind that id differs. A
+        figure that is refused leaves the map as it was — its layers, its sources and its picture — so the
+        map still describes itself and can be drawn into again.
 
         **The two titles land in their own slots, and the round trip is idempotent.** This tier describes a
         heading in two places — the panel's title, which `set_title` paints on the axes, and the figure's
@@ -148,12 +156,12 @@ class Map(
 
         **The heading is figure-wide, so it is restored only onto a figure this map owns.** A `grid` panel
         is built on an axes :func:`~digitalearth.static.panels.figure.grid` laid out, and every panel of that grid
-        shares one figure — so writing the described heading through ``Figure.suptitle`` from one panel
+        shares one figure — so writing the described heading through `Figure.suptitle` from one panel
         reaches the whole figure and its siblings, which then describe the incoming heading as their own.
         Measured on a two-panel grid headed `'grid heading'`, drawing a description headed `'INCOMING'`
         into `maps[1]`: before the guard `fig.get_suptitle()` became `'INCOMING'` and `maps[0]` described
         `'INCOMING'`; now both still read `'grid heading'` and the declined heading is named in a
-        ``UserWarning``. A map that made its own figure — `Map(crs=4326)`, and so every
+        `UserWarning`. A map that made its own figure — `Map(crs=4326)`, and so every
         :meth:`from_figure` round trip — restores it as before. The panel's title is not guarded, because
         `set_title` paints the axes and that is panel-local.
 
@@ -162,8 +170,9 @@ class Map(
         :meth:`~digitalearth.static.core.scene.Scene._recorded_title`, the same normaliser `set_title` and
         `grid(suptitle=)` use: a `FigureSpec` refuses `""` but accepts `"   "`, and a whitespace heading is
         the request "no heading" rather than a heading made of spaces. It used to be painted and then
-        described as none, so a figure written down and read back drew a different picture (R2-L5). The layers are reconciled, not merely added — that part
-        really does bring the map from whatever it showed before.
+        described as none, so a figure written down and read back drew a different picture (R2-L5). The
+        layers are reconciled, not merely added — that part really does bring the map from whatever it
+        showed before.
 
         One asymmetry is worth knowing, because the two titles live in different places. The figure's
         heading is on the figure and always survives. The panel's title is painted on the **axes**, and a
@@ -179,7 +188,7 @@ class Map(
             figure: The figure to draw. Its one panel's :class:`~digitalearth.base.spec.Viewport` set the
                 display CRS/domain/globe at construction; here its layers are drawn in order, each title it
                 carries is restored to its own slot, and any `set_bounds` framing on the panel's view is
-                reapplied (a fit-to-data view carries no bounds and is left to re-fit). An ``object:``
+                reapplied (a fit-to-data view carries no bounds and is left to re-fit). An `object:`
                 (in-memory) source is replayed in process, so the scene that registered it must stay alive
                 until this returns; a path or URL source has no such constraint.
 
@@ -190,11 +199,11 @@ class Map(
             KeyError: when a layer names a kind this tier does not draw, or a recipe it does not know —
                 `"the static tier does not draw 'terrain' layers; it draws [...]"`.
             ValueError: when a choropleth does not say which column colours it, or its data has no such column.
-            OffLimbError: when a layer's data cannot be placed and the map is ``strict``.
+            OffLimbError: when a layer's data cannot be placed and the map is `strict`.
 
         Warns:
             UserWarning: when the incoming figure carries a heading and this map does not own its figure —
-                naming the heading that was not drawn, and the ``fig.suptitle`` call that would draw it.
+                naming the heading that was not drawn, and the `fig.suptitle` call that would draw it.
 
         Examples:
             - A figure drawn into a fresh map comes back describing exactly what it described, each title
@@ -278,6 +287,48 @@ class Map(
                 the static tier does not draw 'terrain' layers
                 >>> m.layer_ids
                 []
+                >>> m.close()
+
+                ```
+            - A map that holds a layer of its own is brought to the figure's layers and sources:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.base.spec import FigureSpec
+                >>> from digitalearth.static import Map
+                >>> source = Map(crs=4326)
+                >>> _ = source.field("examples/data/acc4000.tif", name="theirs")
+                >>> stored = source.figure_spec.to_dict()
+                >>> source.close()
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif", name="mine")
+                >>> _ = m.draw_figure(FigureSpec.from_dict(stored))
+                >>> m.layer_ids, sorted(m.figure_spec.sources)
+                (['theirs'], ['theirs'])
+                >>> m.close()
+
+                ```
+            - A refused figure leaves such a map with the layer, the source and the picture it had:
+                ```python
+                >>> import copy
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.base.spec import FigureSpec
+                >>> from digitalearth.static import Map
+                >>> source = Map(crs=4326)
+                >>> _ = source.field("examples/data/acc4000.tif", name="theirs")
+                >>> stored = copy.deepcopy(source.figure_spec.to_dict())
+                >>> source.close()
+                >>> stored["layers"]["layers"][0]["kind"] = "terrain"
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif", name="mine")
+                >>> try:
+                ...     m.draw_figure(FigureSpec.from_dict(stored))
+                ... except KeyError as error:
+                ...     print(str(error).split(";")[0].strip('"'))
+                the static tier does not draw 'terrain' layers
+                >>> m.layer_ids, sorted(m.figure_spec.sources), len(m.ax.images)
+                (['mine'], ['mine'], 1)
                 >>> m.close()
 
                 ```

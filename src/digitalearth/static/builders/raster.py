@@ -1486,6 +1486,44 @@ class RasterMixin(_MixinBase):
         Raises:
             ValueError: naming `limits`, when it is text, is not iterable, does not hold exactly two
                 values, or holds an end that is text.
+
+        Examples:
+            - A pair comes back as its two ends, each the object that was given, `None` included:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> with Map() as m:
+                ...     m._limits_pair((0, 1000))
+                ...     m._limits_pair([None, 500.0])
+                (0, 1000)
+                (None, 500.0)
+
+                ```
+            - Text is refused although two characters would unpack as two ends:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> with Map() as m:
+                ...     m._limits_pair("ab")  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: Map.field limits must be a (vmin, vmax) pair ...; got 'ab'
+
+                ```
+            - A value that holds the wrong number of ends is refused with the count:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> with Map() as m:
+                ...     m._limits_pair((1,))  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: Map.field limits must be a (vmin, vmax) pair ...; got 1 value: (1,)
+
+                ```
         """
         wanted = (
             f"{type(self).__name__}.field limits must be a (vmin, vmax) pair of numbers, either of which "
@@ -1696,6 +1734,18 @@ class RasterMixin(_MixinBase):
                 Traceback (most recent call last):
                     ...
                 ValueError: Map.field limits must be a (vmin, vmax) pair ...; got 3 values: (0, 1, 2)
+
+                ```
+            - Either end of the limits may be `None`, which leaves that end of the ramp to the data:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> import numpy as np
+                >>> from digitalearth.static import Map
+                >>> with Map() as m:
+                ...     _ = m.field(np.arange(12.0).reshape(3, 4), name="grid", limits=(None, 5))
+                ...     tuple(float(end) for end in m.artist("grid").get_clim())
+                (0.0, 5.0)
 
                 ```
             - Draw a bare grid, and read back where its image was placed:
