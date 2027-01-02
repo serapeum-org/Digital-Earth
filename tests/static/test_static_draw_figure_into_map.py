@@ -10,7 +10,8 @@ the incoming figure does not, or holds the same id over other data.
 
 The next three are about what a map keeps beside a layer because no figure can carry it: a `Normalize`, a path
 effect, an artist the caller built. A map drawing its own figure has to go on using it, a layer from another map
-must not be drawn with it, and a refused figure has to leave it where it was. The last is the table that says
+must not be drawn with it, and a refused figure has to leave it where it was. Then comes what a refused figure
+leaves of the axes itself: its limits, its aspect, its title and its furniture. The last is the table that says
 where each layer is placed, which has to describe the layers on the map and not the ones that were.
 """
 
@@ -613,6 +614,84 @@ class TestARefusedFigureLeavesWhatTheMapHolds:
                 m.draw_figure(figure)
             assert m._layer_opts == {"dem": {"alpha": 0.5}}
             assert sorted(m._sources) == ["dem"]
+
+
+def _shown(m: Map) -> dict[str, Any]:
+    """Return everything a refused figure must leave alone, as plain values.
+
+    Args:
+        m: The map to read.
+
+    Returns:
+        The map's description, and the axes' limits, whether they follow the data, the data limits, the aspect,
+        the title with its size and weight, and the words on the axes.
+    """
+    axes = m.ax
+    return {
+        "figure": m.figure_spec,
+        "limits": (*axes.get_xlim(), *axes.get_ylim()),
+        "follows": (axes.get_autoscalex_on(), axes.get_autoscaley_on()),
+        "covered": axes.dataLim.extents.tolist(),
+        "aspect": axes.get_aspect(),
+        "title": (
+            axes.get_title(),
+            axes.title.get_fontsize(),
+            axes.title.get_fontweight(),
+        ),
+        "words": sorted(text.get_text() for text in axes.texts),
+    }
+
+
+class TestARefusedFigureLeavesTheAxesAsItWas:
+    """The axes a figure is refused on looks at what it looked at, in the same shape and under its title."""
+
+    def test_a_frame_the_map_cannot_show_is_refused_before_anything_is_replaced(self):
+        """A figure of the whole world in Mollweide cannot frame a map in degrees.
+
+        Test scenario:
+            The frame was applied last, so the map was left with the figure's label and title, and without
+            its own raster and scale bar. The artists are compared by identity: nothing was drawn again.
+        """
+        with Map(crs="ESRI:54009") as theirs, Map(crs=4326) as m:
+            theirs.text(-75.0, 4.0, "theirs", name="theirs").set_title("theirs")
+            theirs.set_bounds((-2.0e7, -1.0e7, 2.0e7, 1.0e7))
+            m.field(ON_DISK, name="mine").scale_bar(0.1).set_title("mine")
+            figure, before = theirs.figure_spec, _shown(m)
+            drawn, placed = m.artist("mine"), m.furniture_artist("scale_bar")
+            with pytest.raises(ValueError, match="cannot be reprojected into 4326"):
+                m.draw_figure(figure)
+            assert _shown(m) == before
+            assert m.artist("mine") is drawn
+            assert m.furniture_artist("scale_bar") is placed
+
+    @pytest.mark.parametrize("own", ["wells", "raster", "label"])
+    def test_a_refused_layer_moves_neither_the_view_nor_the_title(self, own):
+        """The figure's first layer is drawn and moves the axes, and its second is refused.
+
+        Args:
+            own: What the map holds.
+
+        Test scenario:
+            The raster lies elsewhere, sets the aspect and blanks the title of a map that had drawn only a
+            label. The rollback drew the old layers again and left all three where the raster had put them.
+        """
+        far = Dataset.from_array(
+            arr=np.ones((3, 4)),
+            geo_ref=GeoReference(geo=(100.0, 1.0, 0.0, 43.0, 0.0, -1.0), epsg=4326),
+        )
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.field(far, name="far").text(100.0, 40.0, "theirs", name="last")
+            if own == "wells":
+                m.points(_wells(), name="mine")
+            elif own == "raster":
+                m.field(_raster(), name="mine")
+            else:
+                m.text(1.0, 1.0, "mine", name="mine")
+            m.set_title("mine", fontsize=20, fontweight="bold")
+            refused, before = _refused(theirs.figure_spec), _shown(m)
+            with pytest.raises(KeyError, match="does not draw 'terrain' layers"):
+                m.draw_figure(refused)
+            assert _shown(m) == before
 
 
 #: The start of the refusal a layer gets when the figure's layers are placed the other way.

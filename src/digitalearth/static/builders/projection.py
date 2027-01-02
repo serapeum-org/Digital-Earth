@@ -7,7 +7,7 @@ apply the frame before output.
 
 import os
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import replace as with_fields
 from math import isfinite
@@ -1515,6 +1515,32 @@ class ProjectionMixin(_MixinBase):
         return Bounds(
             min(left, right), min(bottom, top), max(left, right), max(bottom, top), crs
         )
+
+    def _hold_view(self) -> Callable[[], None]:
+        """Note how the axes is framed and titled, for a figure that is refused after it moved them.
+
+        Returns:
+            A call that puts back the limits, whether they follow the data, the limits of the data itself, the
+            aspect, the region :attr:`viewport` reports, and the words and font of the title. It may be called
+            more than once.
+        """
+        axes, framed = self.ax, self._frame_bounds
+        xlim, ylim = axes.get_xlim(), axes.get_ylim()
+        follows_x, follows_y = axes.get_autoscalex_on(), axes.get_autoscaley_on()
+        aspect, covered = axes.get_aspect(), axes.dataLim.frozen()
+        title, font = axes.get_title(), axes.title.get_fontproperties().copy()
+
+        def put_back() -> None:
+            """Frame and title the axes as it was."""
+            axes.dataLim = covered.frozen()
+            axes.set_aspect(aspect)
+            axes.set_xlim(*xlim, auto=follows_x)
+            axes.set_ylim(*ylim, auto=follows_y)
+            self._frame_bounds = framed
+            axes.title.set_text(title)
+            axes.title.set_fontproperties(font)
+
+        return put_back
 
     def _frame_asked(
         self,

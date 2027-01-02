@@ -143,7 +143,9 @@ class Map(
         axes were drawn from. A layer only the map holds is taken off, a layer only the figure holds is
         drawn, and a layer both hold under one id is drawn again when the data behind that id differs. A
         figure that is refused leaves the map as it was — its layers, its sources, what it holds beside
-        them, its furniture and its picture — so the map still describes itself and can be drawn into again.
+        them, its furniture, its title, its view and its picture — so the map still describes itself and can
+        be drawn into again. A figure framed on a region this map's CRS cannot show is refused before anything
+        is replaced.
 
         **The furniture is replaced with the layers.** The map's own scale bar and north arrow come off the
         axes and the figure's go on, or nothing when it carries none. A bar the axes has no room for refuses
@@ -217,7 +219,8 @@ class Map(
             KeyError: when a layer names a kind this tier does not draw, or a recipe it does not know —
                 `"the static tier does not draw 'terrain' layers; it draws [...]"`.
             ValueError: when a choropleth does not say which column colours it, or its data has no such column,
-                or when the figure's scale bar does not fit on the axes.
+                when the figure's scale bar does not fit on the axes, or when the figure is framed on a region
+                that this map's CRS cannot show.
             OffLimbError: when a layer's data cannot be placed and the map is `strict`.
 
         Warns:
@@ -404,6 +407,11 @@ class Map(
         from digitalearth.static.render.renderer import retarget_via
 
         figure = measure_ramps(retarget_via(filled_polygons(figure)))
+        # The region the figure is framed on. Brought to this map's CRS before anything is replaced, because a
+        # region that CRS cannot show is a refusal.
+        bounds = getattr(figure.panels[0].view, "bounds", None)
+        if bounds is not None:
+            bounds = bounds.to_crs(self.crs)
         # Read before the sources are replaced. The figure the map shows now is what the renderer reconciles
         # from, and what it draws again if the incoming one is refused, so it has to name the data the
         # layers on the axes were drawn from. Read afterwards, a layer of this map's own named a source the
@@ -412,15 +420,21 @@ class Map(
         shown = self.figure_spec
         own_sources = self._sources
         self._sources = dict(figure.sources)
-        put_back = self._let_go_of_replaced(shown, figure)
+        hold_again = self._let_go_of_replaced(shown, figure)
+        view_again = self._hold_view()
+
+        def put_back() -> None:
+            """Hold what the map held, over the view and under the title it had."""
+            self._sources = own_sources
+            hold_again()
+            view_again()
+
         try:
             self._change(figure, before=shown, on_refusal=put_back)
         except BaseException:
-            # The description was not installed, so the sources go back with it: left replaced, the map's
-            # own layers read sources that are gone and the map can no longer describe itself. What the map
-            # held beside its layers went back before the renderer drew them again; a change stopped before
-            # that has to put it back here.
-            self._sources = own_sources
+            # The renderer calls `put_back` before it draws the old layers again, because they are drawn from
+            # what the map holds. Called again here for what that drawing moved, and for a change stopped
+            # before the renderer was asked.
             put_back()
             raise
         # After the change, when the tree and the sources are the figure's: a layer that came in with it
@@ -445,9 +459,9 @@ class Map(
             # The layers are on the axes and installed by now, so they are brought back the way they came:
             # from the figure the map shows to the one it showed, with its own sources and keywords.
             drawn = self.figure_spec
-            self._sources = own_sources
             put_back()
             self._change(shown, before=drawn)
+            put_back()
             raise
         # The layer diff does not re-read either title, so both are set here — each into the slot it was
         # described from. This tier describes two: the **panel's** title, which `set_title` paints on the
@@ -483,9 +497,7 @@ class Map(
                 )
         # The view's explicit framing is not a layer, so `_change` does not carry it: restore any `set_bounds`
         # region from the panel's viewport, or a map framed on a subregion replays showing the full data
-        # extent. `set_bounds` reprojects a `Bounds` in any CRS, so a figure another tier described frames
-        # correctly too. A fit-to-data view (no bounds) is left to re-fit.
-        bounds = getattr(figure.panels[0].view, "bounds", None)
+        # extent. A fit-to-data view (no bounds) is left to re-fit.
         if bounds is not None:
             self.set_bounds(bounds)
         return self
