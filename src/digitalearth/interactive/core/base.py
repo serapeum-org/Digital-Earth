@@ -2242,7 +2242,7 @@ class InteractiveMapBase:
             KeyError: when no layer has that id.
         """
         self._require_layer(layer_id)
-        return self._renderer._source_object(self.figure_spec, self.get_layer(layer_id))
+        return self.figure_spec.open_source(layer_id)
 
     def replace_layer(self, layer: LayerSpec) -> Self:
         """Swap a layer's description for another, keeping its id and its place in draw order.

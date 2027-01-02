@@ -48,7 +48,6 @@ from typing import Any, cast
 from digitalearth.base.areafills import refuse_worked_out
 from digitalearth.base.capabilities import CapabilityError
 from digitalearth.base.custom import custom_kind
-from digitalearth.base.registry import band_of
 from digitalearth.base.rowfilter import filter_from_expression
 from digitalearth.base.spec import FigureDiff, FigureSpec, LayerSpec, retarget_recipes
 from digitalearth.interactive.capabilities import CAPABILITIES
@@ -798,15 +797,13 @@ class Renderer:
         """Return the object a layer draws, or `None` when it draws from no source.
 
         Args:
-            figure: The figure holding the sources.
-            layer: The layer being drawn.
+            figure: The figure holding the layer and its source.
+            layer: The layer being drawn, which the figure holds under its id.
 
         Returns:
             The opened source, or `None` for a layer drawn from nothing, such as a graticule.
         """
-        if layer.source_id is None:
-            return None
-        return figure.sources[layer.source_id].open()
+        return figure.open_source(layer.id)
 
     def apply(self, before: FigureSpec, after: FigureSpec) -> None:
         """Bring what the map overlays from one figure to another, or leave it as it was.
@@ -1147,4 +1144,4 @@ class Renderer:
 
                 ```
         """
-        return layer.band or band_of(layer.kind)
+        return layer.drawn_band
