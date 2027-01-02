@@ -805,3 +805,15 @@ class TestFramingAPartOfTheScene:
         for read in READS.values():
             assert _view_after(read, _block, _hut, frame) == pytest.approx(expected)
             assert _view_after(_block, _hut, read, frame) == pytest.approx(expected)
+
+    @pytest.mark.parametrize("frame", FRAMES.values(), ids=FRAMES)
+    def test_a_view_turned_by_hand_keeps_its_direction(self, frame):
+        """It is moved to that part, and not turned back."""
+        with Scene3D(off_screen=True, window_size=(150, 100)) as scene:
+            _block(scene)
+            _hut(scene)
+            live = _turn_by_hand(scene)
+            direction = live.GetDirectionOfProjection()
+            frame(scene)
+            assert live.GetDirectionOfProjection() == pytest.approx(direction)
+            assert live.GetFocalPoint()[:2] == pytest.approx((10, 10))

@@ -1998,7 +1998,8 @@ class Scene3DBase:
             bounds: The part, as `(xmin, xmax, ymin, ymax, zmin, zmax)`, or `None` for the whole scene.
         """
         # PyVista aims a camera that nobody has set when it is read, which would undo the framing below.
-        _ = self.plotter.camera
+        camera_of(self.plotter)
+        self.plotter.camera_set = True
         self.plotter.reset_camera(bounds=bounds)
         self.camera = self._live_camera()
 
