@@ -1647,17 +1647,21 @@ class WebMapBase:
     def draw_figure(self, figure: FigureSpec) -> Self:
         """Draw a figure into this map, bringing it from whatever it showed before.
 
-        This tier's counterpart of the 3-D scene's ``draw_figure``. Unlike the static and interactive tiers,
+        This tier's counterpart of the 3-D scene's `draw_figure`. Unlike the static and interactive tiers,
         this tier's figure_spec **does** carry the panel's title and furniture (:meth:`_figure_with` reads
-        ``self._title``/``self._furniture``), so those are restored here alongside the sources before
+        `self._title`/`self._furniture`), so those are restored here alongside the sources before
         :meth:`_change` runs — otherwise a web→web round trip would drop the title and the scale bar. As on the
-        other 2-D tiers, ``_change`` derives sources from ``self._sources``, so the figure's own sources are
+        other 2-D tiers, `_change` derives sources from `self._sources`, so the figure's own sources are
         installed first or :meth:`~digitalearth.web.render.renderer.Renderer.apply` would have nothing to open.
+
+        A map that already draws layers is brought to the figure: a layer the figure does not hold goes, and one
+        both hold under the same id is drawn again from the figure's data. A figure that cannot be drawn leaves
+        the map as it was, with the layers, sources, title and controls it described before the call.
 
         Args:
             figure: The figure to draw. Its panel's :class:`~digitalearth.base.spec.Viewport` set the display
                 CRS, centre and zoom at construction; here its layers, title, furniture and the view's
-                framing (fitted bounds and globe projection) are drawn. An ``object:`` (in-memory) source is
+                framing (fitted bounds and globe projection) are drawn. An `object:` (in-memory) source is
                 replayed in process, so the scene that registered it must stay alive until this returns; a
                 path or URL source has no such constraint.
 
@@ -1667,8 +1671,9 @@ class WebMapBase:
         Raises:
             KeyError: when a layer names a kind this tier does not draw.
             ValueError: when another tier described a choropleth without the column that colours it, or its data has
-                no such column.
-            OffLimbError: when the map is ``strict`` and a layer cannot be placed.
+                no such column; or when the view's fitted bounds cannot be expressed in lon/lat, which is refused
+                before anything is drawn.
+            OffLimbError: when the map is `strict` and a layer cannot be placed.
         """
         # Fill the resolved style this tier's drawers require but a figure another tier described does not
         # carry (a raster's cmap/vmin/vmax/opacity, a vector's maplibre_type/paint), so a foreign figure draws
@@ -1681,22 +1686,34 @@ class WebMapBase:
             hydrate_foreign_props(filled_polygons(figure, own="paint"))
         )
         panel = figure.panels[0]
+        view = panel.view
+        bounds = getattr(view, "bounds", None)
+        # This tier's `set_bounds` takes lon/lat degrees and does not reproject, but a figure another tier
+        # described frames in its own (often projected) CRS — so reproject to this tier's CRS first, or a
+        # non-4326 source's metres would be applied as degrees and misframe the map silently. Worked out before
+        # anything is drawn, so a frame that cannot be expressed here is refused with the map as it was.
+        frame = None if bounds is None else bounds.to_crs(self.crs).as_bbox()
+        # What the map draws now, read while its sources are still its own. Read after the figure's sources
+        # replaced them, a layer this map already had named a source that was gone, so the read itself raised,
+        # and a layer both held under one id was compared with its own new data and never drawn again.
+        before = self.figure_spec
+        held = (self._sources, self._title, self._furniture, self._data_bounds)
         self._sources = dict(figure.sources)
         self._title = panel.title
         self._furniture = list(panel.furniture)
-        self._change(figure)
+        try:
+            self._change(figure, before=before)
+        except BaseException:
+            # The renderer has put its record and the queue back; the description goes back with them.
+            self._sources, self._title, self._furniture, self._data_bounds = held
+            raise
         # The view's framing is not a layer, so `_change` does not carry it: restore the projection and any
         # fitted bounds from the panel's viewport, or a `set_bounds`/globe map loses its framing on a round
         # trip (the constructor takes neither `bounds` nor a projection). Centre/zoom came in via `from_figure`.
-        view = panel.view
         if getattr(view, "globe", False):
             self.projection("globe")
-        bounds = getattr(view, "bounds", None)
-        if bounds is not None:
-            # This tier's `set_bounds` takes lon/lat degrees and does not reproject, but a figure another tier
-            # described frames in its own (often projected) CRS — so reproject to this tier's CRS first, or a
-            # non-4326 source's metres would be applied as degrees and misframe the map silently.
-            self.set_bounds(bounds.to_crs(self.crs).as_bbox())
+        if frame is not None:
+            self.set_bounds(frame)
         return self
 
     @classmethod
