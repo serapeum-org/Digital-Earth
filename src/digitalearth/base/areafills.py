@@ -28,6 +28,10 @@ __all__ = [
 #: areas that are scaled. The figure holds what they were made from, which is not what the map showed.
 _WORKED_OUT = frozenset({"cartogram", "grid_cells", "hexbin", "quadtree", "voronoi"})
 
+#: The recipe of the static tier that colours areas by their neighbours, so that no two that touch share a colour. The
+#: figure holds the areas and no column, because none colours them.
+_GREEDY = "greedy"
+
 #: The paint key a web map records a fill's opacity under.
 _WEB_OPACITY = "fill-opacity"
 
@@ -63,8 +67,8 @@ class AreaFill:
             Its fill.
 
         Raises:
-            ValueError: when the layer does not say which column colours it, or its areas were worked out while it was
-                drawn, naming the layer.
+            ValueError: when the layer does not say which column colours it, its areas were worked out while it was
+                drawn, or it is filled with greedy colours, naming the layer.
 
         Examples:
             - Three classes in the colours of a named colormap, as a web map records them:
@@ -282,13 +286,13 @@ def filled_polygons(figure: FigureSpec, own: str = "") -> FigureSpec:
 
 
 def refuse_worked_out(layer: LayerSpec) -> None:
-    """Refuse a layer whose areas only the tier that drew it can make again.
+    """Refuse a layer whose areas, or whose colours, only the tier that drew it can make again.
 
     Args:
         layer: The layer, as that tier described it.
 
     Raises:
-        ValueError: naming the layer and the method that drew it.
+        ValueError: naming the layer and the method that drew it, or the greedy colours it is filled with.
 
     Examples:
         - Cells around points are not in the figure, the points are:
@@ -303,12 +307,31 @@ def refuse_worked_out(layer: LayerSpec) -> None:
             layer 'cells' (choropleth) cannot be drawn: voronoi() works out its areas, which only the static tier can do
 
             ```
+        - Greedy colours come from which areas touch, not from a column another tier could colour by:
+            ```python
+            >>> from digitalearth.base.areafills import refuse_worked_out
+            >>> from digitalearth.base.spec import LayerSpec, Symbology
+            >>> areas = LayerSpec("areas", "choropleth", symbology=Symbology(props={"via": "greedy"}))
+            >>> try:
+            ...     refuse_worked_out(areas)
+            ... except ValueError as error:
+            ...     print(str(error).split(": ")[1])
+            scheme="greedy" gives areas that touch different colours, which only the static backend draws
+
+            ```
     """
     via = layer.symbology.props.get("via")
     if layer.kind == "choropleth" and via in _WORKED_OUT:
         raise ValueError(
             f"layer {layer.id!r} ({layer.kind}) cannot be drawn: {via}() works out its areas, which only the static "
             "tier can do"
+        )
+    if layer.kind == "choropleth" and via == _GREEDY:
+        # Named here, before anything asks for the column: a greedy fill records none, and the refusal that follows
+        # from that reads as a figure with something missing rather than as a fill one backend alone draws.
+        raise ValueError(
+            f'layer {layer.id!r} ({layer.kind}) cannot be drawn: scheme="greedy" gives areas that touch different '
+            "colours, which only the static backend draws"
         )
 
 
