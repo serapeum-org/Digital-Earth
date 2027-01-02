@@ -344,10 +344,48 @@ class TestBasemap:
         assert (drawn[:, 0, 0] == 255).all(), drawn[..., 0]
         assert (drawn[:, -1, 0] == 0).all(), drawn[..., 0]
 
-    def test_a_mercator_scene_leaves_the_tiles_in_their_3857_extent(self, stub_tiles):
-        """The crs=3857 path is unchanged: no warp, the plane stays at the fetched 3857 extent (#610)."""
+    def test_a_projected_scene_draws_the_warped_image_at_the_warped_extent(
+        self, monkeypatch
+    ):
+        """Over a projected CRS the plane carries the warped pixels, at the extent the warp returned.
+
+        Args:
+            monkeypatch: Replaces the tile fetch.
+
+        Test scenario:
+            The north half of the image is redder than the south half, and UTM 35N turns the box. So the warped
+            image has another shape than the fetched one, transparent corners, and a north that is not its south.
+        """
+        image = np.full((32, 32, 4), 200, dtype="uint8")
+        image[:16, :, 0] = 255
+        extent = (3617883.0, 3489667.0, 3729203.0, 3567000.0)
+        monkeypatch.setattr(
+            deco, "fetch_basemap_image", lambda bbox, provider, zoom: (image, extent)
+        )
+        warped, box = warp_tile_image_to_crs(image, extent, 32635)
+        west, south, east, north = box
+        scene = Scene3D(off_screen=True, crs=32635)
+        try:
+            actor = scene.basemap(bbox=(32.5, 29.9, 33.5, 30.5))
+            drawn = np.asarray(actor.texture.to_array())
+            bounds = scene.plotter.bounds[:4]
+        finally:
+            scene.close()
+        assert np.array_equal(drawn, warped), (drawn.shape, warped.shape)
+        assert bounds == pytest.approx((west, east, south, north)), (bounds, box)
+
+    @pytest.mark.parametrize("crs", [3857, None])
+    def test_a_mercator_scene_leaves_the_tiles_in_their_3857_extent(
+        self, stub_tiles, crs
+    ):
+        """In EPSG:3857, or with no CRS to warp into, the plane stays at the fetched 3857 extent (#610).
+
+        Args:
+            stub_tiles: The extent of the synthetic tiles.
+            crs: The scene's display CRS.
+        """
         west, south, east, north = stub_tiles
-        scene = Scene3D(off_screen=True, crs=3857)
+        scene = Scene3D(off_screen=True, crs=crs)
         try:
             scene.basemap(bbox=(-10.0, 35.0, 30.0, 60.0), zoom=3)
             xmin, xmax, ymin, ymax = scene.plotter.bounds[:4]
