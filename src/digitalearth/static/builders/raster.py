@@ -40,7 +40,6 @@ from digitalearth.base.raster_classes import (
     BandClasses,
     asks_categorical,
     classes_of,
-    classify_band,
 )
 from digitalearth.base.sources import Source, get_stack, require_drawable
 from digitalearth.base.spec import (
@@ -1078,8 +1077,8 @@ def _classified(
         continuous ramp and ``opts`` is left alone.
 
     Raises:
-        ValueError: from :func:`~digitalearth.base.raster_classes.classify_band` — a band that is not nominal
-            under ``"categorical"``, or an unknown scheme or ``k`` below one.
+        ValueError: from :meth:`BandClasses.planned <digitalearth.base.raster_classes.BandClasses.planned>` — a
+            band that is not nominal under `"categorical"`, or an unknown scheme or `k` below one.
 
     Examples:
         - A graduated scheme is swapped for its edges and a class colormap, and ``k`` is consumed:
@@ -1129,10 +1128,19 @@ def _classified(
     classes: BandClasses | None
     if scheme is None:
         classes = classes_of(described, opts.get("cmap"))
-    elif asks_categorical(scheme):
-        classes = classify_band(values, scheme, None, requested, categories=categories)
+    else:
+        classes = BandClasses.planned(
+            values,
+            scheme=scheme,
+            k=opts.get("k"),
+            cmap=requested,
+            resolved_cmap=opts.get("cmap"),
+            limits=clip,
+            categories=categories,
+        )
         reusable = (
-            requested is None
+            asks_categorical(scheme)
+            and requested is None
             and described is not None
             and described.is_categorical
             and list(described.categories) == list(classes.scale.categories)
@@ -1140,10 +1148,6 @@ def _classified(
         if reusable:
             # `classes_of` reads the colours off the recorded scale — the ones the figure was drawn in.
             classes = classes_of(described, None)
-    else:
-        classes = classify_band(
-            values, scheme, opts.get("k"), opts.get("cmap"), clip=clip
-        )
     if classes is None:
         return None
     edges = list(classes.edges)
