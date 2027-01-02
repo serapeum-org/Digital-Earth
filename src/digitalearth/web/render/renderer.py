@@ -1142,9 +1142,7 @@ class Renderer:
             The opened source — a pyramids dataset, a GeoDataFrame, an array — or `None` for a layer drawn
             from nothing, such as a graticule.
         """
-        if layer.source_id is None:
-            return None
-        return figure.sources[layer.source_id].open()
+        return figure.open_source(layer.id)
 
     def apply(
         self, before: FigureSpec, after: FigureSpec, *, must_draw: str | None = None
