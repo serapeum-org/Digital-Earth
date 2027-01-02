@@ -273,6 +273,55 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     Raises:
         ValueError: when another tier described a choropleth without the column that colours it, or its data has no
             such column.
+
+    Examples:
+        - A line layer is drawn from the caller's own two points:
+            ```python
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.interactive import InteractiveMap
+            >>> from digitalearth.interactive.builders.vector import draw_vector
+            >>> route = {
+            ...     "type": "Feature",
+            ...     "geometry": {
+            ...         "type": "LineString",
+            ...         "coordinates": [[4.76, 52.31], [-118.41, 33.94]],
+            ...     },
+            ...     "properties": {"route": "ams-lax"},
+            ... }
+            >>> routes = FeatureCollection.from_features([route], crs=4326)
+            >>> m = InteractiveMap(crs=4326).lines(routes, name="route")
+            >>> drawn = draw_vector(m, routes, m.get_layer("route"))
+            >>> len(drawn.element.data.geometry.iloc[0].coords)
+            2
+
+            ```
+        - A layer described with `great_circle` is laid on the shortest path over the ground when it is
+          drawn, so the element holds the dense line while the figure keeps the two points it was given:
+            ```python
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.interactive import InteractiveMap
+            >>> from digitalearth.interactive.builders.vector import draw_vector
+            >>> route = {
+            ...     "type": "Feature",
+            ...     "geometry": {
+            ...         "type": "LineString",
+            ...         "coordinates": [[4.76, 52.31], [-118.41, 33.94]],
+            ...     },
+            ...     "properties": {"route": "ams-lax"},
+            ... }
+            >>> routes = FeatureCollection.from_features([route], crs=4326)
+            >>> m = InteractiveMap(crs=4326).lines(routes, great_circle=True, name="route")
+            >>> drawn = draw_vector(m, routes, m.get_layer("route"))
+            >>> len(drawn.element.data.geometry.iloc[0].coords)
+            91
+            >>> len(m.figure_spec.sources["route"].open().geometry.iloc[0].coords)
+            2
+
+            ```
+
+    See Also:
+        digitalearth.base.geodesic.along_great_circle: Densifies a `great_circle` layer's lines before they
+            are reprojected, and cuts them where they cross the 180th meridian.
     """
     from digitalearth.interactive.app.selection import own_columns_only
     from digitalearth.interactive.render.renderer import DrawnLayer
@@ -509,6 +558,33 @@ def _hexbin_reducer(aggregator: Any) -> Any:
 
     Raises:
         ValueError: when `aggregator` is not one of :data:`_HEXBIN_REDUCERS`, listing the names that are.
+
+    Examples:
+        - A known name gives the numpy function of that name, which reduces the values of one hexagon:
+            ```python
+            >>> from digitalearth.interactive.builders.vector import _hexbin_reducer
+            >>> reduce = _hexbin_reducer("max")
+            >>> float(reduce([2.0, 60.0, 4.0]))
+            60.0
+
+            ```
+        - `"count"` is numpy's `size`, which is how the engine recognises a count:
+            ```python
+            >>> from digitalearth.interactive.builders.vector import _hexbin_reducer
+            >>> count = _hexbin_reducer("count")
+            >>> count.__name__, int(count([2.0, 60.0, 4.0]))
+            ('size', 3)
+
+            ```
+        - A name that is not in the table is refused, with the names that are:
+            ```python
+            >>> from digitalearth.interactive.builders.vector import _hexbin_reducer
+            >>> _hexbin_reducer("median")  # doctest: +ELLIPSIS
+            Traceback (most recent call last):
+                ...
+            ValueError: hexbin() got an unknown aggregator 'median'; choose from ['count', 'mean', ...]
+
+            ```
     """
     import numpy as np
 
@@ -535,6 +611,59 @@ def draw_hexbin(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
             hex is coloured by is only read here, so a name that matches nothing is refused here.
         ValueError: when the layer has a value column and records an aggregator that is not one of
             :data:`_HEXBIN_REDUCERS`.
+
+    Examples:
+        - A layer with a value column is reduced by the function its description names, and the column
+          becomes the value the hexagons carry:
+            ```python
+            >>> import holoviews as hv
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.interactive import InteractiveMap
+            >>> from digitalearth.interactive.builders.vector import draw_hexbin
+            >>> wells = FeatureCollection.from_features(
+            ...     [
+            ...         {
+            ...             "type": "Feature",
+            ...             "geometry": {"type": "Point", "coordinates": [lon, 52.0]},
+            ...             "properties": {"depth": depth},
+            ...         }
+            ...         for lon, depth in [(4.0, 2.0), (4.0, 60.0), (5.0, 9.0)]
+            ...     ],
+            ...     crs=4326,
+            ... )
+            >>> m = InteractiveMap(crs=4326).hexbin(wells, column="depth", aggregator="sum", name="deep")
+            >>> drawn = draw_hexbin(m, wells, m.get_layer("deep"))
+            >>> [dim.name for dim in drawn.element.vdims], drawn.style
+            (['depth'], {'cmap': 'viridis', 'colorbar': True})
+            >>> hv.Store.lookup_options("bokeh", drawn.element, "plot").kwargs["aggregator"].__name__
+            'sum'
+
+            ```
+        - Without a column there is nothing to reduce, so the points of each hexagon are counted:
+            ```python
+            >>> import holoviews as hv
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.interactive import InteractiveMap
+            >>> from digitalearth.interactive.builders.vector import draw_hexbin
+            >>> wells = FeatureCollection.from_features(
+            ...     [
+            ...         {
+            ...             "type": "Feature",
+            ...             "geometry": {"type": "Point", "coordinates": [lon, 52.0]},
+            ...             "properties": {"depth": depth},
+            ...         }
+            ...         for lon, depth in [(4.0, 2.0), (4.0, 60.0), (5.0, 9.0)]
+            ...     ],
+            ...     crs=4326,
+            ... )
+            >>> m = InteractiveMap(crs=4326).hexbin(wells, name="count")
+            >>> drawn = draw_hexbin(m, wells, m.get_layer("count"))
+            >>> drawn.element.vdims
+            []
+            >>> hv.Store.lookup_options("bokeh", drawn.element, "plot").kwargs["aggregator"].__name__
+            'size'
+
+            ```
     """
     import numpy as np
 
@@ -2184,18 +2313,18 @@ class VectorMixin(_MixinBase):
         """Add an equal-area hex-bin density layer (honest no-overplot density, recipe I7).
 
         Args:
-            features: A point ``FeatureCollection``; reprojected through pyramids.
+            features: A point `FeatureCollection`; reprojected through pyramids.
             gridsize: Number of hexagons across — higher is finer.
             aggregator: Per-bin reducer of `column`: `"count"`, `"mean"`, `"sum"`, `"min"`, `"max"` or
                 `"std"`. `"count"` ignores `column`, and without a `column` every hexagon holds its number
                 of points, whatever is named here.
             column: Value column aggregated per bin (required for non-`count` aggregators).
             cmap: Colormap name.
-            name: The caller's own name for the layer, used as its id and its label; ``None``
+            name: The caller's own name for the layer, used as its id and its label; `None`
                 (default) generates one from the kind, and a name already on the map is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
-                hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the
+                `-2`, `-3`, … (#321).
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it
+                hidden — before, the flag fell through `**opts` to HoloViews, which hid the
                 element while the figure went on calling it visible (#327).
             **opts: Extra HoloViews style options applied to the element.
 
@@ -2205,6 +2334,73 @@ class VectorMixin(_MixinBase):
         Raises:
             ValueError: when a `column` is given and `aggregator` is not one of the names above. The
                 refusal lists them.
+
+        Examples:
+            - Without a column each hexagon holds the number of points in it:
+                ```python
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> wells = FeatureCollection.from_features(
+                ...     [
+                ...         {
+                ...             "type": "Feature",
+                ...             "geometry": {"type": "Point", "coordinates": [lon, 52.0]},
+                ...             "properties": {"depth": depth},
+                ...         }
+                ...         for lon, depth in [(4.0, 2.0), (4.0, 60.0), (5.0, 9.0)]
+                ...     ],
+                ...     crs=4326,
+                ... )
+                >>> m = InteractiveMap(crs=4326).hexbin(wells, gridsize=10)
+                >>> m.layer_ids, m.get_layer("heatmap-1").symbology.props["column"]
+                (['heatmap-1'], None)
+
+                ```
+            - Colour each hexagon by the sum of a column, and read back what the layer records:
+                ```python
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> wells = FeatureCollection.from_features(
+                ...     [
+                ...         {
+                ...             "type": "Feature",
+                ...             "geometry": {"type": "Point", "coordinates": [lon, 52.0]},
+                ...             "properties": {"depth": depth},
+                ...         }
+                ...         for lon, depth in [(4.0, 2.0), (4.0, 60.0), (5.0, 9.0)]
+                ...     ],
+                ...     crs=4326,
+                ... )
+                >>> m = InteractiveMap(crs=4326).hexbin(wells, column="depth", aggregator="sum", name="deep")
+                >>> props = m.get_layer("deep").symbology.props
+                >>> props["column"], props["aggregator"], props["gridsize"]
+                ('depth', 'sum', 30)
+
+                ```
+            - A name the layer cannot reduce a column by is refused at the call, and nothing is added:
+                ```python
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> wells = FeatureCollection.from_features(
+                ...     [
+                ...         {
+                ...             "type": "Feature",
+                ...             "geometry": {"type": "Point", "coordinates": [lon, 52.0]},
+                ...             "properties": {"depth": depth},
+                ...         }
+                ...         for lon, depth in [(4.0, 2.0), (4.0, 60.0), (5.0, 9.0)]
+                ...     ],
+                ...     crs=4326,
+                ... )
+                >>> m = InteractiveMap(crs=4326)
+                >>> m.hexbin(wells, column="depth", aggregator="median")  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: hexbin() got an unknown aggregator 'median'; choose from ['count', 'mean', ...]
+                >>> m.layer_ids
+                []
+
+                ```
         """
         _require_holoviz()
         if column:

@@ -981,6 +981,34 @@ class InteractiveMapBase:
 
         Raises:
             TypeError: if `name` is neither a string nor `None`.
+
+        Examples:
+            - Unnamed layers are numbered within their kind:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap()
+                >>> m._layer_id("points"), m._layer_id("points"), m._layer_id("text")
+                ('points-1', 'points-2', 'text-1')
+
+                ```
+            - A name is used as given, less its surrounding whitespace, and suffixed when a layer on the map
+              already holds it:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("mine", name="obs")
+                >>> m._layer_id("points", name=" wells "), m._layer_id("points", name="obs")
+                ('wells', 'obs-2')
+
+                ```
+            - A name that is not text is refused:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> InteractiveMap()._layer_id("points", name=3)
+                Traceback (most recent call last):
+                    ...
+                TypeError: a layer name must be a string; got int (3)
+
+                ```
         """
         asked = layer_name(name)
         if asked is not None:
@@ -1011,6 +1039,28 @@ class InteractiveMapBase:
         Returns:
             `True` when the id was issued by this map, is held by a layer on the figure, or is the key one
             of the figure's sources is filed under.
+
+        Examples:
+            - The id of a layer on the map is taken, and one that nothing holds is free:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("mine", name="obs")
+                >>> m._id_is_taken("obs"), m._id_is_taken("wells")
+                (True, False)
+
+                ```
+            - A layer drawn in from another map's figure was minted by no builder here. Its id is taken all
+              the same, so the next label steps over it:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> first = InteractiveMap(crs=4326).text(4.9, 52.4, "Amsterdam")
+                >>> second = InteractiveMap.from_figure(first.figure_spec)
+                >>> second._id_is_taken("text-1")
+                True
+                >>> second.text(5.1, 52.1, "Utrecht").layer_ids
+                ['text-1', 'text-2']
+
+                ```
         """
         return (
             candidate in self._issued_ids
@@ -1033,6 +1083,24 @@ class InteractiveMapBase:
             `f"{prefix}-{n}"` with the lowest `n` above the counter that is not taken
             (:meth:`_id_is_taken`). The counter stays where the search ended, so the next layer of the same
             kind does not re-walk the ids it stepped over.
+
+        Examples:
+            - Each kind counts for itself:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap()
+                >>> m._generated_id("points"), m._generated_id("text"), m._generated_id("points")
+                ('points-1', 'text-1', 'points-2')
+
+                ```
+            - A caller's name that looks generated is stepped over:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("mine", name="holoviews-1")
+                >>> m._generated_id("holoviews")
+                'holoviews-2'
+
+                ```
         """
         number = self._id_counters.get(prefix, 0)
         while True:
@@ -1197,6 +1265,36 @@ class InteractiveMapBase:
 
         Returns:
             The figure, with the sources those layers need (:meth:`_sources_of`).
+
+        Examples:
+            - The figure of a tree with one layer fewer does not name that layer, and the map itself is not
+              changed:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("a", name="first").add_layer("b", name="second")
+                >>> figure = m._figure_with(m._layer_tree.remove("first"))
+                >>> figure.panels[0].layers, m.layer_ids
+                (('second',), ['first', 'second'])
+
+                ```
+            - The sources follow the layers: without the one layer that has data, the figure carries none:
+                ```python
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> well = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {},
+                ... }
+                >>> wells = FeatureCollection.from_features([well], crs=4326)
+                >>> m = InteractiveMap(crs=4326).points(wells, name="wells")
+                >>> m = m.text(4.9, 52.4, "Amsterdam", name="label")
+                >>> sorted(m._figure_with(m._layer_tree).sources)
+                ['wells']
+                >>> sorted(m._figure_with(m._layer_tree.remove("wells")).sources)
+                []
+
+                ```
         """
         panel = PanelSpec(
             PANEL_ID,
@@ -1228,6 +1326,53 @@ class InteractiveMapBase:
             The entries of `_sources` keyed by a layer id of `tree` or named by one of its layers as
             `source_id`, or as a `z_source` that is a source and not another layer. In the order they are
             held.
+
+        Examples:
+            - On a map that built its own layers, each layer with data has one source, under its own id. A
+              label has none:
+                ```python
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> well = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {},
+                ... }
+                >>> wells = FeatureCollection.from_features([well], crs=4326)
+                >>> m = InteractiveMap(crs=4326).points(wells, name="wells")
+                >>> m = m.text(4.9, 52.4, "Amsterdam", name="label")
+                >>> list(m._sources_of(m._layer_tree))
+                ['wells']
+
+                ```
+            - A source is carried while a layer reads it, whatever key it is filed under. Two layers that
+              read the source `wells`, neither of them called that, bring it with them:
+                ```python
+                >>> from dataclasses import replace
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.base.spec import LayerTree
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> well = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {},
+                ... }
+                >>> wells = FeatureCollection.from_features([well], crs=4326)
+                >>> m = InteractiveMap(crs=4326).points(wells, name="wells")
+                >>> layer = m.get_layer("wells")
+                >>> tree = LayerTree().add(replace(layer, id="north")).add(replace(layer, id="south"))
+                >>> tree.ids, list(m._sources_of(tree))
+                (('north', 'south'), ['wells'])
+
+                ```
+            - A tree without layers carries nothing:
+                ```python
+                >>> from digitalearth.base.spec import LayerTree
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> InteractiveMap()._sources_of(LayerTree())
+                {}
+
+                ```
         """
         wanted: set[str | None] = set(tree.ids)
         for layer in tree:
@@ -1266,6 +1411,31 @@ class InteractiveMapBase:
             CapabilityError: when the change would have to build a layer of a kind this tier keeps rather
                 than draws (:data:`~digitalearth.interactive.render.renderer.KEPT_KINDS`).
             KeyError: when a layer names a kind this tier does not draw.
+
+        Examples:
+            - Moving the map to a figure with one layer fewer takes that layer off the picture as well as
+              out of the description:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("a", name="first").add_layer("b", name="second")
+                >>> m._change(m._figure_with(m._layer_tree.remove("first")))
+                >>> m.layer_ids, len(m.layers)
+                (['second'], 1)
+
+                ```
+            - A figure that cannot be drawn is refused, and the map goes on describing what it showed:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("a", name="first")
+                >>> other = InteractiveMap().add_layer("b", name="second")
+                >>> m._change(other.figure_spec)  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                digitalearth.base.capabilities.CapabilityError: ...keeps 'custom:holoviews' layers...
+                >>> m.layer_ids
+                ['first']
+
+                ```
         """
         candidate = self._figure_with(figure.layers)
         self._renderer.apply(self.figure_spec if before is None else before, candidate)
@@ -1300,15 +1470,15 @@ class InteractiveMapBase:
     def draw_figure(self, figure: FigureSpec) -> Self:
         """Draw a figure into this map, bringing it from whatever it showed before.
 
-        This tier's counterpart of the 3-D scene's ``draw_figure``, with the same plumbing difference the
-        static tier has: :meth:`_change` derives a candidate's sources from ``self._sources`` (filtered to the
+        This tier's counterpart of the 3-D scene's `draw_figure`, with the same plumbing difference the
+        static tier has: :meth:`_change` derives a candidate's sources from `self._sources` (filtered to the
         tree), not from the incoming figure, so the figure's own sources are installed here first — otherwise
         :meth:`~digitalearth.interactive.render.renderer.Renderer.apply` would have nothing to open.
 
         Args:
             figure: The figure to draw. Its panel's :class:`~digitalearth.base.spec.Viewport` set the display
-                CRS at construction; here its layers are drawn in order and its title and any ``set_bounds``
-                framing reapplied. An ``object:`` (in-memory) source is replayed in process, so the scene that
+                CRS at construction; here its layers are drawn in order and its title and any `set_bounds`
+                framing reapplied. An `object:` (in-memory) source is replayed in process, so the scene that
                 registered it must stay alive until this returns; a path or URL source has no such constraint.
 
         Returns:
@@ -1318,6 +1488,56 @@ class InteractiveMapBase:
         Raises:
             CapabilityError: when a layer is of a kind this tier keeps rather than draws.
             KeyError: when a layer names a kind this tier does not draw.
+
+        Examples:
+            - A figure drawn into an empty map reads back as the figure that described it:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> first = InteractiveMap(crs=4326).text(4.9, 52.4, "Amsterdam", name="city")
+                >>> second = InteractiveMap(crs=4326).draw_figure(first.figure_spec)
+                >>> second.layer_ids
+                ['city']
+                >>> second.figure_spec.to_dict() == first.figure_spec.to_dict()
+                True
+
+                ```
+            - A map that already shows something is brought to the figure: its own layers go, and the
+              figure's layers come with their data:
+                ```python
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> well = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {},
+                ... }
+                >>> wells = FeatureCollection.from_features([well], crs=4326)
+                >>> source = InteractiveMap(crs=4326).points(wells, name="wells")
+                >>> m = InteractiveMap(crs=4326).text(4.9, 52.4, "Amsterdam", name="city")
+                >>> m.draw_figure(source.figure_spec).layer_ids
+                ['wells']
+                >>> sorted(m.figure_spec.sources), len(m.layers)
+                (['wells'], 1)
+
+                ```
+            - A figure holding a caller's own object cannot be drawn from its description. It is refused,
+              and the map still shows what it did:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> kept = InteractiveMap().add_layer("a caller's own object", name="obs").figure_spec
+                >>> m = InteractiveMap().text(0.0, 0.0, "a", name="note")
+                >>> m.draw_figure(kept)  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                digitalearth.base.capabilities.CapabilityError: ...keeps 'custom:holoviews' layers...
+                >>> m.layer_ids
+                ['note']
+
+                ```
+
+        See Also:
+            from_figure: Builds the map as well, in the CRS the figure's viewport carries.
+            figure_spec: The description this draws.
         """
         # Translate any recipe recorded by another tier to this tier's own before drawing, so a figure that
         # crossed from the web or static tier draws here instead of being refused for an unknown `via`. A
@@ -2030,6 +2250,57 @@ class InteractiveMapBase:
         Args:
             layer_id: The layer to forget. A layer the tree no longer holds is ignored, so a caller can
                 forget one whose description was never finished.
+
+        Examples:
+            - Forgetting a layer whose data this map registered lets that data go, so a reference captured
+              before no longer opens:
+                ```python
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> well = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {},
+                ... }
+                >>> wells = FeatureCollection.from_features([well], crs=4326)
+                >>> m = InteractiveMap(crs=4326).points(wells, name="wells")
+                >>> ref = m.figure_spec.sources["wells"]
+                >>> m._forget_layer("wells")
+                >>> m.layer_ids
+                []
+                >>> ref.open()  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                KeyError: "no object is registered as '...:wells'. ..."
+
+                ```
+            - A layer that a figure brought from another map is forgotten here, and its data stays with the
+              map that registered it:
+                ```python
+                >>> from pyramids.feature import FeatureCollection
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> well = {
+                ...     "type": "Feature",
+                ...     "geometry": {"type": "Point", "coordinates": [4.9, 52.4]},
+                ...     "properties": {},
+                ... }
+                >>> wells = FeatureCollection.from_features([well], crs=4326)
+                >>> first = InteractiveMap(crs=4326).points(wells, name="wells")
+                >>> second = InteractiveMap.from_figure(first.figure_spec)
+                >>> second._forget_layer("wells")
+                >>> second.layer_ids, len(first.figure_spec.sources["wells"].open())
+                ([], 1)
+
+                ```
+            - The name goes back to the pool, so it can be asked for again and comes back unsuffixed:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap().add_layer("mine", name="obs")
+                >>> m._forget_layer("obs")
+                >>> m.add_layer("mine again", name="obs").layer_ids
+                ['obs']
+
+                ```
         """
         if layer_id in self._layer_tree:
             self._layer_tree = self._layer_tree.remove(layer_id)

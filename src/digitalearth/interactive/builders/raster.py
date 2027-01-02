@@ -686,6 +686,35 @@ class RasterMixin(_MixinBase):
         Raises:
             ValueError: naming `limits`, when it is not `None` and is not a tuple or a list of exactly two
                 ends, or holds an end that is neither `None` nor a number.
+
+        Examples:
+            - A pair passes, with or without an open end, and so does no limits at all. Nothing is returned:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> m = InteractiveMap()
+                >>> m._refuse_malformed_limits((0, 500))
+                >>> m._refuse_malformed_limits([None, 500])
+                >>> m._refuse_malformed_limits(None)
+
+                ```
+            - A value that is not two ends is refused by the name of the keyword:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> InteractiveMap()._refuse_malformed_limits((0, 1, 2))  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: InteractiveMap.field limits must be a (vmin, vmax) tuple or list ...; got (0, 1, 2)
+
+                ```
+            - Text is refused although it spells a number, because the engine is handed the end as given:
+                ```python
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> InteractiveMap()._refuse_malformed_limits(("1", "900"))  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: InteractiveMap.field limits must be a (vmin, vmax) tuple or list ...; got ('1', '900')
+
+                ```
         """
         if limits is None:
             return
@@ -726,86 +755,118 @@ class RasterMixin(_MixinBase):
         """Add a colour-mapped raster layer with hover readout.
 
         Args:
-            data: A pyramids ``Dataset`` / ``NetCDF`` / ``Source``; reprojected to the display CRS
+            data: A pyramids `Dataset` / `NetCDF` / `Source`; reprojected to the display CRS
                 through pyramids when needed.
             band: 1-based band to render.
-            cmap: Colormap name; ``None`` (default) resolves it from the variable via
-                ``autostyle.auto_style`` (DI.12) — the same lookup the static ``Map`` uses.
+            cmap: Colormap name; `None` (default) resolves it from the variable via
+                `autostyle.auto_style` (DI.12) — the same lookup the static `Map` uses.
             limits: Optional `(vmin, vmax)` colour limits; `None` auto-scales, and so does either end
                 given as `None`: `(None, 500)` fixes the top of the ramp and leaves the bottom to the
                 data. The spelling
                 :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use, so the same
                 channel is written the same way on every tier (#332); it reaches HoloViews as its own
-                ``clim``. A list is taken too, and is the spelling the figure records — a tuple is what the
+                `clim`. A list is taken too, and is the spelling the figure records — a tuple is what the
                 travel rule refuses, so the documented pair used to be dropped from every saved figure
                 (review R2-M13). The drawer hands HoloViews the tuple its own option is declared with either
-                way. Under a graduated ``scheme`` it pins the classes to this window (#378): they span it
-                exactly and an outlier lands in an end class; ``"categorical"`` and explicit edges ignore it,
+                way. Under a graduated `scheme` it pins the classes to this window (#378): they span it
+                exactly and an outlier lands in an end class; `"categorical"` and explicit edges ignore it,
                 having no range to pin.
             scheme: Colour the band class by class rather than along a ramp. A named graduated scheme
-                (``"quantiles"``, ``"equal_interval"``, ``"fisher_jenks"``, …) or an explicit list of edges cuts
-                classes coloured from ``cmap``; ``"categorical"`` gives each integer code a class of its own,
-                coloured from the shared categorical palette (``cmap`` picks another). The classes are cut by
+                (`"quantiles"`, `"equal_interval"`, `"fisher_jenks"`, …) or an explicit list of edges cuts
+                classes coloured from `cmap`; `"categorical"` gives each integer code a class of its own,
+                coloured from the shared categorical palette (`cmap` picks another). The classes are cut by
                 :mod:`digitalearth.base.raster_classes`, the classifier the static and web tiers use, so one
                 band is classed — and coloured — alike on all three, and they are recorded in the layer's
                 colour encoding, so the colorbar steps at them and a figure drawn on another tier keeps them.
-                ``None`` (default) draws the continuous ramp.
-            k: How many classes a named graduated scheme cuts; ``None`` takes 5. Ignored without ``scheme``.
-            opacity: Layer opacity in ``[0, 1]``; not passed leaves :data:`FIELD_ALPHA`. The spelling
+                `None` (default) draws the continuous ramp.
+            k: How many classes a named graduated scheme cuts; `None` takes 5. Ignored without `scheme`.
+            opacity: Layer opacity in `[0, 1]`; not passed leaves :data:`FIELD_ALPHA`. The spelling
                 :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use, so the same
-                channel is written the same way on every tier (#332); HoloViews reads it as ``alpha``. The
+                channel is written the same way on every tier (#332); HoloViews reads it as `alpha`. The
                 keyword is recorded when it is passed, so a caller asking for exactly that value publishes it
                 like any other (#334).
             colorbar: Whether to draw a colorbar.
-            clabel: Colorbar label; ``None`` (default) takes the variable's ``units`` from
-                ``autostyle.auto_style`` (#230) and leaves the colorbar unlabelled when it knows none.
-            name: The caller's own name for the layer, used as its id and its label; ``None``
+            clabel: Colorbar label; `None` (default) takes the variable's `units` from
+                `autostyle.auto_style` (#230) and leaves the colorbar unlabelled when it knows none.
+            name: The caller's own name for the layer, used as its id and its label; `None`
                 (default) generates one from the kind, and a name already on the map is suffixed
-                ``-2``, ``-3``, … (#321).
-            visible: Whether the layer is drawn. ``False`` builds it hidden **and** describes it
-                hidden — before, the flag fell through ``**opts`` to HoloViews, which hid the
+                `-2`, `-3`, … (#321).
+            visible: Whether the layer is drawn. `False` builds it hidden **and** describes it
+                hidden — before, the flag fell through `**opts` to HoloViews, which hid the
                 element while the figure went on calling it visible (#327).
             **opts: Extra HoloViews style options applied to the element.
 
         Examples:
             - Render a DEM as a pan/zoom raster with explicit colour limits:
                 ```python
-                >>> from pyramids.dataset import Dataset                        # doctest: +SKIP
-                >>> from digitalearth.interactive import InteractiveMap         # doctest: +SKIP
-                >>> dem = Dataset.read_file("examples/data/acc4000.tif")        # doctest: +SKIP
-                >>> m = InteractiveMap().field(dem, cmap="terrain", limits=(0, 60))  # doctest: +SKIP
-                >>> len(m.layers)                                               # doctest: +SKIP
+                >>> from pyramids.dataset import Dataset
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> dem = Dataset.read_file("examples/data/acc4000.tif")
+                >>> m = InteractiveMap().field(dem, cmap="terrain", limits=(0, 60))
+                >>> len(m.layers)
                 1
 
                 ```
             - Classify a band into three equal-interval classes, and read the edges its colour encoding
               records — the ones a figure drawn on another tier keeps:
                 ```python
-                >>> import numpy as np                                            # doctest: +SKIP
-                >>> from digitalearth.base.sources import get_source              # doctest: +SKIP
-                >>> from digitalearth.interactive import InteractiveMap           # doctest: +SKIP
-                >>> src = get_source(                                             # doctest: +SKIP
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> src = get_source(
                 ...     np.arange(10.0).reshape(2, 5), x=np.arange(5.0), y=np.array([1.0, 0.0])
                 ... )
-                >>> m = InteractiveMap().field(src, scheme="equal_interval", k=3, name="dem")  # doctest: +SKIP
-                >>> m.figure_spec.layers.get("dem").symbology.encoding("color").scale.breaks  # doctest: +SKIP
+                >>> m = InteractiveMap().field(src, scheme="equal_interval", k=3, name="dem")
+                >>> m.figure_spec.layers.get("dem").symbology.encoding("color").scale.breaks
                 (0.0, 3.0, 6.0, 9.0)
 
                 ```
             - Draw a band of class codes as categories, one colour per code:
                 ```python
-                >>> import numpy as np                                            # doctest: +SKIP
-                >>> from digitalearth.base.sources import get_source              # doctest: +SKIP
-                >>> from digitalearth.interactive import InteractiveMap           # doctest: +SKIP
-                >>> src = get_source(                                             # doctest: +SKIP
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> src = get_source(
                 ...     np.array([[1.0, 1.0, 2.0], [3.0, 3.0, 2.0]]),
                 ...     x=np.array([0.0, 1.0, 2.0]),
                 ...     y=np.array([1.0, 0.0]),
                 ... )
-                >>> m = InteractiveMap().field(src, scheme="categorical", name="landcover")  # doctest: +SKIP
-                >>> scale = m.figure_spec.layers.get("landcover").symbology.encoding("color").scale  # doctest: +SKIP
-                >>> scale.categories, [scale.color_for(code) for code in scale.categories]  # doctest: +SKIP
+                >>> m = InteractiveMap().field(src, scheme="categorical", name="landcover")
+                >>> scale = m.figure_spec.layers.get("landcover").symbology.encoding("color").scale
+                >>> scale.categories, [scale.color_for(code) for code in scale.categories]
                 ((1, 2, 3), ['#1f77b4', '#ff7f0e', '#2ca02c'])
+
+                ```
+            - Fix the top of the colour range and leave the bottom to the data. The layer records the pair
+              as it was given:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> src = get_source(
+                ...     np.arange(10.0).reshape(2, 5), x=np.arange(5.0), y=np.array([1.0, 0.0])
+                ... )
+                >>> m = InteractiveMap().field(src, limits=(None, 5), name="dem")
+                >>> m.get_layer("dem").symbology.props["clim"]
+                (None, 5)
+
+                ```
+            - A `limits` that is not a pair is refused at the call, by the name of the keyword, and no layer
+              is added:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> src = get_source(
+                ...     np.arange(10.0).reshape(2, 5), x=np.arange(5.0), y=np.array([1.0, 0.0])
+                ... )
+                >>> m = InteractiveMap()
+                >>> m.field(src, limits=60)  # doctest: +ELLIPSIS
+                Traceback (most recent call last):
+                    ...
+                ValueError: InteractiveMap.field limits must be a (vmin, vmax) tuple or list ...; got 60
+                >>> m.layer_ids
+                []
 
                 ```
 
@@ -1553,14 +1614,54 @@ class RasterMixin(_MixinBase):
     def _draw_large_image(self, dataset: Any, props: dict) -> tuple[Any, dict]:
         """Build the windowed-read layer a `large_image` description asks for.
 
+        The view the frames are read through is made by the first read and registered inside the map's
+        object namespace, under a key of its own, so :meth:`close` lets it go with the layer's data and two
+        layers on one map never share a view.
+
         Args:
             dataset: The raster the layer draws.
             props: The layer's recorded properties.
 
         Returns:
-            ``(element, style)``: the element — a single frame, or the `DynamicMap` that re-reads the window
+            `(element, style)`: the element — a single frame, or the `DynamicMap` that re-reads the window
             on pan and zoom — and the backend-agnostic options every frame is drawn with, which is what the
             layer's `DrawnLayer.style` records.
+
+        Examples:
+            - A layer described with `dynamic=False` is one frame: an image of the band, with the options
+              it is drawn with beside it:
+                ```python
+                >>> import numpy as np
+                >>> from pyramids.dataset import Dataset, GeoReference
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> dem = Dataset.from_array(
+                ...     arr=np.arange(12.0).reshape(3, 4),
+                ...     geo_ref=GeoReference(geo=(0.0, 1.0, 0.0, 3.0, 0.0, -1.0), epsg=4326),
+                ...     no_data_value=-9999.0,
+                ... )
+                >>> m = InteractiveMap(crs=4326).large_image(dem, dynamic=False, name="dem")
+                >>> element, style = m._draw_large_image(dem, m.get_layer("dem").symbology.props)
+                >>> element.dimension_values(2, flat=False).shape, style
+                ((3, 4), {'cmap': 'viridis', 'colorbar': True})
+
+                ```
+            - Described with the default `dynamic=True` it follows the view instead, through one stream for
+              the axes ranges and one for the size of the canvas:
+                ```python
+                >>> import numpy as np
+                >>> from pyramids.dataset import Dataset, GeoReference
+                >>> from digitalearth.interactive import InteractiveMap
+                >>> dem = Dataset.from_array(
+                ...     arr=np.arange(12.0).reshape(3, 4),
+                ...     geo_ref=GeoReference(geo=(0.0, 1.0, 0.0, 3.0, 0.0, -1.0), epsg=4326),
+                ...     no_data_value=-9999.0,
+                ... )
+                >>> m = InteractiveMap(crs=4326).large_image(dem, name="dem")
+                >>> element, style = m._draw_large_image(dem, m.get_layer("dem").symbology.props)
+                >>> [sorted(stream.contents) for stream in element.streams]
+                [['x_range', 'y_range'], ['height', 'scale', 'width']]
+
+                ```
         """
         _, hv = _require_holoviz()
         band = props["band"]
