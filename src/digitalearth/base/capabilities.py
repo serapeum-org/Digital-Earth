@@ -402,6 +402,7 @@ class Capabilities:
 
         Raises:
             ValueError: if `names` is a single string, or holds something that is not a non-empty string.
+            TypeError: if `names` cannot be iterated over, or holds something unhashable, such as a list.
 
         Examples:
             - Only the name the tier never mentioned is left:
