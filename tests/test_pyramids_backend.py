@@ -44,6 +44,10 @@ from digitalearth.pyramids_backend import (
     three_d,
     web,
 )
+from tests.base.plot_backend_registry import (
+    declared_plot_backends,
+    registry_from_declaration,
+)
 
 #: The group pyramids resolves a backend name through, and the four names we answer to.
 GROUP = "pyramids.plot_backends"
@@ -82,22 +86,29 @@ class TestRegistration:
     """The entry points pyramids discovers."""
 
     def test_every_tier_is_registered_under_its_own_name(self):
-        """The installed distribution advertises one name per tier, and never ``matplotlib``.
+        """The installed distribution advertises every tier under its own name, and never `matplotlib`.
 
         Test scenario:
             Discovery reads the installed metadata, not the source tree, so this is what decides
-            whether pyramids finds us at all. All four tiers appear, the matplotlib one as ``static``
-            — the subpackage that implements it. ``matplotlib`` itself must not appear:
-            ``Dataset.plot`` branches on ``if backend != "matplotlib"`` and takes its own cleopatra
+            whether pyramids finds us at all. All four tiers appear, the matplotlib one as `static`
+            — the subpackage that implements it. `matplotlib` itself must not appear:
+            `Dataset.plot` branches on `if backend != "matplotlib"` and takes its own cleopatra
             path before consulting the registry, so an entry point under that name would never be
-            resolved, and claiming it would suggest otherwise.
+            resolved, and claiming it would suggest otherwise. Anything else registered has to be
+            an alias of a tier.
         """
-        found = sorted(entry.name for entry in metadata.entry_points(group=GROUP))
-        assert found == ["3d", "interactive", "static", "web"], (
-            f"every tier should be registered under its own name, got {found}"
+        found = {entry.name for entry in metadata.entry_points(group=GROUP)}
+        assert {"3d", "interactive", "static", "web"} <= found, (
+            f"every tier should be registered under its own name, got {sorted(found)}"
         )
         assert "matplotlib" not in found, (
             "'matplotlib' is cleopatra's through Dataset.plot and must not be claimed here"
+        )
+        # The installed copy is as old as the last install, so it may hold the four tier names alone or
+        # their aliases as well; `TestAliasesAreRegistered` pins the full set on the declaration itself.
+        accepted = {"3d", "interactive", "static", "web"} | set(_de_api.BACKEND_ALIASES)
+        assert found <= accepted, (
+            f"only a tier or an alias of one may be registered, got {sorted(found - accepted)}"
         )
 
     @pytest.mark.parametrize("name, expected, declared", REGISTERED)
@@ -122,6 +133,187 @@ class TestRegistration:
         assert callable(loaded), (
             f"{name} must load a callable, got {type(loaded).__name__}"
         )
+
+
+#: Every alias pyramids can hand to this package: all of them but `matplotlib`, which `Dataset.plot`
+#: keeps for its own cleopatra path and never looks up.
+SEAM_ALIASES = sorted(set(_de_api.BACKEND_ALIASES) - {"matplotlib"})
+
+#: The render callable of each tier, by the tier's canonical name.
+TIER_CALLABLES = {name: fn for name, fn, _declared in REGISTERED}
+
+
+class TestAliasesAreRegistered:
+    """An alias `quickmap` accepts is a name pyramids can resolve to the same tier."""
+
+    def test_the_declaration_names_every_tier_and_every_alias_but_matplotlib(self):
+        """`pyproject.toml` declares the four tiers and each alias of one, and not `matplotlib`.
+
+        Test scenario:
+            pyramids looks a `backend=` up by name and, finding none, imports this package and
+            calls `quickmap` with its own vocabulary, so an alias that was not registered skipped
+            every translation this module makes. The declaration is read rather than the installed
+            metadata, which only changes when the package is installed again.
+        """
+        declared = set(declared_plot_backends())
+        assert declared == set(TIER_CALLABLES) | set(SEAM_ALIASES), (
+            f"missing {sorted((set(TIER_CALLABLES) | set(SEAM_ALIASES)) - declared)}, "
+            f"unexpected {sorted(declared - set(TIER_CALLABLES) - set(SEAM_ALIASES))}"
+        )
+        assert "matplotlib" not in declared, (
+            "'matplotlib' is cleopatra's through Dataset.plot and must not be claimed here"
+        )
+
+    @pytest.mark.parametrize("alias", SEAM_ALIASES)
+    def test_each_alias_is_declared_as_its_tiers_callable(self, alias):
+        """An alias loads the callable of the tier it is an alias of.
+
+        Args:
+            alias: One alias pyramids can pass.
+
+        Test scenario:
+            Registered under the wrong callable, `plot(backend="bokeh")` would draw on another
+            tier without an error. Loaded the way discovery loads it, from the declaration.
+        """
+        loaded = registry_from_declaration()[alias]
+        tier = _de_api.BACKEND_ALIASES[alias]
+        assert loaded is TIER_CALLABLES[tier], (
+            f"{alias!r} is an alias of {tier!r} but loads {loaded.__name__}"
+        )
+
+    @pytest.mark.parametrize("alias", SEAM_ALIASES)
+    def test_an_alias_reaches_quickmap_as_its_tier_with_the_band_shifted(
+        self, alias, monkeypatch
+    ):
+        """Called under an alias, the callable hands `quickmap` the tier's own name.
+
+        Args:
+            alias: One alias pyramids can pass.
+            monkeypatch: pytest's patcher, replacing `quickmap` so no engine is needed.
+
+        Test scenario:
+            pyramids passes the name the caller wrote, so the callable is invoked with
+            `backend="mpl"`, not `"static"`. Everything this module decides per tier is keyed on
+            the canonical name, so the alias is resolved first and `quickmap` is asked for the
+            tier, with the facade's 0-based band shifted as for any other call.
+        """
+        seen = {}
+
+        def fake_quickmap(data, **kwargs):
+            seen["kwargs"] = kwargs
+            return _FakeScene()
+
+        monkeypatch.setattr(digitalearth, "quickmap", fake_quickmap)
+        tier = _de_api.BACKEND_ALIASES[alias]
+        TIER_CALLABLES[tier]("a-dataset", backend=alias, band=0)
+        assert seen["kwargs"] == {"backend": tier, "band": 1}, (
+            f"quickmap received {seen['kwargs']}"
+        )
+
+    def test_an_alias_takes_the_tiers_own_title_route(self, monkeypatch):
+        """Under `maplibre` a title is set on the finished scene, as it is under `web`.
+
+        Args:
+            monkeypatch: pytest's patcher, replacing `quickmap` so no engine is needed.
+
+        Test scenario:
+            The tiers that take a title after the build are listed by canonical name. An alias
+            that missed the list sent `title` to the raster builder, which has no such keyword.
+        """
+        scene = _FakeScene()
+        seen = {}
+
+        def fake_quickmap(data, **kwargs):
+            seen["kwargs"] = kwargs
+            return scene
+
+        monkeypatch.setattr(digitalearth, "quickmap", fake_quickmap)
+        web("a-dataset", backend="maplibre", title="DEM")
+        assert "title" not in seen["kwargs"], (
+            f"the builder must not be offered the title: {seen['kwargs']}"
+        )
+        assert scene.titles == ["DEM"], (
+            f"the scene should carry the title, got {scene.titles}"
+        )
+
+    def test_an_alias_is_refused_an_animation_in_the_tiers_own_words(self):
+        """Under `pyvista` an animation is refused with the 3-D tier's reason, not the fallback one.
+
+        Test scenario:
+            The reasons are kept per canonical name, so an alias fell through to the sentence
+            written for a tier with no reason of its own and lost the two verbs to use instead.
+        """
+        with pytest.raises(ValueError, match="Scene3D.record") as refusal:
+            three_d("a-dataset", backend="pyvista", animate=True)
+        assert "animate(backend='3d')" in str(refusal.value), (
+            f"the refusal should name the tier it resolved to: {refusal.value}"
+        )
+
+    def test_the_static_name_still_returns_a_map_through_pyramids(self, dataset):
+        """`ds.plot(backend="static", band=0)` returns this package's `Map`.
+
+        Args:
+            dataset: The shared raster fixture.
+
+        Test scenario:
+            The canonical name, which has to keep working exactly as before the aliases joined it.
+        """
+        from digitalearth.static import Map
+
+        with dataset.plot(backend="static", band=0) as scene:
+            assert isinstance(scene, Map), f"expected a Map, got {type(scene).__name__}"
+
+    def test_matplotlib_still_returns_pyramids_own_plot(self, dataset):
+        """`ds.plot(backend="matplotlib")` stays pyramids' own cleopatra plot, not a `Map`.
+
+        Args:
+            dataset: The shared raster fixture.
+
+        Test scenario:
+            The one alias that is deliberately left out of the seam: pyramids answers that name
+            itself before it looks anything up, and that must not change when the others are
+            registered.
+        """
+        from digitalearth.static import Map
+
+        drawn = dataset.plot(backend="matplotlib", band=0)
+        assert type(drawn).__name__ == "ArrayGlyph", (
+            f"expected cleopatra's ArrayGlyph, got {type(drawn).__name__}"
+        )
+        assert not isinstance(drawn, Map), "'matplotlib' must not reach this package"
+
+    @pytest.mark.parametrize(
+        "alias",
+        sorted(
+            alias
+            for alias, tier in _de_api.BACKEND_ALIASES.items()
+            if tier == "static" and alias != "matplotlib"
+        ),
+    )
+    def test_a_static_alias_returns_a_map_through_pyramids(
+        self, alias, dataset, monkeypatch
+    ):
+        """`ds.plot(backend="mpl", band=0)` returns a `Map`, with the first band drawn.
+
+        Args:
+            alias: An alias of the static tier that pyramids can pass.
+            dataset: The shared raster fixture.
+            monkeypatch: pytest's patcher, giving pyramids the registry the declaration describes.
+
+        Test scenario:
+            The call that raised `band -1 is out of range for a 1-band dataset`: unregistered, the
+            alias took pyramids' fallback, which forwards the 0-based `band=0` unshifted. pyramids
+            is given the registry it would discover from the declared entry points, so the test
+            does not wait for the package to be installed again.
+        """
+        from pyramids.base import _plot_backends
+
+        from digitalearth.static import Map
+
+        monkeypatch.setattr(_plot_backends, "_CACHE", registry_from_declaration())
+        with dataset.plot(backend=alias, band=0) as scene:
+            assert isinstance(scene, Map), f"expected a Map, got {type(scene).__name__}"
+            assert scene.layer_ids == ["raster-1"], scene.layer_ids
 
 
 class TestContractShape:

@@ -1499,11 +1499,12 @@ def _classified(obj: Any, backend: str, draw: dict[str, Any]) -> None:
 
 
 def _render(obj: Any, backend: str, forwarded: Mapping[str, Any]) -> Any:
-    """Translate the facade's keywords and render ``obj`` on ``backend``.
+    """Translate the facade's keywords and render `obj` on `backend`.
 
     Args:
         obj: The pyramids object the facade was called on.
-        backend: The backend name the seam passed.
+        backend: The backend name the seam passed: a tier's own name, or an alias of one
+            (:data:`digitalearth.api.BACKEND_ALIASES`), which is resolved here before anything reads it.
         forwarded: The keywords pyramids forwarded.
 
     Returns:
@@ -1512,8 +1513,14 @@ def _render(obj: Any, backend: str, forwarded: Mapping[str, Any]) -> Any:
     Raises:
         ValueError: for a keyword this seam cannot serve, an animation the tier cannot drive, a
             still plot of a multi-member stack, which draws one field, or a label-valued
-            ``column`` on the tier with no categorical fill.
+            `column` on the tier with no categorical fill.
     """
+    # Imported here, not at module scope, for the reason given below for `quickmap`. pyramids passes the
+    # name the caller wrote, so under a registered alias this is called with `backend="mpl"`; every table
+    # in this module is keyed on the tier's own name, so the alias is resolved once, before the first read.
+    from digitalearth.api import _canonical_backend
+
+    backend = _canonical_backend(backend)
     plan = _Forwarded.from_facade(backend, forwarded)
     if plan.animate:
         return _animated(obj, plan)

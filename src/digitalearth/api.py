@@ -258,17 +258,19 @@ BACKEND_CAPABILITIES: Mapping[str, frozenset[str]] = _LazyBackendMap(
 #: Alternative spellings accepted for a backend name, mapped to the canonical one.
 #:
 #: Each tier's canonical name is its subpackage (:mod:`digitalearth.static`,
-#: :mod:`digitalearth.interactive`, :mod:`digitalearth.web`; the 3-D tier is ``"3d"``, since
-#: ``three_d`` is only a module name because an identifier cannot start with a digit). The aliases are
-#: the **engines** those tiers draw with, which is how ``matplotlib`` came to be one: it was this
+#: :mod:`digitalearth.interactive`, :mod:`digitalearth.web`; the 3-D tier is `"3d"`, since
+#: `three_d` is only a module name because an identifier cannot start with a digit). The aliases are
+#: the **engines** those tiers draw with, which is how `matplotlib` came to be one: it was this
 #: package's canonical name for the static tier until the two were swapped, and it is kept because
 #: four releases of callers pass it.
 #:
-#: ``"matplotlib"`` is the one name that could not be registered with pyramids:
-#: :meth:`pyramids.dataset.Dataset.plot` branches on ``if backend != "matplotlib"`` and takes its own
+#: `"matplotlib"` is the one name that could not be registered with pyramids:
+#: :meth:`pyramids.dataset.Dataset.plot` branches on `if backend != "matplotlib"` and takes its own
 #: cleopatra path before it ever consults the registry, so an entry point under that name would never
-#: be reached — which is why the canonical name is ``static`` and the facade spells this tier
-#: ``plot(backend="static")``.
+#: be reached — which is why the canonical name is `static` and the facade spells this tier
+#: `plot(backend="static")`. Every other alias **is** registered, on its tier's callable, under
+#: `[project.entry-points."pyramids.plot_backends"]` in `pyproject.toml`: pyramids hands a name it
+#: does not find to `quickmap` untranslated, so an alias added here needs its line there as well.
 #:
 #: An alias resolves in :func:`_canonical_backend` before :data:`BACKEND_CAPABILITIES` is read, so no
 #: alias is a capability row of its own and none appears in the support matrix.

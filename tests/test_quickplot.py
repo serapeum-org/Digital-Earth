@@ -1878,29 +1878,28 @@ class TestBackendAliases:
             f"{alias!r} must be an alias, not a capability row of its own"
         )
 
-    @pytest.mark.parametrize("alias", sorted(qp.BACKEND_ALIASES))
-    def test_every_alias_is_accepted_by_quickmap(self, alias, dem, mocker):
-        """Asking for a tier by its engine name builds that tier's scene.
+    @pytest.mark.parametrize(
+        "alias",
+        sorted(alias for alias, tier in qp.BACKEND_ALIASES.items() if tier == "static"),
+    )
+    def test_every_static_alias_is_accepted_by_quickmap(self, alias, dem):
+        """Asking for the static tier by an alias builds this package's `Map`.
 
         Args:
-            alias: One key of `BACKEND_ALIASES`.
+            alias: One key of `BACKEND_ALIASES` that names the static tier.
             dem: The raster fixture.
-            mocker: pytest-mock fixture, used to stub the builder so no engine is needed.
 
         Test scenario:
             Resolving in `_canonical_backend` is not the same as being usable: the name has to pass
-            `quickmap`'s own validation and reach the tier helper. The builders are stubbed because
-            three of the four tiers need an extra this environment does not have — what is asserted
-            is that the call is *dispatched*, not what it draws.
+            `quickmap`'s own validation and reach the tier's builder. Nothing is stubbed, because
+            this tier needs no extra and the scene is really built. The aliases of the other three
+            tiers need an engine this environment does not have, so each set is checked in that
+            tier's own folder, `tests/<tier>/test_dispatch_aliases.py`, which its test job collects.
         """
-        target = qp.BACKEND_ALIASES[alias]
-        if target != "static":
-            pytest.importorskip(
-                {"interactive": "holoviews", "web": "maplibre", "3d": "pyvista"}[target]
-            )
-
         with qp.quickmap(dem, band=1, backend=alias) as built:
-            assert built is not None, f"backend={alias!r} should have built a scene"
+            assert isinstance(built, Map), (
+                f"backend={alias!r} should have built a Map, got {type(built).__name__}"
+            )
 
     def test_the_alias_resolves_before_the_capability_table_is_read(self):
         """The alias is canonicalised, so the capability table needs no row of its own.
