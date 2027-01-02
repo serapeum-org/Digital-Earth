@@ -118,6 +118,30 @@ class TestASourceReadUnderAnotherKey:
         web_map = WebMap.from_figure(_shared(elevation=True))
         assert _rows(web_map) == {"dem": 1, "wells": 3}
 
+    def test_an_elevation_taken_from_a_layer_names_no_source(self):
+        """A `z_source` of `layer:f` points at a layer, so no source is kept for it.
+
+        Test scenario:
+            The figure files a source under the key `layer:f`, which no layer reads: `g` takes its
+            elevation from the layer `f`. The map keeps `wells` alone.
+        """
+        figure = _shared()
+        draped = replace(figure.layers.get("g"), z_source="layer:f")
+        unread = DataRef.of(_points(1), name="shared-sources:unread")
+        web_map = WebMap.from_figure(
+            replace(
+                figure,
+                layers=figure.layers.replace(draped),
+                sources={**figure.sources, "layer:f": unread},
+            )
+        )
+        assert web_map.get_layer("g").z_layer == "f", (
+            f"`g` should take its elevation from `f`, got {web_map.get_layer('g').z_layer}"
+        )
+        assert _rows(web_map) == {"wells": 3}, (
+            f"only the source the layers read should be kept, got {_rows(web_map)}"
+        )
+
     def test_the_layer_verbs_keep_the_source(self):
         """Hiding and moving a layer go through the same description, which still holds the source."""
         web_map = WebMap.from_figure(_shared())

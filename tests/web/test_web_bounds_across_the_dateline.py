@@ -109,6 +109,21 @@ class TestABoxAcrossTheMeridian:
         assert abs(opened["longitude"]) == pytest.approx(abs(asked["longitude"]))
         assert opened["zoom"] == pytest.approx(asked["zoom"])
 
+    def test_edges_a_whole_turn_apart_are_the_last_box_taken(self):
+        """A west exactly 360 degrees past east is still a box; the refusal starts beyond it.
+
+        Test scenario:
+            From 180 E over the meridian to 180 W is a box with no width. The page gets the numbers as
+            given, and the viewport counts the eastern edge on to 180.
+        """
+        web_map = WebMap().set_bounds((180.0, -10.0, -180.0, 10.0))
+        assert web_map._map_view()["bounds"] == [180.0, -10.0, -180.0, 10.0], (
+            f"the page should get the box as given, got {web_map._map_view()['bounds']}"
+        )
+        assert web_map.viewport.bounds.as_bbox() == [180.0, -10.0, 180.0, 10.0], (
+            f"the viewport should count east on to 180, got {web_map.viewport.bounds.as_bbox()}"
+        )
+
 
 class TestABoxThatCannotBeDescribed:
     """`set_bounds` refuses it, and the map keeps the frame it had."""

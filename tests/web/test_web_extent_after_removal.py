@@ -13,12 +13,16 @@ import pytest
 
 pytest.importorskip("maplibre")
 
+from dataclasses import replace  # noqa: E402
+
 import geopandas as gpd  # noqa: E402
 import numpy as np  # noqa: E402
 from pyramids.dataset import Dataset, GeoReference  # noqa: E402
 from pyramids.netcdf.ugrid import MeshDataset  # noqa: E402
 from shapely.geometry import Point  # noqa: E402
 
+import digitalearth.web.render.renderer as renderer  # noqa: E402
+from digitalearth.base.spec import LayerSpec  # noqa: E402
 from digitalearth.web import WebMap  # noqa: E402
 
 #: Two points near the origin, and the box around them.
@@ -28,6 +32,10 @@ NEAR_BOX = [0.0, 0.0, 1.0, 1.0]
 #: Two points in East Asia, and the box around them.
 FAR = (100.0, 40.0)
 FAR_BOX = [100.0, 40.0, 101.0, 41.0]
+
+#: Two points between the others, and the box around them.
+BETWEEN = (50.0, 10.0)
+BETWEEN_BOX = [50.0, 10.0, 51.0, 11.0]
 
 
 def _points(corner: tuple[float, float]) -> gpd.GeoDataFrame:
@@ -83,6 +91,32 @@ def _two_layers() -> WebMap:
         A map whose layers are `near` and `far`.
     """
     return WebMap().points(_points(NEAR), name="near").points(_points(FAR), name="far")
+
+
+def _notes_and_declines(web_map: WebMap, data: object, layer: LayerSpec) -> None:
+    """Stand in for a drawer that notes where its data is and then draws nothing.
+
+    Args:
+        web_map: The map being drawn, which is told of the far box.
+        data: The layer's source, which is not read.
+        layer: The layer's description, which is not read.
+    """
+    web_map._note_lonlat_bounds(FAR_BOX)
+
+
+def _notes_and_refuses(web_map: WebMap, data: object, layer: LayerSpec) -> None:
+    """Stand in for a drawer that notes where its data is and then refuses the layer.
+
+    Args:
+        web_map: The map being drawn, which is told of the far box.
+        data: The layer's source, which is not read.
+        layer: The layer's description, which is not read.
+
+    Raises:
+        RuntimeError: always.
+    """
+    web_map._note_lonlat_bounds(FAR_BOX)
+    raise RuntimeError("this drawer draws nothing")
 
 
 class TestAMapThatOnlyAddsLayers:
@@ -210,3 +244,186 @@ class TestAfterALayerIsRemoved:
         with pytest.raises(TypeError):
             web_map.set_data("near", band)
         assert web_map.remove_layer("far")._data_bounds == NEAR_BOX
+
+
+class TestALayerThatIsNotOnTheMap:
+    """What was noted for a layer that is not on the map is not counted, and is not passed on."""
+
+    def test_a_declined_layer_leaves_no_notes_for_the_next_layer(self, monkeypatch):
+        """A builder notes its data before the drawer runs, and a declined layer takes those notes along.
+
+        Args:
+            monkeypatch: Makes every drawer decline while `far` is built.
+
+        Test scenario:
+            Left behind, the notes of `far` were filed under `between`, the next layer, so the map framed
+            `[50.0, 10.0, 101.0, 41.0]` once `near` was removed.
+        """
+        web_map = WebMap().points(_points(NEAR), name="near")
+        with monkeypatch.context() as patched:
+            patched.setattr(renderer, "drawer_for", lambda kind: _notes_and_declines)
+            web_map.points(_points(FAR), name="far")
+        assert web_map.layer_ids == ["near"], (
+            f"a declined layer is not on the map, got {web_map.layer_ids}"
+        )
+        web_map.points(_points(BETWEEN), name="between").remove_layer("near")
+        assert web_map._data_bounds == BETWEEN_BOX, (
+            f"the extent should be the box around `between`, got {web_map._data_bounds}"
+        )
+
+    def test_a_refused_layer_leaves_no_notes_for_the_next_layer(self, monkeypatch):
+        """A layer whose drawer raised is taken back the same way, notes included.
+
+        Args:
+            monkeypatch: Makes every drawer raise while `far` is built.
+
+        Test scenario:
+            The refusal reaches the caller, and the next layer files its own extent alone.
+        """
+        web_map = WebMap().points(_points(NEAR), name="near")
+        far = _points(FAR)
+        with monkeypatch.context() as patched:
+            patched.setattr(renderer, "drawer_for", lambda kind: _notes_and_refuses)
+            with pytest.raises(RuntimeError, match="this drawer draws nothing"):
+                web_map.points(far, name="far")
+        web_map.points(_points(BETWEEN), name="between").remove_layer("near")
+        assert web_map._data_bounds == BETWEEN_BOX, (
+            f"the extent should be the box around `between`, got {web_map._data_bounds}"
+        )
+
+    def test_forgetting_a_layer_takes_back_the_extent_filed_under_it(self):
+        """`_forget_layer` is total: an extent filed under the id goes with everything else recorded for it.
+
+        Test scenario:
+            No builder files an extent for a layer it then forgets, so one is filed by hand. The extent of
+            the layer that stays is left alone.
+        """
+        web_map = WebMap().points(_points(NEAR), name="near")
+        web_map._layer_extents["ghost"] = list(FAR_BOX)
+        web_map._forget_layer("ghost")
+        assert web_map._layer_extents == {"near": NEAR_BOX}, (
+            f"only the extent of `near` should be left, got {web_map._layer_extents}"
+        )
+
+    def test_notes_for_a_layer_that_is_not_on_the_map_are_dropped(self):
+        """`_file_extent` files nothing under an id the layer tree does not hold, and keeps nothing back.
+
+        Test scenario:
+            The far box is noted and filed for `nobody`. It is not kept for `near`, which is built next.
+        """
+        web_map = WebMap()
+        web_map._note_lonlat_bounds(FAR_BOX)
+        web_map._file_extent("nobody")
+        assert web_map._layer_extents == {}, (
+            f"nothing should be filed for a layer that is not on the map, got {web_map._layer_extents}"
+        )
+        web_map.points(_points(NEAR), name="near")
+        assert web_map._layer_extents == {"near": NEAR_BOX}, (
+            f"`near` should file its own extent alone, got {web_map._layer_extents}"
+        )
+
+    def test_an_extent_filed_under_no_layer_is_not_counted(self):
+        """`_layers_extent` joins the extents of the layers in the tree, and `None` stands for no extent.
+
+        Test scenario:
+            An extent filed by hand under an id the tree does not hold leaves the union at the box around
+            `near`; a map with no layer has no extent at all.
+        """
+        web_map = WebMap().points(_points(NEAR), name="near")
+        web_map._layer_extents["ghost"] = list(FAR_BOX)
+        assert web_map._layers_extent() == NEAR_BOX, (
+            f"only `near` is on the map, got {web_map._layers_extent()}"
+        )
+        assert WebMap()._layers_extent() is None, "a map with no layer has no extent"
+
+
+class TestWhatADrawerNotes:
+    """The renderer files a drawer's notes under the layer it drew, and under nothing else."""
+
+    def test_a_drawn_layer_is_filed_what_its_own_drawer_noted(self):
+        """What is waiting for a builder's layer is not filed under a layer that is drawn meanwhile.
+
+        Test scenario:
+            The box between the others is noted first, then `near` is drawn again. `near` keeps the box
+            around its own points, and the other box is still waiting.
+        """
+        web_map = WebMap().points(_points(NEAR), name="near")
+        web_map._note_lonlat_bounds(BETWEEN_BOX)
+        drawn = web_map._renderer.draw_layer(web_map.figure_spec, "near")
+        assert drawn is web_map._renderer.drawn["near"], (
+            "the layer should be drawn and recorded"
+        )
+        assert web_map._layer_extents == {"near": NEAR_BOX}, (
+            f"`near` should be filed its own extent alone, got {web_map._layer_extents}"
+        )
+        assert web_map._noted_extent == BETWEEN_BOX, (
+            f"what the builder noted should still be waiting, got {web_map._noted_extent}"
+        )
+
+    def test_a_drawer_that_declines_files_nothing(self, monkeypatch):
+        """A layer that was not drawn keeps the extent it had, and the notes waiting for a builder stay.
+
+        Args:
+            monkeypatch: Makes the drawer note the far box and then decline.
+
+        Test scenario:
+            The box between the others is noted first, as a builder does before its layer has an id. The
+            drawer's own note is neither filed under `near` nor mixed into what is waiting.
+        """
+        web_map = WebMap().points(_points(NEAR), name="near")
+        web_map._note_lonlat_bounds(BETWEEN_BOX)
+        monkeypatch.setattr(renderer, "drawer_for", lambda kind: _notes_and_declines)
+        drawn = web_map._renderer.draw_layer(web_map.figure_spec, "near")
+        assert drawn is None, f"a declined layer draws nothing, got {drawn!r}"
+        assert web_map._layer_extents == {"near": NEAR_BOX}, (
+            f"the extent of `near` should be as it was, got {web_map._layer_extents}"
+        )
+        assert web_map._noted_extent == BETWEEN_BOX, (
+            f"what the builder noted should still be waiting, got {web_map._noted_extent}"
+        )
+
+    def test_a_drawer_that_refuses_leaves_the_notes_as_they_were(self, monkeypatch):
+        """A drawer that raises after noting its data does not leave the note for the next layer.
+
+        Args:
+            monkeypatch: Makes the drawer note the far box and then raise.
+
+        Test scenario:
+            What was waiting before the drawer ran is what is waiting after the refusal.
+        """
+        web_map = WebMap().points(_points(NEAR), name="near")
+        web_map._note_lonlat_bounds(BETWEEN_BOX)
+        monkeypatch.setattr(renderer, "drawer_for", lambda kind: _notes_and_refuses)
+        figure = web_map.figure_spec
+        draws = web_map._renderer
+        with pytest.raises(RuntimeError, match="this drawer draws nothing"):
+            draws.draw_layer(figure, "near")
+        assert web_map._noted_extent == BETWEEN_BOX, (
+            f"what the builder noted should still be waiting, got {web_map._noted_extent}"
+        )
+        assert web_map._layer_extents == {"near": NEAR_BOX}, (
+            f"the extent of `near` should be as it was, got {web_map._layer_extents}"
+        )
+
+    def test_a_refused_figure_leaves_each_layers_extent_as_it_was(self):
+        """A layer drawn again before another was refused gets back the extent of its own data.
+
+        Test scenario:
+            The figure holds `same` with the far points and a layer of a kind that is not drawn. `same` is
+            drawn again from the far points, then the refusal takes the change back. Before the extents
+            were put back with it, `same` kept the far box, and the map framed it after a later removal.
+        """
+        figure = WebMap().points(_points(FAR), name="same").figure_spec
+        undrawable = replace(
+            figure, layers=figure.layers.add(LayerSpec("bad", "volume"))
+        )
+        web_map = WebMap().points(_points(NEAR), name="same")
+        with pytest.raises(KeyError, match="does not draw 'volume' layers"):
+            web_map.draw_figure(undrawable)
+        assert web_map._layer_extents == {"same": NEAR_BOX}, (
+            f"`same` should hold the extent of its own data, got {web_map._layer_extents}"
+        )
+        web_map.points(_points(BETWEEN), name="between").remove_layer("between")
+        assert web_map._data_bounds == NEAR_BOX, (
+            f"the map should frame the data it draws, got {web_map._data_bounds}"
+        )
