@@ -1,10 +1,13 @@
 """The Natural-Earth reference layers: their names, their geometry and the resolutions they come at."""
 
+from dataclasses import FrozenInstanceError
+
 import pytest
 
 from digitalearth.base.natural_earth import (
     REFERENCE_LAYERS,
     RESOLUTIONS,
+    ReferenceLayer,
     check_resolution,
 )
 from digitalearth.base.registry import kinds
@@ -51,6 +54,18 @@ class TestTheTable:
         """A figure records the kind, so a name nobody registered could not be drawn."""
         unknown = sorted(set(REFERENCE_LAYERS).difference(kinds()))
         assert unknown == [], unknown
+
+    def test_no_layer_can_be_added(self):
+        """Every tier reads the one table, so a change made for one would reach them all."""
+        reefs = ReferenceLayer("reefs", "reefs", "polygon")
+        with pytest.raises(TypeError, match="does not support item assignment"):
+            REFERENCE_LAYERS["reefs"] = reefs
+
+    def test_no_layer_can_be_renamed(self):
+        """A row is shared as the table is."""
+        row = ReferenceLayer("reefs", "reefs", "polygon")
+        with pytest.raises(FrozenInstanceError):
+            row.dataset = "atolls"
 
     def test_the_datasets_by_kind(self):
         """Two kinds are not named as their dataset is."""
