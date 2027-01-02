@@ -635,9 +635,11 @@ class TestDrawingAFigureOverFurniture:
                 each.points(FeatureCollection(wells.set_crs(3857)), name="wells")
             long = Furniture("scale_bar", options={"length": 90_000})
             figure = theirs.figure_spec
-            panel = replace(figure.panels[0], furniture=(long,))
+            figure = replace(
+                figure, panels=(replace(figure.panels[0], furniture=(long,)),)
+            )
             limits = (m.ax.get_xlim(), m.ax.get_ylim())
             assert limits[0][1] > 20_000
             with pytest.raises(ValueError, match="does not fit"):
-                m.draw_figure(replace(figure, panels=(panel,)))
+                m.draw_figure(figure)
             assert (m.ax.get_xlim(), m.ax.get_ylim()) == limits
