@@ -11,6 +11,7 @@ from typing import Any
 
 import numpy as np
 
+from digitalearth.base.raster_classes import class_index
 from digitalearth.base.spec import LayerSpec
 from digitalearth.base.symbology import MISSING_COLOR, is_null
 from digitalearth.web.core.base import placed_features
@@ -160,8 +161,7 @@ def row_colors(fill: Mapping[str, Any], values: Any) -> list[list[int]]:
         numbers = np.array(row_numbers(items), dtype=float)
         if fill["kind"] == "graduated":
             # A value on an inner edge opens the class above it, as MapLibre's `step` has it.
-            classes = np.searchsorted(stops[1:-1], numbers, side="right")
-            chosen = palette[classes]
+            chosen = palette[class_index(numbers, stops)]
         else:
             chosen = np.stack(
                 [np.interp(numbers, stops, palette[:-1, part]) for part in range(4)],
