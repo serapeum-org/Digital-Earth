@@ -29,8 +29,7 @@ from digitalearth.base.basemaps import (
     CARTO_STYLES,
     DEFAULT_BASEMAP_PROVIDER,
     KEYED_BASEMAP_NAMES,
-    carto_source,
-    get_keyed_basemap,
+    KeyedTileSource,
     is_carto_basemap,
     is_keyed_basemap,
     warn_of_a_missing_carto_key,
@@ -1205,10 +1204,8 @@ class DecorationMixin(_MixinBase):
         See Also:
             digitalearth.base.basemaps: the keyed-preset definitions this resolves.
         """
-        keyed = carto_source(provider, api_key)
-        if is_keyed_basemap(provider):
-            keyed = get_keyed_basemap(provider, **(preset or {}))
-        elif preset:
+        keyed = KeyedTileSource.resolve(provider, api_key=api_key, preset=preset)
+        if preset and not is_keyed_basemap(provider):
             raise ValueError(
                 f"basemap({provider!r}) takes no preset keywords; {sorted(preset)} apply only to a keyed "
                 f"preset such as 'Planet.NICFI'"
