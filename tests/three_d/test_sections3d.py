@@ -268,8 +268,11 @@ class TestCurtain:
         with Scene3D() as scene:
             scene.curtain([(0, 0), (9, 0)], str(file), top=5, name="c")
             written = scene.figure_spec.to_dict()
-        with Scene3D.from_figure(FigureSpec.from_dict(written)) as again:
-            assert again.mesh_of("c").bounds[:2] == (0, 9)
+            # The line and the top are held in memory by the scene that drew them, and it lets them go when it
+            # closes; only the picture is a file. So the figure is drawn again while that scene is still open.
+            with Scene3D.from_figure(FigureSpec.from_dict(written)) as again:
+                assert again.mesh_of("c").bounds[:2] == (0, 9)
+        assert written["layers"] and "section.png" in str(written)
 
 
 @pytest.mark.parametrize("between", [None, (0, 5)])
