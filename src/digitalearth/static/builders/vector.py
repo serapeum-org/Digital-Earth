@@ -7,9 +7,8 @@ vector field (quiver/barbs/streamplot/quiverkey) — all wired onto the matching
 
 import logging
 import os
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from functools import wraps
 from numbers import Integral
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self, cast
@@ -40,7 +39,7 @@ from shapely.affinity import scale as affine_scale
 
 from digitalearth.base.areafills import AreaFill, blended, palette_record
 from digitalearth.base.arrays import NAN_REDUCERS, component_bands, read_masked_band
-from digitalearth.base.crs import declared_crs, reproject
+from digitalearth.base.crs import declared_crs, reproject, skips_off_limb
 from digitalearth.base.geodesic import along_great_circle
 from digitalearth.base.ground import FOOTPRINT, GroundRadius, GroundSize, ground_size
 from digitalearth.base.guards import as_finite
@@ -817,59 +816,6 @@ def _shaded_points_record(
     )
 
 
-def _skips_off_limb(builder: Callable) -> Callable:
-    """Wrap a vector builder so data the display CRS cannot place skips the layer instead of raising (#257).
-
-    The builder itself no longer reprojects: it records the layer, and the drawer that replays the record
-    does the warp (in :meth:`VectorMixin._vector_input`) and the drawing. So the `OffLimbError` comes up
-    out of the drawer, through :meth:`~digitalearth.static.core.scene.Scene._draw` — which has already dropped
-    the layer from the description — and is answered here, one wrapper for the whole call. The raster
-    builders answer the same error inline (``except OffLimbError: self._skipped_off_limb(kind)``), because
-    each of them reaches its drawer at its own point in its own body.
-
-    Args:
-        builder: A vector layer method whose drawer reprojects through
-            :func:`~digitalearth.base.crs.reproject`.
-
-    Returns:
-        The same method, with an off-limb reprojection turned into a skipped layer — or, under
-        ``strict=True``, into an :class:`~digitalearth.base.crs.OffLimbError` naming the layer.
-
-        **A skip hands back the map**, as the builder itself now does (ST-20): every method this wraps
-        returns ``Self``, so answering a skip with ``None`` would have made a chain break on exactly the
-        data that is hardest to notice — a layer the display CRS could not place. A skipped layer is read
-        off the figure instead, by its absence from `Map.layer_ids` — measured, a skipped `field` leaves
-        `layer_ids` empty and `Map.artist("far")` then raises
-        `KeyError: "no layer 'far' on this figure; its layers are []"`. That is the public reading; the
-        renderer's own `drawn` mapping says the same thing but is reached through the private
-        `_renderer`, so it is not the handle to document.
-    """
-
-    @wraps(builder)
-    def guarded(self: Any, *args: Any, **kwargs: Any) -> Any:
-        """Run the builder, answering an off-limb reprojection with a skipped layer.
-
-        Args:
-            self: The composed ``Map`` the builder is bound to.
-            *args: The builder's positional arguments.
-            **kwargs: The builder's keyword arguments.
-
-        Returns:
-            Whatever the builder returns — the map, for every builder this wraps — and the map as well
-            when the layer was skipped, so a chain survives an off-limb layer.
-
-        Raises:
-            OffLimbError: when the map was built with ``strict=True``.
-        """
-        try:
-            return builder(self, *args, **kwargs)
-        except OffLimbError:
-            self._skipped_off_limb(builder.__name__)
-            return self
-
-    return guarded
-
-
 def _point_colours(
     fc: Any, src: Any, layer: LayerSpec, opts: dict[str, Any]
 ) -> tuple[np.ndarray | None, str | None]:
@@ -1354,7 +1300,8 @@ def draw_labels(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer | None:
     Raises:
         KeyError: when the features carry no such column (see :func:`_label_text`).
         OffLimbError: when the warp places none of the geometry in the display CRS. The builder is wrapped
-            with :func:`_skips_off_limb`, so a caller sees a skipped layer — or, under ``strict``, the error.
+            with :func:`~digitalearth.base.crs.skips_off_limb`, so a caller sees a skipped layer — or, under
+            `strict`, the error.
         ValueError: when the features declare no CRS and the call named none, or named a different one (see
             :func:`_labelled_features`); when the collection is empty; or when the description names no column.
     """
@@ -2749,8 +2696,8 @@ class VectorMixin(_MixinBase):
         Raises:
             OffLimbError: when the warp places none of the geometry in the display CRS. It travels out
                 through the drawer and `Scene._draw`, which drops the layer from the description; the
-                public builder is wrapped with :func:`_skips_off_limb`, so the caller sees a skipped layer
-                (or, under ``strict``, the error).
+                public builder is wrapped with :func:`~digitalearth.base.crs.skips_off_limb`, so the caller sees
+                a skipped layer (or, under `strict`, the error).
             TypeError: when `features` is not a vector layer — refused by name here rather than leaking
                 ``AttributeError: ... has no attribute 'to_crs'`` out of the warp below, which is the same
                 defect ``Map.field`` had for a raster (#343). This runs in the drawer rather than in the
@@ -2838,7 +2785,7 @@ class VectorMixin(_MixinBase):
             _cut_holes(drawn.artist, polygons, holes)
         return drawn
 
-    @_skips_off_limb
+    @skips_off_limb
     def points(
         self,
         features: Any,
@@ -3129,7 +3076,7 @@ class VectorMixin(_MixinBase):
         """
         return self.layer_style(layer_id).write(path)
 
-    @_skips_off_limb
+    @skips_off_limb
     def labels(
         self,
         features: Any,
@@ -4077,7 +4024,7 @@ class VectorMixin(_MixinBase):
         kept = [polygons[i] for i in keep]
         return kept, None if values is None else np.asarray(values)[keep]
 
-    @_skips_off_limb
+    @skips_off_limb
     def choropleth(
         self,
         features: Any,
@@ -4213,7 +4160,7 @@ class VectorMixin(_MixinBase):
         )
         return self
 
-    @_skips_off_limb
+    @skips_off_limb
     def polygons(
         self,
         features: Any,
@@ -4402,7 +4349,7 @@ class VectorMixin(_MixinBase):
         points, (filtered,) = PointArrays.of(geom.x, geom.y).finite(values)
         return points.x, points.y, filtered
 
-    @_skips_off_limb
+    @skips_off_limb
     def voronoi(
         self,
         features: Any,
@@ -4502,7 +4449,7 @@ class VectorMixin(_MixinBase):
             return lo + (values - vmin) * (hi - lo) / (vmax - vmin)
         return np.full(values.shape, (lo + hi) / 2.0)
 
-    @_skips_off_limb
+    @skips_off_limb
     def cartogram(
         self,
         features: Any,
@@ -4642,7 +4589,7 @@ class VectorMixin(_MixinBase):
                 stack.append((qx0, qy0, qx1, qy1, qidx, depth + 1))
         return out
 
-    @_skips_off_limb
+    @skips_off_limb
     def quadtree(
         self,
         features: Any,
@@ -4765,7 +4712,7 @@ class VectorMixin(_MixinBase):
             )
         )
 
-    @_skips_off_limb
+    @skips_off_limb
     def hexbin(
         self,
         features: Any,
@@ -4949,7 +4896,7 @@ class VectorMixin(_MixinBase):
         )
         return self
 
-    @_skips_off_limb
+    @skips_off_limb
     def kde(
         self,
         features: Any,
@@ -5018,7 +4965,7 @@ class VectorMixin(_MixinBase):
         )
         return self
 
-    @_skips_off_limb
+    @skips_off_limb
     def lines(
         self,
         features: Any,
@@ -5220,7 +5167,7 @@ class VectorMixin(_MixinBase):
         )
         return self
 
-    @_skips_off_limb
+    @skips_off_limb
     def sankey(
         self,
         features: Any,
