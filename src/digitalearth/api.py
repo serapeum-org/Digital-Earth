@@ -1101,18 +1101,20 @@ def _input_kind(data: PlottableData, caller: str) -> str:
 
 
 def _drop_undrawable_geometries(data: PlottableData) -> PlottableData:
-    """Return ``data`` without its undrawable (null or empty) geometry rows, for the tiers that choke on them.
+    """Return `data` without its undrawable (null or empty) geometry rows, before any tier classifies it.
 
-    Only a ``FeatureCollection`` can carry such a row; a ``Dataset`` or ``MeshDataset`` has geometry for
-    every cell and is returned unchanged. Two kinds of row have nothing to draw and break the interactive
-    (geoviews) and 3-D (PyVista) tiers:
+    Only a `FeatureCollection` can carry such a row; a `Dataset` or `MeshDataset` has geometry for
+    every cell and is returned unchanged. Every backend's path calls this before :func:`_input_kind`, because
+    a null row has no `geom_type` and so makes a uniform collection read as `"mixed"` — on the matplotlib
+    and web tiers that sent polygons to the marker builder. Two kinds of row have nothing to draw, and they
+    also break the interactive (geoviews) and 3-D (PyVista) tiers outright:
 
-    - a **null** (missing) geometry — ``geom_type`` is ``None``/``NaN``, so geoviews' ``geom_length`` reads
-      ``geom_type`` off ``None`` at render time and the 3-D tier's rejection message sorts a mix of ``None``
+    - a **null** (missing) geometry — `geom_type` is `None`/`NaN`, so geoviews' `geom_length` reads
+      `geom_type` off `None` at render time and the 3-D tier's rejection message sorts a mix of `None`
       and strings; and
-    - an **empty** geometry (``POLYGON EMPTY`` …) — ``geom_type`` is a real string and ``isna()`` is
-      ``False``, so a null-only filter left it in, but it has no coordinates and the 3-D extrusion path
-      crashes on it (``TypeError: Indices must be either a mask or an integer array-like``).
+    - an **empty** geometry (`POLYGON EMPTY` …) — `geom_type` is a real string and `isna()` is
+      `False`, so a null-only filter left it in, but it has no coordinates and the 3-D extrusion path
+      crashes on it (`TypeError: Indices must be either a mask or an integer array-like`).
 
     Both are dropped before anything else looks at the geometry, the way a plotting library skips a row with
     nothing to draw. A collection whose rows are *all* undrawable filters to empty, which :func:`_input_kind`
@@ -1120,11 +1122,11 @@ def _drop_undrawable_geometries(data: PlottableData) -> PlottableData:
     downstream (#624).
 
     Args:
-        data: A pyramids ``Dataset``/``MeshDataset`` (returned unchanged) or a ``FeatureCollection``.
+        data: A pyramids `Dataset`/`MeshDataset` (returned unchanged) or a `FeatureCollection`.
 
     Returns:
-        ``data`` itself when every geometry is drawable (the common case, so no copy is made); otherwise a
-        new ``FeatureCollection`` with the null- and empty-geometry rows removed, carrying the same CRS.
+        `data` itself when every geometry is drawable (the common case, so no copy is made); otherwise a
+        new `FeatureCollection` with the null- and empty-geometry rows removed, carrying the same CRS.
     """
     if not isinstance(data, FeatureCollection):
         return data
@@ -1225,113 +1227,114 @@ def quickmap(
     """Build a finished map from a single pyramids object in one call.
 
     Args:
-        data: A pyramids ``Dataset`` (raster), ``FeatureCollection`` (points/polygons) or
-            ``MeshDataset`` (an unstructured mesh, drawn on ``backend="static"`` only).
+        data: A pyramids `Dataset` (raster), `FeatureCollection` (points/polygons) or
+            `MeshDataset` (an unstructured mesh, drawn on `backend="static"` only).
         crs: Display CRS for the map (`backend="static"`/`"interactive"`, where it defaults to `3857`, and
             `"web"`, which accepts only `4326`). With `backend="3d"` the scene is drawn in it; left out, the 3-D
             scene takes the data's own CRS.
-        kind: Renderer for raster input (``"auto"`` → ``imshow``, which the ``field`` method draws; or
-            ``contourf``/``contour``/``pcolormesh``).
-            ``backend="static"``/``"interactive"`` only — the web tier picks its own renderer and the 3-D
-            tier has no 2-D analogue — so naming a renderer on those is refused, while ``"auto"`` (asking for
+        kind: Renderer for raster input (`"auto"` → `imshow`, which the `field` method draws; or
+            `contourf`/`contour`/`pcolormesh`).
+            `backend="static"`/`"interactive"` only — the web tier picks its own renderer and the 3-D
+            tier has no 2-D analogue — so naming a renderer on those is refused, while `"auto"` (asking for
             nothing) is accepted anywhere.
         variable: Which variable to draw from a NetCDF container or a UGRID mesh, either of which
             otherwise draws its **first**.
             Every backend honours it, because it selects the input rather than asking anything of a
             renderer. Naming one for a non-NetCDF input, or one the container does not carry, is refused by
-            name. To choose a slice of a variable that carries a band/time dimension, pass ``band=`` (1-based)
+            name. To choose a slice of a variable that carries a band/time dimension, pass `band=` (1-based)
             alongside it; without one, the first slice is drawn and a warning names how many there were.
-        domain: Optional named region / bbox to set the extent. Honoured by ``backend="static"`` (its fixed
-            extent) and by ``backend="3d"`` (it frames the camera on the region); the ``"interactive"`` and
-            ``"web"`` tiers pan and zoom instead, so passing it to those is refused by name.
-        basemap: The basemap to draw beneath the data: ``False`` for none, ``True`` for the backend's
-            default source, or the source itself — a cleopatra provider name, an ``xyzservices``
-            ``TileProvider``, or a **keyed** preset name such as ``"Planet.NICFI"`` — forwarded to the
+        domain: Optional named region / bbox to set the extent. Honoured by `backend="static"` (its fixed
+            extent) and by `backend="3d"` (it frames the camera on the region); the `"interactive"` and
+            `"web"` tiers pan and zoom instead, so passing it to those is refused by name.
+        basemap: The basemap to draw beneath the data: `False` for none, `True` for the backend's
+            default source, or the source itself — a cleopatra provider name, an `xyzservices`
+            `TileProvider`, or a **keyed** preset name such as `"Planet.NICFI"` — forwarded to the
             backend's basemap method. Unreachable tiles are tolerated and warned about; a request the
             backend cannot satisfy (an unknown preset, a missing credential) is raised. Honoured by
-            ``"matplotlib"``, ``"interactive"``, ``"web"`` and ``"3d"``; on ``"3d"`` the tiles are EPSG:3857, so
-            the automatic ``basemap=`` is applied only when the scene is built in EPSG:3857 and skipped with a
-            warning otherwise (place tiles over other CRSes with ``Scene3D.basemap`` directly). ``basemap=False``
+            `"matplotlib"`, `"interactive"`, `"web"` and `"3d"`; on `"3d"` the tiles are EPSG:3857, so
+            the automatic `basemap=` is applied only when the scene is built in EPSG:3857 and skipped with a
+            warning otherwise (place tiles over other CRSes with `Scene3D.basemap` directly). `basemap=False`
             is accepted anywhere.
         coastlines: When True, overlay coastlines (tolerated and warned about if the assets are
-            unreachable). ``backend="static"``/``"interactive"`` only; ``coastlines=True`` on another
-            backend is refused, while ``coastlines=False`` — which asks for nothing — is accepted anywhere.
-        colorbar: Whether the map carries a colour key for the drawn layer. ``True`` is the default and
-            adds one **if there is one to draw**; ``False`` draws none. Every backend accepts it, so the
-            same call is valid everywhere (#254), but each reaches its own mechanism: ``matplotlib`` builds
-            a colorbar, ``interactive`` toggles one, ``3d`` shows or hides the scalar bar, and ``web``
+            unreachable). `backend="static"`/`"interactive"` only; `coastlines=True` on another
+            backend is refused, while `coastlines=False` — which asks for nothing — is accepted anywhere.
+        colorbar: Whether the map carries a colour key for the drawn layer. `True` is the default and
+            adds one **if there is one to draw**; `False` draws none. Every backend accepts it, so the
+            same call is valid everywhere (#254), but each reaches its own mechanism: `matplotlib` builds
+            a colorbar, `interactive` toggles one, `3d` shows or hides the scalar bar, and `web`
             builds :meth:`~digitalearth.web.legends.legend.LegendMixin.legend`.
 
-            ``False`` is the half that is genuinely uniform: it reliably means "no key" on all four.
-            ``True`` is not one behaviour but two. On ``matplotlib`` and ``web`` it **actively builds** a
-            key; on ``interactive`` and ``3d`` it is **passive** — it leaves the builder's or engine's own
+            `False` is the half that is genuinely uniform: it reliably means "no key" on all four.
+            `True` is not one behaviour but two. On `matplotlib` and `web` it **actively builds** a
+            key; on `interactive` and `3d` it is **passive** — it leaves the builder's or engine's own
             default in place, which for PyVista means a scalar bar iff the layer carries scalars. Only
-            ``False`` acts on those two.
+            `False` acts on those two.
 
             What "nothing to draw" means also differs, and both active tiers skip **silently** rather than
-            warning. ``matplotlib`` builds a colorbar for almost any mappable layer, and skips when the last
-            layer has no mappable or is categorical. ``web`` keys only a **classification** — what a builder
+            warning. `matplotlib` builds a colorbar for almost any mappable layer, and skips when the last
+            layer has no mappable or is categorical. `web` keys only a **classification** — what a builder
             recorded in :attr:`~digitalearth.web.core.base.WebMapBase.last_legend` — so an unclassified layer gets
             nothing. The split is not raster-vs-vector: the same unclassified polygon layer gets a colorbar
-            on ``matplotlib`` and no key on ``web``, and every raster falls on the empty side there because
-            ``field`` records no classification. Giving the web tier a continuous ramp key for a raster
+            on `matplotlib` and no key on `web`, and every raster falls on the empty side there because
+            `field` records no classification. Giving the web tier a continuous ramp key for a raster
             is tier work, not part of this argument's contract. Neither active tier logs when it skips: the
-            ``matplotlib`` path warns only if its builder refuses, and the ``web`` path lets a refusal
+            `matplotlib` path warns only if its builder refuses, and the `web` path lets a refusal
             surface, since past the guard only a malformed classification can raise.
 
             The *tier methods* also still differ in shape — a builder that takes content on
-            ``matplotlib``/``web``, a visibility flag on ``interactive`` — and unifying those names is
+            `matplotlib`/`web`, a visibility flag on `interactive` — and unifying those names is
             Core-contract work (U-3).
-        backend: ``"matplotlib"`` (default, and also accepted as ``"static"``) returns a static
-            :class:`Map`; ``"interactive"`` returns a
-            pan/zoom :class:`~digitalearth.interactive.map.InteractiveMap` (needs the ``interactive``
-            extra); ``"3d"`` returns a :class:`~digitalearth.three_d.scene3d.Scene3D` (needs the ``3d``
-            extra); ``"web"`` returns a :class:`~digitalearth.web.map.WebMap` (MapLibre + deck.gl; needs the
-            ``web`` extra) — all fed from the same input-type dispatch. Which of the arguments above each one
+        backend: `"matplotlib"` (default, and also accepted as `"static"`) returns a static
+            :class:`Map`; `"interactive"` returns a
+            pan/zoom :class:`~digitalearth.interactive.map.InteractiveMap` (needs the `interactive`
+            extra); `"3d"` returns a :class:`~digitalearth.three_d.scene3d.Scene3D` (needs the `3d`
+            extra); `"web"` returns a :class:`~digitalearth.web.map.WebMap` (MapLibre + deck.gl; needs the
+            `web` extra) — all fed from the same input-type dispatch. Which of the arguments above each one
             honours is :data:`BACKEND_CAPABILITIES`; anything else you pass it is refused, not dropped.
         scene_kw: Settings for the scene itself, as opposed to the render — the HoloViz tier's
-            ``width``/``height``/``tiles``, the web tier's ``center``/``zoom``/``style``, the
-            matplotlib tier's ``figsize``. A tier reads these only while the scene is built, and
+            `width`/`height`/`tiles`, the web tier's `center`/`zoom`/`style`, the
+            matplotlib tier's `figsize`. A tier reads these only while the scene is built, and
             this call builds it, so they are unreachable otherwise. They live in their own mapping
-            because a name alone cannot say which object it is for: ``height`` is the web map's
+            because a name alone cannot say which object it is for: `height` is the web map's
             pixel height *and* an extrusion height, and the HoloViz tier sizes a Datashader canvas
-            from ``width``/``height`` taken out of a builder's ``**opts``. Anything outside this
+            from `width`/`height` taken out of a builder's `**opts`. Anything outside this
             mapping is the render's.
-        off_screen: First-class ``backend="3d"`` setting (#583): render without opening a window.
-            ``None`` (default) follows the ``three_d.off_screen`` option; ``True``/``False`` overrides it for
-            this call. Refused on any other backend. Equivalent to ``scene_kw={"off_screen": …}``, promoted so
+        off_screen: First-class `backend="3d"` setting (#583): render without opening a window.
+            `None` (default) follows the `three_d.off_screen` option; `True`/`False` overrides it for
+            this call. Refused on any other backend. Equivalent to `scene_kw={"off_screen": …}`, promoted so
             a seam-only caller can pass it as a plain keyword — giving it **both** ways at once is refused rather
             than one silently winning.
-        inline: First-class setting honoured by ``backend="web"`` (#583) and ``backend="interactive"`` (#634):
-            how the map renders inline — ``"static"`` serves a self-contained HTML map (no live widget/kernel
-            needed, so a saved/exported notebook still renders), ``"widget"`` the live widget, ``"auto"``
-            decides per the stack (``"auto"`` resolves to ``"widget"`` on the interactive tier). ``None``
-            (default) follows that tier's ``inline`` option (``web.inline`` / ``interactive.inline``). Refused
-            on ``backend="static"`` and ``backend="3d"``.
-        **kwargs: Forwarded to the underlying draw method (e.g. ``cmap``, ``levels``, ``column``;
-            ``z_exaggeration``/``height``/``size`` for ``backend="3d"``). ``column`` names a **polygon**
-            fill on ``backend="static"``: point input there is a ``Map.points``, which sizes markers
-            by ``size_column`` instead, so ``column`` on points is refused by name rather than forwarded.
+        inline: First-class setting honoured by `backend="web"` (#583) and `backend="interactive"` (#634):
+            how the map renders inline — `"static"` serves a self-contained HTML map (no live widget/kernel
+            needed, so a saved/exported notebook still renders), `"widget"` the live widget, `"auto"`
+            decides per the stack (`"auto"` resolves to `"widget"` on the interactive tier). `None`
+            (default) follows that tier's `inline` option (`web.inline` / `interactive.inline`). Refused
+            on `backend="static"` and `backend="3d"`.
+        **kwargs: Forwarded to the underlying draw method (e.g. `cmap`, `levels`, `column`;
+            `z_exaggeration`/`height`/`size` for `backend="3d"`). `column` names a **polygon**
+            fill on `backend="static"`: point input there is a `Map.points`, which sizes markers
+            by `size_column` instead, so `column` on points is refused by name rather than forwarded.
 
     Returns:
-        The decorated :class:`Map`, an :class:`InteractiveMap` when ``backend="interactive"``, a
-        :class:`Scene3D` when ``backend="3d"``, or a :class:`WebMap` when ``backend="web"``.
+        The decorated :class:`Map`, an :class:`InteractiveMap` when `backend="interactive"`, a
+        :class:`Scene3D` when `backend="3d"`, or a :class:`WebMap` when `backend="web"`.
 
     Raises:
-        CapabilityError: for a ``crs``/``domain``/``basemap``/``coastlines``/``kind`` the chosen backend
+        CapabilityError: for a `crs`/`domain`/`basemap`/`coastlines`/`kind` the chosen backend
             cannot honour — the message names both the parameter and the backend, and adds the reason that
-            tier's own declaration gave. It subclasses ``ValueError``, so existing handlers still catch it.
-        ValueError: for an unknown ``backend``, for ``column`` on point input, for an empty
-            ``FeatureCollection``, which would otherwise draw nothing in silence, and for a keyword that
-            contradicts the ``kind`` it was written beside — ``kind="contourf"`` *is* ``filled=True``, so
-            naming both says one thing twice and disagrees. ``colorbar`` is never refused, since every
-            backend honours it. Also for a ``variable`` the input does not carry (or names on an input
-            with no variables to choose from), and for a ``kind`` other than ``"tripcolor"`` on a mesh,
+            tier's own declaration gave. It subclasses `ValueError`, so existing handlers still catch it.
+        ValueError: for an unknown `backend`, for `column` on point input, for an empty
+            `FeatureCollection` — or one whose every row has a null or empty geometry, since those rows
+            are left out first — which would otherwise draw nothing in silence, and for a keyword that
+            contradicts the `kind` it was written beside — `kind="contourf"` *is* `filled=True`, so
+            naming both says one thing twice and disagrees. `colorbar` is never refused, since every
+            backend honours it. Also for a `variable` the input does not carry (or names on an input
+            with no variables to choose from), and for a `kind` other than `"tripcolor"` on a mesh,
             which has only the one render.
-        TypeError: if ``data`` is none of a ``Dataset``, a ``FeatureCollection`` or a ``MeshDataset``;
-            for a ``MeshDataset`` on a backend that declares no mesh render (:data:`MESH_BACKENDS` lists
-            the tiers that do); and, on ``backend="3d"``, for a line
-            ``FeatureCollection`` too, which has no 3-D builder.
+        TypeError: if `data` is none of a `Dataset`, a `FeatureCollection` or a `MeshDataset`;
+            for a `MeshDataset` on a backend that declares no mesh render (:data:`MESH_BACKENDS` lists
+            the tiers that do); and, on `backend="3d"`, for a line
+            `FeatureCollection` too, which has no 3-D builder.
 
     Examples:
         - One call turns a raster into a finished map with a colorbar:
@@ -1666,6 +1669,10 @@ def _quickmap_matplotlib(
     from digitalearth.static import Map
 
     scene = _scene_of(Map, scene_kw, crs=crs, domain=domain)
+    # A null or empty geometry row has nothing to draw and no family of its own: left in, one null row made
+    # a polygon collection read as "mixed" and reach `Map.points`. Dropped before the input is classified, as
+    # the interactive and 3-D paths do; a collection with no drawable row is then refused as empty.
+    data = _drop_undrawable_geometries(data)
     _draw(scene, data, kind, **kwargs)
     if coastlines:
         _best_effort("coastlines", scene.coastlines)
@@ -2048,6 +2055,10 @@ def _quickmap_web(
     seeded = {} if crs is _UNSET else {"crs": crs}
     seeded["inline"] = inline
     scene = _scene_of(WebMap, scene_kw, **seeded)
+    # A null or empty geometry row has nothing to draw and no family of its own: left in, one null row made
+    # a polygon collection read as "mixed" and reach `WebMap.points`. Dropped before the input is classified,
+    # as the interactive and 3-D paths do; a collection with no drawable row is then refused as empty.
+    data = _drop_undrawable_geometries(data)
     family = _input_kind(data, "quickplot")
     if family == "mesh":
         # The `trimesh` builder (and the tier's declared `mesh` kind) route a MeshDataset to the web mesh
