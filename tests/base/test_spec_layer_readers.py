@@ -2,7 +2,15 @@
 
 import pytest
 
-from digitalearth.base.spec import Encoding, Guide, LayerSpec, Scale, Symbology
+from digitalearth.base.registry import KIND_BANDS
+from digitalearth.base.spec import (
+    Encoding,
+    Guide,
+    LayerSpec,
+    LayerTree,
+    Scale,
+    Symbology,
+)
 
 #: One scale of each sort, and no scale.
 SCALES = (
@@ -47,3 +55,36 @@ class TestColouredByAField:
         layer = LayerSpec("a", "points")
         with pytest.raises(AttributeError):
             layer.coloured_by_a_field = True
+
+
+class TestDrawnBand:
+    """Which band of the draw order a layer is in."""
+
+    @pytest.mark.parametrize(
+        ("kind", "expected"),
+        [("basemap", "underlay"), ("raster", "data"), ("text", "overlay")],
+    )
+    def test_the_kind_answers_for_a_layer_with_no_band(self, kind, expected):
+        """Ground cover lies under the data, and labels over it.
+
+        Args:
+            kind: The kind of layer.
+            expected: The band that kind declares.
+        """
+        assert LayerSpec("a", kind).drawn_band == expected
+
+    @pytest.mark.parametrize("band", KIND_BANDS)
+    def test_the_band_of_the_layer_wins(self, band):
+        """A caller's own object needs it: its kind names the engine and not what it draws.
+
+        Args:
+            band: The band the layer declares.
+        """
+        assert LayerSpec("a", "raster", band=band).drawn_band == band
+        assert LayerSpec("a", "custom:pyvista", band=band).drawn_band == band
+
+    def test_a_tree_places_a_layer_in_it(self):
+        """The same answer decides where `LayerTree.add` puts the layer."""
+        tree = LayerTree().add(LayerSpec("dem", "raster"))
+        ground = LayerSpec("tiles", "raster", band="underlay")
+        assert tree.add(ground).ids == ("tiles", "dem")

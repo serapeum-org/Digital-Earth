@@ -459,6 +459,27 @@ class LayerSpec:
         encoding = self.symbology.encoding("color")
         return encoding is not None and not encoding.is_constant
 
+    @property
+    def drawn_band(self) -> str:
+        """The band of the draw order this layer is in.
+
+        Returns:
+            The layer's own `band` when it has one, else the band its kind declares. It is one of
+            :data:`~digitalearth.base.registry.KIND_BANDS`.
+
+        Examples:
+            - A raster is data, and can be drawn as the ground under it:
+                ```python
+                >>> from digitalearth.base.spec import LayerSpec
+                >>> LayerSpec("dem", "raster").drawn_band
+                'data'
+                >>> LayerSpec("relief", "raster", band="underlay").drawn_band
+                'underlay'
+
+                ```
+        """
+        return band_of(self.kind) if self.band is None else self.band
+
     def to_dict(self) -> dict[str, Any]:
         """Return the plain-dict form a figure stores.
 
@@ -666,7 +687,7 @@ def _layer_band(layer: LayerSpec) -> str:
     Returns:
         The layer's own `band` when it has one, else the band its kind declares.
     """
-    return band_of(layer.kind) if layer.band is None else layer.band
+    return layer.drawn_band
 
 
 def _band_bounds(layers: Sequence[LayerSpec], band: str) -> tuple[int, int]:
@@ -689,7 +710,7 @@ def _band_bounds(layers: Sequence[LayerSpec], band: str) -> tuple[int, int]:
     low = 0
     high = len(layers)
     for position, held in enumerate(layers):
-        held_rank = KIND_BANDS.index(_layer_band(held))
+        held_rank = KIND_BANDS.index(held.drawn_band)
         if held_rank < rank:
             low = position + 1
         elif held_rank > rank and position < high:
@@ -1091,7 +1112,7 @@ class LayerTree:
                 f"a layer with id {layer.id!r} is already in the tree; layer ids must be unique"
             )
         layers = list(self.layers)
-        band = _layer_band(layer)
+        band = layer.drawn_band
         low, high = _band_bounds(layers, band)
         if index is None:
             layers.insert(high, layer)
@@ -1217,7 +1238,7 @@ class LayerTree:
             )
         position = index % count
         others = [candidate for candidate in self.layers if candidate.id != layer_id]
-        band = _layer_band(layer)
+        band = layer.drawn_band
         low, high = _band_bounds(others, band)
         if not low <= position <= high:
             raise IndexError(
@@ -1282,7 +1303,7 @@ class LayerTree:
         """
         _check_layer("replace", layer)
         held = self.get(layer.id)
-        if _layer_band(layer) != _layer_band(held):
+        if layer.drawn_band != held.drawn_band:
             # `add` inserts into the layer's band and `move` refuses a position outside it; a replacement
             # that changes the band and keeps the position walked straight through both, leaving an overlay
             # drawn beneath the data with `diff` reporting nothing (review M1). Re-band by removing and
