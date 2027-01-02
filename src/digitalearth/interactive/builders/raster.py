@@ -667,6 +667,45 @@ class RasterMixin(_MixinBase):
             bounds=None if window is None else window.as_bbox(),
         )
 
+    def _refuse_malformed_limits(self, limits: Any) -> None:
+        """Refuse a `limits=` of :meth:`field` that is not a pair of colour limits, by name and at the call.
+
+        The ends are not changed and not judged: either may be `None`, which leaves that end to the data,
+        and whether two numbers make a usable range is not decided here. A reversed pair, an equal pair
+        and an end that is not finite go on as they always did. What is checked is only that there *are*
+        two ends, in the tuple or list the keyword is documented with, and that each is a number.
+
+        A value that failed that went through unchecked. Without a `scheme` it reached the engine as it
+        was, and the figure could not be rendered, in words about the engine's own `clim`; under a
+        `scheme` a value of the wrong shape was dropped without a word and a pair of text failed inside
+        numpy.
+
+        Args:
+            limits: What the caller passed as `limits=`.
+
+        Raises:
+            ValueError: naming `limits`, when it is not `None` and is not a tuple or a list of exactly two
+                ends, or holds an end that is neither `None` nor a number.
+        """
+        if limits is None:
+            return
+        wanted = (
+            f"{type(self).__name__}.field limits must be a (vmin, vmax) tuple or list of two numbers, "
+            "either of which may be None"
+        )
+        if not isinstance(limits, (tuple, list)) or len(limits) != 2:
+            raise ValueError(f"{wanted}; got {limits!r}")
+        for end in limits:
+            if end is None:
+                continue
+            # Text is refused although `float("1")` reads it: the engine is handed the end as given.
+            if isinstance(end, (str, bytes)):
+                raise ValueError(f"{wanted}; got {limits!r}")
+            try:
+                float(end)
+            except (TypeError, ValueError):
+                raise ValueError(f"{wanted}; got {limits!r}") from None
+
     @_skips_off_limb
     def field(
         self,
@@ -692,7 +731,9 @@ class RasterMixin(_MixinBase):
             band: 1-based band to render.
             cmap: Colormap name; ``None`` (default) resolves it from the variable via
                 ``autostyle.auto_style`` (DI.12) — the same lookup the static ``Map`` uses.
-            limits: Optional ``(vmin, vmax)`` colour limits; ``None`` auto-scales. The spelling
+            limits: Optional `(vmin, vmax)` colour limits; `None` auto-scales, and so does either end
+                given as `None`: `(None, 500)` fixes the top of the ramp and leaves the bottom to the
+                data. The spelling
                 :data:`~digitalearth.base.spec.encoding.CHANNELS` and the Core contract use, so the same
                 channel is written the same way on every tier (#332); it reaches HoloViews as its own
                 ``clim``. A list is taken too, and is the spelling the figure records — a tuple is what the
@@ -772,21 +813,16 @@ class RasterMixin(_MixinBase):
             This map (chainable).
 
         Raises:
-            ValueError: for a ``scheme`` that cannot classify the band — an unknown name, ``k`` below one, or,
-                under ``"categorical"``, a band holding non-integer values, more than
+            ValueError: for a `limits` that is not `None` and not a tuple or list of two ends, each a
+                number or `None`; and for a `scheme` that cannot classify the band — an unknown name, `k`
+                below one, or, under `"categorical"`, a band holding non-integer values, more than
                 :data:`~digitalearth.base.raster_classes.MAX_RASTER_CATEGORIES` codes, or no valid cell.
         """
+        self._refuse_malformed_limits(limits)
         scale = limits_scale(limits)
         if scheme is not None:
-            # Pin the classes to `limits` only when it is a real `(lo, hi)` pair; a malformed `limits` is left
-            # to `limits_scale`'s tolerant handling above (it draws rather than raising), so the classify path
-            # must not turn the same bad value into a cryptic unpack error (review L3).
-            window = (
-                limits
-                if isinstance(limits, (tuple, list)) and len(limits) == 2
-                else None
-            )
-            scale = _band_classes(self, data, band, scheme, k, cmap, clip=window).scale
+            # `limits` is a `(lo, hi)` pair or `None` by now, so it is the window the classes are pinned to.
+            scale = _band_classes(self, data, band, scheme, k, cmap, clip=limits).scale
         # The caller's raw HoloViews keywords are split per value (review M3): the JSON-safe half goes
         # into the description, and what has no JSON form — a colormap object, a callable — is held beside
         # the layer, because a figure is saved as JSON.
