@@ -1525,6 +1525,22 @@ class ProjectionMixin(_MixinBase):
             A call that puts back the limits, whether they follow the data, the limits of the data itself, the
             aspect, the region :attr:`viewport` reports, and the words and font of the title. It may be called
             more than once.
+
+        Examples:
+            - A frame and a title set since are taken back:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326).set_title("mine")
+                >>> put_back = m._hold_view()
+                >>> _ = m.set_bounds((0.0, 0.0, 10.0, 5.0)).set_title("theirs")
+                >>> put_back()
+                >>> [float(edge) for edge in m.ax.get_xlim()], m.viewport.bounds, m.ax.get_title()
+                ([0.0, 1.0], None, 'mine')
+                >>> m.close()
+
+                ```
         """
         axes, framed = self.ax, self._frame_bounds
         xlim, ylim = axes.get_xlim(), axes.get_ylim()
@@ -1553,6 +1569,22 @@ class ProjectionMixin(_MixinBase):
 
         Args:
             gone: The ids of the layers about to be taken off or drawn from other data.
+
+        Examples:
+            - Without its one raster, the map looks at nothing and has no shape of its own:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326).field("examples/data/acc4000.tif", name="dem")
+                >>> [round(float(edge), 1) for edge in m.ax.get_xlim()], m.ax.get_aspect()
+                ([-75.6, -75.1], 1.0)
+                >>> m._leave_view_of({"dem"})
+                >>> [round(float(edge), 1) for edge in m.ax.get_xlim()], m.ax.get_aspect()
+                ([0.0, 1.0], 'auto')
+                >>> m.close()
+
+                ```
         """
         axes, stays = self.ax, self._data_extents()
         images = {
@@ -1578,6 +1610,21 @@ class ProjectionMixin(_MixinBase):
         drawn again. A raster frames the axes on itself, and any other layer on all the data. A view that a
         coastline or a basemap holds still is left alone, unless it is that of an axes nothing has framed: then
         it is fitted to everything on the axes. A flat graticule is cut to the view again.
+
+        Examples:
+            - A raster still on the axes is looked at again:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326).field("examples/data/acc4000.tif", name="dem")
+                >>> _ = m.ax.set_xlim(0.0, 1.0, auto=True)
+                >>> m._fit_view()
+                >>> [round(float(edge), 1) for edge in m.ax.get_xlim()]
+                [-75.6, -75.1]
+                >>> m.close()
+
+                ```
         """
         axes = self.ax
         shown = [

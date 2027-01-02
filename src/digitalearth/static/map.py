@@ -361,6 +361,25 @@ class Map(
                 >>> m.close()
 
                 ```
+            - A figure framed on a region this map's CRS cannot show is refused before anything is replaced:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> world = Map(crs="ESRI:54009").text(4.9, 52.4, "Amsterdam", name="theirs")
+                >>> _ = world.set_bounds((-2.0e7, -1.0e7, 2.0e7, 1.0e7))
+                >>> m = Map(crs=4326).text(2.35, 48.86, "Paris", name="mine")
+                >>> try:
+                ...     m.draw_figure(world.figure_spec)
+                ... except ValueError as error:
+                ...     print("cannot be reprojected into 4326" in str(error))
+                True
+                >>> m.layer_ids
+                ['mine']
+                >>> m.close()
+                >>> world.close()
+
+                ```
             - The figure's scale bar replaces the map's own, on the axes as in the description:
                 ```python
                 >>> import matplotlib

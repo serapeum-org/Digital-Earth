@@ -1405,7 +1405,7 @@ class Renderer:
         # caller saying they are finished with every figure it produced; the web tier settled on the same.
 
     def _reconcile(self, before: FigureSpec, after: FigureSpec) -> None:
-        """Draw the difference between two figures, layer by layer.
+        """Draw the difference between two figures, layer by layer and in the new figure's order.
 
         Args:
             before: The figure the axes currently shows.
