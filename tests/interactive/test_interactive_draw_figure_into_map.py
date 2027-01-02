@@ -108,8 +108,9 @@ class TestWhatDoesNotChange:
             maps: The map factory.
             undrawable: A figure holding a caller's own object.
         """
+        empty = maps()
         with pytest.raises(CapabilityError, match=KEPT_REFUSAL):
-            maps().draw_figure(undrawable)
+            empty.draw_figure(undrawable)
 
 
 class TestAMapThatAlreadyHasLayers:

@@ -146,8 +146,9 @@ class TestAPairOfLimits:
         Args:
             m: The map under test.
         """
+        band = _band()
         with pytest.raises(ValueError, match="Scale needs vmin <= vmax"):
-            m.field(_band(), scheme="equal_interval", k=3, limits=(8, 2))
+            m.field(band, scheme="equal_interval", k=3, limits=(8, 2))
 
     def test_an_end_that_is_not_finite_still_publishes_no_scale(self, m):
         """A `NaN` end is an end the engine measures, and the layer is still added.
@@ -202,8 +203,9 @@ class TestWhatIsNotAPair:
             `Tuple parameter 'ColorbarPlot.clim' only takes a tuple value, not <class 'str'>`; under a scheme
             it was ignored, and `limits=("a", "b")` raised numpy's `ufunc 'clip' did not contain a loop`.
         """
+        band = _band()
         with pytest.raises(ValueError, match=REFUSAL) as refusal:
-            m.field(_band(), limits=limits, scheme=scheme)
+            m.field(band, limits=limits, scheme=scheme)
         assert "limits" in str(refusal.value)
         assert m.layer_ids == []
 
@@ -213,7 +215,7 @@ class TestWhatIsNotAPair:
         Args:
             m: The map under test.
         """
-        ends = iter((0, 8))
+        band, ends = _band(), iter((0, 8))
         with pytest.raises(ValueError, match=REFUSAL):
-            m.field(_band(), limits=ends)
+            m.field(band, limits=ends)
         assert next(ends) == 0

@@ -158,8 +158,9 @@ class TestANameItDoesNotKnow:
             Before the fix `aggregator='median'` was accepted, recorded as `median`, and drawn as the mean:
             the hexagons held `[22.0, 53.5, 9.0]` where the medians are `[4.0, 53.5, 9.0]`.
         """
+        wells = _wells()
         with pytest.raises(ValueError, match="unknown aggregator") as refusal:
-            m.hexbin(_wells(), gridsize=3, column="depth", aggregator=name)
+            m.hexbin(wells, gridsize=3, column="depth", aggregator=name)
         assert str(KNOWN) in str(refusal.value)
         assert m.layer_ids == []
 
@@ -179,8 +180,9 @@ class TestANameItDoesNotKnow:
             layer = figure.layers.get("heatmap-1")
             props = {**layer.symbology.props, "aggregator": "median"}
             edited = replace(layer, symbology=replace(layer.symbology, props=props))
+            figure = replace(figure, layers=figure.layers.replace(edited))
             with pytest.raises(ValueError, match="unknown aggregator 'median'"):
-                m.draw_figure(replace(figure, layers=figure.layers.replace(edited)))
+                m.draw_figure(figure)
             assert m.layer_ids == []
         finally:
             source.close()
