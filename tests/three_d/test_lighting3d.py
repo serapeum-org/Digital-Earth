@@ -207,6 +207,19 @@ def _red(scene) -> int:
     return int((picture[..., 0] - picture[..., 2] > 60).sum())
 
 
+def _blue(scene, by: int = 60) -> int:
+    """Return how many pixels of a scene are bluer than red, by more than so much."""
+    picture = scene.screenshot().astype(int)
+    return int((picture[..., 2] - picture[..., 0] > by).sum())
+
+
+def _axes_boxes(scene) -> int:
+    """Return how many axes boxes there are in a scene."""
+    drawn = scene.plotter.renderer.GetViewProps()
+    every = [drawn.GetItemAsObject(i) for i in range(drawn.GetNumberOfItems())]
+    return sum(bool(each.IsA("vtkCubeAxesActor")) for each in every)
+
+
 class TestShadowsLeaveNothingOut:
     """VTK's shadow pass breaks the shader of what is not lit, which was then not drawn at all (#963)."""
 
@@ -344,11 +357,40 @@ class TestTheAxesBoxHasNoPartInShadows:
         assert ((with_it < without - 30).all(axis=-1)).sum() == 0
         assert ((with_it != without).any(axis=-1)).sum() > 200, "it is not drawn"
 
+    @pytest.mark.parametrize("box_first", [True, False])
+    @pytest.mark.parametrize("layer", ["extruded_polygons", "mesh", "volume"])
+    def test_it_hides_what_is_behind_it(self, ground, layer, box_first):
+        """And shows through what is in front of it, as without shadows, whichever was there first."""
+        ground.shadows()
+        if box_first:
+            ground.axes(color="blue", grid="back")
+        DRAWN_LATER[layer](ground)
+        if not box_first:
+            ground.axes(color="blue", grid="back")
+        with_shadows, without = _blue(ground), _blue(ground.shadows(False))
+        assert without > 1000, "it is not in the picture either way"
+        assert with_shadows == pytest.approx(without, rel=0.01)
+
+    def test_depth_of_field_does_not_take_it_for_the_background(self, ground):
+        """It blurs by distance, which the box had none of. What is blurred is no longer pure blue."""
+        ground.axes(color="blue").depth_of_field()
+        without = _blue(ground, by=200)
+        assert _blue(ground.shadows(), by=200) == pytest.approx(without, rel=0.01)
+
     def test_the_picture_is_the_old_one_when_they_are_off_again(self, ground):
-        """The scene makes the box anew for it."""
+        """The scene makes the box anew for it, and the one from before is gone."""
         before = ground.axes(color="red").screenshot()
         ground.shadows().screenshot()
         assert (ground.shadows(False).screenshot() == before).all()
+        assert _axes_boxes(ground) == 1
+
+    def test_it_can_be_taken_away_while_they_are_on(self, ground):
+        """PyVista draws once more while it takes it out, which must not put it back."""
+        without = ground.shadows().screenshot()
+        ground.axes(color="red").screenshot()
+        assert _axes_boxes(ground) == 1
+        assert (ground.axes(False).screenshot() == without).all()
+        assert _axes_boxes(ground) == 0
 
     def test_it_is_solid_again_on_a_plotter_of_the_callers_own(self):
         """There the box stays the same one. What was see-through before is left so."""

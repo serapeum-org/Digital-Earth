@@ -442,15 +442,31 @@ def _leave_box_out(renderer: Any, out: bool) -> None:
     the renderer had shadows, and its labels threw shadows on the scene (#973). What is see-through has no part in
     VTK's shadow passes, so the box is made so, by an amount that nobody sees.
 
-    A line of the box that is behind a see-through layer then shows through it undimmed.
+    What is see-through hides nothing either, and is drawn in the order it was added. So the box is told to hide what
+    is behind it, and put before everything else, to be seen through what is in front of it.
 
     Args:
         renderer: The renderer. One without an axes box is left alone.
         out: Whether it has shadows. Only what is solid is changed, and only what was changed here is put back.
     """
+    from vtkmodules.vtkCommonCore import vtkInformation
+    from vtkmodules.vtkRenderingOpenGL2 import vtkOpenGLActor
+
     box = getattr(renderer, "cube_axes_actor", None)
     if box is None:
         return
+    hides = vtkOpenGLActor.GLDepthMaskOverride()
+    if box.GetPropertyKeys() is None:
+        box.SetPropertyKeys(vtkInformation())
+    if out:
+        box.GetPropertyKeys().Set(hides, 1)
+        drawn = renderer.GetViewProps()
+        # Not one that is being taken away: PyVista draws once more while it does that.
+        if drawn.IsItemPresent(box) and drawn.GetItemAsObject(0) is not box:
+            drawn.RemoveItem(box)
+            drawn.InsertItem(-1, box)
+    else:
+        box.GetPropertyKeys().Remove(hides)
     held, wanted = (1.0, _NEARLY_SOLID) if out else (_NEARLY_SOLID, 1.0)
     for axis in "XYZ":
         for part in _BOX_PARTS:
