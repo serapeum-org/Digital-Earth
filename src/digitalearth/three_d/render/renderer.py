@@ -21,7 +21,6 @@ recorded but not applied: VTK composites by depth, not by the order actors were 
 import logging
 from collections.abc import Iterator, Mapping
 from contextlib import suppress
-from dataclasses import replace as with_fields
 from typing import Any
 
 import numpy as np
@@ -603,30 +602,16 @@ class Renderer3D:
             they were added in does not decide what is in front. The figure still records it, because the
             2-D tiers draw in that order and one description serves all four.
         """
-        change = before.diff(after)
-        for layer_id in change.removed:
-            self.remove(layer_id)
-        # A rebuilt layer is one whose *data* changed — its kind, source, slice, or the reference behind its
-        # source id — and every one of those means a new mesh. Only a restyle is worth asking about, because
-        # `diff` groups a change of `label` with a change of colormap and one of those never reaches VTK.
-        # The guard ran over both, so a layer that pointed at new data kept its old mesh while `figure_spec`
-        # advertised the new one (review H1).
-        for layer_id in change.rebuilt:
-            self.remove(layer_id)
-            self.draw_layer(after, layer_id)
-        for layer_id in change.restyled:
-            if not self._reaches_pyvista(before, after, layer_id):
-                continue
-            # VTK has no cheap restyle: a colormap or a class break is baked into the mesh's scalars and the
-            # actor's mapper, so the layer is drawn again from its description.
-            self.remove(layer_id)
-            self.draw_layer(after, layer_id)
-        for layer_id in change.added:
-            self.draw_layer(after, layer_id)
-        for layer_id in change.shown:
-            self.set_visible(layer_id, True)
-        for layer_id in change.hidden:
-            self.set_visible(layer_id, False)
+        # VTK has no cheap restyle: a colormap or a class break is baked into the mesh's scalars and the actor's
+        # mapper, so a restyled layer is removed and drawn again. A colour key is drawn beside the layers, below, so
+        # a change to one is no reason to.
+        for verb, layer_id in before.diff(after).steps(guides_rebuild=False):
+            if verb == "remove":
+                self.remove(layer_id)
+            elif verb == "draw":
+                self.draw_layer(after, layer_id)
+            else:
+                self.set_visible(layer_id, verb == "show")
         self._settle_ground(after)
         settle_spread(self.scene, self)
         # Last, and for every change rather than only a restyle: a colour key follows its layer, so a layer
@@ -642,16 +627,9 @@ class Renderer3D:
     def _reaches_pyvista(before: FigureSpec, after: FigureSpec, layer_id: str) -> bool:
         """Whether a restyle changes anything PyVista draws.
 
-        `diff` groups a change to `label` — what a layer switcher calls the layer — with a change to its
-        colormap, because both are "the description changed". Only one of them reaches the engine, and
-        answering both with a rebuild meant renaming a layer re-opened its source, re-ran the reprojection
-        and built the whole mesh again (review M8).
-
-        **A guide is in the same position as a label** (order 24): asking for a colour key, titling it or
-        switching it off changes the layer's `Symbology`, and none of it changes the mesh or the mapper — the
-        key is drawn beside them by :func:`~digitalearth.three_d.legends.legend.redraw_guides`. Compared whole, a
-        `colorbar(label=...)` on a 1000x1000 DEM re-opened the raster, re-ran the reprojection and rebuilt the
-        surface to add a text label to the window.
+        A change to `label`, which is what a layer switcher calls the layer, does not. Neither does a change to a
+        guide: a colour key is drawn beside the mesh by
+        :func:`~digitalearth.three_d.legends.legend.redraw_guides`, and the mesh and its mapper stay as they are.
 
         Args:
             before: The figure the plotter shows.
@@ -659,23 +637,12 @@ class Renderer3D:
             layer_id: The layer whose restyle is being judged.
 
         Returns:
-            `True` when the layer's symbology apart from its guides, or its filter or group, differs — the
-            parts a drawer reads — and for a layer either figure does not hold, which is a question about the
-            layer rather than about its style. `False` for a change to `label` or to a guide alone.
+            `False` for a change to `label`, to a guide, or to both. `True` when the layer's symbology apart from
+            its guides, its filter or its group differs — the parts a drawer reads — and for a layer that is not in
+            both figures.
         """
-        try:
-            was = before.layers.get(layer_id)
-            now = after.layers.get(layer_id)
-        except KeyError:
-            # `restyled` only ever names ids both figures hold, so neither lookup raises on the path that
-            # calls this. Guarding both rather than the first is what makes that true of a direct call too
-            # (review L13) — and the answer for a layer that is not in both is to draw it.
-            return True
-        return (_mesh_style(was), was.filter, was.group) != (
-            _mesh_style(now),
-            now.filter,
-            now.group,
-        )
+        change = before.diff(after)
+        return layer_id not in (*change.relabelled, *change.reguided)
 
     def remove(self, layer_id: str) -> None:
         """Take a layer off the plotter and forget what was drawn for it.
@@ -812,27 +779,6 @@ def _refuse_mixed_ground(figure: FigureSpec, layer: LayerSpec) -> None:
                 f"a {layer.kind!r} layer makes the scene a globe, and {flat} can only be drawn on a flat map; draw the "
                 "globe in its own Scene3D"
             )
-
-
-def _mesh_style(layer: LayerSpec) -> tuple[Any, Any]:
-    """Return the part of a layer's symbology a drawer reads, with its guides taken out.
-
-    Args:
-        layer: The layer whose style is being compared.
-
-    Returns:
-        A `(encodings-without-guides, props)` pair. A guide explains an encoding to the reader; it is not part
-        of what the mesh or the mapper is built from, so two descriptions that differ only in their guides
-        describe the same picture plus a different label beside it.
-    """
-    symbology = layer.symbology
-    bare = {
-        channel: with_fields(encoding, guide=None)
-        for channel, encoding in symbology.encodings.items()
-    }
-    # Plain dicts, compared by content: nothing here is hashed, and sorting the items would have to compare
-    # property values of whatever types a tier's keywords carry.
-    return bare, dict(symbology.props)
 
 
 def _set_visible(actor: Any, visible: bool) -> None:
