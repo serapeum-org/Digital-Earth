@@ -510,34 +510,6 @@ def fetch_basemap_image(
     return np.asarray(image), (float(west), float(south), float(east), float(north))
 
 
-def _warp_basemap_to_display(
-    image: np.ndarray,
-    extent_3857: tuple[float, float, float, float],
-    display_crs: Any,
-) -> tuple[np.ndarray, tuple[float, float, float, float]]:
-    """Warp a tile image into the scene's display CRS, with its bands first.
-
-    :func:`~digitalearth.base.crs.warp_tile_image_to_crs` does the warp and returns the bands last, as
-    :func:`draw_basemap` takes them.
-
-    Args:
-        image: The stitched tile image, `(H, W, 3)` or `(H, W, 4)` RGB(A) band-last, as `fetch_basemap_image`
-            returns it.
-        extent_3857: The image's `(west, south, east, north)` extent in EPSG:3857 metres.
-        display_crs: The scene's display CRS, in any form pyramids accepts (EPSG int, authority string, WKT,
-            PROJ4, pyproj CRS).
-
-    Returns:
-        The warped image band-first as `(4, H', W')` uint8 RGBA, and its `(west, south, east, north)` extent
-        in `display_crs`.
-
-    Raises:
-        ValueError: when `image` is not an `(H, W, 3|4)` RGB(A) array.
-    """
-    warped, extent = warp_tile_image_to_crs(image, extent_3857, display_crs)
-    return np.transpose(warped, (2, 0, 1)), extent
-
-
 def draw_basemap(scene: Any, _data: Any, layer: LayerSpec) -> tuple[Any, Any] | None:
     """Drape web-map tiles under the scene as a textured plane (the `basemap` kind).
 

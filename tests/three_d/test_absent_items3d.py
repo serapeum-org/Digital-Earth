@@ -14,6 +14,7 @@ import pytest
 
 pv = pytest.importorskip("pyvista")
 
+from digitalearth.base.crs import warp_tile_image_to_crs  # noqa: E402
 from digitalearth.base.registry import band_of  # noqa: E402
 from digitalearth.base.sources import get_source  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
@@ -359,7 +360,7 @@ class TestBasemap:
 
 
 class TestWarpBasemapToDisplay:
-    """`_warp_basemap_to_display` warps a 3857 tile image into the scene's display CRS through pyramids (#610)."""
+    """`warp_tile_image_to_crs` gives the 3-D basemap a tile image in the scene's display CRS (#610)."""
 
     @staticmethod
     def _extent_3857(
@@ -392,10 +393,10 @@ class TestWarpBasemapToDisplay:
         """
         extent = self._extent_3857(31.75, 29.75, 31.85, 29.85)
         rgb = np.full((12, 16, 3), 200, dtype="uint8")
-        out, _ = deco._warp_basemap_to_display(rgb, extent, 4326)
-        assert out.shape[0] == 4, f"expected 4 bands, got shape {out.shape}"
-        assert int(out[3].max()) == 255, (
-            f"added alpha should be opaque, got max {out[3].max()}"
+        out, _ = warp_tile_image_to_crs(rgb, extent, 4326)
+        assert out.shape[2] == 4, f"expected 4 bands, got shape {out.shape}"
+        assert int(out[..., 3].max()) == 255, (
+            f"added alpha should be opaque, got max {out[..., 3].max()}"
         )
 
     def test_a_badly_shaped_image_is_refused(self):
@@ -408,7 +409,7 @@ class TestWarpBasemapToDisplay:
         extent = self._extent_3857(31.75, 29.75, 31.85, 29.85)
         flat = np.zeros((4, 4), dtype="uint8")
         with pytest.raises(ValueError, match=r"\(H, W, 3\|4\)"):
-            deco._warp_basemap_to_display(flat, extent, 4326)
+            warp_tile_image_to_crs(flat, extent, 4326)
 
     def test_a_projected_target_returns_an_extent_in_that_crs(self):
         """Warping into UTM 36N (EPSG:32636) returns a well-ordered extent in metres, not degrees.
@@ -419,10 +420,8 @@ class TestWarpBasemapToDisplay:
         """
         extent = self._extent_3857(32.9, 29.9, 33.1, 30.1)
         rgba = np.full((20, 20, 4), 128, dtype="uint8")
-        out, (west, south, east, north) = deco._warp_basemap_to_display(
-            rgba, extent, 32636
-        )
-        assert out.shape[0] == 4, f"expected 4 bands, got shape {out.shape}"
+        out, (west, south, east, north) = warp_tile_image_to_crs(rgba, extent, 32636)
+        assert out.shape[2] == 4, f"expected 4 bands, got shape {out.shape}"
         assert west < east, (west, east)
         assert south < north, (south, north)
         assert east > 180.0, f"UTM easting metres expected, got {east}"
@@ -439,8 +438,8 @@ class TestWarpBasemapToDisplay:
         """
         extent = self._extent_3857(32.5, 29.9, 33.5, 30.5)
         rgba = np.full((32, 32, 4), 200, dtype="uint8")
-        out, _ = deco._warp_basemap_to_display(rgba, extent, 32635)
-        alpha = out[3]
+        out, _ = warp_tile_image_to_crs(rgba, extent, 32635)
+        alpha = out[..., 3]
         assert int(alpha.min()) == 0, (
             f"rotated corners should be transparent, got min {alpha.min()}"
         )
@@ -461,7 +460,7 @@ class TestWarpBasemapToDisplay:
         rgba = np.full((8, 8, 4), 128, dtype="uint8")
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            deco._warp_basemap_to_display(rgba, extent, 4326)
+            warp_tile_image_to_crs(rgba, extent, 4326)
         offenders = [
             str(w.message)
             for w in caught
