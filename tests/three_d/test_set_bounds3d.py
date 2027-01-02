@@ -215,9 +215,17 @@ class TestThePadding:
             [tuple(part) for part in fitted],
         ), f"padding without a box framed {framed}"
 
-    @pytest.mark.parametrize("padding", ["wide", None, [0.1]])
+    @pytest.mark.parametrize(
+        ("padding", "said"),
+        [
+            ("wide", "set_bounds(padding='wide'): must be real number, not str"),
+            (None, "set_bounds(padding=None): must be real number, not NoneType"),
+            ([0.1], "set_bounds(padding=[0.1]): must be real number, not list"),
+        ],
+        ids=["text", "none", "list"],
+    )
     def test_a_padding_that_is_no_number_is_refused_in_the_same_words(
-        self, scene, framed, padding
+        self, scene, framed, padding, said
     ):
         """A padding of another type is refused as a `ValueError` that names the call.
 
@@ -225,16 +233,24 @@ class TestThePadding:
             scene: The scene under test.
             framed: The boxes handed to the camera.
             padding: The value passed.
+            said: The whole message, which quotes the value as the caller wrote it and says its type.
 
         Test scenario:
             It raised Python's own `TypeError: must be real number, not str`, which names neither the call nor
-            the keyword.
+            the keyword. That error is kept as the cause, the camera is handed nothing, and the scene frames
+            the next box it is given.
         """
-        with pytest.raises(
-            ValueError, match=r"set_bounds\(padding=.*must be real number"
-        ):
+        with pytest.raises(ValueError) as refused:
             scene.set_bounds([0.0, 0.0, 5.0, 5.0], padding=padding)
-        assert framed == []
+        cause = refused.value.__cause__
+        assert (str(refused.value), type(cause)) == (said, TypeError), (
+            f"padding={padding!r} was refused as {refused.value!r}, from {cause!r}"
+        )
+        reached = list(framed)
+        scene.set_bounds([0.0, 0.0, 5.0, 5.0])
+        assert (reached, framed) == ([], [(0.0, 0.0, 5.0, 5.0)]), (
+            f"padding={padding!r} handed the camera {reached}"
+        )
 
     @pytest.mark.parametrize(
         "padding", [float("nan"), float("inf"), float("-inf"), -0.6, -2.0]
