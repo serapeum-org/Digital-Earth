@@ -1,22 +1,22 @@
 """quickplot — one-call entry points that build a decorated :class:`~digitalearth.static.map.Map`.
 
-``quickmap`` (and its alias ``quickplot``) dispatch on the input type, auto-style the data, draw it on a
-``Map``, optionally decorate (basemap/coastlines/domain), and add a colorbar — returning the finished
-``Map`` so callers can further tweak or ``save`` it. Module-level functions (``field``, ``contours``,
-``points``, ``choropleth``, …) mirror the ``Map`` methods for a terse functional API.
+`quickmap` (and its alias `quickplot`) dispatch on the input type, auto-style the data, draw it on a
+`Map`, optionally decorate (basemap/coastlines/domain), and add a colorbar — returning the finished
+`Map` so callers can further tweak or `save` it. Module-level functions (`field`, `contours`,
+`points`, `choropleth`, …) mirror the `Map` methods for a terse functional API.
 
 **Decoration is best-effort, not error-proof.** A basemap or coastline overlay needs assets this process may
-not be able to reach, so those steps tolerate *unavailability* — ``OSError`` and its network subclasses
-(``ConnectionError``, ``urllib``'s ``URLError``), and ``ImportError`` when the optional tiles/reference extra
+not be able to reach, so those steps tolerate *unavailability* — `OSError` and its network subclasses
+(`ConnectionError`, `urllib`'s `URLError`), and `ImportError` when the optional tiles/reference extra
 is not installed — and log a warning naming the step, so a bare figure is never silent. Everything else
-propagates: a ``ValueError``/``TypeError`` out of these steps is the caller being told what to fix (a missing
-credential, an empty extent, an unknown preset), and swallowing it left ``quickmap`` returning an
+propagates: a `ValueError`/`TypeError` out of these steps is the caller being told what to fix (a missing
+credential, an empty extent, an unknown preset), and swallowing it left `quickmap` returning an
 undecorated figure with no explanation.
 
 **A parameter the chosen backend cannot honour is an error, not a no-op.** The four backends are not the same
 map: `quickmap` sets an extent on `static` and `3d` only, and draws coastlines on `static` and `interactive`
-only. ``quickmap`` used to accept every keyword for every backend and quietly drop the ones
-that did not apply, so ``quickmap(ds, backend="web", domain="europe")`` returned a world map with no hint that
+only. `quickmap` used to accept every keyword for every backend and quietly drop the ones
+that did not apply, so `quickmap(ds, backend="web", domain="europe")` returned a world map with no hint that
 the domain had been ignored. Now each such parameter is checked against
 :data:`BACKEND_CAPABILITIES` and refused by name — see :func:`_reject_unsupported`. Everything a backend *does*
 support is forwarded to it.
@@ -24,8 +24,8 @@ support is forwarded to it.
 **The refusal is the declared one.** Both gates — :func:`_reject_unsupported` and the renderer wrappers
 :func:`field`/:func:`contours`/:func:`pcolormesh` — decide from the tier's own
 :class:`~digitalearth.base.capabilities.Capabilities`, carry the reason that declaration gave, and raise its
-:class:`~digitalearth.base.capabilities.CapabilityError`. It subclasses ``ValueError``, so a caller catching
-``ValueError`` around ``quickmap`` keeps catching it, and one that wants only this refusal can now name it.
+:class:`~digitalearth.base.capabilities.CapabilityError`. It subclasses `ValueError`, so a caller catching
+`ValueError` around `quickmap` keeps catching it, and one that wants only this refusal can now name it.
 """
 
 from __future__ import annotations
@@ -1531,7 +1531,8 @@ def quickmap(
             backend's basemap method. Unreachable tiles are tolerated and warned about; a request the
             backend cannot satisfy (an unknown preset, a missing credential) is raised. Honoured by
             `"static"`, `"interactive"`, `"web"` and `"3d"`; on `"3d"` the tiles are warped into the
-            scene's CRS. `basemap=False` is accepted anywhere.
+            scene's CRS, and a mesh that declares a CRS and is given no `crs` here is drawn in the
+            tiles' own, EPSG:3857. `basemap=False` is accepted anywhere.
         coastlines: When True, overlay coastlines (tolerated and warned about if the assets are
             unreachable). `backend="static"`/`"interactive"` only. `coastlines=True` on another backend is
             refused: the 3-D scene and the web map draw coastlines through their own `coastlines()` method,
@@ -1546,16 +1547,15 @@ def quickmap(
             `False` is the half that is genuinely uniform: it reliably means "no key" on all four.
             `True` asks each of the four for the key of the last layer the data colours.
 
-            What "nothing to draw" means differs, and `static` and `web` skip **silently** rather than
-            warning. `static` builds a colorbar for almost any mappable layer, and skips when the last
-            layer has no mappable or is categorical. `web` keys only a **classification** — what a builder
-            recorded in :attr:`~digitalearth.web.core.base.WebMapBase.last_legend` — so an unclassified layer gets
-            nothing. The split is not raster-vs-vector: the same unclassified polygon layer gets a colorbar
-            on `static` and no key on `web`, and every raster falls on the empty side there because
-            `field` records no classification. Giving the web tier a continuous ramp key for a raster
-            is tier work, not part of this argument's contract. Neither of the two logs when it skips: the
-            `static` path warns only if its builder refuses, and the `web` path lets a refusal
-            surface, since past the guard only a malformed classification can raise.
+            What the key looks like follows that layer. A raster, or a fill coloured by the numbers of a
+            column, gets a bar on `static`, `interactive` and `3d`. A list of classes is drawn instead for a
+            categorical fill on `static` and `interactive`, and for a classified one (`scheme="quantiles"`)
+            on `3d`. `web` draws every key as a legend panel, a raster's included.
+
+            A map with no layer the data colours, such as one of polygons drawn without a `column`, has
+            nothing to draw: it gets no key on any of the four, and nothing is logged. When the key of a
+            coloured layer cannot be built, `static` and `interactive` log a warning and return the map
+            without it, while `web` and `3d` raise the error.
 
             The *tier methods* also still differ in shape — a builder that takes content on
             `static`/`web`, a visibility flag on `interactive` — and unifying those names is
@@ -2770,13 +2770,9 @@ def _quickmap_3d(
             f"got geometry types {sorted(data.geometry.geom_type.unique())}"
         )
 
-    # A basemap needs an EPSG:3857 scene to align its tiles. When the caller asks for one over a mesh that
-    # declares a CRS (the CRS lives on the MeshDataset, not its bare Mesh2d) and names no display CRS, build
-    # the scene in 3857 and let the mesh reproject into it, so the common "coloured mesh over a basemap" case
-    # needs no manual set_crs/crs=3857 dance (#557).
-    # A basemap needs an EPSG:3857 scene to align its tiles; a mesh that declares a CRS (on the MeshDataset,
-    # not its bare Mesh2d) and names no display CRS is built in 3857 so the "coloured mesh over a basemap" case
-    # needs no manual set_crs dance (#557). The import is lazy, behind the cheap guards' short-circuit.
+    # A scene in a CRS other than the tiles' EPSG:3857 gets them warped into its own. A mesh that declares a CRS
+    # (on the MeshDataset, not its bare Mesh2d) and is given no display CRS is drawn in EPSG:3857, so that the
+    # mesh is reprojected and the tiles are drawn as they were fetched (#557).
     if family == "mesh" and basemap and crs is None and _mesh_declares_crs(data):
         crs = 3857
 

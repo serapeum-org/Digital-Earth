@@ -5,13 +5,13 @@ answered by trying: a builder either existed or it did not, a keyword either rea
 module is the tier's own answer, readable without importing PyVista, so a dispatcher can consult it before it
 decides which backend to build.
 
-Read it as a list of decisions rather than a list of methods. `absent` is the interesting half: a 3-D scene has
-no extent to frame and no tile basemap, and that is a property of drawing in a camera's view rather than a gap
-somebody has yet to fill. What is simply not built yet is in neither half, because "we decided not to" and "not
-yet" are different answers and only the tier can tell them apart. Text at a coordinate was in neither half and
-is now a declared kind (#203); the scalar bar and the keyed list were in neither either, and order 24 has built
-both — so `colorbar` and `legend` are declared **features** here and are no longer in `contract.PENDING`
-(:mod:`digitalearth.three_d.legends.legend`).
+Read it as a list of decisions rather than a list of methods. `absent` is the interesting half: a 3-D scene is
+turned and zoomed with the mouse and has no buttons for it, and that is a property of drawing in a camera's view
+rather than a gap somebody has yet to fill. What is simply not built yet is in neither half, because "we decided
+not to" and "not yet" are different answers and only the tier can tell them apart. Text at a coordinate was in
+neither half and is now a declared kind (#203); the scalar bar and the keyed list were in neither either, and
+order 24 has built both — so `colorbar` and `legend` are declared **features** here and are no longer in
+`contract.PENDING` (:mod:`digitalearth.three_d.legends.legend`).
 """
 
 from digitalearth.base.capabilities import SCHEMES, Capabilities
