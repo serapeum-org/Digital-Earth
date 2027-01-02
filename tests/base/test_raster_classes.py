@@ -139,15 +139,19 @@ class TestPlanned:
         )
         assert planned == classify_band(self.BAND, "categorical", None, "Set2"), planned
 
+    @pytest.mark.parametrize("cmap", [None, "Set2"])
     @pytest.mark.parametrize("scheme", ["quantiles", "equal_interval", [0, 2, 9]])
-    def test_graduated_classes_are_sampled_from_the_resolved_colormap(self, scheme):
+    def test_graduated_classes_are_sampled_from_the_resolved_colormap(
+        self, scheme, cmap
+    ):
         """The colormap is the one a continuous drawing of the band would use.
 
         Args:
             scheme: A named scheme, or the class edges.
+            cmap: What the caller asked for, which the tier has already read.
         """
         planned = BandClasses.planned(
-            self.BAND, scheme=scheme, k=2, cmap=None, resolved_cmap="magma"
+            self.BAND, scheme=scheme, k=2, cmap=cmap, resolved_cmap="magma"
         )
         assert planned == classify_band(self.BAND, scheme, 2, "magma"), planned
 
@@ -338,6 +342,11 @@ class TestRecordedScheme:
         """
         written = recorded_scheme(edges)
         assert (type(written), written) == (list, [10, 0, 20]), repr(written)
+
+    def test_each_edge_keeps_its_own_type(self):
+        """A whole number is written as one, and not as the float the classifier makes of it."""
+        kinds = [type(edge) for edge in recorded_scheme((0, 2.5, np.int64(5)))]
+        assert kinds == [int, float, np.int64], kinds
 
     def test_the_record_does_not_share_the_callers_list(self):
         """Editing the list after the call would otherwise edit the figure."""
