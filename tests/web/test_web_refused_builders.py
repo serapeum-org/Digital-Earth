@@ -22,6 +22,7 @@ from pyramids.dataset import Dataset, GeoReference  # noqa: E402
 from pyramids.netcdf.ugrid import MeshDataset  # noqa: E402
 from shapely.geometry import LineString, Point, box  # noqa: E402
 
+import digitalearth.web.render.renderer as renderer  # noqa: E402
 from digitalearth.web import WebMap  # noqa: E402
 
 #: The box around the layer that is on the map before a builder is refused.
@@ -284,6 +285,80 @@ class TestARefusedBuilderLeavesTheColourKey:
             refused(web_map)
         assert web_map.last_legend is was[0]
         assert web_map.last_breaks == was[1]
+
+    def test_a_refusal_that_classified_nothing_changes_no_classes(self):
+        """The levels of density contours are not the values of their key, and a refused call keeps both.
+
+        Test scenario:
+            The key of the contours shows even steps of the ramp. Before the fix `last_breaks` was worked out
+            from it after any refusal, so the levels 2, 5 and 20 were read back as 2, 6.5, 11, 15.5 and 20.
+        """
+        web_map = WebMap().density_contours(_points(0.0, 0.0), levels=[2, 5, 20])
+        legend = web_map.last_legend
+        with pytest.raises(KeyError, match="no layer 'nope' on this map"):
+            web_map.get_layer("nope")
+        assert web_map.last_breaks == [2.0, 5.0, 20.0]
+        assert web_map.last_legend is legend
+
+    def test_a_refusal_that_classified_puts_the_levels_back(self):
+        """The classes a refused builder worked out are replaced by the levels that are drawn."""
+        web_map = WebMap().density_contours(_points(0.0, 0.0), levels=[2, 5, 20])
+        legend = web_map.last_legend
+        with pytest.raises(KeyError, match="depth"):
+            REFUSED_WHEN_COLOURED["lines"](web_map)
+        assert web_map.last_breaks == [2.0, 5.0, 20.0]
+        assert web_map.last_legend is legend
+
+    def test_a_layer_that_is_refused_as_it_is_drawn_puts_the_classes_back(
+        self, monkeypatch
+    ):
+        """The layer classified last is described after the refusal, also when another one is on top.
+
+        Args:
+            monkeypatch: Makes the drawer raise once the layer and its classes are filed.
+
+        Test scenario:
+            The layer is taken off the map as the drawer raises, and the topmost classified layer was then
+            described, which is not the one that was classified last.
+        """
+
+        def refuses(web_map: WebMap, data: object, layer: object) -> None:
+            """Stand in for a drawer that cannot draw the layer."""
+            raise RuntimeError("this drawer draws nothing")
+
+        web_map = WebMap().points(_points(0.0, 0.0), name="top", column="pop")
+        web_map.points(_points(0.0, 0.0), name="last", column="pop", cmap="magma")
+        web_map.move_layer("last", 0)
+        legend, far = web_map.last_legend, _points()
+        monkeypatch.setattr(renderer, "drawer_for", lambda kind: refuses)
+        with pytest.raises(RuntimeError, match="this drawer draws nothing"):
+            web_map.points(far, name="far", column="pop")
+        assert web_map.last_legend is legend
+        assert web_map._filed_legend is legend
+
+    def test_a_call_that_added_a_plain_layer_puts_the_levels_back(self):
+        """A call may add a layer without classes, classify the next one and raise.
+
+        Test scenario:
+            The layer it added stays, and no layer has the classes it worked out after that. The levels of
+            the contours are still the last classes on the map.
+        """
+
+        class Halfway(WebMap):
+            """A map whose own builder raises once it has coloured its second layer."""
+
+            def gauges(self) -> "Halfway":
+                """Add one layer without classes, and have the second refused."""
+                self.points(_points(50.0, 20.0), name="next")
+                self._color_expr(_points()["pop"], "pop", None, 5, "viridis")
+                raise RuntimeError("stopped")
+
+        web_map = Halfway().density_contours(_points(0.0, 0.0), levels=[2, 5, 20])
+        with pytest.raises(RuntimeError, match="stopped"):
+            web_map.gauges()
+        assert web_map.layer_ids[-1] == "next"
+        assert web_map.last_breaks == [2.0, 5.0, 20.0]
+        assert web_map.last_legend["column"] == "count"
 
     def test_the_units_of_a_refused_raster_are_not_kept(self):
         """`last_units` is put back with the classes when a raster is refused after they were read."""

@@ -929,6 +929,8 @@ def _takes_back_its_notes(method: Callable[..., Any]) -> Callable[..., Any]:
         """
         extent, waiting = self._data_bounds, self._noted_extent
         units, layer_ids = self.last_units, self.layer_ids
+        legend, breaks = self.last_legend, self.last_breaks
+        filed = self._filed_legend
         try:
             return method(self, *args, **kwargs)
         except BaseException:
@@ -938,8 +940,14 @@ def _takes_back_its_notes(method: Callable[..., Any]) -> Callable[..., Any]:
             else:
                 # The call put a layer on the map before it raised. That layer is drawn, so it is framed.
                 self._data_bounds = self._layers_extent()
-            # Classes that were filed under no layer describe nothing on the map.
-            self._describe_latest(self._filed_legend)
+            if self.layer_ids == layer_ids or self._filed_legend is filed:
+                # The call classified no layer that it left on the map. The breaks are put back as they were, and not
+                # worked out from the key again: the two differ for density contours.
+                self.last_legend, self.last_breaks = legend, breaks
+                self._filed_legend = filed
+            elif self.last_legend is not self._filed_legend:
+                # Classes that were filed under no layer describe nothing on the map.
+                self._describe_latest(self._filed_legend)
             raise
 
     vars(guarded)["_digitalearth_guarded"] = True
@@ -1155,8 +1163,9 @@ class WebMapBase:
         #: encoding of its own with order 24, and :meth:`~digitalearth.web.builders.raster.RasterMixin._band_colour`
         #: writes both accessors like any classifying builder, so a ``field()`` drawn over a choropleth is
         #: what these answer for (review L3).
-        #: The same classification :attr:`last_legend` holds, stripped of the key's furniture: exactly
-        #: ``last_legend["values"]``, which is measurably so for all three shapes. Over a column of
+        #: The same classification :attr:`last_legend` holds, stripped of the key's furniture:
+        #: ``last_legend["values"]``, except for `density_contours`, whose breaks are the levels it draws while
+        #: its key shows even steps of the ramp between them. Over a column of
         #: ``[0, 5, 2, 4]``, all three literals below are reproducible as written — a graduated layer's
         #: edges at ``k=3`` (`[0.0, 1.6666666666666667, 3.3333333333333335, 5.0]` for
         #: ``equal_interval``; a quantile cut of the same column gives `[0.0, 2.0, 4.0, 5.0]`), a
@@ -3127,8 +3136,7 @@ class WebMapBase:
             or none. `_filed_legend` follows it: it is how `_index_layer` tells a fresh classification from
             the one already filed, and left pointing at the dropped key, the next *unclassified* layer was
             filed under the survivor's key and drew a colour key it was never classified with.
-            :attr:`last_breaks` follows it too, for the plainer reason that it is the same classification
-            without the key's furniture — `last_legend["values"]` and nothing else.
+            :attr:`last_breaks` follows it too, and is read off the key that takes over: the key's values.
 
             Both are still load-bearing after order 24, for narrower jobs than before. The promotion no
             longer decides what is **drawn** — :func:`~digitalearth.web.decoration.decoration.refresh_legend_panel`
@@ -3177,9 +3185,12 @@ class WebMapBase:
     def _describe_latest(self, key: dict | None) -> None:
         """Make a filed classification the one :attr:`last_legend` and :attr:`last_breaks` describe.
 
-        The two are one classification read two ways — every classifying builder sets them in the same breath, and
-        `last_breaks == last_legend["values"]` for all three shapes — so they are only ever moved together (review
-        L7). The filing marker moves with them, or the next unclassified layer is filed under this key.
+        The two are one classification read two ways, so they are only ever moved together (review L7). The filing
+        marker moves with them, or the next unclassified layer is filed under this key.
+
+        The breaks are read off the key. That gives what the builder set for every layer but those of
+        `density_contours`, whose breaks are the levels it draws and whose key shows even steps of the ramp between
+        them. So a call that is refused puts the breaks back itself, and does not ask for them here.
 
         Args:
             key: The classification, as it is filed under a layer; `None` when no layer on the map has one.
