@@ -24,6 +24,7 @@ from digitalearth.base.arrays import component_bands
 from digitalearth.base.ask import UNSET, Ask, Maybe, asked_record
 from digitalearth.base.bigdata import refuse_complex_polygons
 from digitalearth.base.crs import reproject
+from digitalearth.base.geodesic import along_great_circle
 from digitalearth.base.guards import reject_raster, require_vector
 from digitalearth.base.spec import (
     DEFAULT_BAND,
@@ -254,134 +255,6 @@ def _foreign_fill(layer: LayerSpec, gdf: Any) -> dict[str, Any]:
     }
 
 
-#: The ground gap, in metres, between the points inserted along a great-circle line. At 100 km the drawn line
-#: stays within ~0.4 km of the true path on a transatlantic route while adding few points (#879).
-_GREAT_CIRCLE_STEP_M = 100_000
-
-#: Two neighbouring longitudes further apart than this many degrees are a jump across the 180th meridian, not a
-#: real step, so the line is cut between them rather than drawn across the whole map (#879).
-_ANTIMERIDIAN_JUMP_DEG = 180.0
-
-
-def _along_great_circle(features: Any) -> Any:
-    """Densify line features along the geodesic, split where they cross the 180th meridian.
-
-    The draw-time half of ``lines(great_circle=True)`` (#879). The builder only records the flag and keeps the
-    caller's own two-point line, so a saved figure stays small; this turns each straight segment into the
-    shortest path over the ground at the moment it is drawn, by delegating the geodesy to pyramids'
-    ``FeatureCollection.geodesic_segmentize``. ``geodesic_segmentize`` leaves the 180th-meridian split to the
-    caller (a planar map would otherwise join the two longitudes either side of it with a line across the whole
-    world), so each densified path is cut there into a ``MultiLineString`` that stays **one row** — hover,
-    selection and ``column=`` still work on it. ``geodesic_segmentize`` also refuses a null geometry, while
-    ``lines()`` draws the other rows today, so a row without a geometry is dropped and the rest densified.
-
-    Args:
-        features: The layer's source — a pyramids ``FeatureCollection`` (or a GeoDataFrame) of line geometries.
-
-    Returns:
-        A pyramids ``FeatureCollection``, the rows with a geometry densified along the geodesic (and cut at the
-        180th meridian when their longitudes cross it), the empty-geometry rows dropped.
-    """
-    from pyramids.feature import FeatureCollection
-
-    fc = (
-        features
-        if isinstance(features, FeatureCollection)
-        else FeatureCollection(features)
-    )
-    # `geodesic_segmentize` refuses a null or empty geometry; drop those rows so the rest still densify, which
-    # keeps `lines()`'s own behaviour of drawing the features that have a geometry.
-    present = fc[fc.geometry.notna() & ~fc.geometry.is_empty]
-    dense = FeatureCollection(present).geodesic_segmentize(_GREAT_CIRCLE_STEP_M)
-    if not getattr(dense.crs, "is_geographic", False):
-        # Only longitudes in degrees cross the 180th meridian; a projected line cannot, and testing its metre
-        # steps against 180 would cut it at every vertex.
-        return dense
-    geometry = dense.geometry
-    dense[geometry.name] = [
-        _split_at_antimeridian(geom, dense.crs, FeatureCollection) for geom in geometry
-    ]
-    return dense
-
-
-def _split_at_antimeridian(geom: Any, crs: Any, fc_type: type) -> Any:
-    """Cut one densified line where its longitudes jump the 180th meridian, else return it unchanged.
-
-    Args:
-        geom: A densified ``LineString`` or ``MultiLineString`` in geographic degrees.
-        crs: The collection's CRS, attached to any rebuilt geometry.
-        fc_type: The ``FeatureCollection`` class, used to build the split geometry through pyramids (so this
-            tier never imports shapely — DX.3).
-
-    Returns:
-        ``geom`` when it never crosses the meridian, or a ``MultiLineString`` of the parts it was cut into.
-    """
-    parts: list[list[Any]] = []
-    for line in _line_coordinates(geom):
-        parts.extend(_cut_longitude_jumps(line))
-    parts = [run for run in parts if len(run) >= 2]
-    if len(parts) <= 1:
-        return geom
-    feature = {
-        "type": "Feature",
-        "geometry": {
-            "type": "MultiLineString",
-            "coordinates": [[list(point) for point in part] for part in parts],
-        },
-        "properties": {},
-    }
-    return fc_type.from_features([feature], crs=crs).geometry.iloc[0]
-
-
-def _line_coordinates(geom: Any) -> list[list[Any]]:
-    """Return the coordinate sequence of each line in ``geom`` (one for a ``LineString``, many for a multi)."""
-    if geom.geom_type == "MultiLineString":
-        return [list(part.coords) for part in geom.geoms]
-    return [list(geom.coords)]
-
-
-def _cut_longitude_jumps(coordinates: list[Any]) -> list[list[Any]]:
-    """Split one coordinate sequence into runs, breaking where two neighbours jump the 180th meridian.
-
-    Args:
-        coordinates: The ``(lon, lat)`` vertices of one densified line, in degrees.
-
-    Each break carries the meridian point (``+-180`` at the latitude the segment crosses it) into both runs,
-    so the two parts meet at the meridian and neither is left a lone, undrawable vertex -- the case when the
-    crossing falls on the first or last segment (``shapely`` refuses a one-point line).
-
-    Returns:
-        One or more coordinate runs; a single run when the line never crosses the meridian.
-    """
-    runs = [[coordinates[0]]]
-    for previous, current in zip(coordinates, coordinates[1:]):
-        if abs(current[0] - previous[0]) > _ANTIMERIDIAN_JUMP_DEG:
-            exit_lon = 180.0 if previous[0] > current[0] else -180.0
-            latitude = _meridian_latitude(previous, current, exit_lon)
-            runs[-1].append((exit_lon, latitude))
-            runs.append([(-exit_lon, latitude), current])
-        else:
-            runs[-1].append(current)
-    return runs
-
-
-def _meridian_latitude(previous: Any, current: Any, exit_lon: float) -> float:
-    """Return the latitude at which the segment ``previous`` -> ``current`` crosses ``exit_lon`` (``+-180``).
-
-    Args:
-        previous: The ``(lon, lat)`` vertex before the meridian jump.
-        current: The ``(lon, lat)`` vertex after it, on the far side of ``+-180``.
-        exit_lon: The meridian the segment leaves through, ``180.0`` eastbound or ``-180.0`` westbound.
-
-    Returns:
-        The crossing latitude, linearly interpolated along the segment after unwrapping ``current`` so the
-        two longitudes are continuous across the meridian.
-    """
-    unwrapped = current[0] + 360.0 if previous[0] > current[0] else current[0] - 360.0
-    fraction = (exit_lon - previous[0]) / (unwrapped - previous[0])
-    return previous[1] + fraction * (current[1] - previous[1])
-
-
 def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     """Build the HoloViews element for any of the kinds that share the vector shape.
 
@@ -408,7 +281,7 @@ def draw_vector(interactive_map: Any, data: Any, layer: LayerSpec) -> Any:
     if props.get("great_circle"):
         # `lines(great_circle=True)` kept the caller's straight line and only recorded the flag; lay it on the
         # geodesic now, before the reproject, so a saved figure stays small and redraws identically (#879).
-        data = _along_great_circle(data)
+        data = along_great_circle(data)
     gdf = interactive_map._display_gdf(data, method=layer.kind)
     props = {**props, **_foreign_fill(layer, gdf)}
     hv_type = props.get("hv_type") or _HV_TYPE_FOR_KIND[layer.kind]
