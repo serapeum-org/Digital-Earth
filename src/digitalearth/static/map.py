@@ -16,6 +16,7 @@ file.
 from __future__ import annotations
 
 import warnings
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Self
 
 from loguru import logger
@@ -33,7 +34,7 @@ from digitalearth.static.builders.raster import RasterMixin
 from digitalearth.static.builders.vector import VectorMixin
 
 if TYPE_CHECKING:
-    from digitalearth.base.spec import FigureSpec
+    from digitalearth.base.spec import FigureSpec, Furniture
 
 __all__ = ["Map"]
 
@@ -508,14 +509,7 @@ class Map(
         # the layers are drawn (a cleopatra glyph clears the axes on its first render, so furniture must go on
         # after), so a stored figure reproduces its furniture. It takes the place of the map's own, which
         # comes off the axes last: a figure is refused over its furniture too, and then nothing has gone.
-        furniture = []
-        for item in figure.panels[0].furniture:
-            if not draws_furniture(item):
-                # Another tier's control, or its scale bar, which measures itself in the page: this tier's needs a
-                # length. The map is still worth drawing without it.
-                logger.warning(f"the static tier leaves out the figure's {item.kind!r}")
-                continue
-            furniture.append(item)
+        furniture = self._furniture_drawn_here(figure.panels[0].furniture)
         try:
             # The view's explicit framing is not a layer, so `_change` does not carry it: restore any
             # `set_bounds` region from the panel's viewport, or a map framed on a subregion replays showing the
@@ -569,6 +563,38 @@ class Map(
                     stacklevel=2,
                 )
         return self
+
+    @staticmethod
+    def _furniture_drawn_here(items: Iterable[Furniture]) -> list[Furniture]:
+        """Return the furniture of a figure that this tier draws, with a warning for each item it leaves out.
+
+        Another tier's control has no counterpart here, and its scale bar measures itself in the page, where this
+        tier's needs a length. The map is still worth drawing without them.
+
+        Args:
+            items: The furniture the figure's panel describes.
+
+        Returns:
+            The items this tier draws, in the same order.
+
+        Examples:
+            - A scale bar without a length is left out:
+                ```python
+                >>> from digitalearth.base.spec import Furniture
+                >>> from digitalearth.static import Map
+                >>> bar, arrow = Furniture("scale_bar"), Furniture("north_arrow")
+                >>> [item.kind for item in Map._furniture_drawn_here((bar, arrow))]
+                ['north_arrow']
+
+                ```
+        """
+        drawn = []
+        for item in items:
+            if draws_furniture(item):
+                drawn.append(item)
+            else:
+                logger.warning(f"the static tier leaves out the figure's {item.kind!r}")
+        return drawn
 
     @classmethod
     def from_figure(cls, figure: FigureSpec, **scene_kwargs: Any) -> Self:

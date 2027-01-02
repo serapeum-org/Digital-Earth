@@ -613,7 +613,8 @@ class TestDrawingAFigureOverFurniture:
             lines = [line.tolist() for line in m.artist("grid")]
             with pytest.raises(ValueError, match="does not fit"):
                 m.draw_figure(figure)
-            assert (m.ax.get_xlim(), m.ax.get_ylim()) == limits
+            kept = (m.ax.get_xlim(), m.ax.get_ylim())
+            assert kept == limits
             assert m.figure_spec == own
             assert _on_the_axes(m) == before
             assert [line.tolist() for line in m.artist("grid")] == lines
@@ -642,4 +643,5 @@ class TestDrawingAFigureOverFurniture:
             assert limits[0][1] > 20_000
             with pytest.raises(ValueError, match="does not fit"):
                 m.draw_figure(figure)
-            assert (m.ax.get_xlim(), m.ax.get_ylim()) == limits
+            kept = (m.ax.get_xlim(), m.ax.get_ylim())
+            assert kept == limits
