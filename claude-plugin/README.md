@@ -28,7 +28,11 @@ Claude picks the skill for your request. You can also start one yourself:
 
 | Skill | What it does |
 |---|---|
+| `/digitalearth:install-digitalearth` | Finds, installs or upgrades digitalearth, and the extra for a way to draw |
 | `/digitalearth:make-map` | Makes one picture of a raster or vector file, and checks it |
+| `/digitalearth:make-many-maps` | Makes the same map for many files, and a gallery page |
+| `/digitalearth:make-web-map` | Makes a page to pan, zoom and share |
+| `/digitalearth:make-3d-scene` | Makes a 3D scene of terrain, raised polygons or points |
 
 ## Layout
 
@@ -36,6 +40,7 @@ Claude picks the skill for your request. You can also start one yourself:
 claude-plugin/
   .claude-plugin/plugin.json      name, version (set by the release) and description
   skills/<name>/SKILL.md          one folder per skill, each with its instructions
+  evals/files/                    sample files, which the examples of the skills are run on
   tests/                          tests for the version, and for the examples of the skills
 ```
 
@@ -50,6 +55,28 @@ pixi run -e dev pytest claude-plugin/tests
 
 The first command checks the format and costs nothing. It can name a missing icon, which only matters for Anthropic's
 own plugin directory and does not change the result.
+
+The tests run every example of a skill in order, in a folder with the sample files, like a user who follows the steps.
+An example for a web map or a 3D scene needs more than the environment `dev` has, and is skipped there. The environment
+`all` has everything:
+
+```bash
+pixi run -e all pytest claude-plugin/tests
+```
+
+On Linux without a screen, start that command with `xvfb-run -a`. The tests run in their own workflow,
+`.github/workflows/claude-plugin.yml`, and not in the test suite of the package.
+
+## Write a skill
+
+- **One skill per job.** Claude reads only the descriptions at first, and opens a skill when a request fits one.
+- **The description decides whether the skill starts.** Name what users say, such as file types and tasks, and say
+  what the skill is not for. Claude Code cuts a description after 1,536 characters, and all of them together should
+  stay below 3,000.
+- **Examples that run.** Use the sample files, and give a block the language `bash` or `python`. A block without a
+  language is not run.
+- **Name the traps, not every option.** Point to `--help` for the rest.
+- **Say exactly when to ask, and how to check the result.**
 
 ## Release
 
