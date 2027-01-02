@@ -933,17 +933,17 @@ def _reject_mesh_backend(data: PlottableData, backend: str) -> None:
 
 
 def _mesh_of(data: Any) -> Any:
-    """Return the ``Mesh2d`` a ``MeshDataset`` wraps, for the engine tiers' mesh builders.
+    """Return the `Mesh2d` a `MeshDataset` wraps, for the 3-D tier's mesh builder.
 
-    The interactive, 3-D and web tiers draw a mesh from the bare ``Mesh2d`` — connectivity plus node
-    coordinates — rather than from the ``MeshDataset`` wrapper the static ``tripcolor`` path takes, so every
-    tier unwraps it the same way here (#544 / #546 / #547).
+    The 3-D tier draws a mesh from the bare `Mesh2d` — connectivity plus node coordinates — and is handed the
+    values and the CRS beside it (:func:`_draw_mesh_3d`, #546). The other three tiers take the `MeshDataset`
+    itself, which is where its CRS is declared.
 
     Args:
-        data: The normalised input — a ``MeshDataset`` on this path.
+        data: The normalised input — a `MeshDataset` on this path.
 
     Returns:
-        Its ``mesh`` (a ``pyramids.netcdf.ugrid.Mesh2d``).
+        Its `mesh` (a `pyramids.netcdf.ugrid.Mesh2d`).
     """
     return data.mesh
 
@@ -2074,16 +2074,18 @@ def _quickmap_web(
     family = _input_kind(data, "quickplot")
     if family == "mesh":
         # The `trimesh` builder (and the tier's declared `mesh` kind) route a MeshDataset to the web mesh
-        # render, unwrapped to its `Mesh2d`, closing #547. `kind` is forwarded through **kwargs only on a
-        # direct call; `quickmap` refuses a non-auto `kind` on this tier upstream (no `raster_renderer`), so
-        # this guard is the belt-and-braces for both paths and mirrors the interactive mesh branch.
+        # render, closing #547. `kind` is forwarded through **kwargs only on a direct call; `quickmap`
+        # refuses a non-auto `kind` on this tier upstream (no `raster_renderer`), so this guard is the
+        # belt-and-braces for both paths and mirrors the interactive mesh branch.
         kind = kwargs.pop("kind", "auto")
         if kind not in ("auto", "trimesh"):
             raise ValueError(
                 f"kind={kind!r} is not a renderer for a mesh on backend='web'; it draws a mesh with "
                 f"'trimesh', which shades each face as a deck.gl polygon"
             )
-        scene.trimesh(_mesh_of(data), **kwargs)
+        # Handed over whole, not unwrapped to its `Mesh2d`: the CRS is declared on the dataset, and the mesh
+        # it wraps may carry none, so the bare mesh of a projected dataset had its metres read as degrees.
+        scene.trimesh(data, **kwargs)
     elif family == "raster":
         scene.field(data, **kwargs)
     elif family == "polygons":
