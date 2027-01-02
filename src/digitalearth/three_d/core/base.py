@@ -203,10 +203,8 @@ def classified_scalars(
     index at all: it reaches the engine as ``NaN``, and the style carries ``nan_color`` —
     :data:`~digitalearth.base.symbology.MISSING_COLOR`, the same neutral grey the static, interactive and web
     choropleths paint missing data with. A lookup table's NaN colour is VTK's own mechanism for "no value",
-    so nothing is squeezed into the ramp to express it. It has to be done deliberately because both
-    classifiers would otherwise give missing data a real class: ``np.digitize`` sorts ``NaN`` above every
-    edge, so a graduated scheme would clip it into the **top** class and draw it as the column's maximum — a
-    hotspot that is not in the data — and a categorical scheme would fall back to the first category.
+    so nothing is squeezed into the ramp to express it. An infinite value is not missing: a graduated scheme cuts
+    its edges from the finite values alone, and puts infinity in the highest class and minus infinity in the lowest.
 
     Args:
         values: The per-feature values to colour by; coerced to float for the graduated schemes, taken as-is
@@ -293,6 +291,14 @@ def classified_scalars(
             [0.0, 1.0, 2.0, 3.0, nan]
             >>> style["nan_color"]
             '#cccccc'
+
+            ```
+        - An infinite value is drawn in the class at its end of the column:
+            ```python
+            >>> from digitalearth.three_d.core.base import classified_scalars
+            >>> style = classified_scalars([float("-inf"), 4.0, float("inf")], scheme=[0, 3, 6, 9], k=3, cmap="viridis")
+            >>> [float(code) for code in style["scalars"]]
+            [0.0, 1.0, 2.0]
 
             ```
     """

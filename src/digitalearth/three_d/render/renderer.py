@@ -351,6 +351,9 @@ class Renderer3D:
 
         Args:
             layer_id: The layer.
+
+        Raises:
+            KeyError: if the scene has no layer with that id.
         """
         return self.scene.figure_spec.open_source(layer_id)
 
