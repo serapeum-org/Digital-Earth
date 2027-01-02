@@ -7,8 +7,9 @@ caller's own objects intact, and it is also what made `Map.replace_layer` unable
 description said `color: red`, the map still held `color: blue`, and blue won.
 
 The first class pins what the held copy is for. The second is the replacement whose keywords differ. The
-third is a keyword a builder describes as a property of the layer, and the fourth is the comparison that
-decides which keywords differ.
+third is a keyword a builder describes as a property of the layer, the fourth is the key of a tile service,
+which is held beside a basemap and not described at all, and the fifth is the comparison that decides which
+keywords differ.
 """
 
 from dataclasses import replace
@@ -26,6 +27,7 @@ from shapely.geometry import Point, Polygon
 
 from digitalearth.base.spec import LayerSpec, Symbology
 from digitalearth.static import Map, Scene
+from digitalearth.static.builders import decoration
 from digitalearth.static.core.scene import drawing_style
 
 #: Passed in place of a value to take a keyword out of a description.
@@ -382,6 +384,87 @@ class TestAnObjectRecordedUnderAnotherProperty:
             assert np.nanmax(m.artist("cells").get_array()) == pytest.approx(99.0)
             m.replace_layer(_with_property(m.get_layer("cells"), keyword, "max"))
             assert np.nanmax(m.artist("cells").get_array()) == pytest.approx(10.0)
+
+
+@pytest.fixture
+def requested(monkeypatch):
+    """Record the address each basemap is asked for at, and ask for none of them.
+
+    Args:
+        monkeypatch: Replaces the tile request, and takes the keys of both services out of the environment.
+
+    Returns:
+        The list the addresses are added to, in the order the basemaps are drawn.
+    """
+    addresses: list[str] = []
+    monkeypatch.setattr(
+        decoration, "add_tiles", lambda ax, source, **_: addresses.append(source.url)
+    )
+    monkeypatch.delenv("CARTO_API_KEY", raising=False)
+    monkeypatch.delenv("PLANET_API_KEY", raising=False)
+    return addresses
+
+
+class TestTheKeyOfATileService:
+    """A key is used for the service it was given for, and for no other."""
+
+    def _planet(self, m: Map) -> LayerSpec:
+        """Return the basemap of a map, described as a mosaic of another service.
+
+        Args:
+            m: The map holding a basemap named `tiles`.
+
+        Returns:
+            The description, with the provider and the month changed.
+        """
+        other = _with_property(m.get_layer("tiles"), "source", "Planet.NICFI")
+        return _with_property(other, "preset", {"date": "2024-01"})
+
+    def test_another_service_is_not_sent_it(self, requested, monkeypatch):
+        """The new service is asked with its own key, from the environment.
+
+        Args:
+            requested: The addresses the basemaps are asked for at.
+            monkeypatch: Sets the key of the new service.
+
+        Test scenario:
+            The key was read by the id of the layer alone, so the second address carried the first one's.
+        """
+        monkeypatch.setenv("PLANET_API_KEY", "FAKE-PLANET")
+        with Map(crs=3857) as m:
+            m.basemap("CartoLight", api_key="FAKE-CARTO", name="tiles")
+            m.replace_layer(self._planet(m))
+            assert "FAKE-CARTO" in requested[0]
+            assert requested[1].endswith("api_key=FAKE-PLANET")
+            assert m._layer_keys == {}
+
+    def test_a_refused_service_leaves_the_key_with_the_first(self, requested):
+        """The replacement has no key, so it is refused, and the old basemap is drawn with its own again.
+
+        Args:
+            requested: The addresses the basemaps are asked for at.
+        """
+        with Map(crs=3857) as m:
+            m.basemap("CartoLight", api_key="FAKE-CARTO", name="tiles")
+            described, other = m.get_layer("tiles"), self._planet(m)
+            with pytest.raises(ValueError, match="PLANET_API_KEY"):
+                m.replace_layer(other)
+            assert m.get_layer("tiles") == described
+            assert m._layer_keys == {"tiles": "FAKE-CARTO"}
+            assert m._layer_opts == {}
+            assert requested == [requested[0]] * 2
+
+    def test_the_same_service_keeps_it(self, requested):
+        """A basemap made fainter is asked for with the key it was given.
+
+        Args:
+            requested: The addresses the basemaps are asked for at.
+        """
+        with Map(crs=3857) as m:
+            m.basemap("CartoLight", api_key="FAKE-CARTO", name="tiles", alpha=0.5)
+            m.replace_layer(_restyled(m.get_layer("tiles"), alpha=0.2))
+            assert requested == [requested[0]] * 2
+            assert m._layer_keys == {"tiles": "FAKE-CARTO"}
 
 
 class TestTheKeywordsTwoDescriptionsDifferIn:

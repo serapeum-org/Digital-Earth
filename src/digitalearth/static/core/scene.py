@@ -2000,6 +2000,10 @@ class Scene(WatermarkMixin):
         field records its colormap as the property `cmap`, so a replacement naming one is drawn with the
         name rather than with the object. A replacement that is refused puts them back.
 
+        **A key given for one tile service is not sent to another.** A basemap's key is held beside the layer
+        too, and it goes when the replacement names another provider, which then reads its own from the
+        environment. It is held again when the replacement is refused.
+
         Args:
             layer: The new description. Its id names the layer it replaces.
 
@@ -2104,21 +2108,30 @@ class Scene(WatermarkMixin):
                 f"needs a source_id; got None"
             )
         candidate = self._figure_with(self._layer_tree.replace(layer))
-        held = self._layer_opts.get(layer.id)
+        held, keys = self._layer_opts.get(layer.id), self._layer_keys
         restyled = self._restyled_opts(self._layer_tree.get(layer.id), layer)
-        if not held or restyled.isdisjoint(held):
+        # Only a basemap describes a `source`: the tile service its key was given for.
+        other_service = layer.id in keys and "source" in restyled
+        if not other_service and (not held or restyled.isdisjoint(held)):
             self._change(candidate)
             return self
 
         def put_back() -> None:
-            """Hold the keywords the layer was drawn with again."""
-            self._layer_opts[layer.id] = held
+            """Hold the keywords and the key the layer was drawn with again."""
+            self._layer_keys = keys
+            if held:
+                self._layer_opts[layer.id] = held
 
         # The held keywords the description has changed are let go before the layer is drawn again, so the
         # drawer is handed the new values. Unchanged ones stay held, as the objects the caller passed.
-        self._layer_opts[layer.id] = {
-            key: value for key, value in held.items() if key not in restyled
-        }
+        if held:
+            self._layer_opts[layer.id] = {
+                key: value for key, value in held.items() if key not in restyled
+            }
+        if other_service:
+            self._layer_keys = {
+                key: value for key, value in keys.items() if key != layer.id
+            }
         try:
             # A refused replacement draws the old description back, and it has to be drawn from the
             # keywords it was drawn with the first time, so they go back before the renderer's rollback
