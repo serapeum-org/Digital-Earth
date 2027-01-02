@@ -1654,6 +1654,7 @@ class InteractiveMapBase:
         Raises:
             CapabilityError: when a layer is of a kind this tier keeps rather than draws.
             KeyError: when a layer names a kind this tier does not draw.
+            ValueError: when the figure is framed on a region that this map's CRS cannot show.
 
         Examples:
             - A figure drawn into an empty map reads back as the figure that described it:
@@ -1712,6 +1713,12 @@ class InteractiveMapBase:
         from digitalearth.interactive.render.renderer import retarget_via
 
         figure = retarget_via(filled_polygons(figure, own="common"))
+        # Any `set_bounds` framing the viewport carries: a map framed on a subregion would otherwise replay fit
+        # to the full data extent. Reprojected here, before anything is drawn, because a region this map's CRS
+        # cannot show is a refusal; a figure another tier described may carry one in any CRS.
+        bounds = getattr(figure.panels[0].view, "bounds", None)
+        if bounds is not None:
+            bounds = bounds.to_crs(self.crs)
         # Read before the sources are replaced. The figure the map shows now is what the renderer reconciles
         # from, so it has to name the data the layers on the map were drawn from. Read afterwards, a layer
         # of this map's own named a source the incoming figure does not hold and the read itself raised; a
@@ -1748,10 +1755,6 @@ class InteractiveMapBase:
         title = figure.title or figure.panels[0].title
         if title:
             self.title = title
-        # Restore any `set_bounds` framing the viewport carries — `_change` draws layers, not the view, so a
-        # map framed on a subregion would otherwise replay fit to the full data extent. `set_bounds`
-        # reprojects a `Bounds` in any CRS, so a figure another tier described frames correctly too.
-        bounds = getattr(figure.panels[0].view, "bounds", None)
         if bounds is not None:
             self.set_bounds(bounds)
         return self

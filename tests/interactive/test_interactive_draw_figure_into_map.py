@@ -22,6 +22,7 @@ from pyramids.feature import FeatureCollection  # noqa: E402
 from shapely.geometry import Point, box  # noqa: E402
 
 from digitalearth.base.capabilities import CapabilityError  # noqa: E402
+from digitalearth.base.spec.bounds import Bounds  # noqa: E402
 from digitalearth.interactive import InteractiveMap  # noqa: E402
 
 #: What the refusal of a caller's own object says, whatever the map held before.
@@ -186,6 +187,43 @@ class TestAMapThatAlreadyHasLayers:
         assert [each.kind for each in m.figure_spec.panels[0].furniture] == [
             "scale_bar"
         ]
+
+    def test_a_figure_framed_where_the_map_cannot_look_is_refused_whole(self, maps):
+        """The frame is asked for before anything is drawn, so the map keeps its layers, title and frame.
+
+        Args:
+            maps: The map factory.
+
+        Test scenario:
+            The frame was applied last. Before the fix the call raised with the figure's layers already on
+            the map and the map's own gone.
+        """
+        other = maps(crs=32631).text(5.0, 52.0, "t", name="theirs").figure_spec
+        nowhere = Bounds(1e9, 1e9, 2e9, 2e9, 32631)
+        view = with_fields(other.panels[0].view, bounds=nowhere)
+        figure = with_fields(
+            other, panels=(with_fields(other.panels[0], view=view),), title="theirs"
+        )
+        m = maps(title="mine").text(0.0, 0.0, "a", name="mine")
+        m.set_bounds((0.0, 0.0, 1e6, 1e6))
+        element, before = m.layers[0], m.figure_spec
+        with pytest.raises(ValueError, match="cannot be reprojected into 3857"):
+            m.draw_figure(figure)
+        assert (m.figure_spec, m.layers, m.title) == (before, [element], "mine")
+
+    def test_a_figure_framed_in_another_crs_frames_the_map(self, maps):
+        """The figure's region is the map's, in the map's own CRS.
+
+        Args:
+            maps: The map factory.
+        """
+        other = maps(crs=4326).text(5.0, 52.0, "t", name="theirs")
+        other.set_bounds((0.0, 0.0, 10.0, 10.0))
+        m = maps().draw_figure(other.figure_spec)
+        assert m.viewport.bounds.crs == 3857
+        assert m.viewport.bounds.as_bbox() == pytest.approx(
+            [0.0, 0.0, 1113194.9, 1118889.97], abs=0.1
+        )
 
 
 def _polygons() -> FeatureCollection:
