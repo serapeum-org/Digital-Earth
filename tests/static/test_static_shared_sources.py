@@ -273,3 +273,23 @@ class TestAnElevationSource:
         finally:
             m.close()
             template.close()
+
+    def test_an_elevation_taken_from_another_layer_names_no_source(self):
+        """A layer draped over another layer reads that layer, so the figure carries no source for it.
+
+        Test scenario:
+            `towns` is re-described to take its elevation from the layer `dem`. Such a `z_source` is the
+            name of a layer behind a prefix, not the key of a source, so the figure carries the two
+            layers' own sources and nothing more. The last assertion files a source under the very
+            spelling of that reference: it is read by nothing, and it is left out.
+        """
+        with Map(crs=4326) as m:
+            m.field(_raster(), name="dem").points(_points(), name="towns")
+            m.replace_layer(replace(m.get_layer("towns"), z_source="layer:dem"))
+            assert m.get_layer("towns").z_layer == "dem", m.get_layer("towns")
+            assert sorted(m.figure_spec.sources) == ["dem", "towns"], sorted(
+                m.figure_spec.sources
+            )
+            m._sources["layer:dem"] = m._sources["dem"]
+            carried = m._sources_of(m._layer_tree)
+            assert sorted(carried) == ["dem", "towns"], sorted(carried)

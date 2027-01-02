@@ -6,8 +6,10 @@ them, so an unnamed builder of a kind the figure already held minted the first n
 refused the duplicate, and the rollback of that refused add then removed the layer that was already there.
 
 The first class pins the ids an ordinary map hands out, which the fix must leave alone. The second is the
-replayed map.
+replayed map. The third asks the question both of them rest on, one record at a time.
 """
+
+from dataclasses import replace
 
 import matplotlib
 import pytest
@@ -208,3 +210,73 @@ class TestIdsOnAReplayedMap:
             assert third.layer_ids == replayed.layer_ids
         finally:
             third.close()
+
+
+class TestWhichIdsAreTaken:
+    """An id is taken when any one of three records holds it, and each of them answers on its own."""
+
+    @pytest.fixture
+    def reread(self):
+        """Yield a map whose layers and whose one source are filed under names that do not coincide.
+
+        Yields:
+            A `Map` drawn from a figure holding the raster `dem`, which reads the source `elevation`, and
+            the label `label`. None of the three was minted by a builder on this map. Both maps are closed
+            on the way out.
+        """
+        first = Map(crs=4326).field(_raster(), name="dem")
+        first.text(0.5, 0.5, "a", name="label")
+        described = first.figure_spec
+        layers = described.layers.replace(
+            replace(described.layers.get("dem"), source_id="elevation")
+        )
+        second = Map.from_figure(
+            replace(
+                described,
+                layers=layers,
+                sources={"elevation": described.sources["dem"]},
+            )
+        )
+        yield second
+        second.close()
+        first.close()
+
+    @pytest.mark.parametrize(
+        ("candidate", "taken"),
+        [
+            ("dem", True),
+            ("label", True),
+            ("elevation", True),
+            ("pending", True),
+            ("free", False),
+        ],
+        ids=[
+            "a-layer-reading-another-key",
+            "a-layer-without-data",
+            "the-key-of-a-source",
+            "an-id-still-being-described",
+            "a-name-nothing-holds",
+        ],
+    )
+    def test_each_record_answers_on_its_own(self, reread, candidate, taken):
+        """A name held by exactly one of the records is taken, and a name held by none is free.
+
+        Args:
+            reread: A map holding the layers `dem` and `label` and the source `elevation`.
+            candidate: The id a new layer would take.
+            taken: Whether the map must refuse to hand it out.
+
+        Test scenario:
+            `dem` and `label` are only in the layer tree, because no builder here minted them and the
+            raster's data is filed under another key. `elevation` is only a source key. `pending` is
+            minted below and never described, which is the state of an id between the mint and the
+            description, so it is only in the issued set. Each is held by one record and no other, so
+            dropping any one of the three questions frees one of these names.
+        """
+        minted = reread._layer_id("text", "pending")
+        assert minted == "pending", f"the unused name came back as {minted!r}"
+        assert reread._issued_ids == {"pending"}, reread._issued_ids
+        assert sorted(reread._sources) == ["elevation"], sorted(reread._sources)
+        assert reread._id_is_taken(candidate) is taken, (
+            f"{candidate!r} taken is {reread._id_is_taken(candidate)}, expected {taken}"
+        )

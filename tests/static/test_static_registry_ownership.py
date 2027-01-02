@@ -141,6 +141,18 @@ class TestAMapLetsGoOfWhatItRegistered:
             assert m.layer_ids == []
             assert _registered_by(m) == []
 
+    def test_a_key_that_held_no_reference_is_ignored(self):
+        """Forgetting under a key that filed nothing forgets nothing.
+
+        Test scenario:
+            A label or a graticule files no source, so the unwind of one reaches this with `None` where
+            the reference would be. The map's other registrations are left exactly as they were.
+        """
+        with Map(crs=4326) as m:
+            m.points(_points(), name="towns")
+            m._forget_registered("towns", None)
+            assert _registered_by(m) == ["towns"], _registered_by(m)
+
 
 class TestAMapLeavesOtherPeoplesDataAlone:
     """A reference the map did not register is dropped from the figure and stays registered."""
@@ -232,3 +244,26 @@ class TestAMapLeavesOtherPeoplesDataAlone:
         finally:
             replayed.close()
             first.close()
+
+    def test_a_declined_second_layer_keeps_the_layer_it_was_drawn_from(
+        self, monkeypatch
+    ):
+        """A layer handed another layer's reference on the same map is taken back without that layer's data.
+
+        Args:
+            monkeypatch: Makes the map's renderer decline the second layer.
+
+        Test scenario:
+            `a` is drawn from an object the map registered under `a`. A second layer, `b`, is handed
+            that same reference and declined. The reference filed under `b` names an object in this
+            map's own namespace, so the namespace alone does not say whose it is: the registration
+            belongs to the key `a`, and `a` is still on the figure and still opens its data.
+        """
+        with Map(crs=4326) as m:
+            m.points(_points(), name="a")
+            shared = m.figure_spec.sources["a"]
+            monkeypatch.setattr(m._renderer, "draw_layer", _decline)
+            m.points(shared, name="b")
+            assert m.layer_ids == ["a"], m.layer_ids
+            assert _registered_by(m) == ["a"], _registered_by(m)
+            assert isinstance(m.figure_spec.sources["a"].open(), FeatureCollection)

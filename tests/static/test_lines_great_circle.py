@@ -7,7 +7,7 @@ drawn as the straight line between the end points, under a description still say
 circle.
 
 The first class pins the unflagged layer, which is every layer `Map.lines` itself describes. The second is
-the flag.
+the flag. The third is a flagged layer pointed at data that is not lines.
 """
 
 from dataclasses import replace
@@ -19,6 +19,7 @@ matplotlib.use("Agg")
 
 import geopandas as gpd
 import numpy as np
+from pyramids.dataset import Dataset, GeoReference
 from pyramids.feature import FeatureCollection
 from shapely.geometry import LineString
 
@@ -33,6 +34,9 @@ PACIFIC = [(139.78, 35.55), (-122.38, 37.62)]
 
 #: The northernmost of the two Atlantic end points, which a straight line between them never exceeds.
 HIGHEST_END = 48.9
+
+#: Where the 180th meridian falls on a Web Mercator map, in metres east or west of Greenwich.
+MERCATOR_EDGE = float(np.pi * 6378137.0)
 
 
 def _route(ends: list[tuple[float, float]]) -> FeatureCollection:
@@ -210,3 +214,64 @@ class TestAFlaggedLineFollowsTheGreatCircle:
             (path,) = _paths(m)
             assert len(path) > 2
             assert float(path[:, 1].max()) > HIGHEST_END
+
+    def test_a_projected_map_cuts_the_path_at_the_meridian_too(self):
+        """The path is laid and cut in longitude and latitude, and only then placed on the map.
+
+        Test scenario:
+            Tokyo to San Francisco on a Web Mercator map. The two parts reach the east and west edges
+            of the map, which is where the 180th meridian falls, and every drawn step is far shorter
+            than the map is wide. Laid after the line was projected the path is not cut, because a
+            projected line has no longitudes to test, and it is drawn as one path with a step across
+            the whole map.
+        """
+        with Map(crs=4326) as first:
+            first.lines(_route(PACIFIC), name="route")
+            m = Map(crs=3857).draw_figure(_flagged_figure(first))
+            try:
+                paths = _paths(m)
+                assert len(paths) == 2, f"{len(paths)} paths"
+                longest_step = max(
+                    float(np.abs(np.diff(path[:, 0])).max()) for path in paths
+                )
+                assert longest_step < MERCATOR_EDGE / 10.0, longest_step
+                assert sorted(float(np.abs(path[:, 0]).max()) for path in paths) == (
+                    pytest.approx([MERCATOR_EDGE, MERCATOR_EDGE])
+                )
+            finally:
+                m.close()
+
+
+class TestAFlaggedLayerPointedAtDataThatIsNotLines:
+    """A layer that reads a raster is refused by name, whether or not it carries the flag."""
+
+    @pytest.mark.parametrize("flag", [True, False], ids=["flagged", "unflagged"])
+    def test_a_raster_is_refused_in_the_same_words_either_way(self, flag):
+        """The refusal names `Map.lines()` and the data it was handed, and the layer stays as it was.
+
+        Args:
+            flag: The value the layer's `great_circle` property is given.
+
+        Test scenario:
+            The line layer is re-pointed at the raster beside it. A flagged layer is laid on the great
+            circle before anything else looks at its data, so without a check of its own it would have
+            failed inside the geodesy, in words about neither the layer nor the call. Both spellings
+            get the refusal an unflagged layer always got, and the replacement is undone: the layer
+            still reads its own lines and still draws the two points it drew.
+        """
+        raster = Dataset.from_array(
+            arr=np.arange(12.0).reshape(3, 4),
+            geo_ref=GeoReference(geo=(0.0, 1.0, 0.0, 3.0, 0.0, -1.0), epsg=4326),
+            no_data_value=-9999.0,
+        )
+        with Map(crs=4326) as m:
+            m.field(raster, name="dem").lines(_route(ATLANTIC), name="route")
+            described = m.get_layer("route")
+            repointed = replace(_flagged(described, flag), source_id="dem")
+            with pytest.raises(
+                TypeError, match=r"Map\.lines\(\) cannot draw a Dataset"
+            ):
+                m.replace_layer(repointed)
+            assert m.get_layer("route") == described, m.get_layer("route")
+            (path,) = _paths(m)
+            assert len(path) == 2, f"{len(path)} vertices"

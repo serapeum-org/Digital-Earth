@@ -32,8 +32,9 @@ class TestAPairIsStillDrawn:
             (np.array([0.0, 1000.0]), (0.0, 1000.0)),
             ((None, 500), (0.0, 500.0)),
             ((5, None), (5.0, 88.0)),
+            ((None, None), (0.0, 88.0)),
         ],
-        ids=["tuple", "list", "array", "open-low", "open-high"],
+        ids=["tuple", "list", "array", "open-low", "open-high", "open-both"],
     )
     def test_the_two_ends_reach_the_colour_scale(self, dataset, limits, expected):
         """The artist is normalised between the two ends given, and autoscaled at an end left `None`.
@@ -140,6 +141,43 @@ class TestWhatIsNotAPairIsRefusedAtTheCall:
                 m.field(dataset, limits=(0, 1, 2))
             with pytest.raises(ValueError, match=r"got 'ab'"):
                 m.field(dataset, limits="ab")
+
+    @pytest.mark.parametrize(
+        ("limits", "quoted"),
+        [
+            ((1,), r"got 1 value: \(1,\)$"),
+            ((), r"got 0 values: \(\)$"),
+            (10.0, r"got 10\.0$"),
+            (b"ab", r"got b'ab'$"),
+            ((0, "b"), r"got \(0, 'b'\)$"),
+            ((b"a", 1), r"got \(b'a', 1\)$"),
+        ],
+        ids=[
+            "one-value",
+            "no-values",
+            "a-number",
+            "bytes",
+            "a-text-top",
+            "a-bytes-bottom",
+        ],
+    )
+    def test_each_refusal_ends_with_what_was_wrong(self, dataset, limits, quoted):
+        """Every way of not being a pair is told apart by how the message ends.
+
+        Args:
+            dataset: The raster the call is given.
+            limits: The value that is not a pair of numbers.
+            quoted: How the refusal must end.
+
+        Test scenario:
+            A wrong count is reported as a count, one value in the singular, with the values read. A
+            value that cannot be read as a sequence, and text, are quoted as given. A pair holding one
+            end that is text is quoted whole, whichever end it is, so a pair is not let through on the
+            strength of its other end.
+        """
+        with Map(crs=dataset.epsg) as m:
+            with pytest.raises(ValueError, match=quoted):
+                m.field(dataset, limits=limits)
 
     def test_nothing_is_drawn_or_reserved(self, dataset):
         """The refusal comes before the layer exists, so it leaves no layer and no id behind.

@@ -6,7 +6,8 @@ overlaid with the held ones, so on the map that built a layer the held copy wins
 caller's own objects intact, and it is also what made `Map.replace_layer` unable to restyle: the new
 description said `color: red`, the map still held `color: blue`, and blue won.
 
-The first class pins what the held copy is for. The second is the replacement whose keywords differ.
+The first class pins what the held copy is for. The second is the replacement whose keywords differ. The
+third is the comparison that decides which keywords those are.
 """
 
 from dataclasses import replace
@@ -21,8 +22,8 @@ from matplotlib.colors import Normalize
 from pyramids.feature import FeatureCollection
 from shapely.geometry import Polygon
 
-from digitalearth.base.spec import LayerSpec
-from digitalearth.static import Map
+from digitalearth.base.spec import LayerSpec, Symbology
+from digitalearth.static import Map, Scene
 from digitalearth.static.core.scene import drawing_style
 
 #: Passed in place of a value to take a keyword out of a description.
@@ -43,6 +44,20 @@ def _restyled(layer: LayerSpec, **changes) -> LayerSpec:
     opts = {**dict(props.get("opts") or {}), **changes}
     props["opts"] = {key: value for key, value in opts.items() if value is not REMOVED}
     return replace(layer, symbology=replace(layer.symbology, props=props))
+
+
+def _described(opts: dict | None) -> LayerSpec:
+    """Return a label's description carrying the given engine keywords.
+
+    Args:
+        opts: The keywords the description records, or `None` for a description that records no
+            `opts` property at all.
+
+    Returns:
+        A `LayerSpec` with the id `ams`.
+    """
+    props = {"via": "text"} if opts is None else {"via": "text", "opts": opts}
+    return LayerSpec("ams", "text", symbology=Symbology(props=props))
 
 
 def _squares() -> FeatureCollection:
@@ -245,3 +260,81 @@ class TestAReplacementThatChangesAKeyword:
                 m.replace_layer(unknown)
             assert m.artist("f").norm is norm
             assert drawing_style(m, m.get_layer("f"))["norm"] is norm
+
+    def test_a_refusal_that_never_reaches_the_draw_puts_the_keywords_back(
+        self, labelled, monkeypatch
+    ):
+        """The keywords are held again whatever stopped the change, not only a draw that was refused.
+
+        Args:
+            labelled: A map holding one blue label.
+            monkeypatch: Makes the change fail before the renderer is asked to draw.
+
+        Test scenario:
+            The renderer is what calls the map back when a draw is refused. A change stopped before it
+            got there calls nobody, so the map has to put the keywords back itself as the error passes
+            through. The held table afterwards is the one the builder left, by identity.
+        """
+
+        def stopped(*args, **kwargs):
+            """Stand in for a change that fails before anything is drawn.
+
+            Args:
+                *args: Ignored.
+                **kwargs: Ignored.
+
+            Raises:
+                RuntimeError: always.
+            """
+            raise RuntimeError("stopped before the draw")
+
+        held = labelled._layer_opts["ams"]
+        restyled = _restyled(labelled.get_layer("ams"), color="red")
+        monkeypatch.setattr(Map, "_change", stopped)
+        with pytest.raises(RuntimeError, match="stopped before the draw"):
+            labelled.replace_layer(restyled)
+        assert labelled._layer_opts["ams"] is held, labelled._layer_opts["ams"]
+        assert held == {"color": "blue", "fontsize": 14}, held
+
+
+class TestTheKeywordsTwoDescriptionsDifferIn:
+    """Which described keywords a replacement is taken to have changed."""
+
+    @pytest.mark.parametrize(
+        ("was", "now", "expected"),
+        [
+            ({"color": "blue"}, {"color": "red"}, {"color"}),
+            ({"color": "blue"}, {"color": "blue", "alpha": 0.5}, {"alpha"}),
+            ({"color": "blue", "alpha": 0.5}, {"color": "blue"}, {"alpha"}),
+            ({"alpha": None}, {}, {"alpha"}),
+            (None, {"color": "red"}, {"color"}),
+            ({"color": "blue"}, None, {"color"}),
+            ({"color": "blue", "alpha": 0.5}, {"alpha": 0.5, "color": "blue"}, set()),
+            (None, None, set()),
+        ],
+        ids=[
+            "a-changed-value",
+            "a-keyword-only-the-new-one-has",
+            "a-keyword-only-the-old-one-has",
+            "a-keyword-recorded-as-none-and-then-left-out",
+            "keywords-where-there-were-none",
+            "no-keywords-where-there-were-some",
+            "the-same-keywords-in-another-order",
+            "no-keywords-on-either-side",
+        ],
+    )
+    def test_it_names_exactly_the_keywords_that_differ(self, was, now, expected):
+        """The names returned are the keywords changed, added or taken out, and no others.
+
+        Args:
+            was: The keywords the layer is described with now, or `None` for no `opts` property.
+            now: The keywords the replacement describes, or `None` for no `opts` property.
+            expected: The names the comparison must return.
+
+        Test scenario:
+            A keyword recorded as `None` and then left out is a change too: the old description asked
+            for the engine's "unset" in so many words, and the new one says nothing, so comparing the
+            two values alone would call them equal.
+        """
+        differing = Scene._restyled_opts(_described(was), _described(now))
+        assert differing == expected, f"expected {expected}, got {differing}"
