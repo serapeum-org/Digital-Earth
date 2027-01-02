@@ -131,6 +131,8 @@ subscription.
     - **Write an `llm` check as a numbered list of facts.** The judge takes background information for a requirement.
     - **Look for a step with a `regex` check on the `trace`,** which has everything. Claude often does two steps in one
       command, or writes a script first and runs it then.
+    - **Do not let a check find the text of a skill.** Claude reads the skill first, and its examples can be in the
+      record too. So start the pattern of a command at the input of a tool, `command` or `file_path`.
     - **Start a check of a command at any line.** In the record, a new line is `\n` and a quote is `\"`.
     - **A file only counts if Claude made it.** A file that `setup.sh` copied does not.
 5. Write the request before you change a skill because of a problem, and run it three times.

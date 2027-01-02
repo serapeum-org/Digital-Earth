@@ -236,6 +236,37 @@ def test_a_check_finds_what_it_looks_for(case, grader, text, found):
     assert _finds(case, grader, text) is found
 
 
+@pytest.mark.parametrize(
+    "page", sorted(_PLUGIN.glob("skills/**/*.md")), ids=lambda page: page.parent.name
+)
+def test_a_check_does_not_find_the_text_of_a_skill(page):
+    """Claude reads a skill before it works, so a check must not take the examples in it for what Claude did."""
+    message = {"type": "user", "message": {"content": page.read_text(encoding="utf-8")}}
+    record = json.dumps(message)
+    checks = {grader: _header(grader) for grader in _GRADERS}
+    patterns = {
+        grader: settings["pattern"]
+        for grader, settings in checks.items()
+        if settings.get("target") == "trace" and settings.get("match") != "not_contains"
+    }
+    assert patterns
+    found = [
+        grader.parents[1].name for grader, p in patterns.items() if re.search(p, record)
+    ]
+    assert found == []
+
+
+@pytest.mark.parametrize(
+    "case", ["map-in-own-projection", "digitalearth-missing-allowed"]
+)
+def test_a_script_that_names_the_crs_is_found(case):
+    """Claude can write a script first and run it then, so the check finds the CRS in the file as well."""
+    settings = _header(_EVALS / case / "graders" / "own-projection.md")
+    for code, found in (("quickmap(d, crs=d.epsg)", True), ("quickmap(d)", False)):
+        call = {"name": "Write", "input": {"file_path": "draw.py", "content": code}}
+        assert bool(re.search(settings["pattern"], json.dumps(call))) is found
+
+
 def test_the_workflow_has_the_documented_options():
     """The README lists the options of the workflow with their defaults, and every model."""
     readme = (_EVALS / "README.md").read_text(encoding="utf-8")
