@@ -403,7 +403,6 @@ class Map(
         # figure omits from its own defaults. A same-tier figure already knows every recipe, so this is a no-op.
         from digitalearth.static.render.renderer import retarget_via
 
-        handed_in = figure
         figure = measure_ramps(retarget_via(filled_polygons(figure)))
         # Read before the sources are replaced. The figure the map shows now is what the renderer reconciles
         # from, and what it draws again if the incoming one is refused, so it has to name the data the
@@ -413,9 +412,7 @@ class Map(
         shown = self.figure_spec
         own_sources = self._sources
         self._sources = dict(figure.sources)
-        # Against the figure as it was handed in: this map's own then compares equal to what it shows,
-        # whatever the steps above fill in for a figure another tier described.
-        put_back = self._let_go_of_replaced(shown, handed_in)
+        put_back = self._let_go_of_replaced(shown, figure)
         try:
             self._change(figure, before=shown, on_refusal=put_back)
         except BaseException:
