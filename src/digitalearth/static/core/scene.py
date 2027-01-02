@@ -190,6 +190,24 @@ def _with_described_opts(
     return with_fields(recorded, props={**recorded.props, DRAWING_OPTS_KEY: described})
 
 
+def _differing(was: Mapping[str, Any], now: Mapping[str, Any]) -> set[str]:
+    """Return the keys two mappings do not agree on.
+
+    Args:
+        was: The one mapping.
+        now: The other.
+
+    Returns:
+        The keys whose value is not equal in both, and the keys only one of them has. A key held as `None`
+        on one side and absent on the other is named: the two say different things.
+    """
+    return {
+        key
+        for key in was.keys() | now.keys()
+        if key not in was or key not in now or was[key] != now[key]
+    }
+
+
 def drawing_style(scene: Any, layer: LayerSpec) -> dict[str, Any]:
     """Return every engine keyword a layer is drawn with: the described half under the held half.
 
@@ -1130,12 +1148,40 @@ class Scene(WatermarkMixin):
                 ```
         """
         self._forget_registered(layer_id, self._sources.pop(layer_id, None))
-        self._layer_keys.pop(layer_id, None)
-        self._layer_opts.pop(layer_id, None)
-        self._held_objects.pop(layer_id, None)
+        self._let_go(layer_id)
         # With the layer goes its claim on the figure's coordinates: taking the one array layer off frees the
         # figure to hold georeferenced ones again, and a layer whose drawer declined it never held the claim.
         self._layer_placements.pop(layer_id, None)
+
+    def _let_go(self, layer_id: str) -> None:
+        """Drop what this scene holds beside one layer because no figure can carry it.
+
+        Three tables, filled together by :meth:`_record_layer`: the drawer's key, the caller's engine
+        keywords and the caller's own artist. The layer's description and its source are not touched.
+
+        Args:
+            layer_id: The layer whose entries are dropped. One that has none is ignored.
+
+        Examples:
+            - The keywords go and the description stays:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams", color="blue")
+                >>> m._layer_opts
+                {'ams': {'color': 'blue'}}
+                >>> m._let_go("ams")
+                >>> m._layer_opts, m.layer_ids
+                ({}, ['ams'])
+                >>> m.close()
+
+                ```
+        """
+        self._layer_keys.pop(layer_id, None)
+        self._layer_opts.pop(layer_id, None)
+        self._held_objects.pop(layer_id, None)
 
     def _forget_registered(self, key: str, ref: DataRef | None) -> None:
         """Forget the object behind one source, when this scene is the one that registered it.
@@ -1438,7 +1484,8 @@ class Scene(WatermarkMixin):
             on_refusal: Handed to :meth:`~digitalearth.static.render.renderer.Renderer.apply`, which calls
                 it when the change is refused, before it draws the old layers back. For a caller that
                 changed what the scene holds beside a layer so the new figure would draw
-                (:meth:`replace_layer` is the one) and must undo that for the old one to draw as it did.
+                (:meth:`replace_layer` and :meth:`~digitalearth.static.map.Map.draw_figure`) and must undo
+                that for the old one to draw as it did.
 
         Raises:
             KeyError: when a layer names a kind this tier does not draw, or a recipe it does not know.
@@ -1793,9 +1840,7 @@ class Scene(WatermarkMixin):
         # After the change, not before: the drawer reads the key, the keywords and the caller's own artist
         # out of these, so dropping them first would leave the rollback inside `apply` unable to draw the
         # layer it has just taken off.
-        self._layer_keys.pop(layer_id, None)
-        self._layer_opts.pop(layer_id, None)
-        self._held_objects.pop(layer_id, None)
+        self._let_go(layer_id)
         self._issued_ids.discard(layer_id)
         # The claim on the figure's coordinates goes with the layer that made it, so taking the one
         # index-placed layer off lets a georeferenced one take the axes (see `_require_one_placement`).
@@ -1900,8 +1945,9 @@ class Scene(WatermarkMixin):
         that drew the layer left the caller's keywords held on this scene, and a held keyword is laid over
         the described one when the layer is drawn (:func:`drawing_style`). So the scene lets go of each
         keyword whose described value the replacement changes, adds or takes out (:meth:`_restyled_opts`),
-        and keeps holding the rest, the caller's own objects included. A replacement that is refused puts
-        them back.
+        and keeps holding the rest, the caller's own objects included. That covers a colormap object too: a
+        field records its colormap as the property `cmap`, so a replacement naming one is drawn with the
+        name rather than with the object. A replacement that is refused puts them back.
 
         Args:
             layer: The new description. Its id names the layer it replaces.
@@ -2034,17 +2080,23 @@ class Scene(WatermarkMixin):
 
     @staticmethod
     def _restyled_opts(was: LayerSpec, now: LayerSpec) -> set[str]:
-        """Return the described engine keywords that differ between two descriptions of one layer.
+        """Return the names two descriptions of one layer describe differently.
+
+        Both places a description names a keyword in are compared. Most are written as they were passed,
+        under :data:`DRAWING_OPTS_KEY`. Some builders record one as a property of the layer instead and
+        hold the caller's object under the same name: a field records `cmap` and holds the `Colormap`, a
+        basemap records `source` and holds the tile provider. Comparing only the first left a field
+        described as `magma` and drawn with the object it was built with.
 
         Args:
             was: The description the layer is drawn from now.
             now: The description replacing it.
 
         Returns:
-            The names of the keywords under :data:`DRAWING_OPTS_KEY` whose value is not the same in both:
-            changed, present in only the new one, or present in only the old one. Empty when the two
-            describe the same keywords, which is every replacement that re-labels, re-points or restyles
-            through some other property.
+            The names of the keywords and properties whose value is not the same in both: changed, present
+            in only the new one, or present in only the old one. Empty when the two describe the same
+            ones, which is every replacement that only re-labels or re-points the layer. A caller reads it
+            against the keywords it holds, so the name of a property nothing is held under is harmless.
 
         Examples:
             - A keyword whose value changed is named, and one that stayed the same is not:
@@ -2081,14 +2133,186 @@ class Scene(WatermarkMixin):
                 set()
 
                 ```
+            - A colormap recorded as a property of the layer is compared as well:
+                ```python
+                >>> from digitalearth.base.spec import LayerSpec, Symbology
+                >>> from digitalearth.static import Scene
+                >>> was = LayerSpec("dem", "raster", symbology=Symbology(props={"cmap": None}))
+                >>> now = LayerSpec("dem", "raster", symbology=Symbology(props={"cmap": "magma"}))
+                >>> Scene._restyled_opts(was, now)
+                {'cmap'}
+
+                ```
         """
-        before = dict(was.symbology.props.get(DRAWING_OPTS_KEY) or {})
-        after = dict(now.symbology.props.get(DRAWING_OPTS_KEY) or {})
-        return {
-            key
-            for key in before.keys() | after.keys()
-            if key not in before or key not in after or before[key] != after[key]
-        }
+        before, after = dict(was.symbology.props), dict(now.symbology.props)
+        opts_before = dict(before.pop(DRAWING_OPTS_KEY, None) or {})
+        opts_after = dict(after.pop(DRAWING_OPTS_KEY, None) or {})
+        return _differing(before, after) | _differing(opts_before, opts_after)
+
+    @staticmethod
+    def _is_another_layer(was: LayerSpec, now: LayerSpec) -> bool:
+        """Whether a description that kept a layer's id, kind and source draws something else all the same.
+
+        A figure does not say which map it came from, so this reads what the layer draws instead. Two
+        things the source cannot answer are compared:
+
+        - **What a layer without a source draws.** A label, a coastline or a basemap is its own properties:
+          the words and the place, the dataset, the provider. Any of them being different makes it another
+          layer. Its engine keywords (:data:`DRAWING_OPTS_KEY`) are its style and are not counted.
+        - **The colours the layer was drawn with.** A drawn layer describes the field it is coloured by and
+          the scale (:meth:`_publish_color`), so two layers over one file that were drawn on different
+          limits say so, even when the limits came from a `Normalize` no figure can carry. A colour key
+          recorded since is not part of it.
+
+        Args:
+            was: The description the layer on the axes was drawn from.
+            now: The description with the same id, kind and source.
+
+        Returns:
+            `True` when either differs. `False` for two descriptions that differ only in style, and for two
+            that are equal. Nothing in a figure tells those from the scene's own layer.
+
+        Examples:
+            - The same label in another colour is the same layer, and a label saying something else is not:
+                ```python
+                >>> from digitalearth.base.spec import LayerSpec, Symbology
+                >>> from digitalearth.static import Scene
+                >>> def label(**props):
+                ...     return LayerSpec("text-1", "text", symbology=Symbology(props=props))
+                >>> was = label(s="Amsterdam", opts={"color": "blue"})
+                >>> Scene._is_another_layer(was, label(s="Amsterdam", opts={"color": "red"}))
+                False
+                >>> Scene._is_another_layer(was, label(s="Paris", opts={"color": "blue"}))
+                True
+
+                ```
+            - Two rasters over one file, drawn on different limits:
+                ```python
+                >>> from digitalearth.base.spec import Encoding, LayerSpec, Scale, Symbology
+                >>> from digitalearth.static import Scene
+                >>> def raster(high):
+                ...     color = Encoding.by_field("color", "Band_1", scale=Scale(0.0, high))
+                ...     return LayerSpec(
+                ...         "dem", "raster", source_id="dem", symbology=Symbology(encodings={"color": color})
+                ...     )
+                >>> Scene._is_another_layer(raster(10.0), raster(10.0))
+                False
+                >>> Scene._is_another_layer(raster(10.0), raster(1000.0))
+                True
+
+                ```
+        """
+        if was.source_id is None:
+            rest = _differing(was.symbology.props, now.symbology.props)
+            if rest - {DRAWING_OPTS_KEY}:
+                return True
+        colours = [layer.symbology.encoding("color") for layer in (was, now)]
+        before, after = [
+            None if encoding is None else (encoding.field, encoding.scale)
+            for encoding in colours
+        ]
+        return before != after
+
+    def _let_go_of_replaced(
+        self, shown: FigureSpec, figure: FigureSpec
+    ) -> Callable[[], None]:
+        """Let go of what is held beside each layer a figure takes off, replaces or restyles.
+
+        What a scene holds beside a layer (:meth:`_let_go`) is laid over the layer's description when it is
+        drawn, so it must belong to the layer being drawn. Redrawing this scene's **own** figure needs it: a
+        `Normalize`, a colormap object or a path effect is in no figure. A layer that came from **somewhere
+        else** under the same id must not get it. Generated ids make the second the usual case, since the
+        first raster of every map is `raster-1`. The rule, by what the two figures say of each id:
+
+        - **Not in the figure any more**: everything goes, as for :meth:`remove_layer`, so a later figure
+          that holds the id again starts from its own description.
+        - **Another kind or another source**: everything goes. A path names the file. Data a builder was
+          given in memory is registered under the scene that built the layer, so two maps given the same
+          object still name two sources.
+        - **The same source, or none, but another layer** by what it draws (:meth:`_is_another_layer`):
+          everything goes.
+        - **The same layer, described differently**: only the keywords whose described value differs go
+          (:meth:`_restyled_opts`), as for :meth:`replace_layer`, and the rest stays held.
+        - **The same layer, described the same**: everything stays.
+
+        The last two read a layer as this scene's own when the figure gives no sign that it is not. So
+        another map's layer over the same file, of the same kind and drawn on the same colour scale, is
+        drawn with what this scene holds and neither figure mentions, such as the clip boundary of a
+        density; and another map's custom layer under the same id leaves this scene's artist in place. The
+        reverse holds as well: pointing a layer of this scene's own figure at other data, or rewording its
+        label, lets go of what was held for it, because a layer from elsewhere looks the same.
+
+        Args:
+            shown: The figure the axes shows now.
+            figure: The figure about to be drawn, as it was handed in.
+
+        Returns:
+            A call that holds everything again, for a figure that is refused. Calling it twice is harmless.
+
+        Examples:
+            - The keyword a figure changes goes, and the one it cannot mention stays:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from matplotlib.patheffects import withStroke
+                >>> from digitalearth.static import Map
+                >>> with Map() as red:
+                ...     figure = red.text(4.9, 52.4, "Amsterdam", name="ams", color="red").figure_spec
+                >>> m = Map()
+                >>> _ = m.text(
+                ...     4.9, 52.4, "Amsterdam", name="ams", color="blue", path_effects=[withStroke()]
+                ... )
+                >>> put_back = m._let_go_of_replaced(m.figure_spec, figure)
+                >>> sorted(m._layer_opts["ams"])
+                ['path_effects']
+                >>> put_back()
+                >>> sorted(m._layer_opts["ams"])
+                ['color', 'path_effects']
+                >>> m.close()
+
+                ```
+            - A layer the figure does not hold keeps nothing behind:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map()
+                >>> _ = m.text(4.9, 52.4, "Amsterdam", name="ams", color="blue")
+                >>> empty = m._figure_with(m.figure_spec.layers.remove("ams"))
+                >>> _ = m._let_go_of_replaced(m.figure_spec, empty)
+                >>> m._layer_opts
+                {}
+                >>> m.close()
+
+                ```
+        """
+        keys, opts, objects = self._layer_keys, self._layer_opts, self._held_objects
+
+        def put_back() -> None:
+            """Hold the tables the scene held before."""
+            self._layer_keys = keys
+            self._layer_opts = opts
+            self._held_objects = objects
+
+        # Copies are emptied, so the tables put back are the ones that were there, untouched.
+        self._layer_keys = dict(keys)
+        self._layer_opts = dict(opts)
+        self._held_objects = dict(objects)
+        change = shown.diff(figure)
+        for layer_id in (*change.removed, *change.rebuilt):
+            self._let_go(layer_id)
+        for layer_id in change.restyled:
+            was, now = shown.layers.get(layer_id), figure.layers.get(layer_id)
+            if self._is_another_layer(was, now):
+                self._let_go(layer_id)
+            elif layer_id in opts:
+                restyled = self._restyled_opts(was, now)
+                self._layer_opts[layer_id] = {
+                    key: value
+                    for key, value in opts[layer_id].items()
+                    if key not in restyled
+                }
+        return put_back
 
     def _require_layer(self, layer_id: Any) -> None:
         """Refuse an id this scene does not draw, naming the ids it does.

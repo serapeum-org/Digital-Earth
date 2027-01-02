@@ -7,20 +7,32 @@ into at all, and the failed call left it unable to describe itself.
 
 The first class pins what drawing into a map already did correctly. The second is the map that holds a layer
 the incoming figure does not, or holds the same id over other data.
+
+The next three are about what a map keeps beside a layer because no figure can carry it: a `Normalize`, a path
+effect, an artist the caller built. A map drawing its own figure has to go on using it, a layer from another map
+must not be drawn with it, and a refused figure has to leave it where it was.
 """
 
 from dataclasses import replace
+from typing import Any
 
 import matplotlib
 import pytest
 
 matplotlib.use("Agg")
 
+import geopandas as gpd
 import numpy as np
+from matplotlib.colors import Normalize
+from matplotlib.patheffects import withStroke
+from matplotlib.text import Text
 from pyramids.dataset import Dataset, GeoReference
+from pyramids.feature import FeatureCollection
+from shapely.geometry import Point, box
 
-from digitalearth.base.spec import LayerTree
+from digitalearth.base.spec import FigureSpec, LayerTree
 from digitalearth.static import Map
+from digitalearth.static.core.scene import drawing_style
 
 #: A raster on disk, so a figure holding it can be written down and compared.
 ON_DISK = "examples/data/acc4000.tif"
@@ -39,6 +51,24 @@ def _raster(offset: float = 0.0) -> Dataset:
         arr=np.arange(12.0).reshape(3, 4) + offset,
         geo_ref=GeoReference(geo=(0.0, 1.0, 0.0, 3.0, 0.0, -1.0), epsg=4326),
         no_data_value=-9999.0,
+    )
+
+
+def _wells(offset: float = 0.0) -> FeatureCollection:
+    """Return four points in EPSG:4326 with a numeric column.
+
+    Args:
+        offset: Added to every depth, so two collections can be told apart by what they hold.
+
+    Returns:
+        A pyramids `FeatureCollection` whose `depth` column runs from `offset` to `offset + 3`.
+    """
+    return FeatureCollection(
+        gpd.GeoDataFrame(
+            {"depth": [offset + step for step in range(4)]},
+            geometry=[Point(0, 0), Point(3, 0), Point(0, 3), Point(3, 3)],
+            crs=4326,
+        )
     )
 
 
@@ -216,3 +246,353 @@ class TestDrawingIntoAMapThatHoldsLayers:
                 m.draw_figure(unknown)
             m.draw_figure(figure)
             assert m.layer_ids == ["theirs"], m.layer_ids
+
+
+def _rewritten(figure: FigureSpec, layer_id: str, **opts: Any) -> FigureSpec:
+    """Return a figure with some described engine keywords of one layer changed.
+
+    Args:
+        figure: The figure to start from.
+        layer_id: The layer whose keywords change.
+        **opts: The keywords to set, by name.
+
+    Returns:
+        The same figure, with that one layer's `opts` property carrying the changes.
+    """
+    layer = figure.layers.get(layer_id)
+    props = dict(layer.symbology.props)
+    props["opts"] = {**dict(props.get("opts") or {}), **opts}
+    symbology = replace(layer.symbology, props=props)
+    return replace(
+        figure, layers=figure.layers.replace(replace(layer, symbology=symbology))
+    )
+
+
+def _refused(figure: FigureSpec) -> FigureSpec:
+    """Return a figure whose last layer is of a kind this backend does not draw.
+
+    Args:
+        figure: The figure to spoil.
+
+    Returns:
+        The same figure with its last layer described as a `terrain`, so the layers under it are drawn
+        before the refusal.
+    """
+    *drawn, last = tuple(figure.layers)
+    return replace(figure, layers=LayerTree((*drawn, replace(last, kind="terrain"))))
+
+
+class TestTheMapsOwnFigureKeepsWhatTheMapHolds:
+    """A figure cannot carry an engine object, so a map redrawing its own layers has to supply it."""
+
+    def test_an_untouched_figure_keeps_the_callers_norm(self):
+        """A map handed its own figure goes on drawing with the `Normalize` the caller passed.
+
+        Test scenario:
+            The source is in memory, which is the reference a map makes for itself.
+        """
+        norm = Normalize(0.0, 50.0)
+        with Map(crs=4326) as m:
+            m.field(_raster(), name="dem", norm=norm)
+            m.draw_figure(m.figure_spec)
+            assert m.artist("dem").norm is norm
+            assert drawing_style(m, m.get_layer("dem"))["norm"] is norm
+
+    def test_a_figure_read_back_from_json_keeps_the_callers_norm(self):
+        """The map's own figure is recognised by what it says, not by being the same object.
+
+        Test scenario:
+            The figure is written down and read back, so nothing in it is the object the map holds.
+        """
+        norm = Normalize(0.0, 50.0)
+        with Map(crs=4326) as m:
+            m.field(ON_DISK, name="dem", norm=norm)
+            m.draw_figure(FigureSpec.from_dict(m.figure_spec.to_dict()))
+            assert m.artist("dem").norm is norm
+
+    def test_an_edited_keyword_is_drawn_and_the_norm_is_kept(self):
+        """Editing `alpha` in the map's own figure changes the opacity and nothing else.
+
+        Test scenario:
+            The described keyword was held too, and the held value was laid over the edit: the figure
+            said 0.9 and the picture stayed at 0.5. The `Normalize` was never described, so the edit says
+            nothing about it and it has to survive.
+        """
+        norm = Normalize(0.0, 50.0)
+        with Map(crs=4326) as m:
+            m.points(_wells(), name="wells", column="depth", alpha=0.5, norm=norm)
+            m.draw_figure(_rewritten(m.figure_spec, "wells", alpha=0.9))
+            assert m.artist("wells").get_alpha() == pytest.approx(0.9)
+            assert m.artist("wells").norm is norm
+
+    def test_an_edit_to_one_layer_leaves_another_layers_object_alone(self):
+        """The layer beside the edited one is not even drawn again.
+
+        Test scenario:
+            Two layers; the label is edited, the raster is not. The raster's artist is compared by
+            identity.
+        """
+        with Map(crs=4326) as m:
+            m.field(_raster(), name="dem", norm=Normalize(0.0, 50.0))
+            m.text(1.0, 1.0, "here", name="lab", color="blue")
+            held = m.artist("dem")
+            m.draw_figure(_rewritten(m.figure_spec, "lab", color="red"))
+            assert m.artist("dem") is held
+            assert m.artist("lab").get_color() == "red"
+
+    def test_an_edited_label_keeps_an_effect_no_figure_can_carry(self):
+        """A layer drawn from no data is the map's own while it draws the same thing.
+
+        Test scenario:
+            The label is restyled in the map's own figure: same words, same place, another colour. The
+            path effects are objects only the map holds.
+        """
+        effects = [withStroke(linewidth=3, foreground="white")]
+        with Map(crs=4326) as m:
+            m.text(1.0, 1.0, "here", name="lab", color="blue", path_effects=effects)
+            m.draw_figure(_rewritten(m.figure_spec, "lab", color="red"))
+            assert m.artist("lab").get_path_effects() == effects
+            assert m.artist("lab").get_color() == "red"
+
+    def test_a_key_asked_for_since_does_not_cost_the_norm(self):
+        """A figure captured before `colorbar()` is still this map's own.
+
+        Test scenario:
+            The guide is recorded on the same colour encoding that carries the scale, so the two
+            encodings differ while the scale they were drawn on is one and the same.
+        """
+        norm = Normalize(0.0, 50.0)
+        with Map(crs=4326) as m:
+            captured = m.field(_raster(), name="dem", norm=norm).figure_spec
+            m.colorbar()
+            m.draw_figure(captured)
+            assert m.artist("dem").norm is norm
+
+    def test_the_callers_own_artist_survives_its_own_figure(self):
+        """A custom layer has nothing but the held artist to be drawn from.
+
+        Test scenario:
+            The map's own figure is drawn back with the layer hidden and then shown again. Without the
+            held artist the layer could only be skipped.
+        """
+        with Map(crs=4326) as m:
+            mine = m.ax.add_artist(Text(0.5, 0.5, "mine"))
+            shown = m.add_layer(mine, name="note").figure_spec
+            m.draw_figure(
+                replace(shown, layers=shown.layers.set_visible("note", False))
+            )
+            m.draw_figure(shown)
+            assert m.artist("note") is mine
+            assert mine.get_visible()
+
+
+class TestALayerFromElsewhereIsDrawnAsItsFigureSays:
+    """Nothing the map held for a layer it no longer shows reaches the layer that took its id."""
+
+    def test_the_figures_limits_are_drawn_under_a_generated_id(self):
+        """Two maps whose first raster is `raster-1`, over one file, with different limits and colours.
+
+        Test scenario:
+            The described limits were `(0, 10)` and the picture was drawn on `(0, 1000)`, the limits of
+            the layer that had gone.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.field(ON_DISK, limits=(0.0, 10.0), cmap="magma")
+            m.field(ON_DISK, limits=(0.0, 1000.0), cmap="viridis")
+            m.draw_figure(theirs.figure_spec)
+            assert m.layer_ids == ["raster-1"]
+            assert m.artist("raster-1").get_clim() == (0.0, 10.0)
+            assert m.artist("raster-1").get_cmap().name == "magma"
+
+    def test_a_norm_the_figure_does_not_mention_is_let_go(self):
+        """A `Normalize` on the map is not laid over a layer that reads other data.
+
+        Test scenario:
+            Neither figure can say anything about the `Normalize`, so no described keyword differs. What
+            differs is the source: each map registered its own raster.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.field(_raster(), name="dem")
+            m.field(_raster(), name="dem", norm=Normalize(0.0, 1000.0))
+            m.draw_figure(theirs.figure_spec)
+            assert m.artist("dem").get_clim() == (0.0, 11.0)
+            assert "dem" not in m._layer_opts
+
+    def test_the_scale_tells_two_layers_over_one_file_apart(self):
+        """The same file and the same described keywords, but the figure's layer was drawn on other limits.
+
+        Test scenario:
+            The source is a path, so it is the same on both sides. The colour scale each layer was drawn
+            on is described, and it is not the same: `(0, 88)` in the figure, `(0, 1000)` on the map.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.field(ON_DISK, name="dem")
+            m.field(ON_DISK, name="dem", norm=Normalize(0.0, 1000.0))
+            m.draw_figure(theirs.figure_spec)
+            assert m.artist("dem").get_clim() == theirs.artist("dem").get_clim()
+
+    def test_a_held_boundary_does_not_clip_another_maps_layer(self):
+        """What a drawer needs and no figure carries goes with the layer it was given for.
+
+        Test scenario:
+            `kde(clip=)` holds a geometry on the map. The figure's layer reads another map's points and
+            was drawn unclipped. The artist says whether a clip path is on it.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.kde(_wells(), name="density")
+            m.kde(_wells(), name="density", clip=box(0.0, 0.0, 1.0, 1.0))
+            assert m.artist("density").get_clip_path() is not None
+            m.draw_figure(theirs.figure_spec)
+            assert m.artist("density").get_clip_path() is None
+            assert m._layer_keys == {}
+
+    def test_the_case_no_figure_can_tell_apart(self, tmp_path):
+        """One file, one kind, one colour scale: the layer is read as the map's own.
+
+        Args:
+            tmp_path: Where the points both maps read are written.
+
+        Test scenario:
+            A clip boundary is in no figure and does not move the density's limits, so the two figures are
+            equal and the map goes on showing its own clipped layer. Pinned because it is the price of a
+            map's own figure keeping what it holds: the two cases are one and the same figure.
+        """
+        path = str(tmp_path / "wells.geojson")
+        gpd.GeoDataFrame(_wells()).to_file(path)
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.kde(path, name="density")
+            m.kde(path, name="density", clip=box(0.0, 0.0, 1.0, 1.0))
+            own, figure = m.figure_spec, theirs.figure_spec
+            m.draw_figure(figure)
+            assert (figure.layers, figure.sources) == (own.layers, own.sources)
+            assert m.artist("density").get_clip_path() is not None
+
+    def test_a_label_saying_something_else_is_another_label(self):
+        """A label has no source, so what it says and where are what tell two of them apart.
+
+        Test scenario:
+            Both labels are `text-1`. The halo of the one that went is an object no figure mentions.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.text(2.0, 2.0, "Paris")
+            m.text(1.0, 1.0, "Amsterdam", path_effects=[withStroke(linewidth=3)])
+            m.draw_figure(theirs.figure_spec)
+            assert m.artist("text-1").get_text() == "Paris"
+            assert m.artist("text-1").get_path_effects() == []
+
+    def test_a_described_colour_is_drawn_on_a_label(self):
+        """The described half of a label's style, on a layer drawn from no data."""
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.text(1.0, 1.0, "here", color="red")
+            m.text(1.0, 1.0, "here", color="blue")
+            m.draw_figure(theirs.figure_spec)
+            assert m.artist("text-1").get_color() == "red"
+
+    def test_a_figure_in_between_does_not_bring_the_first_limits_back(self):
+        """`dem` is drawn, then a figure without it, then a figure with another `dem`.
+
+        Test scenario:
+            The layer left with the second figure and the map went on holding its keywords, so the third
+            figure's `dem` was drawn on `(0, 1000)` although it was described on `(0, 10)`.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as other, Map(crs=4326) as m:
+            theirs.field(ON_DISK, name="dem", limits=(0.0, 10.0))
+            other.text(1.0, 1.0, "nothing here", name="lab")
+            m.field(ON_DISK, name="dem", limits=(0.0, 1000.0))
+            m.draw_figure(other.figure_spec)
+            assert m._layer_opts == {}
+            m.draw_figure(theirs.figure_spec)
+            assert m.artist("dem").get_clim() == (0.0, 10.0)
+
+    def test_a_callers_artist_does_not_come_back_under_a_later_figure(self):
+        """A custom layer another map described is skipped, not drawn with this map's old artist.
+
+        Test scenario:
+            `note` was this map's own artist, a figure without it was drawn, and then a figure whose
+            `note` is another map's artist. That object is not here, so there is nothing to draw.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as other, Map(crs=4326) as m:
+            theirs.add_layer(
+                theirs.ax.add_artist(Text(0.5, 0.5, "theirs")), name="note"
+            )
+            other.text(1.0, 1.0, "nothing here", name="lab")
+            m.add_layer(m.ax.add_artist(Text(0.5, 0.5, "mine")), name="note")
+            m.draw_figure(other.figure_spec)
+            m.draw_figure(theirs.figure_spec)
+            assert "note" not in m._renderer.drawn
+            assert [text.get_text() for text in m.ax.texts] == []
+
+
+class TestARefusedFigureLeavesWhatTheMapHolds:
+    """What was let go for a figure that is then refused is held again, and drawn from."""
+
+    def test_the_layer_drawn_back_is_drawn_with_the_held_object(self):
+        """The first layer of the figure is drawn over the map's, and the second is refused.
+
+        Test scenario:
+            `wells` is in both, over other data, so what the map held for it was let go and the incoming
+            one was drawn. The refusal has to bring back the caller's `Normalize` before the old layer is
+            drawn again; afterwards the tables are the ones the map had.
+        """
+        norm = Normalize(0.0, 1000.0)
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.points(_wells(50.0), name="wells", column="depth")
+            theirs.field(_raster(), name="top")
+            m.points(_wells(), name="wells", column="depth", norm=norm, alpha=0.5)
+            held = dict(m._layer_opts)
+            refused = _refused(theirs.figure_spec)
+            with pytest.raises(KeyError, match="does not draw 'terrain' layers"):
+                m.draw_figure(refused)
+            assert m.artist("wells").norm is norm
+            assert m.artist("wells").get_alpha() == pytest.approx(0.5)
+            assert m._layer_opts == held
+
+    def test_a_removed_artist_of_the_callers_goes_back_on_the_axes(self):
+        """A custom layer the refused figure took off is put back from the held object.
+
+        Test scenario:
+            The figure does not hold `note` at all, so its artist was let go and taken off the axes
+            before the refusal.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.text(1.0, 1.0, "theirs", name="lab")
+            mine = m.ax.add_artist(Text(0.5, 0.5, "mine"))
+            m.add_layer(mine, name="note")
+            refused = _refused(theirs.figure_spec)
+            with pytest.raises(KeyError, match="does not draw 'terrain' layers"):
+                m.draw_figure(refused)
+            assert m.artist("note") is mine
+            assert list(m.ax.texts) == [mine]
+
+    def test_a_refusal_before_the_draw_puts_everything_back(self, monkeypatch):
+        """The tables go back whatever stopped the change, not only a draw that was refused.
+
+        Args:
+            monkeypatch: Makes the change fail before the renderer is asked to draw.
+
+        Test scenario:
+            The renderer calls the map back when a draw is refused. A change stopped before that calls
+            nobody, so the map has to put the tables back as the error passes through.
+        """
+
+        def stopped(*args: Any, **kwargs: Any) -> None:
+            """Stand in for a change that fails before anything is drawn.
+
+            Args:
+                *args: Ignored.
+                **kwargs: Ignored.
+
+            Raises:
+                RuntimeError: always.
+            """
+            raise RuntimeError("stopped before the draw")
+
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            theirs.field(_raster(), name="dem")
+            m.field(_raster(), name="dem", alpha=0.5)
+            figure = theirs.figure_spec
+            monkeypatch.setattr(m, "_change", stopped)
+            with pytest.raises(RuntimeError, match="stopped before the draw"):
+                m.draw_figure(figure)
+            assert m._layer_opts == {"dem": {"alpha": 0.5}}
+            assert sorted(m._sources) == ["dem"]

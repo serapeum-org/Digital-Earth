@@ -7,7 +7,8 @@ caller's own objects intact, and it is also what made `Map.replace_layer` unable
 description said `color: red`, the map still held `color: blue`, and blue won.
 
 The first class pins what the held copy is for. The second is the replacement whose keywords differ. The
-third is the comparison that decides which keywords those are.
+third is a keyword a builder describes as a property of the layer, and the fourth is the comparison that
+decides which keywords differ.
 """
 
 from dataclasses import replace
@@ -18,9 +19,10 @@ import pytest
 matplotlib.use("Agg")
 
 import geopandas as gpd
-from matplotlib.colors import Normalize
+import numpy as np
+from matplotlib.colors import ListedColormap, Normalize
 from pyramids.feature import FeatureCollection
-from shapely.geometry import Polygon
+from shapely.geometry import Point, Polygon
 
 from digitalearth.base.spec import LayerSpec, Symbology
 from digitalearth.static import Map, Scene
@@ -73,6 +75,36 @@ def _squares() -> FeatureCollection:
                 Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
                 Polygon([(2, 2), (3, 2), (3, 3), (2, 3)]),
             ],
+            crs=4326,
+        )
+    )
+
+
+def _with_property(layer: LayerSpec, name: str, value: object) -> LayerSpec:
+    """Return a layer's description with one of its own properties changed.
+
+    Args:
+        layer: The description to start from.
+        name: The property to set, which is recorded beside `opts` and not inside it.
+        value: What to set it to.
+
+    Returns:
+        A new `LayerSpec` with the same id.
+    """
+    props = {**layer.symbology.props, name: value}
+    return replace(layer, symbology=replace(layer.symbology, props=props))
+
+
+def _readings() -> FeatureCollection:
+    """Return four points with a numeric column.
+
+    Returns:
+        A pyramids `FeatureCollection` in EPSG:4326 whose `q` column holds 1, 2, 3 and 10.
+    """
+    return FeatureCollection(
+        gpd.GeoDataFrame(
+            {"q": [1.0, 2.0, 3.0, 10.0]},
+            geometry=[Point(0, 0), Point(1, 0), Point(0, 1), Point(1, 1)],
             crs=4326,
         )
     )
@@ -297,6 +329,61 @@ class TestAReplacementThatChangesAKeyword:
         assert held == {"color": "blue", "fontsize": 14}, held
 
 
+class TestAnObjectRecordedUnderAnotherProperty:
+    """Some builders describe a keyword as a property of the layer and hold the caller's object for it."""
+
+    def test_a_named_colormap_replaces_a_held_one(self, dataset):
+        """A field built with a `Colormap` object is drawn with the name a replacement gives it.
+
+        Args:
+            dataset: The raster drawn.
+
+        Test scenario:
+            A field records its colormap as the property `cmap`, `None` for an object no name resolves to,
+            and holds the object. The replacement says `magma`; the object used to win.
+        """
+        ramp = ListedColormap(["#ff0000", "#00ff00", "#0000ff"], name="mine")
+        with Map(crs=dataset.epsg) as m:
+            m.field(dataset, name="f", cmap=ramp)
+            m.replace_layer(_with_property(m.get_layer("f"), "cmap", "magma"))
+            assert m.artist("f").get_cmap().name == "magma"
+
+    def test_another_property_leaves_the_held_colormap_alone(self, dataset):
+        """Changing `zorder` says nothing about the colours.
+
+        Args:
+            dataset: The raster drawn.
+        """
+        ramp = ListedColormap(["#ff0000", "#00ff00", "#0000ff"], name="mine")
+        with Map(crs=dataset.epsg) as m:
+            m.field(dataset, name="f", cmap=ramp)
+            m.replace_layer(_with_property(m.get_layer("f"), "zorder", 3.0))
+            assert m.artist("f").get_cmap().name == "mine"
+
+    @pytest.mark.parametrize(
+        ("builder", "options", "keyword"),
+        [("quadtree", {"nmax": 10}, "agg"), ("hexbin", {"gridsize": 2}, "reduce")],
+    )
+    def test_a_named_reducer_replaces_the_callers_own(self, builder, options, keyword):
+        """Cells built with a function of the caller's own are aggregated by the name a replacement gives.
+
+        Args:
+            builder: The method that aggregates the points.
+            options: How coarse the cells are.
+            keyword: The keyword that names the reducer, and the property it is recorded as.
+
+        Test scenario:
+            The function answers 99 whatever it is given, and is drawn first. The highest reading is 10;
+            the held function used to be asked again.
+        """
+        with Map(crs=4326) as m:
+            own = {keyword: lambda values: 99.0}
+            getattr(m, builder)(_readings(), "q", name="cells", **options, **own)
+            assert np.nanmax(m.artist("cells").get_array()) == pytest.approx(99.0)
+            m.replace_layer(_with_property(m.get_layer("cells"), keyword, "max"))
+            assert np.nanmax(m.artist("cells").get_array()) == pytest.approx(10.0)
+
+
 class TestTheKeywordsTwoDescriptionsDifferIn:
     """Which described keywords a replacement is taken to have changed."""
 
@@ -338,3 +425,14 @@ class TestTheKeywordsTwoDescriptionsDifferIn:
         """
         differing = Scene._restyled_opts(_described(was), _described(now))
         assert differing == expected, f"expected {expected}, got {differing}"
+
+    def test_it_names_a_property_recorded_beside_the_keywords(self):
+        """A property that differs is named, and the table of keywords itself never is.
+
+        Test scenario:
+            `cmap` is recorded beside `opts`, which differs too. `opts` is where the other names come
+            from, not a keyword.
+        """
+        was = _with_property(_described({"color": "blue"}), "cmap", None)
+        now = _with_property(_described({"color": "red"}), "cmap", "magma")
+        assert Scene._restyled_opts(was, now) == {"cmap", "color"}

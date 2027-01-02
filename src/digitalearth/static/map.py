@@ -143,8 +143,18 @@ class Map(
         what it draws again if the incoming figure is refused, so it has to name the data the layers on the
         axes were drawn from. A layer only the map holds is taken off, a layer only the figure holds is
         drawn, and a layer both hold under one id is drawn again when the data behind that id differs. A
-        figure that is refused leaves the map as it was — its layers, its sources and its picture — so the
-        map still describes itself and can be drawn into again.
+        figure that is refused leaves the map as it was — its layers, its sources, what it holds beside
+        them and its picture — so the map still describes itself and can be drawn into again.
+
+        **A layer is drawn as the figure describes it, whatever the map held under that id.** A map keeps
+        what a figure cannot carry beside each layer it built: a `Normalize`, a colormap object, a path
+        effect, an artist of the caller's own. Redrawing the map's own figure, or that figure with a layer
+        restyled, goes on using them. A layer over other data, a label with other words, or a layer that
+        was coloured on another scale came from somewhere else, and nothing the map held is laid over it.
+        A layer the figure leaves out takes what was held for it along, so a later figure that uses the id
+        again is drawn from its own description. One case cannot be told apart: another map's layer over
+        the same file, of the same kind and on the same colour scale, is read as this map's own. The rule
+        is :meth:`~digitalearth.static.core.scene.Scene._let_go_of_replaced`.
 
         **The two titles land in their own slots, and the round trip is idempotent.** This tier describes a
         heading in two places — the panel's title, which `set_title` paints on the axes, and the figure's
@@ -332,12 +342,43 @@ class Map(
                 >>> m.close()
 
                 ```
+            - Two maps whose first raster is `raster-1`: the figure's limits are drawn, not the ones the
+                map was given for the layer that went:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> theirs = Map(crs=4326)
+                >>> _ = theirs.field("examples/data/acc4000.tif", limits=(0, 10))
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif", limits=(0, 1000))
+                >>> [float(limit) for limit in m.draw_figure(theirs.figure_spec).artist("raster-1").get_clim()]
+                [0.0, 10.0]
+                >>> m.close()
+                >>> theirs.close()
+
+                ```
+            - The map's own figure is drawn with the object the caller passed, which no figure carries:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from matplotlib.colors import Normalize
+                >>> from digitalearth.static import Map
+                >>> norm = Normalize(0, 50)
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif", name="dem", norm=norm)
+                >>> m.draw_figure(m.figure_spec).artist("dem").norm is norm
+                True
+                >>> m.close()
+
+                ```
         """
         # Normalise recipe names before drawing, so a figure the web or interactive tier described draws here:
         # a foreign recipe is retargeted to this tier's own, and the field drawer fills the style a portable
         # figure omits from its own defaults. A same-tier figure already knows every recipe, so this is a no-op.
         from digitalearth.static.render.renderer import retarget_via
 
+        handed_in = figure
         figure = measure_ramps(retarget_via(filled_polygons(figure)))
         # Read before the sources are replaced. The figure the map shows now is what the renderer reconciles
         # from, and what it draws again if the incoming one is refused, so it has to name the data the
@@ -347,12 +388,18 @@ class Map(
         shown = self.figure_spec
         own_sources = self._sources
         self._sources = dict(figure.sources)
+        # Against the figure as it was handed in: this map's own then compares equal to what it shows,
+        # whatever the steps above fill in for a figure another tier described.
+        put_back = self._let_go_of_replaced(shown, handed_in)
         try:
-            self._change(figure, before=shown)
+            self._change(figure, before=shown, on_refusal=put_back)
         except BaseException:
             # The description was not installed, so the sources go back with it: left replaced, the map's
-            # own layers read sources that are gone and the map can no longer describe itself.
+            # own layers read sources that are gone and the map can no longer describe itself. What the map
+            # held beside its layers went back before the renderer drew them again; a change stopped before
+            # that has to put it back here.
             self._sources = own_sources
+            put_back()
             raise
         # Frame furniture (scale bar, north arrow) is anchored to the panel, not drawn in map coordinates, so
         # `_change` — which reconciles the layer tree — does not carry it. Replay it from the panel here, after

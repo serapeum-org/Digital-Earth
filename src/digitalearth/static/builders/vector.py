@@ -2118,11 +2118,10 @@ def draw_quadtree(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     props = dict(layer.symbology.props)
     column = props["column"]
     held_agg, clip = scene._layer_keys.get(layer.id, (None, None))
-    # The named reducer travels in the figure; only a caller's own callable is held beside the layer, and a
-    # scene that holds none — a figure read back from JSON — reads the name the description carries. A
-    # figure built with a callable carries no name, and falls back to the default the builder documents.
-    described_agg = props["agg"]
-    agg = held_agg if held_agg is not None else described_agg or DEFAULT_QUADTREE_AGG
+    # The named reducer travels in the figure and wins: a layer built with a callable of the caller's own
+    # describes no name, so a name there is one somebody wrote since. Without one the callable held beside
+    # the layer is used, and a scene that holds none falls back to the default the builder documents.
+    agg = props["agg"] or (DEFAULT_QUADTREE_AGG if held_agg is None else held_agg)
     gdf = scene._vector_input(
         data, geom_types=("Point",), name="quadtree", geom_label="point"
     )
@@ -2181,10 +2180,9 @@ def draw_hexbin(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     props = dict(layer.symbology.props)
     column = props.get("column")
     held_reduce = scene._layer_keys.get(layer.id)
-    reduce = (
-        held_reduce
-        if held_reduce is not None
-        else props.get("reduce") or DEFAULT_HEXBIN_REDUCE
+    # As in `draw_quadtree`: a described name wins, since a layer built with a callable describes none.
+    reduce = props.get("reduce") or (
+        DEFAULT_HEXBIN_REDUCE if held_reduce is None else held_reduce
     )
     gdf = scene._vector_input(
         data, geom_types=("Point",), name="hexbin", geom_label="point"
