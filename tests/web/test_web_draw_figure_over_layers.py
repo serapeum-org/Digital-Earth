@@ -563,3 +563,10 @@ class TestTheKeyOfALayerUnderTheSameId:
         web_map.replace_layer(replace(was, symbology=look))
         assert web_map._panels["legend"] == theirs._panels["legend"]
         assert web_map.last_legend is web_map._legends["same"]
+
+    def test_a_layer_restyled_in_one_colour_loses_the_old_key(self):
+        """`restyle` goes the same way: points painted red are not explained by the ramp they had."""
+        web_map = WebMap().points(_points(3), name="wells", column="pop").colorbar()
+        web_map.restyle("wells", circle_color="#ff0000")
+        assert web_map._panels == {}
+        assert web_map.last_legend is None
