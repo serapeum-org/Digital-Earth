@@ -88,7 +88,8 @@ Results go to `claude-plugin/evals/results/`, which git ignores.
 
 ## What it costs
 
-One run of a `chat` request with Claude Sonnet 5.6 costs 0.05 to 0.12 USD at list price, and the others cost more. The
+All nine requests, three runs each, took 9 minutes on GitHub with Claude Sonnet 5.6, and cost 1.80 USD on 2 January
+2027. One run cost 0.04 to 0.12 USD. The comparison without the plugin, which the workflow leaves out, costs extra. The
 three commands above can cost 14 USD together at most. Say the limit before you start a full run, and start with one
 request: `--case map-in-own-projection --runs 1`.
 
