@@ -21,6 +21,7 @@ from digitalearth.base.raster_classes import (
     code_edges,
     is_categorical,
     raster_categories,
+    recorded_scheme,
 )
 from digitalearth.base.spec import Scale
 from digitalearth.base.symbology import (
@@ -210,6 +211,45 @@ class TestCheckColorCount:
             f"cannot classify values: cmap has {count} colours for 2 classes; pass one colour per class, or a "
             "colormap name to sample"
         ), str(refusal.value)
+
+
+class TestRecordedScheme:
+    """`recorded_scheme` — the spelling a figure writes a scheme in."""
+
+    @pytest.mark.parametrize("scheme", [None, "quantiles", "Categorical", "corine", ""])
+    def test_a_name_and_none_are_written_as_given(self, scheme):
+        """The caller's own spelling is what a figure records, case included.
+
+        Args:
+            scheme: The caller's scheme.
+        """
+        assert recorded_scheme(scheme) is scheme, repr(scheme)
+
+    @pytest.mark.parametrize(
+        "edges",
+        [[10, 0, 20], (10, 0, 20), np.array([10, 0, 20]), iter([10, 0, 20])],
+        ids=["list", "tuple", "array", "iterator"],
+    )
+    def test_edges_are_written_as_a_list_in_their_own_order(self, edges):
+        """Sorting them is the classifier's job, not the record's.
+
+        Args:
+            edges: The class edges, in one container or another.
+        """
+        written = recorded_scheme(edges)
+        assert (type(written), written) == (list, [10, 0, 20]), repr(written)
+
+    def test_the_record_does_not_share_the_callers_list(self):
+        """Editing the list after the call would otherwise edit the figure."""
+        edges = [0, 10]
+        written = recorded_scheme(edges)
+        edges.append(99)
+        assert written == [0, 10], written
+
+    def test_what_is_no_scheme_is_refused(self):
+        """A number names no scheme and holds no edges."""
+        with pytest.raises(TypeError, match="not iterable"):
+            recorded_scheme(5)
 
 
 class TestHelpers:

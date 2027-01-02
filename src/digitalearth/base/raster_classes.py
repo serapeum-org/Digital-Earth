@@ -47,6 +47,7 @@ __all__ = [
     "code_edges",
     "codes_of",
     "is_categorical",
+    "recorded_scheme",
     "raster_categories",
 ]
 
@@ -178,6 +179,31 @@ def asks_categorical(scheme: Any) -> bool:
             ```
     """
     return is_categorical(scheme) or land_cover(scheme) is not None
+
+
+def recorded_scheme(scheme: Any) -> str | list[Any] | None:
+    """Return a caller's `scheme` in the spelling a figure writes down.
+
+    Args:
+        scheme: The caller's `scheme`: a name, an iterable of class edges, or `None`.
+
+    Returns:
+        A name as it was given, its case included, and `None` as `None`; anything else as a new list. The edges are
+        not sorted, and each keeps its own type.
+
+    Raises:
+        TypeError: when `scheme` is none of the three.
+
+    Examples:
+        - A name stays a name, and edges become a list whatever held them:
+            ```python
+            >>> from digitalearth.base.raster_classes import recorded_scheme
+            >>> recorded_scheme("Quantiles"), recorded_scheme((0, 10, 25)), recorded_scheme(None)
+            ('Quantiles', [0, 10, 25], None)
+
+            ```
+    """
+    return scheme if scheme is None or isinstance(scheme, str) else list(scheme)
 
 
 def raster_categories(values: Any, *, most: int = MAX_RASTER_CATEGORIES) -> list[int]:
