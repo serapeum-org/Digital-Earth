@@ -294,6 +294,10 @@ def test_the_workflow_runs_the_documented_commands():
         in workflow
     )
     steps = yaml.safe_load(workflow)["jobs"]["evals"]["steps"]
+    # A case cannot read the checkout, because that holds the checks. So digitalearth is not installed in it.
+    job = yaml.safe_load(workflow)["jobs"]["evals"]
+    assert job["env"]["ENVIRONMENT"].startswith(job["env"]["PACKAGE"] + "/")
+    assert not job["env"]["PACKAGE"].startswith(job["env"]["FOLDER"] + "/repo")
     with_secret = [step for step in steps if "secrets." in str(step)]
     assert [step["if"] for step in with_secret] == [
         "github.event_name == 'workflow_dispatch'"

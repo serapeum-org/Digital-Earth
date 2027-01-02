@@ -45,21 +45,25 @@ From the repository root. Each group needs its own command, because the allowed 
 claude plugin eval claude-plugin --tag chat --scaffold --no-publish --max-cost-usd 4 --model claude-sonnet-5-6
 ```
 
-**Live requests** (tag `live`). Claude Code runs their commands in a sandbox, which has three effects:
+**Live requests** (tag `live`). Claude Code runs their commands in a sandbox, which has four effects:
 
 - They need Linux, macOS or WSL2. Claude Code refuses to run a shell in a test on native Windows.
-- The sandbox hides your home folder and `/tmp`. So the checkout, its environment and the temporary folder have to be
+- The sandbox hides your home folder and `/tmp`. So the checkout, the environment and the temporary folder have to be
   somewhere else, for example in `/srv`.
+- It also hides the checkout, because that holds the checks. So digitalearth needs a folder of its own. With its
+  environment in the checkout, it stops with `No module named 'encodings'`.
 - `TMPDIR` must not be `/tmp`. Claude Code 2.1.358 puts each request there and also forbids writing there, so no
   command can save a file. This is a [known bug](https://github.com/anthropics/claude-code/issues/104631).
 
 ```bash
-sudo install -d -o "$USER" /srv/digitalearth-eval
-mkdir -p /srv/digitalearth-eval/tmp /srv/digitalearth-eval/repo
-git archive HEAD | tar -x -C /srv/digitalearth-eval/repo
-pixi install --frozen -e default --manifest-path /srv/digitalearth-eval/repo/pyproject.toml
-cd /srv/digitalearth-eval/repo
-export TMPDIR=/srv/digitalearth-eval/tmp PATH="$PWD/.pixi/envs/default/bin:$PATH"
+FOLDER=/srv/digitalearth-eval
+sudo install -d -o "$USER" "$FOLDER"
+mkdir -p "$FOLDER/tmp" "$FOLDER/repo" "$FOLDER/package"
+git archive HEAD | tar -x -C "$FOLDER/repo"
+git archive HEAD pyproject.toml pixi.lock README.md LICENSE.md src | tar -x -C "$FOLDER/package"
+pixi install --frozen -e default --manifest-path "$FOLDER/package/pyproject.toml"
+cd "$FOLDER/repo"
+export TMPDIR="$FOLDER/tmp" PATH="$FOLDER/package/.pixi/envs/default/bin:$PATH"
 claude plugin eval claude-plugin --tag live --scaffold --no-publish --max-cost-usd 6 \
     --model claude-sonnet-5-6 --allow-tools Bash Write
 ```
@@ -68,11 +72,11 @@ claude plugin eval claude-plugin --tag live --scaffold --no-publish --max-cost-u
 of `PATH`. With them, a request can stop with "examining the PATH directories took longer than 5s".
 
 **Requests without digitalearth** (tag `not-installed`). Run them where `digitalearth` is not on the path. If the
-environment of the live requests exists, close it first with `chmod 000`, or Claude finds it. Open it again afterwards
-with `chmod 755`:
+folder `package` of the live requests exists, close it first with `chmod 000`, or Claude finds it. Open it again
+afterwards with `chmod 755`:
 
 ```bash
-chmod 000 /srv/digitalearth-eval/repo/.pixi/envs/default
+chmod 000 /srv/digitalearth-eval/package
 export TMPDIR=/srv/digitalearth-eval/tmp PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 claude plugin eval claude-plugin --tag not-installed --scaffold --no-publish --max-cost-usd 4 \
     --model claude-sonnet-5-6 --allow-tools Bash Write \
@@ -95,7 +99,7 @@ answer first. The check can be the unclear part.
 
 The workflow [`Claude Plugin - Evals`](../../.github/workflows/claude-plugin-evals.yml) runs the three groups when you
 start it, in the Actions tab or in a terminal. One run can wait for another, and a third start cancels the waiting one.
-A new workflow can only be started after it is on `main`.
+To test a pull request with its own workflow file, add `--ref` and the branch.
 
 ```bash
 gh workflow run claude-plugin-evals.yml

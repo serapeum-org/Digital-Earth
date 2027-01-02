@@ -45,10 +45,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      # The sandbox of a case hides the home folder, which holds the checkout, and `/tmp`. So everything
-      # that a case needs is installed in a folder in `/srv`.
+      # The sandbox of a case hides the home folder, `/tmp`, and the checkout that holds the checks. So the
+      # plugin is in `repo`, and digitalearth in `package`, which has no checks that Claude could read.
       FOLDER: /srv/digitalearth-eval
-      ENVIRONMENT: /srv/digitalearth-eval/repo/.pixi/envs/default
+      PACKAGE: /srv/digitalearth-eval/package
+      ENVIRONMENT: /srv/digitalearth-eval/package/.pixi/envs/default
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,9 +78,11 @@ jobs:
         # A conda environment cannot be moved, so it is installed a second time, from the cache of the first.
         run: |
           sudo install -d -o "$(id -un)" "$FOLDER"
-          mkdir "$FOLDER/tmp" "$FOLDER/repo"
+          mkdir "$FOLDER/tmp" "$FOLDER/repo" "$PACKAGE"
           git -C "$GITHUB_WORKSPACE" archive HEAD | tar -x -C "$FOLDER/repo"
-          pixi install --frozen -e default --manifest-path "$FOLDER/repo/pyproject.toml"
+          git -C "$GITHUB_WORKSPACE" archive HEAD pyproject.toml pixi.lock README.md LICENSE.md src \
+            | tar -x -C "$PACKAGE"
+          pixi install --frozen -e default --manifest-path "$PACKAGE/pyproject.toml"
 
       - name: Set up the sandbox
         # Ubuntu does not let bubblewrap start without this profile. It is the one from Claude Code's docs.
@@ -96,11 +99,11 @@ jobs:
           }
           PROFILE
           sudo systemctl reload apparmor
-          # digitalearth has to work in a sandbox without a home folder, a network and the variables of this job.
-          FILES="$FOLDER/repo/claude-plugin/evals/files"
+          # digitalearth has to work without the home folder, the checkout, a network and the variables of this job.
+          cp "$FOLDER/repo/claude-plugin/evals/files/acc4000.tif" "$FOLDER/tmp"
           env -i PATH=/usr/bin:/bin bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp \
-            --unshare-all --chdir /tmp --setenv HOME "$HOME" --setenv MPLBACKEND Agg \
-            "$ENVIRONMENT/bin/digitalearth" plot "$FILES/acc4000.tif" -o /tmp/map.png --crs 32618
+            --tmpfs "$FOLDER/repo" --unshare-all --chdir /tmp --setenv HOME "$HOME" --setenv MPLBACKEND Agg \
+            "$ENVIRONMENT/bin/digitalearth" plot "$FOLDER/tmp/acc4000.tif" -o /tmp/map.png --crs 32618
 
       - name: Run the cases
         if: github.event_name == 'workflow_dispatch'
@@ -130,9 +133,9 @@ jobs:
             if [ "$TAG" = live ]; then
               LIMITS=(--max-cost-usd 6 --allow-tools Bash Write)
             elif [ "$TAG" = not-installed ]; then
-              # This group is the last one, so the environment can be closed.
+              # This group is the last one, so the package can be closed.
               export PATH="$SYSTEM"
-              chmod 000 "$ENVIRONMENT"
+              chmod 000 "$PACKAGE"
               LIMITS=(
                 --max-cost-usd 4 --allow-tools Bash Write
                 "WebFetch(domain:pypi.org)"
