@@ -2945,8 +2945,7 @@ class WebMapBase:
         # Taken off *before* the replacement lands, because it is part of the description being landed;
         # `with_guide(None)` is a no-op on a channel nothing drives, so this never refuses. The
         # classification is dropped after, because `_change` can still refuse the replacement.
-        flat = layer.symbology.encoding("color")
-        unkeyable = flat is None or flat.is_constant
+        unkeyable = not layer.coloured_by_a_field
         if unkeyable:
             layer = replace_fields(layer, symbology=layer.symbology.with_guide(None))
         self._change(self._figure_with(self._layer_tree.replace(layer)))

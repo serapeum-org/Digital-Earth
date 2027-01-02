@@ -273,14 +273,11 @@ def keyable_layer_ids(web_map: Any) -> list[str]:
     Returns:
         The qualifying ids in draw order, bottom first, so the caller reads the topmost off the end.
     """
-    keyed: list[str] = []
-    for layer_id in web_map.layer_ids:
-        encoding = web_map._layer_tree.get(layer_id).symbology.encoding("color")
-        if encoding is None or encoding.is_constant:
-            continue
-        if layer_id in web_map._legends:
-            keyed.append(layer_id)
-    return keyed
+    return [
+        layer.id
+        for layer in web_map._layer_tree
+        if layer.coloured_by_a_field and layer.id in web_map._legends
+    ]
 
 
 def guided_layer_ids(web_map: Any) -> list[str]:
