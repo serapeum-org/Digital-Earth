@@ -542,6 +542,8 @@ name = "cz_conventional_commits"
 version_provider = "pep621"
 tag_format = "$version"
 changelog_file = "docs/change-log.md"
+# The Claude Code plugin carries the same version, so its users are offered an update with each release.
+version_files = ["agent-plugin/.claude-plugin/plugin.json:\"version\""]
 update_changelog_on_bump = true
 # Stay in 0.x: a breaking change (``feat!`` / ``BREAKING CHANGE``) bumps the MINOR (0.3.0 -> 0.4.0), not the
 # MAJOR (-> 1.0.0). The project graduates to 1.0.0 deliberately, never as a side effect of a single commit.

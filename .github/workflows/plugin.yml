@@ -1,0 +1,96 @@
+name: Plugin - Tests
+
+# The tests of the Claude Code plugin in `agent-plugin/`. They live in `agent-plugin/tests/`, outside
+# `tests/`, so a problem in the plugin turns only this workflow red.
+
+permissions:
+  contents: read
+
+on:
+  # The tests run the examples of the skills, so a change in the package can make one of them wrong.
+  pull_request:
+    paths:
+      - "agent-plugin/**"
+      - "docs/claude-code-plugin.md"
+      - "src/**"
+      - "pyproject.toml"
+      - "pixi.lock"
+      - ".github/workflows/plugin.yml"
+      - ".github/workflows/plugin-evals.yml"
+      - ".github/workflows/pypi-release.yml"
+  push:
+    branches: [main]
+    paths:
+      - "agent-plugin/**"
+      - "docs/claude-code-plugin.md"
+      - "src/**"
+      - "pyproject.toml"
+      - "pixi.lock"
+      - ".github/workflows/plugin.yml"
+      - ".github/workflows/plugin-evals.yml"
+      - ".github/workflows/pypi-release.yml"
+  workflow_dispatch:
+
+# A pull request supersedes its own run; every run on `main` is kept.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  plugin:
+    name: plugin (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows too, because users run the examples of the skills there.
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: serapeum-org/github-actions/actions/python-setup/pixi@71653ea9fc52dff9166b270614a41d7e42b3453a # pixi/v1.3.0
+        with:
+          environments: dev
+          activate-environment: dev
+          cache: true
+          version: v0.84.2
+
+      - name: Run the plugin tests
+        # `dev` has the package, pyramids and pytest, without the extras. The examples for a web map and a
+        # 3D scene are skipped here, and run in the job below.
+        run: pixi run -e dev pytest agent-plugin/tests -rs
+
+  # The examples for a web map and a 3D scene need MapLibre and PyVista, which only the extras bring.
+  plugin-extras:
+    name: plugin (web and 3D)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: serapeum-org/github-actions/actions/python-setup/pixi@71653ea9fc52dff9166b270614a41d7e42b3453a # pixi/v1.3.0
+        with:
+          environments: all
+          activate-environment: all
+          cache: true
+          version: v0.84.2
+
+      - name: Install a virtual display
+        # PyVista needs a display to draw a scene, as in the 3-D jobs of tests.yml.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1 libglx-mesa0 libgl1-mesa-dri
+
+      - name: Run the examples that need an extra
+        # An example is skipped when its module is missing. So this fails first if one is, and the test
+        # cannot pass by skipping.
+        run: |
+          pixi run -e all python -c "import maplibre, pyvista"
+          xvfb-run -a pixi run -e all pytest agent-plugin/tests/test_examples.py -rs

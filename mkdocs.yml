@@ -140,6 +140,7 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Installation: installation.md
+  - Claude Code plugin: claude-code-plugin.md
   - Plot raster/array: plotarray.md
   - Examples:
     - Sources (data wrapper): examples/01_sources.ipynb
