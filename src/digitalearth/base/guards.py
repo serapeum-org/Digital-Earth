@@ -1,16 +1,18 @@
-"""Engine-neutral input guards shared by the 2-D vector tiers (web, interactive).
+"""Engine-neutral input guards the tiers share.
 
-A vector builder (``points`` / ``polygons`` / ``choropleth`` / …) wants a vector layer. Handed a pyramids
-raster instead, it used to fail wherever it first touched the input — ``object of type 'Dataset' has no
-len()`` from one builder, ``argument of type 'int' is not iterable`` from another (#152) — never with a hint
-that the method wanted a vector. Both 2-D tiers have the same shape, so rather than copy a guard per tier the
-check lives here, where it belongs: it inspects only ``geometry`` and ``columns``, imports no renderer, and so
-keeps ``base/`` engine-neutral (``pyramids`` stays the only GIS dependency — a raster is recognised by duck
-type, never by importing ``Dataset``). Each tier wraps these with its own raster entry points, so the message
-routes the caller to ``field()`` / ``timecube()`` on the interactive tier and ``field()`` / ``timeslider()``
-on the web tier.
+- **Which kind of data a builder was given.** A vector builder (`points` / `polygons` / `choropleth` / …) wants a
+  vector layer. A pyramids raster handed to it instead is refused by name (:func:`require_vector`,
+  :func:`reject_raster`) rather than failing wherever the builder first touches it. The check reads only `geometry`
+  and `columns`, and knows a raster by duck type, never by importing `Dataset`. Each tier passes its own raster entry
+  points, so the message routes the caller to `field()` / `timecube()` on the interactive tier and `field()` /
+  `timeslider()` on the web tier.
+- **Whether a number will do.** :func:`as_finite` reads one a figure can record, and :func:`above_zero` tests a sign.
+- **Which name was meant.** :func:`did_you_mean` words the refusal of a name outside a vocabulary.
+
+It imports no renderer, which keeps `base/` engine-neutral.
 """
 
+import math
 from collections.abc import Sequence
 from difflib import get_close_matches
 from typing import Any
@@ -104,6 +106,57 @@ def require_vector(features: Any, method: str, *, single: str, stack: str) -> No
         f"{type(features).__name__}. For a single raster use {single}(); for a raster time stack "
         f"use {stack}() with a DatasetCollection."
     )
+
+
+def as_finite(value: Any, argument: str, caller: str) -> float:
+    """Return a builder's numeric keyword as a plain float, refusing one a figure cannot be written with.
+
+    JSON has no spelling for NaN or infinity, so `FigureSpec.to_dict` refuses a figure whose description holds one,
+    and names a path inside the description. Refusing at the call names what the caller wrote.
+
+    Args:
+        value: The keyword's value, as given.
+        argument: The keyword's name, as the caller spells it.
+        caller: The builder's name, for the message.
+
+    Returns:
+        The value as a `float`.
+
+    Raises:
+        ValueError: when `value` is NaN or infinite, or cannot be read as a number.
+        OverflowError: when `value` is an integer too large for a float, from the conversion itself.
+
+    Examples:
+        - Whatever `float` reads comes back as a plain float:
+            ```python
+            >>> from digitalearth.base.guards import as_finite
+            >>> as_finite(3, "size", "WebMap.symbols()"), as_finite("2.5", "size", "WebMap.symbols()")
+            (3.0, 2.5)
+
+            ```
+        - Anything else is refused by the name the caller used:
+            ```python
+            >>> from digitalearth.base.guards import as_finite
+            >>> try:
+            ...     as_finite("wide", "size", "WebMap.symbols()")
+            ... except ValueError as error:
+            ...     print(error)
+            WebMap.symbols() needs size= as a finite number; got 'wide'
+
+            ```
+    """
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"{caller} needs {argument}= as a finite number; got {value!r}"
+        ) from None
+    if not math.isfinite(number):
+        raise ValueError(
+            f"{caller} needs {argument}= as a finite number; got {value!r}. A figure holding it could not "
+            "be written down: JSON has no spelling for NaN or infinity"
+        )
+    return number
 
 
 def above_zero(value: float) -> bool:

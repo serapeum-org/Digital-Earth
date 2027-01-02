@@ -9,10 +9,12 @@ geometry-less table is sent to ``set_geometry`` (with the wide-frame truncation)
 generic refusal.
 """
 
+import numpy as np
 import pytest
 
 from digitalearth.base.guards import (
     MAX_COLUMNS_IN_ERROR,
+    as_finite,
     did_you_mean,
     reject_raster,
     require_vector,
@@ -254,3 +256,62 @@ class TestDidYouMean:
         """
         message = did_you_mean("control", name, ("layers", "time"))
         assert message == expected, f"unexpected refusal: {message}"
+
+
+class TestAsFinite:
+    """`as_finite` — a numeric keyword as a plain float, or a refusal that names it."""
+
+    @pytest.mark.parametrize(
+        "value, expected",
+        [
+            (3, 3.0),
+            (True, 1.0),
+            (-2.5, -2.5),
+            (" 4 ", 4.0),
+            (np.float32(2.5), 2.5),
+            (np.array(5.0), 5.0),
+        ],
+        ids=["int", "bool", "float", "text", "numpy-scalar", "numpy-0d"],
+    )
+    def test_a_number_comes_back_as_a_plain_float(self, value, expected):
+        """A figure records the value, so it is a `float` and not the numpy scalar it came as.
+
+        Args:
+            value: The keyword's value.
+            expected: The number it holds.
+        """
+        number = as_finite(value, "size", "Map.points()")
+        assert (type(number), number) == (float, expected), repr(number)
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), "-inf", np.nan])
+    def test_a_number_json_cannot_write_is_refused_with_the_reason(self, value):
+        """The message says why: the figure could not be saved.
+
+        Args:
+            value: A value `float` reads as NaN or infinity.
+        """
+        with pytest.raises(ValueError) as refusal:
+            as_finite(value, "size", "Map.points()")
+        assert str(refusal.value) == (
+            f"Map.points() needs size= as a finite number; got {value!r}. A figure holding it could not "
+            "be written down: JSON has no spelling for NaN or infinity"
+        ), str(refusal.value)
+
+    @pytest.mark.parametrize("value", ["abc", "", None, [1], {}, 1 + 2j])
+    def test_what_is_not_a_number_is_refused_by_the_callers_words(self, value):
+        """The conversion's own failure names neither the argument nor the builder.
+
+        Args:
+            value: A value `float` does not read.
+        """
+        with pytest.raises(ValueError) as refusal:
+            as_finite(value, "size", "Map.points()")
+        assert str(refusal.value) == (
+            f"Map.points() needs size= as a finite number; got {value!r}"
+        ), str(refusal.value)
+
+    def test_the_conversions_failure_is_not_shown_beside_the_refusal(self):
+        """A traceback that shows both reads as two errors."""
+        with pytest.raises(ValueError) as refusal:
+            as_finite("abc", "size", "Map.points()")
+        assert refusal.value.__suppress_context__, "raised `from None`"
