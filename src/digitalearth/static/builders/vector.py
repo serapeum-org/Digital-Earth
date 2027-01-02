@@ -45,6 +45,7 @@ from digitalearth.base.geodesic import along_great_circle
 from digitalearth.base.ground import FOOTPRINT, GroundRadius, GroundSize, ground_size
 from digitalearth.base.guards import as_finite
 from digitalearth.base.points import PointArrays
+from digitalearth.base.raster_classes import is_categorical
 from digitalearth.base.sources import MeshSource, get_source, require_drawable
 from digitalearth.base.spec import (
     DEFAULT_BAND,
@@ -538,9 +539,7 @@ def _categorical_fill(
         ``(values, categorical)`` — ``values`` with its nulls normalized when categorical, unchanged
         otherwise; ``categorical`` whether the request was for a categorical fill.
     """
-    scheme = opts.get("scheme")
-    categorical = isinstance(scheme, str) and scheme.lower() == "categorical"
-    if not categorical:
+    if not is_categorical(opts.get("scheme")):
         return values, False
     opts["scheme"] = "categorical"
     cmap = opts.get("cmap")
@@ -551,11 +550,6 @@ def _categorical_fill(
     else:
         opts["cmap"] = resolve_categorical_cmap(cmap)
     return (None if values is None else nulls_to_none(values)), True
-
-
-def _is_categorical_scheme(scheme: Any) -> bool:
-    """Return whether ``scheme`` asks for the categorical fill (case-insensitive ``"categorical"``)."""
-    return isinstance(scheme, str) and scheme.lower() == "categorical"
 
 
 def _is_greedy_scheme(scheme: Any) -> bool:
@@ -911,7 +905,7 @@ def _point_colours(
         color_field: str | None = column
         # A continuous/graduated ramp needs numbers; only the categorical fill reads the strings. Refuse a
         # text column by name here rather than let it die inside cleopatra's numeric path (#332).
-        if not _is_categorical_scheme(opts.get("scheme")):
+        if not is_categorical(opts.get("scheme")):
             _require_numeric_ramp(values, column, _POINTS_CALLER)
     elif constant is not None:
         # One colour for every point (#951), so the collection's own numbers are not read. The glyph draws it with
@@ -1853,7 +1847,7 @@ def draw_choropleth(scene: Any, data: Any, layer: LayerSpec) -> DrawnLayer:
     values = gdf[props["column"]].to_numpy()
     # A continuous/graduated ramp needs numbers; only the categorical fill reads the strings. Refuse a text
     # column by name, the same way `points` does, rather than crash in cleopatra's numeric path (#332).
-    if not _is_categorical_scheme(props["scheme"]):
+    if not is_categorical(props["scheme"]):
         _require_numeric_ramp(values, props["column"], _CHOROPLETH_CALLER)
     scheme = props["scheme"]
     if scheme is not None:  # None means a continuous ramp: classify nothing
