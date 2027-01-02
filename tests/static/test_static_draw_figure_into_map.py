@@ -859,6 +859,23 @@ class TestTheViewFollowsTheData:
             with Map.from_figure(figure) as fresh:
                 assert _view(m) == pytest.approx(_view(fresh))
 
+    def test_a_graticule_under_the_data_frames_the_axes_as_on_a_new_map(self):
+        """A graticule is drawn first, and an axes nothing has framed looks at all of it.
+
+        Test scenario:
+            The map's points have the id of the figure's, so they are still on the axes when the graticule is
+            drawn, and a graticule holds the view still on an axes that has data. That view was the unit
+            square of a new axes, and the points at 100 E were outside it.
+        """
+        with Map(crs=4326) as theirs, Map(crs=4326) as m:
+            _add(theirs, "points", 100.0, 40.0)
+            _add(m, "points", 0.0, 0.0)
+            figure = theirs.graticule(labels=False).figure_spec
+            m.draw_figure(figure)
+            with Map.from_figure(figure) as fresh:
+                assert _view(m) == pytest.approx(_view(fresh))
+            assert _view(m)[1] > 101.0
+
     def test_a_graticule_that_stays_is_cut_to_the_new_view(self):
         """The grid both figures hold crosses the new data.
 
