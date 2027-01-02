@@ -119,14 +119,12 @@ def test_the_fill_bands_underlay_below_the_lines_in_the_layer_tree():
         front is decided by ``z``/opacity, not by band (coplanar ``z=0`` layers are separated by opacity).
         This pins the band value and its tree order so it cannot regress to ``overlay``.
     """
-    from digitalearth.base.spec.layer import _layer_band
-
     scene = Scene3D(off_screen=True)
     scene.ocean()
     scene.coastlines()
     figure = scene.figure_spec
-    assert _layer_band(figure.layers.get("ocean")) == "underlay"
-    assert _layer_band(figure.layers.get("coastlines")) == "overlay"
+    assert figure.layers.get("ocean").drawn_band == "underlay"
+    assert figure.layers.get("coastlines").drawn_band == "overlay"
     ids = scene.layer_ids
     assert ids.index("ocean") < ids.index("coastlines"), (
         f"the underlay fill must be ordered before the overlay line in the tree: {ids}"

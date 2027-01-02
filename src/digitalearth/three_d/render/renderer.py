@@ -363,8 +363,7 @@ class Renderer3D:
         Args:
             layer_id: The layer.
         """
-        figure = self.scene.figure_spec
-        return self._source_object(figure, figure.layers.get(layer_id))
+        return self.scene.figure_spec.open_source(layer_id)
 
     def accompany(self, layer: LayerSpec, actor: Any) -> None:
         """Record a second actor drawn for a layer, so it is hidden and removed with it.
@@ -580,15 +579,13 @@ class Renderer3D:
         """Return the object a layer draws, or `None` when it draws from no source.
 
         Args:
-            figure: The figure holding the sources.
+            figure: The figure holding the layer and the sources.
             layer: The layer being drawn.
 
         Returns:
             The opened source object — a pyramids dataset, a `Source`, an array — or `None`.
         """
-        if layer.source_id is None:
-            return None
-        return figure.sources[layer.source_id].open()
+        return figure.open_source(layer.id)
 
     def apply(self, before: FigureSpec, after: FigureSpec) -> None:
         """Bring the plotter from the figure it was drawn from to another one.
