@@ -999,13 +999,23 @@ class InteractiveMapBase:
         the first let a builder on a replayed map mint `points-1` a second time, which the tree then
         refused.
 
+        The key of a source counts too. A builder files its layer's data under the layer's id, so a new
+        layer named after a source some other layer reads (:meth:`_sources_of`) would file its own data
+        over it. On a map that built its own layers every source key is a layer id already, so this asks
+        nothing the tree did not answer.
+
         Args:
             candidate: The id a new layer would take.
 
         Returns:
-            `True` when the id was issued by this map or is held by a layer on the figure.
+            `True` when the id was issued by this map, is held by a layer on the figure, or is the key one
+            of the figure's sources is filed under.
         """
-        return candidate in self._issued_ids or candidate in self._layer_tree
+        return (
+            candidate in self._issued_ids
+            or candidate in self._layer_tree
+            or candidate in self._sources
+        )
 
     def _generated_id(self, prefix: str) -> str:
         """Return the next generated id for one kind, stepping over any a caller already holds.
@@ -1185,7 +1195,7 @@ class InteractiveMapBase:
             tree: The layers the figure describes.
 
         Returns:
-            The figure, with the sources of exactly those layers.
+            The figure, with the sources those layers need (:meth:`_sources_of`).
         """
         panel = PanelSpec(
             PANEL_ID,
@@ -1196,10 +1206,34 @@ class InteractiveMapBase:
         return FigureSpec(
             panels=(panel,),
             layers=tree,
-            sources={
-                key: ref for key, ref in self._sources.items() if key in set(tree.ids)
-            },
+            sources=self._sources_of(tree),
         )
+
+    def _sources_of(self, tree: LayerTree) -> dict[str, DataRef]:
+        """Return the sources this map holds that a figure of these layers carries.
+
+        A source is carried for either of two reasons. It is filed under the id of a layer in the tree,
+        which is where every builder on this tier files the data of the layer it draws. Or a layer in the
+        tree **reads** it, as its data or as its elevation, under whatever key the figure that brought it
+        chose. The second is what a figure drawn in from elsewhere may need: two layers reading one
+        source, or a layer reading a source named after the dataset rather than after the layer. Keeping
+        only the first dropped such a source, and `FigureSpec` then refused the layer for naming a source
+        that was not in the figure.
+
+        Args:
+            tree: The layers the figure describes.
+
+        Returns:
+            The entries of `_sources` keyed by a layer id of `tree` or named by one of its layers as
+            `source_id`, or as a `z_source` that is a source and not another layer. In the order they are
+            held.
+        """
+        wanted: set[str | None] = set(tree.ids)
+        for layer in tree:
+            wanted.add(layer.source_id)
+            if layer.z_layer is None:
+                wanted.add(layer.z_source)
+        return {key: ref for key, ref in self._sources.items() if key in wanted}
 
     def _change(self, figure: FigureSpec, *, before: FigureSpec | None = None) -> None:
         """Move the map to another figure: reconcile the drawing, then install the description.
@@ -1243,9 +1277,11 @@ class InteractiveMapBase:
         self._figure_generation += 1
         # The reference goes out of this map's figure and the object stays registered: a `figure_spec`
         # captured before the change still names it, and `close()` is where a map lets its data go — the
-        # policy the static and web tiers settled on for the same reason.
+        # policy the static and web tiers settled on for the same reason. By the same rule the figure is
+        # described with, so a source a layer still reads is not pruned for being filed under a key that is
+        # not a layer id.
+        self._sources = self._sources_of(candidate.layers)
         kept = set(candidate.layers.ids)
-        self._sources = {key: ref for key, ref in self._sources.items() if key in kept}
         # Reconcile the per-layer side tables to the surviving ids, here — the one path every tree mutation
         # shares — so a layer dropped by `draw_figure`/`replace_layer` cannot leave a stale credential, held
         # value or live stream behind (review round-2 M1). Done after `apply`, which reads the held/keys of
