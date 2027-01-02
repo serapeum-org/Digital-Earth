@@ -36,9 +36,12 @@ def value_range(rescale: Any, call: str) -> tuple[float, float]:
         The lower and the upper value.
 
     Raises:
-        ValueError: when it is not two finite numbers in rising order.
+        ValueError: when it is not two finite numbers in rising order. Text is refused too: its characters can be
+            read as numbers, so `b"ab"` came back as `(97.0, 98.0)` and `"12"` as `(1.0, 2.0)`.
     """
     try:
+        if isinstance(rescale, (str, bytes)):
+            raise TypeError("text is not two numbers")
         low, high = (float(value) for value in rescale)
     except (TypeError, ValueError):
         low = high = float("nan")

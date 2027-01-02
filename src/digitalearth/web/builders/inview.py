@@ -716,7 +716,7 @@ class InViewMixin(_MixinBase):
             FileNotFoundError: when there is no such folder.
             ValueError: when the store has no such variable, or several and none was named; when it has no such band;
                 when its cells are not evenly spaced, or its CRS is not known; when `opacity` is not a finite number;
-                and when the band has no value to draw.
+                when `limits` is not two finite numbers; and when the band has no value to draw.
 
         Examples:
             - The temperature of the sea in July 2021, the seventh month of a store of twelve:
@@ -766,6 +766,8 @@ class InViewMixin(_MixinBase):
                     f"{call}: band {band} of {title!r} has no value to draw"
                 )
             limits = float(np.nanmin(values)), float(np.nanmax(values))
+        else:
+            limits = self._two_limits(limits, call)
         scale = Scale.from_limits(*(as_finite(edge, "limits", call) for edge in limits))
         self.last_legend = self._band_key(title, scale, ramp, None)
         self.last_breaks = list(self.last_legend["values"])
@@ -793,6 +795,35 @@ class InViewMixin(_MixinBase):
         ):
             self._last_layer_id = layer_id
         return self
+
+    @staticmethod
+    def _two_limits(limits: Any, call: str) -> tuple[Any, Any]:
+        """Return the two values a caller's `limits=` holds, or refuse what is not two values.
+
+        The values were unpacked straight into `Scale.from_limits`, so one value or three raised Python's
+        message about that function's arguments, a single number raised `'float' object is not iterable`, and
+        `b"ab"` was read as the numbers 97 and 98.
+
+        Args:
+            limits: The caller's `limits=`.
+            call: The public method, for the message.
+
+        Returns:
+            The low and the high value, as they were given. Whether each is a finite number is the caller's
+            next check.
+
+        Raises:
+            ValueError: when `limits` is text, or does not hold exactly two values.
+        """
+        try:
+            edges = () if isinstance(limits, (str, bytes)) else tuple(limits)
+        except TypeError:
+            edges = ()
+        if len(edges) != 2:
+            raise ValueError(
+                f"{call} needs limits= as two finite numbers, the low and the high; got {limits!r}"
+            )
+        return edges[0], edges[1]
 
     def _raster_in_view(self, held: Mapping[str, Any]) -> tuple[RasterInView, str]:
         """Return the open store a layer is drawn from.
