@@ -613,28 +613,46 @@ class Scene(WatermarkMixin):
                 blank name means no name (review R2-H4).
 
         Returns:
-            The id. A caller's name that is already issued is suffixed ``-2``, ``-3``, … by
-            :func:`~digitalearth.base.spec.layer.free_layer_id` — the rule all four tiers share (#321) —
+            The id. A caller's name that is already taken (:meth:`_id_is_taken`) is suffixed `-2`, `-3`, …
+            by :func:`~digitalearth.base.spec.layer.free_layer_id` — the rule all four tiers share (#321) —
             because two layers sharing an id makes the second unaddressable. An unnamed layer is numbered
-            **within its kind**, so two kinds interleaved give ``points-1``, ``text-1``, ``points-2``,
-            ``text-2`` (review R2-M10).
+            **within its kind**, so two kinds interleaved give `points-1`, `text-1`, `points-2`,
+            `text-2` (review R2-M10).
 
         Raises:
             TypeError: if `name` is neither a string nor `None`.
         """
         asked = layer_name(name)
         if asked is not None:
-            candidate = free_layer_id(asked, self._issued_ids.__contains__)
+            candidate = free_layer_id(asked, self._id_is_taken)
         else:
             candidate = self._generated_id(prefix)
         self._issued_ids.add(candidate)
         return candidate
 
+    def _id_is_taken(self, candidate: str) -> bool:
+        """Whether a new layer may not be given this id.
+
+        Two records answer, because neither knows everything. `_issued_ids` holds what this scene's own
+        builders minted, including an id minted for a layer that is still being described. The layer tree
+        holds what the figure draws, and that includes layers no builder here minted: a figure drawn in
+        through :meth:`~digitalearth.static.map.Map.draw_figure` installs its layers whole, under the ids
+        they already carry. Asking only the first let a builder on a replayed map mint `raster-1` a second
+        time, which the tree then refused.
+
+        Args:
+            candidate: The id a new layer would take.
+
+        Returns:
+            `True` when the id was issued by this scene or is held by a layer on the figure.
+        """
+        return candidate in self._issued_ids or candidate in self._layer_tree
+
     def _generated_id(self, prefix: str) -> str:
         """Return the next generated id for one kind, stepping over any a caller already holds.
 
         One counter per prefix, not one per scene (review R2-M10). A single scene-wide counter numbered the
-        *figure*: ``scatter, text, scatter, text`` came back as ``points-1, text-2, points-3, text-4``, which
+        *figure*: `scatter, text, scatter, text` came back as `points-1, text-2, points-3, text-4`, which
         reads as if two layers had gone missing — and disagreed with the 3-D tier, which has always counted
         within the kind, and with what this tier's own :attr:`layer_ids` docstring claimed (review R2-L2).
 
@@ -642,14 +660,15 @@ class Scene(WatermarkMixin):
             prefix: What the id counts — the kind, with any engine namespace already removed.
 
         Returns:
-            ``f"{prefix}-{n}"`` with the lowest ``n`` this scene has not issued. The counter stays where the
-            search ended, so the next layer of the same kind does not re-walk the ids it stepped over.
+            `f"{prefix}-{n}"` with the lowest `n` above the counter that is not taken
+            (:meth:`_id_is_taken`). The counter stays where the search ended, so the next layer of the
+            same kind does not re-walk the ids it stepped over.
         """
         number = self._id_counters.get(prefix, 0)
         while True:
             number += 1
             candidate = f"{prefix}-{number}"
-            if candidate not in self._issued_ids:
+            if not self._id_is_taken(candidate):
                 self._id_counters[prefix] = number
                 return candidate
 
