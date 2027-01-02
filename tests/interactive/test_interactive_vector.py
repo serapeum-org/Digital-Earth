@@ -922,8 +922,10 @@ class TestTheClassifiedPointLayerRefusesWhatItCannotHonour:
         with pytest.raises(ValueError) as excinfo:
             m.choropleth(polygon_fc, "fid", scheme="quantiles", k=5, cmap=colours)
         message = str(excinfo.value)
-        assert "one colour per class" in message, message
-        assert f"{len(colours)} colours for 5 classes" in message, message
+        assert message == (
+            f"cannot classify column 'fid': cmap has {len(colours)} colours for 5 classes; pass one colour per "
+            "class, or a colormap name to sample"
+        ), message
 
     def test_a_colour_list_of_exactly_k_is_honoured(self, m, polygon_fc):
         """The guard must not disturb the deliberate case it protects.

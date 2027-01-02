@@ -416,6 +416,16 @@ class TestACartoBasemap:
         assert m.layers[0].data.endswith("/light_all/{Z}/{X}/{Y}.png?key=abc")
         assert "abc" not in str(m.figure_spec.to_dict())
 
+    def test_a_preset_is_refused_although_there_is_a_key(self):
+        """A CARTO raster has no dates, so a caller who gave one is told, and not shown another picture."""
+        from digitalearth.interactive import InteractiveMap
+
+        interactive_map = InteractiveMap()
+        with pytest.raises(ValueError, match="takes no preset keywords; \\['date'\\]"):
+            interactive_map.basemap(
+                "CartoDark", api_key="abc", preset={"date": "2024-01"}
+            )
+
     def test_without_one_the_map_is_drawn_and_the_reason_given(self):
         """Also for the one the constructor names."""
         from loguru import logger

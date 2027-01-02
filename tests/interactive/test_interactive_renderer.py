@@ -292,6 +292,7 @@ class TestReconcilingTwoFigures:
         assert drawn_map._renderer.drawn["points-1"].element is was, (
             "a rename redrew the layer"
         )
+        assert Renderer._reaches_holoviews(figure, relabelled, "points-1") is False
 
     def test_a_style_change_does_reach_holoviews(self, drawn_map):
         """The other half of the same guard: what the drawer reads must trigger a redraw.

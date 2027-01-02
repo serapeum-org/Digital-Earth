@@ -73,6 +73,24 @@ class TestPolygonsClassifies:
         )
         assert via_polygons.last_breaks == via_choropleth.last_breaks
 
+    @pytest.mark.parametrize("verb", ["points", "polygons", "choropleth"])
+    def test_categorical_is_read_in_any_case(self, polygons_gdf, verb):
+        """A scheme's name is case-insensitive, and this one chooses another branch than the rest do.
+
+        Args:
+            polygons_gdf: Four squares with a text column.
+            verb: The builder that colours by the column.
+        """
+        features = polygons_gdf
+        if verb == "points":
+            features = features.set_geometry(features.representative_point())
+        described = []
+        for scheme in ("Categorical", "categorical"):
+            m = InteractiveMap()
+            getattr(m, verb)(features, column="cls", scheme=scheme, name="zones")
+            described.append(m.get_layer("zones").symbology.to_dict())
+        assert described[0] == described[1], described[0]
+
     def test_a_scheme_without_a_column_is_refused(self, polygons_gdf):
         """A scheme styles a column, so naming one without a column is refused, not ignored (as ``points``).
 
