@@ -6,6 +6,8 @@ import json
 import tomllib
 from pathlib import Path
 
+import yaml
+
 _ROOT = Path(__file__).resolve().parents[2]
 _MANIFEST = "claude-plugin/.claude-plugin/plugin.json"
 
@@ -16,3 +18,20 @@ def test_a_release_bumps_the_plugin_version():
     plugin = json.loads((_ROOT / _MANIFEST).read_text(encoding="utf-8"))
     assert plugin["version"] == config["project"]["version"]
     assert f'{_MANIFEST}:"version"' in config["tool"]["commitizen"]["version_files"]
+
+
+def test_a_release_updates_the_marketplace():
+    """Once PyPI has the release, a job moves the marketplace, and it checks out no code."""
+    path = _ROOT / ".github/workflows/pypi-release.yml"
+    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    job = workflow["jobs"]["marketplace"]
+    assert job["needs"] == "publish"
+    # A draft release is not on PyPI. The job `publish` hands over no commit then.
+    assert job["if"] == "needs.publish.outputs.ref != ''"
+    assert workflow["jobs"]["publish"]["outputs"] == {
+        "ref": "${{ steps.ref.outputs.ref }}"
+    }
+    # The job holds a token for another repository, so it must not run code of a branch.
+    assert not any("uses" in step for step in job["steps"])
+    # A failed `gh` does not stop the step inside a test, so its result is assigned first.
+    assert not any('[ "$(gh ' in step["run"] for step in job["steps"])

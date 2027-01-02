@@ -7,6 +7,17 @@ Describe the map that you want, and get a picture, a web page or a 3D scene back
 This is not the plugin that digitalearth is for pyramids, which is the entry point `pyramids.plot_backends`. So the
 folder is `claude-plugin/`, and the workflows are called `Claude Plugin - ...`.
 
+## Install
+
+```
+/plugin marketplace add serapeum-org/marketplace
+/plugin install digitalearth@serapeum
+```
+
+This works from the first digitalearth release after 0.21.3. The
+[documentation page](https://github.com/serapeum-org/Digital-Earth/blob/main/docs/claude-code-plugin.md) has more on
+using and updating it.
+
 ## Requirements
 
 - Claude Code
@@ -83,6 +94,45 @@ On Linux without a screen, start that command with `xvfb-run -a`. The tests run 
 The plugin is released together with digitalearth and has the same version number. commitizen writes it to
 `.claude-plugin/plugin.json` when it bumps the version in `pyproject.toml`, because `version_files` in
 `[tool.commitizen]` names the manifest. Claude Code offers an update when that version changes.
+
+When the release is on PyPI, the `marketplace` job in `.github/workflows/pypi-release.yml` opens a pull request in
+[serapeum-org/marketplace](https://github.com/serapeum-org/marketplace) that moves the plugin to the new tag. Users get
+the new version once that is merged. The account of the token counts as the author of that pull request, so somebody
+else has to approve it.
+
+The job does nothing for a draft release, for a prerelease, and while the marketplace has no entry for digitalearth.
+**The first entry is added by hand,** after the first release that has this folder, because it needs the tag:
+
+```json
+{
+  "name": "digitalearth",
+  "description": "Make static, interactive, 3D and web maps of raster and vector data in plain words",
+  "source": {
+    "source": "git-subdir",
+    "url": "https://github.com/serapeum-org/Digital-Earth.git",
+    "path": "claude-plugin",
+    "ref": "VERSION"
+  }
+}
+```
+
+`git-subdir` fetches only this folder, and not the whole repository. `ref` is a tag and never `main`, or users get
+instructions for functions that their version does not have.
+
+## Secrets
+
+Two workflows need a token that GitHub does not provide by itself. Both are secrets of the organization `serapeum-org`,
+and this repository can use them already.
+
+| Secret | Used by | Without it |
+|---|---|---|
+| `MARKETPLACE_TOKEN` | the `marketplace` job in `pypi-release.yml` | the job warns, and the tag is changed by hand |
+| `CLAUDE_CODE_OAUTH_TOKEN` | the workflow `Claude Plugin - Evals` | the workflow fails |
+
+The [README of the earthlens plugin][secrets] lists the scope of each token, and how to create and renew it. Never put
+a token in a file, an issue or a chat.
+
+[secrets]: https://github.com/serapeum-org/earthlens/blob/ddc5f4b4/plugin/README.md#secrets
 
 ## License
 

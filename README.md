@@ -26,12 +26,12 @@ digitalearth
 
 Main Features
 -------------
-  - plot static maps
-
-
-Future work
--------------
-  - dynamic/interactive maps
+  - static maps, as pictures
+  - interactive maps, with the extra `interactive`
+  - web maps to share as one HTML page, with the extra `web`
+  - 3D scenes, with the extra `3d`
+  - a [plugin for Claude Code](https://github.com/serapeum-org/Digital-Earth/blob/main/docs/claude-code-plugin.md),
+    to ask for a map in plain words
 
 
 

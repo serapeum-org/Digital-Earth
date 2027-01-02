@@ -111,11 +111,14 @@ def test_the_examples_run(page, tmp_path, monkeypatch):
 
 
 def test_every_skill_is_documented():
-    """The README names every skill."""
-    readme = (_PLUGIN / "README.md").read_text(encoding="utf-8")
+    """The README and the documentation page name every skill."""
     names = {skill.parent.name for skill in _SKILLS}
     assert names
-    assert {name for name in names if f"`/digitalearth:{name}`" not in readme} == set()
+    for page in (_PLUGIN / "README.md", _PLUGIN.parent / "docs/claude-code-plugin.md"):
+        text = page.read_text(encoding="utf-8")
+        assert {
+            name for name in names if f"`/digitalearth:{name}`" not in text
+        } == set()
 
 
 def test_the_skills_name_each_other_correctly():
