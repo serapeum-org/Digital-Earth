@@ -1588,13 +1588,28 @@ class WebMapBase:
             title=self._title,
             furniture=tuple(self._furniture),
         )
-        return FigureSpec(
-            panels=(panel,),
-            layers=tree,
-            sources={
-                key: ref for key, ref in self._sources.items() if key in set(tree.ids)
-            },
-        )
+        return FigureSpec(panels=(panel,), layers=tree, sources=self._sources_of(tree))
+
+    def _sources_of(self, tree: LayerTree) -> dict[str, DataRef]:
+        """Return the sources this map holds for the layers of a tree.
+
+        A builder files a layer's data under the layer's own id, so for a map the builders made the sources
+        are the ones keyed by a layer id. A figure may file them under any key: two layers may read one
+        source, and a layer may take its elevation from a source of its own. Kept by layer id alone, such a
+        source was dropped, and the figure was refused because its layer named a source it did not hold.
+
+        Args:
+            tree: The layers to keep sources for.
+
+        Returns:
+            The sources keyed by a layer's id, and the ones a layer names as its data or its elevation.
+        """
+        wanted: set[str | None] = set(tree.ids)
+        for layer in tree:
+            wanted.add(layer.source_id)
+            if layer.z_layer is None:
+                wanted.add(layer.z_source)
+        return {key: ref for key, ref in self._sources.items() if key in wanted}
 
     def _change(
         self,
@@ -1634,8 +1649,7 @@ class WebMapBase:
         # The reference goes out of this map's figure and the object stays registered: a `figure_spec`
         # captured before the change still names it, and `close()` is where a map lets its data go — which is
         # what :meth:`remove_layer` already does for the same reason (review M6).
-        kept = set(candidate.layers.ids)
-        self._sources = {key: ref for key, ref in self._sources.items() if key in kept}
+        self._sources = self._sources_of(candidate.layers)
         # A colour key is derived from the guides the live layers carry, so every change to those layers can
         # change it: `set_visible` hides the layer a key describes, `move_layer` changes which guided layer is
         # topmost, and `replace_layer` can take a guide off or put one on. Rebuilt here rather than in each of
@@ -3010,8 +3024,9 @@ class WebMapBase:
         # The reference goes out of *this* map's figure, and the object stays registered: a `FigureSpec`
         # captured before the removal still names it, and forgetting here made every such figure dangle
         # (review M6). `close()` is where a map lets its data go, which is the caller saying they are
-        # finished with every figure it produced.
-        self._sources.pop(layer_id, None)
+        # finished with every figure it produced. A source another layer still reads stays: a figure may
+        # file one source for two layers, or under a key that is no layer's id.
+        self._sources = self._sources_of(self._layer_tree)
         self._forget_legend(layer_id)
         self._forget_slider_frame(layer_id)
 
@@ -3169,11 +3184,15 @@ class WebMapBase:
             (:meth:`draw_figure`, :meth:`from_figure`) is in the tree under the id the figure gives it, and was never
             issued here. Asked of the issued ids alone, the next unnamed layer of that kind took the same id: its data
             was filed over the replayed layer's source, and then the tree refused the layer.
+
+            The id itself is also taken when it is the key of a source the map holds. A layer's data is filed under
+            its id, and a figure may file a source under a key that is no layer's id, so a new layer given that
+            key as its id would replace the data another layer reads.
         """
         from digitalearth.web.render.renderer import derived_ids
 
         wanted = (candidate, *(derived_ids(kind, candidate) if kind else ()))
-        if any(
+        if candidate in self._sources or any(
             layer_id in self._issued_ids or layer_id in self._layer_tree
             for layer_id in wanted
         ):

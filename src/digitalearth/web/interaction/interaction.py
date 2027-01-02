@@ -179,7 +179,7 @@ class InteractionMixin(_MixinBase):
         layer = self.get_layer(layer_id)
         bands = layer.symbology.props.get("bands") or layer.symbology.props["band"]
         listed = bands if isinstance(bands, tuple) else (bands,)
-        dataset = self._sources[layer_id].open()
+        dataset = self._sources[str(layer.source_id)].open()
         # The map draws a raster in every copy of the world, and a raster may count its longitudes from 0 to 360, so the
         # place is looked for as it was given, then between -180 and 180, then a turn to either side.
         east, north = position
