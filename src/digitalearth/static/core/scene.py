@@ -201,6 +201,22 @@ def _differing(was: Mapping[str, Any], now: Mapping[str, Any]) -> set[str]:
     Returns:
         The keys whose value is not equal in both, and the keys only one of them has. A key held as `None`
         on one side and absent on the other is named: the two say different things.
+
+    Examples:
+        - A changed value and a key only one side has are named, and an equal one is not:
+            ```python
+            >>> from digitalearth.static.core.scene import _differing
+            >>> sorted(_differing({"vmin": 0, "vmax": 10}, {"vmin": 0, "vmax": 50, "alpha": 0.5}))
+            ['alpha', 'vmax']
+
+            ```
+        - So is one that is `None` on one side and absent on the other:
+            ```python
+            >>> from digitalearth.static.core.scene import _differing
+            >>> _differing({"cmap": None}, {})
+            {'cmap'}
+
+            ```
     """
     return {
         key
@@ -2279,7 +2295,7 @@ class Scene(WatermarkMixin):
 
         Args:
             shown: The figure the axes shows now.
-            figure: The figure about to be drawn, as it was handed in.
+            figure: The figure about to be drawn.
 
         Returns:
             A call that holds everything again, for a figure that is refused. Calling it twice is harmless.

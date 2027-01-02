@@ -4338,14 +4338,17 @@ class DecorationMixin(_MixinBase):
     ) -> Self:
         """Draw a scale bar, recorded as panel furniture so it survives a figure round trip.
 
-        A thin wrapper over cleopatra's ``add_scale_bar`` (cleopatra 0.46 exposes it on ``GeoMixin`` and as a
-        free function). ``length`` is the bar length in the axes' **x data units** — the display CRS's units, so
+        A thin wrapper over cleopatra's `add_scale_bar` (cleopatra 0.46 exposes it on `GeoMixin` and as a
+        free function). `length` is the bar length in the axes' **x data units** — the display CRS's units, so
         metres in a projected CRS — and cleopatra draws exactly that; choosing a round ground distance for it is
         the caller's job, as it is cleopatra's contract. The bar is **frame furniture**, not a layer: it is
         anchored to a corner and does not move when the map is reframed, so it is reached through
         :meth:`~digitalearth.static.core.scene.Scene.furniture_artist` rather than
         :meth:`~digitalearth.static.core.scene.Scene.artist`, and recorded on the panel so
         :meth:`~digitalearth.static.map.Map.draw_figure` reproduces it from a stored figure.
+
+        A map carries one scale bar: a second call takes the first bar off the axes and draws its own. One
+        that is refused leaves the first as it was.
 
         Draw the bar **after** the data layers: a cleopatra glyph clears the axes on a scene's first render, so a
         bar drawn before the first field would be wiped — the same ordering :meth:`stamp` documents.
@@ -4354,12 +4357,12 @@ class DecorationMixin(_MixinBase):
             length: The bar length in the axes' x data units (the display CRS's units).
             anchor: The corner the bar sits in, one of
                 :data:`~digitalearth.base.registry.FURNITURE_ANCHORS`. It both records the corner on the panel
-                **and** positions the drawn bar: when given without a ``location`` in ``**spec`` it derives
-                cleopatra's matching ``location``, so the record and the drawing agree. An explicit
-                ``location`` in ``**spec`` wins and ``anchor`` is derived from it instead. ``None`` (default)
-                takes the registered default (``"bottom-left"``).
-            **spec: Presentation options forwarded to cleopatra's ``ScaleBar`` — ``label``, ``location``,
-                ``segments``, ``ticks``, ``color``, ``edge_color``, ``height``, ``pad``, ``label_location``.
+                **and** positions the drawn bar: when given without a `location` in `**spec` it derives
+                cleopatra's matching `location`, so the record and the drawing agree. An explicit
+                `location` in `**spec` wins and `anchor` is derived from it instead. `None` (default)
+                takes the registered default (`"bottom-left"`).
+            **spec: Presentation options forwarded to cleopatra's `ScaleBar` — `label`, `location`,
+                `segments`, `ticks`, `color`, `edge_color`, `height`, `pad`, `label_location`.
                 `units="metric"` (or `"imperial"` / `"astro"`) rounds the bar down to a readable ground
                 length and captions it in that system, with `metres_per_unit` giving the ground distance one x
                 data unit covers (`1.0` suits a projected CRS in metres; pass e.g. the metres-per-degree at the
@@ -4368,8 +4371,13 @@ class DecorationMixin(_MixinBase):
                 redraws identically from a stored figure.
 
         Returns:
-            This map, so the call chains. The drawn inset ``Axes`` is reached through
-            :meth:`~digitalearth.static.core.scene.Scene.furniture_artist` as ``furniture_artist("scale_bar")``.
+            This map, so the call chains. The drawn inset `Axes` is reached through
+            :meth:`~digitalearth.static.core.scene.Scene.furniture_artist` as `furniture_artist("scale_bar")`.
+
+        Raises:
+            ValueError: from cleopatra, when `length` is not a positive number, or is more than the axes has room
+                for.
+            TypeError: from cleopatra, for a `**spec` keyword its `ScaleBar` does not have.
 
         Examples:
             - A 2-km bar on a Web-Mercator map, reached back as its inset axes on the figure:
@@ -4392,6 +4400,20 @@ class DecorationMixin(_MixinBase):
                 >>> m.close()
 
                 ```
+            - A second bar replaces the first, on the axes as in the description:
+                ```python
+                >>> import matplotlib
+                >>> matplotlib.use("Agg")
+                >>> from digitalearth.static import Map
+                >>> m = Map(crs=4326)
+                >>> _ = m.field("examples/data/acc4000.tif").scale_bar(0.1).scale_bar(0.2)
+                >>> [text.get_text() for text in m.ax.texts]
+                ['0', '0.1', '0.2', '0.2']
+                >>> [item.options["length"] for item in m.figure_spec.panels[0].furniture]
+                [0.2]
+                >>> m.close()
+
+                ```
         """
         spec, resolved_anchor = _furniture_placement("scale_bar", anchor, spec)
         item = Furniture(
@@ -4405,31 +4427,31 @@ class DecorationMixin(_MixinBase):
     ) -> Self:
         """Draw a north arrow, recorded as panel furniture so it survives a figure round trip.
 
-        A thin wrapper over cleopatra's ``add_north_arrow``. ``rotation`` is the grid convergence in degrees
+        A thin wrapper over cleopatra's `add_north_arrow`. `rotation` is the grid convergence in degrees
         (clockwise from up) — cleopatra owns no CRS and never derives it, so a map whose north is not up needs
-        the convergence. ``rotation=None`` (the default) computes it automatically as the **true-north**
+        the convergence. `rotation=None` (the default) computes it automatically as the **true-north**
         convergence of the display CRS at the frame centre (PAR-F1), via
-        :func:`~digitalearth.static.view.projections.true_north_rotation`; pass an explicit ``rotation`` to
-        override it (``0`` keeps the arrow straight up). The resolved number is what travels, so a stored
+        :func:`~digitalearth.static.view.projections.true_north_rotation`; pass an explicit `rotation` to
+        override it (`0` keeps the arrow straight up). The resolved number is what travels, so a stored
         figure redraws the same arrow. Like :meth:`scale_bar` the arrow is **frame furniture**: reached through
-        :meth:`~digitalearth.static.core.scene.Scene.furniture_artist`, recorded on the panel, and best drawn
-        after the data layers.
+        :meth:`~digitalearth.static.core.scene.Scene.furniture_artist`, recorded on the panel, replaced by a
+        second call, and best drawn after the data layers.
 
         Args:
-            rotation: Degrees clockwise from up to rotate the arrow. ``None`` (default) auto-computes the
+            rotation: Degrees clockwise from up to rotate the arrow. `None` (default) auto-computes the
                 true-north convergence from the display CRS at the frame centre; a number overrides it.
             anchor: The corner the arrow sits in, one of
                 :data:`~digitalearth.base.registry.FURNITURE_ANCHORS`. It both records the corner on the panel
-                **and** positions the drawn arrow: when given without a ``location`` in ``**spec`` it derives
-                cleopatra's matching ``location``, so the record and the drawing agree. An explicit
-                ``location`` in ``**spec`` wins and ``anchor`` is derived from it instead. ``None`` (default)
-                takes the registered default (``"top-right"``).
-            **spec: Presentation options forwarded to cleopatra's ``NorthArrow`` — ``location``, ``size``,
-                ``style``, ``label``, ``box`` ….
+                **and** positions the drawn arrow: when given without a `location` in `**spec` it derives
+                cleopatra's matching `location`, so the record and the drawing agree. An explicit
+                `location` in `**spec` wins and `anchor` is derived from it instead. `None` (default)
+                takes the registered default (`"top-right"`).
+            **spec: Presentation options forwarded to cleopatra's `NorthArrow` — `location`, `size`,
+                `style`, `label`, `box` ….
 
         Returns:
-            This map, so the call chains. The drawn inset ``Axes`` is reached through
-            :meth:`~digitalearth.static.core.scene.Scene.furniture_artist` as ``furniture_artist("north_arrow")``.
+            This map, so the call chains. The drawn inset `Axes` is reached through
+            :meth:`~digitalearth.static.core.scene.Scene.furniture_artist` as `furniture_artist("north_arrow")`.
 
         Examples:
             - A north arrow, reached back as its inset axes on the figure:
