@@ -844,6 +844,38 @@ class FigureSpec:
         shown = set(self.panel(panel_id).layers)
         return tuple(layer for layer in self.layers if layer.id in shown)
 
+    def open_source(self, layer_id: str) -> Any:
+        """Open the data a layer draws.
+
+        Args:
+            layer_id: The layer.
+
+        Returns:
+            What the layer's source opens to: a raster, a table, or the object a reference points at. `None` for a
+            layer that names no source, such as a graticule. A source the layer only takes its elevation from is
+            not opened.
+
+        Raises:
+            KeyError: if no layer has that id, listing the ids that exist.
+            Exception: whatever opening the source raises, such as a `KeyError` for a reference to an object that is
+                no longer registered.
+
+        Examples:
+            - The data of a layer, and a layer that draws from none:
+                ```python
+                >>> from digitalearth.base.spec import DataRef, FigureSpec, LayerSpec, LayerTree, PanelSpec
+                >>> table = {"depth": [3.0, 7.5]}
+                >>> layers = LayerTree((LayerSpec("wells", "points", source_id="t"), LayerSpec("grid", "graticule")))
+                >>> sources = {"t": DataRef.to_object(table, name="open-source-example")}
+                >>> figure = FigureSpec(panels=(PanelSpec("map"),), layers=layers, sources=sources)
+                >>> figure.open_source("wells") is table, figure.open_source("grid")
+                (True, None)
+
+                ```
+        """
+        source_id = self.layers.get(layer_id).source_id
+        return None if source_id is None else self.sources[source_id].open()
+
     def diff(self, other: "FigureSpec") -> FigureDiff:
         """Return what turns this figure into `other`, sorted into the updates a renderer makes.
 
