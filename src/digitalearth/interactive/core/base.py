@@ -19,11 +19,11 @@ Unlike the 3-D tier, the engine import is **lazy**: ``import digitalearth.intera
 
 import html
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from copy import copy
 from dataclasses import dataclass
 from dataclasses import replace as replace_fields
-from functools import reduce, wraps
+from functools import reduce
 from operator import mul
 from pathlib import Path
 from typing import Any, Self
@@ -34,7 +34,12 @@ from digitalearth.base.bigdata import (
     DEFAULT_BIG_DATA_THRESHOLD,
     validate_big_data_threshold,
 )
-from digitalearth.base.crs import OffLimbError, is_geographic, is_web_mercator
+from digitalearth.base.crs import (
+    OffLimbError,
+    is_geographic,
+    is_web_mercator,
+    skips_off_limb,
+)
 from digitalearth.base.custom import MissingObject, custom_kind
 from digitalearth.base.display import (
     auto_cmap,
@@ -347,40 +352,9 @@ def _without_panel_style(found: re.Match) -> str:
     return '"url":"data:text/css,"' if ".css" in found[0] else found[0]
 
 
-def _skips_off_limb(builder: Callable) -> Callable:
-    """Wrap a layer builder so data the display CRS cannot place skips the layer instead of raising (#257).
-
-    The cross-tier rule: a layer whose data lands nowhere in the display CRS is **skipped with a warning
-    naming the layer**, and the rest of the map still renders — unless the map was built with
-    ``strict=True``, in which case the :class:`~digitalearth.base.crs.OffLimbError` propagates. The guard
-    sits on the builder rather than on the reprojection choke point so the log line can name the public
-    method the caller actually invoked.
-
-    Args:
-        builder: A ``-> Self`` builder method whose body may reproject through pyramids.
-
-    Returns:
-        The same method, with an off-limb reprojection turned into a skipped layer.
-    """
-
-    @wraps(builder)
-    def guarded(self: Any, *args: Any, **kwargs: Any) -> Any:
-        """Run the builder, answering an off-limb reprojection with a skipped layer.
-
-        Args:
-            self: The composed map the builder is bound to.
-            *args: The builder's positional arguments.
-            **kwargs: The builder's keyword arguments.
-
-        Returns:
-            Whatever the builder returns, or the map itself when the layer was skipped.
-        """
-        try:
-            return builder(self, *args, **kwargs)
-        except OffLimbError as error:
-            return self._skip_off_limb(builder.__name__, error)
-
-    return guarded
+#: The wrapper of every builder that may reproject: a layer whose data the display CRS cannot place is reported by
+#: :meth:`InteractiveMapBase._skip_off_limb` under the builder's name, and the chain goes on.
+_skips_off_limb = skips_off_limb
 
 
 #: Sentinel + capture slot for the Bokeh renderer's original theme (IN-18 / M1). The renderer theme is
