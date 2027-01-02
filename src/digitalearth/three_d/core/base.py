@@ -2295,14 +2295,17 @@ class Scene3DBase:
                 default) fits the camera to the data.
             padding: Breathing room around a named box, as a fraction of its own span — ``0.05`` leaves a 5%
                 margin on every side. Units are this tier's: a scene is framed in data coordinates, so a
-                proportion of the span is the padding that means something. Applies when ``bounds`` is a box;
+                proportion of the span is the padding that means something. A negative fraction shrinks the
+                box, down to `-0.5`, where its sides meet at the centre. Applies when ``bounds`` is a box;
                 the ``None`` fit-to-data path uses PyVista's own framing.
 
         Returns:
             This scene, so it chains with the builders.
 
         Raises:
-            ValueError: when ``bounds`` is a sequence that does not hold exactly four numbers.
+            ValueError: when ``bounds`` is a sequence that does not hold exactly four numbers, or when
+                `padding` around a box is not a finite number or is below `-0.5`, which would turn the box
+                inside out. The message names `padding`.
 
         Examples:
             - Draw a field, then frame the view on a box:
@@ -2323,8 +2326,14 @@ class Scene3DBase:
         """
         if bounds is None:
             return self.reset_camera()
-        from digitalearth.base.spec.bounds import Bounds
+        from digitalearth.base.spec.bounds import Bounds, check_padding
 
+        # Asked before the box is read, and so before the camera: a padding that is no number gave the
+        # camera four NaN edges, and one below the floor gave it a box turned inside out.
+        try:
+            check_padding(padding)
+        except ValueError as refused:
+            raise ValueError(f"set_bounds(padding={padding!r}): {refused}") from refused
         if isinstance(bounds, Bounds):
             west, south, east, north = bounds.as_bbox()
             box = self._domain_bounds(west, south, east, north, bounds.crs)

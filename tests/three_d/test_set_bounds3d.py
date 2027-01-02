@@ -137,6 +137,109 @@ class TestSetBounds:
             built.close()
 
 
+@pytest.fixture
+def framed(scene, monkeypatch):
+    """Return the boxes `set_bounds` hands the camera, as `(xmin, ymin, xmax, ymax)`, newest last.
+
+    Args:
+        scene: The scene under test.
+        monkeypatch: Wraps the plotter's `reset_camera` so each box it is given is noted.
+
+    Returns:
+        The list the boxes are appended to. A fit to the data hands the camera no box and adds nothing.
+    """
+    boxes: list[tuple[float, float, float, float]] = []
+    reset_camera = scene.plotter.reset_camera
+
+    def noting(*args, **kwargs):
+        if "bounds" in kwargs:
+            xmin, xmax, ymin, ymax = (float(edge) for edge in kwargs["bounds"][:4])
+            boxes.append((xmin, ymin, xmax, ymax))
+        return reset_camera(*args, **kwargs)
+
+    monkeypatch.setattr(scene.plotter, "reset_camera", noting)
+    return boxes
+
+
+class TestThePadding:
+    """`padding` grows or shrinks the box by a share of its span, and is refused when it names no box."""
+
+    @pytest.mark.parametrize(
+        ("padding", "box"),
+        [
+            (0.0, (0.0, 0.0, 10.0, 20.0)),
+            (0.1, (-1.0, -2.0, 11.0, 22.0)),
+            (-0.25, (2.5, 5.0, 7.5, 15.0)),
+            (-0.5, (5.0, 10.0, 5.0, 10.0)),
+        ],
+    )
+    def test_a_fraction_moves_every_side_by_that_share_of_the_span(
+        self, scene, framed, padding, box
+    ):
+        """The camera is handed the box with each side moved out, or in, by `padding` times the span.
+
+        Args:
+            scene: The scene under test.
+            framed: The boxes handed to the camera.
+            padding: The fraction asked for.
+            box: The box the camera should be handed.
+
+        Test scenario:
+            `-0.5` is the last fraction that leaves a box: the two sides meet at the centre.
+        """
+        scene.set_bounds([0.0, 0.0, 10.0, 20.0], padding=padding)
+        assert framed[-1] == pytest.approx(box), f"padding={padding} framed {framed}"
+
+    def test_a_padding_with_no_box_fits_the_data(self, scene, framed):
+        """With no box there is no span to take a share of, so the view is the fit to the data.
+
+        Args:
+            scene: The scene under test.
+            framed: The boxes handed to the camera.
+
+        Test scenario:
+            The padding belongs to a box. `set_bounds(padding=0.5)` hands the camera no box and leaves it
+            where `set_bounds()` leaves the camera of a scene drawn the same way.
+        """
+        scene.set_bounds(padding=0.5)
+        padded = scene.plotter.camera_position
+        other = Scene3D(off_screen=True)
+        other.terrain(_relief())
+        try:
+            other.set_bounds()
+            fitted = other.plotter.camera_position
+        finally:
+            other.close()
+        assert (framed, [tuple(part) for part in padded]) == (
+            [],
+            [tuple(part) for part in fitted],
+        ), f"padding without a box framed {framed}"
+
+    @pytest.mark.parametrize(
+        "padding", [float("nan"), float("inf"), float("-inf"), -0.6, -2.0]
+    )
+    def test_a_padding_that_names_no_box_is_refused(self, scene, framed, padding):
+        """A padding that is not finite, or takes away more than the box has, never reaches the camera.
+
+        Args:
+            scene: The scene under test.
+            framed: The boxes handed to the camera.
+            padding: The fraction asked for.
+
+        Test scenario:
+            `nan` gave the camera a box of four NaNs and `-0.6` one turned inside out, `xmin` above
+            `xmax`. The refusal names `padding`, hands the camera nothing, and leaves the scene able to
+            frame the next box it is given.
+        """
+        with pytest.raises(ValueError, match="padding"):
+            scene.set_bounds([0.0, 0.0, 10.0, 20.0], padding=padding)
+        reached = list(framed)
+        scene.set_bounds([0.0, 0.0, 10.0, 20.0])
+        assert (reached, framed) == ([], [(0.0, 0.0, 10.0, 20.0)]), (
+            f"padding={padding} handed the camera {reached}"
+        )
+
+
 def test_set_bounds_is_no_longer_pending_for_the_3d_tier():
     """The Core name is adopted, so it is gone from ``contract.PENDING['3d']``."""
     assert "set_bounds" not in pending_for("3d"), pending_for("3d")
