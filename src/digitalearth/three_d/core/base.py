@@ -1865,7 +1865,10 @@ class Scene3DBase:
             label=label,
             selection=selection if selection is not None else Selection(),
             symbology=Symbology(
-                encodings=dict(encodings or {}), props=stored_props(**props)
+                encodings=dict(encodings or {}),
+                # An array among the keywords is registered under this scene's namespace, as the source
+                # above is, so `close()` releases it: under a key of no namespace it outlived the scene.
+                props=stored_props(f"{self._objects_ns}:{layer_id}", **props),
             ),
         )
         layers = self._figure.layers.add(spec)

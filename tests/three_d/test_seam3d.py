@@ -18,6 +18,7 @@ from digitalearth.base.sources import get_source  # noqa: E402
 from digitalearth.base.spec import Camera, FigureSpec, LayerSpec  # noqa: E402
 from digitalearth.three_d import Scene3D  # noqa: E402
 from digitalearth.three_d.capabilities import CAPABILITIES  # noqa: E402
+from digitalearth.three_d.core.layer import resolved  # noqa: E402
 from digitalearth.three_d.render.renderer import drawer_for  # noqa: E402
 
 DEM_PATH = "examples/data/acc4000.tif"
@@ -811,6 +812,76 @@ class TestTheRemainingArms:
         assert (held, len(_OBJECTS) - before) == (1, 0), (
             f"the removal held {held} entries and closing left {len(_OBJECTS) - before}"
         )
+
+    def test_a_removed_layer_keeps_its_array_keyword_registered(self, scene):
+        """A figure captured before the removal still reaches the array a keyword passed.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            The policy `remove_layer` states for a layer's source holds for the arrays among its keywords
+            too: the reference leaves this scene's figure, and the array stays until the scene is closed.
+        """
+        values = np.array([1.0, 2.0, 3.0])
+        scene.point_cloud(np.zeros((3, 3)), values=values, name="cloud")
+        captured = scene.figure_spec.layers.get("cloud").symbology.props["values"]
+        scene.remove_layer("cloud")
+        assert resolved(captured) is values, "the removal forgot the layer's array"
+
+    def test_a_name_used_twice_keeps_each_layer_s_own_array(self, scene):
+        """An array is held under a key of its own, not under the layer's id.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            A layer removed and drawn again under the same name writes a second reference. Were the key
+            the layer's id alone, the second array would replace the first and a figure captured before the
+            removal would draw the new values.
+        """
+        first, second = np.array([1.0, 2.0, 3.0]), np.array([7.0, 8.0, 9.0])
+        scene.point_cloud(np.zeros((3, 3)), values=first, name="cloud")
+        captured = scene.figure_spec.layers.get("cloud").symbology.props["values"]
+        scene.remove_layer("cloud")
+        scene.point_cloud(np.zeros((3, 3)), values=second, name="cloud")
+        current = scene.figure_spec.layers.get("cloud").symbology.props["values"]
+        assert (resolved(captured) is first, resolved(current) is second) == (
+            True,
+            True,
+        ), f"{captured} and {current} do not each reach their own array"
+
+    def test_closing_the_scene_lets_an_array_keyword_go(self, scene):
+        """`close()` releases the arrays a builder was given as keywords, with the layer's source.
+
+        Args:
+            scene: The scene under test.
+
+        Test scenario:
+            One `point_cloud(xyz, values=array)` registers two objects: the points and the values. The
+            values were held under a key outside the scene's namespace, which `close()` never reached, so
+            every array-valued keyword of every layer stayed registered for the life of the process.
+        """
+        from digitalearth.base.registry import _OBJECTS
+
+        before = set(_OBJECTS)
+        scene.point_cloud(np.zeros((3, 3)), values=np.linspace(0.0, 1.0, 3))
+        registered = set(_OBJECTS) - before
+        scene.close()
+        left = set(_OBJECTS) & registered
+        assert (len(registered), left) == (2, set()), (
+            f"the builder registered {sorted(registered)} and closing left {sorted(left)}"
+        )
+
+    def test_an_array_keyword_is_held_in_the_scene_s_own_namespace(self, scene):
+        """The reference a layer stores for an array names the scene that holds it.
+
+        Args:
+            scene: The scene under test.
+        """
+        scene.point_cloud(np.zeros((3, 3)), values=np.linspace(0.0, 1.0, 3))
+        stored = scene.figure_spec.layers.get("point_cloud-1").symbology.props["values"]
+        assert stored["$ref"].startswith(f"object:{scene._objects_ns}:"), stored
 
     def test_a_second_scene_leaves_the_first_scene_s_sources_alone(self, scene):
         """Two scenes number their layers the same way; their data must not share an entry.

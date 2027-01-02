@@ -16,6 +16,7 @@ rather than as a few hundred thousand numbers: :func:`ref` puts it in the proces
 than a copy of the data.
 """
 
+import uuid
 from collections.abc import Mapping
 from typing import Any
 
@@ -85,11 +86,15 @@ def next_layer_id(tree: LayerTree, kind: str, name: Any = None) -> str:
     return f"{stem}-{number}"
 
 
-def ref(obj: Any) -> dict[str, str]:
+def ref(obj: Any, *, name: str = "") -> dict[str, str]:
     """Return a property value that points at `obj` instead of copying it.
 
     Args:
         obj: The object to reference — an array of per-point values, a field of arrows.
+        name: The key the object is held under in the object registry. A scene passes one inside its own
+            namespace, which is what lets `close()` release the object with the rest of the scene's data.
+            Left out, a key is generated outside every namespace and the object is held until the registry
+            is cleared.
 
     Returns:
         ``{"$ref": "object:<id>"}``, a JSON value a figure can store. The object stays in this process; a
@@ -108,8 +113,19 @@ def ref(obj: Any) -> dict[str, str]:
             [1.0, 2.0, 3.0]
 
             ```
+        - A name is the key the reference carries:
+            ```python
+            >>> import numpy as np
+            >>> from digitalearth.base.registry import forget_object
+            >>> from digitalearth.three_d.core.layer import ref
+            >>> stored = ref(np.array([1.0, 2.0]), name="demo-scene:cloud:values")
+            >>> stored
+            {'$ref': 'object:demo-scene:cloud:values'}
+            >>> forget_object(stored["$ref"])
+
+            ```
     """
-    return {REFERENCE_KEY: DataRef.to_object(obj).uri}
+    return {REFERENCE_KEY: DataRef.to_object(obj, name=name).uri}
 
 
 def resolved(value: Any) -> Any:
@@ -194,10 +210,14 @@ def drawing_props(props: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def stored_props(**kwargs: Any) -> dict[str, Any]:
+def stored_props(owner: str = "", /, **kwargs: Any) -> dict[str, Any]:
     """Return keywords in the form a layer stores them, referencing arrays rather than copying them.
 
     Args:
+        owner: Whose arrays these are: a scene's object namespace and the layer's id, joined by a colon.
+            Every array is then held under a key that starts with it, so forgetting the scene's namespace
+            releases the array. Positional only, so it cannot be taken for one of the builder's keywords.
+            Left out, each array is held outside every namespace.
         **kwargs: The builder's own keywords.
 
     Returns:
@@ -213,8 +233,28 @@ def stored_props(**kwargs: Any) -> dict[str, Any]:
             ('terrain', ['$ref'])
 
             ```
+        - An owner's arrays are held under the owner's name, and go when its namespace is forgotten:
+            ```python
+            >>> import numpy as np
+            >>> from digitalearth.base.registry import forget_namespace
+            >>> from digitalearth.three_d.core.layer import resolved, stored_props
+            >>> stored = stored_props("demo-owner:cloud", values=np.array([1.0, 2.0]))
+            >>> stored["values"]["$ref"].startswith("object:demo-owner:cloud:values:")
+            True
+            >>> forget_namespace("demo-owner")
+            >>> resolved(stored["values"])
+            Traceback (most recent call last):
+                ...
+            KeyError: ...
+
+            ```
     """
-    return {
-        key: ref(value) if isinstance(value, np.ndarray) else value
-        for key, value in kwargs.items()
-    }
+    stored: dict[str, Any] = {}
+    for key, value in kwargs.items():
+        if isinstance(value, np.ndarray):
+            # A key of its own for every registration, not one per layer id and keyword: a layer drawn again
+            # under a name that was removed must not replace the array a figure captured earlier points at.
+            name = f"{owner}:{key}:{uuid.uuid4().hex[:12]}" if owner else ""
+            value = ref(value, name=name)
+        stored[key] = value
+    return stored
