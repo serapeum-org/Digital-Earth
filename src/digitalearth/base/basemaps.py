@@ -203,6 +203,58 @@ class KeyedTileSource:
             )
         )
 
+    @staticmethod
+    def resolve(
+        provider: object,
+        *,
+        api_key: str | None = None,
+        preset: Mapping[str, object] | None = None,
+    ) -> "KeyedTileSource | None":
+        """Return the keyed source a basemap's provider names, or `None` for a provider that is not keyed.
+
+        Two kinds of provider are: a keyed preset (`"Planet.NICFI"`), and a CARTO raster for which there is a key
+        (:func:`carto_source`).
+
+        Args:
+            provider: What the caller named as the basemap: a name, an address, or an engine's own provider object.
+            api_key: The caller's key. It decides whether a CARTO raster is keyed, and `None` reads `CARTO_API_KEY`.
+                The source does not hold it: pass it to :meth:`tile_url` too.
+            preset: A keyed preset's own keywords, such as `{"date": "2024-01"}`. They are read for a keyed preset
+                only, so a caller refuses stray ones itself, with :func:`check_basemap_request`.
+
+        Returns:
+            The source, or `None`, and the tier then draws the provider as it does any other.
+
+        Raises:
+            TypeError: when a keyed preset's keyword is missing or misspelled.
+            ValueError: when a keyed preset refuses a keyword's value.
+
+        Examples:
+            - A keyed preset, with its keywords:
+                ```python
+                >>> from digitalearth.base.basemaps import KeyedTileSource
+                >>> source = KeyedTileSource.resolve("Planet.NICFI", preset={"date": "2024-01"})
+                >>> source.params["mosaic"]
+                'planet_medres_normalized_analytic_2024-01_mosaic'
+
+                ```
+            - A CARTO raster is keyed for a caller who has a key, and an open basemap never is:
+                ```python
+                >>> from digitalearth.base.basemaps import KeyedTileSource
+                >>> KeyedTileSource.resolve("CartoDark", api_key="abc").name
+                'CARTO.dark_all'
+                >>> KeyedTileSource.resolve("OSM", api_key="abc") is None
+                True
+
+                ```
+
+        See Also:
+            check_basemap_request: refuses a preset or a key the provider has no use for.
+        """
+        if is_keyed_basemap(provider):
+            return get_keyed_basemap(str(provider), **dict(preset or {}))
+        return carto_source(provider, api_key)
+
     def resolve_key(self, api_key: str | None = None) -> str:
         """Return the credential to use, preferring an explicit one over the environment.
 
@@ -817,6 +869,64 @@ def get_keyed_basemap(name: str, **kwargs: object) -> KeyedTileSource:
             f"{KEYED_BASEMAP_NAMES.get(name.lower(), name)}: {err}. Its keywords are {accepted}."
         ) from err
     return factory(**kwargs)
+
+
+def check_basemap_request(
+    provider: object,
+    *,
+    api_key: str | None,
+    preset: Mapping[str, object] | None,
+    caller: str,
+) -> None:
+    """Refuse a preset or a key that the basemap asked for has no use for.
+
+    Dropping either without a word would leave a caller believing in a date or a credential nothing read.
+
+    Args:
+        provider: What the caller named as the basemap.
+        api_key: The caller's key, or `None`.
+        preset: The caller's preset keywords, or `None`. An empty one asks for nothing.
+        caller: The builder's name without parentheses, which the message opens with.
+
+    Raises:
+        ValueError: for preset keywords with a provider that is not a keyed preset, and for a key with one that is
+            neither a keyed preset nor a CARTO raster. An empty key is refused as any other is.
+
+    Examples:
+        - A keyed preset takes both, and a CARTO raster a key:
+            ```python
+            >>> from digitalearth.base.basemaps import check_basemap_request
+            >>> asked = {"date": "2024-01"}
+            >>> check_basemap_request("Planet.NICFI", api_key="abc", preset=asked, caller="basemap")
+            >>> check_basemap_request("CartoDark", api_key="abc", preset=None, caller="basemap")
+
+            ```
+        - An open basemap takes neither:
+            ```python
+            >>> from digitalearth.base.basemaps import check_basemap_request
+            >>> try:
+            ...     check_basemap_request("OSM", api_key="abc", preset=None, caller="basemap")
+            ... except ValueError as error:
+            ...     print(str(error).split(";")[0])
+            basemap('OSM') takes no api_key
+
+            ```
+
+    See Also:
+        KeyedTileSource.resolve: resolves a request this accepts.
+    """
+    if is_keyed_basemap(provider):
+        return
+    if preset:
+        raise ValueError(
+            f"{caller}({provider!r}) takes no preset keywords; {sorted(preset)} apply only to a keyed "
+            "preset such as 'Planet.NICFI'"
+        )
+    if api_key is not None and not is_carto_basemap(provider):
+        raise ValueError(
+            f"{caller}({provider!r}) takes no api_key; it is a token-free source. Credentials apply "
+            "only to a keyed preset such as 'Planet.NICFI' and to CARTO's basemaps"
+        )
 
 
 # --------------------------------------------------------------- curated WMS science catalog (PAR-H2)
