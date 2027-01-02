@@ -333,6 +333,54 @@ def _canonical_backend(backend: Any) -> Any:
     )
 
 
+def _known_backend(backend: Any) -> str:
+    """Resolve a caller's `backend=` to its canonical name, and refuse one that names no backend.
+
+    The one place the refusal is written, so every entry point that takes a `backend=` and dispatches on it
+    offers the same names.
+
+    Args:
+        backend: The backend name as the caller spelled it, an alias included.
+
+    Returns:
+        The canonical name, a key of :data:`BACKEND_CAPABILITIES`.
+
+    Raises:
+        ValueError: if `backend` is neither a canonical name nor one of :data:`BACKEND_ALIASES`. The message
+            lists the names to choose from.
+        TypeError: if `backend` cannot be hashed, such as a list, from the lookup in the table.
+
+    Examples:
+        - A canonical name and the engine's own name lead to the same backend:
+            ```python
+            >>> from digitalearth.api import _known_backend
+            >>> _known_backend("3d"), _known_backend("pyvista")
+            ('3d', '3d')
+
+            ```
+        - Any other name is refused, with the ones to choose from:
+            ```python
+            >>> from digitalearth.api import _known_backend
+            >>> try:
+            ...     _known_backend("opengl")
+            ... except ValueError as error:
+            ...     print(str(error).split(";")[0])
+            unknown backend 'opengl'
+
+            ```
+
+    See Also:
+        _canonical_backend: Resolves the alias, and hands an unknown name back as it came.
+    """
+    backend = _canonical_backend(backend)
+    if backend not in BACKEND_CAPABILITIES:
+        raise ValueError(
+            f"unknown backend {backend!r}; choose 'static' (or 'matplotlib'), 'interactive' "
+            f"(HoloViz), '3d' (PyVista), or 'web' (MapLibre + deck.gl)"
+        )
+    return backend
+
+
 #: The value of a checked parameter that asks for **nothing**, where one exists. Passing it to a backend that
 #: cannot honour the parameter is not a dropped request — there was no request — so it is allowed through.
 #:
@@ -1662,12 +1710,7 @@ def quickmap(
         BACKEND_ALIASES: The other names a backend answers to.
         MESH_BACKENDS: The backends that draw a `MeshDataset`.
     """
-    backend = _canonical_backend(backend)
-    if backend not in BACKEND_CAPABILITIES:
-        raise ValueError(
-            f"unknown backend {backend!r}; choose 'static' (or 'matplotlib'), 'interactive' "
-            f"(HoloViz), '3d' (PyVista), or 'web' (MapLibre + deck.gl)"
-        )
+    backend = _known_backend(backend)
     # Refuse before anything is built, so a rejected call never leaves a half-made figure or VTK plotter.
     _reject_unsupported(
         backend,
@@ -1801,12 +1844,7 @@ def to_backend(figure: FigureSpec, backend: str = "static", **scene_kwargs: Any)
         A round-trip example — build a scene, store it, draw it again — lives on each tier's ``from_figure``
         (e.g. :meth:`digitalearth.three_d.Scene3D.from_figure`).
     """
-    backend = _canonical_backend(backend)
-    if backend not in BACKEND_CAPABILITIES:
-        raise ValueError(
-            f"unknown backend {backend!r}; choose 'static' (or 'matplotlib'), 'interactive' "
-            f"(HoloViz), '3d' (PyVista), or 'web' (MapLibre + deck.gl)"
-        )
+    backend = _known_backend(backend)
     from digitalearth.base.spec import FigureSpec
 
     if not isinstance(figure, FigureSpec):

@@ -511,6 +511,47 @@ class TestTheMatplotlibDispatchReachesTheRightBuilder:
         assert scene.calls == [], scene.calls
 
 
+class TestTheUnknownBackendRefusal:
+    """`quickmap` and `to_backend` take the same `backend=`, so they refuse an unknown one alike."""
+
+    @pytest.mark.parametrize("name", ["nope", "", "Static", None, 3])
+    def test_both_entry_points_refuse_in_the_same_words(self, name):
+        """The two messages are one text, which names what was asked for and the four to choose from.
+
+        Args:
+            name: A `backend=` that is neither a canonical name nor an alias.
+        """
+        said = []
+        for entry_point in (qp.quickmap, qp.to_backend):
+            with pytest.raises(ValueError, match="unknown backend") as refusal:
+                entry_point("never looked at", backend=name)
+            said.append(str(refusal.value))
+        wanted = (
+            f"unknown backend {name!r}; choose 'static' (or 'matplotlib'), 'interactive' (HoloViz), "
+            "'3d' (PyVista), or 'web' (MapLibre + deck.gl)"
+        )
+        assert said == [wanted, wanted], said
+
+    @pytest.mark.parametrize("backend", sorted(qp.BACKEND_CAPABILITIES))
+    def test_a_canonical_name_resolves_to_itself(self, backend):
+        """Every backend the capability table lists is known under its own name.
+
+        Args:
+            backend: The canonical name.
+        """
+        assert qp._known_backend(backend) == backend
+
+    @pytest.mark.parametrize(("alias", "backend"), sorted(qp.BACKEND_ALIASES.items()))
+    def test_an_alias_resolves_to_the_backend_it_stands_for(self, alias, backend):
+        """The engine's name reaches the backend that draws with it.
+
+        Args:
+            alias: The other name.
+            backend: The canonical name it stands for.
+        """
+        assert qp._known_backend(alias) == backend
+
+
 class TestOneKeySeam:
     """DE-24 invariant 3 — the four per-tier colour-key impls are reached through one seam, ``_add_key``.
 
