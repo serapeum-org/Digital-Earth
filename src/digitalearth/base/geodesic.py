@@ -34,11 +34,17 @@ def along_great_circle(features: Any) -> "FeatureCollection":
     geometry is dropped and the rest densified.
 
     Args:
-        features: A pyramids `FeatureCollection` (or a GeoDataFrame) of line geometries.
+        features: A pyramids `FeatureCollection` (or a GeoDataFrame) of line geometries. It is read, not
+            changed: the dense lines are written to the collection that is returned.
 
     Returns:
         A pyramids `FeatureCollection`, the rows with a geometry densified along the geodesic (and cut at the
         180th meridian when their longitudes cross it), the empty-geometry rows dropped.
+
+    Raises:
+        pyramids.errors.InvalidGeometryError: when a row holds a geometry that is not a line, such as a
+            point or a polygon.
+        pyramids.errors.CRSError: when `features` has no CRS, so nothing says what its coordinates measure.
 
     Examples:
         - A line from Tokyo to San Francisco crosses the 180th meridian, so it comes back in two parts that are
@@ -59,6 +65,62 @@ def along_great_circle(features: Any) -> "FeatureCollection":
             (1, 'MultiLineString', 2)
 
             ```
+        - A line from Amsterdam to Los Angeles stays on one side of the meridian, so it stays one line. It
+          gains the points in between, and the path bows north of both its ends:
+            ```python
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.base.geodesic import along_great_circle
+            >>> route = {
+            ...     "type": "Feature",
+            ...     "geometry": {
+            ...         "type": "LineString",
+            ...         "coordinates": [[4.76, 52.31], [-118.41, 33.94]],
+            ...     },
+            ...     "properties": {"route": "ams-lax"},
+            ... }
+            >>> dense = along_great_circle(FeatureCollection.from_features([route], crs=4326))
+            >>> path = dense.geometry.iloc[0]
+            >>> len(path.coords), round(max(lat for _lon, lat in path.coords), 2)
+            (91, 64.55)
+
+            ```
+        - A row without a geometry is dropped, and the rows that have one keep their columns:
+            ```python
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.base.geodesic import along_great_circle
+            >>> route = {
+            ...     "type": "Feature",
+            ...     "geometry": {
+            ...         "type": "LineString",
+            ...         "coordinates": [[4.76, 52.31], [-118.41, 33.94]],
+            ...     },
+            ...     "properties": {"route": "ams-lax"},
+            ... }
+            >>> unknown = {"type": "Feature", "geometry": None, "properties": {"route": "unknown"}}
+            >>> dense = along_great_circle(FeatureCollection.from_features([route, unknown], crs=4326))
+            >>> list(dense["route"])
+            ['ams-lax']
+
+            ```
+        - A geometry that is not a line is refused by pyramids, in its own words:
+            ```python
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.base.geodesic import along_great_circle
+            >>> place = {
+            ...     "type": "Feature",
+            ...     "geometry": {"type": "Point", "coordinates": [4.76, 52.31]},
+            ...     "properties": {},
+            ... }
+            >>> along_great_circle(FeatureCollection.from_features([place], crs=4326))  # doctest: +ELLIPSIS
+            Traceback (most recent call last):
+                ...
+            pyramids...InvalidGeometryError: geodesic_segmentize accepts only line geometries ...
+
+            ```
+
+    See Also:
+        pyramids.feature.FeatureCollection.geodesic_segmentize: The densification this delegates to, which
+            leaves the cut at the 180th meridian to its caller.
     """
     from pyramids.feature import FeatureCollection
 
@@ -92,6 +154,38 @@ def _split_at_antimeridian(geom: Any, crs: Any, fc_type: Any) -> Any:
 
     Returns:
         `geom` when it never crosses the meridian, or a `MultiLineString` of the parts it was cut into.
+
+    Examples:
+        - A line whose two ends lie either side of the meridian comes back in two parts that meet on it:
+            ```python
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.base.geodesic import _split_at_antimeridian
+            >>> line = {
+            ...     "type": "Feature",
+            ...     "geometry": {"type": "LineString", "coordinates": [[179.0, 10.0], [-179.0, 12.0]]},
+            ...     "properties": {},
+            ... }
+            >>> fc = FeatureCollection.from_features([line], crs=4326)
+            >>> parts = _split_at_antimeridian(fc.geometry.iloc[0], fc.crs, FeatureCollection)
+            >>> [list(part.coords) for part in parts.geoms]
+            [[(179.0, 10.0), (180.0, 11.0)], [(-180.0, 11.0), (-179.0, 12.0)]]
+
+            ```
+        - A line that stays on one side of the meridian is handed back as it was:
+            ```python
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.base.geodesic import _split_at_antimeridian
+            >>> line = {
+            ...     "type": "Feature",
+            ...     "geometry": {"type": "LineString", "coordinates": [[4.0, 52.0], [5.0, 53.0]]},
+            ...     "properties": {},
+            ... }
+            >>> fc = FeatureCollection.from_features([line], crs=4326)
+            >>> whole = _split_at_antimeridian(fc.geometry.iloc[0], fc.crs, FeatureCollection)
+            >>> whole.geom_type, list(whole.coords)
+            ('LineString', [(4.0, 52.0), (5.0, 53.0)])
+
+            ```
     """
     parts: list[list[Any]] = []
     for line in _line_coordinates(geom):
@@ -111,7 +205,48 @@ def _split_at_antimeridian(geom: Any, crs: Any, fc_type: Any) -> Any:
 
 
 def _line_coordinates(geom: Any) -> list[list[Any]]:
-    """Return the coordinate sequence of each line in `geom` (one for a `LineString`, many for a multi)."""
+    """Return the coordinate sequence of each line in `geom` (one for a `LineString`, many for a multi).
+
+    Args:
+        geom: A `LineString` or a `MultiLineString`.
+
+    Returns:
+        One list of `(x, y)` vertices per line, in the order the geometry holds them: a single list for a
+        `LineString`, one per part for a `MultiLineString`.
+
+    Examples:
+        - A line in two parts gives one list per part:
+            ```python
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.base.geodesic import _line_coordinates
+            >>> lines = {
+            ...     "type": "Feature",
+            ...     "geometry": {
+            ...         "type": "MultiLineString",
+            ...         "coordinates": [[[0.0, 0.0], [1.0, 1.0]], [[2.0, 2.0], [3.0, 3.0]]],
+            ...     },
+            ...     "properties": {},
+            ... }
+            >>> geom = FeatureCollection.from_features([lines], crs=4326).geometry.iloc[0]
+            >>> _line_coordinates(geom)
+            [[(0.0, 0.0), (1.0, 1.0)], [(2.0, 2.0), (3.0, 3.0)]]
+
+            ```
+        - A single line gives a list of one, so a caller loops over either the same way:
+            ```python
+            >>> from pyramids.feature import FeatureCollection
+            >>> from digitalearth.base.geodesic import _line_coordinates
+            >>> line = {
+            ...     "type": "Feature",
+            ...     "geometry": {"type": "LineString", "coordinates": [[4.0, 52.0], [5.0, 53.0]]},
+            ...     "properties": {},
+            ... }
+            >>> geom = FeatureCollection.from_features([line], crs=4326).geometry.iloc[0]
+            >>> _line_coordinates(geom)
+            [[(4.0, 52.0), (5.0, 53.0)]]
+
+            ```
+    """
     if geom.geom_type == "MultiLineString":
         return [list(part.coords) for part in geom.geoms]
     return [list(geom.coords)]
@@ -120,15 +255,42 @@ def _line_coordinates(geom: Any) -> list[list[Any]]:
 def _cut_longitude_jumps(coordinates: list[Any]) -> list[list[Any]]:
     """Split one coordinate sequence into runs, breaking where two neighbours jump the 180th meridian.
 
-    Args:
-        coordinates: The `(lon, lat)` vertices of one densified line, in degrees.
-
     Each break carries the meridian point (`+-180` at the latitude the segment crosses it) into both runs,
     so the two parts meet at the meridian and neither is left a lone, undrawable vertex -- the case when the
     crossing falls on the first or last segment (a one-point line is refused when the geometry is built).
 
+    Args:
+        coordinates: The `(lon, lat)` vertices of one densified line, in degrees. Two neighbours are a jump
+            when their longitudes are more than 180 degrees apart; a step of exactly 180 is not one.
+
     Returns:
         One or more coordinate runs; a single run when the line never crosses the meridian.
+
+    Examples:
+        - A line that stays on one side of the meridian is one run:
+            ```python
+            >>> from digitalearth.base.geodesic import _cut_longitude_jumps
+            >>> _cut_longitude_jumps([(170.0, 0.0), (175.0, 1.0), (179.0, 2.0)])
+            [[(170.0, 0.0), (175.0, 1.0), (179.0, 2.0)]]
+
+            ```
+        - A step across the meridian ends one run at `180` and starts the next at `-180`, both at the
+          latitude the step crosses it:
+            ```python
+            >>> from digitalearth.base.geodesic import _cut_longitude_jumps
+            >>> _cut_longitude_jumps([(179.0, 10.0), (-179.0, 12.0)])
+            [[(179.0, 10.0), (180.0, 11.0)], [(-180.0, 11.0), (-179.0, 12.0)]]
+
+            ```
+        - A line that crosses and comes back is cut twice, and the run in the middle starts and ends on the
+          meridian:
+            ```python
+            >>> from digitalearth.base.geodesic import _cut_longitude_jumps
+            >>> runs = _cut_longitude_jumps([(179.0, 0.0), (-179.0, 2.0), (179.0, 4.0)])
+            >>> len(runs), runs[1]
+            (3, [(-180.0, 1.0), (-179.0, 2.0), (-180.0, 3.0)])
+
+            ```
     """
     runs = [[coordinates[0]]]
     for previous, current in zip(coordinates, coordinates[1:]):
@@ -153,6 +315,24 @@ def _meridian_latitude(previous: Any, current: Any, exit_lon: float) -> float:
     Returns:
         The crossing latitude, linearly interpolated along the segment after unwrapping `current` so the
         two longitudes are continuous across the meridian.
+
+    Examples:
+        - Eastbound from longitude `179` to `-179` the meridian is halfway along, so the crossing is halfway
+          between the two latitudes:
+            ```python
+            >>> from digitalearth.base.geodesic import _meridian_latitude
+            >>> _meridian_latitude((179.0, 10.0), (-179.0, 12.0), 180.0)
+            11.0
+
+            ```
+        - Westbound, a segment that starts half a degree short of the meridian and ends a degree and a half
+          past it crosses a quarter of the way along:
+            ```python
+            >>> from digitalearth.base.geodesic import _meridian_latitude
+            >>> _meridian_latitude((-179.5, 4.0), (178.5, 0.0), -180.0)
+            3.0
+
+            ```
     """
     unwrapped = current[0] + 360.0 if previous[0] > current[0] else current[0] - 360.0
     fraction = (exit_lon - previous[0]) / (unwrapped - previous[0])
