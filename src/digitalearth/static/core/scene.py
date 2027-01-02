@@ -1113,7 +1113,13 @@ class Scene(WatermarkMixin):
                 wanted.add(layer.z_source)
         return {key: ref for key, ref in self._sources.items() if key in wanted}
 
-    def _change(self, figure: FigureSpec, *, before: FigureSpec | None = None) -> None:
+    def _change(
+        self,
+        figure: FigureSpec,
+        *,
+        before: FigureSpec | None = None,
+        on_refusal: Callable[[], None] | None = None,
+    ) -> None:
         """Move the scene to another figure, drawing the difference onto the axes first.
 
         The one path every layer-management method goes through, and the 3-D scene's `_change` in this
@@ -1137,6 +1143,10 @@ class Scene(WatermarkMixin):
                 read it first: :meth:`~digitalearth.static.map.Map.draw_figure` is the one. `None` (the
                 default) reads :attr:`figure_spec`, which is right whenever the sources are still the
                 ones the layers on the axes were drawn from.
+            on_refusal: Handed to :meth:`~digitalearth.static.render.renderer.Renderer.apply`, which calls
+                it when the change is refused, before it draws the old layers back. For a caller that
+                changed what the scene holds beside a layer so the new figure would draw
+                (:meth:`replace_layer` is the one) and must undo that for the old one to draw as it did.
 
         Raises:
             KeyError: when a layer names a kind this tier does not draw, or a recipe it does not know.
@@ -1144,7 +1154,11 @@ class Scene(WatermarkMixin):
             OffLimbError: when a layer's data cannot be placed and the scene is `strict`.
         """
         candidate = self._figure_with(figure.layers)
-        self._renderer.apply(self.figure_spec if before is None else before, candidate)
+        self._renderer.apply(
+            self.figure_spec if before is None else before,
+            candidate,
+            on_refusal=on_refusal,
+        )
         self._layer_tree = candidate.layers
         # An axes holds one swatch legend, so a figure that arrives claiming two is installed claiming one.
         # Here rather than in `apply`, which draws the picture and does not write descriptions — this is the
@@ -1629,21 +1643,28 @@ class Scene(WatermarkMixin):
                 f"needs a source_id; got None"
             )
         candidate = self._figure_with(self._layer_tree.replace(layer))
-        # The held keywords the description has changed are let go before the layer is drawn again, so the
-        # drawer is handed the new values. Unchanged ones stay held, as the objects the caller passed.
         held = self._layer_opts.get(layer.id)
         restyled = self._restyled_opts(self._layer_tree.get(layer.id), layer)
-        if held and not restyled.isdisjoint(held):
-            self._layer_opts[layer.id] = {
-                key: value for key, value in held.items() if key not in restyled
-            }
-        try:
+        if not held or restyled.isdisjoint(held):
             self._change(candidate)
+            return self
+
+        def put_back() -> None:
+            """Hold the keywords the layer was drawn with again."""
+            self._layer_opts[layer.id] = held
+
+        # The held keywords the description has changed are let go before the layer is drawn again, so the
+        # drawer is handed the new values. Unchanged ones stay held, as the objects the caller passed.
+        self._layer_opts[layer.id] = {
+            key: value for key, value in held.items() if key not in restyled
+        }
+        try:
+            # A refused replacement draws the old description back, and it has to be drawn from the
+            # keywords it was drawn with the first time, so they go back before the renderer's rollback
+            # rather than after it: an engine object the description never carried is only there.
+            self._change(candidate, on_refusal=put_back)
         except BaseException:
-            # The renderer has drawn the old description back, so the keywords it was drawn with go back
-            # beside it: a refused replacement leaves what the scene holds as it found it.
-            if held is not None:
-                self._layer_opts[layer.id] = held
+            put_back()
             raise
         return self
 

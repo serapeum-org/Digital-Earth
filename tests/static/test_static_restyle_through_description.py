@@ -224,3 +224,24 @@ class TestAReplacementThatChangesAKeyword:
         assert labelled.get_layer("ams") == described
         assert labelled._layer_opts["ams"] is held
         assert held == {"color": "blue", "fontsize": 14}
+
+    def test_a_refused_restyle_is_drawn_back_with_the_callers_own_object(self, dataset):
+        """The layer drawn back after a refusal is drawn with the object the caller passed.
+
+        Args:
+            dataset: The raster drawn.
+
+        Test scenario:
+            The map holds a `Normalize`, which no description can carry, and the replacement describes
+            `norm` as a word the engine refuses. The map lets go of the object so the new description is
+            the one drawn; when that draw is refused, the old layer has to come back with the object,
+            and not with the engine's default in its place. The artist's norm is compared by identity.
+        """
+        norm = Normalize(0.0, 1000.0)
+        with Map(crs=dataset.epsg) as m:
+            m.field(dataset, name="f", norm=norm)
+            unknown = _restyled(m.get_layer("f"), norm="not-a-norm")
+            with pytest.raises(TypeError, match="norm="):
+                m.replace_layer(unknown)
+            assert m.artist("f").norm is norm
+            assert drawing_style(m, m.get_layer("f"))["norm"] is norm
