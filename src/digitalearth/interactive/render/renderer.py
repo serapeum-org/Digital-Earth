@@ -49,7 +49,7 @@ from digitalearth.base.areafills import refuse_worked_out
 from digitalearth.base.capabilities import CapabilityError
 from digitalearth.base.custom import custom_kind
 from digitalearth.base.rowfilter import filter_from_expression
-from digitalearth.base.spec import FigureDiff, FigureSpec, LayerSpec, retarget_recipes
+from digitalearth.base.spec import FigureSpec, LayerSpec, retarget_recipes
 from digitalearth.interactive.capabilities import CAPABILITIES
 
 
@@ -822,11 +822,10 @@ class Renderer:
         difference between two figures is read off their descriptions, and a keyword that does not travel in
         one — a colormap built on the spot, a callable hook, a dash pattern — is held on the map beside the
         layer rather than described (:func:`~digitalearth.interactive.core.base.describe_opts`). Two layers
-        differing only in one of those therefore compare **equal**: `diff` reports no restyle,
-        :meth:`_reaches_holoviews` answers `False`, and nothing is redrawn, although the two draw different
-        pictures. A plain scalar is described and does reach here, so this is exactly the set
-        :func:`~digitalearth.base.spec._serial.travels_in_a_figure` refuses, and no wider (review M3, M5;
-        #322).
+        differing only in one of those therefore compare **equal**: `diff` reports no restyle and nothing is
+        redrawn, although the two draw different pictures. A plain scalar is described and does reach here, so
+        this is exactly the set :func:`~digitalearth.base.spec._serial.travels_in_a_figure` refuses, and no wider
+        (review M3, M5; #322).
 
         Args:
             before: The figure the record currently holds.
@@ -840,21 +839,21 @@ class Renderer:
                 overlay are rolled back to what they held before the call, so a refusal part-way through
                 leaves no layer drawn that no figure owns.
         """
-        change = before.diff(after)
-        asked = self._would_draw(before, after, change)
+        # An added layer is cleared first too: nothing is recorded under its id, so that is a no-op there.
+        steps = before.diff(after).steps(clear_added=True)
         # Before the first draw, not from the drawer table part-way through one: the gate on
         # `replace_layer` passes for `custom:holoviews`, because the tier *declares* that kind, and the
         # refusal then came out of `drawer_for` as a bare `KeyError` naming a kind the declaration lists
-        # (review H7). Asked of the same list `_reconcile` draws from, so the two cannot disagree about
+        # (review H7). Asked of the same steps `_reconcile` takes, so the two cannot disagree about
         # which layers a drawer is asked for.
-        self._refuse_what_it_cannot_rebuild(after, asked)
+        self._refuse_what_it_cannot_rebuild(after, self._would_draw(steps))
         # `apply` is not atomic: it draws layer by layer, so a refusal on the third has already drawn the
         # first two. Rolling back only the caller's description would leave this record holding layers no
         # figure owns — the defect the shared conformance contract states, and which the other tiers hit too.
         held = dict(self._drawn)
         overlay = list(self._map.layers)
         try:
-            self._reconcile(after, change, asked)
+            self._reconcile(after, steps)
             # Inside the `try`, as the web tier's is, so the restore below is a live path rather than a
             # comment about one (review L4). The arrangement is where the record and the overlay are brought
             # back into agreement, so a failure in it leaves the record describing `after` while the overlay
@@ -911,34 +910,18 @@ class Renderer:
                 arranged.append(now.element)
         self._map.layers[:] = arranged
 
-    def _would_draw(
-        self, before: FigureSpec, after: FigureSpec, change: FigureDiff
-    ) -> tuple[str, ...]:
-        """Return the layers a reconcile of this difference asks a drawer for, in the order it asks.
-
-        Read once and handed to both :meth:`_refuse_what_it_cannot_rebuild` and :meth:`_reconcile`, so the
-        refusal cannot be asked of a different set of layers than the one that would be drawn.
+    @staticmethod
+    def _would_draw(steps: tuple[tuple[str, str], ...]) -> tuple[str, ...]:
+        """Return the layers a reconcile asks a drawer for, in the order it asks.
 
         Args:
-            before: The figure the map currently draws.
-            after: The figure it should draw.
-            change: The difference between them.
+            steps: What the reconcile does, from :meth:`FigureDiff.steps
+                <digitalearth.base.spec.figure.FigureDiff.steps>`.
 
         Returns:
             The ids, rebuilt first, then the restyles that reach HoloViews, then the added layers.
         """
-        # A rebuilt layer is one whose *data* changed — its kind, source or slice — and every one of those
-        # means a new element. Only a restyle is worth asking about, because `diff` groups a change of
-        # `label` with a change of colour and one of those never reaches HoloViews.
-        return (
-            *change.rebuilt,
-            *(
-                layer_id
-                for layer_id in change.restyled
-                if self._reaches_holoviews(before, after, layer_id)
-            ),
-            *change.added,
-        )
+        return tuple(layer_id for verb, layer_id in steps if verb == "draw")
 
     def _refuse_what_it_cannot_rebuild(
         self, after: FigureSpec, asked: tuple[str, ...]
@@ -966,9 +949,7 @@ class Renderer:
                 f"hand the new object to add_layer()"
             )
 
-    def _reconcile(
-        self, after: FigureSpec, change: FigureDiff, asked: tuple[str, ...]
-    ) -> None:
+    def _reconcile(self, after: FigureSpec, steps: tuple[tuple[str, str], ...]) -> None:
         """Draw the difference between two figures, layer by layer.
 
         Removed, rebuilt, restyled and added layers pass through this renderer's record; shown and hidden
@@ -977,9 +958,7 @@ class Renderer:
 
         Args:
             after: The figure the map should draw.
-            change: The difference between the figure it draws and that one.
-            asked: The layers to draw again — :meth:`_would_draw`'s answer, read before the first draw so
-                the refusal above and this loop agree on which layers a drawer is asked for.
+            steps: What to do to get there from the figure it draws, as :meth:`_would_draw` reads them.
 
         Raises:
             KeyError: when a layer names a kind this tier does not draw.
@@ -988,17 +967,13 @@ class Renderer:
             UserWarning: for a shown or hidden layer whose element has no way to say it — see
                 :func:`_show`.
         """
-        for layer_id in change.removed:
-            self.remove(layer_id)
-        for layer_id in asked:
-            # `remove` before the draw for an added layer too: nothing is recorded under its id, so the
-            # pop is a no-op there and the two cases need no branch between them.
-            self.remove(layer_id)
-            self.draw_layer(after, layer_id)
-        for layer_id in change.shown:
-            self.set_visible(layer_id, True)
-        for layer_id in change.hidden:
-            self.set_visible(layer_id, False)
+        for verb, layer_id in steps:
+            if verb == "remove":
+                self.remove(layer_id)
+            elif verb == "draw":
+                self.draw_layer(after, layer_id)
+            else:
+                self.set_visible(layer_id, verb == "show")
 
     @staticmethod
     def _reaches_holoviews(
@@ -1012,19 +987,11 @@ class Renderer:
             layer_id: The layer whose restyle is in question.
 
         Returns:
-            `True` when the layer's symbology, filter or group differs — the parts a drawer reads — and for
-            a layer either figure does not hold. `False` for a change to `label` alone.
+            `False` for a change to `label` alone, which is
+            :attr:`~digitalearth.base.spec.figure.FigureDiff.relabelled`. `True` for any other restyle, as a drawer
+            reads the symbology, the filter and the group, and for a layer only one of the figures holds.
         """
-        try:
-            was = before.layers.get(layer_id)
-            now = after.layers.get(layer_id)
-        except KeyError:
-            return True
-        return (was.symbology, was.filter, was.group) != (
-            now.symbology,
-            now.filter,
-            now.group,
-        )
+        return layer_id not in before.diff(after).relabelled
 
     def remove(self, layer_id: str) -> None:
         """Forget what was drawn for a layer.
