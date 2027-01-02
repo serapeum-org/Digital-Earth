@@ -971,6 +971,41 @@ class TestTheRemainingArms:
             f"the builder registered {sorted(registered)} and closing left {sorted(left)}"
         )
 
+    @pytest.mark.parametrize(
+        "draw",
+        [
+            lambda scene: scene.terrain(get_source(_dem()), name="held"),
+            lambda scene: scene.curtain(
+                [(0, 0), (2000, 0)], np.zeros((4, 8)), top=0, bottom=-100, name="held"
+            ),
+        ],
+        ids=["object", "array-keywords"],
+    )
+    def test_a_figure_over_memory_is_drawn_only_while_its_scene_is_open(
+        self, scene, draw
+    ):
+        """A figure is drawn again while the scene that holds its data is open, and refused once it is closed.
+
+        Args:
+            scene: The scene under test.
+            draw: Adds a layer named `held`, over an object in memory or with arrays as keywords.
+
+        Test scenario:
+            The figure names the data and does not hold it. A scene built from it before the close keeps its
+            layer and can hide it afterwards; building another is refused with the name that is gone.
+        """
+        draw(scene)
+        described = scene.figure_spec
+        again = Scene3D.from_figure(described, off_screen=True)
+        scene.close()
+        try:
+            assert again.set_visible("held", False).layer_ids == ["held"]
+            assert again.actor_of("held") is not None, "the drawn layer went too"
+            with pytest.raises(KeyError, match="no object is registered as '.*:held"):
+                Scene3D.from_figure(described, off_screen=True)
+        finally:
+            again.close()
+
     def test_an_array_keyword_is_held_in_the_scene_s_own_namespace(self, scene):
         """The reference a layer stores for an array names the scene that holds it.
 

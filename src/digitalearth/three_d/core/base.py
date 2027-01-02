@@ -1693,14 +1693,58 @@ class Scene3DBase:
         """Draw a figure into this scene, bringing it from whatever it showed before.
 
         Args:
-            figure: The figure to draw. Its one panel's camera becomes the scene's.
+            figure: The figure to draw. Its one panel's camera becomes the scene's. A layer drawn from a file
+                is read from that file again. A dataset given as an object in memory, and every array a builder
+                was given as a keyword, is kept by the scene that drew the layer until that scene is closed, so
+                a figure with such a layer can be drawn only while that scene is open.
 
         Returns:
             This scene (chainable).
 
         Raises:
-            KeyError: when a layer names a kind this tier does not draw.
+            KeyError: when a layer names a kind this tier does not draw, or when the scene that holds a
+                layer's data or arrays has been closed.
             OffLimbError: when a layer cannot be drawn and the scene is `strict`.
+
+        Examples:
+            - A scene that shows something else is brought to the figure, while the scene that holds the
+              figure's data is open:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> first, second = Scene3D(off_screen=True), Scene3D(off_screen=True)
+                >>> _ = first.terrain(get_source(np.add.outer(np.arange(4.0), np.arange(5.0))), name="relief")
+                >>> _ = second.terrain(get_source(np.zeros((4, 5))), name="flat")
+                >>> second.draw_figure(first.figure_spec).layer_ids
+                ['relief']
+                >>> first.close()
+                >>> second.close()
+
+                ```
+            - Once that scene is closed its data is gone, and the scene keeps the layers it had:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> first, second = Scene3D(off_screen=True), Scene3D(off_screen=True)
+                >>> _ = first.terrain(get_source(np.add.outer(np.arange(4.0), np.arange(5.0))), name="relief")
+                >>> _ = second.terrain(get_source(np.zeros((4, 5))), name="flat")
+                >>> described = first.figure_spec
+                >>> first.close()
+                >>> second.draw_figure(described)
+                Traceback (most recent call last):
+                    ...
+                KeyError: "no object is registered as '...:relief'. ..."
+                >>> second.layer_ids
+                ['flat']
+                >>> second.close()
+
+                ```
+
+        See Also:
+            from_figure: builds the scene too, with the figure's CRS.
+            close: lets go of the data and the arrays the scene holds.
         """
         view = figure.panels[0].view
         if isinstance(view, Camera):
@@ -1720,6 +1764,15 @@ class Scene3DBase:
         This is the round trip the seam exists for: a scene describes itself with :attr:`figure_spec`, the
         description survives `to_dict()`/`from_dict()`, and this draws it again.
 
+        **A figure holds no data, only where to find it.** A layer drawn from a file is read from that file
+        again, so its figure can be drawn for as long as the file is there. A dataset given as an object in
+        memory, and every array a builder was given as a keyword (the line and the heights of
+        :meth:`~digitalearth.three_d.Scene3D.curtain`, the `values` of
+        :meth:`~digitalearth.three_d.Scene3D.point_cloud`), is kept by the scene that drew the layer until
+        :meth:`close`. A figure with such a layer can be drawn only while that scene is open. The scene built
+        here keeps what it drew after that scene closes, and its layers can still be hidden, shown, moved and
+        removed, but :meth:`replace_layer` cannot draw such a layer in another style.
+
         Args:
             figure: The figure to draw.
             **scene_kwargs: Passed to the constructor — `off_screen`, `window_size`, `strict`, …. The display
@@ -1728,8 +1781,14 @@ class Scene3DBase:
         Returns:
             The scene, with every layer drawn.
 
+        Raises:
+            KeyError: when a layer names a kind this tier does not draw, or when the scene that holds a
+                layer's data or arrays has been closed.
+            OffLimbError: when a layer cannot be drawn and `strict=True` was passed.
+
         Examples:
-            - A figure written by one scene is drawn by another:
+            - A figure written by one scene is drawn by another. The relief is a file, so the first scene can be
+              closed before the second is built:
                 ```python
                 >>> from digitalearth.base.spec import FigureSpec
                 >>> from digitalearth.three_d import Scene3D
@@ -1743,6 +1802,29 @@ class Scene3DBase:
                 >>> second.close()
 
                 ```
+            - A relief held in memory is drawn again while the first scene is open, and not after it is closed:
+                ```python
+                >>> import numpy as np
+                >>> from digitalearth.base.sources import get_source
+                >>> from digitalearth.three_d import Scene3D
+                >>> first = Scene3D(off_screen=True)
+                >>> _ = first.terrain(get_source(np.add.outer(np.arange(4.0), np.arange(5.0))), name="relief")
+                >>> described = first.figure_spec
+                >>> second = Scene3D.from_figure(described, off_screen=True)
+                >>> second.layer_ids
+                ['relief']
+                >>> first.close()
+                >>> Scene3D.from_figure(described, off_screen=True)
+                Traceback (most recent call last):
+                    ...
+                KeyError: "no object is registered as '...:relief'. ..."
+                >>> second.close()
+
+                ```
+
+        See Also:
+            draw_figure: draws a figure into a scene that is there already, on the same condition.
+            close: lets go of the data and the arrays the scene holds.
         """
         view = figure.panels[0].view
         crs = getattr(view, "crs", None)
