@@ -43,8 +43,8 @@ class LegendMixin(_MixinBase):
             :func:`~digitalearth.interactive.render.style_fold.portable_encodings`, so "publishes a colour encoding"
             on its own would have let a key onto a layer painted one colour.
         """
-        encoding = self._layer_tree.get(layer_id).symbology.encoding("color")
-        return None if encoding is None or encoding.is_constant else encoding
+        layer = self._layer_tree.get(layer_id)
+        return layer.symbology.encoding("color") if layer.coloured_by_a_field else None
 
     def _guided_layer(self, method: str, layer_id: str | None) -> str:
         """Resolve which layer a colour key belongs to, and refuse a layer that can carry none.
@@ -147,7 +147,7 @@ class LegendMixin(_MixinBase):
         **What is recorded beside the guide is what the redraw needs.** A `Guide` says whether, what the key
         is called and where — never which furniture, because the tiers that draw one kind of key need no such
         field. This tier draws two, so the kind and a caller's own row labels go into the symbology's
-        ``props`` (:data:`~digitalearth.interactive.render.style_fold.GUIDE_KIND_KEY`,
+        ``props`` (:data:`~digitalearth.base.spec.style.GUIDE_KIND_KEY`,
         :data:`~digitalearth.interactive.render.style_fold.GUIDE_LABELS_KEY`), which is what lets
         :func:`~digitalearth.interactive.render.style_fold.fold_guide` build the same options again when the layer
         is drawn again — the static tier records the same two under the same names.
@@ -156,7 +156,7 @@ class LegendMixin(_MixinBase):
             layer_id: The layer to explain. Already resolved and checked by :meth:`_guided_layer`.
             guide: What to say about its colour.
             kind: Which key it asks for — ``"colorbar"`` or ``"legend"``
-                (:data:`~digitalearth.interactive.render.style_fold.GUIDE_KINDS`).
+                (:data:`~digitalearth.base.spec.style.GUIDE_KINDS`).
             labels: The caller's own row labels, or `None` to leave the derived one. `None` also *clears*
                 labels an earlier call recorded, so one call's override does not outlive it.
 

@@ -27,7 +27,12 @@ from typing import Any
 
 from digitalearth.base.ask import asked_style
 from digitalearth.base.spec import Encoding, Scale, StyleKey, StyleSchema, Symbology
-from digitalearth.base.spec.style import asked_constants, portable_constants
+from digitalearth.base.spec.style import (
+    GUIDE_KIND_KEY,
+    GUIDE_KINDS,
+    asked_constants,
+    portable_constants,
+)
 
 __all__ = [
     "ASKED_BUCKET",
@@ -235,19 +240,6 @@ UNEXPRESSIBLE: Mapping[str, str] = {
 OPTION_GROUPS: tuple[str, ...] = ("style", "plot", "norm", "output")
 
 
-#: The property the kind of colour key a layer's guide asks for is recorded under — one of
-#: :data:`GUIDE_KINDS`.
-#:
-#: In ``props`` rather than on the :class:`~digitalearth.base.spec.encoding.Guide`, because the guide is the
-#: vocabulary all four tiers share and this is one of the two tiers that has a choice to record: Bokeh draws
-#: a continuous bar (``colorbar``) and a keyed box (``show_legend``) and they are not interchangeable, while
-#: a MapLibre panel and a PyVista scalar bar are each one piece of furniture. The static tier records the
-#: same thing under the same name (:data:`~digitalearth.static.legends.legend.GUIDE_KIND_KEY`), for the same reason.
-GUIDE_KIND_KEY: str = "guide_kind"
-
-#: The two kinds of colour key this tier draws: a continuous bar beside the plot, or a keyed box in it.
-GUIDE_KINDS: tuple[str, ...] = ("colorbar", "legend")
-
 #: The property a caller's own row labels for one layer's key are recorded under.
 #:
 #: Recorded rather than left in the call, because the key is folded out of the description again every time
@@ -257,24 +249,21 @@ GUIDE_LABELS_KEY: str = "guide_labels"
 
 
 def guide_kind(symbology: Symbology) -> str:
-    """Return which kind of colour key one layer's guide asks for.
+    """Return which kind of colour key one layer's guide asks for, as `Symbology.guide_kind` answers it.
 
-    **Measured, not chosen by symmetry.** A categorical fill is coloured through a ``{label: colour}`` map,
-    which Bokeh reads as a `CategoricalColorMapper` — and draws **no** ``ColorBar`` from. So ``colorbar()``
-    over such a layer renders nothing at all, while ``legend()`` renders the keyed box; that is why the
-    categorical builder sets ``colorbar: False`` for itself, and why the answer for it is a legend rather
-    than a flag to flip. The static tier reaches the same answer for a different reason — there a bar *is*
-    drawn, and reads the class codes cleopatra assigned — and spells the rule the same way
-    (:func:`~digitalearth.static.legends.legend.guide_kind`).
+    The answer for a categorical scale is a legend because this engine can draw nothing else for one: a categorical
+    fill is coloured through a `{label: colour}` map, which Bokeh reads as a `CategoricalColorMapper` and draws no
+    `ColorBar` from. `colorbar()` over such a layer renders nothing at all, while `legend()` renders the keyed box,
+    which is also why the categorical builder sets `colorbar: False` for itself.
 
     Args:
         symbology: The layer's style.
 
     Returns:
-        The kind recorded under :data:`GUIDE_KIND_KEY` by the call that asked for the key; failing that —
-        a figure built where the distinction does not exist, or a caller writing
-        :meth:`~digitalearth.base.spec.style.Symbology.with_guide` directly — ``"legend"`` for a
-        categorical scale and ``"colorbar"`` for every other.
+        The kind recorded under `GUIDE_KIND_KEY` by the call that asked for the key. Without one — a figure built
+        where the distinction does not exist, or a caller writing
+        :meth:`~digitalearth.base.spec.style.Symbology.with_guide` directly — `"legend"` for a categorical scale and
+        `"colorbar"` for every other.
 
     Examples:
         - What the recording call filed wins:
@@ -300,12 +289,7 @@ def guide_kind(symbology: Symbology) -> str:
 
             ```
     """
-    recorded = symbology.props.get(GUIDE_KIND_KEY)
-    if recorded in GUIDE_KINDS:
-        return str(recorded)
-    encoding = symbology.encoding("color")
-    scale = None if encoding is None else encoding.scale
-    return "legend" if scale is not None and scale.is_categorical else "colorbar"
+    return symbology.guide_kind()
 
 
 def fold_guide(symbology: Symbology, label: str | None = None) -> dict[str, Any]:
