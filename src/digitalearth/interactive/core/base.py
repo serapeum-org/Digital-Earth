@@ -1201,7 +1201,7 @@ class InteractiveMapBase:
             },
         )
 
-    def _change(self, figure: FigureSpec) -> None:
+    def _change(self, figure: FigureSpec, *, before: FigureSpec | None = None) -> None:
         """Move the map to another figure: reconcile the drawing, then install the description.
 
         The one path every layer-management method goes through, and the 3-D scene's `_change` in this tier's
@@ -1222,6 +1222,10 @@ class InteractiveMapBase:
         Args:
             figure: The figure the map should draw. Its panel is ignored — :meth:`_figure_with` derives one
                 from the tree — so a caller may hand in a tree wrapped by either.
+            before: The figure the map shows now, for a caller that has already replaced `_sources` and so
+                read it first: :meth:`draw_figure` is the one. `None` (the default) reads
+                :attr:`figure_spec`, which is right whenever the sources are still the ones the layers on
+                the map were drawn from.
 
         Raises:
             CapabilityError: when the change would have to build a layer of a kind this tier keeps rather
@@ -1229,7 +1233,7 @@ class InteractiveMapBase:
             KeyError: when a layer names a kind this tier does not draw.
         """
         candidate = self._figure_with(figure.layers)
-        self._renderer.apply(self.figure_spec, candidate)
+        self._renderer.apply(self.figure_spec if before is None else before, candidate)
         self._layer_tree = candidate.layers
         # remove/reorder/visibility/replace funnel through here, so this is the one place the dashboard render
         # memo's generation key is bumped — a changed figure re-keys the memo rather than serving a stale
@@ -1271,7 +1275,8 @@ class InteractiveMapBase:
                 registered it must stay alive until this returns; a path or URL source has no such constraint.
 
         Returns:
-            This map (chainable).
+            This map (chainable). A figure that is refused leaves the map showing, and describing, what it
+            did before the call.
 
         Raises:
             CapabilityError: when a layer is of a kind this tier keeps rather than draws.
@@ -1284,9 +1289,23 @@ class InteractiveMapBase:
         from digitalearth.interactive.render.renderer import retarget_via
 
         figure = retarget_via(filled_polygons(figure, own="common"))
+        # Read before the sources are replaced. The figure the map shows now is what the renderer reconciles
+        # from, so it has to name the data the layers on the map were drawn from. Read afterwards, a layer
+        # of this map's own named a source the incoming figure does not hold and the read itself raised; a
+        # layer both figures hold named the incoming data on both sides, so it compared equal and was left
+        # showing the old data.
+        shown = self.figure_spec
+        own = (self._sources, self._furniture)
         self._sources = dict(figure.sources)
         self._furniture = list(figure.panels[0].furniture)
-        self._change(figure)
+        try:
+            self._change(figure, before=shown)
+        except BaseException:
+            # The description was not installed, so the sources and the furniture go back with it: left
+            # replaced, the map's own layers read sources that are gone and the map can no longer describe
+            # itself.
+            self._sources, self._furniture = own
+            raise
         # This tier's figure_spec does not carry a title, so a same-tier round trip has nothing to restore;
         # a title carried across from a tier whose figure records one is set best-effort. `self.title` is the
         # plain attribute `render()` reads.
